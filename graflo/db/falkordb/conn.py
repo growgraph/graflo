@@ -117,7 +117,9 @@ else:
 logger = logging.getLogger(__name__)
 
 
-def _read(db: Any, query: str, params: dict[str, Any], timeout_s: float | None) -> Any:
+def _read(
+    db: FalkordbConnection, query: str, params: dict[str, Any], timeout_s: float | None
+) -> _falkordb_query_result.QueryResult:
     """Run a read query; with *timeout_s*, as ``GRAPH.QUERY ... TIMEOUT ms``.
 
     The server aborts a query past its timeout, reported as
@@ -126,12 +128,10 @@ def _read(db: Any, query: str, params: dict[str, Any], timeout_s: float | None) 
     limit = check_timeout(timeout_s)
     if limit is None:
         return db.execute(query, **params)
-    if db.graph is None:
-        raise RuntimeError("Connection is closed")
     # Whole milliseconds, at least one: the server takes an integer.
     timeout_ms = max(1, math.ceil(limit * 1000))
     try:
-        return db.graph.query(query, params=params or None, timeout=timeout_ms)
+        return db._query(query, params, timeout_ms=timeout_ms)
     except _redis_exceptions.ResponseError as error:
         if "timed out" in str(error).lower():
             raise QueryTimeoutError(limit) from error
@@ -217,20 +217,38 @@ class FalkordbConnection(Connection):
 
         Returns:
             QueryResult: FalkorDB result object containing result_set and statistics
+
+        Raises:
+            ValueError: A numeric parameter is unsupported or the server cannot
+                parse a query parameter.
         """
+        return self._query(query, kwargs)
+
+    def _query(
+        self, query: str, params: dict[str, Any], *, timeout_ms: int | None = None
+    ) -> _falkordb_query_result.QueryResult:
+        """Validate parameters and execute a query with an optional server timeout."""
         if self.graph is None:
             raise RuntimeError("Connection is closed")
-        # Pass params as keyword argument if the client supports it, otherwise as positional
-        # Try params keyword first, fall back to positional
-        if kwargs:
+        self._check_parameter_number(params)
+        try:
+            if timeout_ms is not None:
+                return self.graph.query(
+                    query, params=params or None, timeout=timeout_ms
+                )
+            if not params:
+                return self.graph.query(query)
             try:
-                result = self.graph.query(query, params=kwargs)
+                return self.graph.query(query, params=params)
             except TypeError:
                 # Fall back to positional argument if params keyword not supported
-                result = self.graph.query(query, kwargs)
-        else:
-            result = self.graph.query(query)
-        return result
+                return self.graph.query(query, params)
+        except _redis_exceptions.ResponseError as error:
+            if "failed to parse the value of parameter" in str(error).lower():
+                raise ValueError(
+                    f"FalkorDB rejected a query parameter: {error}"
+                ) from error
+            raise
 
     def close(self):
         """Close the FalkorDB connection."""
@@ -321,11 +339,10 @@ class FalkordbConnection(Connection):
 
     @staticmethod
     def _check_parameter_number(value: Any) -> None:
-        """Reject numbers FalkorDB cannot parse from a query parameter.
+        """Reject unsupported numbers anywhere in a FalkorDB query parameter.
 
-        The server reads parameters as literals: an integer outside the signed
-        64-bit range, or a subnormal float (non-zero, below
-        ``sys.float_info.min``), fails to parse and aborts the whole batch.
+        Older engines can clamp out-of-range integers. Reject those integers and
+        subnormal floats consistently across engines.
 
         Raises:
             ValueError: If ``value`` is such a number.
@@ -340,6 +357,12 @@ class FalkordbConnection(Connection):
             and abs(value) < sys.float_info.min
         ):
             raise ValueError(f"a subnormal float cannot be stored: {value!r}")
+        if isinstance(value, dict):
+            for member in value.values():
+                FalkordbConnection._check_parameter_number(member)
+        elif isinstance(value, (list, tuple)):
+            for member in value:
+                FalkordbConnection._check_parameter_number(member)
 
     def _sanitize_document(
         self, doc: dict, match_keys: list[str] | None = None

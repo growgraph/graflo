@@ -148,6 +148,14 @@ config = PostgresConfig.from_docker_env()
 
 FalkorDB is a Redis-based graph database that supports OpenCypher.
 
+To test against 4.x, start a disposable instance with port 6379 free. Run the
+test command from the repository root in a second terminal.
+
+```shell
+docker run --rm -p 127.0.0.1:6379:6379 falkordb/falkordb:v4.22.3
+uv run --frozen --extra dev pytest test/db/falkordbs
+```
+
 **Programmatic Connection:**
 ```python
 from graflo.connections import FalkordbConfig

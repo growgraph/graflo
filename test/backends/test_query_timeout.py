@@ -27,6 +27,7 @@ from graflo.architecture.schema import Schema
 from graflo.db.arango.conn import ArangoConnection
 from graflo.db.conn import Connection, ConnectionCapability
 from graflo.db.falkordb.conn import FalkordbConnection
+from graflo.db.falkordb.conn import _read as _falkor_read
 from graflo.db.manager import ConnectionManager
 from graflo.db.neo4j.conn import Neo4jConnection
 from graflo.db.postgres.conn import PostgresConnection
@@ -265,6 +266,65 @@ def test_falkordb_reports_a_timed_out_query_as_a_query_timeout() -> None:
     with pytest.raises(QueryTimeoutError) as raised:
         FalkordbConnection.fetch_docs(conn, "Person", timeout_s=2.5)
     assert raised.value.timeout_s == 2.5
+
+
+@pytest.mark.parametrize("timeout_s", [None, 0.5])
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [(2**63, "64-bit"), (-(2**63) - 1, "64-bit"), (1e-308, "subnormal")],
+)
+def test_falkordb_rejects_invalid_nested_query_parameters(
+    timeout_s: float | None, value: float, message: str
+) -> None:
+    """Reject unsupported numbers before either query path calls the driver."""
+    graph = _FalkorGraph()
+    conn = _falkordb(graph)
+
+    with pytest.raises(ValueError, match=message):
+        _falkor_read(
+            conn, "RETURN $value", {"value": [{"nested": (value,)}]}, timeout_s
+        )
+
+    assert graph.calls == []
+
+
+@pytest.mark.parametrize("timeout_s", [None, 0.5])
+def test_falkordb_passes_valid_parameters_without_converting_them(
+    timeout_s: float | None,
+) -> None:
+    """Pass valid parameters through unchanged."""
+    graph = _FalkorGraph()
+    values = (True, 2**53 + 1)
+
+    _falkor_read(_falkordb(graph), "RETURN $value", {"value": values}, timeout_s)
+
+    assert graph.calls[0]["params"]["value"] is values
+
+
+@pytest.mark.parametrize("timeout_s", [None, 0.5])
+def test_falkordb_preserves_the_cause_of_a_parameter_parse_error(
+    timeout_s: float | None,
+) -> None:
+    """Expose a parameter refusal as invalid input with its driver error attached."""
+    error = ResponseError("Failed to parse the value of parameter 'value'")
+    conn = _falkordb(_FalkorGraph(error))
+
+    with pytest.raises(ValueError, match="query parameter") as caught:
+        _falkor_read(conn, "RETURN $value", {"value": 1}, timeout_s)
+
+    assert caught.value.__cause__ is error
+
+
+@pytest.mark.parametrize("timeout_s", [None, 0.5])
+def test_falkordb_keeps_unrelated_driver_errors(timeout_s: float | None) -> None:
+    """Preserve the driver error for other failures."""
+    error = ResponseError("Invalid input")
+    conn = _falkordb(_FalkorGraph(error))
+
+    with pytest.raises(ResponseError) as caught:
+        _falkor_read(conn, "RETURN $value", {"value": 1}, timeout_s)
+
+    assert caught.value is error
 
 
 # -- ArangoDB: AQL maxRuntime ---------------------------------------------------
