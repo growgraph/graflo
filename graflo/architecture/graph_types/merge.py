@@ -117,6 +117,69 @@ def _union_first(doc: dict[str, Any], union_fields: Collection[str]) -> dict[str
     return doc
 
 
+def _get_index_tuple(
+    doc: dict | VertexRep, is_vertexrep: bool, index_keys: tuple[str, ...]
+) -> tuple:
+    """Extract index tuple from a document."""
+    if is_vertexrep:
+        if not isinstance(doc, VertexRep):
+            raise TypeError(f"expected VertexRep, got {type(doc).__name__}")
+        data = doc.vertex
+    else:
+        if not isinstance(doc, dict):
+            raise TypeError(f"expected dict, got {type(doc).__name__}")
+        data = doc
+    return tuple(sorted((k, v) for k, v in data.items() if k in index_keys))
+
+
+def _has_index_keys(
+    doc: dict | VertexRep, is_vertexrep: bool, index_keys: tuple[str, ...]
+) -> bool:
+    """Check if document has any index keys."""
+    if is_vertexrep:
+        if not isinstance(doc, VertexRep):
+            raise TypeError(f"expected VertexRep, got {type(doc).__name__}")
+        return any(k in doc.vertex for k in index_keys)
+    else:
+        if not isinstance(doc, dict):
+            raise TypeError(f"expected dict, got {type(doc).__name__}")
+        return any(k in doc for k in index_keys)
+
+
+def _fuse_doc(
+    target: dict | VertexRep,
+    source: dict | VertexRep,
+    is_vertexrep: bool,
+    union_fields: Collection[str],
+) -> None:
+    """Merge source into target."""
+    if is_vertexrep:
+        if not (isinstance(target, VertexRep) and isinstance(source, VertexRep)):
+            raise TypeError("expected VertexRep for both target and source")
+        _union_update(target.vertex, source.vertex, union_fields)
+    else:
+        if not (isinstance(target, dict) and isinstance(source, dict)):
+            raise TypeError("expected dict for both target and source")
+        _union_update(target, source, union_fields)
+
+
+def _copy_doc(
+    doc: dict | VertexRep, is_vertexrep: bool, union_fields: Collection[str]
+) -> dict | VertexRep:
+    """Create a copy of a document."""
+    if is_vertexrep:
+        if not isinstance(doc, VertexRep):
+            raise TypeError(f"expected VertexRep, got {type(doc).__name__}")
+        # Copy via the model so observation-level flags (lookup_only) are
+        # carried over rather than silently reset to their defaults.
+        vertex = _union_first(doc.vertex.copy(), union_fields)
+        return doc.model_copy(update={"vertex": vertex})
+    else:
+        if not isinstance(doc, dict):
+            raise TypeError(f"expected dict, got {type(doc).__name__}")
+        return _union_first(doc.copy(), union_fields)
+
+
 def _fuse_group(
     docs: list[dict] | list[VertexRep],
     index_keys: tuple[str, ...],
@@ -135,78 +198,35 @@ def _fuse_group(
     # Type: list[dict] if not is_vertexrep, list[VertexRep] if is_vertexrep
     pending_non_ids: list[dict | VertexRep] = []
 
-    def get_index_tuple(doc: dict | VertexRep) -> tuple:
-        """Extract index tuple from a document."""
-        if is_vertexrep:
-            if not isinstance(doc, VertexRep):
-                raise TypeError(f"expected VertexRep, got {type(doc).__name__}")
-            data = doc.vertex
-        else:
-            if not isinstance(doc, dict):
-                raise TypeError(f"expected dict, got {type(doc).__name__}")
-            data = doc
-        return tuple(sorted((k, v) for k, v in data.items() if k in index_keys))
-
-    def has_index_keys(doc: dict | VertexRep) -> bool:
-        """Check if document has any index keys."""
-        if is_vertexrep:
-            if not isinstance(doc, VertexRep):
-                raise TypeError(f"expected VertexRep, got {type(doc).__name__}")
-            return any(k in doc.vertex for k in index_keys)
-        else:
-            if not isinstance(doc, dict):
-                raise TypeError(f"expected dict, got {type(doc).__name__}")
-            return any(k in doc for k in index_keys)
-
-    def fuse_doc(target: dict | VertexRep, source: dict | VertexRep) -> None:
-        """Merge source into target."""
-        if is_vertexrep:
-            if not (isinstance(target, VertexRep) and isinstance(source, VertexRep)):
-                raise TypeError("expected VertexRep for both target and source")
-            _union_update(target.vertex, source.vertex, union_fields)
-        else:
-            if not (isinstance(target, dict) and isinstance(source, dict)):
-                raise TypeError("expected dict for both target and source")
-            _union_update(target, source, union_fields)
-
-    def copy_doc(doc: dict | VertexRep) -> dict | VertexRep:
-        """Create a copy of a document."""
-        if is_vertexrep:
-            if not isinstance(doc, VertexRep):
-                raise TypeError(f"expected VertexRep, got {type(doc).__name__}")
-            # Copy via the model so observation-level flags (lookup_only) are
-            # carried over rather than silently reset to their defaults.
-            vertex = _union_first(doc.vertex.copy(), union_fields)
-            return doc.model_copy(update={"vertex": vertex})
-        else:
-            if not isinstance(doc, dict):
-                raise TypeError(f"expected dict, got {type(doc).__name__}")
-            return _union_first(doc.copy(), union_fields)
-
     for doc in docs:
-        if has_index_keys(doc):
+        if _has_index_keys(doc, is_vertexrep, index_keys):
             # This is a document with index keys
-            index_tuple = get_index_tuple(doc)
+            index_tuple = _get_index_tuple(doc, is_vertexrep, index_keys)
 
             # First, handle any accumulated non-ID documents
             if pending_non_ids:
                 if merged_docs:
                     # Merge accumulated non-IDs into the last ID doc
                     for pending in pending_non_ids:
-                        fuse_doc(merged_docs[-1], pending)
+                        _fuse_doc(merged_docs[-1], pending, is_vertexrep, union_fields)
                 else:
                     # No previous ID doc, merge pending non-IDs into the current ID doc
                     for pending in pending_non_ids:
-                        fuse_doc(doc, pending)
+                        _fuse_doc(doc, pending, is_vertexrep, union_fields)
                 pending_non_ids.clear()
 
             # Handle the current document with index keys
             if index_tuple in index_to_position:
                 # Merge into existing document at that position
-                fuse_doc(merged_docs[index_to_position[index_tuple]], doc)
+                _fuse_doc(
+                    merged_docs[index_to_position[index_tuple]],
+                    doc,
+                    is_vertexrep,
+                    union_fields,
+                )
             else:
                 # First occurrence of this index tuple, add new document
-                merged_docs.append(copy_doc(doc))
+                merged_docs.append(_copy_doc(doc, is_vertexrep, union_fields))
                 index_to_position[index_tuple] = len(merged_docs) - 1
         else:
             # This is a document without index keys, accumulate it
@@ -216,7 +236,7 @@ def _fuse_group(
     if pending_non_ids and merged_docs:
         # Merge into last ID doc
         for pending in pending_non_ids:
-            fuse_doc(merged_docs[-1], pending)
+            _fuse_doc(merged_docs[-1], pending, is_vertexrep, union_fields)
     elif pending_non_ids:
         # No documents with index keys: merge all into a single document
         if is_vertexrep:
@@ -229,7 +249,7 @@ def _fuse_group(
         else:
             merged_doc = {}
         for pending in pending_non_ids:
-            fuse_doc(merged_doc, pending)
+            _fuse_doc(merged_doc, pending, is_vertexrep, union_fields)
         merged_docs.append(merged_doc)
 
     # Type narrowing: return type matches input type due to homogeneous list requirement
