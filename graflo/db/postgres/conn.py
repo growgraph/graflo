@@ -139,6 +139,9 @@ class PostgresConnection(PostgresBulkMixin, Connection):
             List of dictionaries, where each dictionary represents a row with column names as keys.
             Decimal values are converted to float for compatibility with graph databases.
 
+        A failed statement rolls the transaction back before the error is
+        raised, so the connection stays usable.
+
         Raises:
             QueryTimeoutError: The server cancelled the statement at
                 *timeout_s*; the transaction is rolled back.
@@ -162,12 +165,17 @@ class PostgresConnection(PostgresBulkMixin, Connection):
                     cursor.execute(query)
                 fetched = cursor.fetchall()
             except _psycopg2_extensions.QueryCanceledError as error:
-                if limit is None:
-                    raise
                 # The statement aborted the transaction; nothing else is usable
                 # until it ends, and ending it also drops the SET LOCAL.
                 self.conn.rollback()
+                if limit is None:
+                    raise
                 raise QueryTimeoutError(limit) from error
+            except Exception:
+                # Any failed statement aborts the transaction, and every later
+                # read on this connection would fail with it.
+                self.conn.rollback()
+                raise
             if previous is not None:
                 cursor.execute(
                     "SELECT set_config('statement_timeout', %s, true)", (previous,)

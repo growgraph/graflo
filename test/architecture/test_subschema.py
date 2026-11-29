@@ -296,3 +296,42 @@ def test_a_neighbour_is_admitted_with_the_edge_that_joins_it():
     assert len(edges) == 1
     (edge,) = edges
     assert set(edge[:2]) == vertices
+
+
+def _zoned_schema() -> Schema:
+    def zones() -> Field:
+        return Field(name="access_zones", type="LIST", item_type="INT", reserved=True)
+
+    return Schema(
+        metadata=GraphMetadata(name="zoned", version="1.0.0"),
+        core_schema=CoreSchema(
+            vertex_config=VertexConfig(
+                vertices=[
+                    Vertex(
+                        name=name,
+                        properties=[Field(name="key"), Field(name="note"), zones()],
+                        identity=["key"],
+                    )
+                    for name in ("a", "b")
+                ]
+            ),
+            edge_config=EdgeConfig(
+                edges=[Edge(source="a", target="b", relation="r", properties=[zones()])]
+            ),
+        ),
+    )
+
+
+def test_a_slice_never_names_a_reserved_field():
+    budget = Budget(max_elements=None, max_tokens=None, max_properties_per_vertex=1)
+
+    sliced, report = subschema(_zoned_schema(), ["a"], budget=budget)
+
+    core = sliced.core_schema
+    assert all(
+        not field.reserved
+        for name in core.vertex_config.vertex_set
+        for field in core.vertex_config[name].properties
+    )
+    assert all(not f.reserved for e in core.edge_config.edges for f in e.properties)
+    assert report.elided_properties == {"a": ["note"], "b": ["note"]}

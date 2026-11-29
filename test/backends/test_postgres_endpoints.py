@@ -197,3 +197,15 @@ def test_endpoint_columns_are_not_read_as_edge_properties() -> None:
 
     [edge] = schema.core_schema.edge_config.values()
     assert [field.name for field in edge.properties] == ["since"]
+
+
+def test_an_edge_table_no_write_created_reads_as_no_edges() -> None:
+    """Like an absent relationship type on a graph backend; no failing query."""
+    fake = _Pg(columns=[])
+
+    found = PostgresConnection.fetch_edges(
+        cast(Any, fake), "pair", "x", edge_type=TABLE, direction=EdgeDirection.ANY
+    )
+
+    assert found == []
+    assert fake.reads == []

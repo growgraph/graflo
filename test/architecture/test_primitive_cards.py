@@ -535,3 +535,20 @@ class TestSerialization:
             assert card.estimated_tokens > 0, (
                 f"{card.__class__.__name__} has zero tokens"
             )
+
+
+def test_cards_do_not_count_reserved_fields():
+    zones = Field(name="access_zones", type="LIST", item_type="INT", reserved=True)
+    vertex = Vertex(name="a", properties=[Field(name="key"), zones], identity=["key"])
+    edge = Edge(source="a", target="a", relation="r", properties=[zones])
+    schema = Schema(
+        metadata=GraphMetadata(name="zoned", version="1.0.0"),
+        core_schema=CoreSchema(
+            vertex_config=VertexConfig(vertices=[vertex]),
+            edge_config=EdgeConfig(edges=[edge]),
+        ),
+    )
+
+    assert build_vertex_card(vertex).property_count == 1
+    assert build_edge_card(edge).property_count == 0
+    assert build_card(schema).total_property_count == 1

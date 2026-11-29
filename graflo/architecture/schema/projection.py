@@ -177,6 +177,7 @@ def build_subschema(
     selection: SubschemaSelection,
     *,
     drop_properties: Mapping[str, set[str]] | None = None,
+    drop_reserved: bool = False,
 ) -> Schema:
     """Assemble a valid standalone ``Schema`` from *selection*.
 
@@ -186,6 +187,8 @@ def build_subschema(
         drop_properties: Vertex name -> property names to omit. Callers are
             responsible for never listing an identity-bearing field; dropping one
             yields a schema that validates but is wrong.
+        drop_reserved: Leave reserved fields out of every vertex and edge, for
+            a slice a reader is shown rather than one written through.
 
     Returns:
         Schema: a slice that round-trips through ``Schema.model_validate``.
@@ -198,10 +201,12 @@ def build_subschema(
         if vertex.name not in selection.surviving_vertices:
             continue
         copied = vertex.model_copy(deep=True)
-        omit = dropped.get(vertex.name)
-        if omit:
+        omit = dropped.get(vertex.name, set())
+        if omit or drop_reserved:
             copied.properties = [
-                field for field in copied.properties if field.name not in omit
+                field
+                for field in copied.properties
+                if field.name not in omit and not (drop_reserved and field.reserved)
             ]
         vertices.append(copied)
 
@@ -214,13 +219,17 @@ def build_subschema(
         },
         identity_from_all_properties=source_core.vertex_config.identity_from_all_properties,
     )
-    edge_config = source_core.edge_config.with_edges(
-        [
-            edge.model_copy(deep=True)
-            for edge in source_core.edge_config.edges
-            if edge.edge_id in selection.surviving_edge_ids
-        ]
-    )
+    edges = []
+    for edge in source_core.edge_config.edges:
+        if edge.edge_id not in selection.surviving_edge_ids:
+            continue
+        copied = edge.model_copy(deep=True)
+        if drop_reserved:
+            copied.properties = [
+                field for field in copied.properties if not field.reserved
+            ]
+        edges.append(copied)
+    edge_config = source_core.edge_config.with_edges(edges)
 
     return Schema(
         metadata=schema.metadata.model_copy(deep=True),

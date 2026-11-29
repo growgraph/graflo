@@ -27,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   already was; so is the access lift on NebulaGraph, which has no list properties.
 - PostgreSQL stores a `LIST` of `INT` or `UINT` as `BIGINT[]`, not `INTEGER[]`. Existing tables
   keep their column type.
+- Under a stamp, an attached record whose vertex holds another `replace` label than the stamp's
+  is not written; the write raises `WriteRefusal` (`zone-relabel`) after the rest of the batch.
+- `write_container` refuses a container with `attached` or `linear` rows instead of dropping
+  them.
+- `migrate_graph` refuses a sampled source schema with an `access_zones` or `sync_hash` field not
+  marked reserved; pass the governed schema as `schema=`.
 - A `Connection` subclass implements `_aggregate`; `aggregate` is now the base class's, and adds
   the guard.
 
@@ -85,6 +91,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read is refused instead.
 - ArangoDB: a walk applies its edge filters to every edge of a path; they were accepted and
   dropped.
+- `migrate_graph` copies reserved fields as each element stores them, and keeps them reserved
+  on the target; a lifted graph no longer fails to migrate for want of a stamp.
+- Schema cards and `subschema()` leave reserved fields out: not counted, not in a slice, not in
+  its elision report. `build_subschema(..., drop_reserved=)`.
+- PostgreSQL: a failed read rolls its transaction back, so later reads on the connection no longer
+  fail with it; an edge table no write has created reads as no edges.
 - ArangoDB: a walk follows each edge in its own direction (an undirected edge both ways) and reads
   a declared inverse name from the other end, reporting it under that name, as the other backends
   do.

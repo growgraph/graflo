@@ -1675,6 +1675,27 @@ class TestWriteGuard:
         ]
         assert writer.stats.attached["pump"].unmatched == 1
 
+    def test_an_attach_never_relabels_a_vertex_of_another_zone(self, monkeypatch):
+        from graflo.architecture.refusal import WriteRefusal
+
+        schema = lift_access(_pump_schema())
+        writer = DBWriter(schema=schema, ingestion_model=_pump_model(schema))
+        db = _GuardedDB({"pump": self.STORED_PUMPS})
+        gc = _attached(
+            [{"serial": "S1", "owner": "ann"}, {"serial": "S2", "owner": "bob"}]
+        )
+
+        with pytest.raises(WriteRefusal) as refused:
+            _guarded_write(monkeypatch, writer, gc, db, "attach", stamp=ZONE_1)
+
+        assert refused.value.check == "zone-relabel"
+        assert refused.value.subjects == ("'pump' record by_serial ['serial']=('S2',)",)
+        ((_class_name, docs),) = db.upserts
+        assert docs == [
+            {"serial": "S1", "owner": "ann", "access_zones": [1], "id": "c1"}
+        ]
+        assert writer.stats.attached["pump"].relabel == 1
+
     def test_an_extra_weight_is_never_copied_from_a_hidden_vertex(self, monkeypatch):
         schema = lift_access(_employment_schema())
         model = _employment_model(schema)

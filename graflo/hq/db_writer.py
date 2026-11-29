@@ -290,9 +290,35 @@ class DBWriter:
             GuardCoverageError: If a type of the schema lacks a field *guard*
                 names; nothing is written.
             WriteRefusal: ``exclusive-conflict``, for edges of an ``exclusive``
-                edge whose source already holds another target. Those edges
-                are not written; everything else in *gc* is.
+                edge whose source already holds another target; ``zone-relabel``,
+                for attached records that match a vertex whose ``merge: replace``
+                reserved field holds another value than the stamp's. Those
+                elements are not written; everything else in *gc* is.
         """
+        await self._write(gc, conn_conf, resource_name, stamp=stamp, guard=guard)
+
+    async def _write_trusted_copy(
+        self, gc: GraphContainer, conn_conf: DBConfig
+    ) -> None:
+        """Write *gc* as a copy of a graph, reserved values as each element carries them.
+
+        For :meth:`~graflo.hq.graph_engine.GraphEngine.migrate_graph` only: no
+        stamp is checked or applied, so the caller vouches that every reserved
+        value in *gc* was read from a graph written through stamps.
+        """
+        await self._write(gc, conn_conf, None, copy_reserved=True)
+
+    async def _write(
+        self,
+        gc: GraphContainer,
+        conn_conf: DBConfig,
+        resource_name: str | None,
+        *,
+        stamp: Mapping[str, Any] | None = None,
+        guard: FilterExpression | None = None,
+        copy_reserved: bool = False,
+    ) -> None:
+        """:meth:`write`; with *copy_reserved*, reserved values stay as carried."""
         # Checks that hold whatever the container holds run first, so a batch
         # that cast to nothing is refused like any other.
         if guard is not None:
@@ -300,7 +326,8 @@ class DBWriter:
             check_guard_coverage(self.schema, guard, conn_conf.connection_type)
         if gc.is_empty():
             return
-        check_stamp(gc, self.schema, stamp)
+        if not copy_reserved:
+            check_stamp(gc, self.schema, stamp)
         refuse_reserved_attributes(gc, self.schema)
         self._check_union(gc, conn_conf)
         self._check_single_valued(gc, conn_conf)
@@ -314,9 +341,10 @@ class DBWriter:
             else None
         )
 
-        apply_stamp(gc, self.schema, stamp, edges=False)
+        if not copy_reserved:
+            apply_stamp(gc, self.schema, stamp, edges=False)
         await self._push_vertices(gc, conn_conf)
-        await self._attach_vertices(gc, conn_conf, guard=guard)
+        relabels = await self._attach_vertices(gc, conn_conf, guard=guard)
         if resource is not None:
             # Joins each blank vertex to its siblings from the same cast. A
             # resource-less container carries its edges explicitly, and the join
@@ -328,8 +356,26 @@ class DBWriter:
         # Edges last: blank resolution and extra weights add rows and
         # attributes, and the stamp must win over both.
         refuse_reserved_attributes(gc, self.schema)
-        apply_stamp(gc, self.schema, stamp, vertices=False)
-        await self._push_edges(gc, conn_conf, resource, guard=guard)
+        if not copy_reserved:
+            apply_stamp(gc, self.schema, stamp, vertices=False)
+        relabel_refusal = (
+            WriteRefusal(
+                "attached records not written, each would relabel a vertex "
+                "another stamp labelled:\n" + "\n".join(relabels),
+                check="zone-relabel",
+                subjects=tuple(relabels),
+            )
+            if relabels
+            else None
+        )
+        try:
+            await self._push_edges(gc, conn_conf, resource, guard=guard)
+        except WriteRefusal as refusal:
+            if relabel_refusal is not None:
+                refusal.add_note(str(relabel_refusal))
+            raise
+        if relabel_refusal is not None:
+            raise relabel_refusal
 
     def delete_vertices(
         self, conn_conf: DBConfig, vertex: str, key_docs: list[dict[str, Any]]
@@ -584,7 +630,7 @@ class DBWriter:
         conn_conf: DBConfig,
         *,
         guard: FilterExpression | None = None,
-    ) -> None:
+    ) -> list[str]:
         """Write attached records onto the vertices their secondary identity finds.
 
         Each record is looked up by the identity ``gc.attached_by`` names for its
@@ -596,6 +642,14 @@ class DBWriter:
         writing the record onto each vertex it keeps. A vertex *guard* hides is
         never matched. A dry run only counts.
 
+        A record whose type has a reserved ``merge: replace`` field is written
+        only onto a vertex that field already holds the stamp's value on: an
+        attach links a record to a vertex, and never relabels another writer's
+        vertex. Others are not written.
+
+        Returns:
+            One line per record refused that way.
+
         Raises:
             ValueError: If an attached class has no selector in ``gc.attached_by``.
             AmbiguousEndpointError: on several matches under the ``error`` policy;
@@ -606,7 +660,7 @@ class DBWriter:
 
         async def _resolve_one(
             vcol: str, docs: list[dict]
-        ) -> tuple[str, str, list[dict[str, Any]], AttachStats]:
+        ) -> tuple[str, str, list[dict[str, Any]], AttachStats, list[str]]:
             selector = gc.attached_by.get(vcol)
             if selector is None:
                 raise ValueError(
@@ -614,10 +668,10 @@ class DBWriter:
                     "found by."
                 )
             if self.dry:
-                return vcol, selector, [], AttachStats(documents=len(docs))
+                return vcol, selector, [], AttachStats(documents=len(docs)), []
             async with self._db_semaphore(conn_conf):
 
-                def _sync() -> tuple[list[dict[str, Any]], AttachStats]:
+                def _sync() -> tuple[list[dict[str, Any]], AttachStats, list[str]]:
                     with self._connection(conn_conf) as db:
                         return self._resolve_attached(
                             db,
@@ -629,11 +683,15 @@ class DBWriter:
                             guard=guard,
                         )
 
-                filled, stats = await asyncio.to_thread(_sync)
-            return vcol, selector, filled, stats
+                filled, stats, refused = await asyncio.to_thread(_sync)
+            return vcol, selector, filled, stats, refused
 
         async def _upsert_one(
-            vcol: str, selector: str, filled: list[dict[str, Any]], stats: AttachStats
+            vcol: str,
+            selector: str,
+            filled: list[dict[str, Any]],
+            stats: AttachStats,
+            _refused: list[str],
         ) -> None:
             if filled:
                 async with AsyncExitStack() as stack:
@@ -655,6 +713,7 @@ class DBWriter:
             [_resolve_one(vcol, docs) for vcol, docs in gc.attached.items() if docs]
         )
         await asyncio.gather(*[_upsert_one(*entry) for entry in resolved])
+        return [line for *_, refused in resolved for line in refused]
 
     def _resolve_attached(
         self,
@@ -666,11 +725,12 @@ class DBWriter:
         conn_conf: DBConfig,
         policy: EndpointAmbiguityPolicy,
         guard: FilterExpression | None = None,
-    ) -> tuple[list[dict[str, Any]], AttachStats]:
+    ) -> tuple[list[dict[str, Any]], AttachStats, list[str]]:
         """Resolve one class's attached records to the rows to upsert.
 
-        Returns the rows, fused one per vertex and keyed like their owners, and
-        the counts; ``written`` is left for the upsert to set.
+        Returns the rows, fused one per vertex and keyed like their owners, the
+        counts (``written`` is left for the upsert to set), and one line per
+        record refused because it would relabel the vertex it matched.
 
         Raises:
             AmbiguousEndpointError: on several matches under the ``error`` policy.
@@ -684,6 +744,15 @@ class DBWriter:
         match_keys = tuple(keys.vertex_fields(vcol, match_fields))
         identity_keys = tuple(keys.vertex_fields(vcol, identity_fields))
         stored_docs = keys.vertex_docs(vcol, docs)
+        # Replace-mode labels: a record carries the stamp's value (applied
+        # before), and is written only where the vertex already holds it.
+        labels = [
+            field.name
+            for field in self.schema.core_schema.vertex_config.properties(vcol)
+            if field.reserved and field.set_by == "stamp" and field.merge == "replace"
+        ]
+        label_keys = tuple(keys.vertex_fields(vcol, labels))
+        refused: list[str] = []
 
         resolvable = [key_tuple(doc, match_keys) is not None for doc in stored_docs]
         found: dict[int, list[dict[str, Any]]] = {}
@@ -692,7 +761,7 @@ class DBWriter:
                 vc.vertex_dbname(vcol),
                 stored_docs,
                 match_keys,
-                identity_keys,
+                (*identity_keys, *label_keys),
                 **_guard_kwargs(guard),
             )
 
@@ -723,22 +792,50 @@ class DBWriter:
                     f"{selector} {list(match_keys)}={key_tuple(doc, match_keys)}."
                 ),
             )
+            # Selection projects onto the identity; the labels are read off the
+            # match each selected identity came from.
+            stored_labels = {
+                key_tuple(match, identity_keys): match for match in matches
+            }
+            relabelled = [
+                identity
+                for identity in selected
+                if any(
+                    not _same_label(
+                        stored_labels[key_tuple(identity, identity_keys)].get(stored),
+                        stored_docs[position].get(stored),
+                    )
+                    for stored in label_keys
+                )
+            ]
+            if relabelled:
+                stats.relabel += 1
+                refused.append(
+                    f"'{vcol}' record {selector} "
+                    f"{list(match_keys)}={key_tuple(stored_docs[position], match_keys)}"
+                )
+                continue
             if selected:
                 stats.attached += 1
             filled.extend(
-                {**doc, **keys.logical_vertex_doc(vcol, identity)}
+                {
+                    **doc,
+                    **keys.logical_vertex_doc(
+                        vcol, {k: identity[k] for k in identity_keys if k in identity}
+                    ),
+                }
                 for identity in selected
             )
 
         if not filled:
-            return filled, stats
+            return filled, stats, refused
         # Records landing on one vertex become one row, later records winning:
         # a batch upsert may not touch the same row twice.
         ctx = self.context(conn_conf)
         filled = fuse_doc_basis(filled, tuple(identity_fields), union_fields(ctx, vcol))
         # Keyed as their owners were when written.
         mirror_default_identity(ctx, vcol, filled)
-        return filled, stats
+        return filled, stats, refused
 
     def _upsert_attached(
         self, db: Any, vcol: str, filled: list[dict[str, Any]], *, conn_conf: DBConfig
@@ -1390,6 +1487,13 @@ def _text_key(doc: Any, fields: Sequence[str]) -> KeyTuple | None:
 def _guard_kwargs(guard: FilterExpression | None) -> dict[str, Any]:
     """``{"guard": guard}`` for a lookup, or nothing when there is no guard."""
     return {"guard": guard} if guard is not None else {}
+
+
+def _same_label(stored: Any, stamped: Any) -> bool:
+    """Whether a stored reserved value is the stamp's: as sets, for lists."""
+    if isinstance(stored, (list, tuple)) and isinstance(stamped, (list, tuple)):
+        return set(stored) == set(stamped)
+    return stored == stamped
 
 
 def check_stamp(

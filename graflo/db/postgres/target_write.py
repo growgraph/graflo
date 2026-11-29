@@ -717,17 +717,24 @@ def _endpoint_fields(
 
 
 def _edge_table_columns(conn: Any, pg_schema: str, table: str) -> frozenset[str]:
-    """Column names of *table*, read from the catalogue once per connection."""
+    """Column names of *table*, empty when the catalogue has no such table.
+
+    Read from the catalogue once per connection while the table exists; an
+    absent table is asked about again, since a write may create it.
+    """
     cache: dict[str, frozenset[str]] = conn.__dict__.setdefault(
         "_edge_table_column_cache", {}
     )
-    if table not in cache:
-        cache[table] = frozenset(
-            str(column["name"])
-            for column in conn.get_table_columns(table, schema_name=pg_schema)
-            if column.get("name")
-        )
-    return cache[table]
+    if table in cache:
+        return cache[table]
+    columns = frozenset(
+        str(column["name"])
+        for column in conn.get_table_columns(table, schema_name=pg_schema)
+        if column.get("name")
+    )
+    if columns:
+        cache[table] = columns
+    return columns
 
 
 def _edge_weight_columns_from_schema(
@@ -1399,6 +1406,8 @@ class PostgresTargetWriteMixin:
         so the inbound branch is not a sequential scan. *timeout_s* is the
         ``statement_timeout`` of the read.
 
+        An edge table the catalogue does not list reads as no edges.
+
         Raises:
             NotImplementedError: When either endpoint has a composite identity,
                 which one address cannot name.
@@ -1409,7 +1418,11 @@ class PostgresTargetWriteMixin:
             )
         pg_schema = _pg_schema_name(self.config)
         columns = _edge_table_columns(self, pg_schema, edge_type)
-        if columns and not EDGE_ENDPOINT_COLUMNS <= columns:
+        if not columns:
+            # A declared edge no write has created a table for has no edges,
+            # as an absent relationship type reads empty on a graph backend.
+            return []
+        if not EDGE_ENDPOINT_COLUMNS <= columns:
             raise NotImplementedError(
                 f"PostgreSQL edge table {edge_type!r} stores an endpoint with a "
                 "composite identity, and an edge query addresses a vertex by one "

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from graflo.architecture.graph_types import GraphContainer
 from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.edge import Edge, EdgeConfig
@@ -145,3 +147,86 @@ def test_migrate_graph_moves_vertices_and_edges_between_file_backends(
         edges = conn.fetch_all_edges("person", "person", "knows")
     assert sorted(doc["name"] for doc in people) == ["Alice", "Bob"]
     assert len(edges) == 1
+
+
+def _lifted_source(tmp_path):
+    """A file backend holding a lifted graph: Alice in zone 1, Bob in zone 2."""
+    import asyncio
+
+    from graflo.architecture.contract.ingestion import IngestionModel
+    from graflo.connections.graflo_backend import GraFloBackendConfig
+    from graflo.db.manager import ConnectionManager
+    from graflo.hq.db_writer import DBWriter
+    from test.access_lift import lift_access
+
+    schema = _sample_schema()
+    schema.core_schema.edge_config = EdgeConfig(
+        edges=[Edge(source="person", target="person", relation="knows")]
+    )
+    schema = lift_access(schema)
+    source = GraFloBackendConfig(output_dir=tmp_path / "source")
+    with ConnectionManager(connection_config=source) as conn:
+        conn.init_db(schema, recreate_schema=True)
+    model = IngestionModel(resources=[])
+    model.finish_init(schema.core_schema)
+    for key, name, zone in (("1", "Alice", 1), ("2", "Bob", 2)):
+        asyncio.run(
+            DBWriter(schema=schema, ingestion_model=model).write(
+                GraphContainer(vertices={"person": [{"id": key, "name": name}]}),
+                source,
+                None,
+                stamp={"access_zones": [zone]},
+            )
+        )
+    return schema, source
+
+
+def test_a_migration_copies_every_label_and_keeps_the_field_reserved(tmp_path):
+    from graflo.connections.graflo_backend import GraFloBackendConfig
+    from graflo.db.manager import ConnectionManager
+
+    _schema, source = _lifted_source(tmp_path)
+    target = GraFloBackendConfig(output_dir=tmp_path / "target")
+
+    GraphEngine(target_db_flavor=DBType.GRAFLO_BACKEND).migrate_graph(
+        source, target, recreate_schema=True
+    )
+
+    with ConnectionManager(connection_config=target) as conn:
+        zones = {d["id"]: d["access_zones"] for d in conn.fetch_all_docs("person")}
+        stored = conn.introspect_graph_schema()
+    assert zones == {"1": [1], "2": [2]}
+    (field,) = [
+        f
+        for f in stored.core_schema.vertex_config.properties("person")
+        if f.name == "access_zones"
+    ]
+    assert field.reserved
+
+
+def test_an_unmarked_label_in_an_introspected_schema_is_refused(tmp_path):
+    from graflo.connections.graflo_backend import GraFloBackendConfig
+    from graflo.db.manager import ConnectionManager
+
+    governed, source = _lifted_source(tmp_path)
+    target = GraFloBackendConfig(output_dir=tmp_path / "target")
+    unmarked = governed.model_copy(deep=True)
+    for vertex in unmarked.core_schema.vertex_config.vertices:
+        for field in vertex.properties:
+            field.reserved = False
+    engine = GraphEngine(target_db_flavor=DBType.GRAFLO_BACKEND)
+
+    with (
+        patch.object(
+            GraphEngine,
+            "_introspect_and_export_from_graph",
+            return_value=(unmarked, GraphContainer()),
+        ),
+        pytest.raises(ValueError, match=r"person\.access_zones"),
+    ):
+        engine.migrate_graph(source, target, recreate_schema=True)
+
+    engine.migrate_graph(source, target, recreate_schema=True, schema=governed)
+    with ConnectionManager(connection_config=target) as conn:
+        zones = {d["id"]: d["access_zones"] for d in conn.fetch_all_docs("person")}
+    assert zones == {"1": [1], "2": [2]}

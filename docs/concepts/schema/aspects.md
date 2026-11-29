@@ -307,6 +307,12 @@ to, attaches onto or copies from a vertex the guard hides:
 await writer.write(container, conn_conf, "messages", stamp=stamp, guard=guard)
 ```
 
+An attached record lands only on a vertex whose `replace` label already equals
+the stamp's: attaching links a record to a vertex and never relabels another
+writer's vertex. Other attached records are not written, the rest of the batch
+is, and the write raises `WriteRefusal` with check `zone-relabel`, one subject
+per refused record.
+
 An ingest stamps and guards per record: the caller passes
 `IngestionParams(stamp_for=..., guard_for=...)`, each called with the
 resource name and a record, and what a record casts to is written with that

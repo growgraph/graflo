@@ -86,6 +86,7 @@ RefusalKind = Literal[
     "reserved-field",
     # ── write ────────────────────────────────────────────────────────────────
     "exclusive-conflict",
+    "zone-relabel",
 ]
 
 #: What each refusal kind means, one line each.
@@ -146,6 +147,7 @@ REFUSAL_KINDS: dict[RefusalKind, str] = {
     "field-type-declaration": "a field type declaration names a field that does not exist",
     "reserved-field": "a reserved field name is used",
     "exclusive-conflict": "an exclusive edge's source already holds another target",
+    "zone-relabel": "an attached record would relabel a vertex another stamp labelled",
 }
 
 
@@ -185,7 +187,7 @@ class OpRefusal(Refusal):
 
 
 class WriteRefusal(Refusal):
-    """Edges a write did not store because the stored graph forbids them."""
+    """Elements a write did not store because the stored graph forbids them."""
 
     def __init__(
         self, message: str, *, check: RefusalKind, subjects: tuple[str, ...] = ()
