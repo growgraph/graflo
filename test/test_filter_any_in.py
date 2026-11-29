@@ -54,12 +54,7 @@ def test_any_in_evaluates_in_python(doc: dict, expected: bool) -> None:
 
 @pytest.mark.parametrize(
     "kind",
-    [
-        ExpressionFlavor.AQL,
-        ExpressionFlavor.NGQL,
-        ExpressionFlavor.GSQL,
-        ExpressionFlavor.SQL,
-    ],
+    [ExpressionFlavor.NGQL],
 )
 def test_any_in_is_refused_where_it_is_not_rendered(kind: ExpressionFlavor) -> None:
     with pytest.raises(ValueError, match="ANY_IN"):
@@ -71,7 +66,38 @@ def test_any_in_inside_a_composite_is_refused_too() -> None:
     assert expr is not None
 
     with pytest.raises(ValueError, match="ANY_IN"):
-        expr(doc_name="d", kind=ExpressionFlavor.AQL)
+        expr(doc_name="d", kind=ExpressionFlavor.NGQL)
+
+
+def test_any_in_renders_a_null_safe_array_comparison_for_aql() -> None:
+    params = BoundParams(ExpressionFlavor.AQL)
+
+    rendered = _zones(1, 2)(doc_name="v", kind=ExpressionFlavor.AQL, params=params)
+
+    assert rendered == '(v["zones"] || []) ANY IN @f0'
+    assert params.values == {"f0": [1, 2]}
+
+
+def test_any_in_overlaps_a_typed_array_in_sql() -> None:
+    params = BoundParams(ExpressionFlavor.SQL)
+
+    rendered = _zones(1, 2)(kind=ExpressionFlavor.SQL, params=params)
+
+    # `&&` needs one element type; zone ids are 64-bit.
+    assert rendered == '"zones" && %(f0)s::bigint[]'
+    assert params.values == {"f0": [1, 2]}
+    assert _zones(3)(kind=ExpressionFlavor.SQL) == '"zones" && ARRAY[3]::bigint[]'
+
+
+def test_sql_any_in_refuses_members_of_mixed_types() -> None:
+    mixed = FilterExpression(
+        kind="leaf",
+        field="tags",
+        cmp_operator=ComparisonOperator.ANY_IN,
+        value=[[1, "a"]],
+    )
+    with pytest.raises(ValueError, match="integers or strings"):
+        mixed(kind=ExpressionFlavor.SQL)
 
 
 def test_conjoin_skips_none_and_keeps_a_single_operand() -> None:

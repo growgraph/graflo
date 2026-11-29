@@ -19,6 +19,7 @@ from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
 from graflo.connections.onto import (
     ArangoConfig,
+    NebulaConfig,
     Neo4jConfig,
     PostgresConfig,
     TigergraphConfig,
@@ -1738,8 +1739,6 @@ class TestWriteGuard:
                 db,
                 "located",
                 guard=_zone_guard(1),
-                conn_conf=ArangoConfig(
-                    uri="http://localhost:8529", username="root", password="x"
-                ),
+                conn_conf=NebulaConfig(uri="http://localhost:9669"),
             )
         assert db.upserts == [] and db.edge_inserts == [] and db.guards == []

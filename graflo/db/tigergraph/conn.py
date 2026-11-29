@@ -10,9 +10,10 @@ from __future__ import annotations
 import contextlib
 import logging
 import re
+from collections.abc import Sequence
 from typing import Any
 
-from graflo.architecture.graph_types import Index
+from graflo.architecture.graph_types import EdgeDirection, GraphContainer, Index
 from graflo.architecture.schema import Schema
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.vertex import FieldType, VertexConfig
@@ -49,6 +50,7 @@ from graflo.db.tigergraph.token_cache import (
 from graflo.db.util import (
     load_tigergraph_identifier_rules as _load_tigergraph_identifier_rules,
 )
+from graflo.filter.onto import FilterExpression
 from graflo.onto import DBType
 
 logger = logging.getLogger(__name__)
@@ -83,6 +85,9 @@ class TigerGraphConnection(Connection):
     # Reads are not handed a server-side time limit, so ``timeout_s`` is
     # accepted and ignored.
     supports_query_timeout = False
+    #: A guarded document read or lookup runs as interpreted GSQL; the default
+    #: walk applies the guard to every edge row and endpoint it reads.
+    supports_read_guard = True
 
     def __init__(self, config: TigergraphConfig):
         super().__init__()
@@ -606,7 +611,37 @@ class TigerGraphConnection(Connection):
     ):
         if guard is not None:
             self.require_read_guard()
-        return self._data.resolve_vertices(*args, **kwargs)
+        return self._data.resolve_vertices(*args, guard=guard, **kwargs)
+
+    def _graph_neighbors(
+        self,
+        vertex_type: str,
+        key: str | dict[str, Any],
+        *,
+        hops: int = 1,
+        direction: EdgeDirection = EdgeDirection.OUT,
+        edge_types: Sequence[str] | None = None,
+        filters: Any | None = None,
+        limit: int | None = None,
+        schema: Schema | None = None,
+        guard: FilterExpression | None = None,
+        timeout_s: float | None = None,
+    ) -> GraphContainer:
+        """The default breadth-first walk, with *guard* applied to every element."""
+        from graflo.db.traversal import bfs_neighbors
+
+        return bfs_neighbors(
+            self,
+            anchor_type=vertex_type,
+            anchor_key=key,
+            hops=hops,
+            direction=direction,
+            edge_types=edge_types,
+            filters=filters,
+            limit=limit,
+            schema=schema,
+            guard=guard,
+        )
 
     def delete_vertices(self, *args, **kwargs):
         return self._data.delete_vertices(*args, **kwargs)
@@ -614,7 +649,7 @@ class TigerGraphConnection(Connection):
     def delete_edges(self, *args, **kwargs):
         return self._data.delete_edges(*args, **kwargs)
 
-    def aggregate(self, *args, timeout_s: float | None = None, **kwargs):
+    def _aggregate(self, *args, timeout_s: float | None = None, **kwargs):
         return self._data.aggregate(*args, **kwargs)
 
     def keep_absent_documents(self, *args, **kwargs):

@@ -110,7 +110,13 @@ class ComparisonOperator(BaseEnum):
 
 #: Flavors that render :attr:`ComparisonOperator.ANY_IN`.
 _ANY_IN_FLAVORS: frozenset[ExpressionFlavor] = frozenset(
-    {ExpressionFlavor.CYPHER, ExpressionFlavor.PYTHON}
+    {
+        ExpressionFlavor.AQL,
+        ExpressionFlavor.CYPHER,
+        ExpressionFlavor.GSQL,
+        ExpressionFlavor.PYTHON,
+        ExpressionFlavor.SQL,
+    }
 )
 
 
@@ -381,6 +387,12 @@ class FilterExpression(ConfigBaseModel):
             update={"deps": [dep.rename_fields(renames) for dep in self.deps]}
         )
 
+    def uses(self, operator: ComparisonOperator) -> bool:
+        """Whether a leaf of this expression compares with *operator*."""
+        if self.kind == "leaf":
+            return self.cmp_operator == operator
+        return any(dep.uses(operator) for dep in self.deps)
+
     def fields(self) -> set[str]:
         """Every field a leaf of this expression names."""
         if self.kind == "leaf":
@@ -573,6 +585,12 @@ class FilterExpression(ConfigBaseModel):
         if self.cmp_operator == ComparisonOperator.IS_NOT_NULL:
             return f"{doc_name}[{self._graph_literal(self.field)}] != null"
         const = self._cast_value(params)
+        if self.cmp_operator == ComparisonOperator.ANY_IN:
+            if self.field is None:
+                raise ValueError("ANY_IN needs a field")
+            # A missing list holds no member, so it never matches.
+            stored = f"{doc_name}[{self._graph_literal(self.field)}]"
+            return f"({stored} || []) ANY IN {const}"
         lemma = f"{self.cmp_operator} {const}"
         if self._query_unary_op() is not None:
             lemma = f"{self._query_unary_op()} {lemma}"
@@ -624,6 +642,19 @@ class FilterExpression(ConfigBaseModel):
         return lemma
 
     def _cast_tigergraph(self, doc_name: str) -> str:
+        if self.cmp_operator == ComparisonOperator.ANY_IN:
+            # GSQL binds no parameters, so members are written as literals:
+            # integers only, which need no escaping.
+            members = self._in_members()
+            if not all(isinstance(v, int) and not isinstance(v, bool) for v in members):
+                raise ValueError(
+                    f"ANY_IN on {self.field!r} takes integers in GSQL, not {members!r}"
+                )
+            stored = self._dotted(doc_name, "gsql")
+            if not members:
+                return "false"
+            tests = " OR ".join(f"{stored}.contains({int(v)})" for v in members)
+            return f"({tests})"
         if self.cmp_operator == ComparisonOperator.IS_NULL:
             return f"{self._dotted(doc_name, 'gsql')} IS NULL"
         if self.cmp_operator == ComparisonOperator.IS_NOT_NULL:
@@ -668,6 +699,8 @@ class FilterExpression(ConfigBaseModel):
             return f"{quoted} IS NULL"
         if self.cmp_operator == ComparisonOperator.IS_NOT_NULL:
             return f"{quoted} IS NOT NULL"
+        if self.cmp_operator == ComparisonOperator.ANY_IN:
+            return f"{quoted} && {self._sql_array(params)}"
         if self.cmp_operator == ComparisonOperator.IN:
             members = self._in_members()
             if not members:
@@ -695,6 +728,27 @@ class FilterExpression(ConfigBaseModel):
             return f"{quoted} {op_str} {params.bind(value)}"
         return f"{quoted} {op_str} {self._sql_literal(value)}"
 
+    def _sql_array(self, params: BoundParams | None) -> str:
+        """The ``ANY_IN`` members as a typed PostgreSQL array.
+
+        ``&&`` compares arrays of one element type, so the array is cast to the
+        column's: ``bigint[]`` for integers, ``text[]`` for strings.
+        """
+        members = self._in_members()
+        if all(isinstance(v, int) and not isinstance(v, bool) for v in members):
+            cast = "bigint[]"
+        elif all(isinstance(v, str) for v in members):
+            cast = "text[]"
+        else:
+            raise ValueError(
+                f"ANY_IN on {self.field!r} takes integers or strings in SQL, "
+                f"not {members!r}"
+            )
+        if params is not None:
+            return f"{params.bind(list(members))}::{cast}"
+        rendered = ", ".join(self._sql_literal(v) for v in members)
+        return f"ARRAY[{rendered}]::{cast}"
+
     def _cast_restpp(self, field_types: dict[str, Any] | None = None) -> str:
         if not self.field:
             return ""
@@ -702,10 +756,11 @@ class FilterExpression(ConfigBaseModel):
             return f'{self.field}=""'
         if self.cmp_operator == ComparisonOperator.IS_NOT_NULL:
             return f'{self.field}!=""'
-        if self.cmp_operator == ComparisonOperator.IN:
+        if self.cmp_operator in (ComparisonOperator.IN, ComparisonOperator.ANY_IN):
             # The REST filter syntax compares one attribute with one value.
             raise ValueError(
-                f"IN on {self.field!r} is not expressible as a TigerGraph REST filter"
+                f"{self.cmp_operator} on {self.field!r} is not expressible as a "
+                "TigerGraph REST filter"
             )
         if self.cmp_operator == ComparisonOperator.EQ:
             op_str = "="

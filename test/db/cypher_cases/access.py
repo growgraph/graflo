@@ -1,5 +1,4 @@
-"""Read guards, scoped deletes and union-merged zones, shared by the Neo4j and
-FalkorDB suites.
+"""Read guards, scoped deletes and union-merged zones, shared by the live suites.
 
 A diamond whose short path crosses a hidden vertex: ``a -> h -> d`` and
 ``a -> b -> c -> d``, with ``h`` in a zone the reader does not open. A second
@@ -27,6 +26,7 @@ from graflo.db.guard import GuardCoverageError
 from graflo.db.manager import ConnectionManager
 from graflo.filter.onto import ComparisonOperator, FilterExpression
 from graflo.hq.db_writer import DBWriter
+from graflo.onto import AggregationType
 
 OPEN, HIDDEN = 1, 2
 NEXT = ("Node", "Node", "next")
@@ -184,6 +184,51 @@ def test_a_guard_over_an_edge_that_was_not_lifted_is_refused(conn_conf, diamond)
 
     assert refused.value.uncovered == ("Node-cites-Node",)
     assert _reached(conn_conf, unlifted, 2, None) == {"b", "c", "h", "d"}
+
+
+def test_a_hidden_endpoint_behind_a_visible_edge_is_not_reached(conn_conf, diamond):
+    """An edge the reader may see does not reveal an endpoint it may not."""
+    write_zone(conn_conf, diamond, ["x"], [], HIDDEN)
+    write_zone(conn_conf, diamond, [], [("a", "x")], OPEN)
+
+    def walk(guard) -> GraphContainer:
+        with ConnectionManager(connection_config=conn_conf) as db:
+            return db.graph_neighbors(
+                "Node",
+                "a",
+                hops=1,
+                direction=EdgeDirection.OUT,
+                schema=diamond,
+                guard=guard,
+            )
+
+    guarded, unguarded = walk(zones_guard({OPEN})), walk(None)
+
+    assert {doc["key"] for doc in guarded.vertices.get("Node", [])} == {"b"}
+    assert len(guarded.edges.get(NEXT, [])) == 1
+    assert {doc["key"] for doc in unguarded.vertices.get("Node", [])} == {"b", "h", "x"}
+
+
+def test_nodes_and_counts_see_only_the_visible(conn_conf, diamond):
+    guard = zones_guard({OPEN})
+    on_h = ["==", "h", "key"]
+    with ConnectionManager(connection_config=conn_conf) as db:
+        storage = diamond.resolve_db_aware(db.flavor).vertex_config.vertex_dbname(
+            "Node"
+        )
+        visible = db.nodes("Node", schema=diamond, guard=guard)
+        everything = db.nodes("Node", schema=diamond)
+        hidden_by_key = db.nodes("Node", schema=diamond, filters=on_h, guard=guard)
+        counted = db.aggregate(storage, AggregationType.COUNT, guard=guard)
+        counted_all = db.aggregate(storage, AggregationType.COUNT)
+        counted_h = db.aggregate(
+            storage, AggregationType.COUNT, filters=on_h, guard=guard
+        )
+
+    assert sorted(doc["key"] for doc in visible) == ["a", "b", "c", "d"]
+    assert sorted(doc["key"] for doc in everything) == ["a", "b", "c", "d", "h"]
+    assert hidden_by_key == []
+    assert (counted, counted_all, counted_h) == (4, 5, 0)
 
 
 def test_a_hidden_vertex_is_never_matched(conn_conf, diamond):

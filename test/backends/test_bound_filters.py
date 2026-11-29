@@ -56,7 +56,7 @@ def test_arango_binds_filter_values() -> None:
     conn = cast(Any, fake)
 
     ArangoConnection.fetch_docs(conn, "people", filters=FILTER)
-    ArangoConnection.aggregate(conn, "people", AggregationType.COUNT, filters=FILTER)
+    ArangoConnection._aggregate(conn, "people", AggregationType.COUNT, filters=FILTER)
     ArangoConnection.fetch_edges(conn, "people", "1", edge_type="knows", filters=FILTER)
     ArangoConnection.fetch_present_documents(
         conn, [{"name": HOSTILE}], "people", ["name"]
@@ -101,7 +101,7 @@ def test_falkordb_binds_filter_values() -> None:
     FalkordbConnection.fetch_edges(
         conn, "Person", "1", edge_type="KNOWS", filters=FILTER
     )
-    FalkordbConnection.aggregate(conn, "Person", AggregationType.COUNT, filters=FILTER)
+    FalkordbConnection._aggregate(conn, "Person", AggregationType.COUNT, filters=FILTER)
 
     fake.assert_bound()
 
@@ -137,7 +137,7 @@ def test_memgraph_binds_filter_values() -> None:
     MemgraphConnection.fetch_edges(
         conn, "Person", "1", edge_type="KNOWS", filters=FILTER
     )
-    MemgraphConnection.aggregate(conn, "Person", AggregationType.COUNT, filters=FILTER)
+    MemgraphConnection._aggregate(conn, "Person", AggregationType.COUNT, filters=FILTER)
 
     fake.assert_bound()
 
@@ -203,7 +203,7 @@ def test_postgres_binds_filter_values() -> None:
     conn = cast(Any, fake)
 
     PostgresConnection.fetch_docs(conn, "person", filters=FILTER)
-    PostgresConnection.aggregate(conn, "person", AggregationType.COUNT, filters=FILTER)
+    PostgresConnection._aggregate(conn, "person", AggregationType.COUNT, filters=FILTER)
     PostgresConnection.fetch_edges(
         conn,
         "person",

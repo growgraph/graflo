@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   already was; so is the access lift on NebulaGraph, which has no list properties.
 - PostgreSQL stores a `LIST` of `INT` or `UINT` as `BIGINT[]`, not `INTEGER[]`. Existing tables
   keep their column type.
+- A `Connection` subclass implements `_aggregate`; `aggregate` is now the base class's, and adds
+  the guard.
 
 ### Added
 
@@ -41,6 +43,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `graflo.architecture.evolution.layout`: `layout_payload` and `format_manifest`.
 - `Connection.check_guard_coverage(schema, guard)` and `graflo.db.guard`.
 - `graflo.architecture.schema.identity_only`: `identity_only_vertex`, `identity_only_edge`.
+- Memgraph applies a read guard (`supports_read_guard`) on every node and relationship of a walk
+  and on document reads.
+- ArangoDB applies a read guard: on the anchor, and through `PRUNE` and `FILTER` on every vertex
+  and edge of a walk, so nothing is reached through a hidden element; document reads conjoin it.
+- PostgreSQL applies a read guard: rendered in SQL on document reads, and on every edge row and
+  endpoint of the default walk.
+- TigerGraph applies a read guard: a guarded document read or lookup runs as interpreted GSQL,
+  and the default walk checks every edge row and endpoint; unguarded reads stay on REST++.
+- `Connection.nodes(vertex_type, schema=, filters=, guard=, limit=)`: the vertices of one type
+  matching a filter, in logical names, on every backend.
+- `Connection.aggregate(..., guard=)`: counts, groups and aggregates only what the guard admits.
+- TigerGraph answers a filtered ungrouped COUNT, as interpreted GSQL.
+- `FilterExpression.uses(operator)`.
+- `ANY_IN` renders in GSQL as `contains` tests (integers only); a REST++ filter refuses it.
+- `ANY_IN` renders in AQL (`(doc.f || []) ANY IN @p`) and SQL (`"f" && %(p)s::bigint[]`, or
+  `text[]` for strings).
 
 ### Changed
 
@@ -65,6 +83,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A lone `s` after an acronym is its plural: `userIDs` is `user_ids`, `URLs` is `urls`.
 - A guarded traversal through an edge that was not lifted no longer finds nothing silently; the
   read is refused instead.
+- ArangoDB: a walk applies its edge filters to every edge of a path; they were accepted and
+  dropped.
+- ArangoDB: a walk follows each edge in its own direction (an undirected edge both ways) and reads
+  a declared inverse name from the other end, reporting it under that name, as the other backends
+  do.
 - Neo4j, Memgraph and FalkorDB: a walk that goes hop by hop no longer sends a pattern for a directed
   edge reached at the end it cannot be followed from; direction is read from each hop's vertex, as
   the default walk reads it.

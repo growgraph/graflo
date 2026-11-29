@@ -105,7 +105,7 @@ def test_a_cypher_backend_groups_every_function(connection) -> None:
         [{"group_key": "a", "agg_value": 3}, {"group_key": None, "agg_value": None}]
     )
 
-    result = connection.aggregate(
+    result = connection._aggregate(
         cast(Any, fake), "Item", MAX, discriminant="kind", aggregated_field="price"
     )
 
@@ -118,7 +118,7 @@ def test_a_cypher_backend_groups_every_function(connection) -> None:
 def test_a_cypher_backend_returns_sorted_unique_values(connection) -> None:
     fake = _Cypher([{"agg_value": ["b", "a"]}])
 
-    result = connection.aggregate(
+    result = connection._aggregate(
         cast(Any, fake), "Item", SORTED_UNIQUE, aggregated_field="name"
     )
 
@@ -142,7 +142,7 @@ def test_memgraph_groups_every_function() -> None:
     fake = _Cypher([])
     cast(Any, fake).conn = type("C", (), {"cursor": lambda _self: _Cursor()})()
 
-    result = MemgraphConnection.aggregate(
+    result = MemgraphConnection._aggregate(
         cast(Any, fake), "Item", AVERAGE, discriminant="kind", aggregated_field="p"
     )
 
@@ -164,7 +164,7 @@ def test_nebula_counts_into_an_int() -> None:
         },
     )()
 
-    assert NebulaConnection.aggregate(cast(Any, fake), "Person", COUNT) == 7
+    assert NebulaConnection._aggregate(cast(Any, fake), "Person", COUNT) == 7
 
 
 def test_arango_groups_into_a_mapping(monkeypatch) -> None:
@@ -176,7 +176,7 @@ def test_arango_groups_into_a_mapping(monkeypatch) -> None:
 
     monkeypatch.setattr(arango_module, "_aql_rows", rows)
 
-    result = ArangoConnection.aggregate(
+    result = ArangoConnection._aggregate(
         cast(Any, object()),
         "samples",
         AVERAGE,
@@ -194,7 +194,7 @@ def test_arango_groups_into_a_mapping(monkeypatch) -> None:
 def test_arango_counts_into_an_int(monkeypatch) -> None:
     monkeypatch.setattr(arango_module, "_aql_rows", lambda *_: [[None, 5]])
 
-    result = ArangoConnection.aggregate(cast(Any, object()), "samples", COUNT)
+    result = ArangoConnection._aggregate(cast(Any, object()), "samples", COUNT)
 
     assert result == 5
 
@@ -213,7 +213,7 @@ class _Pg:
 def test_postgres_returns_sorted_unique_values() -> None:
     fake = _Pg([{"agg_value": ["b", None, "a"]}])
 
-    result = PostgresConnection.aggregate(
+    result = PostgresConnection._aggregate(
         cast(Any, fake), "person", SORTED_UNIQUE, aggregated_field="name"
     )
 
@@ -224,7 +224,7 @@ def test_postgres_returns_sorted_unique_values() -> None:
 def test_postgres_groups_into_a_mapping() -> None:
     fake = _Pg([{"group_key": "x", "agg_value": 2}])
 
-    result = PostgresConnection.aggregate(
+    result = PostgresConnection._aggregate(
         cast(Any, fake), "person", COUNT, discriminant="city"
     )
 

@@ -21,7 +21,7 @@ flowchart TD
     FULLTEXT(["Do you need a fulltext index?"])
     TYPES(["Should the database enforce<br/>declared property types?"])
     FREE(["Do you need several graphs on one server,<br/>or a replica on a free licence?"])
-    GUARD(["Do you need a read guard,<br/>union merge or several graphs?"])
+    GUARD(["Do you need union merge<br/>or several graphs?"])
 
     FILE_LEAF["<b>GraFlo file backend</b><br/>a dump, not a database"]
     EMBEDDED_LEAF["<b>Grafeo</b><br/>in memory, one process per file;<br/>alpha"]
@@ -143,13 +143,13 @@ cannot build. `no` means the target does not have the feature.
 
 | Backend | Read back whole | Schema introspection | Migration DDL | Delete | Delete a scope | Read guard | Union merge | Bulk load | Sync |
 |---|---|---|---|---|---|---|---|---|---|
-| ArangoDB | yes | sampled | yes | yes | no | no | no | yes | no |
+| ArangoDB | yes | sampled | yes | yes | no | yes | no | yes | no |
 | Neo4j | yes | sampled | yes | yes | yes | yes | yes | yes | yes |
-| Memgraph | no | sampled | no | yes | no | no | no | yes | no |
+| Memgraph | no | sampled | no | yes | no | yes | no | yes | no |
 | FalkorDB | yes | sampled | no | yes | yes | yes | yes | yes | yes |
-| TigerGraph | no | catalog | no | yes | no | no | no | yes | no |
+| TigerGraph | no | catalog | no | yes | no | yes | no | yes | no |
 | NebulaGraph | no | sampled | no | yes | no | no | no | yes | no |
-| PostgreSQL | yes | catalog | no | yes | no | no | no | yes | no |
+| PostgreSQL | yes | catalog | no | yes | no | yes | no | yes | no |
 | Grafeo | yes | sampled | no | yes | yes | yes | yes | yes | yes |
 | GraFlo file backend | yes | catalog | no | no | no | yes | yes | yes | no |
 

@@ -15,14 +15,13 @@ from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types import EdgeDirection
 from graflo.architecture.query import ReservedFieldError, TraverseQuery
 from graflo.architecture.schema import Schema
-from graflo.db.arango.conn import ArangoConnection
 from graflo.db.cypher.traversal import ANCHOR_PARAM, cypher_graph_neighbors
 from graflo.db.falkordb.conn import FalkordbConnection
 from graflo.db.memgraph.conn import MemgraphConnection
+from graflo.db.nebula.conn import NebulaConnection
 from graflo.db.neo4j.conn import Neo4jConnection
-from graflo.db.postgres.conn import PostgresConnection
 from graflo.filter.onto import ComparisonOperator, FilterExpression
-from graflo.onto import DBType
+from graflo.onto import AggregationType, DBType
 
 
 def zones_guard(zones: set[int]) -> FilterExpression:
@@ -166,9 +165,7 @@ def test_an_unrenderable_guard_fails_the_read(schema: Schema) -> None:
     assert run.calls == []
 
 
-@pytest.mark.parametrize(
-    "conn_cls", [ArangoConnection, PostgresConnection, MemgraphConnection]
-)
+@pytest.mark.parametrize("conn_cls", [NebulaConnection])
 def test_a_backend_without_guard_support_refuses_a_guard(
     schema: Schema, conn_cls: type
 ) -> None:
@@ -180,12 +177,20 @@ def test_a_backend_without_guard_support_refuses_a_guard(
         conn.resolve_vertices(
             "Ticket", [{"key": "SUP-42"}], ("key",), ("key",), guard=zones_guard({1})
         )
+    with pytest.raises(NotImplementedError, match="read guard"):
+        conn.nodes("Ticket", schema=schema, guard=zones_guard({1}))
+    with pytest.raises(NotImplementedError, match="read guard"):
+        conn.aggregate("Ticket", AggregationType.COUNT, guard=zones_guard({1}))
 
 
 def test_neo4j_declares_the_guard_and_the_union() -> None:
     assert Neo4jConnection.supports_read_guard
     assert Neo4jConnection.supports_union_merge
-    assert not MemgraphConnection.supports_read_guard
+
+
+def test_memgraph_declares_the_guard_but_not_the_union() -> None:
+    assert MemgraphConnection.supports_read_guard
+    assert not MemgraphConnection.supports_union_merge
 
 
 def test_falkordb_declares_the_guard_and_the_union() -> None:
@@ -305,14 +310,3 @@ def test_a_mapping_anchor_key_on_a_reserved_field_is_refused(schema: Schema) -> 
 
     with pytest.raises(ReservedFieldError):
         conn.graph_neighbors("Ticket", {"access_zones": 1}, schema=schema)
-
-
-def test_tigergraph_refuses_a_guarded_lookup() -> None:
-    from graflo.db.tigergraph.conn import TigerGraphConnection
-
-    conn = cast(Any, object.__new__(TigerGraphConnection))
-
-    with pytest.raises(NotImplementedError, match="read guard"):
-        conn.resolve_vertices(
-            "Ticket", [{"key": "x"}], ("key",), ("key",), guard=zones_guard({1})
-        )

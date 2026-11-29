@@ -1116,7 +1116,7 @@ class NebulaConnection(Connection):
     def fetch_docs(
         self,
         class_name: str,
-        filters: list[Any] | dict[str, Any] | None = None,
+        filters: FilterExpression | list[Any] | dict[str, Any] | None = None,
         limit: int | None = None,
         return_keys: list[str] | None = None,
         unset_keys: list[str] | None = None,
@@ -1465,7 +1465,7 @@ class NebulaConnection(Connection):
     # Aggregation
     # ------------------------------------------------------------------
 
-    def aggregate(
+    def _aggregate(
         self,
         class_name: str,
         aggregation_function: AggregationType,

@@ -36,7 +36,12 @@ from graflo.db.tigergraph.document_utils import (
     json_serializer_alias as _json_serializer,
 )
 from graflo.db.tigergraph.gsql_parsers import parse_restpp_response
-from graflo.filter.onto import FilterExpression
+from graflo.filter.onto import (
+    ComparisonOperator,
+    FilterExpression,
+    conjoin,
+    parse_filter_expression,
+)
 from graflo.onto import AggregationType, DBType, ExpressionFlavor
 from graflo.util.transform import pick_unique_dict
 
@@ -754,6 +759,14 @@ class TigerGraphDataOps:
         Returns:
             list: List of fetched documents
         """
+        if filters is not None:
+            expression = parse_filter_expression(filters)
+            if expression.uses(ComparisonOperator.ANY_IN):
+                # REST++ compares one attribute with one value; a list overlap
+                # (a read guard) is written in GSQL instead.
+                return self._fetch_docs_interpreted(
+                    class_name, expression, limit, return_keys, unset_keys
+                )
         try:
             graph_name = self._conn._require_configured_graph_name()
 
@@ -821,6 +834,38 @@ class TigerGraphDataOps:
         except Exception as e:
             logger.error(f"Error fetching documents from {class_name} via REST++: {e}")
             raise
+
+    def _fetch_docs_interpreted(
+        self,
+        class_name: str,
+        filters: FilterExpression,
+        limit: int | None,
+        return_keys: list[str] | None,
+        unset_keys: list[str] | None,
+    ) -> list[dict[str, Any]]:
+        """:meth:`fetch_docs` as an interpreted GSQL ``SELECT ... WHERE``."""
+        graph_name = self._conn._require_configured_graph_name()
+        where_clause = filters(doc_name="s", kind=ExpressionFlavor.GSQL)
+        limit_clause = f" LIMIT {int(limit)}" if limit is not None else ""
+        gsql_query = (
+            f"INTERPRET QUERY () FOR GRAPH {graph_name} {{\n"
+            f"  SEED = {{{class_name}.*}};\n"
+            f"  MATCHED = SELECT s FROM SEED:s WHERE {where_clause}{limit_clause};\n"
+            f"  PRINT MATCHED;\n"
+            f"}}"
+        )
+        docs = [
+            self._vertex_payload_to_doc(item)
+            for entry in self._conn._run_interpreted_query(gsql_query)
+            for item in entry.get("MATCHED", []) or []
+        ]
+        if return_keys is not None:
+            return [{k: doc[k] for k in return_keys if k in doc} for doc in docs]
+        if unset_keys is not None:
+            return [
+                {k: v for k, v in doc.items() if k not in unset_keys} for doc in docs
+            ]
+        return docs
 
     def _vertices_by_id(
         self, vertex_type: str, limit: int | None = None
@@ -1177,13 +1222,14 @@ class TigerGraphDataOps:
         return_keys: tuple[str, ...],
         *,
         chunk_size: int = DEFAULT_RESOLVE_CHUNK_SIZE,
+        guard: FilterExpression | None = None,
     ) -> dict[int, list[dict[str, Any]]]:
         """Resolve vertices by an arbitrary field-set using an interpreted query.
 
         The REST++ ``filter`` parameter is conjunction-only, so the generic
         ``fetch_docs`` path cannot express a batched ``OR`` over many keys.
         An interpreted GSQL query can, keeping the lookup to one call per chunk
-        instead of one per key.
+        instead of one per key. A *guard* is conjoined into its ``WHERE``.
         """
         if not key_docs or not match_keys:
             return {}
@@ -1199,7 +1245,8 @@ class TigerGraphDataOps:
             match_filter = build_match_filter(match_keys, chunk)
             if match_filter is None:
                 continue
-            predicate = FilterExpression.from_dict(match_filter)
+            predicate = conjoin(FilterExpression.from_dict(match_filter), guard)
+            assert predicate is not None
             where_clause = predicate(doc_name="s", kind=ExpressionFlavor.GSQL)
             gsql_query = (
                 f"INTERPRET QUERY () FOR GRAPH {graph_name} {{\n"
@@ -1291,17 +1338,32 @@ class TigerGraphDataOps:
     ) -> int:
         """Count the vertices of *class_name*, the one aggregation TigerGraph serves.
 
+        An unfiltered count reads REST++; a filtered one (a guard included) runs
+        as an interpreted GSQL ``SELECT ... WHERE``.
+
         Raises:
             ValueError: If *aggregated_field* is missing where it is required.
-            NotImplementedError: For anything but an unfiltered, ungrouped COUNT,
-                which would need an installed GSQL query.
+            NotImplementedError: For anything but an ungrouped COUNT, which would
+                need an installed GSQL query.
         """
         function = check_aggregation(aggregation_function, aggregated_field)
-        if function != AggregationType.COUNT or discriminant or filters is not None:
-            raise NotImplementedError(
-                "TigerGraph aggregates only an unfiltered, ungrouped COUNT"
-            )
-        return int(self._conn._get_vertex_count(class_name))
+        if function != AggregationType.COUNT or discriminant:
+            raise NotImplementedError("TigerGraph aggregates only an ungrouped COUNT")
+        if filters is None:
+            return int(self._conn._get_vertex_count(class_name))
+        graph_name = self._conn._require_configured_graph_name()
+        where_clause = parse_filter_expression(filters)(
+            doc_name="s", kind=ExpressionFlavor.GSQL
+        )
+        gsql_query = (
+            f"INTERPRET QUERY () FOR GRAPH {graph_name} {{\n"
+            f"  SEED = {{{class_name}.*}};\n"
+            f"  MATCHED = SELECT s FROM SEED:s WHERE {where_clause};\n"
+            f"  PRINT MATCHED.size() AS n;\n"
+            f"}}"
+        )
+        rows = self._conn._run_interpreted_query(gsql_query)
+        return sum(int(entry.get("n", 0)) for entry in rows)
 
     def keep_absent_documents(
         self,

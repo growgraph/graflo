@@ -683,7 +683,7 @@ class Connection(abc.ABC):
     def fetch_docs(
         self,
         class_name: str,
-        filters: list[Any] | dict[str, Any] | None = None,
+        filters: FilterExpression | list[Any] | dict[str, Any] | None = None,
         limit: int | None = None,
         return_keys: list[str] | None = None,
         unset_keys: list[str] | None = None,
@@ -1023,7 +1023,6 @@ class Connection(abc.ABC):
             f"{type(self).__name__} does not support deleting edges by scope"
         )
 
-    @abc.abstractmethod
     def aggregate(
         self,
         class_name: str,
@@ -1032,9 +1031,12 @@ class Connection(abc.ABC):
         aggregated_field: str | None = None,
         filters: "FilterExpression | list[Any] | dict[str, Any] | None" = None,
         *,
+        guard: FilterExpression | None = None,
         timeout_s: float | None = None,
     ) -> Any:
         """Perform aggregation on a collection.
+
+        Names are stored names throughout. Backends implement :meth:`_aggregate`.
 
         Args:
             class_name: Name of the collection
@@ -1045,6 +1047,10 @@ class Connection(abc.ABC):
                 as the shorthand dict/list forms, matching ``fetch_edges`` —
                 callers holding a typed query model should not have to round-trip
                 it back through a dict to aggregate.
+            guard: A trusted predicate, never taken from a request, ANDed with
+                *filters*: only the elements it admits are counted, grouped or
+                aggregated. A type that lacks a field it names aggregates as
+                empty.
             timeout_s: As for :meth:`fetch_docs`.
 
         Returns:
@@ -1055,8 +1061,90 @@ class Connection(abc.ABC):
 
         Raises:
             ValueError: *aggregated_field* is missing for anything but COUNT.
+            NotImplementedError: if a *guard* is given and the backend does not
+                declare ``supports_read_guard``.
             QueryTimeoutError: The database stopped the read at *timeout_s*.
         """
+        if guard is not None:
+            self.require_read_guard()
+            filters = conjoin(filters, guard)
+        return self._aggregate(
+            class_name,
+            aggregation_function,
+            discriminant,
+            aggregated_field,
+            filters,
+            timeout_s=timeout_s,
+        )
+
+    @abc.abstractmethod
+    def _aggregate(
+        self,
+        class_name: str,
+        aggregation_function: AggregationType,
+        discriminant: str | None = None,
+        aggregated_field: str | None = None,
+        filters: "FilterExpression | list[Any] | dict[str, Any] | None" = None,
+        *,
+        timeout_s: float | None = None,
+    ) -> Any:
+        """Backend hook for :meth:`aggregate`; *filters* carry any guard."""
+
+    def nodes(
+        self,
+        vertex_type: str,
+        *,
+        schema: Schema,
+        filters: Any | None = None,
+        guard: FilterExpression | None = None,
+        limit: int | None = None,
+        timeout_s: float | None = None,
+    ) -> list[dict[str, Any]]:
+        """The vertices of one type that match *filters*, at most *limit* of them.
+
+        Names are logical on both sides, as for :meth:`graph_neighbors`: the
+        filter names logical properties and the documents come back keyed by
+        them. Any backend answers it, through :meth:`fetch_docs`.
+
+        Args:
+            vertex_type: Logical vertex type.
+            schema: Schema used for logical -> storage name resolution.
+            filters: Optional ``FilterExpression`` (or a form
+                :func:`~graflo.filter.onto.parse_filter_expression` reads) over
+                the type's logical properties.
+            guard: A trusted predicate, never taken from a request, that every
+                returned vertex satisfies. It names fields as stored, and
+                reserved fields may appear in it.
+            limit: At most this many documents.
+            timeout_s: As for :meth:`fetch_docs`.
+
+        Returns:
+            The matching vertex documents, keyed by logical names.
+
+        Raises:
+            KeyError: if *vertex_type* is not a vertex type of *schema*.
+            ReservedFieldError: if *filters* name a reserved field.
+            NotImplementedError: if a *guard* is given and the backend does not
+                declare ``supports_read_guard``.
+            GuardCoverageError: if a type of *schema* lacks a field *guard*
+                names.
+            QueryTimeoutError: The database stopped the read at *timeout_s*.
+        """
+        if guard is not None:
+            self.require_read_guard()
+        stored, keys = self._stored_view(schema)
+        _refuse_reserved(_reserved_names(schema, stored), filters=filters)
+        self.check_guard_coverage(schema, guard)
+        storage = stored.resolve_db_aware(self.flavor).vertex_config.vertex_dbname(
+            vertex_type
+        )
+        docs = self.fetch_docs(
+            storage,
+            filters=conjoin(keys.vertex_filter(vertex_type, filters), guard),
+            limit=limit,
+            **timeout_kwargs(timeout_s),
+        )
+        return [keys.logical_vertex_doc(vertex_type, doc) for doc in docs or []]
 
     @abc.abstractmethod
     def keep_absent_documents(

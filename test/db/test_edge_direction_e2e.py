@@ -263,3 +263,19 @@ def test_schema_derived_direction_reaches_the_far_endpoint(ingested) -> None:
         direction=direction,
     )
     assert len(edges) == 1
+
+
+@pytest.mark.parametrize("ingested", BACKENDS, indirect=True)
+def test_a_walk_follows_an_undirected_edge_both_ways(ingested) -> None:
+    """``OUT`` from the far endpoint still crosses an undirected edge, every hop."""
+    _flavor, db, manifest = ingested
+    schema = manifest.require_schema()
+
+    def reached(hops: int) -> set[str]:
+        found = db.graph_neighbors(
+            PERSON, "P2", hops=hops, direction=EdgeDirection.OUT, schema=schema
+        )
+        return {doc["id"] for doc in found.vertices.get(PERSON, [])}
+
+    assert reached(1) == {"P1"}
+    assert reached(2) == {"P1", "P3"}

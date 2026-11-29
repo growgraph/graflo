@@ -290,6 +290,10 @@ guard = FilterExpression(
 found = conn.graph_neighbors("Ticket", "SUP-42", hops=2, schema=schema, guard=guard)
 ```
 
+`conn.nodes("Ticket", schema=schema, filters=..., guard=guard)` reads the vertices of
+one type the same way, and `conn.aggregate(..., guard=guard)` counts and aggregates
+only what the guard admits.
+
 A guarded read refuses a schema with a vertex type or edge that does not declare
 every field the guard names (`GuardCoverageError`), since such a type would hide
 every path through it. Lift the whole manifest, and lift again after adding a
@@ -318,9 +322,9 @@ engine.ingest(manifest=manifest, target_db_config=conn_conf, ingestion_params=pa
 ```
 
 What a zone is and which zones a reader opens are not part of the graph; your
-service decides both. Combine several conditions with `conjoin()`. Guards and
-`union` labels are supported on Neo4j, FalkorDB and the file backend; other
-backends refuse them. The guard
+service decides both. Combine several conditions with `conjoin()`. Which
+backends apply a guard and write a `union` label is in the
+[backend table](../backends.md); the others refuse them. The guard
 names the field as stored, so do not rename `access_zones` in `db_profile`. A
 reserved field cannot be part of an identity.
 
