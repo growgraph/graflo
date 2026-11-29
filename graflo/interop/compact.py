@@ -373,7 +373,11 @@ def to_compact(schema: Schema) -> dict[str, Any]:
             say (inverses, edge identities, filters, IRIs, other field types…);
             the error names each part that would be lost.
     """
-    canonical = schema.to_minimal_canonical_dict()
+    from graflo.architecture.evolution.canonicalize import canonical_payload
+    from graflo.architecture.evolution.layout import layout_payload
+
+    # Written order: types, fields and relations come out sorted.
+    canonical = layout_payload(schema, schema.to_minimal_canonical_dict())
     metadata = canonical.get("metadata", {})
     core = canonical.get("core_schema", {})
     compact: dict[str, Any] = {"name": metadata.get("name")}
@@ -398,8 +402,10 @@ def to_compact(schema: Schema) -> dict[str, Any]:
     ]
     if untyped:
         raise CompactUnsupported(untyped)
-    back = from_compact(compact).to_minimal_canonical_dict()
-    lost = _differences(canonical, back)
+    # Canonical payloads, so lists that are sets compare whatever their order.
+    lost = _differences(
+        canonical_payload(schema), canonical_payload(from_compact(compact))
+    )
     if lost:
         raise CompactUnsupported(lost)
     return compact

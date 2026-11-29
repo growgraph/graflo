@@ -130,6 +130,7 @@ nav:
     -   API env wiring: guides/api_env_wiring.md
     -   Finding a key for your data: guides/identity_inference.md
     -   Evolving a manifest: guides/evolving_a_manifest.md
+    -   Reviewing manifest changes: guides/reviewing_manifest_changes.md
     -   Drawing a manifest: guides/drawing_a_manifest.md
     -   Exporting without GraFlo: guides/exporting_without_graflo.md
     -   Writing a short schema: guides/short_schema.md

@@ -145,6 +145,7 @@ OP_PAYLOADS: dict[str, dict] = {
         "resources": [{"name": "crm", "pipeline": [{"vertex": "party"}]}]
     },
     "remove_resources": {"names": ["crm"]},
+    "reorder_resources": {"order": ["crm", "erp"]},
     "replace_resources": {
         "resources": [{"name": "crm", "pipeline": [{"vertex": "party"}]}]
     },
@@ -514,8 +515,8 @@ class TestUnionCoverage:
             if name.endswith("Op")
             and hasattr(getattr(ops_module, name), "model_fields")
         }
-        assert len(exported) == 49
-        assert len(_union_members()) == 48  # 49 minus the binary merge op
+        assert len(exported) == 50
+        assert len(_union_members()) == 49  # 50 minus the binary merge op
 
     def test_every_op_is_reversible_or_says_why_not(self) -> None:
         """The split quoted wherever the vocabulary is described; update both."""
@@ -527,7 +528,7 @@ class TestUnionCoverage:
         }
         assert set(INVERTERS) | set(IRREVERSIBLE) == names
         assert not set(INVERTERS) & set(IRREVERSIBLE)
-        assert (len(INVERTERS), len(IRREVERSIBLE)) == (41, 8)
+        assert (len(INVERTERS), len(IRREVERSIBLE)) == (42, 8)
 
 
 class TestRoundTrip:

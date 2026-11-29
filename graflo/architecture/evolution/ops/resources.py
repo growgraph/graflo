@@ -304,3 +304,27 @@ class ReplaceResourcesOp(ConfigBaseModel):
         if len(names) != len(set(names)):
             raise ValueError("replace_resources entries must be unique by name")
         return self
+
+
+class ReorderResourcesOp(ConfigBaseModel):
+    """Put the named resources in the given order, in the positions they hold.
+
+    Resources run in declaration order, so their order is part of the manifest.
+    Resources not named keep their positions; the named ones are written back
+    into the positions they occupied, in the order given. So a reorder
+    composes with a resource added elsewhere, and is undone by the same op
+    naming the previous order.
+    """
+
+    op: Literal["reorder_resources"] = "reorder_resources"
+    order: list[str] = PydanticField(
+        ...,
+        description="Resource names, in the order they run.",
+        min_length=2,
+    )
+
+    @model_validator(mode="after")
+    def _validate_unique_names(self) -> ReorderResourcesOp:
+        if len(self.order) != len(set(self.order)):
+            raise ValueError("reorder_resources names each resource once")
+        return self

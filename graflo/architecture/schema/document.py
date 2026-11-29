@@ -205,16 +205,20 @@ class Schema(ConfigBaseModel):
             if target_path.is_dir():
                 target_path = target_path / self.default_dump_filename()
 
+        from graflo.architecture.evolution.layout import layout_payload
+
         if exclude_defaults:
             payload = self.to_minimal_canonical_dict()
         else:
             payload = self.to_dict(skip_defaults=False)
+        payload = layout_payload(self, payload)
         target_path.parent.mkdir(parents=True, exist_ok=True)
         target_path.write_text(
             yaml.safe_dump(
                 payload,
                 default_flow_style=False,
                 sort_keys=False,
+                allow_unicode=True,
             ),
             encoding="utf-8",
         )

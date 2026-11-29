@@ -111,6 +111,7 @@ from .ops import (
     RenameResourcesOp,
     RenameVertexPropertiesOp,
     RenameVerticesOp,
+    ReorderResourcesOp,
     ReplaceEdgeIdentitiesOp,
     ReplaceIdentityOp,
     ReplaceResourcesOp,
@@ -2828,6 +2829,7 @@ def appliers() -> dict[type, Callable[[GraphManifest, Any], None]]:
         apply_add_resources,
         apply_ensure_extracted_fields,
         apply_remove_resources,
+        apply_reorder_resources,
         apply_replace_resources,
         apply_set_inverse_emission,
     )
@@ -2903,6 +2905,7 @@ def appliers() -> dict[type, Callable[[GraphManifest, Any], None]]:
         AddResourcesOp: apply_add_resources,
         RemoveResourcesOp: apply_remove_resources,
         ReplaceResourcesOp: apply_replace_resources,
+        ReorderResourcesOp: apply_reorder_resources,
     }
 
 

@@ -20,9 +20,9 @@ manifests that share no history is a different operation, the union shown in
 ```mermaid
 flowchart LR
     base["97382d5d<br>track when a person was first seen"]
-    ssn["f42a0133<br>key people by SSN"]
-    email["78397faf<br>key people by email"]
-    merged["f26ae87f<br>merge 78397faf into f42a0133"]
+    ssn["a59e6d25<br>key people by SSN"]
+    email["117c3a7e<br>key people by email"]
+    merged["e92317b6<br>merge 117c3a7e into a59e6d25"]
     base --> ssn --> merged
     base --> email --> merged
 ```
@@ -60,8 +60,8 @@ uv run python build_history.py
 ```text
 commit     kind     ops  label
 97382d5d   edit     1    track when a person was first seen
-78397faf   edit     2    key people by email  (head)
-f42a0133   edit     2    key people by SSN  (head)
+117c3a7e   edit     2    key people by email  (head)
+a59e6d25   edit     2    key people by SSN  (head)
 
 2 heads: the history has forked. Run merge_branches.py to merge them.
 
@@ -97,8 +97,8 @@ uv run python merge_branches.py
 ```
 
 ```text
-left  : f42a0133  key people by SSN
-right : 78397faf  key people by email
+left  : a59e6d25  key people by SSN
+right : 117c3a7e  key people by email
 base  : 97382d5d
 
 1 conflict(s):
@@ -111,11 +111,11 @@ base  : 97382d5d
 merged (took left):
   identity  : ['ssn']
   properties: ['id', 'ssn', 'email', 'created_at', 'ssn_verified', 'email_verified']
-  hash      : 40b11aeaec80
+  hash      : a5bfb476001b
 
-merge commit: f26ae87f
-  parents   : f42a0133, 78397faf
-  recipe    : ce563141dc6b
+merge commit: e92317b6
+  parents   : a59e6d25, 117c3a7e
+  recipe    : 5ac8ed69cd93
 
 heads after merging: 1
 stored: artifacts/commits
@@ -132,7 +132,7 @@ slots and are combined without a question.
 
 The script decides the conflict by taking the left side, the SSN branch. The
 merged manifest keys people by `ssn` and has both `ssn_verified` and
-`email_verified`. The merge commit `f26ae87f` has both branches as parents and
+`email_verified`. The merge commit `e92317b6` has both branches as parents and
 stores the decision. Each branch had to add a property the other does not
 touch: if the key were the only change, taking one side would reproduce that
 side exactly, and GraFlo refuses to record a merge commit that changes nothing.
@@ -152,7 +152,7 @@ replayed the stored decision:
 merged (stored decision):
   identity  : ['ssn']
   properties: ['id', 'ssn', 'email', 'created_at', 'ssn_verified', 'nickname', 'email_verified']
-  hash      : 1cb2ab519fc0
+  hash      : 95962b31ac4a
 ```
 
 The SSN branch moves on: `person` gains `nickname`. The same conflict comes
@@ -174,30 +174,30 @@ uv run graflo log --store artifacts/commits --graph
 ```text
 commit     kind     rev?  ops  label
 97382d5d   edit     True  1    track when a person was first seen
-78397faf   edit     True  2    key people by email
+117c3a7e   edit     True  2    key people by email
            └─ parents: 97382d5d
-f42a0133   edit     True  2    key people by SSN
+a59e6d25   edit     True  2    key people by SSN
            └─ parents: 97382d5d
-f26ae87f   merge3   True  1    merge 78397faf into f42a0133 (head)
-           └─ parents: f42a0133, 78397faf
+e92317b6   merge3   True  1    merge 117c3a7e into a59e6d25 (head)
+           └─ parents: a59e6d25, 117c3a7e
 ```
 
 The merge commit stores one operation, the addition of `email_verified`: the
 change from its first parent, the SSN branch, to the merged manifest. That is what lets
 `graflo verify --base manifest.yaml --store artifacts/commits` replay the whole
 history from the base (`history replays cleanly (4 commit(s), 1 head(s))`), and
-`graflo checkout --base manifest.yaml --store artifacts/commits f26ae87f`
-rebuild the merged manifest (`manifest hash: 40b11aeaec80`).
+`graflo checkout --base manifest.yaml --store artifacts/commits e92317b6`
+rebuild the merged manifest (`manifest hash: a5bfb476001b`).
 
 `uv run python merge_branches.py --take right` decides for the email branch
-instead and stores that merge commit in place of `f26ae87f`: the identity
-becomes `['email']`, and the hash (`3d8513501f81`) and the merge commit
-(`6daeb51f`) change with it.
+instead and stores that merge commit in place of `e92317b6`: the identity
+becomes `['email']`, and the hash (`25d595cab04d`) and the merge commit
+(`b8d88071`) change with it.
 
 ## Also possible
 
 - The same merge from the shell, on a store that holds the two branches:
-  `graflo merge3 f42a0133 78397faf --base manifest.yaml --store artifacts/commits`
+  `graflo merge3 a59e6d25 117c3a7e --base manifest.yaml --store artifacts/commits`
   lists the conflict and stops; add `--take left` to record the merge commit.
 - `uv run python merge_branches.py --plot-dir figs` draws the slot figure above
   and [`figs/merge-history.svg`](figs/merge-history.svg), the history with the

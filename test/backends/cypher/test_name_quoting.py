@@ -417,11 +417,11 @@ def test_falkordb_paths() -> None:
     sent: list[str] = []
     conn = cast(Any, object.__new__(FalkordbConnection))
 
-    def execute(query: str, **_: Any) -> _FalkorResult:
+    def query(query: str, params: Any, **_: Any) -> _FalkorResult:
         sent.append(query)
         return _FalkorResult()
 
-    conn.execute = execute
+    conn._query = query
     conn.client = object()
     conn.graph = _FalkorGraph()
 

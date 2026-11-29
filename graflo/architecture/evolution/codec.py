@@ -52,6 +52,7 @@ from .ops import (
     RenameResourcesOp,
     RenameVertexPropertiesOp,
     RenameVerticesOp,
+    ReorderResourcesOp,
     ReplaceEdgeIdentitiesOp,
     ReplaceIdentityOp,
     ReplaceResourcesOp,
@@ -110,6 +111,7 @@ RevisionOp = Annotated[
     | RenameVerticesOp
     | RenameRelationsOp
     | RenameResourcesOp
+    | ReorderResourcesOp
     | RemoveEdgesOp
     | MergeEdgesOp
     | RenameEdgePropertiesOp

@@ -8,17 +8,52 @@ verb that skips it operates on a manifest that has not been checked.
 
 from __future__ import annotations
 
-from collections.abc import Collection
+import functools
+from collections.abc import Callable, Collection
 from pathlib import Path
-from typing import Any
+from typing import Any, ParamSpec, TypeVar
 
 import click
 from suthing import FileHandle
 
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.contract.provenance import stamp_gstl
+from graflo.architecture.evolution.autogenerate import RenameHints
+from graflo.architecture.evolution.layout import layout_payload
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.vertex import Vertex
+
+
+class SetupError(click.ClickException):
+    """The command could not run at all: exit 2, never 1.
+
+    Verbs that answer a yes/no question (``fmt --check``, ``diff``) use 1 for
+    "no"; a CI job has to tell that apart from an unreadable input.
+    """
+
+    exit_code = 2
+
+
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
+
+
+def exits_2_on_error(fn: Callable[_P, _R]) -> Callable[_P, _R]:
+    """Turn any failure of a yes/no verb into a :class:`SetupError`.
+
+    Python exits 1 on an uncaught exception, which such a verb uses for "no".
+    """
+
+    @functools.wraps(fn)
+    def wrapped(*args: _P.args, **kwargs: _P.kwargs) -> _R:
+        try:
+            return fn(*args, **kwargs)
+        except (click.ClickException, click.exceptions.Exit, click.Abort):
+            raise
+        except Exception as exc:
+            raise SetupError(f"{type(exc).__name__}: {exc}") from exc
+
+    return wrapped
 
 
 def load_manifest(path: str | Path) -> GraphManifest:
@@ -26,6 +61,13 @@ def load_manifest(path: str | Path) -> GraphManifest:
     manifest = GraphManifest.from_config(FileHandle.load(path))
     manifest.finish_init()
     return manifest
+
+
+def load_hints(path: str | Path | None) -> RenameHints:
+    """Rename hints from a YAML file; none when *path* is ``None``."""
+    if path is None:
+        return RenameHints()
+    return RenameHints.model_validate(FileHandle.load(path))
 
 
 def load_mapping(path: str | Path) -> dict[str, Any]:
@@ -129,11 +171,17 @@ def _force_declared(
 def manifest_to_dict(
     manifest: GraphManifest, *, declare: Collection[str] = ()
 ) -> dict[str, Any]:
-    """A compact dump of *manifest*, with *declare* keys stated explicitly."""
+    """A compact dump of *manifest* in written order, with *declare* keys stated.
+
+    Sets are sorted and identifying keys come first
+    (:func:`~graflo.architecture.evolution.layout.layout_payload`), so the same
+    model always writes the same text.
+    """
     payload = manifest.to_dict(skip_defaults=True)
     if declare:
+        # Positional against the model, so before the layout reorders lists.
         _force_declared(payload, manifest, declare)
-    return payload
+    return layout_payload(manifest, payload)
 
 
 def dump_manifest(
@@ -153,7 +201,10 @@ def dump_manifest(
 
 __all__ = [
     "DECLARED_KEYS",
+    "SetupError",
     "dump_manifest",
+    "exits_2_on_error",
+    "load_hints",
     "load_manifest",
     "load_mapping",
     "manifest_to_dict",

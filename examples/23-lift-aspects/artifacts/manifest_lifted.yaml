@@ -5,11 +5,29 @@ schema:
     core_schema:
         vertex_config:
             vertices:
-            -   name: Machine
+            -   name: Agent
                 properties:
-                -   name: machine_id
+                -   name: agent_id
+                    type: STRING
+                -   name: agent_kind
                     type: STRING
                 -   name: label
+                    type: STRING
+                    semantics:
+                        iri: http://www.w3.org/2000/01/rdf-schema#label
+                identity:
+                -   agent_id
+                description: Who or what acted or measured.
+                semantics:
+                    iri: http://www.w3.org/ns/prov#Agent
+                    exact_match:
+                    -   http://www.w3.org/ns/prov#Agent
+                    -   http://www.w3.org/ns/sosa/Sensor
+            -   name: Machine
+                properties:
+                -   name: label
+                    type: STRING
+                -   name: machine_id
                     type: STRING
                 -   name: operating_temp
                     type: FLOAT
@@ -23,22 +41,44 @@ schema:
                     exact_match:
                     -   http://www.w3.org/ns/prov#Entity
                     -   http://www.w3.org/ns/sosa/FeatureOfInterest
-            -   name: ProductionLine
+            -   name: MachineObservation
                 properties:
-                -   name: line_id
+                -   name: id
+                -   name: machine_id
                     type: STRING
-                -   name: label
+                -   name: observed_property
                     type: STRING
+                    semantics:
+                        exact_match:
+                        -   http://www.w3.org/ns/sosa/observedProperty
+                        -   http://www.w3.org/ns/ssn/Property
+                -   name: result_time
+                    type: DATETIME
+                    semantics:
+                        iri: http://www.w3.org/ns/sosa/resultTime
+                -   name: result_unit
+                    type: STRING
+                    semantics:
+                        iri: http://qudt.org/schema/qudt/ucumCode
+                -   name: result_value
+                    type: FLOAT
+                    semantics:
+                        exact_match:
+                        -   http://www.w3.org/ns/sosa/hasSimpleResult
                 identity:
-                -   line_id
-                description: A line that turns out one product family.
+                -   id
+                description: A measurement of `Machine` at a time.
                 semantics:
-                    iri: http://www.w3.org/ns/prov#Entity
-                    synonyms:
-                    -   Line
-                    -   AssemblyLine
+                    iri: http://www.w3.org/ns/sosa/Observation
+                    exact_match:
+                    -   http://www.w3.org/ns/sosa/Observation
+                hash_identity_properties:
+                -   machine_id
+                -   observed_property
+                -   result_time
             -   name: MachineState
                 properties:
+                -   name: id
                 -   name: machine_id
                     type: STRING
                 -   name: status
@@ -51,20 +91,34 @@ schema:
                     type: DATETIME
                     semantics:
                         iri: http://www.w3.org/ns/prov#invalidatedAtTime
-                -   name: id
                 identity:
                 -   id
                 description: Mutable facts about `Machine`, each holding over one interval. Closing `valid_to` rather than overwriting is what makes history queryable.
                 semantics:
                     iri: http://www.w3.org/ns/prov#Entity
                     exact_match:
-                    -   http://www.w3.org/ns/prov#Entity
                     -   http://www.w3.org/2006/time#ProperInterval
+                    -   http://www.w3.org/ns/prov#Entity
                 hash_identity_properties:
                 -   machine_id
                 -   valid_from
+            -   name: ProductionLine
+                properties:
+                -   name: label
+                    type: STRING
+                -   name: line_id
+                    type: STRING
+                identity:
+                -   line_id
+                description: A line that turns out one product family.
+                semantics:
+                    iri: http://www.w3.org/ns/prov#Entity
+                    synonyms:
+                    -   AssemblyLine
+                    -   Line
             -   name: ProductionLineState
                 properties:
+                -   name: id
                 -   name: line_id
                     type: STRING
                 -   name: operating_mode
@@ -77,69 +131,33 @@ schema:
                     type: DATETIME
                     semantics:
                         iri: http://www.w3.org/ns/prov#invalidatedAtTime
-                -   name: id
                 identity:
                 -   id
                 description: Mutable facts about `ProductionLine`, each holding over one interval. Closing `valid_to` rather than overwriting is what makes history queryable.
                 semantics:
                     iri: http://www.w3.org/ns/prov#Entity
                     exact_match:
-                    -   http://www.w3.org/ns/prov#Entity
                     -   http://www.w3.org/2006/time#ProperInterval
+                    -   http://www.w3.org/ns/prov#Entity
                 hash_identity_properties:
                 -   line_id
                 -   valid_from
-            -   name: MachineObservation
-                properties:
-                -   name: machine_id
-                    type: STRING
-                -   name: observed_property
-                    type: STRING
-                    semantics:
-                        exact_match:
-                        -   http://www.w3.org/ns/sosa/observedProperty
-                        -   http://www.w3.org/ns/ssn/Property
-                -   name: result_value
-                    type: FLOAT
-                    semantics:
-                        exact_match:
-                        -   http://www.w3.org/ns/sosa/hasSimpleResult
-                -   name: result_unit
-                    type: STRING
-                    semantics:
-                        iri: http://qudt.org/schema/qudt/ucumCode
-                -   name: result_time
-                    type: DATETIME
-                    semantics:
-                        iri: http://www.w3.org/ns/sosa/resultTime
-                -   name: id
-                identity:
-                -   id
-                description: A measurement of `Machine` at a time.
-                semantics:
-                    iri: http://www.w3.org/ns/sosa/Observation
-                    exact_match:
-                    -   http://www.w3.org/ns/sosa/Observation
-                hash_identity_properties:
-                -   machine_id
-                -   observed_property
-                -   result_time
             -   name: SourceRecord
                 properties:
-                -   name: source_record_id
-                    type: STRING
-                -   name: source_uri
+                -   name: content_hash
                     type: STRING
                 -   name: media_type
                     type: STRING
-                -   name: content_hash
+                -   name: retrieved_at
+                    type: DATETIME
+                -   name: source_record_id
+                    type: STRING
+                -   name: source_uri
                     type: STRING
                 -   name: written_at
                     type: DATETIME
                     semantics:
                         iri: http://www.w3.org/ns/prov#generatedAtTime
-                -   name: retrieved_at
-                    type: DATETIME
                 identity:
                 -   source_record_id
                 description: 'The record a fact was read from: a document, a message, an API response, a table row. Carries where the record is and a hash of what it held, not the content itself; when it was written and when it was read.'
@@ -147,55 +165,19 @@ schema:
                     iri: http://www.w3.org/ns/prov#Entity
                     exact_match:
                     -   http://www.w3.org/ns/prov#Entity
-            -   name: Agent
-                properties:
-                -   name: agent_id
-                    type: STRING
-                -   name: label
-                    type: STRING
-                    semantics:
-                        iri: http://www.w3.org/2000/01/rdf-schema#label
-                -   name: agent_kind
-                    type: STRING
-                identity:
-                -   agent_id
-                description: Who or what acted or measured.
-                semantics:
-                    iri: http://www.w3.org/ns/prov#Agent
-                    exact_match:
-                    -   http://www.w3.org/ns/prov#Agent
-                    -   http://www.w3.org/ns/sosa/Sensor
         edge_config:
             edges:
-            -   source: Machine
-                target: ProductionLine
-                relation: installed_on
-                semantics:
-                    iri: http://www.w3.org/ns/prov#wasInfluencedBy
-                directed: true
             -   source: Machine
                 target: Machine
                 relation: feeds
                 semantics:
                     iri: http://www.w3.org/ns/prov#wasInfluencedBy
                 directed: true
-            -   source: MachineState
-                target: Machine
-                relation: specializationOf
-                description: The Machine this state is a state of.
-                semantics:
-                    iri: http://www.w3.org/ns/prov#specializationOf
-                    exact_match:
-                    -   http://www.w3.org/ns/prov#specializationOf
-                directed: true
-            -   source: ProductionLineState
+            -   source: Machine
                 target: ProductionLine
-                relation: specializationOf
-                description: The ProductionLine this state is a state of.
+                relation: installed_on
                 semantics:
-                    iri: http://www.w3.org/ns/prov#specializationOf
-                    exact_match:
-                    -   http://www.w3.org/ns/prov#specializationOf
+                    iri: http://www.w3.org/ns/prov#wasInfluencedBy
                 directed: true
             -   source: MachineObservation
                 target: Machine
@@ -206,6 +188,24 @@ schema:
                     exact_match:
                     -   http://www.w3.org/ns/sosa/hasFeatureOfInterest
                 directed: true
+            -   source: MachineObservation
+                target: SourceRecord
+                relation: wasDerivedFrom
+                description: What this fact was read from.
+                semantics:
+                    iri: http://www.w3.org/ns/prov#wasDerivedFrom
+                    exact_match:
+                    -   http://www.w3.org/ns/prov#wasDerivedFrom
+                directed: true
+            -   source: MachineState
+                target: Machine
+                relation: specializationOf
+                description: The Machine this state is a state of.
+                semantics:
+                    iri: http://www.w3.org/ns/prov#specializationOf
+                    exact_match:
+                    -   http://www.w3.org/ns/prov#specializationOf
+                directed: true
             -   source: MachineState
                 target: SourceRecord
                 relation: wasDerivedFrom
@@ -216,15 +216,15 @@ schema:
                     -   http://www.w3.org/ns/prov#wasDerivedFrom
                 directed: true
             -   source: ProductionLineState
-                target: SourceRecord
-                relation: wasDerivedFrom
-                description: What this fact was read from.
+                target: ProductionLine
+                relation: specializationOf
+                description: The ProductionLine this state is a state of.
                 semantics:
-                    iri: http://www.w3.org/ns/prov#wasDerivedFrom
+                    iri: http://www.w3.org/ns/prov#specializationOf
                     exact_match:
-                    -   http://www.w3.org/ns/prov#wasDerivedFrom
+                    -   http://www.w3.org/ns/prov#specializationOf
                 directed: true
-            -   source: MachineObservation
+            -   source: ProductionLineState
                 target: SourceRecord
                 relation: wasDerivedFrom
                 description: What this fact was read from.

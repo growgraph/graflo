@@ -192,7 +192,7 @@ class _Falkor(FalkordbConnection):
     def __init__(self) -> None:
         self.sent: list[tuple[str, dict[str, Any]]] = []
 
-    def execute(self, query: str, **params: Any) -> Any:
+    def _query(self, query: str, params: dict[str, Any], **_: Any) -> Any:
         self.sent.append((query, params))
         return type("R", (), {"result_set": []})()
 

@@ -447,14 +447,27 @@ def test_examples_canonicalize_and_are_order_stable(path: str) -> None:
     for vertex in core.vertex_config.vertices:
         vertex.properties = list(reversed(vertex.properties))
     if shuffled.ingestion_model is not None:
-        shuffled.ingestion_model.resources = list(
-            reversed(shuffled.ingestion_model.resources)
-        )
         shuffled.ingestion_model.transforms = list(
             reversed(shuffled.ingestion_model.transforms)
         )
 
     assert manifest_hash(shuffled) == before
+
+
+def test_resource_order_is_part_of_the_hash() -> None:
+    """Resources run in declaration order, so reordering them is a change."""
+
+    def resource_count(p: str) -> int:
+        model = GraphManifest.from_yaml(p).ingestion_model
+        return 0 if model is None else len(model.resources)
+
+    path = next(p for p in EXAMPLES if resource_count(p) > 1)
+    original = GraphManifest.from_yaml(path)
+    reordered = GraphManifest.from_yaml(path)
+    model = reordered.require_ingestion_model()
+    model.resources = list(reversed(model.resources))
+
+    assert manifest_hash(reordered) != manifest_hash(original)
 
 
 @pytest.mark.parametrize("path", EXAMPLES, ids=lambda p: pathlib.Path(p).parent.name)

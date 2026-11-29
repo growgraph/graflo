@@ -57,7 +57,8 @@ preserved, and every sorted field states why its order does not matter.
 | Sorted | Preserved |
 |---|---|
 | vertices, edges, properties, secondary identities | resource pipelines (an ordered program) |
-| resource and transform registries, bindings entries | `Vertex.identity`: a database addresses an endpoint through the first key field |
+| the transform registry, bindings entries | the resources: they run in declaration order, and a later one may read what an earlier one wrote |
+| | `Vertex.identity`: a database addresses an endpoint through the first key field |
 | index sets, edge specs | the columns of a compound index |
 | semantic `exact_match` / `synonyms` | identity funnel branches (the first branch that fires wins) |
 | selector and membership sets, weight `fields` | transform arguments, join and projection order, filter operands |
@@ -322,6 +323,7 @@ apply. So an op also has a read set (`op_reads`):
 | `set_db_profile` | every type, property, edge and relation its profile names |
 | the index ops, `set_native_inverses`, the identity ops | also the database profile (`db_profile`), which `set_db_profile` and `sanitize` replace or rewrite whole |
 | `set_bindings` | the resources it wires |
+| `reorder_resources` | that the resources it names exist (`resource-name/feed`), which adding, removing or renaming a resource writes and editing its pipeline does not; it writes only their order, so two reorders conflict and a resource added on the other side does not |
 | `add_resources`, `replace_resources` | also the properties of each type the pipeline produces, which a property rename rewrites it for; an `add_resources` creating the ingestion block also reads the bindings |
 | `sanitize` | every name in the schema (`vertex`, `relation`, `edge`): any type, relation or property added, renamed or removed can change the stored names it records |
 

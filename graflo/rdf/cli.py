@@ -9,6 +9,7 @@ import yaml
 
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.contract.provenance import stamp_gstl
+from graflo.architecture.evolution.layout import layout_payload
 from graflo.rdf.deserializer import ManifestRdfDeserializer
 from graflo.rdf.serializer import ManifestRdfSerializer
 
@@ -19,14 +20,17 @@ def _load_manifest(path: pathlib.Path) -> GraphManifest:
     return GraphManifest.from_dict(data)
 
 
+def _manifest_yaml(manifest: GraphManifest) -> str:
+    payload = layout_payload(manifest, manifest.to_minimal_canonical_dict())
+    return yaml.safe_dump(
+        payload, default_flow_style=False, sort_keys=False, allow_unicode=True
+    )
+
+
 def _write_manifest(path: pathlib.Path, manifest: GraphManifest) -> None:
     stamp_gstl(manifest)
-    payload = manifest.to_minimal_canonical_dict()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        yaml.safe_dump(payload, default_flow_style=False, sort_keys=False),
-        encoding="utf-8",
-    )
+    path.write_text(_manifest_yaml(manifest), encoding="utf-8")
 
 
 @click.command("manifest-to-rdf")
@@ -119,9 +123,7 @@ def rdf_to_manifest(
     manifest = ManifestRdfDeserializer().from_graph(graph, manifest_uri)
 
     if output_path is None:
-        click.echo(
-            yaml.safe_dump(manifest.to_minimal_canonical_dict(), sort_keys=False)
-        )
+        click.echo(_manifest_yaml(manifest), nl=False)
         return
 
     _write_manifest(output_path, manifest)

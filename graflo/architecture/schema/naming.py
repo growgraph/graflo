@@ -69,7 +69,12 @@ class NameCase(BaseEnum):
     PRESERVE = "preserve"
 
 
-_WORD_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+#: A capital after a lowercase letter or digit (``customerEmail``), or the last
+#: capital of an acronym before a lowercase letter (``HTTPServer``). A lone ``s``
+#: after an acronym is its plural, not a word (``userIDs``, ``URLs``).
+_WORD_BOUNDARY = re.compile(
+    r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z](?!s(?![a-z]))[a-z])"
+)
 _SEPARATORS = re.compile(r"[^A-Za-z0-9]+")
 
 

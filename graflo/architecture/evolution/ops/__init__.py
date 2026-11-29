@@ -87,6 +87,7 @@ from .resources import (
     EnsureExtractedFieldsOp,
     RemoveResourcesOp,
     RenameResourcesOp,
+    ReorderResourcesOp,
     ReplaceResourcesOp,
 )
 from .semantics import (
@@ -184,6 +185,7 @@ __all__ = [
     "RenameResourcesOp",
     "RenameVertexPropertiesOp",
     "RenameVerticesOp",
+    "ReorderResourcesOp",
     "ReplaceEdgeIdentitiesOp",
     "ReplaceIdentityOp",
     "ReplaceResourcesOp",
@@ -224,6 +226,7 @@ ManifestOp = Annotated[
     | EnsureExtractedFieldsOp
     | AddResourcesOp
     | RemoveResourcesOp
+    | ReorderResourcesOp
     | ReplaceResourcesOp
     | AddVerticesOp
     | AddEdgesOp
@@ -297,6 +300,7 @@ INGESTION_REWRITING_OPS: frozenset[str] = frozenset(
         "rename_edge_properties",
         "rename_relations",
         "rename_resources",
+        "reorder_resources",
         "rename_vertex_properties",
         "rename_vertices",
         "replace_identity",

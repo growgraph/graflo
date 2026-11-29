@@ -26,6 +26,12 @@ from graflo.architecture.schema.naming import (
         ("Customer-Email", ["customer", "email"]),
         ("CUSTOMER_EMAIL", ["customer", "email"]),
         ("OrderLine", ["order", "line"]),
+        ("HTTPServer", ["http", "server"]),
+        ("XMLHttpRequest", ["xml", "http", "request"]),
+        ("customerID", ["customer", "id"]),
+        ("userIDs", ["user", "ids"]),
+        ("URLs", ["urls"]),
+        ("APIsByName", ["apis", "by", "name"]),
         ("id", ["id"]),
         ("", []),
     ],
@@ -48,6 +54,32 @@ def test_split_words_recovers_words_from_any_style(raw, words) -> None:
 )
 def test_apply_case(case, expected) -> None:
     assert apply_case("customer_email", case) == expected
+
+
+@pytest.mark.parametrize("case", [c for c in NameCase if c is not NameCase.PRESERVE])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "customer_email",
+        "customerEmail",
+        "HTTPServer",
+        "XMLHttpRequest",
+        "customerID",
+        "userIDs",
+        "URLs",
+        "line_2_total",
+        "address2Line",
+        "UPPER_SNAKE",
+    ],
+)
+def test_apply_case_is_idempotent(raw, case) -> None:
+    once = apply_case(raw, case)
+    assert apply_case(once, case) == once
+
+
+def test_apply_case_splits_a_leading_acronym() -> None:
+    assert apply_case("HTTPServer", NameCase.CAMEL) == "httpServer"
+    assert apply_case("HTTPServer", NameCase.SNAKE) == "http_server"
 
 
 def test_apply_case_accepts_the_validated_string() -> None:

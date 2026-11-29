@@ -52,17 +52,22 @@ class ConfigBaseModel(BaseModel):
     def to_yaml(self, path: str, **kwargs: Any) -> None:
         """Save instance to a YAML file; a value that can't be written leaves the file as it was."""
         text = self.to_yaml_str(**kwargs)
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             f.write(text)
 
     def to_yaml_str(self, **kwargs: Any) -> str:
-        """Convert instance to a YAML string."""
-        return yaml.safe_dump(
-            self.model_dump(mode="json", by_alias=True, exclude_none=True),
-            default_flow_style=False,
-            sort_keys=False,
+        """Convert instance to a YAML string; text outside ASCII is written as is."""
+        options: dict[str, Any] = {
+            "default_flow_style": False,
+            "sort_keys": False,
+            "allow_unicode": True,
             **kwargs,
-        )
+        }
+        return yaml.safe_dump(self._yaml_payload(), **options)
+
+    def _yaml_payload(self) -> Any:
+        """The mapping :meth:`to_yaml_str` writes."""
+        return self.model_dump(mode="json", by_alias=True, exclude_none=True)
 
     def to_dict(self, **kwargs: Any) -> dict[str, Any]:
         """Convert instance to a dictionary.

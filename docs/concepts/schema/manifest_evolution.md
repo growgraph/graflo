@@ -134,6 +134,7 @@ A declared inverse is a second name for reading a relation backwards, such as
 | `remove_resources` | Removes resources and the bindings that served only them: their `resource_connector` entries, and each connector that served only removed resources, with its `connector_connection` entry. | yes, unless bindings wired them |
 | `replace_resources` | Replaces the definitions of existing resources, keeping their positions and bindings. Any edit to a pipeline is written this way. | yes, unless it registered a transform the manifest did not hold |
 | `rename_resources` | Renames resources and every bindings reference to them. | yes |
+| `reorder_resources` | Puts the named resources in the given order, in the positions they hold; resources not named keep theirs. Resources run in declaration order, so the order is part of the manifest. | yes |
 | `add_resource_transforms` | Appends transform steps to resources, at the root or at a nested level (`at`). | no |
 | `ensure_extracted_fields` | Makes a vertex router keep named fields that its `keep_fields` or `extraction_scope` would drop. | no |
 | `set_bindings` | Replaces the whole bindings block; `null` removes it. Refuses bindings that name a resource the ingestion model does not declare. | yes |

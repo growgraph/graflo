@@ -666,6 +666,8 @@ def test_slot_values_for_the_edge_addressed_ops() -> None:
     assert op_slots(ops_module.RenameResourcesOp(renames={"a": "b"})) == {
         ("resource", "a"),
         ("resource", "b"),
+        ("resource-name", "a"),
+        ("resource-name", "b"),
     }
 
 
@@ -1527,6 +1529,7 @@ def test_a_removal_writes_the_resources_its_cascade_trims_given_the_base() -> No
     assert op_slots(remove, base) == {
         ("vertex", "company"),
         ("resource", "feed"),
+        ("resource-name", "feed"),
         ("bindings",),
     }
 
