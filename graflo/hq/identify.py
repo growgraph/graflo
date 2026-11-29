@@ -106,10 +106,6 @@ def _vertex(schema: Schema, vertex_type: str) -> Vertex:
         raise ValueError(f"unknown vertex type {vertex_type!r}") from error
 
 
-def _covers(guard: FilterExpression, vertex: Vertex) -> bool:
-    return guard.fields() <= {f.name for f in vertex.properties}
-
-
 def _lookup(
     reader: _Reader,
     vertex_type: str,
@@ -164,12 +160,12 @@ def identify_many(
     # Deferred: hq.lookup imports pandas, and an offline resolve reads no graph.
     from graflo.hq.lookup import _Reader, read_deadline
 
-    vertex = _vertex(schema, vertex_type)
-    applied = guard if guard is not None and _covers(guard, vertex) else None
+    _vertex(schema, vertex_type)
+    db.check_guard_coverage(schema, guard)
     deadline = read_deadline(db, timeout_s)
     with deadline.spent():
         return _identify_many(
-            schema, vertex_type, values, _Reader(db, schema, applied, deadline)
+            schema, vertex_type, values, _Reader(db, schema, guard, deadline)
         )
 
 
@@ -286,9 +282,9 @@ def identify(
         values: Property values held for it; ``None`` and ``""`` count as absent.
         db: An open connection to read the graph through.
         guard: A trusted read guard every read passes, so the entity is never
-            one the guard hides. It applies only when *vertex_type* declares
-            every field it names; other types are read unguarded. Refused by a
-            backend without read guards.
+            one the guard hides. Refused by a backend without read guards, and
+            unless every type of *schema* declares every field it names
+            (:class:`~graflo.db.guard.GuardCoverageError`).
         timeout_s: Seconds every read together may run; ``None`` for no limit.
             Enforced only where the backend declares ``supports_query_timeout``.
 

@@ -9,6 +9,7 @@ import pytest
 
 from test.db.cypher_cases.access import (
     diamond,
+    test_a_guard_over_an_edge_that_was_not_lifted_is_refused,
     test_a_hidden_vertex_is_never_matched,
     test_a_keyed_edge_unions_its_zones_with_and_without_its_key,
     test_a_scoped_delete_removes_exactly_its_scope,
@@ -19,6 +20,7 @@ from test.db.cypher_cases.access import (
 
 __all__ = [
     "diamond",
+    "test_a_guard_over_an_edge_that_was_not_lifted_is_refused",
     "test_a_hidden_vertex_is_never_matched",
     "test_a_keyed_edge_unions_its_zones_with_and_without_its_key",
     "test_a_scoped_delete_removes_exactly_its_scope",

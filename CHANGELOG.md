@@ -12,6 +12,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Content hashes** (`CANON_VERSION` `graflo/canon@6`): the order of `ingestion_model.resources`
   is part of the hash, since resources run in declaration order. Re-run **`graflo rehash --base`**
   on histories recorded before this release.
+- **The access lift is total.** `graflo lift --aspect access` labels every vertex type and every
+  edge, edges without a relation included, with `replace`; `access_for` / `access_edges` name only
+  the types and relations whose zones merge by `union`. A spec naming the aspect with neither is
+  no longer refused. Re-lift partly lifted manifests.
+- **A guarded read refuses a schema with a type the guard cannot apply to**
+  (`graflo.db.guard.GuardCoverageError`, a `ValueError`): `graph_neighbors`, `traverse`,
+  `identify`, `resolve_records`, `gather_candidates`, `lookup_candidates`, the statement reads,
+  `DBWriter.write` and `write_container`. A type that does not declare every field the guard names
+  is no longer read unguarded. `graph_neighbors` with a guard needs `schema=`.
+- The access lift refuses `union` on a type that is not identity-only (a field outside its keys
+  would be written last-writer-wins under a label every writer adds to).
+- An evolution op that adds a property the profile's backend cannot store is refused, as a retype
+  already was; so is the access lift on NebulaGraph, which has no list properties.
+- PostgreSQL stores a `LIST` of `INT` or `UINT` as `BIGINT[]`, not `INTEGER[]`. Existing tables
+  keep their column type.
 
 ### Added
 
@@ -24,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `graflo diff BASE TARGET`: the change between two manifests as evolution ops (`--format json`,
   `--hints`); exit 0 when only the order differs, 1 when they differ, 2 on bad input.
 - `graflo.architecture.evolution.layout`: `layout_payload` and `format_manifest`.
+- `Connection.check_guard_coverage(schema, guard)` and `graflo.db.guard`.
+- `graflo.architecture.schema.identity_only`: `identity_only_vertex`, `identity_only_edge`.
 
 ### Changed
 
@@ -46,6 +63,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Naming conventions split a leading acronym into its own word: `HTTPServer` renders as
   `httpServer` / `http_server`, not `httpserver`, and matches `http_server` as the same concept.
   A lone `s` after an acronym is its plural: `userIDs` is `user_ids`, `URLs` is `urls`.
+- A guarded traversal through an edge that was not lifted no longer finds nothing silently; the
+  read is refused instead.
+- Neo4j, Memgraph and FalkorDB: a walk that goes hop by hop no longer sends a pattern for a directed
+  edge reached at the end it cannot be followed from; direction is read from each hop's vertex, as
+  the default walk reads it.
 
 ## [1.28.0]
 

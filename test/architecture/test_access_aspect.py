@@ -24,6 +24,7 @@ from graflo.architecture.query import (
     QueryCaps,
     ReservedFieldError,
 )
+from graflo.architecture.refusal import OpRefusal
 from graflo.architecture.schema.context.element_text import iter_elements
 from graflo.architecture.schema.context.instance_shape import instance_json_schema
 from graflo.architecture.schema.context.type_sheet import render_type_sheet
@@ -50,6 +51,11 @@ def _manifest() -> GraphManifest:
                                 "name": "Product",
                                 "properties": ["sku", "name"],
                                 "identity": ["sku"],
+                            },
+                            {
+                                "name": "Alias",
+                                "properties": ["label"],
+                                "identity": ["label"],
                             },
                         ]
                     },
@@ -95,17 +101,17 @@ def test_access_is_registered_and_not_lifted_by_default() -> None:
 
 def test_the_lift_adds_a_reserved_label_with_its_merge_mode() -> None:
     lifted = _lifted(
-        access_for={"Ticket": "replace", "Product": "union"},
+        access_for={"Ticket": "replace", "Alias": "union"},
         access_edges={"about": "replace"},
     )
 
     ticket = _field(lifted, "Ticket", ACCESS_ZONES)
-    product = _field(lifted, "Product", ACCESS_ZONES)
+    alias = _field(lifted, "Alias", ACCESS_ZONES)
     edge = next(iter(lifted.require_schema().core_schema.edge_config.values()))
     edge_zones = next(f for f in edge.properties if f.name == ACCESS_ZONES)
 
     assert ticket.reserved and ticket.merge == "replace"
-    assert product.reserved and product.merge == "union"
+    assert alias.reserved and alias.merge == "union"
     assert edge_zones.reserved and edge_zones.merge == "replace"
     assert str(ticket.type) == "LIST" and str(ticket.item_type) == "INT"
 
@@ -146,8 +152,8 @@ def test_access_labels_the_types_provenance_mints_in_the_same_lift() -> None:
         manifest,
         LiftSpec(
             provenance_for=["Ticket"],
-            access_for={"SourceRecord": "replace", "Agent": "union"},
-            access_edges={"wasDerivedFrom": "replace"},
+            access_for={"SourceRecord": "replace"},
+            access_edges={"wasDerivedFrom": "union"},
         ),
         aspects=["provenance", "access"],
     )
@@ -155,13 +161,76 @@ def test_access_labels_the_types_provenance_mints_in_the_same_lift() -> None:
     lifted.finish_init()
 
     assert _field(lifted, "SourceRecord", ACCESS_ZONES).merge == "replace"
-    assert _field(lifted, "Agent", ACCESS_ZONES).merge == "union"
+    assert _field(lifted, "Agent", ACCESS_ZONES).merge == "replace"
+    derived = next(
+        edge
+        for edge in lifted.require_schema().core_schema.edge_config.values()
+        if edge.relation == "wasDerivedFrom"
+    )
+    assert next(f for f in derived.properties if f.name == ACCESS_ZONES).merge == (
+        "union"
+    )
+
+
+def test_union_is_refused_on_a_type_that_is_not_identity_only() -> None:
+    with pytest.raises(LiftError, match=r"not identity-only: \['Product'\]"):
+        plan_lift(
+            _manifest(), LiftSpec(access_for={"Product": "union"}), aspects=["access"]
+        )
+
+
+def test_naming_the_aspect_labels_every_type_and_edge() -> None:
+    lifted = _lifted()
+
+    core = lifted.require_schema().core_schema
+    for name in core.vertex_config.vertex_set:
+        zones = _field(lifted, name, ACCESS_ZONES)
+        assert zones.reserved and zones.merge == "replace"
+    for edge in core.edge_config.values():
+        zones = next(f for f in edge.properties if f.name == ACCESS_ZONES)
+        assert zones.reserved and zones.merge == "replace"
+
+
+def test_an_edge_with_no_relation_is_labelled() -> None:
+    manifest = _manifest()
+    data = manifest.model_dump(by_alias=True, exclude_none=True)
+    data["schema"]["core_schema"]["edge_config"]["edges"].append(
+        {"source": "Product", "target": "Ticket"}
+    )
+    manifest = GraphManifest.model_validate(data)
+    manifest.finish_init()
+
+    lifted = apply_evolution(
+        manifest, plan_lift(manifest, LiftSpec(), aspects=["access"])
+    )
+    lifted.finish_init()
+
+    bare = lifted.require_schema().core_schema.edge_config.edge_for(
+        ("Product", "Ticket", None)
+    )
+    assert any(f.name == ACCESS_ZONES and f.reserved for f in bare.properties)
+
+
+def test_a_lift_onto_a_backend_without_list_properties_is_refused() -> None:
+    manifest = _manifest()
+    data = manifest.model_dump(by_alias=True, exclude_none=True)
+    data["schema"]["db_profile"] = {"db_flavor": "nebula"}
+    manifest = GraphManifest.model_validate(data)
+    manifest.finish_init()
+
+    with pytest.raises(OpRefusal, match="cannot be stored as a property on backend"):
+        plan_lift(manifest, LiftSpec(), aspects=["access"])
+
+
+def test_a_relift_keeps_the_merge_mode_a_type_already_declares() -> None:
+    lifted = _lifted(access_for={"Alias": "union"})
+
+    assert plan_lift(lifted, LiftSpec(), aspects=["access"]) == []
 
 
 @pytest.mark.parametrize(
     ("spec", "message"),
     [
-        ({}, "needs access_for"),
         ({"access_for": {"Nope": "replace"}}, "lacks"),
         ({"access_edges": {"nope": "replace"}}, "lacks"),
     ],
@@ -189,10 +258,10 @@ def test_a_second_lift_adds_nothing() -> None:
 
 
 def test_zones_declared_with_another_merge_mode_are_refused() -> None:
-    lifted = _lifted(access_for={"Ticket": "replace"})
+    lifted = _lifted()
 
     with pytest.raises(LiftError, match="merges by 'replace', not 'union'"):
-        plan_lift(lifted, LiftSpec(access_for={"Ticket": "union"}), aspects=["access"])
+        plan_lift(lifted, LiftSpec(access_for={"Alias": "union"}), aspects=["access"])
 
 
 # -- reserved fields stay out of what a model sees ------------------------------
@@ -273,11 +342,11 @@ def test_a_fold_refuses_a_reserved_field_meeting_a_readable_one() -> None:
 
 
 def test_the_flags_round_trip_through_rdf() -> None:
-    lifted = _lifted(access_for={"Product": "union"})
+    lifted = _lifted(access_for={"Alias": "union"})
 
     turtle = ManifestRdfSerializer(include_ontology=False).to_turtle(lifted, BASE_URI)
     restored = ManifestRdfDeserializer().from_turtle(turtle, BASE_URI.rstrip("/"))
     restored.finish_init()
-    zones = _field(restored, "Product", ACCESS_ZONES)
+    zones = _field(restored, "Alias", ACCESS_ZONES)
 
     assert zones.reserved and zones.merge == "union"

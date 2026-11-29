@@ -114,6 +114,7 @@ def _resolve_pending(
     with ConnectionManager(connection_config=conn_conf) as db:
         if guard is not None:
             db.require_read_guard()
+            db.check_guard_coverage(schema, guard)
         for (edge_id, source_match, target_match), edges in groups.items():
             source, target = edge_id[0], edge_id[1]
             source_identity = list(vertex_config.identity_fields(source))

@@ -23,6 +23,7 @@ from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.db.guard import GuardCoverageError
 from graflo.db.manager import ConnectionManager
 from graflo.filter.onto import ComparisonOperator, FilterExpression
 from graflo.hq.db_writer import DBWriter
@@ -93,6 +94,24 @@ def access_schema(conn_conf, zones_merge: str) -> Schema:
     )
 
 
+def with_unlifted_edge(schema: Schema) -> Schema:
+    """*schema* plus a ``cites`` edge that declares no ``access_zones``."""
+    core = schema.core_schema
+    edges = [
+        *core.edge_config.edges,
+        Edge(source="Node", target="Node", relation="cites"),
+    ]
+    unlifted = schema.model_copy(
+        update={
+            "core_schema": core.model_copy(
+                update={"edge_config": core.edge_config.with_edges(edges)}
+            )
+        }
+    )
+    unlifted.finish_init()
+    return unlifted
+
+
 def fresh_schema(conn_conf, zones_merge: str) -> Schema:
     """The schema, defined on a database holding no ``Node`` yet.
 
@@ -154,6 +173,17 @@ def test_the_short_path_through_a_hidden_vertex_is_not_taken(conn_conf, diamond)
     assert _reached(conn_conf, diamond, 2, guard) == {"b", "c"}
     assert _reached(conn_conf, diamond, 3, guard) == {"b", "c", "d"}
     assert _reached(conn_conf, diamond, 2, None) == {"b", "c", "h", "d"}
+
+
+def test_a_guard_over_an_edge_that_was_not_lifted_is_refused(conn_conf, diamond):
+    """An unlifted edge would hide every path through it; the read is refused."""
+    unlifted = with_unlifted_edge(diamond)
+
+    with pytest.raises(GuardCoverageError) as refused:
+        _reached(conn_conf, unlifted, 2, zones_guard({OPEN}))
+
+    assert refused.value.uncovered == ("Node-cites-Node",)
+    assert _reached(conn_conf, unlifted, 2, None) == {"b", "c", "h", "d"}
 
 
 def test_a_hidden_vertex_is_never_matched(conn_conf, diamond):

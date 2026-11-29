@@ -1209,11 +1209,18 @@ class Connection(abc.ABC):
                 identity names several vertices or none.
             NotImplementedError: if a *guard* is given and the backend does not
                 declare ``supports_read_guard``.
+            GuardCoverageError: if a type of *schema* lacks a field *guard*
+                names.
+            ValueError: if a *guard* is given without *schema*.
             QueryTimeoutError: The read ran past *timeout_s*.
         """
         guarded = self._guard_kwargs(guard)
         deadline = _call_deadline(self, timeout_s)
         if schema is None:
+            if guard is not None:
+                raise ValueError(
+                    "a guarded read needs the schema the guard covers; pass schema="
+                )
             if isinstance(key, dict):
                 from graflo.architecture.schema.anchor import AnchorNotAKeyError
 
@@ -1236,6 +1243,7 @@ class Connection(abc.ABC):
                 )
         stored, keys = self._stored_view(schema)
         _refuse_reserved(_reserved_names(schema, stored), filters=filters, key=key)
+        self.check_guard_coverage(schema, guard)
         with deadline.spent():
             anchor = self._anchor_identity(
                 schema, vertex_type, key, guard, **deadline.kwargs()
@@ -1264,6 +1272,22 @@ class Connection(abc.ABC):
                 f"{type(self).__name__} cannot apply a read guard; a guarded read "
                 "is refused rather than answered unguarded"
             )
+
+    def check_guard_coverage(
+        self, schema: Schema, guard: FilterExpression | None
+    ) -> None:
+        """Refuse *guard* over *schema* unless every type declares its fields.
+
+        A backend renders a missing field as a failed match, so a type the
+        guard cannot apply to would silently hide every path through it.
+
+        Raises:
+            GuardCoverageError: A vertex type or edge of *schema*, in this
+                backend's stored names, lacks a field *guard* names.
+        """
+        from graflo.db.guard import check_guard_coverage
+
+        check_guard_coverage(schema, guard, self.flavor)
 
     def _anchor_identity(
         self,
@@ -1398,10 +1422,13 @@ class Connection(abc.ABC):
                 several vertices or none; ``seed`` is its position.
             NotImplementedError: if a *guard* is given and the backend does not
                 declare ``supports_read_guard``.
+            GuardCoverageError: if a type of *schema* lacks a field *guard*
+                names.
             QueryTimeoutError: The traversal ran past the query's ``timeout_s``.
         """
         guarded = self._guard_kwargs(guard)
         deadline = _call_deadline(self, query.timeout_s)
+        self.check_guard_coverage(schema, guard)
         stored, keys = self._stored_view(schema)
         reserved = _reserved_names(schema, stored)
         query.refuse_reserved(reserved)

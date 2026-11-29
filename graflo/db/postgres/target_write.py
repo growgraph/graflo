@@ -91,9 +91,10 @@ def _pg_index_name(name: str) -> str:
     return _pg_short_name(name)
 
 
+#: Integer lists are 64-bit: ids such as access zone ids exceed INTEGER.
 _LIST_ITEM_TO_PG_ARRAY: dict[str, str] = {
-    FieldType.INT.value: "INTEGER[]",
-    FieldType.UINT.value: "INTEGER[]",
+    FieldType.INT.value: "BIGINT[]",
+    FieldType.UINT.value: "BIGINT[]",
     FieldType.FLOAT.value: "DOUBLE PRECISION[]",
     FieldType.DOUBLE.value: "DOUBLE PRECISION[]",
     FieldType.BOOL.value: "BOOLEAN[]",

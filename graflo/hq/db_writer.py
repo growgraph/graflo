@@ -28,6 +28,7 @@ from graflo.architecture.schema.physical_keys import PhysicalKeys
 from graflo.architecture.schema.vertex import field_type_value, is_list_field_type
 from graflo.connections.onto import DBConfig
 from graflo.db.conn import Connection, ConnectionCapability
+from graflo.db.guard import check_guard_coverage
 from graflo.db.manager import ConnectionManager
 from graflo.db.resolve import KeyTuple, key_tuple
 from graflo.hq.endpoint_resolve import (
@@ -286,6 +287,8 @@ class DBWriter:
                 by folding; nothing is written then.
             NotImplementedError: If *guard* is given and the backend does not
                 apply read guards; nothing is written.
+            GuardCoverageError: If a type of the schema lacks a field *guard*
+                names; nothing is written.
             WriteRefusal: ``exclusive-conflict``, for edges of an ``exclusive``
                 edge whose source already holds another target. Those edges
                 are not written; everything else in *gc* is.
@@ -294,6 +297,7 @@ class DBWriter:
         # that cast to nothing is refused like any other.
         if guard is not None:
             require_read_guard(conn_conf)
+            check_guard_coverage(self.schema, guard, conn_conf.connection_type)
         if gc.is_empty():
             return
         check_stamp(gc, self.schema, stamp)

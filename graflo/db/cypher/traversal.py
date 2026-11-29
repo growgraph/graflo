@@ -245,6 +245,7 @@ def cypher_graph_neighbors(
     """
     from graflo.architecture.schema.edge_direction import reversed_direction
     from graflo.db.traversal import (
+        _anchor_side,
         _edge_direction_for,
         _row_marker,
         _vertex_identity_value,
@@ -385,16 +386,22 @@ def cypher_graph_neighbors(
                 )
 
     def one_hop_queries(anchor_type: str) -> list[_NeighborQuery]:
-        """One pattern per relation touching *anchor_type*, each in its own direction."""
+        """One pattern per relation touching *anchor_type*, each in its own direction.
+
+        Direction is read from *anchor_type*, as the default walk reads it from
+        each frontier vertex (:func:`graflo.db.traversal._anchor_side`): a
+        directed edge reached at the end it cannot be followed from is skipped,
+        not sent as a pattern that can never match.
+        """
         return [
             (
                 storage,
                 db_aware.vertex_config.vertex_dbname(far_type),
                 far_type,
-                effective,
+                side,
             )
             for edge, effective, storage in edges
-            if anchor_type in (edge.source, edge.target)
+            if (side := _anchor_side(edge, anchor_type, effective)) is not None
             for far_type in [edge.target if edge.source == anchor_type else edge.source]
         ]
 

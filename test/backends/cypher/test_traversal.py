@@ -260,6 +260,29 @@ def test_relations_that_disagree_on_direction_are_walked_hop_by_hop(
     assert container.vertices["peer"] == [{"key": "p2"}]
 
 
+def test_a_directed_edge_is_not_followed_back_from_its_target(
+    mixed_schema: Schema,
+) -> None:
+    """A later hop reads direction from the vertex it stands on, as the default walk.
+
+    From ``item``, the target of ``owns``, an ``OUT`` walk has nothing to follow:
+    no pattern anchored at ``item`` is sent.
+    """
+    run = _Recorder(rows=[{"far": {"key": "i1"}, "labels": ["item"]}])
+    _neighbors(
+        mixed_schema,
+        run,
+        vertex_type="peer",
+        key="p1",
+        hops=2,
+        direction=EdgeDirection.OUT,
+    )
+
+    queries = [query for query, _ in run.calls]
+    assert queries, "the first hop runs"
+    assert not any("(anchor:item" in query for query in queries)
+
+
 def test_relations_that_agree_still_share_one_pattern(mixed_schema: Schema) -> None:
     run = _Recorder()
     _neighbors(

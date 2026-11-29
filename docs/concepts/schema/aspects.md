@@ -17,7 +17,7 @@ Four aspects ship with GraFlo:
 |---|---|---|---|---|
 | `provenance` | `SourceRecord`, `Agent`, `wasDerivedFrom`, `wasAttributedTo` | where a fact was read from, and who produced that record | PROV-O | no |
 | `state` | `<Type>State`, `<Type>Observation`, `specializationOf`, `hasFeatureOfInterest` | how a fact changed over time, and what was measured in which unit | PROV-O, SOSA, QUDT | yes |
-| `access` | a reserved `access_zones` label on the types you name | which readers may see each element | — | yes |
+| `access` | a reserved `access_zones` label on every type and edge | which readers may see each element | — | yes |
 | `sync` | a reserved `sync_hash` on the types a resource's `sync` block owns | whether a record changed since it was last written | — | no |
 
 They are independent. `provenance` and `state` are lifted by default; `access`
@@ -251,12 +251,17 @@ By default the moved properties are removed from their type (`retire: move`);
 
 ## The access aspect
 
-The lift adds one field, `access_zones: LIST<INT>`, to each vertex type in the
-spec's `access_for` and each edge relation in `access_edges`. Each type and
-relation names how an upsert combines its zones: `replace` (the element takes the
-zones of its latest write) or `union` (it keeps every zone it was written with).
-A union is written by FalkorDB, Neo4j and the file backend; another backend
-refuses the write.
+The lift adds one field, `access_zones: LIST<INT>`, to every vertex type and
+every edge of the manifest, edges without a relation included. Each label has a
+merge mode, how an upsert combines its zones: `replace` (the element takes the
+zones of its latest write), the default, or `union` (it keeps every zone it was
+written with). The spec's `access_for` and `access_edges` name the types and
+relations that take `union`. A union is written by FalkorDB, Neo4j and the file
+backend; another backend refuses the write.
+
+```bash
+graflo lift manifest.yaml --aspect access -o lifted.yaml
+```
 
 The field is **reserved**: no document supplies it, and a type sheet, element
 text or instance schema never shows it. The writer sets it from a stamp, and
@@ -284,6 +289,11 @@ guard = FilterExpression(
 )
 found = conn.graph_neighbors("Ticket", "SUP-42", hops=2, schema=schema, guard=guard)
 ```
+
+A guarded read refuses a schema with a vertex type or edge that does not declare
+every field the guard names (`GuardCoverageError`), since such a type would hide
+every path through it. Lift the whole manifest, and lift again after adding a
+type.
 
 A write's own lookups (an edge endpoint found by a secondary identity, an
 attached record, an extra weight) take the same guard, so a write never links
@@ -346,8 +356,8 @@ The spec declares that. The `state` and `access` aspects require one;
 | `provenance_for` | provenance | the types that gain `wasDerivedFrom` |
 | `mentions_for` | provenance | the types `SourceRecord` gains `mentions` to |
 | `provenance` | provenance | `false` leaves the aspect out, like not naming it |
-| `access_for` | access | per vertex type, the merge mode of its zones: `{Ticket: replace, Product: union}` |
-| `access_edges` | access | per edge relation, the merge mode of its zones: `{about: union}` |
+| `access_for` | access | vertex types whose zones merge by `union` rather than `replace`: `{Alias: union}` |
+| `access_edges` | access | edge relations whose zones merge by `union` rather than `replace`: `{aliasOf: union}` |
 
 ## Which parts a lift added
 
@@ -383,7 +393,7 @@ when:
 - a `stateful` or `observed` type has no key to point back to, or a `stateful`
   property is part of the key;
 - a type relies on the identity fallback and the spec gives it no `identity`;
-- `access` is named with nothing to label, or an edge is given `shared`.
+- `access_for` or `access_edges` names a type or relation the manifest lacks.
 
 ## See also
 

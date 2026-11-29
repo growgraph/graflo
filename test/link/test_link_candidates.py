@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import copy
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -28,6 +27,7 @@ from graflo.link.records import (
     StatedProp,
 )
 from graflo.link.resolve import resolve_records
+from test.access_lift import lift_access
 
 NAME = {"iri": "https://schema.org/name"}
 SCHEMA: dict[str, Any] = {
@@ -105,13 +105,7 @@ def _schema() -> Schema:
 
 
 def _zoned_schema() -> Schema:
-    lifted = copy.deepcopy(SCHEMA)
-    customer = lifted["core_schema"]["vertex_config"]["vertices"][0]
-    customer["properties"] = [
-        *customer["properties"],
-        {"name": "access_zones", "type": "LIST", "item_type": "INT", "reserved": True},
-    ]
-    return Schema.model_validate(lifted)
+    return lift_access(SCHEMA)
 
 
 def _m(

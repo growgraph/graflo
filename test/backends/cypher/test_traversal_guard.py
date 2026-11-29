@@ -62,7 +62,15 @@ SCHEMA: dict[str, Any] = {
                     "source": "Ticket",
                     "target": "Product",
                     "relation": "about",
-                    "properties": [{"name": "weight", "type": "INT"}],
+                    "properties": [
+                        {"name": "weight", "type": "INT"},
+                        {
+                            "name": "access_zones",
+                            "type": "LIST",
+                            "item_type": "INT",
+                            "reserved": True,
+                        },
+                    ],
                 }
             ]
         },

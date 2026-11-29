@@ -179,6 +179,13 @@ def schema() -> Schema:
                                 "source": "Ticket",
                                 "target": "Product",
                                 "relation": RELATION,
+                                "properties": [
+                                    {
+                                        "name": "access_zones",
+                                        "type": "LIST",
+                                        "item_type": "INT",
+                                    }
+                                ],
                             }
                         ]
                     },
