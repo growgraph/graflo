@@ -1,4 +1,4 @@
-id: 78397faf472e
+id: 117c3a7e32f8
 parents:
 -   97382d5d748c
 ops:
@@ -10,12 +10,13 @@ ops:
                 identity:
                 -   email
             retire: keep
+            retire_as:
             endpoints: follow_new
 -   additions:
         person:
         -   email_verified
     op: add_vertex_properties
-tree_before: ceb0b9104f5103ae76534e723c1029efe836c9ac7c8239d46bfbc9b7c3798150
-tree: 327cfccf61f37fabc7653176353f3e1d2cef1192985d507d26bce876a43e8bb6
+tree_before: 28fbdaa878b8f49009f3de8c3def7091c824910c0885dcf36d5798ae627eb712
+tree: 7dc4e3d9d5d5f524e1e17dc04376f98c423181cce0c0bcce73bc21ffa9e032dc
 label: key people by email
 created_at: '2026-01-01T00:00:00+00:00'

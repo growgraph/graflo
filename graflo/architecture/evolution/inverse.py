@@ -63,6 +63,7 @@ from .ops import (
     RenameResourcesOp,
     RenameVertexPropertiesOp,
     RenameVerticesOp,
+    ReorderResourcesOp,
     ReplaceEdgeIdentitiesOp,
     ReplaceIdentityOp,
     ReplaceResourcesOp,
@@ -1031,6 +1032,19 @@ def _invert_replace_resources(
     )
 
 
+def _invert_reorder_resources(
+    op: ReorderResourcesOp, manifest: GraphManifest
+) -> ManifestOp | None:
+    """Put the named resources back in the order they ran before."""
+    if manifest.ingestion_model is None:
+        return None
+    named = set(op.order)
+    before = [r.name for r in manifest.ingestion_model.resources if r.name in named]
+    if len(before) != len(named):
+        return None
+    return ReorderResourcesOp(order=before)
+
+
 def _bound_resource(entry: Any) -> str | None:
     """The resource a ``resource_connector`` entry names, whether model or mapping."""
     if isinstance(entry, dict):
@@ -1098,6 +1112,7 @@ INVERTERS: dict[str, Any] = {
     "add_resources": _invert_add_resources,
     "remove_resources": _invert_remove_resources,
     "replace_resources": _invert_replace_resources,
+    "reorder_resources": _invert_reorder_resources,
 }
 
 

@@ -174,6 +174,7 @@ KINDS = [
     "remove_resources",
     "replace_resources",
     "rename_resources",
+    "reorder_resources",
     "add_resource_transforms",
     "ensure_extracted_fields",
     "set_inverse_emission",
@@ -831,6 +832,10 @@ def _ingestion_payloads(view: _View) -> Payloads:
     out["remove_resources"] = named.map(
         lambda n: {"op": "remove_resources", "names": [n]}
     )
+    if len(view.resources) > 1:
+        out["reorder_resources"] = st.permutations(sorted(view.resources)).map(
+            lambda order: {"op": "reorder_resources", "order": list(order)}
+        )
     if view.resources and view.unused_resources:
         out["rename_resources"] = st.tuples(
             st.sampled_from(sorted(view.resources)),
@@ -2117,6 +2122,14 @@ def _pipeline_of(name: str, *steps: dict[str, Any]) -> dict[str, Any]:
 _FROM_EMAIL = {"vertex": "person", "from": {"name": "email"}}
 
 _ROWS = _pipeline_of("rows", {"vertex": "person"})
+_ROWS_WIRED = {
+    "bindings": {
+        "connectors": [
+            {"name": "rows_files", "resource_name": "rows", "regex": "rows.*"}
+        ],
+        "resource_connector": [{"resource": "rows", "connector": "rows_files"}],
+    }
+}
 _FEED_CITY = _pipeline_of("feed", {"vertex": "person"}, {"vertex": "city"})
 _FEED_COMPANY = _pipeline_of("feed", {"vertex": "person"}, {"vertex": "company"})
 _EMAIL_FED = {
@@ -2205,6 +2218,32 @@ DECISION_CASES: dict[str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]
                 _type("company", description="aa"),
                 _type("city", description="b"),
             ],
+        ),
+    ),
+    # Taking the removal withholds the repointing of a wired resource; against
+    # the manifest it applies to, the removal no longer cascades into that
+    # resource or its bindings.
+    "removal after a withheld repointing": (
+        _doc(
+            {"ingestion_model": {"resources": [_ROWS]}, **_ROWS_WIRED},
+            vertices=[_type("person"), _type("company"), _type("city")],
+        ),
+        _doc(
+            {
+                "ingestion_model": {
+                    "resources": [_pipeline_of("rows", {"vertex": "company"})]
+                },
+                **_ROWS_WIRED,
+            },
+            vertices=[
+                _type("person"),
+                _type("company", description="a"),
+                _type("city", description="a"),
+            ],
+        ),
+        _doc(
+            {"ingestion_model": {"resources": [_ROWS]}, **_ROWS_WIRED},
+            vertices=[_type("person"), _type("city", description="b")],
         ),
     ),
 }
@@ -2347,11 +2386,16 @@ def _decision_is_local(
             for resource in manifest.ingestion_model.resources
             if _pipeline_names(resource) & reach
         }
+        # Each moved op is judged against the manifest it applies to: an earlier
+        # op of the diff can stop a pipeline naming a type, so a later removal of
+        # that type no longer cascades into it.
         moved, _residue = diff_manifests(all_left, flipped)
+        state = all_left
         for op in moved:
-            assert {slot[:2] for slot in op_slots(op, all_left)} <= reach, (
+            assert {slot[:2] for slot in op_slots(op, state)} <= reach, (
                 f"flipping {conflict.slot} moved {op.op} outside it"
             )
+            state = apply_evolution(state, [op], bump_version=False, finish_init=False)
 
 
 # ── a union does not depend on which side is left ──────────────────────────
@@ -2439,6 +2483,16 @@ def _canonical_json(value: Any) -> str:
 _POSITIONAL_SECONDARY = re.compile(r"secondary_\d+")
 
 
+def _union_ingestion(manifest: GraphManifest) -> Any:
+    """The ingestion block with resources in one order: a union runs one side's first."""
+    if manifest.ingestion_model is None:
+        return None
+    payload = canonical_payload(manifest.ingestion_model)
+    if "resources" in payload:
+        payload["resources"] = sorted(payload["resources"], key=_canonical_json)
+    return payload
+
+
 def _union_hash(manifest: GraphManifest) -> str:
     """The content hash with the union's side-ordered fields put in one order.
 
@@ -2489,11 +2543,7 @@ def _union_hash(manifest: GraphManifest) -> str:
             "db_profile": (
                 canonical_payload(schema.db_profile) if schema is not None else None
             ),
-            "ingestion_model": (
-                canonical_payload(manifest.ingestion_model)
-                if manifest.ingestion_model is not None
-                else None
-            ),
+            "ingestion_model": _union_ingestion(manifest),
             "bindings": (
                 canonical_payload(manifest.bindings)
                 if manifest.bindings is not None

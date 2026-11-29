@@ -297,6 +297,58 @@ def test_camel_snake_helpers():
     assert snake_to_camel("home_address", upper_first=True) == "HomeAddress"
 
 
+@pytest.mark.parametrize(
+    ("raw", "camel", "pascal"),
+    [
+        ("home_address", "homeAddress", "HomeAddress"),
+        ("homeAddress", "homeAddress", "HomeAddress"),
+        ("HomeAddress", "homeAddress", "HomeAddress"),
+        ("customerID", "customerID", "CustomerID"),
+        ("already_camelCase", "alreadyCamelCase", "AlreadyCamelCase"),
+        ("UPPER_SNAKE", "upperSnake", "UpperSnake"),
+        ("user_ID", "userId", "UserId"),
+        ("HTTPServer", "httpServer", "HTTPServer"),
+        ("HTTP2Server", "http2Server", "HTTP2Server"),
+        ("ID", "id", "ID"),
+        ("IDs", "ids", "IDs"),
+        ("URLs", "urls", "URLs"),
+        ("userIDs", "userIDs", "UserIDs"),
+        ("APIsByName", "apisByName", "APIsByName"),
+        ("line_2_total", "line2Total", "Line2Total"),
+        ("_private_key", "_privateKey", "_PrivateKey"),
+        ("user__name", "userName", "UserName"),
+        ("a_b", "aB", "AB"),
+        ("id", "id", "Id"),
+    ],
+)
+def test_snake_to_camel_keeps_existing_camel_case(raw, camel, pascal):
+    assert snake_to_camel(raw) == camel
+    assert snake_to_camel(raw, upper_first=True) == pascal
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "home_address",
+        "already_camelCase",
+        "UPPER_SNAKE",
+        "line_2_total",
+        "_private_key",
+        "user__name",
+        "a_b_c",
+        "a_b",
+        "HTTP_server_ID",
+        "URLs",
+        "IDs_by_name",
+        "2fa_code",
+    ],
+)
+@pytest.mark.parametrize("upper_first", [False, True])
+def test_snake_to_camel_is_idempotent(raw, upper_first):
+    once = snake_to_camel(raw, upper_first=upper_first)
+    assert snake_to_camel(once, upper_first=upper_first) == once
+
+
 def test_target_keys_all_transforms_every_key():
     t = Transform(
         module="graflo.util.transform",

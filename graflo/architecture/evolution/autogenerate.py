@@ -85,6 +85,7 @@ from .ops import (
     RenameResourcesOp,
     RenameVertexPropertiesOp,
     RenameVerticesOp,
+    ReorderResourcesOp,
     ReplaceEdgeIdentitiesOp,
     ReplaceIdentityOp,
     ReplaceResourcesOp,
@@ -343,7 +344,8 @@ def diff_manifests(
        property removals once no key names them, groundings, then inverse
        declarations;
     4. ingestion: appended transforms, added and replaced resources, flags;
-    5. vertex removals, once the resources no longer need the vertices;
+    5. vertex removals, once the resources no longer need the vertices, then
+       the order the resources run in;
     6. indexes, or the whole profile, and the bindings, against what the
        cascades above left.
     """
@@ -401,6 +403,7 @@ def diff_manifests(
     vertex_removals = _vertex_removal_ops(current, target, hints)
     _phase(_ingestion_ops(current, target, hints, warnings, vertex_removals))
     _phase(vertex_removals)
+    _phase(_resource_order_ops(current, target))
     ops += _block_ops(current, target, hints, profile_replaced=profile_replaced)
 
     _warn_unexpressed(base, target, warnings, hints)
@@ -1429,6 +1432,25 @@ def _edge_index_ops(
     if removed:
         ops.append(RemoveEdgeIndexesOp(edges=removed))
     return ops
+
+
+def _resource_order_ops(
+    current: GraphManifest, target: GraphManifest
+) -> list[ManifestOp]:
+    """Put the resources both hold in *target*'s order; they run in that order.
+
+    Read after resources were added and removed, so an added resource is
+    placed by the reorder rather than left where ``add_resources`` appended it.
+    """
+    if current.ingestion_model is None or target.ingestion_model is None:
+        return []
+    held = {r.name for r in current.ingestion_model.resources}
+    wanted = [r.name for r in target.ingestion_model.resources if r.name in held]
+    shared = set(wanted)
+    have = [r.name for r in current.ingestion_model.resources if r.name in shared]
+    if len(wanted) < 2 or have == wanted:
+        return []
+    return [ReorderResourcesOp(order=wanted)]
 
 
 def _resource_removal_ops(

@@ -231,7 +231,7 @@ class _Falkor(FalkordbConnection):
     def __init__(self) -> None:
         self.sent: list[tuple[str, dict]] = []
 
-    def execute(self, query: str, **params):
+    def _query(self, query: str, params: dict, **_):
         self.sent.append((query, params))
 
 

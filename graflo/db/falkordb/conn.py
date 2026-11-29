@@ -224,13 +224,32 @@ class FalkordbConnection(Connection):
         """
         return self._query(query, kwargs)
 
-    def _query(
-        self, query: str, params: dict[str, Any], *, timeout_ms: int | None = None
+    def _execute_sanitized(
+        self, query: str, **params: Any
     ) -> _falkordb_query_result.QueryResult:
-        """Validate parameters and execute a query with an optional server timeout."""
+        """:meth:`execute` for parameters built from ``_sanitize_*`` output.
+
+        Sanitizing already checks every number, so the batch is not walked again.
+        """
+        return self._query(query, params, checked=True)
+
+    def _query(
+        self,
+        query: str,
+        params: dict[str, Any],
+        *,
+        timeout_ms: int | None = None,
+        checked: bool = False,
+    ) -> _falkordb_query_result.QueryResult:
+        """Validate parameters and execute a query with an optional server timeout.
+
+        ``checked`` means every number in *params* has already passed
+        :meth:`_check_parameter_number`.
+        """
         if self.graph is None:
             raise RuntimeError("Connection is closed")
-        self._check_parameter_number(params)
+        if not checked:
+            self._check_parameter_number(params)
         try:
             if timeout_ms is not None:
                 return self.graph.query(
@@ -891,7 +910,7 @@ class FalkordbConnection(Connection):
 
     def sync_ensure_vertices(self, schema: Schema, chunk: BulkVertexChunk) -> None:
         """``MERGE`` each vertex on its key; only a created one takes the row."""
-        self.execute(
+        self._execute_sanitized(
             ensure_nodes_query(chunk.class_name, chunk.match_keys),
             rows=self._sanitize_batch(chunk.rows, chunk.match_keys),
         )
@@ -906,14 +925,16 @@ class FalkordbConnection(Connection):
         by the next sync.
         """
         read = stored_hashes_query(chunk.class_name, chunk.match_keys, chunk.hash_field)
-        result = self.execute(read, rows=self._sanitize_value(hash_rows(chunk)))
+        result = self._execute_sanitized(
+            read, rows=self._sanitize_value(hash_rows(chunk))
+        )
         stored = {int(row[0]): row[1] for row in result.result_set}
         changed = changed_owners(chunk, stored)
         statements = owner_statements(chunk, changed)
         if statements:
             *rewrite, hashes = statements
             self._run_atomically(rewrite)
-            self.execute(hashes[0], **self._sanitize_value(hashes[1]))
+            self._execute_sanitized(hashes[0], **self._sanitize_value(hashes[1]))
         return SyncWritten(
             written=len(changed), skipped=len(chunk.owners) - len(changed)
         )
@@ -952,7 +973,8 @@ class FalkordbConnection(Connection):
         )
         for absent, group in groups:
             upsert = rel_upsert_clause(relation, merge_properties, absent)
-            self.execute(
+            # Node ids are dense ints and the props were sanitized by the caller.
+            self._execute_sanitized(
                 "UNWIND $data AS row "
                 "MATCH (source) WHERE id(source) = row[0] "
                 "MATCH (target) WHERE id(target) = row[1] "
@@ -1005,7 +1027,9 @@ class FalkordbConnection(Connection):
         if union_fields:
             q = union_upsert_query(class_name, match_keys_list, union_fields)
             if not dry:
-                self.execute(q, data=union_upsert_rows(sanitized_docs, union_fields))
+                self._execute_sanitized(
+                    q, data=union_upsert_rows(sanitized_docs, union_fields)
+                )
             return
 
         # Build the MERGE clause with match keys
@@ -1020,7 +1044,7 @@ class FalkordbConnection(Connection):
             ON CREATE SET n += row
         """
         if not dry:
-            self.execute(q, data=sanitized_docs)
+            self._execute_sanitized(q, data=sanitized_docs)
 
     def insert_edges_batch(
         self,
@@ -1130,7 +1154,7 @@ class FalkordbConnection(Connection):
             {upsert}
             """
             if not dry:
-                self.execute(q, data=group)
+                self._execute_sanitized(q, data=group)
 
     def insert_return_batch(
         self, docs: list[dict[str, Any]], class_name: str

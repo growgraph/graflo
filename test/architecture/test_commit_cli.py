@@ -313,7 +313,8 @@ def test_reverting_an_older_commit_keeps_the_newer_one(workspace, tmp_path) -> N
     result = _revert(workspace, first)
 
     assert result.exit_code == 0, result.output
-    assert _property_names(workspace["out"]) == ["id", "email"]
+    # Properties are a set, written sorted.
+    assert _property_names(workspace["out"]) == ["email", "id"]
 
 
 # ── verify and checkout ─────────────────────────────────────────────────────
@@ -703,7 +704,7 @@ def test_merge3_reads_each_side_s_renames_from_its_commits(workspace) -> None:
 
     taken = _run(*args, "--take", "right")
     assert taken.exit_code == 0, taken.output
-    assert _property_names(workspace["out"]) == ["id", "joint", "age"]
+    assert _property_names(workspace["out"]) == ["age", "id", "joint"]
     merge_commit = FileCommitStore(workspace["store"]).load().heads()[0]
     assert [op_to_dict(op) for op in merge_commit.ops] == [
         {

@@ -50,6 +50,12 @@ class GraphManifest(ConfigBaseModel):
         """Build a manifest from a Python mapping payload."""
         return cls.from_dict(data)
 
+    def _yaml_payload(self) -> Any:
+        """The dump in written order: sets sorted, identifying keys first."""
+        from graflo.architecture.evolution.layout import layout_payload
+
+        return layout_payload(self, super()._yaml_payload())
+
     @model_validator(mode="after")
     def _validate_manifest(self) -> GraphManifest:
         if (

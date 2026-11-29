@@ -1,5 +1,5 @@
 {
-    "canon": "graflo/canon@5",
+    "canon": "graflo/canon@6",
     "defaults": {
         "APIConnector.body": null,
         "APIConnector.hash": "",

@@ -162,6 +162,16 @@ def resource_slot(name: str) -> Slot:
     return ("resource", name)
 
 
+def resource_name_slot(name: str) -> Slot:
+    """That a resource of this name exists, apart from what it holds.
+
+    A root of its own, not under :func:`resource_slot`: an edit of a resource's
+    pipeline keeps its name, so it leaves this slot alone. Adding, removing or
+    renaming the resource writes it, and so may a cascade that empties it.
+    """
+    return ("resource-name", name)
+
+
 def describe_slot(slot: Slot) -> str:
     """A slot as a human reads it: ``vertex/person/field/age``."""
     return "/".join(slot)
@@ -270,7 +280,9 @@ def _cascade(base: GraphManifest | None, written: set[Slot]) -> set[Slot]:
         for resource in base.ingestion_model.resources
         if any(_meet(name, w) for name in _pipeline_reads(resource) for w in written)
     }
+    # A resource the cascade empties is dropped, so its name may go as well.
     slots = {resource_slot(name) for name in trimmed}
+    slots |= {resource_name_slot(name) for name in trimmed}
     if _bindings_wire(base, trimmed):
         slots.add(("bindings",))
     return slots
@@ -827,6 +839,7 @@ def _rename_resources_writes(
     slots: set[Slot] = set()
     for old, new in op.renames.items():
         slots |= {resource_slot(old), resource_slot(new)}
+        slots |= {resource_name_slot(old), resource_name_slot(new)}
     return slots | _wiring_writes(base, set(op.renames))
 
 
@@ -836,6 +849,8 @@ def _resources_writes(
 ) -> set[Slot]:
     slots = {resource_slot(resource.name) for resource in op.resources}
     slots |= _registry_writes(op.transforms, base)
+    if isinstance(op, ops.AddResourcesOp):
+        slots |= {resource_name_slot(resource.name) for resource in op.resources}
     if (
         isinstance(op, ops.AddResourcesOp)
         and base is not None
@@ -850,7 +865,31 @@ def _remove_resources_writes(
     op: ops.RemoveResourcesOp, base: GraphManifest | None
 ) -> set[Slot]:
     slots = {resource_slot(name) for name in op.names}
+    slots |= {resource_name_slot(name) for name in op.names}
     return slots | _wiring_writes(base, set(op.names))
+
+
+#: The order resources run in. Two reorders collide here; a resource added
+#: elsewhere does not, since a reorder keeps the positions it does not name.
+RESOURCE_ORDER: Slot = ("resource-order",)
+
+
+@_writes(ops.ReorderResourcesOp)
+def _reorder_resources_writes(
+    op: ops.ReorderResourcesOp, base: GraphManifest | None
+) -> set[Slot]:
+    return {RESOURCE_ORDER}
+
+
+@_reads(ops.ReorderResourcesOp)
+def _reorder_resources_reads(
+    op: ops.ReorderResourcesOp,
+    base: GraphManifest | None,
+    aliases: RelationAliases | None,
+) -> set[Slot]:
+    # Only that the named resources still exist: a resource renamed or removed
+    # on the other side is no longer the one named, but an edited one is.
+    return {resource_name_slot(name) for name in op.order}
 
 
 # ── writes: whole-manifest ops ──────────────────────────────────────────────
@@ -1615,6 +1654,7 @@ __all__ = [
     "ops_independent",
     "relation_aliases",
     "relation_slot",
+    "resource_name_slot",
     "resource_slot",
     "vertex_slot",
 ]

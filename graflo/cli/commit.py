@@ -20,12 +20,10 @@ from pathlib import Path
 from typing import Any
 
 import click
-from suthing import FileHandle
 
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.contract.provenance import stamp_provenance
 from graflo.architecture.evolution.autogenerate import (
-    RenameHints,
     diff_manifests_verified,
 )
 from graflo.architecture.evolution.canonicalize import CANON_VERSION
@@ -56,7 +54,7 @@ from graflo.architecture.evolution.merge3 import (
     take_left,
     take_right,
 )
-from graflo.cli.io import dump_manifest, load_manifest
+from graflo.cli.io import dump_manifest, load_hints, load_manifest
 
 logger = logging.getLogger(__name__)
 
@@ -67,12 +65,6 @@ _store_option = store_option
 
 def _load(path: str | Path) -> GraphManifest:
     return load_manifest(path)
-
-
-def _hints(path: Path | None) -> RenameHints:
-    if path is None:
-        return RenameHints()
-    return RenameHints.model_validate(FileHandle.load(path))
 
 
 _append = append_entry
@@ -137,7 +129,7 @@ def commit_cmd(
 ) -> None:
     """Record the change between two manifests as a commit."""
     base, target = _load(from_path), _load(to_path)
-    ops, warnings = diff_manifests_verified(base, target, hints=_hints(hints_path))
+    ops, warnings = diff_manifests_verified(base, target, hints=load_hints(hints_path))
 
     for warning in warnings:
         click.echo(f"warning: {warning}", err=True)

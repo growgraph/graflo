@@ -35,6 +35,8 @@ _CAMEL_TO_SNAKE_STEP1_RE = re.compile(r"(.)([A-Z][a-z]+)")
 _CAMEL_TO_SNAKE_STEP2_RE = re.compile(r"([a-z0-9])([A-Z])")
 _LEADING_UNDERSCORES_RE = re.compile(r"^_+")
 _TRAILING_UNDERSCORES_RE = re.compile(r"_+$")
+_LEADING_UPPER_RE = re.compile(r"[A-Z]+")
+_PLURAL_S_RE = re.compile(r"s(?![a-z])")
 
 logger = logging.getLogger(__name__)
 
@@ -495,9 +497,36 @@ def camel_to_snake(s: str) -> str:
     return step2.lower()
 
 
+def _lower_leading_run(word: str) -> str:
+    """Lowercase a word's leading capitals: ``HTTPServer`` -> ``httpServer``.
+
+    The last capital of a run is kept when a lowercase letter follows it, since
+    it starts the next word, unless that letter is a lone ``s``, the acronym's
+    plural (``IDs`` -> ``ids``).
+    """
+    run = _LEADING_UPPER_RE.match(word)
+    if run is None:
+        return word
+    end = run.end()
+    if (
+        end > 1
+        and end < len(word)
+        and word[end].islower()
+        and not _PLURAL_S_RE.match(word, end)
+    ):
+        end -= 1
+    return word[:end].lower() + word[end:]
+
+
 @lru_cache(maxsize=32768)
 def snake_to_camel(s: str, upper_first: bool = False) -> str:
-    """Convert snake_case names to camelCase or PascalCase."""
+    """Convert snake_case names to camelCase or PascalCase.
+
+    Idempotent, and casing inside a part is kept, so names already in camelCase
+    pass through: ``customerID`` stays ``customerID``. An all-caps part of a
+    multi-part name is read as a word (``USER_ID`` -> ``userId``). Leading and
+    trailing underscores are kept.
+    """
     if not s:
         return s
     leading = _LEADING_UNDERSCORES_RE.match(s)
@@ -505,16 +534,15 @@ def snake_to_camel(s: str, upper_first: bool = False) -> str:
     leading_part = leading.group(0) if leading else ""
     trailing_part = trailing.group(0) if trailing else ""
 
-    core = s.strip("_")
-    if not core:
-        return s
-
-    parts = [part for part in core.split("_") if part]
+    parts = [part for part in s.split("_") if part]
     if not parts:
         return s
+    if len(parts) > 1:
+        parts = [part.lower() if part.isupper() else part for part in parts]
 
-    head = parts[0].capitalize() if upper_first else parts[0].lower()
-    tail = "".join(part.capitalize() for part in parts[1:])
+    head = parts[0]
+    head = head[:1].upper() + head[1:] if upper_first else _lower_leading_run(head)
+    tail = "".join(part[:1].upper() + part[1:] for part in parts[1:])
     return f"{leading_part}{head}{tail}{trailing_part}"
 
 

@@ -11,6 +11,7 @@ producing step's projection so named fields survive extraction.
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable, Sequence
 
 from graflo.architecture.contract.ingestion import IngestionModel
 from graflo.architecture.contract.ingestion.steps.models import TransformActorConfig
@@ -38,6 +39,7 @@ from .ops import (
     AddResourceTransformsOp,
     EnsureExtractedFieldsOp,
     RemoveResourcesOp,
+    ReorderResourcesOp,
     ReplaceResourcesOp,
     SetInverseEmissionOp,
 )
@@ -86,6 +88,47 @@ def apply_add_resources(manifest: GraphManifest, op: AddResourcesOp) -> None:
             subjects=names(dangling),
         )
     manifest.ingestion_model = ingestion
+
+
+def reordered_resources[R](
+    resources: Sequence[R], order: Sequence[str], name_of: Callable[[R], str]
+) -> list[R]:
+    """*resources* with those named in *order* put in that order, in place.
+
+    The named resources are written back into the positions they held; the
+    others keep theirs.
+    """
+    by_name = {name_of(resource): resource for resource in resources}
+    queue = iter(order)
+    wanted = set(order)
+    return [
+        by_name[next(queue)] if name_of(resource) in wanted else resource
+        for resource in resources
+    ]
+
+
+def apply_reorder_resources(manifest: GraphManifest, op: ReorderResourcesOp) -> None:
+    """Run the named resources in the given order (:class:`ReorderResourcesOp`)."""
+    im = manifest.ingestion_model
+    if im is None:
+        raise OpRefusal(
+            "reorder_resources requires ingestion_model",
+            check="missing-block",
+            subjects=("ingestion_model",),
+        )
+    existing = {resource.name for resource in im.resources}
+    unknown = sorted(set(op.order) - existing)
+    if unknown:
+        raise OpRefusal(
+            f"reorder_resources: unknown resources: {unknown}",
+            check="unknown-resource",
+            subjects=names(unknown),
+        )
+    payload = im.to_dict(skip_defaults=False)
+    payload["resources"] = reordered_resources(
+        payload.get("resources", []), op.order, lambda r: r["name"]
+    )
+    manifest.ingestion_model = IngestionModel.model_validate(payload)
 
 
 def apply_remove_resources(manifest: GraphManifest, op: RemoveResourcesOp) -> None:

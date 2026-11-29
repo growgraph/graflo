@@ -44,6 +44,8 @@ keys.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
+from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
@@ -51,7 +53,7 @@ from typing import Any
 #: explicit and collision-free rather than a silent reinterpretation of old
 #: hashes. Bump it whenever :data:`LIST_ORDER` or the sort rule changes, or a
 #: contract field's default does: the hashed payload leaves defaults out.
-CANON_VERSION: str = "graflo/canon@5"
+CANON_VERSION: str = "graflo/canon@6"
 
 
 class ListOrder(str, Enum):
@@ -132,8 +134,11 @@ LIST_ORDER: dict[tuple[str, str], ListOrder] = {
     ("Vertex", "subclass_of"): SORTED,
     ("Edge", "subproperty_of"): SORTED,
     # ── Ingestion ───────────────────────────────────────────────────────────
-    # Registries, resolved by name.
-    ("IngestionModel", "resources"): SORTED,
+    # Resources run in declaration order, with a barrier between them: a later
+    # one may read what an earlier one wrote (edges over its vertices, a
+    # secondary-identity endpoint, extra weights).
+    ("IngestionModel", "resources"): PRESERVED,
+    # A registry, resolved by name.
     ("IngestionModel", "transforms"): SORTED,
     # An ordered actor program. The single most order-significant field in the
     # contract, and the reason a pipeline is one indivisible slot to three-way
@@ -256,13 +261,35 @@ def _sort_key(element: Any) -> str:
     return json.dumps(element, sort_keys=True, separators=(",", ":"), default=str)
 
 
+@dataclass(frozen=True)
+class Walk:
+    """What the traversal does with the classification it applies.
+
+    The default is the content-hash form. Another walk reuses the same
+    classification for another purpose -- the order a manifest is written in --
+    and cannot change what is hashed.
+    """
+
+    #: Order of the elements of a ``SORTED`` list.
+    sort_key: Callable[[Any], Any] = _sort_key
+    #: Render fields through a model's ``canonical_field_payload``.
+    field_overrides: bool = True
+    #: Rewrite the key order of each rendered model; ``None`` keeps it.
+    order_keys: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    #: Sort the keys of a ``CLASSIFIED_MAPPINGS`` value.
+    sort_mapping_keys: bool = False
+
+
+HASH_WALK = Walk()
+
+
 def _model_fields(obj: Any) -> dict[str, Any] | None:
     """Pydantic ``model_fields`` for *obj*, or None when it is not a model."""
     fields = getattr(type(obj), "model_fields", None)
     return fields if isinstance(fields, dict) else None
 
 
-def _dump_key(name: str, info: Any) -> str:
+def dump_key(name: str, info: Any) -> str:
     """The key *name* is rendered under by ``model_dump(by_alias=True)``.
 
     ``serialization_alias`` must be consulted first: the contract sets several
@@ -274,7 +301,15 @@ def _dump_key(name: str, info: Any) -> str:
     return getattr(info, "serialization_alias", None) or info.alias or name
 
 
-def _canonicalize_node(obj: Any, payload: Any) -> Any:
+def walk_payload(model: Any, payload: Any, walk: Walk) -> Any:
+    """Apply *walk* to *payload*, the ``model_dump(by_alias=True)`` of *model*.
+
+    Lists are classified by :data:`LIST_ORDER`, exactly as for the hash.
+    """
+    return _canonicalize_node(model, payload, walk)
+
+
+def _canonicalize_node(obj: Any, payload: Any, walk: Walk = HASH_WALK) -> Any:
     """Rewrite *payload* -- the dump of *obj* -- into canonical order.
 
     Walks the model instances and their rendered payload in lockstep: the
@@ -290,10 +325,12 @@ def _canonicalize_node(obj: Any, payload: Any) -> Any:
     # canonical -- a resource pipeline stores steps in whichever of several
     # equivalent spellings they were authored in. Looked up on the instance so
     # this module still imports no contract model.
-    override = getattr(obj, "canonical_field_payload", None)
+    override = (
+        getattr(obj, "canonical_field_payload", None) if walk.field_overrides else None
+    )
 
     for name, info in fields.items():
-        key = _dump_key(name, info)
+        key = dump_key(name, info)
         if key not in payload:
             continue
         rendered = override(name) if callable(override) else None
@@ -306,8 +343,9 @@ def _canonicalize_node(obj: Any, payload: Any) -> Any:
             model_name=type(obj).__name__,
             field_name=name,
             classify=True,
+            walk=walk,
         )
-    return payload
+    return walk.order_keys(payload) if walk.order_keys is not None else payload
 
 
 def _canonicalize_value(
@@ -317,6 +355,7 @@ def _canonicalize_value(
     model_name: str,
     field_name: str,
     classify: bool,
+    walk: Walk = HASH_WALK,
 ) -> Any:
     """Canonicalize one rendered *node*, guided by its live *value*.
 
@@ -329,7 +368,7 @@ def _canonicalize_value(
     resets attribution entirely and classification resumes there.
     """
     if _model_fields(value) is not None and isinstance(node, dict):
-        return _canonicalize_node(value, node)
+        return _canonicalize_node(value, node, walk)
 
     if isinstance(node, list):
         items = value if isinstance(value, list) and len(value) == len(node) else None
@@ -340,6 +379,7 @@ def _canonicalize_value(
                 model_name=model_name,
                 field_name=field_name,
                 classify=False,
+                walk=walk,
             )
             for index, element in enumerate(node)
         ]
@@ -348,21 +388,27 @@ def _canonicalize_value(
         order = LIST_ORDER.get((model_name, field_name))
         if order is None:
             raise UnclassifiedListField(model_name, field_name)
-        return sorted(node, key=_sort_key) if order is SORTED else node
+        if order is PRESERVED:
+            return node
+        return sorted(node, key=walk.sort_key)
 
     if isinstance(node, dict):
         source = value if isinstance(value, dict) else {}
         inner = classify and (model_name, field_name) in CLASSIFIED_MAPPINGS
-        return {
+        rendered = {
             map_key: _canonicalize_value(
                 source.get(map_key),
                 element,
                 model_name=model_name,
                 field_name=field_name,
                 classify=inner,
+                walk=walk,
             )
             for map_key, element in node.items()
         }
+        if inner and walk.sort_mapping_keys:
+            return dict(sorted(rendered.items()))
+        return rendered
 
     return node
 

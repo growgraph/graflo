@@ -17,6 +17,7 @@ import click
 from graflo.cli.canonical import canonical_check as canonical_check_cmd
 from graflo.cli.check import check as check_cmd
 from graflo.cli.commit import commit_group
+from graflo.cli.diff import diff as diff_cmd
 from graflo.cli.export import (
     json_schema as json_schema_cmd,
 )
@@ -29,6 +30,7 @@ from graflo.cli.export import (
     schema_to_owl_cmd,
     schema_to_shacl_cmd,
 )
+from graflo.cli.fmt import fmt as fmt_cmd
 from graflo.cli.inverses import inverses as inverses_cmd
 from graflo.cli.lift import lift as lift_cmd
 from graflo.cli.merge import merge as merge_cmd
@@ -59,6 +61,10 @@ graflo.add_command(merge_cmd, name="merge")
 # the only thing that checked a map until now, which makes authoring one a loop
 # through a refusal that reports a single entry.
 graflo.add_command(canonical_check_cmd, name="canonical-check")
+
+# Manifests in written order, and the change between two of them as ops.
+graflo.add_command(fmt_cmd, name="fmt")
+graflo.add_command(diff_cmd, name="diff")
 
 # Lifting a manifest into one that tracks state and measurements. A planner over the same op
 # vocabulary `graflo evolve` applies, so the conversion is reviewable before it

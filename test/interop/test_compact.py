@@ -10,6 +10,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
+from graflo.architecture.evolution.canonicalize import canonical_payload
 from graflo.architecture.schema.document import Schema
 from graflo.interop.compact import (
     CompactUnsupported,
@@ -62,12 +63,12 @@ types:
     about: A remark written on a ticket.
     fields: {body: str}
 relations:
-  - Customer RAISED Ticket
   - {from: Agent, name: HANDLES, to: Ticket, fields: {since: datetime}}
-  - Ticket ABOUT Product
-  - Ticket DUPLICATE_OF Ticket
-  - Ticket TAGGED Tag
   - Comment ON Ticket
+  - Customer RAISED Ticket
+  - Ticket ABOUT Product
+  - Ticket TAGGED Tag
+  - Ticket DUPLICATE_OF Ticket
 """
 
 
@@ -82,7 +83,7 @@ def support() -> Schema:
 
 def test_a_compact_schema_is_the_graflo_schema_it_stands_for(support: Schema) -> None:
     compact = from_compact(yaml.safe_load(SUPPORT))
-    assert compact.to_minimal_canonical_dict() == support.to_minimal_canonical_dict()
+    assert canonical_payload(compact) == canonical_payload(support)
 
 
 def test_a_graflo_schema_comes_back_in_the_compact_notation(support: Schema) -> None:

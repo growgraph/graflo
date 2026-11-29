@@ -5,11 +5,47 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.29.0]
+
+### Breaking
+
+- **Content hashes** (`CANON_VERSION` `graflo/canon@6`): the order of `ingestion_model.resources`
+  is part of the hash, since resources run in declaration order. Re-run **`graflo rehash --base`**
+  on histories recorded before this release.
+
+### Added
+
+- `reorder_resources` op: puts the named resources in the given order, in the positions they hold;
+  `diff_manifests` emits it when the resource order changes, including where a merge places an
+  added resource.
+- `graflo fmt`: rewrites manifest files in the order graflo writes manifests, without changing
+  their content;
+  `--check` for CI, `--stdout` for a git `textconv`. YAML `#` comments are dropped, with a warning.
+- `graflo diff BASE TARGET`: the change between two manifests as evolution ops (`--format json`,
+  `--hints`); exit 0 when only the order differs, 1 when they differ, 2 on bad input.
+- `graflo.architecture.evolution.layout`: `layout_payload` and `format_manifest`.
+
+### Changed
+
+- Generated manifests are written in one order: lists that are sets (vertices, edges, properties,
+  indexes, connectors, external terms) sorted by name, ordered lists (identity, pipelines,
+  resources) as they are, identifying keys first. Applies to `GraphManifest.to_yaml_str`, every
+  `graflo` verb that writes a manifest, `Schema.dump`, `rdf-to-manifest` and the compact notation.
+- `to_yaml_str`, `to_yaml`, `Schema.dump` and `rdf-to-manifest` write text outside ASCII as is
+  (UTF-8), not escaped (`café`, not `"caf\xE9"`).
 
 ### Fixed
 
 - Validate numeric parameters in raw FalkorDB queries and turn server parameter parsing errors into `ValueError`.
+- FalkorDB batch writes check each parameter value once instead of twice.
+- `to_compact` compares its round trip by content, so a schema whose sets are in another order is
+  no longer refused.
+- `snake_to_camel` is idempotent and keeps casing inside a part: `customerID`, `zipCode` and
+  `already_camelCase` no longer come out lowercased (`customerid`, `zipcode`, `alreadyCamelcase`).
+  Manifests that rename keys with it can produce different key names from before.
+- Naming conventions split a leading acronym into its own word: `HTTPServer` renders as
+  `httpServer` / `http_server`, not `httpserver`, and matches `http_server` as the same concept.
+  A lone `s` after an acronym is its plural: `userIDs` is `user_ids`, `URLs` is `urls`.
 
 ## [1.28.0]
 

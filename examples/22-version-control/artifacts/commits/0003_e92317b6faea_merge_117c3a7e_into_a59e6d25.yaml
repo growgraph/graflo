@@ -1,25 +1,25 @@
-id: f26ae87f4905
+id: e92317b6faea
 parents:
--   f42a0133eee7
--   78397faf472e
+-   a59e6d25c7ea
+-   117c3a7e32f8
 ops:
 -   additions:
         person:
         -   email_verified
     op: add_vertex_properties
-tree_before: 09a155040208214efba8ecbaccee77649836ba18cb608014f2c7d5f8dfbd8cdf
-tree: 40b11aeaec80c965bf2f9c1447c40d13f9e5335e0c7727bdca26d2e84feca397
+tree_before: 71b897da7d9f0c5e82fae4dd508d6721ebf5e803596e8c4be94d9759584527ff
+tree: a5bfb476001bbe550c0847c6b4d5f7da16722a722cbe33abcf967b3ee8e0d792
 kind: merge3
-label: merge 78397faf into f42a0133
+label: merge 117c3a7e into a59e6d25
 created_at: '2026-01-01T00:00:00+00:00'
 recipe:
-    hash: ce563141dc6b3a82827aea789ad3d83baeec85d8a24d09e672340f26944fde32
+    hash: 5ac8ed69cd93077d52afe7b04948f54066245302a546e071c1104c8a3a941660
     kind: merge3
     payload:
         kind: merge3
-        left: 09a155040208214efba8ecbaccee77649836ba18cb608014f2c7d5f8dfbd8cdf
-        right: 327cfccf61f37fabc7653176353f3e1d2cef1192985d507d26bce876a43e8bb6
-        base: ceb0b9104f5103ae76534e723c1029efe836c9ac7c8239d46bfbc9b7c3798150
+        left: 71b897da7d9f0c5e82fae4dd508d6721ebf5e803596e8c4be94d9759584527ff
+        right: 7dc4e3d9d5d5f524e1e17dc04376f98c423181cce0c0bcce73bc21ffa9e032dc
+        base: 28fbdaa878b8f49009f3de8c3def7091c824910c0885dcf36d5798ae627eb712
         resolutions:
         -   slot:
             -   vertex
