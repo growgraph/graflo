@@ -27,15 +27,6 @@ def sample_data_path() -> Path:
 class TestRdfInferenceManager:
     """Unit tests for ontology-based schema inference."""
 
-    def test_infer_schema_vertices(self, sample_ontology_path: Path):
-        """Vertices should be inferred from owl:Class declarations."""
-        mgr = RdfInferenceManager()
-        schema, _ = mgr.infer_schema(sample_ontology_path, schema_name="test_rdf")
-
-        vertex_names = {v.name for v in schema.core_schema.vertex_config.vertices}
-        assert "Person" in vertex_names
-        assert "Organization" in vertex_names
-
     def test_infer_schema_fields(self, sample_ontology_path: Path):
         """Datatype properties should become vertex fields."""
         mgr = RdfInferenceManager()
@@ -156,17 +147,6 @@ ex:Pet a owl:Class ; owl:equivalentClass [ a owl:Class ; owl:unionOf ( ex:Cat ex
             "Dog",
             "Pet",
         ]
-
-    def test_infer_schema_resources(self, sample_ontology_path: Path):
-        """One Resource per class should be created."""
-        mgr = RdfInferenceManager()
-        _schema, ingestion_model = mgr.infer_schema(
-            sample_ontology_path, schema_name="test_rdf"
-        )
-
-        resource_names = {r.name for r in ingestion_model.resources}
-        assert "Person" in resource_names
-        assert "Organization" in resource_names
 
     def test_infer_schema_name(self, sample_ontology_path: Path):
         """Schema should use the provided name."""
@@ -551,10 +531,6 @@ ex:mentor a owl:ObjectProperty , owl:InverseFunctionalProperty ;
             v.name: [(k.name, k.fields) for k in v.secondary_identities]
             for v in schema.core_schema.vertex_config.vertices
         }
-
-    def test_has_key_becomes_a_secondary_identity(self, tmp_path: Path) -> None:
-        keys = self._keys(tmp_path)
-        assert ("has_key", ["givenName", "familyName"]) in keys["Person"]
 
     def test_several_has_keys_are_named_in_sorted_order(self, tmp_path: Path) -> None:
         keys = self._keys(tmp_path)

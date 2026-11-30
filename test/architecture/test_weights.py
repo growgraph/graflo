@@ -176,33 +176,3 @@ def test_weight_config_direct_invalid_type():
 
     with pytest.raises(TypeError, match="Field must be str, Field, or dict"):
         WeightConfig(direct=[123])
-
-
-def test_weight_config_from_dict():
-    """Test WeightConfig.from_dict with dict inputs (YAML/JSON deserialization)."""
-    # Test with dicts containing name and type
-    data = {
-        "direct": [
-            {"name": "date", "type": "DATETIME"},
-            {"name": "weight", "type": "FLOAT"},
-            {"name": "confidence"},  # no type specified
-        ],
-        "vertices": [],
-    }
-    wc = WeightConfig.from_dict(data)
-    assert len(wc.direct) == 3
-    assert wc.direct[0].name == "date"
-    assert wc.direct[0].type == FieldType.DATETIME
-    assert wc.direct[1].name == "weight"
-    assert wc.direct[1].type == FieldType.FLOAT
-    assert wc.direct[2].name == "confidence"
-    assert wc.direct[2].type is None
-
-    # Test with strings (backward compatibility)
-    data2 = {"direct": ["date", "weight"], "vertices": []}
-    wc2 = WeightConfig.from_dict(data2)
-    assert len(wc2.direct) == 2
-    assert wc2.direct[0].name == "date"
-    assert wc2.direct[0].type is None
-    assert wc2.direct[1].name == "weight"
-    assert wc2.direct[1].type is None

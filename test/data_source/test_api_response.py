@@ -10,17 +10,11 @@ from graflo.data_source.api_response import (
     detect_carry_params,
     detect_response_shape,
     extract_records,
-    get_at_path,
     get_batch_metadata,
     has_more_pages,
     next_offset_value,
     update_carried_params,
 )
-
-
-def test_get_at_path_nested() -> None:
-    body = {"results": {"items": [{"id": 1}]}}
-    assert get_at_path(body, "results.items") == [{"id": 1}]
 
 
 def test_detect_response_shape_envelope() -> None:

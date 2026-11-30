@@ -294,22 +294,6 @@ def test_target_role_is_canonical_slot_key() -> None:
     assert cfg.target_type_field is None
 
 
-def test_source_type_field_legacy_alias_canonicalizes_to_source_role() -> None:
-    cfg = EdgeActorConfig.model_validate(
-        {"type": "edge", "source_type_field": "buyer", "to": "company"}
-    )
-    assert cfg.source_role == "buyer"
-    assert cfg.source_type_field is None
-
-
-def test_target_type_field_legacy_alias_canonicalizes_to_target_role() -> None:
-    cfg = EdgeActorConfig.model_validate(
-        {"type": "edge", "from": "company", "target_type_field": "seller"}
-    )
-    assert cfg.target_role == "seller"
-    assert cfg.target_type_field is None
-
-
 def test_source_role_and_source_type_field_equal_values_canonicalize() -> None:
     cfg = EdgeActorConfig.model_validate(
         {

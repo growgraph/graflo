@@ -146,30 +146,14 @@ class _Gatherer:
         }
         self.graphs = resolution.graphs
         self.held = resolution.staged.relations
-        self.guarded_fields = guard.fields() if guard is not None else set()
         self.reader: _Reader | None = None
-        self.trusted: _Reader | None = None
         if db is not None:
             self.reader = _Reader(db, schema, guard)
-            self.trusted = _Reader(db, schema) if guard is not None else self.reader
 
     def contract(self, vertex_type: str) -> KeyContract:
         if vertex_type not in self.contracts:
             self.contracts[vertex_type] = key_contract(self.vertex_config[vertex_type])
         return self.contracts[vertex_type]
-
-    def covered(self, vertex_type: str) -> bool:
-        """Whether the guard applies to *vertex_type* (it declares its fields)."""
-        if self.guard is None:
-            return False
-        names = {f.name for f in self.vertices[vertex_type].properties}
-        return self.guarded_fields <= names
-
-    def guard_for(self, vertex_type: str) -> FilterExpression | None:
-        return self.guard if self.covered(vertex_type) else None
-
-    def reader_for(self, vertex_type: str) -> _Reader | None:
-        return self.reader if self.covered(vertex_type) else self.trusted
 
     def labels(self, vertex_type: str) -> list[str]:
         if vertex_type in self.spec.label_fields:
@@ -265,7 +249,7 @@ class _Gatherer:
                             dict(item.identity), self.label_of(record.type, stated), hit
                         )
                     )
-            reader = self.reader_for(record.type)
+            reader = self.reader
             if reader is None:
                 continue
             returned = list(dict.fromkeys([*identity, *self.labels(record.type)]))
@@ -306,7 +290,7 @@ class _Gatherer:
             self.schema,
             text,
             spec,
-            guard=self.guard_for(record.type),
+            guard=self.guard,
             comparable=self.comparable,
         )
         return [
@@ -349,7 +333,7 @@ class _Gatherer:
                 direction=direction,
                 edge_types=[name] if name is not None else None,
                 schema=self.schema,
-                guard=self.guard_for(record.type),
+                guard=self.guard,
             )
             for doc in reached.vertices.get(record.type, []):
                 found.append(
@@ -404,7 +388,7 @@ class _Gatherer:
                 hops=1,
                 direction=EdgeDirection.ANY,
                 schema=self.schema,
-                guard=self.guard_for(record.type),
+                guard=self.guard,
             )
             for doc in reached.vertices.get(record.type, []):
                 entity = {f: doc.get(f) for f in identity}
@@ -536,7 +520,7 @@ class _Gatherer:
         ]
         derived = self.derived(record.type)
         compared = [f for f in values if f not in identity and f not in derived]
-        reader = self.reader_for(record.type)
+        reader = self.reader
         stored: dict[int, list[dict[str, Any]]] = {}
         if compared and kept and reader is not None:
             stored = reader.find_by(
@@ -640,11 +624,10 @@ def gather_candidates(
         db: An open connection. Without one, only the batch's resolved records
             are searched (the ``alternate`` lane), and every attribute is
             ``unknown``.
-        guard: A trusted read guard every graph read passes, as in
-            ``resolve_records``: it applies to the reads of a type that
-            declares every field it names, and on a relation path to every
-            vertex and edge of the path. Refused by a backend without read
-            guards.
+        guard: A trusted read guard every graph read passes, on a relation
+            path every vertex and edge of the path included. Refused by a
+            backend without read guards, and unless every type of *schema*
+            declares every field it names.
         spec: Lookup spec for the label lanes (key patterns, alias hops,
             label field overrides). Its ``vertex_types`` and ``max_seeds`` are
             set per record. The ``normalized`` and ``compatible`` lanes read
@@ -669,11 +652,13 @@ def gather_candidates(
 
     Raises:
         NotImplementedError: A *guard* on a backend that cannot apply one.
+        GuardCoverageError: A type of *schema* lacks a field *guard* names.
     """
     if max_candidates < 1:
         raise ValueError("max_candidates must be at least 1")
     if guard is not None and db is not None:
         db.require_read_guard()
+        db.check_guard_coverage(schema, guard)
     spec = spec or LookupSpec()
     gatherer = _Gatherer(
         schema, resolution, db, guard, spec, lookup_text, comparable, subjects or {}

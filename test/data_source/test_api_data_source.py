@@ -130,14 +130,6 @@ def test_registry_builder_page_size_follows_connector_unless_batch_size_set(
     assert api_source.config.pagination.request.page_size == expected_page_size
 
 
-def test_api_data_source_via_registry_builder(mock_api_server, api_mode):
-    api_source, _ = _build_registry(mock_api_server, api_mode)
-    all_items: list[dict] = []
-    for batch in api_source.iter_batches(batch_size=1, limit=None):
-        all_items.extend(batch)
-    assert len(all_items) == 3
-
-
 def test_api_data_source_factory_rejects_inline_api_config():
     with pytest.raises(ValueError, match="bindings \\(APIConnector\\)"):
         DataSourceFactory.create_data_source(

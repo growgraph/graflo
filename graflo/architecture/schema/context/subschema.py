@@ -48,13 +48,18 @@ def protected_property_names(vertex: Vertex) -> set[str]:
 
 
 def _drop_properties_for(vertex: Vertex, max_properties: int | None) -> list[str]:
-    """Property names to omit from *vertex* under a per-vertex cap."""
+    """Property names to omit from *vertex* under a per-vertex cap.
+
+    Reserved fields are never counted or listed: a slice leaves them out
+    whatever the cap, and does not report them as elided.
+    """
     if max_properties is None:
         return []
     protected = protected_property_names(vertex)
-    kept = [name for name in vertex.property_names if name in protected]
+    names = [field.name for field in vertex.properties if not field.reserved]
+    kept = [name for name in names if name in protected]
     dropped: list[str] = []
-    for name in vertex.property_names:
+    for name in names:
         if name in protected:
             continue
         if len(kept) < max_properties:
@@ -79,7 +84,8 @@ def subschema(
     Seeds are always admitted, even when the budget cannot afford them: a slice
     that omits what the caller explicitly asked about answers a different
     question than the one posed. An edge seed admits the edge and both of its
-    endpoints, which then count as vertex seeds.
+    endpoints, which then count as vertex seeds. Reserved fields are never in a
+    slice nor in its elision report.
 
     Admission order is: seeds, the edges between seeds, then ranked non-seed
     vertices, each together with the edges joining it to what is already
@@ -297,7 +303,9 @@ def subschema(
             | set(trimmable_seed_pairs),
             connectivity="induced",
         )
-        sliced = build_subschema(schema, selection, drop_properties=drop_properties)
+        sliced = build_subschema(
+            schema, selection, drop_properties=drop_properties, drop_reserved=True
+        )
         payload = sliced.to_minimal_canonical_dict()
         estimated = estimate_tokens(payload)
         if budget.max_tokens is None or estimated <= budget.max_tokens:

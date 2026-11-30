@@ -1,7 +1,7 @@
 """The access aspect: integer zone labels on declared types.
 
-The lift adds one reserved field, ``access_zones: list[int]``, to each vertex
-type and edge relation the spec names. What a zone is and who opens it is not
+The lift adds one reserved field, ``access_zones: list[int]``, to every vertex
+type and edge of the manifest. What a zone is and who opens it is not
 part of the graph: a caller stamps writes with zone ids and reads with a guard
 built from ``ANY_IN`` over the zones a reader opens.
 """

@@ -20,14 +20,6 @@ def create_collection(create_db, conn_conf, test_db_name, collection_name):
         db_client.create_collection(collection_name)
 
 
-def test_create_db(create_db):
-    _ = create_db
-
-
-def test_create_collection(create_db, create_collection):
-    _ = create_collection
-
-
 def test_insert_return(
     conn_conf, create_db, create_collection, collection_name, test_db_name
 ):

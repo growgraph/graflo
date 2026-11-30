@@ -305,6 +305,9 @@ class MemgraphConnection(Connection):
     supports_edge_target_read = True
     supports_schema_introspection = True
     supports_bulk_load = True
+    #: The guard is rendered by the Cypher traversal shared with Neo4j, and
+    #: conjoined into ``fetch_docs`` filters like any other predicate.
+    supports_read_guard = True
     # Two transactions adding edges to one node conflict, and one aborts.
     bulk_partition_edges = True
     # No query timeout: the client sends no per-query limit and the server's
@@ -1187,7 +1190,7 @@ class MemgraphConnection(Connection):
     def fetch_docs(
         self,
         class_name: str,
-        filters: list | dict | None = None,
+        filters: FilterExpression | list | dict | None = None,
         limit: int | None = None,
         return_keys: list[str] | None = None,
         unset_keys: list[str] | None = None,
@@ -1458,6 +1461,7 @@ class MemgraphConnection(Connection):
         filters: Any | None = None,
         limit: int | None = None,
         schema: Schema | None = None,
+        guard: FilterExpression | None = None,
         timeout_s: float | None = None,
     ) -> GraphContainer:
         """Bounded neighbourhood via a variable-length OpenCypher pattern.
@@ -1465,7 +1469,8 @@ class MemgraphConnection(Connection):
         Native for the same reason as Neo4j, and because the breadth-first
         default goes through :meth:`fetch_edges`, which anchors on an ``id``
         property: a vertex whose identity is named anything else could not be
-        an anchor at all.
+        an anchor at all. A *guard* holds on every node and relationship of a
+        path, the anchor included.
         """
         from graflo.db.cypher.traversal import cypher_graph_neighbors
 
@@ -1484,6 +1489,7 @@ class MemgraphConnection(Connection):
             schema=schema,
             run=run,
             filters=filters,
+            guard=guard,
         )
 
     def introspect_graph_schema(
@@ -1515,7 +1521,7 @@ class MemgraphConnection(Connection):
             introspection, schema_name=resolved_name
         )
 
-    def aggregate(
+    def _aggregate(
         self,
         class_name: str,
         aggregation_function: AggregationType,

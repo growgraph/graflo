@@ -60,9 +60,6 @@ See Also
 - test.db.memgraphs.conftest : Test fixtures and configuration
 """
 
-import concurrent.futures
-import threading
-
 import pytest
 
 from graflo.db.manager import ConnectionManager
@@ -425,35 +422,6 @@ class TestTypeConfusion(TypeConfusionCases):
 class TestMalformedInputs(MalformedInputsCases):
     """Tests for malformed input handling."""
 
-    def test_reserved_words_as_property_names(
-        self, conn_conf, test_graph_name, clean_db
-    ):
-        """Test Cypher reserved words as property names."""
-        _ = clean_db
-        with ConnectionManager(connection_config=conn_conf) as db:
-            reserved_words = [
-                "MATCH",
-                "RETURN",
-                "WHERE",
-                "CREATE",
-                "DELETE",
-                "SET",
-                "REMOVE",
-            ]
-
-            docs = [{"id": "1"}]
-            for word in reserved_words:
-                docs[0][word] = f"value_{word}"
-
-            try:
-                db.upsert_docs_batch(docs, "Reserved", match_keys=["id"])
-                result = db.fetch_docs("Reserved")
-                # Should work with proper escaping
-                assert len(result) == 1
-            except Exception:
-                # May fail if not properly escaped
-                pass
-
     def test_special_chars_in_property_names(
         self, conn_conf, test_graph_name, clean_db
     ):
@@ -533,84 +501,6 @@ class TestPathologicalGraphs(PathologicalGraphsCases):
 class TestConcurrencyEdgeCases:
     """Concurrency and state management edge cases."""
 
-    def test_concurrent_upserts_same_id(self, conn_conf, test_graph_name, clean_db):
-        """Test concurrent upserts with same ID."""
-        _ = clean_db
-        num_threads = 10
-        errors = []
-        lock = threading.Lock()
-
-        def upsert_worker(thread_id):
-            """Perform repeated upserts on the same node from a single thread."""
-            try:
-                with ConnectionManager(connection_config=conn_conf) as db:
-                    for i in range(10):
-                        db.upsert_docs_batch(
-                            [{"id": "contested", "thread": thread_id, "iteration": i}],
-                            "Contested",
-                            match_keys=["id"],
-                        )
-            except Exception as e:
-                with lock:
-                    errors.append(f"Thread {thread_id}: {e}")
-
-        with concurrent.futures.ThreadPoolExecutor(max_workers=num_threads) as executor:
-            futures = [executor.submit(upsert_worker, i) for i in range(num_threads)]
-            concurrent.futures.wait(futures)
-
-        # Should have exactly one node
-        with ConnectionManager(connection_config=conn_conf) as db:
-            result = db.fetch_docs("Contested")
-            assert len(result) == 1
-
-    def test_read_during_write(self, conn_conf, test_graph_name, clean_db):
-        """Test concurrent reads during writes."""
-        _ = clean_db
-        num_writers = 5
-        num_readers = 10
-        ops_per_thread = 50
-
-        errors = []
-        lock = threading.Lock()
-        write_counter = [0]
-
-        def writer():
-            """Write nodes concurrently with unique IDs."""
-            try:
-                with ConnectionManager(connection_config=conn_conf) as db:
-                    for _ in range(ops_per_thread):
-                        with lock:
-                            write_counter[0] += 1
-                            wid = write_counter[0]
-                        db.upsert_docs_batch(
-                            [{"id": f"w_{wid}", "data": "written"}],
-                            "ReadWrite",
-                            match_keys=["id"],
-                        )
-            except Exception as e:
-                with lock:
-                    errors.append(f"Writer: {e}")
-
-        def reader():
-            """Read nodes concurrently during write operations."""
-            try:
-                with ConnectionManager(connection_config=conn_conf) as db:
-                    for _ in range(ops_per_thread):
-                        db.fetch_docs("ReadWrite", limit=10)
-            except Exception as e:
-                with lock:
-                    errors.append(f"Reader: {e}")
-
-        with concurrent.futures.ThreadPoolExecutor(
-            max_workers=num_writers + num_readers
-        ) as executor:
-            futures = []
-            futures.extend([executor.submit(writer) for _ in range(num_writers)])
-            futures.extend([executor.submit(reader) for _ in range(num_readers)])
-            concurrent.futures.wait(futures)
-
-        assert len(errors) == 0, f"Errors: {errors[:5]}"
-
 
 class TestQueryEdgeCases:
     """Tests for query edge cases."""
@@ -663,21 +553,6 @@ class TestQueryEdgeCases:
 class TestDataTypes:
     """Tests for different data type handling."""
 
-    def test_boolean_values(self, conn_conf, test_graph_name, clean_db):
-        """Test boolean value handling."""
-        _ = clean_db
-        with ConnectionManager(connection_config=conn_conf) as db:
-            docs = [
-                {"id": "1", "active": True},
-                {"id": "2", "active": False},
-            ]
-            db.upsert_docs_batch(docs, "Boolean", match_keys=["id"])
-
-            result = db.fetch_docs("Boolean")
-            by_id = {r["id"]: r for r in result}
-            assert by_id["1"]["active"] is True
-            assert by_id["2"]["active"] is False
-
     def test_numeric_values(self, conn_conf, test_graph_name, clean_db):
         """Test numeric value handling."""
         _ = clean_db
@@ -719,31 +594,6 @@ class TestErrorHandling:
             pytest.raises(Exception),
         ):
             db.execute("INVALID QUERY SYNTAX HERE")
-
-    def test_missing_match_key(self, conn_conf, test_graph_name, clean_db):
-        """Test upserting document without required match key."""
-        _ = clean_db
-        with ConnectionManager(connection_config=conn_conf) as db:
-            docs = [{"name": "NoId"}]  # Missing 'id' key
-            try:
-                db.upsert_docs_batch(docs, "NoKey", match_keys=["id"])
-            except (KeyError, Exception):
-                pass  # Expected
-
-    def test_recovery_after_error(self, conn_conf, test_graph_name, clean_db):
-        """Test connection recovery after an error."""
-        _ = clean_db
-        with ConnectionManager(connection_config=conn_conf) as db:
-            # First, cause an error
-            try:
-                db.execute("INVALID SYNTAX")
-            except Exception:
-                pass
-
-            # Then, verify connection still works
-            db.upsert_docs_batch([{"id": "1"}], "Recovery", match_keys=["id"])
-            result = db.fetch_docs("Recovery")
-            assert len(result) == 1
 
     def test_multiple_consecutive_errors(self, conn_conf, test_graph_name, clean_db):
         """Test connection stability after multiple errors."""

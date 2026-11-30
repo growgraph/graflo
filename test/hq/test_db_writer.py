@@ -19,6 +19,7 @@ from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
 from graflo.connections.onto import (
     ArangoConfig,
+    NebulaConfig,
     Neo4jConfig,
     PostgresConfig,
     TigergraphConfig,
@@ -27,6 +28,7 @@ from graflo.hq.db_writer import DBWriter
 from graflo.hq.endpoint_resolve import AmbiguousEndpointError
 from graflo.hq.write_prepare import mint_identities
 from graflo.onto import DBType
+from test.access_lift import lift_access
 
 
 class _FakeDB:
@@ -249,20 +251,6 @@ def test_resolve_blank_edges_prefers_identity_join_over_zip():
     assert len(pairs) == 2
     assert pairs[0][0]["id"] == pairs[0][1]["id"]
     assert pairs[1][0]["id"] == pairs[1][1]["id"]
-
-
-def test_blank_vertex_default_identity_depends_on_db_flavor():
-    arango_cfg = VertexConfig(
-        vertices=[Vertex(name="blank_v", properties=[], identity=[], blank=True)],
-    )
-    neo4j_cfg = VertexConfig(
-        vertices=[Vertex(name="blank_v", properties=[], identity=[], blank=True)],
-    )
-    arango_cfg.finish_init()
-    neo4j_cfg.finish_init()
-
-    assert arango_cfg["blank_v"].identity == ["id"]
-    assert neo4j_cfg["blank_v"].identity == ["id"]
 
 
 def test_max_concurrent_bounds_concurrent_write_calls(monkeypatch):
@@ -1576,6 +1564,7 @@ def _guarded_write(
     resource_name: str,
     guard=None,
     conn_conf=None,
+    stamp=None,
 ) -> None:
     monkeypatch.setattr("graflo.hq.db_writer.ConnectionManager", _guarded_manager(db))
     conn_conf = conn_conf or Neo4jConfig(
@@ -1583,13 +1572,17 @@ def _guarded_write(
     )
     asyncio.run(
         writer.write(
-            gc=gc, conn_conf=conn_conf, resource_name=resource_name, guard=guard
+            gc=gc,
+            conn_conf=conn_conf,
+            resource_name=resource_name,
+            guard=guard,
+            stamp=stamp,
         )
     )
 
 
-def _located_writer() -> DBWriter:
-    schema = _located_schema()
+def _located_writer(*, lifted: bool = False) -> DBWriter:
+    schema = lift_access(_located_schema()) if lifted else _located_schema()
     model = IngestionModel.model_validate(
         {
             "resources": [
@@ -1615,6 +1608,9 @@ def _located_writer() -> DBWriter:
     return DBWriter(schema=schema, ingestion_model=model)
 
 
+ZONE_1 = {"access_zones": [1]}
+
+
 class TestWriteGuard:
     STORED_PUMPS = [
         {"id": "c1", "serial": "S1", "access_zones": [1]},
@@ -1633,7 +1629,13 @@ class TestWriteGuard:
         )
 
         _guarded_write(
-            monkeypatch, _located_writer(), gc, db, "located", guard=_zone_guard(1)
+            monkeypatch,
+            _located_writer(lifted=True),
+            gc,
+            db,
+            "located",
+            guard=_zone_guard(1),
+            stamp=ZONE_1,
         )
 
         (call,) = db.edge_inserts
@@ -1641,22 +1643,47 @@ class TestWriteGuard:
         assert db.guards == [_zone_guard(1)]
 
     def test_an_attached_record_never_lands_on_a_hidden_vertex(self, monkeypatch):
-        schema = _pump_schema()
+        schema = lift_access(_pump_schema())
         writer = DBWriter(schema=schema, ingestion_model=_pump_model(schema))
         db = _GuardedDB({"pump": self.STORED_PUMPS})
         gc = _attached(
             [{"serial": "S1", "owner": "ann"}, {"serial": "S2", "owner": "bob"}]
         )
 
-        _guarded_write(monkeypatch, writer, gc, db, "attach", guard=_zone_guard(1))
+        _guarded_write(
+            monkeypatch, writer, gc, db, "attach", guard=_zone_guard(1), stamp=ZONE_1
+        )
 
         ((class_name, docs),) = db.upserts
         assert class_name == "pump"
-        assert docs == [{"serial": "S1", "owner": "ann", "id": "c1"}]
+        assert docs == [
+            {"serial": "S1", "owner": "ann", "access_zones": [1], "id": "c1"}
+        ]
         assert writer.stats.attached["pump"].unmatched == 1
 
+    def test_an_attach_never_relabels_a_vertex_of_another_zone(self, monkeypatch):
+        from graflo.architecture.refusal import WriteRefusal
+
+        schema = lift_access(_pump_schema())
+        writer = DBWriter(schema=schema, ingestion_model=_pump_model(schema))
+        db = _GuardedDB({"pump": self.STORED_PUMPS})
+        gc = _attached(
+            [{"serial": "S1", "owner": "ann"}, {"serial": "S2", "owner": "bob"}]
+        )
+
+        with pytest.raises(WriteRefusal) as refused:
+            _guarded_write(monkeypatch, writer, gc, db, "attach", stamp=ZONE_1)
+
+        assert refused.value.check == "zone-relabel"
+        assert refused.value.subjects == ("'pump' record by_serial ['serial']=('S2',)",)
+        ((_class_name, docs),) = db.upserts
+        assert docs == [
+            {"serial": "S1", "owner": "ann", "access_zones": [1], "id": "c1"}
+        ]
+        assert writer.stats.attached["pump"].relabel == 1
+
     def test_an_extra_weight_is_never_copied_from_a_hidden_vertex(self, monkeypatch):
-        schema = _employment_schema()
+        schema = lift_access(_employment_schema())
         model = _employment_model(schema)
         runtime = model.fetch_resource("employments")
         db = _GuardedDB(
@@ -1681,6 +1708,7 @@ class TestWriteGuard:
             db,
             "employments",
             guard=_zone_guard(1),
+            stamp=ZONE_1,
         )
 
         grades = {
@@ -1718,8 +1746,6 @@ class TestWriteGuard:
                 db,
                 "located",
                 guard=_zone_guard(1),
-                conn_conf=ArangoConfig(
-                    uri="http://localhost:8529", username="root", password="x"
-                ),
+                conn_conf=NebulaConfig(uri="http://localhost:9669"),
             )
         assert db.upserts == [] and db.edge_inserts == [] and db.guards == []

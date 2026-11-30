@@ -525,7 +525,7 @@ class GraFloBackendConnection(Connection):
                 result[index] = [match]
         return result
 
-    def aggregate(
+    def _aggregate(
         self,
         class_name: str,
         aggregation_function: AggregationType,

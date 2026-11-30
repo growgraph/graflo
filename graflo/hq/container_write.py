@@ -114,6 +114,7 @@ def _resolve_pending(
     with ConnectionManager(connection_config=conn_conf) as db:
         if guard is not None:
             db.require_read_guard()
+            db.check_guard_coverage(schema, guard)
         for (edge_id, source_match, target_match), edges in groups.items():
             source, target = edge_id[0], edge_id[1]
             source_identity = list(vertex_config.identity_fields(source))
@@ -189,7 +190,25 @@ async def write_container(
 
     Returns:
         ContainerWriteReport: counts of what was sent and what was looked up.
+
+    Raises:
+        ValueError: *container* holds ``attached`` or ``linear`` rows, which
+            this write does not carry; refused before anything is written
+            rather than dropped.
     """
+    carried = sorted(
+        name
+        for name, rows in (
+            ("attached", [doc for docs in container.attached.values() for doc in docs]),
+            ("linear", [item for item in container.linear if item]),
+        )
+        if rows
+    )
+    if carried:
+        raise ValueError(
+            f"write_container writes vertices and edges only; the container "
+            f"holds {' and '.join(carried)} rows, which would be dropped"
+        )
     schema = schema.model_copy(deep=True)
     defined = await asyncio.to_thread(define_schema, schema, conn_conf, recreate_schema)
     to_write = GraphContainer(

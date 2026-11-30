@@ -16,7 +16,7 @@ from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
-from graflo.connections.onto import ArangoConfig, Neo4jConfig
+from graflo.connections.onto import NebulaConfig, Neo4jConfig
 from graflo.filter.onto import FilterExpression
 from graflo.hq.caster import Caster
 from graflo.hq.db_writer import DBWriter
@@ -162,11 +162,11 @@ class TestTheWriter:
         assert (recorder.upserts, recorder.edges) == (["machine"], [])
 
     def test_an_unsupported_guard_is_refused_even_when_empty(self) -> None:
-        arango = ArangoConfig(uri="http://localhost:8529", username="u", password="p")
+        nebula = NebulaConfig(uri="http://localhost:9669")
         guard = FilterExpression.from_dict(["==", "x", "id"])
 
         with pytest.raises(NotImplementedError):
-            asyncio.run(_writer().write(GraphContainer(), arango, None, guard=guard))
+            asyncio.run(_writer().write(GraphContainer(), nebula, None, guard=guard))
 
 
 def _caster(**params: Any) -> Caster:

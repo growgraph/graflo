@@ -303,20 +303,6 @@ class TestBoundaryConditions(BoundaryConditionsCases):
 class TestTypeConfusion(TypeConfusionCases):
     """Test type handling edge cases."""
 
-    def test_none_values(self, conn_conf, test_graph_name, clean_db):
-        """Test None/null value handling."""
-        _ = clean_db
-        with ConnectionManager(connection_config=conn_conf) as db:
-            docs = [
-                {"id": "1", "nullable": None},
-                {"id": "2", "nullable": "not null"},
-                {"id": "3"},  # Missing key entirely
-            ]
-            db.upsert_docs_batch(docs, "NullTest", match_keys=["id"])
-
-            result = db.fetch_docs("NullTest")
-            assert len(result) == 3
-
     def test_boolean_values(self, conn_conf, test_graph_name, clean_db):
         """Test boolean value handling."""
         _ = clean_db

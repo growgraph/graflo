@@ -2,6 +2,7 @@
 
 import asyncio
 import copy
+from collections import defaultdict
 from typing import Any
 
 import pytest
@@ -161,3 +162,18 @@ def test_a_stamped_write_leaves_the_callers_edges_as_they_were(tmp_path):
     )
 
     assert container.edges == before
+
+
+@pytest.mark.parametrize("part", ["attached", "linear"])
+def test_rows_the_write_does_not_carry_are_refused_not_dropped(tmp_path, part):
+    conf = GraFloBackendConfig(output_dir=tmp_path)
+    container = _container()
+    if part == "attached":
+        container.attached = {"Person": [{"phone": "+1 555", "nickname": "A"}]}
+        container.attached_by = {"Person": "by_phone"}
+    else:
+        container.linear = [defaultdict(list, {"Machine": [{"serial": "S-7"}]})]
+
+    with pytest.raises(ValueError, match=f"holds {part} rows"):
+        asyncio.run(write_container(_schema(), container, conf))
+    assert not any(tmp_path.iterdir())

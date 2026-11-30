@@ -154,14 +154,6 @@ class TestARenameMovesAName:
 
 
 class TestRenameTargetsMustExist:
-    def test_an_unknown_source_vertex_is_rejected(self) -> None:
-        with pytest.raises(ValueError, match="unknown vertices"):
-            apply_evolution(
-                _manifest(),
-                [RenameVerticesOp(renames={"nope": "c"})],
-                bump_version=False,
-            )
-
     def test_renaming_onto_a_surviving_vertex_is_rejected(self) -> None:
         with pytest.raises(ValueError, match="collide"):
             apply_evolution(

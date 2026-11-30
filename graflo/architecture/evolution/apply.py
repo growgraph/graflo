@@ -2532,7 +2532,13 @@ def _refuse_redeclaration(
 def apply_add_vertex_properties(
     manifest: GraphManifest, op: AddVertexPropertiesOp
 ) -> None:
-    """Append new vertex properties to existing vertices."""
+    """Append new vertex properties to existing vertices.
+
+    A property typed so the profile's backend cannot store it is refused, as a
+    retype to that type is.
+    """
+    from .physical import _assert_supported
+
     schema = manifest.graph_schema
     if schema is None:
         raise OpRefusal(
@@ -2565,13 +2571,20 @@ def apply_add_vertex_properties(
                     subject_owner=vertex.name,
                 )
                 continue
+            _assert_supported(manifest, field, vertex.name)
             vertex.properties.append(field.model_copy(deep=True))
             existing[field.name] = field
     schema.finish_init()
 
 
 def apply_add_edge_properties(manifest: GraphManifest, op: AddEdgePropertiesOp) -> None:
-    """Append new edge properties to existing relations or edge triples."""
+    """Append new edge properties to existing relations or edge triples.
+
+    A property typed so the profile's backend cannot store it is refused, as a
+    retype to that type is.
+    """
+    from .physical import _assert_supported
+
     schema = manifest.graph_schema
     if schema is None:
         raise OpRefusal(
@@ -2612,6 +2625,7 @@ def apply_add_edge_properties(manifest: GraphManifest, op: AddEdgePropertiesOp) 
                     subject_owner=edge_subject(*edge.edge_id),
                 )
                 continue
+            _assert_supported(manifest, field, edge_subject(*edge.edge_id))
             edge.properties.append(field.model_copy(deep=True))
             existing[field.name] = field
     schema.finish_init()

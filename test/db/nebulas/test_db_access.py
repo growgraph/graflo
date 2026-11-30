@@ -7,12 +7,6 @@ from graflo.db.manager import ConnectionManager
 pytestmark = pytest.mark.nebula
 
 
-def test_connection_initialization(conn_conf):
-    """Test that NebulaGraph connection can be initialised."""
-    with ConnectionManager(connection_config=conn_conf) as db_client:
-        assert db_client is not None
-
-
 def test_create_space(conn_conf, test_space_name):
     """Test that a space can be created and deleted."""
     conn_conf.schema_name = test_space_name

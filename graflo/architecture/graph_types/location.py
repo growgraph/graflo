@@ -41,14 +41,6 @@ class LocationIndex(ConfigBaseModel):
     def depth(self) -> int:
         return len(self.path)
 
-    def congruence_measure(self, other: LocationIndex) -> int:
-        neq_position = 0
-        for step_a, step_b in zip(self.path, other.path):
-            if step_a != step_b:
-                break
-            neq_position += 1
-        return neq_position
-
     def filter(self, lindex_list: list[LocationIndex]) -> list[LocationIndex]:
         return [
             t

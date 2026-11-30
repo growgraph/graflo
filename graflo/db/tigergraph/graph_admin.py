@@ -197,18 +197,19 @@ class GraphAdmin:
         result_str = str(result) if result else ""
         result_lower = result_str.lower()
 
-        # Treat "does not exist" as a success: graph is already gone.
-        if (
-            "does not exist" in result_lower
-            or "doesn't exist" in result_lower
-            or "could not be dropped" in result_lower
-        ):
+        # GSQL answers "could not be dropped" both for a graph that does not
+        # exist and for one something still depends on (a job, say); only the
+        # first is deleted.
+        if "does not exist" in result_lower or "doesn't exist" in result_lower:
             logger.info(
                 f"Graph '{name}' did not exist; treating as successful deletion"
             )
             return result
+        if "could not be dropped" in result_lower and not self.graph_exists(name):
+            logger.info(f"Graph '{name}' does not exist; nothing to drop")
+            return result
 
-        if gsql_result_has_error(result_str):
+        if gsql_result_has_error(result_str) or "could not be dropped" in result_lower:
             error_msg = f"DROP GRAPH '{name}' failed: {result_str}"
             logger.error(error_msg)
             raise RuntimeError(error_msg)

@@ -411,7 +411,7 @@ class _Cursor:
     def execute(self, query: str, params: Any = None) -> None:
         self.owner.statements.append((query, params))
         if query == self.owner.fails_on:
-            raise QueryCanceledError("canceling statement due to statement timeout")
+            raise self.owner.error
 
     def fetchone(self) -> dict[str, Any]:
         return {"statement_timeout": "30s"}
@@ -421,9 +421,14 @@ class _Cursor:
 
 
 class _Pg:
-    def __init__(self, fails_on: str | None = None) -> None:
+    def __init__(
+        self, fails_on: str | None = None, error: Exception | None = None
+    ) -> None:
         self.statements: list[tuple[str, Any]] = []
         self.fails_on = fails_on
+        self.error = error or QueryCanceledError(
+            "canceling statement due to statement timeout"
+        )
         self.rolled_back = False
 
     def cursor(self, **kwargs: Any) -> _Cursor:
@@ -458,6 +463,15 @@ def test_postgres_sets_nothing_without_a_limit() -> None:
     PostgresConnection.read(_postgres(pg), "SELECT 1")
 
     assert pg.statements == [("SELECT 1", None)]
+
+
+def test_postgres_ends_the_transaction_of_a_failed_read() -> None:
+    """A failed statement aborts the transaction; later reads must still work."""
+    pg = _Pg(fails_on="SELECT 1", error=RuntimeError("relation does not exist"))
+
+    with pytest.raises(RuntimeError, match="does not exist"):
+        PostgresConnection.read(_postgres(pg), "SELECT 1")
+    assert pg.rolled_back
 
 
 def test_postgres_reports_a_cancelled_statement_and_ends_the_transaction() -> None:
@@ -495,8 +509,11 @@ def test_postgres_reads_hand_their_limit_to_read(
     conn = _postgres(_Pg())
     conn.config = SimpleNamespace(schema_name=None)
     conn.read = lambda query, params=None, **kwargs: seen.append(kwargs) or []
-    # The edge table's columns come from the catalogue; none means "unknown".
-    conn.get_table_columns = lambda table, schema_name=None: []
+    # The edge table exists: its endpoint columns are in the catalogue.
+    conn.get_table_columns = lambda table, schema_name=None: [
+        {"name": "source_id"},
+        {"name": "target_id"},
+    ]
 
     getattr(PostgresConnection, method)(conn, **args, timeout_s=2.5)
     getattr(PostgresConnection, method)(conn, **args)

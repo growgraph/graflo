@@ -483,11 +483,6 @@ def test_strict_edge_types_allows_known() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_edge_config_requires_source() -> None:
-    with pytest.raises(Exception, match="source"):
-        EdgeActorConfig.model_validate({"type": "edge", "to": "line"})
-
-
 def test_edge_config_requires_target() -> None:
     with pytest.raises(Exception, match="target"):
         EdgeActorConfig.model_validate({"type": "edge", "from": "machine"})

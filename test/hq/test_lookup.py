@@ -23,6 +23,7 @@ from graflo.architecture.schema.vertex import (
     VertexConfig,
 )
 from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.db.conn import Connection
 from graflo.db.graflo_backend.connection import GraFloBackendConnection
 from graflo.db.manager import ConnectionManager
 from graflo.filter.onto import ComparisonOperator, FilterExpression
@@ -37,6 +38,7 @@ from graflo.hq.lookup import (
 )
 from graflo.onto import DBType
 from graflo.util.transform import normalize_label
+from test.access_lift import lift_access
 
 NAME = "https://schema.org/name"
 ALT_LABEL = "http://www.w3.org/2004/02/skos/core#altLabel"
@@ -271,8 +273,8 @@ class _GuardedReader:
         self.resolve_kwargs: list[dict[str, Any]] = []
         self.neighbour_kwargs: list[dict[str, Any]] = []
 
-    def require_read_guard(self) -> None:
-        pass
+    require_read_guard = Connection.require_read_guard
+    check_guard_coverage = Connection.check_guard_coverage
 
     def resolve_vertices(self, *args: Any, **kwargs: Any) -> dict:
         self.resolve_kwargs.append(kwargs)
@@ -289,7 +291,7 @@ def test_a_guard_reaches_every_read_the_lookup_makes() -> None:
 
     lookup_candidates(
         reader,
-        _schema(),
+        lift_access(_schema()),
         "the Berlin pump",
         LookupSpec(
             aliases=[

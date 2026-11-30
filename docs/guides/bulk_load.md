@@ -87,7 +87,7 @@ A backend loads in bulk when its connection declares `supports_bulk_load`:
 | Memgraph | Builds the identity indexes first, then creates nodes with no lookups, then edges in rounds of writers that share no node; a write a transaction conflict aborts is retried. |
 | NebulaGraph | `INSERT VERTEX` and `INSERT EDGE` batches under the statement limit; builds the indexes after the load and counts with a STATS job. |
 | PostgreSQL | `COPY` into tables without keys, then primary keys, unique edge keys and validated foreign keys. |
-| TigerGraph | A loading job fed over REST++, one file per vertex type and per edge; a rejected line fails the load. |
+| TigerGraph | A loading job fed over REST++, one file per vertex type and per edge; a rejected line fails the load. A row whose values hold a newline or the field separator, which the loader cannot read, is upserted instead, without replacing a vertex or creating an endpoint. |
 | File backend | Appends. |
 
 ## Tuning

@@ -12,6 +12,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Content hashes** (`CANON_VERSION` `graflo/canon@6`): the order of `ingestion_model.resources`
   is part of the hash, since resources run in declaration order. Re-run **`graflo rehash --base`**
   on histories recorded before this release.
+- **The access lift is total.** `graflo lift --aspect access` labels every vertex type and every
+  edge, edges without a relation included, with `replace`; `access_for` / `access_edges` name only
+  the types and relations whose zones merge by `union`. A spec naming the aspect with neither is
+  no longer refused. Re-lift partly lifted manifests.
+- **A guarded read refuses a schema with a type the guard cannot apply to**
+  (`graflo.db.guard.GuardCoverageError`, a `ValueError`): `graph_neighbors`, `traverse`,
+  `identify`, `resolve_records`, `gather_candidates`, `lookup_candidates`, the statement reads,
+  `DBWriter.write` and `write_container`. A type that does not declare every field the guard names
+  is no longer read unguarded. `graph_neighbors` with a guard needs `schema=`.
+- The access lift refuses `union` on a type that is not identity-only (a field outside its keys
+  would be written last-writer-wins under a label every writer adds to).
+- An evolution op that adds a property the profile's backend cannot store is refused, as a retype
+  already was; so is the access lift on NebulaGraph, which has no list properties.
+- PostgreSQL stores a `LIST` of `INT` or `UINT` as `BIGINT[]`, not `INTEGER[]`. Existing tables
+  keep their column type.
+- Under a stamp, an attached record whose vertex holds another `replace` label than the stamp's
+  is not written; the write raises `WriteRefusal` (`zone-relabel`) after the rest of the batch.
+- `write_container` refuses a container with `attached` or `linear` rows instead of dropping
+  them.
+- `migrate_graph` refuses a sampled source schema with an `access_zones` or `sync_hash` field not
+  marked reserved; pass the governed schema as `schema=`.
+- A `Connection` subclass implements `_aggregate`; `aggregate` is now the base class's, and adds
+  the guard.
+- TigerGraph: a batch the server rejects raises `TigerGraphWriteError`; it was logged and the
+  ingest went on without it. The per-edge fallback, which 4.2 answered with 404, is removed.
+- TigerGraph: a null attribute is written as its type's default (`""`, `0`, `false`, epoch, `[]`),
+  so it replaces the stored value as on other backends; it was left out and the old value kept.
+- TigerGraph: the identity token `relation` is a `DISCRIMINATOR` only for an edge whose relation
+  comes from the data. Graphs created before keep the discriminator; recreate them to upsert their
+  edges.
+- `LocationIndex.congruence_measure` is removed; nothing in graflo used it.
 
 ### Added
 
@@ -24,6 +55,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `graflo diff BASE TARGET`: the change between two manifests as evolution ops (`--format json`,
   `--hints`); exit 0 when only the order differs, 1 when they differ, 2 on bad input.
 - `graflo.architecture.evolution.layout`: `layout_payload` and `format_manifest`.
+- `Connection.check_guard_coverage(schema, guard)` and `graflo.db.guard`.
+- `graflo.architecture.schema.identity_only`: `identity_only_vertex`, `identity_only_edge`.
+- Memgraph applies a read guard (`supports_read_guard`) on every node and relationship of a walk
+  and on document reads.
+- ArangoDB applies a read guard: on the anchor, and through `PRUNE` and `FILTER` on every vertex
+  and edge of a walk, so nothing is reached through a hidden element; document reads conjoin it.
+- PostgreSQL applies a read guard: rendered in SQL on document reads, and on every edge row and
+  endpoint of the default walk.
+- TigerGraph applies a read guard: a guarded document read or lookup runs as interpreted GSQL,
+  and the default walk checks every edge row and endpoint; unguarded reads stay on REST++.
+- `Connection.nodes(vertex_type, schema=, filters=, guard=, limit=)`: the vertices of one type
+  matching a filter, in logical names, on every backend.
+- `Connection.aggregate(..., guard=)`: counts, groups and aggregates only what the guard admits.
+- TigerGraph answers a filtered ungrouped COUNT, as interpreted GSQL.
+- `FilterExpression.uses(operator)`.
+- `ANY_IN` renders in GSQL as `contains` tests (integers only); a REST++ filter refuses it.
+- `ANY_IN` renders in AQL (`(doc.f || []) ANY IN @p`) and SQL (`"f" && %(p)s::bigint[]`, or
+  `text[]` for strings).
 
 ### Changed
 
@@ -36,6 +85,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- TigerGraph bulk load: rows are delimited by printable separators, since the loader rejects any
+  line holding a control character; a row whose values hold a newline or a separator is upserted
+  create-only instead. A load response counter of any other name than `validLine` and
+  `validObject` fails the chunk.
+- TigerGraph upsert: values are sent as the server declares their attributes (an int into a
+  `STRING` is `"2001"`), falsy edge values are kept, and null list items are dropped.
+- TigerGraph: `delete_database` drops the graph's loading jobs first and raises when the graph
+  cannot be dropped; a bulk load's vertex counts are exact right after the load, and
+  `aggregate(COUNT)` with no filter no longer returns 0.
 - Validate numeric parameters in raw FalkorDB queries and turn server parameter parsing errors into `ValueError`.
 - FalkorDB batch writes check each parameter value once instead of twice.
 - `to_compact` compares its round trip by content, so a schema whose sets are in another order is
@@ -46,6 +104,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Naming conventions split a leading acronym into its own word: `HTTPServer` renders as
   `httpServer` / `http_server`, not `httpserver`, and matches `http_server` as the same concept.
   A lone `s` after an acronym is its plural: `userIDs` is `user_ids`, `URLs` is `urls`.
+- A guarded traversal through an edge that was not lifted no longer finds nothing silently; the
+  read is refused instead.
+- ArangoDB: a walk applies its edge filters to every edge of a path; they were accepted and
+  dropped.
+- `migrate_graph` copies reserved fields as each element stores them, and keeps them reserved
+  on the target; a lifted graph no longer fails to migrate for want of a stamp.
+- Schema cards and `subschema()` leave reserved fields out: not counted, not in a slice, not in
+  its elision report. `build_subschema(..., drop_reserved=)`.
+- PostgreSQL: a failed read rolls its transaction back, so later reads on the connection no longer
+  fail with it; an edge table no write has created reads as no edges.
+- ArangoDB: a walk follows each edge in its own direction (an undirected edge both ways) and reads
+  a declared inverse name from the other end, reporting it under that name, as the other backends
+  do.
+- Neo4j, Memgraph and FalkorDB: a walk that goes hop by hop no longer sends a pattern for a directed
+  edge reached at the end it cannot be followed from; direction is read from each hop's vertex, as
+  the default walk reads it.
 
 ## [1.28.0]
 

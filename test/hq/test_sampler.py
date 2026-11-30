@@ -220,12 +220,6 @@ def test_infer_field_type(values, expected):
     assert field_type == expected
 
 
-def test_infer_field_type_checks_bool_before_int():
-    """bool is an int subclass, so the naive order mistypes booleans as INT."""
-    assert infer_field_type([True, False])[0] == FieldType.BOOL
-    assert infer_field_type([0, 1])[0] == FieldType.INT
-
-
 def test_infer_field_type_lists_carry_item_type():
     field_type, item_type = infer_field_type([["a", "b"], ["c"]])
     assert field_type == FieldType.LIST

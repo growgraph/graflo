@@ -511,11 +511,13 @@ def lookup_candidates(
     Raises:
         NotImplementedError: A *guard* on a backend that cannot apply one, or
             a type with a derived keys field on a backend that cannot read one.
+        GuardCoverageError: A type of *schema* lacks a field *guard* names.
         QueryTimeoutError: The lookup ran past *timeout_s*.
     """
     spec = spec or LookupSpec()
     if guard is not None:
         db.require_read_guard()
+        db.check_guard_coverage(schema, guard)
     deadline = read_deadline(db, timeout_s)
     with deadline.spent():
         return _lookup_candidates(

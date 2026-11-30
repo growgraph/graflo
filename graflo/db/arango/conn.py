@@ -218,6 +218,45 @@ def _arango_safe_collection_name(name: str) -> str:
     return name
 
 
+_AQL_DIRECTIONS = {
+    EdgeDirection.OUT: "OUTBOUND",
+    EdgeDirection.IN: "INBOUND",
+    EdgeDirection.ANY: "ANY",
+}
+
+
+def _one_direction(followed: set[EdgeDirection]) -> EdgeDirection:
+    """The direction a collection is walked in: its edges' one direction, or ANY."""
+    return next(iter(followed)) if len(followed) == 1 else EdgeDirection.ANY
+
+
+def _aql_step_direction(
+    collection: str, steps: list[tuple[str, str, EdgeDirection]]
+) -> str:
+    """An AQL condition on a step ``e`` into ``v`` through *collection*.
+
+    The step passes when it is in another collection, or when it matches one of
+    *steps*: an edge from the source collection to the target collection,
+    followed in its direction (``OUT`` reaches ``v`` at ``e._to``, ``IN`` at
+    ``e._from``). Names are checked collection names, so they are written as
+    literals.
+    """
+    alternatives = []
+    for source, target, followed in steps:
+        parts = [
+            f'PARSE_IDENTIFIER(e._from).collection == "{source}"',
+            f'PARSE_IDENTIFIER(e._to).collection == "{target}"',
+        ]
+        if followed is EdgeDirection.OUT:
+            parts.append("e._to == v._id")
+        elif followed is EdgeDirection.IN:
+            parts.append("e._from == v._id")
+        alternatives.append("(" + " AND ".join(parts) + ")")
+    return f'PARSE_IDENTIFIER(e._id).collection != "{collection}" OR ' + " OR ".join(
+        alternatives
+    )
+
+
 def _aql_attribute(name: str) -> str:
     """A backtick-quoted AQL attribute name."""
     return "`" + name.replace("`", "") + "`"
@@ -323,6 +362,9 @@ class ArangoConnection(Connection):
     supports_bulk_load = True
     # An AQL read takes a maxRuntime the server kills it at.
     supports_query_timeout = True
+    #: The guard holds on the anchor and, through ``PRUNE`` and ``FILTER``, on
+    #: every vertex and edge of a walk; document reads conjoin it as a filter.
+    supports_read_guard = True
 
     def __init__(self, config: ArangoConfig):
         """Initialize ArangoDB connection.
@@ -1552,7 +1594,7 @@ class ArangoConnection(Connection):
 
         return result
 
-    def aggregate(
+    def _aggregate(
         self,
         class_name: str,
         aggregation_function: AggregationType,
@@ -1764,6 +1806,7 @@ class ArangoConnection(Connection):
         filters: Any | None = None,
         limit: int | None = None,
         schema: Schema | None = None,
+        guard: FilterExpression | None = None,
         timeout_s: float | None = None,
     ) -> GraphContainer:
         """Bounded neighbourhood via AQL ``FOR v, e IN 1..k``.
@@ -1777,13 +1820,20 @@ class ArangoConnection(Connection):
         them, shaped as the default walk returns them: edge rows by edge id,
         their ends under ``source`` and ``target``, at most *limit* of each.
         The one query runs under ``maxRuntime`` *timeout_s*, if set.
+
+        *filters* hold on every edge of a path, and *guard* on the anchor and
+        every vertex and edge of it: a step that fails is pruned, so nothing
+        is reached through it, and filtered, so it is not reached itself.
         """
         from graflo.architecture.graph_types import EdgeId
+        from graflo.architecture.schema.edge_direction import reversed_direction
         from graflo.db.traversal import (
+            _edge_direction_for,
             _row_marker,
             _vertex_identity_value,
             check_anchor_fields,
             edge_query_name,
+            select_edges,
         )
 
         if hops < 1:
@@ -1818,35 +1868,96 @@ class ArangoConnection(Connection):
             bind_vars[f"field{position}"] = field
             bind_vars[f"value{position}"] = value
             clauses.append(f"doc.@field{position} == @value{position}")
+        params = BoundParams(ExpressionFlavor.AQL)
+        edge_conditions: list[str] = []
+        vertex_conditions: list[str] = []
+        if filters is not None:
+            from graflo.filter.onto import parse_filter_expression
+
+            edge_filter = parse_filter_expression(filters)
+            edge_conditions.append(
+                str(edge_filter(doc_name="e", kind=ExpressionFlavor.AQL, params=params))
+            )
+        if guard is not None:
+            edge_conditions.append(
+                str(guard(doc_name="e", kind=ExpressionFlavor.AQL, params=params))
+            )
+            vertex_conditions.append(
+                str(guard(doc_name="v", kind=ExpressionFlavor.AQL, params=params))
+            )
+            clauses.append(
+                str(guard(doc_name="doc", kind=ExpressionFlavor.AQL, params=params))
+            )
+        bind_vars.update(params.values)
         anchor_filter = " AND ".join(clauses)
 
-        # Every allowed relation, not only those touching the anchor type: a
+        # Every selected relation, not only those touching the anchor type: a
         # walk of more than one hop crosses relations (work_order -> machine <-
         # line <- product), and a traversal restricted to the anchor's own edge
-        # collections stops at the first hop.
-        allowed = set(edge_types) if edge_types is not None else None
-        collections: list[str] = []
-        # A walked edge is matched back to its declared edge by its collection
-        # and the collections of its two ends.
-        by_collection_ends: dict[tuple[str, str, str], Edge] = {}
-        for edge in schema.core_schema.edge_config.edges:
-            if allowed is not None and edge.relation not in allowed:
-                continue
+        # collections stops at the first hop. Direction is decided per edge, as
+        # in the default walk: an undirected edge is followed both ways, and a
+        # relation read through its declared inverse from the other end.
+        steps: list[tuple[str, Edge, str | None, EdgeDirection]] = []
+        for edge, read_as in select_edges(schema, edge_types):
             name = edge_query_name(db_aware, edge, DBType.ARANGO)
             if name is None:
                 continue
-            safe = _arango_safe_collection_name(name)
-            if safe not in collections:
-                collections.append(safe)
-            by_collection_ends[(safe, edge.source, edge.target)] = edge
-        if not collections:
+            followed = _edge_direction_for(
+                edge, direction if read_as is None else reversed_direction(direction)
+            )
+            steps.append((_arango_safe_collection_name(name), edge, read_as, followed))
+        if not steps:
             return GraphContainer()
+        # A walked edge is matched back to the selected edges by its collection
+        # and the collections of its two ends; one stored edge read under two
+        # names is reported under both.
+        by_collection_ends: dict[
+            tuple[str, str, str], list[tuple[Edge, str | None]]
+        ] = {}
+        followed_in: dict[str, set[EdgeDirection]] = {}
+        for collection, edge, read_as, followed in steps:
+            by_collection_ends.setdefault(
+                (collection, edge.source, edge.target), []
+            ).append((edge, read_as))
+            followed_in.setdefault(collection, set()).add(followed)
+        traversed = ", ".join(
+            f"{_AQL_DIRECTIONS[_one_direction(followed)]} {collection}"
+            for collection, followed in followed_in.items()
+        )
+        # A collection whose edges are followed in different directions is
+        # walked both ways, so each step through it must match one of them.
+        for collection, followed in followed_in.items():
+            if len(followed) > 1:
+                edge_conditions.append(
+                    _aql_step_direction(
+                        collection,
+                        [
+                            (
+                                _arango_safe_collection_name(
+                                    db_aware.vertex_config.vertex_dbname(edge.source)
+                                ),
+                                _arango_safe_collection_name(
+                                    db_aware.vertex_config.vertex_dbname(edge.target)
+                                ),
+                                step,
+                            )
+                            for name, edge, _read_as, step in steps
+                            if name == collection
+                        ],
+                    )
+                )
 
-        aql_direction = {
-            EdgeDirection.OUT: "OUTBOUND",
-            EdgeDirection.IN: "INBOUND",
-            EdgeDirection.ANY: "ANY",
-        }[direction]
+        # Rendered before the query runs: a condition that cannot be written
+        # fails the read rather than narrowing it silently.
+        step_ok = " AND ".join(
+            [f"({c})" for c in vertex_conditions]
+            + [f"(e == null OR ({c}))" for c in edge_conditions]
+        )
+        step_clauses = (
+            f"PRUNE NOT ({step_ok})\n                    FILTER {step_ok}"
+            if step_ok
+            else ""
+        )
         limit_clause = f"LIMIT {int(limit)}" if limit is not None else ""
         # One row per reached vertex, so a cycle that reaches it by several paths
         # counts once against LIMIT; its edges are those of every such path.
@@ -1854,7 +1965,8 @@ class ArangoConnection(Connection):
             FOR doc IN {anchor_collection}
                 FILTER {anchor_filter}
                 LIMIT 1
-                FOR v, e, p IN 1..{int(hops)} {aql_direction} doc {", ".join(collections)}
+                FOR v, e, p IN 1..{int(hops)} ANY doc {traversed}
+                    {step_clauses}
                     FILTER v._id != doc._id
                     COLLECT far_id = v._id INTO walked = {{v: v, edges: p.edges}}
                     {limit_clause}
@@ -1903,28 +2015,39 @@ class ArangoConnection(Connection):
                 end_type = type_of(walked.get("end"))
                 if start_type is None or end_type is None:
                     continue
-                edge = by_collection_ends.get(
-                    (str(found.get("_id", "")).split("/", 1)[0], start_type, end_type)
+                selected = by_collection_ends.get(
+                    (str(found.get("_id", "")).split("/", 1)[0], start_type, end_type),
+                    [],
                 )
-                if edge is None:
+                if not selected:
                     continue
-                marker = (edge.edge_id, _row_marker(found, None, None))
-                if marker in seen_edges:
-                    continue
-                seen_edges.add(marker)
-                source = _vertex_identity_value(
+                start = _vertex_identity_value(
                     self, schema, start_type, strip_internal_properties(walked["start"])
                 )
-                target = _vertex_identity_value(
+                end = _vertex_identity_value(
                     self, schema, end_type, strip_internal_properties(walked["end"])
                 )
-                container.edges.setdefault(edge.edge_id, []).append(
-                    {
-                        **strip_internal_properties(found),
-                        "source": source,
-                        "target": target,
-                    }
-                )
+                for edge, read_as in selected:
+                    if limit is not None and len(seen_edges) >= limit:
+                        break
+                    # Read through a declared inverse: reported under that name,
+                    # its ends in that reading's order.
+                    edge_id, source, target = (
+                        (edge.edge_id, start, end)
+                        if read_as is None
+                        else ((edge.target, edge.source, read_as), end, start)
+                    )
+                    marker = (edge_id, _row_marker(found, None, None))
+                    if marker in seen_edges:
+                        continue
+                    seen_edges.add(marker)
+                    container.edges.setdefault(edge_id, []).append(
+                        {
+                            **strip_internal_properties(found),
+                            "source": source,
+                            "target": target,
+                        }
+                    )
             doc = row.get("far")
             far_type = type_of(doc)
             if far_type is None:

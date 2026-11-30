@@ -95,18 +95,24 @@ class AttachStats:
     """Records whose key was absent or incomplete, so no lookup was possible."""
     ambiguous: int = 0
     """Records whose key matched more than one vertex."""
+    relabel: int = 0
+    """Records refused: written, they would replace the zone label of a vertex
+    the stamp did not label."""
     written: int = 0
     """Rows upserted, one per vertex written onto: above ``attached`` when
     fanning out, below it when several records land on one vertex."""
 
     def has_findings(self) -> bool:
-        return bool(self.unresolvable or self.unmatched or self.ambiguous)
+        return bool(
+            self.unresolvable or self.unmatched or self.ambiguous or self.relabel
+        )
 
     def summary(self) -> str:
         return (
             f"documents={self.documents} attached={self.attached} "
             f"written={self.written} unresolvable={self.unresolvable} "
-            f"unmatched={self.unmatched} ambiguous={self.ambiguous}"
+            f"unmatched={self.unmatched} ambiguous={self.ambiguous} "
+            f"relabel={self.relabel}"
         )
 
     def merge(self, other: AttachStats) -> None:
@@ -116,6 +122,7 @@ class AttachStats:
         self.unmatched += other.unmatched
         self.unresolvable += other.unresolvable
         self.ambiguous += other.ambiguous
+        self.relabel += other.relabel
         self.written += other.written
 
 

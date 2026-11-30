@@ -19,6 +19,7 @@ from graflo.db.conn import Connection
 from graflo.db.cypher.traversal import NEIGHBOR_COLUMNS, cypher_neighbors_query
 from graflo.db.falkordb.conn import FalkordbConnection
 from graflo.db.traversal import edge_query_name
+from graflo.filter.onto import ComparisonOperator, FilterExpression
 from graflo.onto import DBType
 
 # work_order -targets-> machine <-uses- line
@@ -59,9 +60,11 @@ class _Aql:
     def __init__(self, rows: list[dict[str, Any]]) -> None:
         self.rows = rows
         self.queries: list[str] = []
+        self.bind_vars: list[dict[str, Any]] = []
 
     def execute(self, query: str, bind_vars: dict[str, Any]) -> Iterator[Any]:
         self.queries.append(query)
+        self.bind_vars.append(bind_vars)
         return iter(self.rows)
 
 
@@ -143,6 +146,40 @@ def test_arango_returns_the_edges_of_the_walk(schema: Schema) -> None:
     assert sorted(container.vertices) == ["line", "machine"]
 
 
+def _zones(*ids: int) -> FilterExpression:
+    return FilterExpression(
+        kind="leaf",
+        field="access_zones",
+        cmp_operator=ComparisonOperator.ANY_IN,
+        value=[list(ids)],
+    )
+
+
+def test_arango_guards_the_anchor_and_every_step_of_a_walk(schema: Schema) -> None:
+    fake, _ = _arango_neighbors(schema, [], hops=3, guard=_zones(1))
+
+    (query,) = fake.conn.aql.queries
+    (bound,) = fake.conn.aql.bind_vars
+    vertex_ok = '(v["access_zones"] || []) ANY IN @f'
+    edge_ok = '(e == null OR ((e["access_zones"] || []) ANY IN @f'
+    anchor_ok = '(doc["access_zones"] || []) ANY IN @f'
+    # A failing step is pruned (nothing reached through it) and filtered.
+    assert "PRUNE NOT (" in query and vertex_ok in query and edge_ok in query
+    assert query.count(vertex_ok) == 2
+    assert anchor_ok in query.split("LIMIT 1", 1)[0]
+    assert [v for k, v in bound.items() if k[1:].isdigit()] == [[1], [1], [1]]
+
+
+def test_arango_applies_an_edge_filter_on_every_edge_of_a_walk(schema: Schema) -> None:
+    fake, _ = _arango_neighbors(
+        schema, [], hops=2, filters=FilterExpression.from_dict([">", 0, "w"])
+    )
+
+    (query,) = fake.conn.aql.queries
+    assert 'PRUNE NOT ((e == null OR (e["w"] > @f0)))' in query
+    assert fake.conn.aql.bind_vars[0]["f0"] == 0
+
+
 def test_arango_leaves_out_an_edge_of_an_unselected_relation(schema: Schema) -> None:
     uses = _edge_collection(schema, "uses")
     line, press = _vertex("line", "stamping"), _vertex("machine", "press")
@@ -171,6 +208,80 @@ def test_arango_caps_the_edge_rows_at_the_limit(schema: Schema) -> None:
     _, container = _arango_neighbors(schema, rows, hops=2, limit=1)
 
     assert sum(len(found) for found in container.edges.values()) == 1
+
+
+def _schema_with(**edge_config: Any) -> Schema:
+    block = {
+        **SCHEMA,
+        "graph": {
+            **SCHEMA["graph"],
+            "edge_config": {**SCHEMA["graph"]["edge_config"], **edge_config},
+        },
+    }
+    manifest = GraphManifest.model_validate({"schema": block})
+    manifest.finish_init()
+    return manifest.require_schema()
+
+
+def test_arango_follows_each_collection_in_its_own_direction() -> None:
+    schema = _schema_with(
+        edges=[
+            {"source": "work_order", "target": "machine", "relation": "targets"},
+            {
+                "source": "line",
+                "target": "machine",
+                "relation": "uses",
+                "directed": False,
+            },
+        ]
+    )
+    targets, uses = (
+        _edge_collection(schema, "targets"),
+        _edge_collection(schema, "uses"),
+    )
+
+    fake, _ = _arango_neighbors(schema, [], hops=2, direction=EdgeDirection.OUT)
+
+    (query,) = fake.conn.aql.queries
+    assert f"IN 1..2 ANY doc OUTBOUND {targets}, ANY {uses}" in query
+    assert "PARSE_IDENTIFIER" not in query
+
+
+def test_arango_reads_a_declared_inverse_from_the_other_end() -> None:
+    schema = _schema_with(
+        inverses=[{"relation": "uses", "inverse": "used_by"}],
+    )
+    uses = _edge_collection(schema, "uses")
+    press, line = _vertex("machine", "press"), _vertex("line", "stamping")
+    rows = [{"far": line, "edges": [_walked(uses, 2, line, press)]}]
+
+    fake, container = _arango_neighbors(
+        schema, rows, edge_types=["used_by"], direction=EdgeDirection.OUT
+    )
+
+    assert f"ANY doc INBOUND {uses}" in fake.conn.aql.queries[0]
+    assert container.edges == {
+        ("machine", "line", "used_by"): [
+            {"_key": "2", "source": "press", "target": "stamping"}
+        ]
+    }
+
+
+def test_arango_checks_each_step_through_a_collection_read_both_ways() -> None:
+    schema = _schema_with(
+        inverses=[{"relation": "uses", "inverse": "used_by"}],
+    )
+    uses = _edge_collection(schema, "uses")
+
+    fake, _ = _arango_neighbors(
+        schema, [], edge_types=["uses", "used_by"], direction=EdgeDirection.OUT
+    )
+
+    (query,) = fake.conn.aql.queries
+    assert f"ANY doc ANY {uses}" in query
+    # Read as stored it reaches v at _to, through the inverse at _from.
+    assert f'PARSE_IDENTIFIER(e._id).collection != "{uses}"' in query
+    assert "e._to == v._id" in query and "e._from == v._id" in query
 
 
 # -- FalkorDB -------------------------------------------------------------------

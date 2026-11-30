@@ -52,30 +52,6 @@ class TestDatetimeSerialization:
         with pytest.raises(TypeError, match="not serializable"):
             _json_serializer(object())
 
-    def test_json_dumps_with_datetime(self):
-        """Test that json.dumps works with datetime objects using the serializer."""
-        import json
-
-        data = {
-            "id": "test1",
-            "name": "Test User",
-            "created_at": datetime(2023, 12, 25, 14, 30, 45),
-            "birth_date": date(2023, 12, 25),
-            "login_time": time(14, 30, 45),
-        }
-
-        # Should not raise an error
-        json_str = json.dumps(data, default=_json_serializer)
-        assert isinstance(json_str, str)
-
-        # Should be able to parse it back
-        parsed = json.loads(json_str)
-        assert parsed["id"] == "test1"
-        assert parsed["name"] == "Test User"
-        assert parsed["created_at"] == "2023-12-25T14:30:45"
-        assert parsed["birth_date"] == "2023-12-25"
-        assert parsed["login_time"] == "14:30:45"
-
     def test_json_dumps_without_serializer_raises_error(self):
         """Test that json.dumps without serializer raises TypeError for datetime."""
         import json

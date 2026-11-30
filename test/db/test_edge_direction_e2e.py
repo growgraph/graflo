@@ -20,7 +20,6 @@ import pytest
 from graflo.architecture.contract.bindings import Bindings, FileConnector
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types import EdgeDirection
-from graflo.db.edge_direction_support import default_direction_for_edge
 from graflo.db.manager import ConnectionManager
 from graflo.hq.caster import IngestionParams
 from graflo.hq.graph_engine import GraphEngine
@@ -250,16 +249,16 @@ def test_any_reaches_the_undirected_edge_from_either_end(ingested) -> None:
 
 
 @pytest.mark.parametrize("ingested", BACKENDS, indirect=True)
-def test_schema_derived_direction_reaches_the_far_endpoint(ingested) -> None:
-    """The end-to-end path: `directed: false` in YAML steers the query itself."""
-    flavor, db, manifest = ingested
-    edge = next(iter(manifest.require_schema().core_schema.edge_config.values()))
-    direction = default_direction_for_edge(edge)
-    assert direction is EdgeDirection.ANY
-    edges = db.fetch_edges(
-        PERSON,
-        _anchor(db, flavor, "P2"),
-        edge_type=_edge_type(manifest, flavor),
-        direction=direction,
-    )
-    assert len(edges) == 1
+def test_a_walk_follows_an_undirected_edge_both_ways(ingested) -> None:
+    """``OUT`` from the far endpoint still crosses an undirected edge, every hop."""
+    _flavor, db, manifest = ingested
+    schema = manifest.require_schema()
+
+    def reached(hops: int) -> set[str]:
+        found = db.graph_neighbors(
+            PERSON, "P2", hops=hops, direction=EdgeDirection.OUT, schema=schema
+        )
+        return {doc["id"] for doc in found.vertices.get(PERSON, [])}
+
+    assert reached(1) == {"P1"}
+    assert reached(2) == {"P1", "P3"}

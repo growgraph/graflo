@@ -299,6 +299,7 @@ class _Stored:
         self._keys = PhysicalKeys(named.db_profile)
         self._db_aware = named.resolve_db_aware(conn.flavor)
         self._guard = guard
+        conn.check_guard_coverage(schema, guard)
 
     def docs(self, vertex_type: str) -> list[dict[str, Any]]:
         storage = self._db_aware.vertex_config.vertex_dbname(vertex_type)

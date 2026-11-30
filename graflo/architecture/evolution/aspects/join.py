@@ -167,6 +167,7 @@ def join(
     vertex_fields: Mapping[str, Sequence[Field]] | None = None,
     edges: Sequence[Edge] = (),
     relation_fields: Mapping[str, Sequence[Field]] | None = None,
+    edge_fields: Mapping[tuple[str, str, str | None], Sequence[Field]] | None = None,
 ) -> list[ManifestOp]:
     """The ops that join *core* with a vocabulary.
 
@@ -179,6 +180,9 @@ def join(
             new edge's ends must exist in *core* or among *vertices*.
         relation_fields: vocabulary properties for every edge of each
             relation, which *core* must declare.
+        edge_fields: vocabulary properties for single edges, keyed by
+            ``(source, target, relation)``, which *core* must declare; the one
+            way to address an edge with no relation.
 
     Returns:
         Ops in application order; empty when *core* already holds it all.
@@ -191,9 +195,16 @@ def join(
     edge_config = core.edge_config
     vertex_fields = vertex_fields or {}
     relation_fields = relation_fields or {}
+    edge_fields = edge_fields or {}
     declared_relations = {edge.relation for edge in edge_config.values()}
-    unknown = sorted(set(vertex_fields) - set(vertex_config.vertex_set)) + sorted(
-        set(relation_fields) - declared_relations
+    unknown = (
+        sorted(set(vertex_fields) - set(vertex_config.vertex_set))
+        + sorted(set(relation_fields) - declared_relations)
+        + sorted(
+            "-".join(str(part) for part in edge_id)
+            for edge_id in edge_fields
+            if edge_id not in edge_config
+        )
     )
     if unknown:
         raise LiftError(
@@ -287,6 +298,8 @@ def join(
         for present in edge_config.values():
             if present.relation == relation:
                 wanted_on_edges.setdefault(present.edge_id, []).extend(fields)
+    for edge_id, fields in edge_fields.items():
+        wanted_on_edges.setdefault(edge_id, []).extend(fields)
     for edge_id, fields in wanted_on_edges.items():
         source, target, relation = edge_id
         where = "-".join(str(part) for part in edge_id)

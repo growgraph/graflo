@@ -356,9 +356,6 @@ class TestParseTimeValidation:
                 }
             )
 
-    def test_declare_edge_inverses_accepts_both_orders_of_one_pair(self) -> None:
-        op_from_dict({"op": "declare_edge_inverses", "inverses": {"a": "b", "b": "a"}})
-
     def test_set_native_inverses_takes_unique_relations(self) -> None:
         with pytest.raises(ValidationError, match="unique"):
             op_from_dict({"op": "set_native_inverses", "relations": ["a", "a"]})

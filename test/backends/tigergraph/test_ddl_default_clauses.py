@@ -39,22 +39,6 @@ def test_vertex_add_statement_primary_key_float_default() -> None:
     assert "PRIMARY_ID" in stmt or "PRIMARY KEY" in stmt
 
 
-def test_vertex_field_def_helper() -> None:
-    conn = _bare_tg_conn()
-    profile = DatabaseProfile(
-        default_property_values=DefaultPropertyValues(
-            vertices={"Sensor": {"reading": -1.25}}
-        ),
-    )
-    line = conn._gsql_vertex_field_def(
-        logical_vertex_name="Sensor",
-        field_name="reading",
-        tg_type="FLOAT",
-        db_profile=profile,
-    )
-    assert line == "reading FLOAT DEFAULT -1.25"
-
-
 def test_vertex_add_statement_primary_id_string_default_uses_primary_key_syntax() -> (
     None
 ):

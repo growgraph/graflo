@@ -13,10 +13,12 @@ from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.identity_digest import compute_vertex_identity
 from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.db.guard import GuardCoverageError
 from graflo.db.manager import ConnectionManager
 from graflo.filter.onto import ComparisonOperator, FilterExpression
 from graflo.hq.container_write import write_container
 from graflo.hq.identify import identify, identify_many
+from test.access_lift import lift_access
 
 SCHEMA: dict[str, Any] = {
     "metadata": {"name": "support", "version": "1.0.0"},
@@ -63,7 +65,7 @@ CUSTOMERS = [
 
 @pytest.fixture
 def schema() -> Schema:
-    return Schema.model_validate(SCHEMA)
+    return lift_access(SCHEMA)
 
 
 @pytest.fixture
@@ -179,10 +181,11 @@ def test_with_a_database_a_primary_key_says_whether_the_graph_holds_it(schema, d
     assert [held.found, absent.found, hidden.found] == [True, False, False]
 
 
-def test_a_guard_on_fields_a_type_lacks_is_not_applied(schema, db):
+def test_a_guard_on_fields_no_type_declares_is_refused(schema, db):
     guard = FilterExpression.from_dict(["==", "x", "missing_field"])
-    found = identify(schema, "Customer", {"email": "jo@x.com"}, db=db, guard=guard)
-    assert found.identity == {"account": "ACC-1"}
+    with pytest.raises(GuardCoverageError) as refused:
+        identify(schema, "Customer", {"email": "jo@x.com"}, db=db, guard=guard)
+    assert refused.value.uncovered == ("Comment", "Customer", "Part")
 
 
 def test_many_value_sets_are_answered_in_order(schema, db):

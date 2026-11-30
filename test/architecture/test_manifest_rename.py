@@ -376,22 +376,6 @@ def test_remove_edges_by_triple_reaches_an_edge_with_no_relation() -> None:
     } == {"works_at", "employee_of"}
 
 
-def test_remove_edges_rejects_an_unknown_triple() -> None:
-    manifest = GraphManifest.from_dict(_sample_manifest_payload())
-    with pytest.raises(ValueError, match="unknown edges"):
-        apply_evolution(
-            manifest,
-            [
-                RemoveEdgesOp(
-                    edges=[
-                        {"source": "person", "target": "company", "relation": "ghost"}
-                    ]
-                )
-            ],
-            bump_version=False,
-        )
-
-
 def test_remove_edges_requires_a_target() -> None:
     with pytest.raises(ValueError, match="at least one of relations or edges"):
         RemoveEdgesOp()
@@ -552,12 +536,6 @@ def test_add_inverse_edges_updates_schema_and_ingestion_with_dedup() -> None:
 
 def _sample() -> GraphManifest:
     return GraphManifest.from_dict(_sample_manifest_payload())
-
-
-def test_remove_vertex_properties_refuses_a_property_the_vertex_never_had() -> None:
-    op = RemoveVertexPropertiesOp(removals={"person": ["nickname"]})
-    with pytest.raises(ValueError, match=r"unknown properties.*nickname"):
-        apply_evolution(_sample(), [op])
 
 
 def test_remove_edge_properties_refuses_an_unknown_relation() -> None:

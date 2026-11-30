@@ -221,6 +221,7 @@ class _RecordingReader:
     _guard_kwargs = Connection._guard_kwargs
     _anchor_identity = Connection._anchor_identity
     require_read_guard = Connection.require_read_guard
+    check_guard_coverage = Connection.check_guard_coverage
     query_deadline = Connection.query_deadline
     supports_read_guard = False
     supports_query_timeout = False

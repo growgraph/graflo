@@ -29,7 +29,7 @@ a self-loop (:func:`dropped_relations`).
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from graflo.architecture.graph_types.container import GraphContainer
@@ -224,9 +224,9 @@ def resolve_records(
             that exists but the guard hides stages the record as ``hidden``
             (an existence check only; nothing from it is returned), unless
             every field the guard names merges by union on its type: the write
-            then adds its own value and so joins the entity. The guard applies
-            only to vertex types that declare every field it names; other types
-            are looked up unguarded.
+            then adds its own value and so joins the entity. Refused unless
+            every type of *schema* declares every field the guard names
+            (:class:`~graflo.db.guard.GuardCoverageError`).
         writable: With a guard, the entities a write may change, one filter
             per vertex type: an entity found in the graph that the guard shows
             but its type's filter does not is resolved ``link_only`` -- an edge
@@ -240,13 +240,9 @@ def resolve_records(
     """
     batch = _Batch(schema, graphs, owned)
     guarded_fields = guard.fields() if guard is not None else set()
-
-    def covered(vertex_type: str) -> bool:
-        """Whether the guard applies to *vertex_type* (it declares its fields)."""
-        if guard is None:
-            return False
-        names = {f.name for f in batch.vertex_config[vertex_type].properties}
-        return guarded_fields <= names
+    guarded = db is not None and guard is not None
+    if guarded:
+        db.check_guard_coverage(schema, guard)
 
     def joins(vertex_type: str) -> bool:
         """Whether a write to *vertex_type* adds its value to every guarded field."""
@@ -264,7 +260,7 @@ def resolve_records(
         if identity.outcome == "identified":
             if record.type in owned or not record.may_create:
                 referring.append(key)
-            elif db is not None and covered(record.type):
+            elif guarded:
                 guarded_keyed.append(key)
             else:
                 batch.resolve(key, dict(identity.identity or {}), by="key")
@@ -331,8 +327,7 @@ def resolve_records(
             for k in in_graph
             if not (k in present and present[k].found)
             and batch.records[k].type not in owned
-            and db is not None
-            and covered(batch.records[k].type)
+            and guarded
         ]
         exists = batch.identify(unseen, db=db) if unseen else {}
         for key in in_graph:
@@ -423,7 +418,7 @@ def resolve_records(
         batch.resolved[k] for k in batch.order if k in batch.resolved
     ]
     if db is not None and guard is not None and writable is not None:
-        _mark_link_only(resolution.resolved, batch, db, guard, writable, covered)
+        _mark_link_only(resolution.resolved, batch, db, guard, writable)
     resolution.staged.records = [
         StagedRecord(
             source_id=k[0],
@@ -459,7 +454,6 @@ def _mark_link_only(
     db: Any,
     guard: FilterExpression,
     writable: Mapping[str, FilterExpression],
-    covered: Callable[[str], bool],
 ) -> None:
     """Mark entities found in the graph that the write may not change.
 
@@ -469,7 +463,7 @@ def _mark_link_only(
     checked = [
         (item.source_id, item.ref)
         for item in resolved
-        if item.found_in == "graph" and not item.owned and covered(item.type)
+        if item.found_in == "graph" and not item.owned
     ]
     if not checked:
         return

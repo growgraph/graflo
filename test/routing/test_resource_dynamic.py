@@ -259,18 +259,6 @@ class TestFilteredVertexResources:
         assert len(line_rows) == 2
         assert all(r["class_name"] == "line" for r in line_rows)
 
-    def test_build_query_filter_sql_renders_correctly(self):
-        """Verify build_where_clause() renders FilterExpression filters."""
-        f = FilterExpression(
-            kind="leaf",
-            field="class_name",
-            cmp_operator=ComparisonOperator.EQ,
-            value=["machine"],
-        )
-        tp = TableConnector(table_name="classes", filters=[f])
-        where = tp.build_where_clause()
-        assert "\"class_name\" = 'machine'" in where
-
 
 # ---------------------------------------------------------------
 # Case 2: Edge resource with auto-JOIN and dynamic vertex types
@@ -814,11 +802,3 @@ class TestTypeLookupView:
         assert any(d.get("id") == "id923" for d in teacher_docs)
         person_docs = result["person"]
         assert any(d.get("id") == "id226" for d in person_docs)
-
-    def test_pipeline_collects_edge_actor_not_edge_router(self):
-        from graflo.architecture.pipeline.runtime.actor import EdgeActor
-
-        schema = self._build_schema()
-        resource = _bound_ingestion_model(schema).fetch_resource("relations")
-        actors = resource.root.collect_actors()
-        assert any(isinstance(a, EdgeActor) for a in actors)

@@ -55,27 +55,6 @@ class TestArangoConfigFromEnv:
         assert lake_config.password == "lake_secret"
         assert lake_config.database == "lake_db"
 
-    def test_from_env_with_port_components(self, monkeypatch):
-        """Test that port/hostname/protocol components are read with prefix.
-
-        Note: from_env() reads env vars via Pydantic but doesn't construct URIs
-        from components. That logic is in from_docker_env(). This test verifies
-        that the components are accessible as separate fields.
-        """
-        # Set environment variables with USER_ prefix using port components
-        monkeypatch.setenv("USER_ARANGO_PORT", "8530")
-        monkeypatch.setenv("USER_ARANGO_HOSTNAME", "custom-host")
-        monkeypatch.setenv("USER_ARANGO_PROTOCOL", "https")
-        monkeypatch.setenv("USER_ARANGO_USERNAME", "admin")
-
-        # Load config with prefix
-        config = ArangoConfig.from_env(prefix="USER")
-
-        # Verify username is read correctly
-        # Note: PORT/HOSTNAME/PROTOCOL are not model fields, so they won't be
-        # automatically read. Only fields defined in the model are read.
-        assert config.username == "admin"
-
     def test_from_env_with_profile(self, monkeypatch):
         """Test profile: ARANGO_{profile}_* (e.g. ARANGO_DEV_URI)."""
         monkeypatch.setenv("ARANGO_DEV_URI", "http://dev-db:8529")

@@ -25,65 +25,6 @@ class TigerGraphRestClient:
     def __init__(self, conn: TigerGraphConnection) -> None:
         self._conn = conn
 
-    def _upsert_vertex(
-        self,
-        vertex_type: str,
-        vertex_id: str,
-        attributes: dict[str, Any],
-        graph_name: str | None = None,
-    ) -> dict[str, Any] | list[dict]:
-        """
-        Upsert a single vertex using REST API.
-
-        Args:
-            vertex_type: Vertex type name
-            vertex_id: Vertex ID
-            attributes: Vertex attributes
-            graph_name: Name of the graph (defaults to self._conn.graphname)
-
-        Returns:
-            Response from API
-        """
-        graph_name = graph_name or self._conn.graphname
-        endpoint = f"/graph/{graph_name}/vertices/{vertex_type}/{quote(str(vertex_id))}"
-        return self._call_restpp_api(endpoint, method="POST", data=attributes)
-
-    def _upsert_edge(
-        self,
-        source_type: str,
-        source_id: str,
-        edge_type: str,
-        target_type: str,
-        target_id: str,
-        attributes: dict[str, Any] | None = None,
-        graph_name: str | None = None,
-    ) -> dict[str, Any] | list[dict]:
-        """
-        Upsert a single edge using REST API.
-
-        Args:
-            source_type: Source vertex type
-            source_id: Source vertex ID
-            edge_type: Edge type name
-            target_type: Target vertex type
-            target_id: Target vertex ID
-            attributes: Edge attributes (optional)
-            graph_name: Name of the graph (defaults to self._conn.graphname)
-
-        Returns:
-            Response from API
-        """
-        graph_name = graph_name or self._conn.graphname
-        # TigerGraph 4.2+: .../edges/{source_type}/{source_id}/{edge_type}/{target_type}/{target_id}
-        endpoint = (
-            f"/graph/{graph_name}/edges/"
-            f"{source_type}/{quote(str(source_id))}/"
-            f"{edge_type}/"
-            f"{target_type}/{quote(str(target_id))}"
-        )
-        data = attributes if attributes else {}
-        return self._call_restpp_api(endpoint, method="POST", data=data)
-
     def _get_edges(
         self,
         source_type: str,
@@ -202,12 +143,14 @@ class TigerGraphRestClient:
         """
         graph_name = graph_name or self._conn.graphname
         endpoint = f"/graph/{graph_name}/vertices/{vertex_type}"
-        params = {"limit": "1", "count": "true"}
-        result = self._call_restpp_api(endpoint, method="GET", params=params)
-        # Parse count from response
-        if isinstance(result, dict):
-            return result.get("count", 0)
-        return 0
+        # Exact at once; the stat_vertex_number builtin lags behind a load.
+        result = self._call_restpp_api(
+            endpoint, method="GET", params={"count_only": "true"}
+        )
+        if not isinstance(result, dict) or result.get("error"):
+            raise RuntimeError(f"counting {vertex_type} failed: {result}")
+        rows = result.get("results") or []
+        return sum(int(row.get("count", 0)) for row in rows)
 
     def _delete_vertices(
         self, vertex_type: str, where: str | None = None, graph_name: str | None = None

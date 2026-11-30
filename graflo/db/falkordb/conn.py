@@ -1172,7 +1172,7 @@ class FalkordbConnection(Connection):
     def fetch_docs(
         self,
         class_name: str,
-        filters: list | dict | None = None,
+        filters: FilterExpression | list | dict | None = None,
         limit: int | None = None,
         return_keys: list | None = None,
         unset_keys: list | None = None,
@@ -1596,7 +1596,7 @@ class FalkordbConnection(Connection):
             introspection, schema_name=resolved_name
         )
 
-    def aggregate(
+    def _aggregate(
         self,
         class_name: str,
         aggregation_function: AggregationType,

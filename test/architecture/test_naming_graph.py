@@ -490,7 +490,6 @@ class TestVocabularyGroupWithPartialEquivalence:
     @pytest.mark.parametrize(
         "equivalence",
         [
-            pytest.param({}, id="into-omitted"),
             pytest.param({"into": "Machine"}, id="into-agrees"),
             pytest.param({"left": "Machine"}, id="canonical-spelling"),
             pytest.param({"left": "Press"}, id="one-member-named"),

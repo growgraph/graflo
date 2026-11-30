@@ -244,7 +244,7 @@ def _bfs_neighbors(
     if guard is not None and not _admitted_docs(
         guard,
         _hydrate_far_endpoints(
-            conn, db_aware, schema, anchor_type, [anchor_id], deadline
+            conn, db_aware, schema, anchor_type, [anchor_id], deadline, constrained=True
         ),
     ):
         return container
@@ -335,7 +335,13 @@ def _bfs_neighbors(
                         far_ids.append(far)
 
                 docs = _hydrate_far_endpoints(
-                    conn, db_aware, schema, far_type, far_ids, deadline
+                    conn,
+                    db_aware,
+                    schema,
+                    far_type,
+                    far_ids,
+                    deadline,
+                    constrained=guard is not None,
                 )
                 if guard is not None:
                     docs = _admitted_docs(guard, docs)
@@ -631,8 +637,15 @@ def _hydrate_far_endpoints(
     far_type: str,
     ids: list[str],
     deadline: Deadline | None = None,
+    *,
+    constrained: bool = False,
 ) -> list[dict[str, Any]]:
-    """Fetch the vertex documents for already-normalized far-endpoint *ids*."""
+    """Fetch the vertex documents for already-normalized far-endpoint *ids*.
+
+    A failed read is logged and answered as empty, unless *constrained* (a
+    guarded walk): then it raises, since a guarded read that failed is not an
+    empty one.
+    """
     if not ids:
         return []
 
@@ -648,5 +661,7 @@ def _hydrate_far_endpoints(
     except QueryTimeoutError:
         raise
     except Exception:
+        if constrained:
+            raise
         logger.exception("graph_neighbors: hydrating %s endpoints failed", far_type)
         return []

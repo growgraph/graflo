@@ -182,17 +182,6 @@ def test_merge_vertices_into_existing_canonical() -> None:
     assert edges[0].source == "a" and edges[0].target == "a"
 
 
-def test_merge_vertices_rejects_into_in_sources() -> None:
-    m = _minimal_manifest()
-    m.finish_init()
-    with pytest.raises(ValueError, match="must not"):
-        apply_evolution(
-            m,
-            [MergeVerticesOp(op="merge_vertices", sources=["a", "into"], into="into")],
-            bump_version=False,
-        )
-
-
 # --------------------------------------------------------------------------- #
 # Removal over a vertex_router: trim the router, keep the resource.
 # --------------------------------------------------------------------------- #

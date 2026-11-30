@@ -217,9 +217,8 @@ def test_tree_guard_leaves_have_guard_and_union(leaf: str, column: str) -> None:
     assert _tree_targets()[leaf] <= _with(READING, column, "yes")
 
 
-def test_tree_replica_leaf_has_neither_guard_nor_union() -> None:
-    for column in ("Read guard", "Union merge"):
-        assert not _tree_targets()["REPLICA_LEAF"] & _with(READING, column, "yes")
+def test_tree_replica_leaf_has_no_union() -> None:
+    assert not _tree_targets()["REPLICA_LEAF"] & _with(READING, "Union merge", "yes")
 
 
 def test_tree_leaf_warnings_match_the_tables() -> None:

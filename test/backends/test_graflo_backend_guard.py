@@ -262,3 +262,83 @@ def test_the_backend_declares_what_it_applies(conf):
     with ConnectionManager(connection_config=conf) as db:
         assert db.supports_read_guard
         assert db.supports_union_merge
+
+
+def test_a_guarded_walk_raises_when_an_endpoint_read_fails(conf, diamond, monkeypatch):
+    """A guarded read that failed is not an empty one."""
+    from graflo.db.graflo_backend.connection import GraFloBackendConnection
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("endpoint read failed")
+
+    with ConnectionManager(connection_config=conf) as db:
+        monkeypatch.setattr(GraFloBackendConnection, "fetch_docs", broken)
+        with pytest.raises(RuntimeError, match="endpoint read failed"):
+            db.graph_neighbors(
+                "Node", "a", hops=2, schema=diamond, guard=zones_guard({OPEN})
+            )
+
+
+def test_nodes_leaves_the_hidden_out(conf, diamond):
+    with ConnectionManager(connection_config=conf) as db:
+        guarded = db.nodes("Node", schema=diamond, guard=zones_guard({OPEN}))
+        unguarded = db.nodes("Node", schema=diamond)
+
+    assert sorted(doc["key"] for doc in guarded) == ["a", "b", "c", "d"]
+    assert sorted(doc["key"] for doc in unguarded) == ["a", "b", "c", "d", "h"]
+
+
+def test_nodes_never_matches_a_hidden_vertex_by_key(conf, diamond):
+    guard = zones_guard({OPEN})
+    with ConnectionManager(connection_config=conf) as db:
+        hidden = db.nodes(
+            "Node", schema=diamond, filters=["==", "h", "key"], guard=guard
+        )
+        visible = db.nodes(
+            "Node", schema=diamond, filters=["==", "a", "key"], guard=guard
+        )
+
+    assert hidden == []
+    assert [doc["key"] for doc in visible] == ["a"]
+
+
+def test_nodes_refuses_a_filter_on_a_reserved_field(conf, diamond):
+    from graflo.architecture.query.models import ReservedFieldError
+
+    with (
+        ConnectionManager(connection_config=conf) as db,
+        pytest.raises(ReservedFieldError),
+    ):
+        db.nodes("Node", schema=diamond, filters=["==", 2, "access_zones"])
+
+
+def test_nodes_names_properties_logically_on_both_sides(conf):
+    schema = _schema()
+    schema.db_profile.vertex_property_names = {"Node": {"label": "lbl"}}
+    schema.finish_init()
+    with ConnectionManager(connection_config=conf) as db:
+        db.init_db(schema, recreate_schema=True)
+    _write(
+        conf, schema, [{"key": "a", "label": "x"}, {"key": "b", "label": "y"}], [], OPEN
+    )
+
+    with ConnectionManager(connection_config=conf) as db:
+        stored = db.fetch_docs("Node", filters=["==", "x", "lbl"])
+        found = db.nodes("Node", schema=schema, filters=["==", "x", "label"])
+
+    assert [doc["key"] for doc in stored] == ["a"]
+    assert [(doc["key"], doc["label"]) for doc in found] == [("a", "x")]
+
+
+def test_a_guarded_aggregate_counts_only_the_visible(conf, diamond):
+    from graflo.onto import AggregationType
+
+    guard = zones_guard({OPEN})
+    with ConnectionManager(connection_config=conf) as db:
+        visible = db.aggregate("Node", AggregationType.COUNT, guard=guard)
+        everything = db.aggregate("Node", AggregationType.COUNT)
+        on_hidden = db.aggregate(
+            "Node", AggregationType.COUNT, filters=["==", "h", "key"], guard=guard
+        )
+
+    assert (visible, everything, on_hidden) == (4, 5, 0)

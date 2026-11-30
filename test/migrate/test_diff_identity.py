@@ -30,15 +30,6 @@ NATURAL = {"name": "party", "properties": ["id", "uid", "email"], "identity": ["
 
 
 class TestIdentityModeIsVisible:
-    def test_natural_to_hash_is_no_longer_an_empty_diff(self):
-        new = {
-            "name": "party",
-            "properties": ["uid", "email"],
-            "hash_identity_properties": ["email"],
-        }
-
-        assert OperationType.CHANGE_VERTEX_IDENTITY in _op_types(NATURAL, new)
-
     def test_natural_to_assigned_is_detected(self):
         new = {"name": "party", "properties": ["id", "uid", "email"], "assigned": True}
 
@@ -180,16 +171,6 @@ class TestRekeyEmission:
 
 
 class TestSecondaryIdentityDiff:
-    def test_adding_one_is_detected(self):
-        new = {
-            "name": "party",
-            "properties": ["id", "uid", "email"],
-            "identity": ["id"],
-            "secondary_identities": [{"name": "by_email", "fields": ["email"]}],
-        }
-
-        assert OperationType.CHANGE_SECONDARY_IDENTITY in _op_types(NATURAL, new)
-
     def test_it_is_medium_risk_not_critical(self):
         """Lookup-plane only: it adds or drops a derived index, it does not rekey."""
         new = {

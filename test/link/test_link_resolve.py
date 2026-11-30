@@ -9,7 +9,9 @@ import pytest
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.identity_uuid import mint_uuid
+from graflo.architecture.schema.vertex import FieldMerge
 from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.db.guard import GuardCoverageError
 from graflo.db.manager import ConnectionManager
 from graflo.filter.onto import ComparisonOperator, FilterExpression
 from graflo.hq.container_write import write_container
@@ -28,6 +30,7 @@ from graflo.link.resolve import (
     resolve_records,
     write_record_graphs,
 )
+from test.access_lift import lift_access
 
 SCHEMA = {
     "metadata": {"name": "support", "version": "1.0.0"},
@@ -281,18 +284,30 @@ def test_write_record_graphs_resolves_then_writes(schema, tmp_path):
         assert len(db.fetch_all_edges("Customer", "Ticket", "RAISED")) == 1
 
 
-def _zoned_schema(merge: str = "replace") -> Schema:
+def _zoned_schema(merge: FieldMerge = "replace") -> Schema:
+    """The schema lifted for access; ``union`` on ``Ticket`` is set by hand.
+
+    The lift refuses ``union`` on a type that is not identity-only; resolution
+    still has to honour one a schema declares.
+    """
+    schema = lift_access(SCHEMA)
+    if merge == "union":
+        ticket = schema.core_schema.vertex_config["Ticket"]
+        ticket.properties = [
+            f.model_copy(update={"merge": "union"}) if f.name == "access_zones" else f
+            for f in ticket.properties
+        ]
+        schema.finish_init()
+    return schema
+
+
+def _ticket_only_zoned_schema() -> Schema:
+    """Only ``Ticket`` declares the guarded field: a lift that is not total."""
     lifted: dict[str, Any] = copy.deepcopy(SCHEMA)
     ticket = lifted["core_schema"]["vertex_config"]["vertices"][1]
     ticket["properties"] = [
         *ticket["properties"],
-        {
-            "name": "access_zones",
-            "type": "LIST",
-            "item_type": "INT",
-            "reserved": True,
-            "merge": merge,
-        },
+        {"name": "access_zones", "type": "LIST", "item_type": "INT", "reserved": True},
     ]
     return Schema.model_validate(lifted)
 
@@ -318,7 +333,7 @@ def test_the_stamp_reaches_what_a_record_graph_writes(tmp_path):
     assert ticket["access_zones"] == [7]
 
 
-def test_the_guard_reaches_every_lookup(schema, tmp_path, monkeypatch, guarded_backend):
+def test_the_guard_reaches_every_lookup(tmp_path, monkeypatch, guarded_backend):
     from graflo.hq import lookup
 
     seen: list[tuple[str, object]] = []
@@ -330,18 +345,35 @@ def test_the_guard_reaches_every_lookup(schema, tmp_path, monkeypatch, guarded_b
 
     monkeypatch.setattr(lookup._Reader, "find_by", find_by)
     conf = GraFloBackendConfig(output_dir=tmp_path)
-    _seed(conf, schema)
-    guard = FilterExpression.from_dict(["==", "x", "number"])
+    schema = _zoned_schema()
+    asyncio.run(
+        write_container(
+            schema,
+            GraphContainer(
+                vertices={
+                    "Customer": [{"account": "ACC-1", "email": "jo@x.com"}],
+                    "Ticket": [{"number": "HD-1"}],
+                }
+            ),
+            conf,
+            stamp={"access_zones": [1]},
+        )
+    )
+    guard = _opens(1)
     graph = _g(
         "chat-1",
         [_m("c", "Customer", email="jo@x.com"), _m("t", "Ticket", number="HD-1")],
     )
 
-    asyncio.run(write_record_graphs(schema, [graph], conf, guard=guard))
+    asyncio.run(
+        write_record_graphs(
+            schema, [graph], conf, guard=guard, stamp={"access_zones": [1]}
+        )
+    )
 
-    # Ticket declares the guarded field: the guarded lookup, then the trusted
-    # existence check. Customer does not: looked up unguarded.
-    assert seen == [("Ticket", guard), ("Ticket", None), ("Customer", None)]
+    # Every type is guarded: the stated key (found, so no existence check),
+    # then the secondary identity.
+    assert seen == [("Ticket", guard), ("Customer", guard)]
 
 
 def _zoned_ticket(conf, number, zones, merge="replace"):
@@ -602,20 +634,20 @@ def test_a_type_whose_filter_is_the_guard_is_written_wherever_the_guard_shows_it
     assert [r.link_only for r in resolution.resolved] == [False]
 
 
-def test_a_type_without_the_guarded_field_is_looked_up_unguarded(
+def test_a_guard_over_a_schema_with_a_type_it_cannot_apply_to_is_refused(
     tmp_path, guarded_backend
 ):
     conf = GraFloBackendConfig(output_dir=tmp_path)
     _seed(conf, schema=Schema.model_validate(SCHEMA))
     graph = _g("chat-1", [_m("c", "Customer", email="jo@x.com")])
 
-    with ConnectionManager(connection_config=conf) as db:
-        resolution = resolve_records(_zoned_schema(), [graph], db=db, guard=_opens(1))
+    with (
+        ConnectionManager(connection_config=conf) as db,
+        pytest.raises(GuardCoverageError) as refused,
+    ):
+        resolve_records(_ticket_only_zoned_schema(), [graph], db=db, guard=_opens(1))
 
-    assert resolution.staged.records == []
-    assert {r.ref: r.identity for r in resolution.resolved} == {
-        "c": {"account": "ACC-1"}
-    }
+    assert "Customer" in refused.value.uncovered
 
 
 # -- a relation states two entities ------------------------------------------

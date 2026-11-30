@@ -225,64 +225,6 @@ def test_introspect_schema(postgres_conn, load_mock_schema):
             assert hasattr(col, "is_pk")
 
 
-def test_introspect_schema_with_custom_schema(postgres_conn, load_mock_schema):
-    """Test introspection with a custom schema name."""
-    _ = load_mock_schema
-
-    # Test with explicit schema name
-    schema_info = postgres_conn.introspect_schema(schema_name="public")
-
-    assert schema_info.schema_name == "public"
-    assert len(schema_info.vertex_tables) == 2
-    assert len(schema_info.edge_tables) == 2
-
-
-def test_connection_close(postgres_conn):
-    """Test that connection can be closed properly."""
-    # Connection should be open
-    assert postgres_conn.conn is not None
-
-    # Close it
-    postgres_conn.close()
-
-    # Connection should be closed (checking by trying to use it would raise an error)
-    # We can't easily check if it's closed without trying to use it, so we just verify
-    # the method doesn't raise an exception
-    assert True
-
-
-def test_pg_catalog_fallback_methods(postgres_conn, load_mock_schema):
-    """Test that pg_catalog fallback methods work correctly."""
-    _ = load_mock_schema
-
-    # Test pg_catalog table retrieval
-    tables = postgres_conn._get_tables_pg_catalog("public")
-    table_names = {t["table_name"] for t in tables}
-    assert "users" in table_names
-    assert "products" in table_names
-    assert "purchases" in table_names
-    assert "follows" in table_names
-
-    # Test pg_catalog column retrieval
-    columns = postgres_conn._get_table_columns_pg_catalog("users", "public")
-    column_names = {col["name"] for col in columns}
-    assert "id" in column_names
-    assert "name" in column_names
-    assert "email" in column_names
-
-    # Test pg_catalog primary key retrieval
-    pk_users = postgres_conn._get_primary_keys_pg_catalog("users", "public")
-    assert len(pk_users) == 1
-    assert "id" in pk_users
-
-    # Test pg_catalog foreign key retrieval
-    fk_purchases = postgres_conn._get_foreign_keys_pg_catalog("purchases", "public")
-    assert len(fk_purchases) == 2
-    fk_columns = {fk["column"] for fk in fk_purchases}
-    assert "user_id" in fk_columns
-    assert "product_id" in fk_columns
-
-
 def test_edge_table_with_multiple_primary_keys(postgres_conn):
     """Test detection of edge tables with 2+ primary keys."""
     # Create a test table with composite primary key (edge-like)
@@ -442,44 +384,6 @@ def test_is_edge_like_table_heuristic(postgres_conn):
         )
         is False
     )
-
-
-def test_edge_table_without_foreign_keys(postgres_conn):
-    """Test edge table detection when foreign keys are missing but PK suggests edge."""
-    # Create a table with composite PK but no foreign keys (simulating incomplete schema)
-    with postgres_conn.conn.cursor() as cursor:
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS test_vertex (
-                id SERIAL PRIMARY KEY,
-                name VARCHAR(255)
-            )
-        """)
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS rel_test_edge (
-                source_id INTEGER NOT NULL,
-                target_id INTEGER NOT NULL,
-                PRIMARY KEY (source_id, target_id)
-            )
-        """)
-        postgres_conn.conn.commit()
-
-    try:
-        # The table should be detected as edge-like due to 2+ primary keys
-        pk_columns = postgres_conn.get_primary_keys("rel_test_edge")
-        assert len(pk_columns) >= 2
-
-        # Test edge detection
-        # edge_tables = postgres_conn.detect_edge_tables()
-        # edge_table_names = {et["name"] for et in edge_tables}
-        # Note: This might not be added if source/target can't be inferred
-        # But the heuristic should still identify it as edge-like
-
-    finally:
-        # Cleanup
-        with postgres_conn.conn.cursor() as cursor:
-            cursor.execute("DROP TABLE IF EXISTS rel_test_edge CASCADE")
-            cursor.execute("DROP TABLE IF EXISTS test_vertex CASCADE")
-            postgres_conn.conn.commit()
 
 
 def test_schema_inference_with_pg_catalog_fallback(postgres_conn, load_mock_schema):

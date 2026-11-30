@@ -688,6 +688,18 @@ class GraphEngine:
             conn.close()
         return schema, data
 
+    def _export_from_graph(
+        self, source_config: DBConfig, schema: Schema, *, data_limit: int | None
+    ) -> GraphContainer:
+        """Export the source graph described by *schema*."""
+        conn = ConnectionManager.open_read_connection(
+            source_config, require=ConnectionCapability.GRAPH_EXPORT
+        )
+        try:
+            return conn.export_graph_container(schema, limit=data_limit)
+        finally:
+            conn.close()
+
     def _sanitize_schema_for_target(
         self, schema: Schema, target_db_flavor: DBType
     ) -> Schema:
@@ -877,13 +889,43 @@ class GraphEngine:
         sample_limit: int = 100,
         data_limit: int | None = None,
         clear_data: bool = False,
+        schema: Schema | None = None,
     ) -> None:
-        """Migrate schema and data from one graph-capable database to another."""
-        raw_schema, data = self._introspect_and_export_from_graph(
-            source_config,
-            sample_limit=sample_limit,
-            data_limit=data_limit,
-        )
+        """Migrate schema and data from one graph-capable database to another.
+
+        Reserved fields (an access label, a sync hash) are copied as stored on
+        each element, never stamped anew, and stay reserved on the target.
+
+        Args:
+            source_config: The database to read.
+            target_config: The database to write.
+            recreate_schema: Drop and redefine the target schema.
+            create_namespace: Create the target namespace if missing.
+            graph_target_namespace: The target namespace, if not the default.
+            sample_limit: Documents sampled per type to introspect the source.
+            data_limit: At most this many elements per type.
+            clear_data: Clear the target's data before writing.
+            schema: The source's governed schema, read with instead of one
+                introspected by sampling. Needed for a graph with reserved
+                fields whose source does not record them as reserved.
+
+        Raises:
+            ValueError: The source schema is introspected, and a field named
+                like a reserved aspect field is not marked reserved; pass the
+                governed *schema* instead.
+        """
+        if schema is None:
+            raw_schema, data = self._introspect_and_export_from_graph(
+                source_config,
+                sample_limit=sample_limit,
+                data_limit=data_limit,
+            )
+            _refuse_unflagged_reserved(raw_schema)
+        else:
+            raw_schema = schema.model_copy(deep=True)
+            data = self._export_from_graph(
+                source_config, raw_schema, data_limit=data_limit
+            )
         schema = self._resolve_target_schema(raw_schema, target_config)
 
         manifest = GraphManifest(
@@ -909,8 +951,47 @@ class GraphEngine:
         ingestion_model.finish_init(schema.core_schema)
         writer = DBWriter(schema=schema, ingestion_model=ingestion_model)
         try:
-            asyncio.run(
-                writer.write(gc=data, conn_conf=target_config, resource_name=None)
-            )
+            asyncio.run(writer._write_trusted_copy(data, target_config))
         finally:
             writer.close()
+
+
+def _refuse_unflagged_reserved(schema: Schema) -> None:
+    """Refuse an introspected schema with an aspect's reserved field unmarked.
+
+    Sampling sees a reserved field as an ordinary property; migrated as one, it
+    would become readable and settable on the target while a read guard still
+    trusts it.
+
+    Raises:
+        ValueError: A vertex type or edge declares such a field unmarked.
+    """
+    # Deferred: the aspects sit in evolution, and most migrations carry none.
+    from graflo.architecture.evolution.aspects.access.plan import ACCESS_ZONES
+    from graflo.architecture.evolution.aspects.sync.plan import SYNC_HASH
+
+    names = {ACCESS_ZONES, SYNC_HASH}
+    core = schema.core_schema
+    found = sorted(
+        {
+            f"{owner}.{field.name}"
+            for owner, fields in [
+                *(
+                    (name, core.vertex_config.properties(name))
+                    for name in core.vertex_config.vertex_set
+                ),
+                *(
+                    (f"{e.source}-{e.relation or ''}-{e.target}", e.properties)
+                    for e in core.edge_config.values()
+                ),
+            ]
+            for field in fields
+            if field.name in names and not field.reserved
+        }
+    )
+    if found:
+        raise ValueError(
+            f"the source schema was introspected, and {found} look like reserved "
+            "fields it does not mark reserved; migrated as they are they would "
+            "become readable. Pass the governed source schema as schema="
+        )

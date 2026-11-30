@@ -20,7 +20,7 @@ from typing import Any
 from graflo.architecture.graph_types import EdgeId, GraphContainer
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.edge import EdgeConfig
-from graflo.filter.onto import FilterExpression
+from graflo.filter.onto import FilterExpression, parse_filter_expression
 
 
 def _invert(names: dict[str, str]) -> dict[str, str]:
@@ -88,6 +88,13 @@ class PhysicalKeys:
     def logical_vertex_doc(self, vertex: str, doc: dict[str, Any]) -> dict[str, Any]:
         """A document read back from the database, keyed by logical names."""
         return _rekey(doc, self._vertex_back.get(vertex, {}))
+
+    def vertex_filter(self, vertex: str, filters: Any) -> Any:
+        """A filter over logical properties of *vertex*, naming stored ones."""
+        names = self._vertex.get(vertex)
+        if filters is None or not names:
+            return filters
+        return parse_filter_expression(filters).rename_fields(names)
 
     # -- edges ------------------------------------------------------------
 

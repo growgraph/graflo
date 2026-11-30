@@ -121,15 +121,18 @@ class LiftSpec(ConfigBaseModel):
     access_for: dict[str, FieldMerge] = PydanticField(
         default_factory=dict,
         description=(
-            "Vertex types that gain ``access_zones``, each with the merge mode of "
-            "its zones on upsert: ``replace`` or ``union``."
+            "The access aspect labels every vertex type with ``access_zones``; "
+            "this names the merge mode of a type's zones on upsert where it is "
+            "not ``replace``: ``union``."
         ),
     )
     access_edges: dict[str, FieldMerge] = PydanticField(
         default_factory=dict,
         description=(
-            "Edge relations that gain ``access_zones``, each with the merge mode "
-            "of its zones on upsert: ``replace`` or ``union``."
+            "The access aspect labels every edge with ``access_zones``; this "
+            "names the merge mode of a relation's zones on upsert where it is "
+            "not ``replace``: ``union``. An edge with no relation takes "
+            "``replace``."
         ),
     )
     retire: Literal["move", "keep"] = PydanticField(

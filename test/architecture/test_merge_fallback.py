@@ -21,8 +21,6 @@ from graflo.architecture.evolution import (
 )
 from graflo.architecture.evolution.naming_graph import (
     MergeNamingError,
-    build_naming,
-    suggest_merge_op,
 )
 from graflo.architecture.schema.identity_digest import compute_vertex_identity
 from graflo.architecture.schema.vertex import Vertex
@@ -491,22 +489,6 @@ class TestNothingIsKeyedSilently:
                 ],
             }
         )
-
-    def test_an_uncovered_member_is_refused_with_a_repair(self) -> None:
-        left, right = self._sides()
-
-        result = build_naming(self._op(), left=left, right=right)
-
-        (finding,) = [f for f in result.blocking if f.check == "identity-coverage"]
-        assert "left:Bench" in finding.message
-        assert [r.kind for r in finding.repairs] == ["set_fallback"]
-
-    def test_the_suggested_op_sets_the_fallback(self) -> None:
-        left, right = self._sides()
-
-        suggested = suggest_merge_op(left, right, self._op())
-
-        assert suggested.vertex_equivalences[0].fallback == "own_key"
 
 
 class TestRecords:

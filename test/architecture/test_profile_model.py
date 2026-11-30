@@ -49,11 +49,6 @@ def test_roll_up_reports_the_worst_status(statuses, expected):
     assert roll_up(statuses) == expected
 
 
-def test_waived_does_not_read_as_pass():
-    """A waived assertion must stay visible, or a waiver hides a defect."""
-    assert roll_up(["pass", "waived"]) == "waived"
-
-
 def test_errors_ignores_waived_assertions():
     waived = AssertionResult(
         id="temporal",

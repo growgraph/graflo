@@ -23,10 +23,11 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Literal, Self
 
+from graflo.architecture.graph_types import EdgeDirection, GraphContainer
 from graflo.architecture.onto_sql import (
     EdgeTableInfo,
     RawTableInfo,
@@ -34,10 +35,12 @@ from graflo.architecture.onto_sql import (
     VertexTableInfo,
 )
 from graflo.architecture.query.timeout import QueryTimeoutError, check_timeout
+from graflo.architecture.schema import Schema
 from graflo.connections.onto import PostgresConfig
 from graflo.db import sql as sql_introspect
 from graflo.db.conn import Connection
 from graflo.db.postgres.bulk import PostgresBulkMixin
+from graflo.filter.onto import FilterExpression
 from graflo.util.extras import lazy_module
 
 if TYPE_CHECKING:
@@ -69,6 +72,9 @@ class PostgresConnection(PostgresBulkMixin, Connection):
     # A read runs under ``SET LOCAL statement_timeout``, which the server
     # enforces by cancelling the statement.
     supports_query_timeout = True
+    #: Document reads render the guard in SQL; the default walk applies it to
+    #: every edge row and endpoint it reads.
+    supports_read_guard = True
 
     def __init__(self, config: PostgresConfig):
         """Initialize PostgreSQL connection.
@@ -133,6 +139,9 @@ class PostgresConnection(PostgresBulkMixin, Connection):
             List of dictionaries, where each dictionary represents a row with column names as keys.
             Decimal values are converted to float for compatibility with graph databases.
 
+        A failed statement rolls the transaction back before the error is
+        raised, so the connection stays usable.
+
         Raises:
             QueryTimeoutError: The server cancelled the statement at
                 *timeout_s*; the transaction is rolled back.
@@ -156,12 +165,17 @@ class PostgresConnection(PostgresBulkMixin, Connection):
                     cursor.execute(query)
                 fetched = cursor.fetchall()
             except _psycopg2_extensions.QueryCanceledError as error:
-                if limit is None:
-                    raise
                 # The statement aborted the transaction; nothing else is usable
                 # until it ends, and ending it also drops the SET LOCAL.
                 self.conn.rollback()
+                if limit is None:
+                    raise
                 raise QueryTimeoutError(limit) from error
+            except Exception:
+                # Any failed statement aborts the transaction, and every later
+                # read on this connection would fail with it.
+                self.conn.rollback()
+                raise
             if previous is not None:
                 cursor.execute(
                     "SELECT set_config('statement_timeout', %s, true)", (previous,)
@@ -178,6 +192,37 @@ class PostgresConnection(PostgresBulkMixin, Connection):
                 results.append(row_dict)
 
             return results
+
+    def _graph_neighbors(
+        self,
+        vertex_type: str,
+        key: str | dict[str, Any],
+        *,
+        hops: int = 1,
+        direction: EdgeDirection = EdgeDirection.OUT,
+        edge_types: Sequence[str] | None = None,
+        filters: Any | None = None,
+        limit: int | None = None,
+        schema: Schema | None = None,
+        guard: FilterExpression | None = None,
+        timeout_s: float | None = None,
+    ) -> GraphContainer:
+        """The default breadth-first walk, with *guard* applied to every element."""
+        from graflo.db.traversal import bfs_neighbors
+
+        return bfs_neighbors(
+            self,
+            anchor_type=vertex_type,
+            anchor_key=key,
+            hops=hops,
+            direction=direction,
+            edge_types=edge_types,
+            filters=filters,
+            limit=limit,
+            schema=schema,
+            guard=guard,
+            timeout_s=timeout_s,
+        )
 
     def __enter__(self) -> Self:
         """Enter the context manager.

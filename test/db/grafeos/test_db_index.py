@@ -1,9 +1,6 @@
 """Grafeo index creation: per-graph vertex indexes; no edge indexes."""
 
 from graflo.db.manager import ConnectionManager
-from test.db.cypher_cases.lifecycle import test_create_vertex_index
-
-__all__ = ["test_create_vertex_index"]
 
 
 def test_each_vertex_identity_is_indexed(conn_conf, test_graph_name, schema_obj):

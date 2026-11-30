@@ -235,3 +235,11 @@ def test_each_dropped_table_is_committed_on_its_own() -> None:
     target.delete_graph_structure(delete_all=True)
 
     assert target._fake.commits == len(present)
+
+
+def test_a_list_of_ints_is_stored_as_64_bit_integers() -> None:
+    from graflo.architecture.schema.vertex import Field
+    from graflo.db.postgres.target_write import _pg_column_type_for_field
+
+    zones = Field(name="access_zones", type="LIST", item_type="INT", reserved=True)
+    assert _pg_column_type_for_field(zones) == "BIGINT[]"

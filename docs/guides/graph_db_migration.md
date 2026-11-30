@@ -105,6 +105,19 @@ table comment records its source, target and relation.
 | `graph_target_namespace` | `None` | Name of the target database, graph or space; see [Graph namespace and schema](graph_namespace_and_schema.md) |
 | `sample_limit` | `100` | Records sampled per type when the source has no schema catalog |
 | `data_limit` | `None` | Cap on records read per vertex type and per edge type |
+| `schema` | `None` | The source's own schema, used instead of one recovered by sampling |
+
+## A graph with access labels
+
+Reserved fields, such as the `access_zones` label the access aspect adds, are
+copied as each record stores them and stay reserved on the target; nothing is
+stamped anew. A schema recovered by sampling cannot tell a reserved field from
+an ordinary one, so a source with an unmarked `access_zones` or `sync_hash`
+field is refused. Pass the manifest's schema instead:
+
+```python
+engine.migrate_graph(source, target, schema=manifest.require_schema())
+```
 
 ## Other targets
 

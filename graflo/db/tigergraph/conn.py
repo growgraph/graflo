@@ -10,9 +10,10 @@ from __future__ import annotations
 import contextlib
 import logging
 import re
+from collections.abc import Sequence
 from typing import Any
 
-from graflo.architecture.graph_types import Index
+from graflo.architecture.graph_types import EdgeDirection, GraphContainer, Index
 from graflo.architecture.schema import Schema
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.vertex import FieldType, VertexConfig
@@ -26,7 +27,7 @@ from graflo.db.tigergraph import (
 from graflo.db.tigergraph.auth import TigerGraphAuth
 from graflo.db.tigergraph.bulk import TigerGraphBulkWriter
 from graflo.db.tigergraph.data_ops import TigerGraphDataOps
-from graflo.db.tigergraph.document_utils import clean_document, extract_id
+from graflo.db.tigergraph.document_utils import clean_document
 from graflo.db.tigergraph.graph_admin import GraphAdmin
 from graflo.db.tigergraph.gsql_client import TigerGraphGsqlClient
 from graflo.db.tigergraph.name_validation import (
@@ -49,6 +50,7 @@ from graflo.db.tigergraph.token_cache import (
 from graflo.db.util import (
     load_tigergraph_identifier_rules as _load_tigergraph_identifier_rules,
 )
+from graflo.filter.onto import FilterExpression
 from graflo.onto import DBType
 
 logger = logging.getLogger(__name__)
@@ -83,6 +85,9 @@ class TigerGraphConnection(Connection):
     # Reads are not handed a server-side time limit, so ``timeout_s`` is
     # accepted and ignored.
     supports_query_timeout = False
+    #: A guarded document read or lookup runs as interpreted GSQL; the default
+    #: walk applies the guard to every edge row and endpoint it reads.
+    supports_read_guard = True
 
     def __init__(self, config: TigergraphConfig):
         super().__init__()
@@ -320,35 +325,6 @@ class TigerGraphConnection(Connection):
             use_basic_auth=use_basic_auth,
         )
 
-    def _upsert_vertex(
-        self,
-        vertex_type: str,
-        vertex_id: str,
-        attributes: dict[str, Any],
-        graph_name: str | None = None,
-    ) -> dict[str, Any] | list[dict]:
-        return self._rest._upsert_vertex(vertex_type, vertex_id, attributes, graph_name)
-
-    def _upsert_edge(
-        self,
-        source_type: str,
-        source_id: str,
-        edge_type: str,
-        target_type: str,
-        target_id: str,
-        attributes: dict[str, Any] | None = None,
-        graph_name: str | None = None,
-    ) -> dict[str, Any] | list[dict]:
-        return self._rest._upsert_edge(
-            source_type,
-            source_id,
-            edge_type,
-            target_type,
-            target_id,
-            attributes,
-            graph_name,
-        )
-
     def _get_edges(
         self,
         source_type: str,
@@ -424,13 +400,6 @@ class TigerGraphConnection(Connection):
     def _clean_document(doc: dict[str, Any]) -> dict[str, Any]:
         return clean_document(doc)
 
-    @staticmethod
-    def _extract_id(
-        doc: dict[str, Any] | None,
-        match_keys: list[str] | tuple[str, ...],
-    ) -> str | None:
-        return extract_id(doc, match_keys)
-
     def _validate_tigergraph_vertex_properties(self, vertex) -> None:
         return self._ddl._validate_tigergraph_vertex_properties(vertex)
 
@@ -462,6 +431,7 @@ class TigerGraphConnection(Connection):
         return self._admin.create_database(name)
 
     def delete_database(self, name: str):
+        self._data.forget_types()
         return self._admin.delete_database(name)
 
     def execute(self, query, **kwargs):
@@ -472,6 +442,9 @@ class TigerGraphConnection(Connection):
     def close(self):
         pass
 
+    # Every schema change drops the attribute types the writers read from the
+    # server, so a write after it reads them again.
+
     def init_db(
         self,
         schema: Schema,
@@ -479,6 +452,7 @@ class TigerGraphConnection(Connection):
         *,
         create_namespace: bool = True,
     ) -> None:
+        self._data.forget_types()
         return self._admin.init_db(
             schema, recreate_schema, create_namespace=create_namespace
         )
@@ -493,17 +467,21 @@ class TigerGraphConnection(Connection):
         recreate: bool,
         create_namespace: bool = True,
     ) -> None:
+        self._data.forget_types()
         return self._admin.apply_target_schema(
             schema, recreate=recreate, create_namespace=create_namespace
         )
 
     def define_schema(self, schema: Schema):
+        self._data.forget_types()
         return self._admin.define_schema(schema)
 
     def define_vertex_classes(self, schema: Schema) -> None:
+        self._data.forget_types()
         return self._admin.define_vertex_classes(schema.core_schema.vertex_config)
 
     def define_edge_classes(self, edges: list[Edge]):
+        self._data.forget_types()
         return self._admin.define_edge_classes(edges)
 
     def define_vertex_indexes(
@@ -606,7 +584,37 @@ class TigerGraphConnection(Connection):
     ):
         if guard is not None:
             self.require_read_guard()
-        return self._data.resolve_vertices(*args, **kwargs)
+        return self._data.resolve_vertices(*args, guard=guard, **kwargs)
+
+    def _graph_neighbors(
+        self,
+        vertex_type: str,
+        key: str | dict[str, Any],
+        *,
+        hops: int = 1,
+        direction: EdgeDirection = EdgeDirection.OUT,
+        edge_types: Sequence[str] | None = None,
+        filters: Any | None = None,
+        limit: int | None = None,
+        schema: Schema | None = None,
+        guard: FilterExpression | None = None,
+        timeout_s: float | None = None,
+    ) -> GraphContainer:
+        """The default breadth-first walk, with *guard* applied to every element."""
+        from graflo.db.traversal import bfs_neighbors
+
+        return bfs_neighbors(
+            self,
+            anchor_type=vertex_type,
+            anchor_key=key,
+            hops=hops,
+            direction=direction,
+            edge_types=edge_types,
+            filters=filters,
+            limit=limit,
+            schema=schema,
+            guard=guard,
+        )
 
     def delete_vertices(self, *args, **kwargs):
         return self._data.delete_vertices(*args, **kwargs)
@@ -614,7 +622,7 @@ class TigerGraphConnection(Connection):
     def delete_edges(self, *args, **kwargs):
         return self._data.delete_edges(*args, **kwargs)
 
-    def aggregate(self, *args, timeout_s: float | None = None, **kwargs):
+    def _aggregate(self, *args, timeout_s: float | None = None, **kwargs):
         return self._data.aggregate(*args, **kwargs)
 
     def keep_absent_documents(self, *args, **kwargs):
