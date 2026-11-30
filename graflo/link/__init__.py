@@ -21,7 +21,10 @@ entities:
   them back, about one entity or all, and ``graph_time`` is the newest time a
   record was written;
 - ``reconcile`` -- ``reconcile`` keeps a graph's stated relations to what their
-  statements resolve to: it deletes what does not hold and writes what does.
+  statements resolve to: it deletes what does not hold and writes what does;
+- ``restamp`` -- ``restamp_derived`` keeps reserved values (access zones) on what
+  records reach in line with lineage when a record is about to be written
+  with another stamp.
 
 Every keyed decision is ``graflo.hq.identify.identify``; what this package
 adds is batch state: records found by other records of the batch, staging,
@@ -29,7 +32,8 @@ minting, ownership and the write.
 
 It is not exported from any ``graflo`` façade; import its modules directly
 (``graflo.link.records``, ``graflo.link.resolve``, ``graflo.link.candidates``,
-``graflo.link.statements``, ``graflo.link.assertions``, ``graflo.link.reconcile``).
+``graflo.link.statements``, ``graflo.link.assertions``, ``graflo.link.reconcile``,
+``graflo.link.restamp``).
 """
 
 __all__ = [
@@ -38,5 +42,6 @@ __all__ = [
     "reconcile",
     "records",
     "resolve",
+    "restamp",
     "statements",
 ]

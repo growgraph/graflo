@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import dataclasses
 import logging
 import queue
 import threading
@@ -509,6 +510,162 @@ class DBWriter:
                     keys.vertex_fields(vertex, [field])[0],
                     value,
                 )
+
+    def relabel(
+        self,
+        conn_conf: DBConfig,
+        gc: GraphContainer,
+        stamp: Mapping[str, Any],
+    ) -> RelabelStats:
+        """Set the reserved fields of the stored elements named in *gc* to *stamp*.
+
+        A trusted write: the value replaces what is stored whatever the field's
+        merge mode, so a ``merge: union`` label can shrink. Nothing else is
+        written. Vertices are named by their identity fields and edges by their
+        endpoints' (other fields are ignored), under logical names; an element
+        not stored is skipped, never created. Nothing is written in a dry run.
+
+        Raises:
+            ValueError: *gc* holds attached or linear rows, a type with no
+                reserved field, an undeclared edge, or a stamp that does not
+                set every reserved field it names; or a ``merge: union`` field
+                on a target that folds appended records on read, which cannot
+                shrink one; or edges on a target that cannot read which are
+                stored. Nothing is written then.
+        """
+        if any(gc.attached.values()) or gc.linear:
+            raise ValueError("a relabel names vertices and edges only")
+        core = self.schema.core_schema
+        vc_core = core.vertex_config
+        for edge_id, rows in gc.edges.items():
+            if rows and core.edge_config.declared(edge_id) is None:
+                raise ValueError(f"Edge {edge_id} is not declared in the schema")
+        owners = dict(_reserved_by_owner(gc, self.schema))
+        named = [
+            *(f"vertex {vcol!r}" for vcol, docs in gc.vertices.items() if docs),
+            *(f"edge {edge_id}" for edge_id, rows in gc.edges.items() if rows),
+        ]
+        bare = sorted(owner for owner in named if owner not in owners)
+        if bare:
+            raise ValueError(f"{bare} have no reserved field to relabel")
+        values = {
+            owner: _stamp_values(fields, stamp, owner)
+            for owner, fields in owners.items()
+        }
+        if any(
+            f.merge == "union" for fields in owners.values() for f in fields
+        ) and conn_conf.connection_type in ConnectionManager.flavors_supporting(
+            ConnectionCapability.SINGLE_VALUED_FOLD
+        ):
+            raise ValueError(
+                f"{conn_conf.connection_type} folds appended records on read, so a "
+                "union label cannot be relabelled"
+            )
+        if any(gc.edges.values()):
+            # Which named edges are stored is read first, so none is created.
+            ConnectionManager.require(conn_conf, ConnectionCapability.EDGE_TARGET_READ)
+        stats = RelabelStats()
+        if self.dry:
+            return stats
+        ctx = self.context(conn_conf)
+        with ConnectionManager(connection_config=conn_conf) as db:
+            for vcol, docs in gc.vertices.items():
+                if not docs:
+                    continue
+                identity = list(vc_core.identity_fields(vcol))
+                label = values[f"vertex {vcol!r}"]
+                unique: dict[KeyTuple, dict[str, Any]] = {}
+                for doc in docs:
+                    key = _text_key(doc, identity)
+                    if key is not None:
+                        unique[key] = {f: doc[f] for f in identity}
+                stored = project_vertices(
+                    ctx, vcol, [{**k, **label} for k in unique.values()]
+                )
+                present = db.fetch_present_documents(
+                    stored.docs,
+                    stored.class_name,
+                    stored.match_keys,
+                    keep_keys=list(stored.match_keys),
+                    flatten=True,
+                )
+                found = {_text_key(d, stored.match_keys) for d in present or []}
+                kept = [
+                    d for d in stored.docs if _text_key(d, stored.match_keys) in found
+                ]
+                stats.skipped[vcol] = len(stored.docs) - len(kept)
+                if kept:
+                    db.upsert_docs_batch(
+                        kept,
+                        stored.class_name,
+                        stored.match_keys,
+                        update_keys="doc",
+                        filter_uniques=True,
+                    )
+                stats.vertices[vcol] = len(kept)
+            for edge_id, rows in gc.edges.items():
+                if not rows:
+                    continue
+                edge = core.edge_config.edge_for(edge_id)
+                label = values[f"edge {edge_id}"]
+                merge = [
+                    f
+                    for f in ctx.db_aware.edge_config.relationship_merge_property_names(
+                        edge
+                    )
+                    if f not in label
+                ]
+                source_identity = list(vc_core.identity_fields(edge.source))
+                target_identity = list(vc_core.identity_fields(edge.target))
+                docs = [
+                    (
+                        {f: row[0][f] for f in source_identity if f in row[0]},
+                        {f: row[1][f] for f in target_identity if f in row[1]},
+                        {
+                            **{
+                                f: row[2][f]
+                                for f in merge
+                                if len(row) > 2 and f in row[2]
+                            },
+                            **label,
+                        },
+                    )
+                    for row in rows
+                ]
+                stored_edges = project_edges(ctx, edge, edge_id[2], docs)
+                held = db.fetch_edge_targets(
+                    stored_edges.source_class,
+                    stored_edges.target_class,
+                    stored_edges.relation_name,
+                    [row[0] for row in stored_edges.docs],
+                    stored_edges.match_keys_source,
+                    stored_edges.match_keys_target,
+                    collection_name=stored_edges.collection_name,
+                )
+                kept_rows = [
+                    row
+                    for position, row in enumerate(stored_edges.docs)
+                    if _text_key(row[1], stored_edges.match_keys_target)
+                    in {
+                        _text_key(t, stored_edges.match_keys_target)
+                        for t in held.get(position, [])
+                    }
+                ]
+                key = "-".join(str(part) for part in edge_id)
+                stats.skipped[key] = len(stored_edges.docs) - len(kept_rows)
+                if kept_rows:
+                    replaced = stored_edges.model_copy(update={"union_fields": ()})
+                    db.insert_edges_batch(
+                        docs_edges=kept_rows,
+                        source_class=stored_edges.source_class,
+                        target_class=stored_edges.target_class,
+                        relation_name=stored_edges.relation_name,
+                        match_keys_source=stored_edges.match_keys_source,
+                        match_keys_target=stored_edges.match_keys_target,
+                        **self._edge_kwargs(replaced, conn_conf),
+                    )
+                stats.edges[key] = len(kept_rows)
+        return stats
 
     # ------------------------------------------------------------------
     # Vertices
@@ -1494,6 +1651,21 @@ def _same_label(stored: Any, stamped: Any) -> bool:
     if isinstance(stored, (list, tuple)) and isinstance(stamped, (list, tuple)):
         return set(stored) == set(stamped)
     return stored == stamped
+
+
+@dataclasses.dataclass
+class RelabelStats:
+    """What :meth:`DBWriter.relabel` set, by vertex type and by edge.
+
+    Edges are keyed ``source-target-relation``.
+    """
+
+    vertices: dict[str, int] = dataclasses.field(default_factory=dict)
+    """Stored vertices relabelled."""
+    edges: dict[str, int] = dataclasses.field(default_factory=dict)
+    """Stored edges relabelled."""
+    skipped: dict[str, int] = dataclasses.field(default_factory=dict)
+    """Elements named but not stored, so not written."""
 
 
 def check_stamp(

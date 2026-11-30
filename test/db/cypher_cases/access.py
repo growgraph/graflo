@@ -249,6 +249,29 @@ def test_a_union_field_holds_every_writer_s_zones(conn_conf, diamond):
     assert sorted(doc["access_zones"]) == [OPEN, HIDDEN]
 
 
+def test_a_relabel_shrinks_a_union_label(conn_conf, diamond):
+    """A trusted relabel replaces a union label, on a vertex and on an edge."""
+    write_zone(conn_conf, diamond, ["d"], [("a", "b")], HIDDEN)
+
+    stats = _writer(diamond).relabel(
+        conn_conf,
+        GraphContainer(
+            vertices={"Node": [{"key": "d"}, {"key": "absent"}]},
+            edges={NEXT: [({"key": "a"}, {"key": "b"}, {})]},
+        ),
+        {"access_zones": [OPEN]},
+    )
+
+    assert stats.vertices == {"Node": 1}
+    with ConnectionManager(connection_config=conn_conf) as db:
+        (doc,) = db.fetch_docs("Node", filters=["==", "d", "key"])
+        assert not db.fetch_docs("Node", filters=["==", "absent", "key"])
+    assert doc["access_zones"] == [OPEN]
+    assert [row for row in _edge_zones(conn_conf, "next") if row[:2] == ("a", "b")] == [
+        ("a", "b", None, [OPEN])
+    ]
+
+
 def _edge_zones(conn_conf, relation: str) -> list[tuple[str, str, Any, list[int]]]:
     with ConnectionManager(connection_config=conn_conf) as db:
         rows = db.fetch_all_edges("Node", "Node", relation)

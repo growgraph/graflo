@@ -327,6 +327,21 @@ params = IngestionParams(
 engine.ingest(manifest=manifest, target_db_config=conn_conf, ingestion_params=params)
 ```
 
+When a record moves to another zone, call `restamp_derived` before writing it
+with its new stamp. Zones follow lineage: an element derived from records
+(`wasDerivedFrom`, `Assertion`s included) holds the union of its sources' zones,
+a stated relation the union of its assertions', and the record's provenance edges
+the record's own. Link an entity a record only names with `mentions`, not
+`wasDerivedFrom`, or it takes the record's zone:
+
+```python
+from graflo.link.restamp import restamp_derived
+
+await restamp_derived(schema, conn_conf, {record_id: {"access_zones": [new_zone]}})
+```
+
+`DBWriter.relabel` sets a label outright, whatever its merge mode.
+
 What a zone is and which zones a reader opens are not part of the graph; your
 service decides both. Combine several conditions with `conjoin()`. Which
 backends apply a guard and write a `union` label is in the

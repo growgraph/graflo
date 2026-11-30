@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `DBWriter.relabel(conn_conf, container, stamp)`: a trusted write that sets the reserved fields
+  of stored vertices and edges, whatever their merge mode, so a `union` label can shrink. Absent
+  elements are skipped, never created.
+- `graflo.link.restamp.restamp_derived(schema, conn_conf, records)`: before records are written
+  under new stamps, brings what they reach in line: an element derived from records
+  (`wasDerivedFrom`, `Assertion`s included) holds the union of its sources' values, a stated
+  relation the union of its assertions', and a record's provenance edges the record's own.
+
 ## [1.29.0]
 
 ### Breaking
