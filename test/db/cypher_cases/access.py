@@ -175,6 +175,37 @@ def test_the_short_path_through_a_hidden_vertex_is_not_taken(conn_conf, diamond)
     assert _reached(conn_conf, diamond, 2, None) == {"b", "c", "h", "d"}
 
 
+def test_an_edge_filter_holds_on_every_edge_of_a_walk(conn_conf, diamond):
+    """``a -> b -> c`` carry ``installation: i1``; no other edge does."""
+    gc = GraphContainer(
+        vertices={"Node": [{"key": key} for key in ("a", "b", "c")]},
+        edges={
+            NEXT: [
+                ({"key": s}, {"key": t}, {"installation": "i1"})
+                for s, t in (("a", "b"), ("b", "c"))
+            ]
+        },
+    )
+    asyncio.run(
+        _writer(diamond).write(gc, conn_conf, None, stamp={"access_zones": [OPEN]})
+    )
+
+    def walk(filters) -> set[str]:
+        with ConnectionManager(connection_config=conn_conf) as db:
+            found = db.graph_neighbors(
+                "Node",
+                "a",
+                hops=3,
+                direction=EdgeDirection.OUT,
+                schema=diamond,
+                filters=filters,
+            )
+        return {doc["key"] for doc in found.vertices.get("Node", [])}
+
+    assert walk(["==", "i1", "installation"]) == {"b", "c"}
+    assert walk(None) == {"b", "c", "h", "d"}
+
+
 def test_a_guard_over_an_edge_that_was_not_lifted_is_refused(conn_conf, diamond):
     """An unlifted edge would hide every path through it; the read is refused."""
     unlifted = with_unlifted_edge(diamond)

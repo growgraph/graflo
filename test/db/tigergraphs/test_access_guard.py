@@ -27,12 +27,14 @@ from test.db.cypher_cases.access import (
     OPEN,
     access_schema,
     test_a_hidden_endpoint_behind_a_visible_edge_is_not_reached,
+    test_an_edge_filter_holds_on_every_edge_of_a_walk,
     test_nodes_and_counts_see_only_the_visible,
     zones_guard,
 )
 
 __all__ = [
     "test_a_hidden_endpoint_behind_a_visible_edge_is_not_reached",
+    "test_an_edge_filter_holds_on_every_edge_of_a_walk",
     "test_nodes_and_counts_see_only_the_visible",
 ]
 
