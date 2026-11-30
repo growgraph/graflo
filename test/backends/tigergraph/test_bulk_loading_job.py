@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import re
 from decimal import Decimal
 from types import SimpleNamespace
@@ -106,9 +107,13 @@ CREATE LOADING JOB graflo_bulk_g FOR GRAPH g {
   LOAD v_Seat TO VERTEX Seat VALUES ($0, $1, $2) USING <U>, NEW_VERTEX_ONLY="true";
   LOAD e_Person__member_of__Company TO EDGE member_of VALUES ($0 Person, $1 Company, $2, $3) USING <U>, VERTEX_MUST_EXIST="true";
   LOAD e_Seat__member_of__Company TO EDGE member_of VALUES ($0 Seat, $1 Company, $2, $3) USING <U>, VERTEX_MUST_EXIST="true";
-}""".replace("<L>", LIST_SEP).replace(
-    "<U>", f'SEPARATOR="{SEP}", EOL="{EOL}", HEADER="false"'
-)
+}""".replace("<L>", LIST_SEP).replace("<U>", f'SEPARATOR="{SEP}", HEADER="false"')
+
+
+def test_the_job_text_holds_no_control_character() -> None:
+    # The loader rejects a line holding one, and the separators reach it from here.
+    text = create_job_gsql(loading_job(_schema(), "g"))
+    assert not re.search(r"[\x00-\x08\x0b-\x1f]", text)
 
 
 def test_edge_types_sharing_a_relation_get_their_own_file_and_load() -> None:
@@ -190,15 +195,17 @@ def test_columns_follow_the_attribute_order_the_ddl_declares() -> None:
 STRING = LoadColumn(name="s", gsql_type="STRING")
 DATETIME = LoadColumn(name="t", gsql_type="DATETIME")
 LIST = LoadColumn(name="l", gsql_type="LIST<STRING>")
+INT = LoadColumn(name="n", gsql_type="INT")
 
 
 @pytest.mark.parametrize(
     ("value", "column", "text"),
     [
         (None, STRING, ""),
+        (None, INT, ""),
         ("", STRING, ""),
-        ('say "hi", then\nleave', STRING, 'say "hi", then\nleave'),
-        ("ünï", STRING, "ünï"),
+        ('say "hi", then | ^ ~ leave\tnow', STRING, 'say "hi", then | ^ ~ leave\tnow'),
+        ("ünï 日本 ✓", STRING, "ünï 日本 ✓"),
         (True, STRING, "true"),
         (False, STRING, "false"),
         (0, STRING, "0"),
@@ -217,7 +224,9 @@ LIST = LoadColumn(name="l", gsql_type="LIST<STRING>")
         (dt.time(4, 5), STRING, "04:05:00"),
         (["a", None, "b"], LIST, f"a{LIST_SEP}b"),
         ([], LIST, ""),
+        ([None], LIST, ""),
         ([1, 2], LIST, f"1{LIST_SEP}2"),
+        (7, INT, "7"),
     ],
 )
 def test_values_encode_as_the_loader_reads_them(
@@ -227,17 +236,35 @@ def test_values_encode_as_the_loader_reads_them(
 
 
 @pytest.mark.parametrize(
+    ("value", "column"),
+    [
+        (f"a{SEP}b", STRING),
+        ("line one\nline two", STRING),
+        ("a\rb", STRING),
+        ("a\x1fb", STRING),
+        ([f"a{LIST_SEP}b"], LIST),
+        ([""], LIST),
+        # No item holds the field separator; the joined text does.
+        (["x~", "|", "~y"], LIST),
+        (["a\nb"], LIST),
+    ],
+)
+def test_values_the_loader_cannot_read_verbatim_encode_to_none(
+    value: Any, column: LoadColumn
+) -> None:
+    assert encode_value(value, column) is None
+
+
+@pytest.mark.parametrize(
     ("value", "column", "error"),
     [
-        (f"a{SEP}b", STRING, ValueError),
-        (f"a{EOL}b", STRING, ValueError),
-        ([f"a{LIST_SEP}b"], LIST, ValueError),
         (float("nan"), STRING, ValueError),
         ({"k": 1}, STRING, TypeError),
         ("a", LIST, TypeError),
+        (True, INT, TypeError),
     ],
 )
-def test_values_the_loader_cannot_read_are_refused(
+def test_values_no_attribute_of_the_type_can_hold_are_refused(
     value: Any, column: LoadColumn, error: type[Exception]
 ) -> None:
     with pytest.raises(error):
@@ -248,6 +275,15 @@ def test_a_vertex_row_leaves_absent_and_null_attributes_empty() -> None:
     load = loading_job(_schema(), "g").vertex("Person")
     line = vertex_line(load, {"pid": "p1", "name": None, "extra": "dropped"})
     assert line == f"p1{SEP}{SEP}{EOL}".encode()
+
+
+def test_a_row_with_a_value_the_loader_cannot_read_encodes_to_none() -> None:
+    load = loading_job(_schema(), "g").vertex("Person")
+    assert vertex_line(load, {"pid": "p1", "name": "two\nlines"}) is None
+    edge = loading_job(_schema(), "g").edge(("Person", "member_of", "Company"))
+    assert (
+        edge_line(edge, ({"pid": "p\n1"}, {"cid": "c1"}, {}), ["pid"], ["cid"]) is None
+    )
 
 
 def test_a_composite_key_vertex_row_carries_each_key_attribute() -> None:
@@ -345,6 +381,52 @@ def test_a_response_reporting_skipped_lines_raises(stats: dict[str, Any]) -> Non
         check_load_response(_response(**stats), lines=2)
 
 
+def _response_42(file_level: dict[str, int], vertex: list[dict[str, Any]]) -> dict:
+    """A ``POST /ddl`` answer in the shape TigerGraph 4.2 gives it."""
+    return {
+        "version": {"edition": "community", "api": "v2", "schema": 4},
+        "error": False,
+        "message": "",
+        "results": [
+            {
+                "sourceFileName": "Online_POST",
+                "statistics": {
+                    "sourceFileName": "Online_POST",
+                    "parsingStatistics": {
+                        "fileLevel": file_level,
+                        "objectLevel": {
+                            "vertex": vertex,
+                            "edge": [],
+                            "embedding": [],
+                            "deleteVertex": [],
+                            "deleteEdge": [],
+                        },
+                    },
+                },
+            }
+        ],
+    }
+
+
+def test_a_clean_42_response_passes() -> None:
+    check_load_response(
+        _response_42({"validLine": 3}, [{"typeName": "V", "validObject": 3}]), lines=3
+    )
+
+
+def test_a_42_response_rejecting_lines_under_any_counter_name_raises() -> None:
+    # The loader names a counter per cause; "badCharacter" was not in any list.
+    with pytest.raises(LoadRejectedError, match="badCharacter=3"):
+        check_load_response(
+            _response_42({"validLine": 0, "badCharacter": 3}, []), lines=3
+        )
+
+
+def test_a_response_with_no_valid_line_counter_raises() -> None:
+    with pytest.raises(LoadRejectedError, match="no validLine"):
+        check_load_response({"error": False, "results": []}, lines=1)
+
+
 def test_an_error_response_raises() -> None:
     with pytest.raises(LoadRejectedError, match="no such job"):
         check_load_response({"error": True, "message": "no such job"}, lines=1)
@@ -403,6 +485,53 @@ def test_a_vertex_chunk_is_posted_to_its_file_and_rejected_lines_raise(
     reply["payload"] = _response(rejectLine=1, validLine=1)
     with pytest.raises(LoadRejectedError):
         conn.bulk_write_vertices(_schema(), chunk)
+
+
+SHOW_PERSON = """Using graph 'g'
+- VERTEX Person(PRIMARY_ID pid STRING, name STRING, tags LIST<STRING>) WITH PRIMARY_ID_AS_ATTRIBUTE="true"
+"""
+
+
+def test_a_row_the_loader_cannot_read_is_upserted_as_a_new_vertex(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conn = TigerGraphConnection.__new__(TigerGraphConnection)
+    stub = cast(Any, conn)
+    stub.config = SimpleNamespace(
+        database="g", schema_name="g", username=None, password=None
+    )
+    stub.restpp_url = "http://tg.test:14240/restpp"
+    stub.ssl_verify = True
+    stub.api_token = None
+    stub._token_cache_key = None
+    stub._get_auth_headers = lambda use_basic_auth=False: {}
+    stub._execute_gsql = lambda command: SHOW_PERSON if "SHOW VERTEX" in command else ""
+    posts: list[dict[str, Any]] = []
+
+    def post(url: str, **kwargs: Any) -> _FakeResponse:
+        posts.append({"url": url, **kwargs})
+        if url.endswith("/ddl/g"):
+            return _FakeResponse(_response(validLine=1, validObject=1))
+        return _FakeResponse({"error": False, "results": [{"accepted_vertices": 1}]})
+
+    monkeypatch.setattr(rest_client.requests, "post", post)
+    chunk = BulkVertexChunk(
+        chunk_id="v:0",
+        class_name="Person",
+        match_keys=["pid"],
+        rows=[{"pid": "p1", "name": "Ann"}, {"pid": "p2", "name": "two\nlines"}],
+    )
+
+    conn.bulk_write_vertices(_schema(), chunk)
+    loaded, upserted = posts
+    assert loaded["data"] == f"p1{SEP}Ann{SEP}{EOL}".encode()
+    assert upserted["url"] == "http://tg.test:14240/restpp/graph/g"
+    assert upserted["params"] == {"new_vertex_only": "true"}
+    assert json.loads(upserted["data"]) == {
+        "vertices": {
+            "Person": {"p2": {"pid": {"value": "p2"}, "name": {"value": "two\nlines"}}}
+        }
+    }
 
 
 def test_vertex_and_edge_loads_are_typed_models() -> None:

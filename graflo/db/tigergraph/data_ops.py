@@ -36,6 +36,7 @@ from graflo.db.tigergraph.document_utils import (
     json_serializer_alias as _json_serializer,
 )
 from graflo.db.tigergraph.gsql_parsers import parse_restpp_response
+from graflo.db.tigergraph.values import null_value, stored_value
 from graflo.filter.onto import (
     ComparisonOperator,
     FilterExpression,
@@ -46,6 +47,10 @@ from graflo.onto import AggregationType, DBType, ExpressionFlavor
 from graflo.util.transform import pick_unique_dict
 
 logger = logging.getLogger(__name__)
+
+
+class TigerGraphWriteError(RuntimeError):
+    """The server refused a write, or the request to it failed."""
 
 
 def tigergraph_vertex_endpoint(graph: str, vertex_type: str, vertex_id: str) -> str:
@@ -114,9 +119,72 @@ def _as_forward_rows(rows: Any, forward_type: str | None) -> list[Any]:
     return out
 
 
+def stored_attributes(
+    doc: dict[str, Any], types: dict[str, str]
+) -> dict[str, dict[str, Any]]:
+    """*doc*'s attributes as REST++ upsert values, each as its declared type holds it.
+
+    A null declared attribute is written as its type's default, as a loading
+    job stores an empty field: TigerGraph keeps no null, and a null replaces
+    the stored value as on every other backend. An attribute the server does
+    not declare is passed as it is, and left out when null.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    for name, value in clean_document(doc).items():
+        gsql_type = types.get(name)
+        if gsql_type is None:
+            if value is not None:
+                out[name] = {"value": value}
+            continue
+        stored = (
+            stored_value(value, gsql_type)
+            if value is not None
+            else null_value(gsql_type)
+        )
+        if stored is not None:
+            out[name] = {"value": stored}
+    return out
+
+
 class TigerGraphDataOps:
     def __init__(self, conn) -> None:
         self._conn = conn
+        self._types: dict[str, dict[str, dict[str, str]]] = {}
+
+    def forget_types(self) -> None:
+        """Drop the attribute types read from the server; the next write reads them again."""
+        self._types.clear()
+
+    def attribute_types(self, type_name: str) -> dict[str, str]:
+        """``{attribute: GSQL type}`` of a vertex or edge type, as the server declares it.
+
+        Read once per graph with ``SHOW VERTEX *`` and ``SHOW EDGE *``, and again
+        when a type is not yet known.
+        """
+        graph = self._conn._require_configured_graph_name()
+        known = self._types.get(graph)
+        if known is None or type_name not in known:
+            known = self._read_types(graph)
+            known.setdefault(type_name, {})
+            self._types[graph] = known
+        return known[type_name]
+
+    def _read_types(self, graph: str) -> dict[str, dict[str, str]]:
+        from graflo.db.tigergraph.gsql_parsers import (
+            parse_show_edge_ddl,
+            parse_show_vertex_ddl,
+        )
+
+        out: dict[str, dict[str, str]] = {}
+        for ddl in parse_show_vertex_ddl(
+            str(self._conn._execute_gsql(f"USE GRAPH {graph}\nSHOW VERTEX *"))
+        ):
+            out[ddl.name] = {a.name: a.declared_type for a in ddl.attributes}
+        for ddl in parse_show_edge_ddl(
+            str(self._conn._execute_gsql(f"USE GRAPH {graph}\nSHOW EDGE *"))
+        ):
+            out[ddl.name] = {a.name: a.declared_type for a in ddl.attributes}
+        return out
 
     def _generate_upsert_payload(
         self, data: list[dict[str, Any]], vname: str, vindex: tuple[str, ...]
@@ -143,31 +211,14 @@ class TigerGraphDataOps:
         # Initialize the required JSON structure for vertices
         payload: dict[str, Any] = {"vertices": {vname: {}}}
         vertex_map = payload["vertices"][vname]
+        types = self.attribute_types(vname)
 
         for record in data:
             try:
-                # 1. Calculate the Composite Primary ID
-                # Assumes all index keys exist in the record
-                primary_id_components = [str(record[key]) for key in vindex]
-                vertex_id = "_".join(primary_id_components)
-
-                # 2. Clean the record (remove internal keys that shouldn't be stored)
-                clean_record = clean_document(record)
-
-                # 3. Keep index fields in attributes
-                # When using PRIMARY KEY (composite keys), the key fields are automatically
-                # accessible as attributes in queries, so we include them in the payload
-
-                # 4. Format attributes for TigerGraph REST++ API
-                # TigerGraph requires attribute values to be wrapped in {"value": ...}
-                # Include falsy but valid values (0, False, "") — only None is omitted.
-                formatted_attributes = {
-                    k: {"value": v} for k, v in clean_record.items() if v is not None
-                }
-
-                # 5. Add the record attributes to the map using the composite ID as the key
-                vertex_map[vertex_id] = formatted_attributes
-
+                # Composite ids join the key values with "_"; key fields stay
+                # attributes, which PRIMARY KEY types read them from.
+                vertex_id = "_".join(str(record[key]) for key in vindex)
+                vertex_map[vertex_id] = stored_attributes(record, types)
             except KeyError as e:
                 logger.warning(
                     f"Record is missing a required index field: {e}. Skipping record: {record}"
@@ -179,145 +230,92 @@ class TigerGraphDataOps:
     def _upsert_data(
         self,
         payload: dict[str, Any],
+        params: dict[str, str] | None = None,
     ) -> dict[str, Any]:
-        """
-        Sends the generated JSON payload to the TigerGraph REST++ upsert endpoint.
+        """POST *payload* to REST++ ``/graph/{graph}`` and return the answer.
 
-        Args:
-            payload: The JSON payload in TigerGraph REST++ format
+        *params* go on the URL (``new_vertex_only``, ``vertex_must_exist``).
 
-        Returns:
-            Dictionary containing the response from TigerGraph
+        Raises:
+            TigerGraphWriteError: The request failed, or the server answered
+                with an error.
         """
         graph_name = self._conn._require_configured_graph_name()
-
-        # Use restpp_url which handles version-specific prefixes (e.g., /restpp for 4.2.1)
         url = f"{self._conn.restpp_url}/graph/{graph_name}"
+        body = json.dumps(payload, default=_json_serializer)
 
-        # Use centralized auth headers (supports Bearer token for 4.2.1+)
-        headers = self._conn._get_auth_headers()
-        headers["Content-Type"] = "application/json"
-
-        logger.debug(f"Attempting batch upsert to: {url}")
-
-        try:
-            response = requests.post(
+        def post(use_basic_auth: bool) -> requests.Response:
+            headers = {
+                "Content-Type": "application/json",
+                **self._conn._get_auth_headers(use_basic_auth=use_basic_auth),
+            }
+            return requests.post(
                 url,
                 headers=headers,
-                data=json.dumps(payload, default=_json_serializer),
-                # Increase timeout for large batches
+                params=params,
+                data=body,
                 timeout=120,
                 verify=self._conn.ssl_verify,
             )
-            response.raise_for_status()  # Raise HTTPError for bad responses (4xx or 5xx)
 
-            # TigerGraph response is a JSON object
-            return response.json()
-
-        except requests_exceptions.HTTPError as errh:
-            # For TigerGraph 4.2.1, if token auth fails with 401/REST-10018, try Basic Auth fallback
-            err_response = errh.response
+        try:
+            response = post(use_basic_auth=False)
             if (
-                err_response is not None
-                and err_response.status_code == 401
+                response.status_code == 401
                 and self._conn.api_token
                 and self._conn.config.username
                 and self._conn.config.password
-                and "REST-10018" in str(errh)
             ):
-                logger.warning(
-                    "Token authentication failed with REST-10018, "
-                    "falling back to Basic Auth for TigerGraph 4.2.1 compatibility"
-                )
-                # Retry with Basic Auth
-                import base64
-
-                credentials = (
-                    f"{self._conn.config.username}:{self._conn.config.password}"
-                )
-                encoded_credentials = base64.b64encode(credentials.encode()).decode()
-                headers["Authorization"] = f"Basic {encoded_credentials}"
-                try:
-                    response = requests.post(
-                        url,
-                        headers=headers,
-                        data=json.dumps(payload, default=_json_serializer),
-                        timeout=120,
-                        verify=self._conn.ssl_verify,
-                    )
-                    response.raise_for_status()
-                    logger.info("Successfully authenticated using Basic Auth fallback")
-                    return response.json()
-                except requests_exceptions.HTTPError as errh2:
-                    logger.error(f"HTTP Error (after Basic Auth fallback): {errh2}")
-                    error_details = ""
-                    try:
-                        error_details = response.text
-                    except Exception:
-                        pass
-                    return {
-                        "error": True,
-                        "message": str(errh2),
-                        "details": error_details,
-                    }
-
-            logger.error(f"HTTP Error: {errh}")
-            error_details = ""
-            try:
-                error_details = response.text
-            except Exception:
-                pass
-            return {"error": True, "message": str(errh), "details": error_details}
-        except requests_exceptions.ConnectionError as errc:
-            logger.error(f"Error Connecting: {errc}")
-            return {"error": True, "message": str(errc)}
-        except requests_exceptions.Timeout as errt:
-            logger.error(f"Timeout Error: {errt}")
-            return {"error": True, "message": str(errt)}
-        except requests_exceptions.RequestException as err:
-            logger.error(f"An unexpected error occurred: {err}")
-            return {"error": True, "message": str(err)}
+                # TigerGraph 4.2.1 can refuse a valid token (REST-10018).
+                response = post(use_basic_auth=True)
+        except requests_exceptions.RequestException as e:
+            raise TigerGraphWriteError(
+                f"upsert to graph {graph_name} failed: {e}"
+            ) from e
+        if not response.ok:
+            raise TigerGraphWriteError(
+                f"upsert to graph {graph_name} failed with HTTP "
+                f"{response.status_code}: {response.text[:2000]}"
+            )
+        try:
+            result = response.json()
+        except ValueError as e:
+            raise TigerGraphWriteError(
+                f"upsert to graph {graph_name} answered: {response.text[:2000]}"
+            ) from e
+        if not isinstance(result, dict) or result.get("error"):
+            message = result.get("message") if isinstance(result, dict) else result
+            raise TigerGraphWriteError(
+                f"upsert to graph {graph_name} was rejected: {message}"
+            )
+        return result
 
     def upsert_docs_batch(self, docs, class_name, match_keys, **kwargs):
-        """
-        Batch upsert documents as vertices using TigerGraph REST++ API.
+        """Upsert *docs* as vertices of *class_name* in one REST++ request.
 
-        Creates a GSQL job and formats the payload for batch upsert operations.
-        Uses composite Primary IDs constructed from match_keys.
+        Composite ids join the *match_keys* values with ``_``. With
+        ``new_vertex_only=True`` a vertex already present is left as it is.
+
+        Raises:
+            TigerGraphWriteError: The server rejected the batch.
         """
-        dry = kwargs.pop("dry", False)
-        if dry:
+        if kwargs.pop("dry", False):
             logger.debug(f"Dry run: would upsert {len(docs)} documents to {class_name}")
             return
-
-        try:
-            # Convert match_keys to tuple if it's a list
-            vindex = tuple(match_keys) if isinstance(match_keys, list) else match_keys
-
-            # Generate the upsert payload
-            payload = self._generate_upsert_payload(docs, class_name, vindex)
-
-            # Check if payload has any vertices
-            if not payload.get("vertices", {}).get(class_name):
-                logger.warning(f"No valid vertices to upsert for {class_name}")
-                return
-
-            # Send the upsert request
-            result = self._upsert_data(payload)
-
-            if result.get("error"):
-                logger.error(
-                    f"Error upserting vertices to {class_name}: {result.get('message')}"
-                )
-            else:
-                num_vertices = len(payload["vertices"][class_name])
-                logger.debug(
-                    f"Upserted {num_vertices} vertices to {class_name}: {result}"
-                )
-                return result
-
-        except Exception as e:
-            logger.error(f"Error upserting vertices to {class_name}: {e}")
+        new_vertex_only = kwargs.pop("new_vertex_only", False)
+        payload = self._generate_upsert_payload(docs, class_name, tuple(match_keys))
+        if not payload["vertices"][class_name]:
+            logger.warning(f"No valid vertices to upsert for {class_name}")
+            return
+        params = {"new_vertex_only": "true"} if new_vertex_only else None
+        result = self._upsert_data(payload, params)
+        logger.debug(
+            "Upserted %s vertices to %s: %s",
+            len(payload["vertices"][class_name]),
+            class_name,
+            result,
+        )
+        return result
 
     def _generate_edge_upsert_payloads(
         self,
@@ -354,39 +352,19 @@ class TigerGraphDataOps:
         uvr_weights_map: defaultdict[tuple[str, str, str], list[dict]] = defaultdict(
             list
         )
-
-        # Also track original edge data for fallback
-        uvr_edges_map: defaultdict[
-            tuple[str, str, str], list[tuple[dict, dict, dict]]
-        ] = defaultdict(list)
+        types = self.attribute_types(edge_type)
 
         for source_doc, target_doc, edge_props in edges_data:
-            try:
-                # Extract IDs
-                source_id = extract_id(source_doc, match_keys_source)
-                target_id = extract_id(target_doc, match_keys_target)
-
-                if not source_id or not target_id:
-                    logger.warning(
-                        f"Missing source_id ({source_id}) or target_id ({target_id}) for edge"
-                    )
-                    continue
-
-                # Clean and format edge attributes
-                clean_edge_props = clean_document(edge_props)
-                formatted_attributes = {
-                    k: {"value": v} for k, v in clean_edge_props.items() if v
-                }
-
-                # Group by (source_id, target_id, edge_type)
-                # edge_type is the actual edge type name (e.g., "relates"), not a weight value
-                uvr_key = (source_id, target_id, edge_type)
-                uvr_weights_map[uvr_key].append(formatted_attributes)
-                uvr_edges_map[uvr_key].append((source_doc, target_doc, edge_props))
-
-            except Exception as e:
-                logger.error(f"Error processing edge: {e}")
+            source_id = extract_id(source_doc, match_keys_source)
+            target_id = extract_id(target_doc, match_keys_target)
+            if not source_id or not target_id:
+                logger.warning(
+                    f"Missing source_id ({source_id}) or target_id ({target_id}) for edge"
+                )
                 continue
+            uvr_weights_map[(source_id, target_id, edge_type)].append(
+                stored_attributes(edge_props or {}, types)
+            )
 
         # Step 2: Find the maximum number of weights across all (u, v, r) groups
         # This determines how many payloads we need to create (k payloads for k max elements)
@@ -407,7 +385,7 @@ class TigerGraphDataOps:
         for weight_idx in range(max_weights):
             payload: dict[str, Any] = {"edges": {source_class: {}}}
             source_map = payload["edges"][source_class]
-            payload_original_edges = []
+            filled = False
 
             # Iterate through all (u, v, r) groups and take element at weight_idx
             for uvr_key, weights_list in uvr_weights_map.items():
@@ -417,7 +395,6 @@ class TigerGraphDataOps:
 
                 source_id, target_id, _edge_type_key = uvr_key
                 weight_attrs = weights_list[weight_idx]
-                original_edge = uvr_edges_map[uvr_key][weight_idx]
 
                 # Build nested structure
                 if source_id not in source_map:
@@ -433,55 +410,12 @@ class TigerGraphDataOps:
 
                 # Add edge at this index from this (u, v, r) group
                 target_map[target_id] = weight_attrs
-                payload_original_edges.append(original_edge)
+                filled = True
 
-            # Only add payload if it has edges (skip empty payloads)
-            if payload_original_edges:
-                payload["_original_edges"] = payload_original_edges
+            if filled:
                 payloads.append(payload)
 
         return payloads
-
-    def _fallback_individual_edge_upsert(
-        self,
-        edges_data: list[tuple[dict, dict, dict]],
-        source_class: str,
-        target_class: str,
-        edge_type: str,
-        match_keys_source: tuple[str, ...],
-        match_keys_target: tuple[str, ...],
-    ) -> None:
-        """Fallback method for individual edge upserts.
-
-        Args:
-            edges_data: List of tuples (source_doc, target_doc, edge_props)
-            source_class: Source vertex type name
-            target_class: Target vertex type name
-            edge_type: Edge type name
-            match_keys_source: Keys for source vertex ID
-            match_keys_target: Keys for target vertex ID
-        """
-        for source_doc, target_doc, edge_props in edges_data:
-            try:
-                source_id = extract_id(source_doc, match_keys_source)
-                target_id = extract_id(target_doc, match_keys_target)
-
-                if source_id and target_id:
-                    clean_edge_props = clean_document(edge_props)
-                    # Serialize data for REST API
-                    serialized_props = json.loads(
-                        json.dumps(clean_edge_props, default=_json_serializer)
-                    )
-                    self._conn._upsert_edge(
-                        source_class,
-                        source_id,
-                        edge_type,
-                        target_class,
-                        target_id,
-                        serialized_props,
-                    )
-            except Exception as e:
-                logger.error(f"Error upserting individual edge: {e}")
 
     def insert_edges_batch(
         self,
@@ -516,7 +450,12 @@ class TigerGraphDataOps:
                 - uniq_weight_fields: Unused in TigerGraph (ArangoDB-specific)
                 - uniq_weight_collections: Unused in TigerGraph (ArangoDB-specific)
                 - relationship_merge_properties: Unused (Cypher property-graph backends only)
+                - vertex_must_exist: Write an edge only when both endpoints exist.
+
+        Raises:
+            TigerGraphWriteError: The server rejected a payload.
         """
+        vertex_must_exist = bool(kwargs.pop("vertex_must_exist", False))
         opts = consume_insert_edges_kwargs(kwargs)
         dry = opts.dry
         collection_name = opts.collection_name
@@ -560,131 +499,32 @@ class TigerGraphDataOps:
 
         resolved_edge_type = (relation_name or collection_name or "").strip()
         if not resolved_edge_type:
-            logger.error(
+            raise ValueError(
                 "Edge type must be specified via relation_name or collection_name"
             )
+
+        payloads = self._generate_edge_upsert_payloads(
+            normalized_edges,
+            source_class,
+            target_class,
+            resolved_edge_type,
+            tuple(match_keys_source),
+            tuple(match_keys_target),
+        )
+        if not payloads:
+            logger.warning(
+                f"No valid edges to upsert for edge type {resolved_edge_type}"
+            )
             return
-
-        try:
-            # Convert match_keys to tuples if they're lists
-            match_keys_src = (
-                tuple(match_keys_source)
-                if isinstance(match_keys_source, list)
-                else match_keys_source
-            )
-            match_keys_tgt = (
-                tuple(match_keys_target)
-                if isinstance(match_keys_target, list)
-                else match_keys_target
-            )
-
-            edge_type = resolved_edge_type
-
-            # Generate multiple edge upsert payloads (one per unique attribute combination)
-            payloads = self._generate_edge_upsert_payloads(
-                normalized_edges,
-                source_class,
-                target_class,
-                edge_type,
-                match_keys_src,
-                match_keys_tgt,
-            )
-
-            if not payloads:
-                logger.warning(f"No valid edges to upsert for edge type {edge_type}")
-                return
-
-            # Send each payload in batch
-            total_edges = 0
-            failed_payloads = []
-            for i, payload in enumerate(payloads):
-                edges_payload = payload.get("edges", {})
-                if not edges_payload or source_class not in edges_payload:
-                    continue
-
-                # Store original edges for fallback before removing metadata
-                original_edges = payload.pop("_original_edges", [])
-
-                # Send the batch upsert request
-                result = self._upsert_data(payload)
-
-                # Restore original edges for potential fallback
-                payload["_original_edges"] = original_edges
-
-                if result.get("error"):
-                    logger.error(
-                        f"Error upserting edges of type {edge_type} (payload {i + 1}/{len(payloads)}): "
-                        f"{result.get('message')}"
-                    )
-                    # Collect failed payload for fallback
-                    failed_payloads.append((payload, i))
-                else:
-                    # Count edges in this payload
-                    edge_count = 0
-                    for source_id_map in edges_payload[source_class].values():
-                        if edge_type in source_id_map:
-                            for target_type_map in source_id_map[edge_type].values():
-                                for attrs_or_list in target_type_map.values():
-                                    if isinstance(attrs_or_list, list):
-                                        edge_count += len(attrs_or_list)
-                                    else:
-                                        edge_count += 1
-                    total_edges += edge_count
-                    logger.debug(
-                        f"Upserted {edge_count} edges of type {edge_type} via batch "
-                        f"(payload {i + 1}/{len(payloads)}): {result}"
-                    )
-
-            # Handle failed payloads with individual upserts
-            if failed_payloads:
-                logger.warning(
-                    f"{len(failed_payloads)} payload(s) failed, falling back to individual upserts"
-                )
-                # Extract original edges from failed payloads for individual upsert
-                failed_edges = []
-                for payload, _ in failed_payloads:
-                    # Use the stored original edges for this payload
-                    original_edges = payload.get("_original_edges", [])
-                    failed_edges.extend(original_edges)
-
-                if failed_edges:
-                    logger.debug(
-                        f"Sending {len(failed_edges)} edges from failed payloads via individual upserts"
-                    )
-                    self._fallback_individual_edge_upsert(
-                        failed_edges,
-                        source_class,
-                        target_class,
-                        edge_type,
-                        match_keys_src,
-                        match_keys_tgt,
-                    )
-
+        params = {"vertex_must_exist": "true"} if vertex_must_exist else None
+        for i, payload in enumerate(payloads):
+            result = self._upsert_data(payload, params)
             logger.debug(
-                f"Total upserted {total_edges} edges of type {edge_type} across {len(payloads)} payloads"
-            )
-            return
-
-        except Exception as e:
-            logger.error(f"Error batch inserting edges: {e}")
-            # Fallback to individual operations
-            m_src = (
-                tuple(match_keys_source)
-                if isinstance(match_keys_source, list)
-                else match_keys_source
-            )
-            m_tgt = (
-                tuple(match_keys_target)
-                if isinstance(match_keys_target, list)
-                else match_keys_target
-            )
-            self._fallback_individual_edge_upsert(
-                normalized_edges,
-                source_class,
-                target_class,
+                "Upserted edges of type %s (payload %s/%s): %s",
                 resolved_edge_type,
-                m_src,
-                m_tgt,
+                i + 1,
+                len(payloads),
+                result,
             )
 
     def insert_return_batch(

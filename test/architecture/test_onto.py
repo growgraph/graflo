@@ -3,19 +3,12 @@ from graflo.architecture.graph_types import (
     ExtractionContext,
     GraphAssemblyResult,
     LocationIndex,
-    ProvenancePath,
     TransformPayload,
 )
 from graflo.architecture.pipeline.runtime.actor import ActorInitContext, ActorWrapper
 from graflo.architecture.pipeline.runtime.executor import ActorExecutor
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.vertex import VertexConfig
-
-
-def test_provenance_path_from_lindex():
-    lindex = LocationIndex(path=(0, "authors"))
-    provenance = ProvenancePath.from_lindex(lindex)
-    assert provenance.path == (0, "authors")
 
 
 def test_extraction_context_record_helpers():

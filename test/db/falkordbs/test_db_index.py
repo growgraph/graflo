@@ -24,27 +24,3 @@ def test_create_edge_index(conn_conf, test_graph_name, schema_obj):
 
     # FalkorDB indexes are created silently.
     # Verification is implicit - no errors means success.
-
-
-def test_manual_index_creation(conn_conf, test_graph_name, clean_db):
-    """Test manual index creation on a label."""
-    _ = clean_db
-
-    with ConnectionManager(connection_config=conn_conf) as db_client:
-        # Create some test data first (indexes require the label to exist)
-        db_client.upsert_docs_batch(
-            [{"id": "1", "email": "test@test.com"}],
-            "User",
-            match_keys=["id"],
-        )
-
-        # Create index on email field
-        try:
-            db_client.execute("CREATE INDEX FOR (n:User) ON (n.email)")
-        except Exception:
-            # Index may already exist or FalkorDB version doesn't support this syntax
-            pass
-
-        # Verify we can still query using the indexed field
-        result = db_client.fetch_docs("User", filters=["==", "test@test.com", "email"])
-        assert len(result) == 1

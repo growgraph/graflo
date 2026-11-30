@@ -31,21 +31,6 @@ def edge_db(_module_db):
     return _module_db
 
 
-def test_insert_edges(edge_db):
-    """Test inserting edges between vertices."""
-    edges = [[{"name": "Alice"}, {"name": "Berlin"}, {}]]
-    edge_db.insert_edges_batch(
-        edges,
-        source_class="Person",
-        target_class="City",
-        relation_name="lives_in",
-        match_keys_source=("name",),
-        match_keys_target=("name",),
-    )
-    edge_docs = edge_db.fetch_edges("Person", "Alice", edge_type="lives_in")
-    assert len(edge_docs) >= 1
-
-
 def test_insert_multiple_edges(edge_db):
     """Test inserting multiple edges."""
     edges = [

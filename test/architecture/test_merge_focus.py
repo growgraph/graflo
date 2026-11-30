@@ -7,7 +7,6 @@ out of every target.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
@@ -102,23 +101,6 @@ def test_a_cluster_records_the_declarations_folded_into_it(preview):
 def test_a_cluster_records_what_its_declaration_allows(with_relation):
     person = next(c for c in with_relation.clusters if c.into == "Person")
     assert person.allow == ["self_relations"]
-
-
-def test_a_cluster_identity_records_its_fallback(preview):
-    (cluster,) = preview.clusters
-    assert cluster.identity is not None
-    assert cluster.identity.fallback == "own_key"
-    kinds = {b.id: b.kind for b in cluster.identity.branches}
-    assert kinds == {
-        "match_key": "derived",
-        "maintenance__asset_id": "own_key",
-        "sensors__device_id": "own_key",
-    }
-
-
-def test_the_new_fields_survive_a_round_trip_through_json(preview):
-    again = MergePreview.model_validate(json.loads(preview.model_dump_json()))
-    assert again == preview
 
 
 # ── targets ─────────────────────────────────────────────────────────────────

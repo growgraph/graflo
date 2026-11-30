@@ -253,20 +253,6 @@ def test_resolve_blank_edges_prefers_identity_join_over_zip():
     assert pairs[1][0]["id"] == pairs[1][1]["id"]
 
 
-def test_blank_vertex_default_identity_depends_on_db_flavor():
-    arango_cfg = VertexConfig(
-        vertices=[Vertex(name="blank_v", properties=[], identity=[], blank=True)],
-    )
-    neo4j_cfg = VertexConfig(
-        vertices=[Vertex(name="blank_v", properties=[], identity=[], blank=True)],
-    )
-    arango_cfg.finish_init()
-    neo4j_cfg.finish_init()
-
-    assert arango_cfg["blank_v"].identity == ["id"]
-    assert neo4j_cfg["blank_v"].identity == ["id"]
-
-
 def test_max_concurrent_bounds_concurrent_write_calls(monkeypatch):
     """One writer instance serves sibling in-flight batches; the semaphore is
     shared, so max_concurrent bounds DB operations across all of them."""

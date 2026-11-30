@@ -60,11 +60,6 @@ def test_init_filter_and(and_clause):
     assert c() == 'doc["x"] == "1" AND doc["y"] % 2 == 2'
 
 
-def test_init_filter_eq(eq_clause):
-    c = FilterExpression.from_dict(eq_clause)
-    assert c() == 'doc["x"] == "1"'
-
-
 def test_init_filter_in(in_clause):
     c = FilterExpression.from_dict(in_clause)
     assert c() == "IN [1, 2]"

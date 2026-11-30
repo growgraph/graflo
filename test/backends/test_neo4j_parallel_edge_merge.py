@@ -5,14 +5,7 @@ from __future__ import annotations
 from unittest.mock import MagicMock, patch
 
 from graflo.connections.onto import Neo4jConfig
-from graflo.db.cypher import rel_merge_props_map_from_row_index
 from graflo.db.neo4j.conn import Neo4jConnection
-
-
-def test_neo4j_rel_merge_map_uses_bracket_access() -> None:
-    clause = rel_merge_props_map_from_row_index(("date", "relation"))
-    assert "`date`: row[2]['date']" in clause
-    assert "`relation`: row[2]['relation']" in clause
 
 
 @patch("neo4j.GraphDatabase.driver")

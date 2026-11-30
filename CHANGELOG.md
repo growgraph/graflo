@@ -35,6 +35,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   marked reserved; pass the governed schema as `schema=`.
 - A `Connection` subclass implements `_aggregate`; `aggregate` is now the base class's, and adds
   the guard.
+- TigerGraph: a batch the server rejects raises `TigerGraphWriteError`; it was logged and the
+  ingest went on without it. The per-edge fallback, which 4.2 answered with 404, is removed.
+- TigerGraph: a null attribute is written as its type's default (`""`, `0`, `false`, epoch, `[]`),
+  so it replaces the stored value as on other backends; it was left out and the old value kept.
+- TigerGraph: the identity token `relation` is a `DISCRIMINATOR` only for an edge whose relation
+  comes from the data. Graphs created before keep the discriminator; recreate them to upsert their
+  edges.
+- `LocationIndex.congruence_measure` is removed; nothing in graflo used it.
 
 ### Added
 
@@ -77,6 +85,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- TigerGraph bulk load: rows are delimited by printable separators, since the loader rejects any
+  line holding a control character; a row whose values hold a newline or a separator is upserted
+  create-only instead. A load response counter of any other name than `validLine` and
+  `validObject` fails the chunk.
+- TigerGraph upsert: values are sent as the server declares their attributes (an int into a
+  `STRING` is `"2001"`), falsy edge values are kept, and null list items are dropped.
+- TigerGraph: `delete_database` drops the graph's loading jobs first and raises when the graph
+  cannot be dropped; a bulk load's vertex counts are exact right after the load, and
+  `aggregate(COUNT)` with no filter no longer returns 0.
 - Validate numeric parameters in raw FalkorDB queries and turn server parameter parsing errors into `ValueError`.
 - FalkorDB batch writes check each parameter value once instead of twice.
 - `to_compact` compares its round trip by content, so a schema whose sets are in another order is

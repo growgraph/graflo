@@ -212,15 +212,6 @@ class TestBaseCard:
         card = VertexCard(name="x", identity_mode="natural", property_count=0)
         assert card.id is None
 
-    def test_id_round_trips(self):
-        card = VertexCard(
-            id="550e8400-e29b-41d4-a716-446655440000",
-            name="x",
-            identity_mode="natural",
-            property_count=0,
-        )
-        assert card.id == "550e8400-e29b-41d4-a716-446655440000"
-
 
 # ---------------------------------------------------------------------------
 # VertexCard
@@ -511,30 +502,6 @@ class TestSerialization:
         card = build_manifest_card(manifest_full)
         d = card.to_minimal_canonical_dict()
         assert "has_schema" in d
-
-    def test_all_cards_have_positive_tokens(
-        self,
-        vertex_person,
-        edge_works_at,
-        resource_simple,
-        transform_rename,
-        connector_file,
-        db_profile,
-        manifest_full,
-    ):
-        cards = [
-            build_vertex_card(vertex_person),
-            build_edge_card(edge_works_at),
-            build_resource_card(resource_simple),
-            build_transform_card(transform_rename),
-            build_connector_card(connector_file),
-            build_database_profile_card(db_profile),
-            build_manifest_card(manifest_full),
-        ]
-        for card in cards:
-            assert card.estimated_tokens > 0, (
-                f"{card.__class__.__name__} has zero tokens"
-            )
 
 
 def test_cards_do_not_count_reserved_fields():

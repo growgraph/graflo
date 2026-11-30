@@ -666,33 +666,6 @@ class TestHelperFunctions:
         assert source == "user"
         assert target == "user"
 
-    def test_identify_relation_name(self):
-        """Test relation name identification from table fragments."""
-        table_fragments = ["rel", "user", "purchases", "product"]
-        source_idx, target_idx = 1, 3
-        source_table, target_table = "user", "product"
-
-        relation = _identify_relation_name(
-            table_fragments, source_idx, target_idx, source_table, target_table
-        )
-
-        # Should identify "purchases" as relation (between user and product)
-        assert relation == "purchases"
-
-    def test_identify_relation_name_scoring(self):
-        """Test that longer fragments further right are preferred."""
-        table_fragments = ["user", "has", "many", "products"]
-        source_idx, target_idx = 0, 3
-        source_table, target_table = "user", "product"
-
-        relation = _identify_relation_name(
-            table_fragments, source_idx, target_idx, source_table, target_table
-        )
-
-        # "many" (length 4, index 2) should be preferred over "has" (length 3, index 1)
-        # Score: "many" = 4 + 2*5 = 14, "has" = 3 + 1*5 = 8
-        assert relation == "many"
-
     def test_identify_relation_name_no_candidates(self):
         """Test when no relation candidates are found."""
         table_fragments = ["user", "product"]

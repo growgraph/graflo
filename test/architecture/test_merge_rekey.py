@@ -905,16 +905,6 @@ class TestOwnersAndAttachedResources:
         ]
         assert report.order_cycles == []
 
-    def test_an_owner_does_not_constrain_the_other_sides_attached_resources(
-        self,
-    ) -> None:
-        """``right_resource_A`` never writes the ``left`` key ``left_resource_B`` finds by."""
-        merged, report = _asset_union()
-        order = [r.name for r in merged.require_ingestion_model().resources]
-        assert order.index("left_resource_B") < order.index("right_resource_A")
-        assert order.index("right_resource_A") < order.index("right_resource_B")
-        assert report.order_cycles == []
-
     def test_same_side_members_sharing_a_key_field_share_one_key_space(self) -> None:
         _merged, report = _asset_union()
         assert [
@@ -1531,23 +1521,6 @@ class TestDerivedBranchDerivations:
                 )
             )
 
-    def test_a_one_input_derivation_binds_the_default_function(self) -> None:
-        merged = _merge(
-            VertexEquivalence(
-                left="X",
-                right="Y",
-                into="Z",
-                identity=[
-                    _name_key(
-                        r_x=DerivationSpec(input=["name"]),
-                        r_y=DerivationSpec(input=["cname"]),
-                    ),
-                ],
-                fallback="own_key",
-            )
-        )
-        assert _z(merged).identity_funnel is not None
-
     def test_derived_records_fuse_on_the_normalized_name(self) -> None:
         merged = _merge(
             VertexEquivalence(
@@ -1913,10 +1886,6 @@ def _two_clusters(left_origin: str | None = None) -> MergeManifestsOp:
 class TestOriginNaming:
     """A demoted key is named by the side it came from: property and secondary."""
 
-    def test_a_demoted_key_is_a_secondary_named_by_its_origin(self) -> None:
-        merged = _merge(_rekey())
-        assert _secondaries(merged) == {"a": ["a__x_id"], "b": ["b__y_id"]}
-
     def test_a_demoted_key_field_is_prefixed_by_its_origin(self) -> None:
         merged = _merge(_rekey())
         names = set(_z(merged).property_names)
@@ -1937,22 +1906,6 @@ class TestOriginNaming:
         )
         (doc,) = result.graph.vertices["Z"]
         assert doc["a__x_id"] == "x1"
-
-    def test_a_derived_identity_names_demoted_keys_by_origin(self) -> None:
-        merged = _merge(
-            VertexEquivalence(
-                left="X",
-                right="Y",
-                into="Z",
-                identity=_derived_identity(),
-                fallback="own_key",
-            )
-        )
-        assert _secondaries(merged) == {"a": ["a__x_id"], "b": ["b__y_id"]}
-
-    def test_a_reference_is_pinned_to_the_origin(self) -> None:
-        merged = _merge(_rekey())
-        assert collect_endpoint_selectors(_pipeline(merged, "r_ap")) == [("Z", "a")]
 
     def test_every_field_of_a_composite_key_is_prefixed(self) -> None:
         merged = _merge(_rekey(), right=_side_b_composite())

@@ -18,14 +18,22 @@ def tigergraph_ddl_edge_projection(edge: Edge, ec: EdgeConfigDBAware) -> Edge:
 
 
 def edge_identity_discriminator_fields(edge: Edge) -> set[str]:
-    """Discriminator tokens (aligned with TigerGraph ADD DIRECTED EDGE)."""
+    """Discriminator tokens (aligned with TigerGraph ADD DIRECTED EDGE).
+
+    The identity token ``relation`` becomes a discriminator only for an edge
+    whose relation is read from the data (``relation`` unset), which the type
+    stores as an attribute. A fixed relation is the edge type's name, so it
+    tells no two edges of the type apart, and no row carries a value for it.
+    """
+    stores_relation = edge.relation is None
     fields: set[str] = set()
     for identity_key in edge.identities:
         for token in identity_key:
             if token in {"source", "target"}:
                 continue
             if token == "relation":
-                fields.add(DEFAULT_TIGERGRAPH_RELATION_WEIGHTNAME)
+                if stores_relation:
+                    fields.add(DEFAULT_TIGERGRAPH_RELATION_WEIGHTNAME)
                 continue
             if token not in {"_from", "_to"}:
                 fields.add(token)

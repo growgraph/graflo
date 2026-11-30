@@ -5,21 +5,21 @@ variable per vertex type and one per concrete edge ``(source, relation,
 target)``, columns in the order the schema DDL declares the type's attributes;
 :func:`create_job_gsql` renders it. :func:`vertex_line` and :func:`edge_line`
 encode one folded row, :func:`split_body` packs lines into request bodies, and
-:func:`check_load_response` refuses a load that skipped any line.
+:func:`check_load_response` refuses a load that did not take every line.
 
-Rows are separated by :data:`EOL` and fields by :data:`SEP`, list items by
-:data:`LIST_SEP`: control characters, so text holding commas, quotes or line
-breaks loads unchanged without quoting, which loading jobs do not escape.
+Fields are separated by :data:`SEP`, rows by :data:`EOL` and list items by
+:data:`LIST_SEP`. The loader rejects a line holding any control character but
+tab, and has no escape: a value holding a newline, a control character or a
+separator cannot be fed verbatim, so its row encodes to ``None`` and the writer
+sends it another way. Values are converted by
+:func:`~graflo.db.tigergraph.values.stored_value`, as the upsert path does.
 """
 
 from __future__ import annotations
 
-import datetime as dt
-import math
+import re
 from collections.abc import Iterator, Mapping, Sequence
-from decimal import Decimal
-from typing import Any, Literal
-from uuid import UUID
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
@@ -32,18 +32,25 @@ from graflo.db.tigergraph.ddl_utils import (
 )
 from graflo.db.tigergraph.document_utils import extract_id
 from graflo.db.tigergraph.schema_ddl import SchemaDdlBuilder
+from graflo.db.tigergraph.values import (
+    ColumnKind,
+    column_kind,
+    stored_value,
+    value_text,
+)
 from graflo.onto import DBType
 
-#: Field separator (ASCII unit separator).
-SEP = "\x1f"
-#: Row terminator (ASCII record separator).
-EOL = "\x1e"
-#: Separator of the items of a ``LIST`` or ``SET`` attribute (ASCII group separator).
-LIST_SEP = "\x1d"
+#: Field separator: printable, several characters, so text rarely holds it.
+SEP = "~^|^~"
+#: Row terminator.
+EOL = "\n"
+#: Separator of the items of a ``LIST`` or ``SET`` attribute; ``SPLIT`` takes one byte.
+LIST_SEP = "^"
 #: Request body cap: the default ``Nginx.ClientMaxBodySize`` in front of REST++.
 MAX_BODY_BYTES = 200 * 1024 * 1024
 
-ColumnKind = Literal["scalar", "list", "datetime"]
+#: Characters the loader rejects in a line: every control character but tab.
+_UNREADABLE = re.compile(r"[\x00-\x08\x0a-\x1f]")
 
 
 class LoadRejectedError(RuntimeError):
@@ -60,12 +67,7 @@ class LoadColumn(BaseModel):
 
     @property
     def kind(self) -> ColumnKind:
-        token = self.gsql_type.upper()
-        if token.startswith(("LIST<", "SET<")):
-            return "list"
-        if token == "DATETIME":
-            return "datetime"
-        return "scalar"
+        return column_kind(self.gsql_type)
 
 
 class VertexLoad(BaseModel):
@@ -228,7 +230,8 @@ def create_job_gsql(job: LoadingJob) -> str:
     already there was written by this load), edges with ``VERTEX_MUST_EXIST``
     and explicit endpoint types, one ``LOAD`` per file.
     """
-    using = f'SEPARATOR="{SEP}", EOL="{EOL}", HEADER="false"'
+    # EOL is the loader's default newline; POST /ddl takes both from its URL.
+    using = f'SEPARATOR="{SEP}", HEADER="false"'
     lines = [f"CREATE LOADING JOB {job.name} FOR GRAPH {job.graph} {{"]
     for var in [v.file_var for v in job.vertices] + [e.file_var for e in job.edges]:
         lines.append(f"  DEFINE FILENAME {var};")
@@ -257,69 +260,47 @@ def create_job_gsql(job: LoadingJob) -> str:
 # -- rows ---------------------------------------------------------------------
 
 
-def _scalar(value: Any, kind: ColumnKind) -> str:
-    """One value as the loader parses it; the text the upsert path sends otherwise."""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, int | str):
-        return str(value)
-    if isinstance(value, float | Decimal):
-        number = float(value)
-        if not math.isfinite(number):
-            raise ValueError(f"a non-finite number cannot be loaded: {value!r}")
-        return repr(number)
-    if isinstance(value, dt.datetime):
-        if kind != "datetime":
-            return value.isoformat()
-        if value.tzinfo is not None:
-            value = value.astimezone(dt.UTC)
-        return value.strftime("%Y-%m-%d %H:%M:%S")
-    if isinstance(value, dt.date | dt.time):
-        return value.isoformat()
-    if isinstance(value, UUID):
-        return str(value)
-    raise TypeError(f"a {type(value).__name__} value cannot be loaded: {value!r}")
+def readable(text: str) -> bool:
+    """Whether the loader reads *text* as one field, unchanged."""
+    return SEP not in text and _UNREADABLE.search(text) is None
 
 
-def encode_value(value: Any, column: LoadColumn) -> str:
-    """*value* as one field of *column*; ``None`` is an empty field.
+def encode_value(value: Any, column: LoadColumn) -> str | None:
+    """*value* as one field of *column*: ``""`` for null, ``None`` when it cannot be fed.
+
+    The loader stores an empty field as the type's default, which is what an
+    upsert of a null stores.
 
     Raises:
-        ValueError: The text holds a separator, or a number is not finite.
-        TypeError: The value is not a scalar (or, for a list column, a list).
+        TypeError: The value cannot be held by the column's type.
+        ValueError: A number is not finite.
     """
     if value is None:
         return ""
+    stored = stored_value(value, column.gsql_type)
     if column.kind == "list":
-        if not isinstance(value, list | tuple | set | frozenset):
-            raise TypeError(
-                f"column {column.name!r} is {column.gsql_type}; got {value!r}"
-            )
-        items = [_scalar(v, "scalar") for v in value if v is not None]
-        for item in items:
-            if LIST_SEP in item:
-                raise ValueError(
-                    f"a list item of column {column.name!r} holds the list "
-                    f"separator: {item!r}"
-                )
+        items = [value_text(item) for item in stored]
+        # SPLIT drops an empty item and splits on every separator byte.
+        if any(item == "" or LIST_SEP in item for item in items):
+            return None
         text = LIST_SEP.join(items)
     else:
-        text = _scalar(value, column.kind)
-    if SEP in text or EOL in text:
-        raise ValueError(
-            f"a value of column {column.name!r} holds a field or row separator: "
-            f"{text!r}"
-        )
-    return text
+        text = value_text(stored)
+    return text if readable(text) else None
 
 
-def _line(fields: Sequence[str]) -> bytes:
-    return (SEP.join(fields) + EOL).encode("utf-8")
+def _line(fields: Sequence[str | None]) -> bytes | None:
+    if any(field is None for field in fields):
+        return None
+    return (SEP.join(f for f in fields if f is not None) + EOL).encode("utf-8")
 
 
-def vertex_line(load: VertexLoad, doc: Mapping[str, Any]) -> bytes:
-    """One vertex row; an attribute absent or null is an empty field."""
+def vertex_line(load: VertexLoad, doc: Mapping[str, Any]) -> bytes | None:
+    """One vertex row, or ``None`` when a value cannot be fed verbatim."""
     return _line([encode_value(doc.get(c.name), c) for c in load.columns])
+
+
+_ID_COLUMN = LoadColumn(name="id", gsql_type="STRING")
 
 
 def edge_line(
@@ -327,19 +308,21 @@ def edge_line(
     row: tuple[Mapping[str, Any], Mapping[str, Any], Mapping[str, Any]],
     match_keys_source: Sequence[str],
     match_keys_target: Sequence[str],
-) -> bytes:
-    """One edge row: the endpoints' primary ids as the upsert path builds them, then attributes.
+) -> bytes | None:
+    """One edge row: endpoint ids as the upsert path builds them, then attributes.
+
+    ``None`` when an id or a value cannot be fed verbatim.
 
     Raises:
         ValueError: An endpoint has no identity value.
     """
     source, target, props = row
-    ids = []
+    ids: list[str | None] = []
     for doc, keys in ((source, match_keys_source), (target, match_keys_target)):
         vid = extract_id(dict(doc), list(keys))
         if vid is None:
             raise ValueError(f"edge endpoint {dict(doc)!r} has no value for {keys}")
-        ids.append(encode_value(vid, LoadColumn(name="id", gsql_type="STRING")))
+        ids.append(encode_value(vid, _ID_COLUMN))
     return _line([*ids, *(encode_value(props.get(c.name), c) for c in load.columns)])
 
 
@@ -369,70 +352,35 @@ def split_body(
 
 # -- responses ----------------------------------------------------------------
 
-_BAD_COUNTER_PREFIXES = (
-    "reject",
-    "invalid",
-    "failed",
-    "notenough",
-    "oversize",
-    "noid",
-    "incorrect",
-    "missing",
-)
+#: The only counters a clean load may report as non-zero.
+_GOOD_COUNTERS = frozenset({"validLine", "validObject"})
 
 
-def _count(value: Any) -> int | None:
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, Mapping) and isinstance(value.get("count"), int):
-        return value["count"]
-    if isinstance(value, list):
-        return len(value)
-    return None
-
-
-def _bad_counters(node: Any, path: str, out: list[str]) -> None:
+def _counters(node: Any, path: str, out: list[tuple[str, str, int]]) -> None:
+    """Every integer counter under *node*, as ``(path, name, value)``."""
     if isinstance(node, Mapping):
         for key, value in node.items():
             here = f"{path}.{key}" if path else str(key)
-            if str(key).lower().startswith(_BAD_COUNTER_PREFIXES):
-                count = _count(value)
-                if count:
-                    out.append(f"{here}={count}")
-                    continue
-            _bad_counters(value, here, out)
+            if isinstance(value, int) and not isinstance(value, bool):
+                out.append((here, str(key), value))
+            else:
+                _counters(value, here, out)
     elif isinstance(node, list):
         for i, value in enumerate(node):
-            _bad_counters(value, f"{path}[{i}]", out)
-
-
-def _valid_lines(node: Any) -> list[int]:
-    """Every ``validLine`` counter in *node*; a response may repeat it per level."""
-    if isinstance(node, Mapping):
-        found: list[int] = []
-        for key, value in node.items():
-            count = _count(value) if key == "validLine" else None
-            if count is not None:
-                found.append(count)
-            else:
-                found.extend(_valid_lines(value))
-        return found
-    if isinstance(node, list):
-        return [count for value in node for count in _valid_lines(value)]
-    return []
+            _counters(value, f"{path}[{i}]", out)
 
 
 def check_load_response(response: Any, *, lines: int) -> None:
-    """Refuse a load response that reports an error or any skipped line.
+    """Refuse a load response unless every posted line was taken.
 
-    A loading job skips a line it cannot parse and still answers success, so
-    every rejection counter must be zero and every posted line valid.
+    A loading job skips a line it cannot parse and still answers success, and
+    names its counters per cause (``badCharacter``, ``notEnoughToken``, …), so
+    every counter but ``validLine`` and ``validObject`` must be zero, and every
+    ``validLine`` must equal *lines*.
 
     Raises:
-        LoadRejectedError: The response reports an error, a rejected line or
-            fewer valid lines than *lines*.
+        LoadRejectedError: The response reports an error, a non-zero counter
+            of any other name, or fewer valid lines than *lines*.
     """
     if not isinstance(response, Mapping):
         raise LoadRejectedError(f"unexpected loading response: {response!r}")
@@ -440,10 +388,14 @@ def check_load_response(response: Any, *, lines: int) -> None:
         raise LoadRejectedError(
             f"loading failed: {response.get('message') or response!r}"
         )
-    bad: list[str] = []
-    _bad_counters(response.get("results", response), "", bad)
+    counters: list[tuple[str, str, int]] = []
+    _counters(response.get("results", response), "", counters)
+    bad = [f"{p}={v}" for p, name, v in counters if v and name not in _GOOD_COUNTERS]
     if bad:
         raise LoadRejectedError(f"loading rejected lines: {', '.join(bad)}")
-    short = [n for n in _valid_lines(response.get("results", response)) if n != lines]
+    valid = [v for _, name, v in counters if name == "validLine"]
+    if not valid:
+        raise LoadRejectedError(f"loading response reports no validLine: {response!r}")
+    short = [n for n in valid if n != lines]
     if short:
         raise LoadRejectedError(f"loading accepted {short[0]} of {lines} lines")

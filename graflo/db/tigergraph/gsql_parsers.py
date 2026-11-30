@@ -95,9 +95,23 @@ def parse_show_vertex_output(result_str: str) -> list[str]:
     return parse_show_output(result_str, "VERTEX")
 
 
+_JOB_PATTERN = re.compile(
+    r"^\s*-?\s*(?:CREATE\s+)?(?:\w+\s+)?JOB\s+(\w+)", re.IGNORECASE
+)
+
+
 def parse_show_job_output(result_str: str) -> list[str]:
-    """Parse SHOW JOB * output to extract job names."""
-    return parse_show_output(result_str, "JOB")
+    """Job names in ``SHOW JOB *`` output, loading jobs included.
+
+    A loading job is listed as its statement, ``- CREATE LOADING JOB j FOR GRAPH
+    g {``; other jobs as ``- JOB j (…)``.
+    """
+    names: list[str] = []
+    for line in result_str.splitlines():
+        match = _JOB_PATTERN.match(line)
+        if match and match.group(1) not in names:
+            names.append(match.group(1))
+    return names
 
 
 def parse_show_graph_output(result_str: str) -> list[str]:

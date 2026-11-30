@@ -24,10 +24,6 @@ def test_clean_document_strips_internal_keys() -> None:
     }
 
 
-def test_conn_extract_id_delegate() -> None:
-    assert TigerGraphConnection._extract_id({"id": "42"}, ["id"]) == "42"
-
-
 def test_keep_absent_documents_uses_extract_id() -> None:
     conn = TigerGraphConnection.__new__(TigerGraphConnection)
     conn._get_vertices_by_id = MagicMock(

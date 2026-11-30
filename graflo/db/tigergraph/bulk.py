@@ -2,7 +2,10 @@
 
 ``bulk_begin`` applies the schema through the first-write guard and (re)creates
 the job; each chunk is encoded by :mod:`graflo.db.tigergraph.loading_job` and
-posted to ``POST /restpp/ddl/{graph}``. Nothing is read from the server's disk.
+posted to ``POST /restpp/ddl/{graph}``. A row the loader cannot read verbatim
+(a newline or a separator in a value) goes through the REST++ upsert instead,
+create-only as the job is: ``new_vertex_only`` for vertices,
+``vertex_must_exist`` for edges. Nothing is read from the server's disk.
 
 The job's column layout is a pure function of the schema, so each call derives
 it from the schema it is given; the writer keeps no state between calls.
@@ -90,21 +93,49 @@ class TigerGraphBulkWriter:
             check_load_response(response, lines=count)
 
     def write_vertices(self, schema: Schema, chunk: BulkVertexChunk) -> None:
+        """Feed the chunk to the job; rows it cannot read are upserted as new vertices."""
         job = self._job(schema)
         load = job.vertex(chunk.class_name)
-        self._post(job, load.file_var, [vertex_line(load, doc) for doc in chunk.rows])
+        lines: list[bytes] = []
+        upserted: list[dict] = []
+        for doc in chunk.rows:
+            line = vertex_line(load, doc)
+            if line is None:
+                upserted.append(doc)
+            else:
+                lines.append(line)
+        self._post(job, load.file_var, lines)
+        if upserted:
+            self._conn._data.upsert_docs_batch(
+                upserted, load.vertex_type, chunk.match_keys, new_vertex_only=True
+            )
 
     def write_edges(self, schema: Schema, chunk: BulkEdgeChunk) -> None:
+        """Feed the chunk to the job; rows it cannot read are upserted between existing vertices."""
         job = self._job(schema)
         load = job.edge(chunk.stored_id)
-        self._post(
-            job,
-            load.file_var,
-            [
-                edge_line(load, row, chunk.match_keys_source, chunk.match_keys_target)
-                for row in chunk.rows
-            ],
-        )
+        lines: list[bytes] = []
+        upserted: list[tuple] = []
+        for row in chunk.rows:
+            line = edge_line(
+                load, row, chunk.match_keys_source, chunk.match_keys_target
+            )
+            if line is None:
+                upserted.append(row)
+            else:
+                lines.append(line)
+        self._post(job, load.file_var, lines)
+        if upserted:
+            self._conn._data.insert_edges_batch(
+                upserted,
+                load.source_type,
+                load.target_type,
+                load.edge_type,
+                tuple(chunk.match_keys_source),
+                tuple(chunk.match_keys_target),
+                filter_uniques=False,
+                vertex_must_exist=True,
+            )
 
     def finish(self, schema: Schema) -> BulkCounts:
         conn = self._conn
@@ -112,9 +143,7 @@ class TigerGraphBulkWriter:
         job = loading_job(schema, graph)
         rest = conn._rest
         vertices = {
-            v.vertex_type: rest._builtin_count(
-                graph, {"function": "stat_vertex_number", "type": v.vertex_type}
-            )
+            v.vertex_type: rest._get_vertex_count(v.vertex_type, graph)
             for v in job.vertices
         }
         edges: dict[StoredEdgeId, int] = {

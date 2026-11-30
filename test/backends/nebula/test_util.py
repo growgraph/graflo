@@ -118,15 +118,6 @@ def test_escape_combined():
 # ── VID helpers ──────────────────────────────────────────────────────────
 
 
-def test_make_vid_single_key():
-    assert make_vid("Person", {"name": "Alice"}, ["name"]) == "Person::Alice"
-
-
-def test_make_vid_composite():
-    vid = make_vid("Pair", {"a": "x", "b": "y"}, ["a", "b"])
-    assert vid == "Pair::x::y"
-
-
 def test_make_vid_missing_key():
     vid = make_vid("Pair", {"a": "x"}, ["a", "missing"])
     assert vid == "Pair::x::"

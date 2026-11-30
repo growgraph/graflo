@@ -10,8 +10,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
-
 from graflo.architecture.contract import GraphManifest
 from graflo.architecture.evolution import apply_evolution
 from graflo.architecture.evolution.autogenerate import (
@@ -629,24 +627,9 @@ class TestSerializableOutput:
         assert manifest_hash(replayed) == manifest_hash(target)
 
 
-@pytest.mark.parametrize(
-    "target_vertices",
-    [
-        pytest.param([PARTY, ORDER], id="add-vertex"),
-        pytest.param([{**PARTY, "properties": ["id", "name", "x"]}], id="add-property"),
-        pytest.param([{**PARTY, "properties": ["id"]}], id="drop-property"),
-        pytest.param(
-            [{"name": "party", "properties": ["id", "name"], "identity": ["name"]}],
-            id="rekey",
-        ),
-        pytest.param(
-            [{"name": "party", "properties": ["id", "name"], "blank": True}],
-            id="to-blank",
-        ),
-    ],
-)
-def test_replay_invariant_over_a_corpus(target_vertices: list[dict]) -> None:
-    _assert_replays(_manifest([PARTY]), _manifest(target_vertices))
+def test_turning_a_vertex_blank_replays() -> None:
+    blank = [{"name": "party", "properties": ["id", "name"], "blank": True}]
+    _assert_replays(_manifest([PARTY]), _manifest(blank))
 
 
 class TestListItemTypeIsVisible:

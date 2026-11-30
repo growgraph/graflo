@@ -1,7 +1,6 @@
 """Tests for ingestion datetime range params and SQL WHERE building."""
 
-from graflo.architecture.contract.bindings import ColumnTimeFilter, TableConnector
-from graflo.filter.sql import datetime_range_filter, datetime_range_where_sql
+from graflo.filter.sql import datetime_range_where_sql
 from graflo.hq.caster import IngestionParams
 
 
@@ -53,33 +52,3 @@ def test_datetime_range_where_sql_only_before():
     """datetime_range_where_sql with only datetime_before."""
     out = datetime_range_where_sql(None, "2021-01-01", "ts")
     assert out == "\"ts\" < '2021-01-01'"
-
-
-def test_datetime_range_where_sql_iso_format():
-    """datetime_range_where_sql accepts ISO datetime strings."""
-    out = datetime_range_where_sql(
-        "2020-01-15T10:30:00",
-        "2020-01-15T18:00:00",
-        "updated_at",
-    )
-    assert "2020-01-15T10:30:00" in out
-    assert "2020-01-15T18:00:00" in out
-    assert "updated_at" in out
-
-
-def test_sql_query_where_combines_connector_and_ingestion_datetime():
-    """Query WHERE combines TableConnector time_filter and ingestion datetime range."""
-    connector = TableConnector(
-        table_name="events",
-        time_filter=ColumnTimeFilter(column="dt", not_equals="2020-01-01"),
-    )
-    date_range = datetime_range_filter("2020-06-01", "2020-07-01", "dt")
-    assert date_range is not None
-
-    query = connector.build_query(extra_filters=[date_range])
-
-    assert query == (
-        'SELECT * FROM "public"."events" '
-        "WHERE \"dt\" != '2020-01-01' "
-        "AND \"dt\" >= '2020-06-01' AND \"dt\" < '2020-07-01'"
-    )

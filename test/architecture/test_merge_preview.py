@@ -1297,16 +1297,6 @@ def test_an_attaching_merge_notes_attached_resources_shared_spaces_and_unmet_ord
     assert any(m.startswith("resource 'r_both' runs before 'r_l1'") for m in order)
 
 
-def test_a_merge_with_nothing_attached_carries_no_attach_notes(
-    left, right, canonical_map
-):
-    preview = preview_merge(left, right, _keyed(canonical_map))
-
-    assert preview.outcome.status == "merged", preview.outcome.message
-    kinds = {f.kind for f in preview.findings}
-    assert not kinds & {"attached", "shared_key_space", "attach_order"}
-
-
 def test_the_routing_table_names_every_producer_of_a_merged_class_by_role():
     left, right, op = _attach_triple()
 

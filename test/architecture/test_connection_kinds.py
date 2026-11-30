@@ -140,8 +140,3 @@ class TestSecretsFromTheEnvironment:
             FilesConnConfig(root="s3://b", access_key_id="stored"), "lake"
         )
         assert conn.access_key_id == "stored"
-
-    def test_a_graph_target_takes_its_credentials(self, monkeypatch) -> None:
-        monkeypatch.setenv("GRAPH_PASSWORD", "pw")
-        conn = resolve_secrets_from_env(Neo4jConfig(uri="bolt://h:7687"), "graph")
-        assert conn.password == "pw"

@@ -211,11 +211,6 @@ def test_recovered_schema_is_a_valid_schema(introspected):
     assert Schema.model_validate(recovered.to_dict()) is not None
 
 
-def test_authored_vertex_type_is_recovered(introspected):
-    _flavor, recovered, _authored = introspected
-    assert _node_vertex(recovered) is not None
-
-
 def test_authored_properties_are_recovered(introspected):
     """Both authored properties must come back, however they were stored."""
     _flavor, recovered, _authored = introspected

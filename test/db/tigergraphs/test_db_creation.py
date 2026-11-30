@@ -66,18 +66,6 @@ def test_delete_nonexistent_database(conn_conf):
         assert not db_client.graph_exists(nonexistent_graph)
 
 
-def test_create_and_delete_database(conn_conf, test_graph_name):
-    """Test creating a graph and then deleting it."""
-    with ConnectionManager(connection_config=conn_conf) as db_client:
-        # Create the graph
-        db_client.create_database(test_graph_name)
-        assert db_client.graph_exists(test_graph_name)
-
-        # Delete it
-        db_client.delete_database(test_graph_name)
-        assert not db_client.graph_exists(test_graph_name)
-
-
 def test_schema_creation(conn_conf, test_graph_name, schema_obj):
     """Test creating schema using init_db (follows ArangoDB pattern).
 

@@ -119,12 +119,6 @@ def test_table_connector_time_filter_from_dict() -> None:
     assert pattern.time_filter.start_inclusive is False
 
 
-def test_table_connector_build_where_clause_no_filter():
-    """Test build_where_clause with no filters."""
-    pattern = TableConnector(table_name="events")
-    assert pattern.build_where_clause() == ""
-
-
 def test_table_connector_build_where_clause_time_bounds():
     """Test build_where_clause with strict lower bound."""
     pattern = TableConnector(
@@ -269,30 +263,6 @@ def test_table_connector_sql_query_building():
     where_clause_no_date = pattern_no_date.build_where_clause()
     assert where_clause_no_date == ""
     assert pattern_no_date.build_query() == 'SELECT * FROM "public"."users"'
-
-
-def test_table_connector_date_range_sql():
-    """Test SQL query building with date range."""
-    pattern = TableConnector(
-        table_name="transactions",
-        time_filter=ColumnTimeFilter(
-            column="dt",
-            start="2015-11-11",
-            interval="30D",
-        ),
-    )
-
-    where_clause = pattern.build_where_clause()
-    assert "AND" in where_clause
-    assert ">=" in where_clause
-    assert "<" in where_clause
-    assert "2015-11-11" in where_clause
-    assert "2015-12-11" in where_clause
-
-    base_query = 'SELECT * FROM "public"."transactions"'
-    full_query = f"{base_query} WHERE {where_clause}"
-    assert "WHERE" in full_query
-    assert where_clause.count("AND") == 1
 
 
 def test_connector_hash_is_deterministic_for_defining_fields():

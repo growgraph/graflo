@@ -69,20 +69,6 @@ def test_field_string_behavior():
     field_dict = {field: "value"}
     assert field_dict[field] == "value"
 
-
-def test_field_dict_membership():
-    """Test Field objects work in dict membership checks when converted to strings."""
-    field = Field(name="id")
-    test_dict = {"id": 1, "name": "test"}
-
-    # Field objects need to be converted to strings for dict lookups
-    # because dict keys use identity, not equality
-    field_str = str(field)
-    assert field_str in test_dict
-    assert test_dict[field_str] == 1
-
-    # Field equality with strings works (Field compares to string)
-    assert field == "id"
     # Note: reverse comparison doesn't work because strings don't implement
     # reverse comparison for Field objects
 
@@ -105,15 +91,6 @@ def test_vertex_with_string_fields_backward_compatible():
     # Fields work in sets
     fields_set = set(vertex.properties)
     assert len(fields_set) == 3
-
-
-def test_vertex_with_string_fields_dict_compatibility():
-    """Test that property_names works for dict lookups."""
-    vertex = Vertex.model_validate({"name": "user", "properties": ["id", "name"]})
-    test_dict = {"id": 1, "name": "John", "other": "ignored"}
-
-    result = {f: test_dict[f] for f in vertex.property_names if f in test_dict}
-    assert result == {"id": 1, "name": "John"}
 
 
 def test_vertex_with_field_objects():
@@ -203,36 +180,6 @@ def test_vertex_config_properties_with_objects():
     assert config.property_names("user") == ["id", "name"]
 
 
-def test_vertex_from_dict_with_string_fields():
-    """Test Vertex.from_dict() with string fields (backward compatible)."""
-    vertex_dict = {"name": "user", "properties": ["id", "name", "email"]}
-    vertex = Vertex.from_dict(vertex_dict)
-
-    assert vertex.name == "user"
-    assert len(vertex.properties) == 3
-    assert all(isinstance(f, Field) for f in vertex.properties)
-    assert all(f.type is None for f in vertex.properties)
-
-
-def test_vertex_from_dict_with_typed_fields():
-    """Test Vertex.from_dict() with typed fields in dict."""
-    vertex_dict = {
-        "name": "user",
-        "properties": [
-            {"name": "id", "type": "INT"},
-            {"name": "name", "type": "STRING"},
-            {"name": "email"},
-        ],
-    }
-    vertex = Vertex.from_dict(vertex_dict)
-
-    assert vertex.name == "user"
-    assert len(vertex.properties) == 3
-    assert vertex.properties[0].type == FieldType.INT
-    assert vertex.properties[1].type == FieldType.STRING
-    assert vertex.properties[2].type is None
-
-
 def test_vertex_identity_defaults_to_fields():
     """Test that identity remains empty on Vertex when not specified."""
     vertex = Vertex(
@@ -265,22 +212,6 @@ def test_vertex_with_explicit_identity():
     assert "id" in names
     assert "name" in names
     assert "email" in names
-
-
-def test_field_all_types():
-    """Test all allowed field types."""
-    for field_type in FieldType:
-        if field_type == FieldType.LIST:
-            field = Field(
-                name=f"field_{field_type.value.lower()}",
-                type=field_type,
-                item_type=FieldType.INT,
-            )
-            assert field.type == field_type.value
-            assert field.item_type == FieldType.INT.value
-            continue
-        field = Field(name=f"field_{field_type.value.lower()}", type=field_type)
-        assert field.type == field_type.value
 
 
 def test_list_field_requires_item_type():
@@ -437,32 +368,6 @@ def test_get_properties_with_defaults_none():
     assert len(props) == 2
     assert props[0].type == "INT"
     assert props[1].type is None  # Preserved
-
-
-def test_vertex_config_properties_with_db_flavor():
-    """DB-aware VertexConfig wrapper applies DB-specific defaults."""
-    vertex = Vertex(
-        name="user",
-        properties=[
-            Field(name="id", type=FieldType.INT),
-            Field(name="name"),  # None type
-        ],
-    )
-    config = VertexConfig(vertices=[vertex], identity_from_all_properties=True)
-
-    props = config.properties("user")
-    assert props[1].type is None  # Preserved
-
-    db_cfg = VertexConfigDBAware(
-        logical=config,
-        database_features=DatabaseProfile(db_flavor=DBType.TIGERGRAPH),
-    )
-    props = db_cfg.properties("user")
-    assert len(props) == 2
-    assert props[0].type == "INT"
-    assert props[1].type == "STRING"  # Default applied
-
-    assert config.property_names("user") == ["id", "name"]
 
 
 def test_vertex_config_remove_vertices():

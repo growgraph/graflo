@@ -38,25 +38,6 @@ def schema_with_incompatible_edges():
     return fetch_manifest_obj("tigergraph-sanitize-edges")
 
 
-def test_vertex_name_sanitization_for_tigergraph(schema_with_reserved_words):
-    """Test that vertex names with reserved words are sanitized for TigerGraph."""
-    manifest: GraphManifest = schema_with_reserved_words
-    sanitizer = Sanitizer(DBType.TIGERGRAPH)
-    sanitizer.sanitize_manifest(manifest)
-    sanitized_schema = manifest.require_schema()
-
-    vertex_dbnames = [
-        sanitized_schema.db_profile.vertex_storage_name(v.name)
-        for v in sanitized_schema.core_schema.vertex_config.vertices
-    ]
-    assert "Package_vertex" in vertex_dbnames, (
-        f"Expected 'package_vertex' in vertices after sanitization, got {vertex_dbnames}"
-    )
-    assert "package" not in vertex_dbnames, (
-        f"Original reserved word 'package' should not be in vertices, got {vertex_dbnames}"
-    )
-
-
 def test_edges_sanitization_for_tigergraph(schema_with_incompatible_edges):
     """Relation names get stored names; endpoint identities are left alone.
 

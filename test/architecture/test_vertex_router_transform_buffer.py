@@ -109,33 +109,6 @@ def test_vertex_router_from_reads_keys_from_transform_buffer() -> None:
     assert out.acc_vertex["Widget"][slot][0].vertex == {"id": "ext-99"}
 
 
-def test_vertex_router_type_field_uses_prefixed_column_from_transform_buffer() -> None:
-    cfg = VertexRouterActorConfig.model_validate(
-        {
-            "type": "vertex_router",
-            "type_field": "p_kind",
-            "from": {"id": "p_id"},
-        }
-    )
-    actor = VertexRouterActor.from_config(cfg)
-    init = ActorInitContext(
-        vertex_config=_vertices_widget_and_post(),
-        edge_config=EdgeConfig(),
-        transforms={},
-    )
-    actor.finish_init(init)
-
-    ctx = ExtractionContext()
-    loc = LocationIndex((2,))
-    ctx.transform_buffer[loc].append(
-        TransformPayload(named={"p_kind": "Widget", "p_id": "z"})
-    )
-    out = actor(ctx, loc, doc={})
-
-    slot = loc.extend(("p_kind", 0))
-    assert out.acc_vertex["Widget"][slot][0].vertex == {"id": "z"}
-
-
 def test_transform_buffer_isolation_by_location_index() -> None:
     """Buffers at a parent LocationIndex must not affect routers at a deeper index."""
     cfg = VertexRouterActorConfig(

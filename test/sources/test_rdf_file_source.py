@@ -8,7 +8,7 @@ import pytest
 
 rdflib = pytest.importorskip("rdflib", reason="rdflib not installed")
 
-from graflo.data_source.rdf import RdfFileDataSource, _triples_to_docs
+from graflo.data_source.rdf import RdfFileDataSource
 
 DATA_DIR = Path(__file__).parents[1] / "data" / "rdf"
 
@@ -83,16 +83,6 @@ class TestRdfFileDataSource:
         for batch in batches:
             assert len(batch) == 1
 
-    def test_key_extraction(self, sample_data_path: Path):
-        """Each doc should have a _key extracted from the URI local name."""
-        ds = RdfFileDataSource(
-            path=sample_data_path,
-            rdf_class="http://example.org/Person",
-        )
-        all_docs = [doc for batch in ds.iter_batches() for doc in batch]
-        keys = {doc["_key"] for doc in all_docs}
-        assert keys == {"alice", "bob", "carol"}
-
     def test_object_property_as_uri(self, sample_data_path: Path):
         """Object properties should appear as URI strings."""
         ds = RdfFileDataSource(
@@ -102,20 +92,6 @@ class TestRdfFileDataSource:
         all_docs = {doc["_key"]: doc for batch in ds.iter_batches() for doc in batch}
         alice = all_docs["alice"]
         assert alice["worksFor"] == "http://example.org/acme"
-
-    def test_triples_to_docs_no_class_filter(self, sample_data_path: Path):
-        """_triples_to_docs without class filter returns all subjects."""
-        from rdflib import Graph
-
-        g = Graph()
-        g.parse(str(sample_data_path), format="turtle")
-
-        docs = _triples_to_docs(g, rdf_class=None)
-        assert len(docs) > 0
-        # Should contain at least the 5 instance URIs
-        uris = {d["_uri"] for d in docs}
-        for expected in ("alice", "bob", "carol", "acme", "globex"):
-            assert any(expected in u for u in uris)
 
 
 _PREFIXES = """

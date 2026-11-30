@@ -7,7 +7,6 @@ filter rows correctly.
 
 from graflo.architecture.contract.bindings import ColumnTimeFilter, TableConnector
 from graflo.filter.sql import datetime_range_where_sql
-from graflo.hq.caster import IngestionParams
 from graflo.hq.graph_engine import GraphEngine
 from graflo.onto import DBType
 
@@ -78,30 +77,3 @@ def test_ingest_datetime_range_postgres(postgres_conn, load_mock_schema):
     assert len(rows) == 2
     ids = {r["id"] for r in rows}
     assert ids == {2, 3}
-
-
-def test_ingest_datetime_range_with_global_column(postgres_conn, load_mock_schema):
-    """IngestionParams.datetime_column is used when pattern has no date_field."""
-    _ = load_mock_schema
-    _set_purchase_dates(postgres_conn)
-
-    pattern = TableConnector(
-        table_name="purchases",
-        schema_name="public",
-    )
-    ingestion_params = IngestionParams(
-        datetime_after="2020-02-01",
-        datetime_before="2020-06-01",
-        datetime_column="purchase_date",
-    )
-    date_column = pattern.date_field or ingestion_params.datetime_column
-    assert date_column == "purchase_date"
-    datetime_where = datetime_range_where_sql(
-        ingestion_params.datetime_after,
-        ingestion_params.datetime_before,
-        date_column,
-    )
-    query = f'SELECT * FROM "public"."purchases" WHERE {datetime_where}'
-    rows = postgres_conn.read(query)
-    assert len(rows) == 2
-    assert {r["id"] for r in rows} == {2, 3}

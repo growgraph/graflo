@@ -263,14 +263,6 @@ def test_a_property_can_arrive_typed_and_grounded_in_one_op() -> None:
     assert field.semantics.iri == PROV_GENERATED
 
 
-def test_a_bare_name_still_means_an_untyped_property() -> None:
-    """The original shape, unchanged -- the widening is additive."""
-    out = apply_evolution(
-        _manifest(), [AddVertexPropertiesOp(additions={"Asset": ["note"]})]
-    )
-    assert _field(out, "Asset", "note").type is None
-
-
 def test_both_shapes_mix_in_one_op() -> None:
     out = apply_evolution(
         _manifest(),

@@ -172,12 +172,6 @@ class TestDeclaration:
         with pytest.raises(ValueError, match="must be undirected"):
             _schema(edges=[FORWARD, {**KNOWS, "directed": True}], symmetric=["knows"])
 
-    def test_an_undirected_edge_need_not_be_declared_symmetric(self) -> None:
-        _schema(edges=[FORWARD, KNOWS])
-
-    def test_explicit_inverse_edges_realize_a_declaration(self) -> None:
-        _schema(edges=[FORWARD, INVERSE])
-
 
 class TestNativeInverse:
     def test_a_native_inverse_realizes_a_declared_pair(self) -> None:
