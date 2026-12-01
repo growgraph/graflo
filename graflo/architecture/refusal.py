@@ -46,6 +46,7 @@ RefusalKind = Literal[
     "invalid-result",
     "not-applicable",
     "invalid-op",
+    "unsuppressible-finding",
     # ── merge: declared names and maps ───────────────────────────────────────
     "cluster-overlap",
     "unknown-member",
@@ -67,6 +68,7 @@ RefusalKind = Literal[
     "property-rename-collision",
     "property-retarget",
     "observation-fusion",
+    "semantics-conflict",
     # ── merge: identity ─────────────────────────────────────────────────────
     "identity-disagreement",
     "identity-coverage",
@@ -112,6 +114,7 @@ REFUSAL_KINDS: dict[RefusalKind, str] = {
     "invalid-result": "the manifest the op produces fails validation",
     "not-applicable": "the op is well formed but the manifest's state forbids it",
     "invalid-op": "the op is ill formed",
+    "unsuppressible-finding": "a reviewed list names a finding kind that cannot be silenced",
     "cluster-overlap": "one name is a member of two declared clusters",
     "unknown-member": "a declared cluster names a member its side does not declare",
     "unknown-key-member": "a declared key names a field its member does not declare",
@@ -132,6 +135,7 @@ REFUSAL_KINDS: dict[RefusalKind, str] = {
     "property-rename-collision": "a property rename lands on an existing property",
     "property-retarget": "a property map moves a property the canonical map placed",
     "observation-fusion": "the merge fuses observations of distinct entities",
+    "semantics-conflict": "the canonical maps' relation semantics disagree with a side",
     "identity-disagreement": "merged vertices disagree on their identity",
     "identity-coverage": "a merged identity does not cover every member's key",
     "identity-collision": "two distinct entities would get the same identity",

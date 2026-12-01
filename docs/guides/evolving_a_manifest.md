@@ -254,6 +254,12 @@ The rest of this guide continues with `machines`, where the pair is declared
 only. [Inverse relations in detail](../concepts/schema/manifest_evolution.md#inverse-relations-in-detail)
 covers the other ways to store a pair and the rules they follow.
 
+Steps 2 and 6 can also come from one vocabulary: a canonical map with
+`relations` to rename and `inverses` / `symmetric` to declare.
+`plan_relation_vocabulary` (or `graflo vocabulary apply`) plans the renames, the
+declarations and, if asked, the realization in one list of ops; see
+[A whole vocabulary in one plan](../concepts/schema/manifest_evolution.md#a-whole-vocabulary-in-one-plan).
+
 ### 7. Write the change set down
 
 Steps 2 to 6 applied one op at a time. Written as one change set, the same

@@ -31,7 +31,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Collection, Iterable, Iterator
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import (
     Field as PydanticField,
@@ -55,6 +55,9 @@ from graflo.architecture.schema.vertex import (
     VertexName,
     union_field_lists,
 )
+
+if TYPE_CHECKING:
+    from graflo.architecture.schema.inverse_realization import InverseFinding
 
 # Default relation name for TigerGraph edges when relation is not specified
 DEFAULT_TIGERGRAPH_RELATION = "relates"
@@ -687,6 +690,10 @@ class EdgeConfig(ConfigBaseModel):
             )
 
     def inverse_advisories(self) -> list[str]:
+        """The messages of :meth:`inverse_advisory_findings`, in its order."""
+        return [finding.message for finding in self.inverse_advisory_findings()]
+
+    def inverse_advisory_findings(self) -> list[InverseFinding]:
         """Non-fatal findings about how declared pairs are realized as explicit edges.
 
         Realizing a pair is optional, so nothing here is an error. What is worth
@@ -696,9 +703,10 @@ class EdgeConfig(ConfigBaseModel):
         read from the same side (``(S, T, a)`` next to ``(S, T, b)``), which
         usually means one of the two was modeled backwards.
 
-        The strings render the typed records of
+        Typed records of
         :func:`graflo.architecture.schema.inverse_realization.edge_inverse_findings`,
-        which carry the relations, edges and severity a caller can act on.
+        which carry the relations, edges, severity and stable id a caller can
+        act on.
         """
         # Deferred: the findings module builds on this one.
         from graflo.architecture.schema.inverse_realization import (
@@ -723,8 +731,8 @@ class EdgeConfig(ConfigBaseModel):
                 per_edge.index(finding.kind),
             )
         )
-        return [finding.message for finding in findings] + [
-            finding.message
+        return findings + [
+            finding
             for finding in edge_inverse_findings(self)
             if finding.kind == "partial_endpoint_pairs"
         ]

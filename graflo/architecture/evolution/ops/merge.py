@@ -224,9 +224,20 @@ class MergeManifestsOp(ConfigBaseModel):
                 "The vocabulary per side. ``left`` / ``right`` apply to that "
                 "manifest's own names, ``both`` to either. A vocabulary is the "
                 "default name of a class; an equivalence's ``into`` overrides "
-                "it for the whole group."
+                "it for the whole group. Its ``inverses`` and ``symmetric`` "
+                "declare relation semantics on the merged manifest."
             ),
         )
+    )
+    override_relation_semantics: list[str] = PydanticField(
+        default_factory=list,
+        description=(
+            "Relations (merged names) whose conflict with the canonical maps' "
+            "relation semantics is forced in the vocabulary's favour: a side's "
+            "other inverse declaration is dropped, and a relation declared "
+            "symmetric gets undirected edges. A conflict forcing cannot settle "
+            "is refused either way, and so is an entry that settles none."
+        ),
     )
     field_types: MergeFieldTypes | None = PydanticField(
         default=None,

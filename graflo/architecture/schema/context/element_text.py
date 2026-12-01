@@ -142,6 +142,28 @@ def extractable_edge_properties(edge: Edge) -> list[Field]:
     return [field for field in edge.properties if not field.reserved]
 
 
+def key_fields(vertex: Vertex) -> list[str]:
+    """The fields a text states to identify the vertex, in identity order, no repeats.
+
+    The primary identity first (each funnel branch in turn; a derived field
+    named by its source, as in :func:`identity_label`), then each secondary
+    identity. Empty for ``assigned`` and ``none``.
+    """
+    mode = vertex.identity_mode
+    if mode in ("blank", "assigned"):
+        primary: list[str] = []
+    elif vertex.identity_funnel is not None:
+        primary = [
+            f for branch in vertex.identity_funnel.branches for f in branch.fields
+        ]
+    elif mode == "hash":
+        primary = derived_sources(vertex, vertex.hash_identity_properties)
+    else:
+        primary = derived_sources(vertex, vertex.identity)
+    secondary = [f for s in vertex.secondary_identities for f in s.fields]
+    return list(dict.fromkeys([*primary, *secondary]))
+
+
 def identity_label(vertex: Vertex) -> str:
     """How the vertex is keyed: ``a, b`` · ``hash(a, b)`` · ``hash(first of: a | b, c)`` · ``assigned`` · ``none``."""
     mode = vertex.identity_mode

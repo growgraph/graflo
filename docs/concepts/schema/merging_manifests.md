@@ -832,6 +832,37 @@ A manifest may carry only an ingestion model or only bindings, such as a new
 source wired onto an existing vocabulary. Such a side is a valid union input:
 the merged schema is the other side's schema, copied as it is.
 
+### How do I declare that two relations read one fact from both ends?
+
+Put the pair, or a relation that is its own inverse, on a canonical map, in
+merged names:
+
+```yaml
+canonical_maps:
+  right:
+    relations: {belongs_to: owned_by}
+  both:
+    inverses: {owns: owned_by}
+    symmetric: [knows]
+```
+
+The merged manifest declares them, as
+[`declare_edge_inverses`](manifest_evolution.md#inverse-relations-in-detail)
+would. Declarations either side already carries are kept when they agree.
+Every disagreement is refused at once:
+
+| Disagreement | Forced by `override_relation_semantics: [<relation>]` |
+|---|---|
+| a side pairs a vocabulary relation with another inverse | the side's declaration is dropped |
+| the vocabulary says `symmetric`, a side stores the relation directed | the relation's merged edges become undirected |
+| the sides pair one relation differently and no map names it | cannot be forced: declare the pair on a map |
+| the vocabulary pairs a relation a side stores undirected | cannot be forced: an undirected edge already reads both ways |
+
+An override names the vocabulary's relation and is refused when it settles no
+conflict, so a reviewed override cannot outlive its reason. An entry naming no
+relation of either side is a dangling entry, dropped only under
+`allow_dangling_entries`.
+
 ## References across a union
 
 A resource that only refers to a type, such as the work orders that name an

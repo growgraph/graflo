@@ -7,8 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `render_type_sheet` lists a vertex's key fields first (identity, then secondary identities), then
+  its other properties by name, and an edge's properties by name, whatever order they are declared
+  in. Prompts built on the sheet change once; cached model replies keyed on them need recording
+  again.
+
+### Fixed
+
+- `plan_withdraw_realization` (and `plan_switch_realization`) no longer drops a resource's own step
+  that writes the inverse: the inverse is folded into the relation kept, reversed, so its rows are
+  written as that relation. A writer no op can keep (a relation from the data, a self-loop) is
+  skipped with a reason.
+
 ### Added
 
+- `plan_relation_vocabulary(manifest, vocabulary, trim=, realize=, override=, reviewed=)` and
+  `graflo vocabulary apply`: the primitive ops that bring a manifest into a vocabulary (renames,
+  then inverse and symmetric declarations, then optionally realization), checked on a copy.
+- `CanonicalMap.inverses` and `CanonicalMap.symmetric` declare relation semantics in canonical
+  names. On a merge's `canonical_maps` they are declared on the merged manifest; a disagreement
+  with a side is refused (`semantics-conflict`), and `MergeManifestsOp.override_relation_semantics`
+  forces the ones forcing can settle. Two sides that pair a relation differently are now refused
+  with that kind instead of a bare `ValueError`. `canonical_map_to_ops` refuses a map with semantics.
+- Inverse findings have a stable id (`InverseFinding.id`, `<kind>:<digest>`). `apply_evolution`
+  logs it and takes `reviewed=` to silence settled findings; `inverse_advisory_delta` returns them
+  typed (`new`, `reviewed`, `resolved`); `graflo inverses audit --reviewed FILE`. Findings that mean
+  the schema or its data disagree with itself cannot be silenced.
 - `DBWriter.relabel(conn_conf, container, stamp)`: a trusted write that sets the reserved fields
   of stored vertices and edges, whatever their merge mode, so a `union` label can shrink. Absent
   elements are skipped, never created.

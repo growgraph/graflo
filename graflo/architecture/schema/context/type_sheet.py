@@ -16,6 +16,7 @@ from graflo.architecture.schema.context.element_text import (
     extractable_properties,
     field_unit,
     identity_label,
+    key_fields,
 )
 from graflo.architecture.schema.context.graph import edge_sort_key
 from graflo.architecture.schema.vertex import format_field_type_label
@@ -75,6 +76,12 @@ def _property(field: Field) -> str:
     return f"{text} {extras}" if extras else text
 
 
+def _ordered(fields: list[Field], keys: list[str]) -> list[Field]:
+    """*fields* with the *keys* first, in their order, then the rest by name."""
+    rank = {name: i for i, name in enumerate(keys)}
+    return sorted(fields, key=lambda f: (rank.get(f.name, len(rank)), f.name))
+
+
 def _properties_line(fields: list[Field]) -> list[str]:
     if not fields:
         return []
@@ -94,22 +101,28 @@ def _vertex_lines(vertex: Vertex) -> list[str]:
             ),
         ]
     )
-    return [head, *_properties_line(extractable_properties(vertex))]
+    return [
+        head,
+        *_properties_line(_ordered(extractable_properties(vertex), key_fields(vertex))),
+    ]
 
 
 def _edge_lines(edge: Edge) -> list[str]:
     head = _join(
         [edge_pattern(edge), _quoted(edge.description), _synonyms(edge.semantics)]
     )
-    return [head, *_properties_line(extractable_edge_properties(edge))]
+    return [head, *_properties_line(_ordered(extractable_edge_properties(edge), []))]
 
 
 def render_type_sheet(schema: Schema) -> str:
     """Render *schema* as a type sheet.
 
     The notation legend comes first, then vertices sorted by name, then edges
-    sorted by ``(source, target, relation)``. Properties keep their declared
-    order; minted key properties are left out, since no text supplies them.
+    sorted by ``(source, target, relation)``. A vertex lists its key fields
+    first, in identity order, then its other properties by name; an edge lists
+    its properties by name. Declaration order never shows, so a manifest
+    re-laid out renders the same sheet. Minted key properties are left out,
+    since no text supplies them.
     The sheet ends with the closed-world sentence: a type, relation or
     property absent from it does not exist.
     """

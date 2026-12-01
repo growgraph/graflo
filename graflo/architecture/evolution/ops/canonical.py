@@ -8,6 +8,7 @@ from pydantic import Field as PydanticField
 from pydantic import model_validator
 
 from graflo.architecture.base import ConfigBaseModel
+from graflo.architecture.schema.edge import normalize_inverse_table
 
 from .validation import (
     validate_rename_map_is_injective,
@@ -34,9 +35,19 @@ class CanonicalMap(ConfigBaseModel):
     maps, or a map and an equivalence, be checked for agreement without
     asking in which order they were written.
 
-    Used on its own through :func:`~graflo.architecture.evolution.canonical.canonical_map_to_ops`,
-    and on :attr:`MergeManifestsOp.canonical_maps` where it names the
-    merged classes and is checked against the declared equivalences.
+    ``inverses`` and ``symmetric`` carry relation semantics in *canonical*
+    names: the pairs that read one fact from its two endpoints, and the
+    relations that are their own inverse. They follow the rule of
+    :class:`DeclareEdgeInversesOp` (every relation at most one inverse) and
+    may not name a relation the map renames away.
+
+    A whole vocabulary is lowered onto one manifest by
+    :func:`~graflo.architecture.evolution.vocabulary.plan_relation_vocabulary`,
+    names alone by
+    :func:`~graflo.architecture.evolution.canonical.canonical_map_to_ops`.
+    On :attr:`MergeManifestsOp.canonical_maps` the map names the union's
+    classes, is checked against the declared equivalences, and declares its
+    relation semantics on the union.
     """
 
     vertices: dict[str, str] = PydanticField(
@@ -53,6 +64,17 @@ class CanonicalMap(ConfigBaseModel):
     relations: dict[str, str] = PydanticField(
         default_factory=dict,
         description="Relation rename map: ``{source_relation: canonical_relation}``.",
+    )
+    inverses: dict[str, str] = PydanticField(
+        default_factory=dict,
+        description=(
+            "Inverse pairs in canonical names: ``{relation: inverse_relation}``, "
+            "either order."
+        ),
+    )
+    symmetric: list[str] = PydanticField(
+        default_factory=list,
+        description="Canonical relations that are their own inverse.",
     )
     allow_merges: bool = PydanticField(
         default=False,
@@ -118,7 +140,32 @@ class CanonicalMap(ConfigBaseModel):
             validate_vocabulary_is_idempotent(
                 attr_map, kind=f"canonical property (class {source_class!r})"
             )
+        normalize_inverse_table(
+            self.inverses.items(), self.symmetric, kind="canonical map"
+        )
+        renamed_away = sorted(
+            {s for s, t in self.relations.items() if s != t} & self.semantic_relations
+        )
+        if renamed_away:
+            raise ValueError(
+                "canonical map: relation semantics are stated in canonical names, "
+                f"but these are renamed away by `relations`: {renamed_away}"
+            )
         return self
+
+    @property
+    def semantic_relations(self) -> set[str]:
+        """Every relation the map's ``inverses`` and ``symmetric`` name."""
+        return {
+            *self.inverses,
+            *self.inverses.values(),
+            *self.symmetric,
+        }
+
+    @property
+    def has_semantics(self) -> bool:
+        """Whether the map declares any inverse pair or symmetric relation."""
+        return bool(self.inverses or self.symmetric)
 
     def canonical_class(self, source_class: str) -> str:
         """Canonical name of *source_class* (itself when unmapped)."""

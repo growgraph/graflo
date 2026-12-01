@@ -95,6 +95,7 @@ _APPLY_EXPORTS = frozenset(
     {
         "apply_ensure_extracted_fields",
         "apply_evolution",
+        "inverse_advisory_delta",
         "apply_add_edge_properties",
         "apply_add_inverse_edges",
         "apply_add_vertex_properties",
@@ -298,6 +299,13 @@ _INVERSE_PLAN_EXPORTS = frozenset(
         "plan_repair_inverses",
         "plan_switch_realization",
         "plan_withdraw_realization",
+    }
+)
+
+_VOCABULARY_EXPORTS = frozenset(
+    {
+        "VocabularyPlan",
+        "plan_relation_vocabulary",
     }
 )
 
@@ -512,6 +520,7 @@ __all__ = [
     "VertexEquivalence",
     "VertexRow",
     "VertexSide",
+    "VocabularyPlan",
     "apply_add_edge_indexes",
     "apply_add_edge_properties",
     "apply_add_edges",
@@ -591,6 +600,7 @@ __all__ = [
     "graph_hash",
     "identity_to_ops",
     "ingestion_hash",
+    "inverse_advisory_delta",
     "inverse_per_op",
     "invert_op",
     "invert_ops",
@@ -616,6 +626,7 @@ __all__ = [
     "ops_to_yaml_str",
     "plan_declare_symmetric",
     "plan_realize_inverses",
+    "plan_relation_vocabulary",
     "plan_repair_inverses",
     "plan_switch_realization",
     "plan_withdraw_realization",
@@ -711,6 +722,10 @@ def __getattr__(name: str) -> Any:
         from . import inverse_plan as inverse_plan_mod
 
         return getattr(inverse_plan_mod, name)
+    if name in _VOCABULARY_EXPORTS:
+        from . import vocabulary as vocabulary_mod
+
+        return getattr(vocabulary_mod, name)
     if name in _COMMIT_EXPORTS:
         from . import commit as commit_mod
 

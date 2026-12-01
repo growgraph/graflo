@@ -34,6 +34,7 @@ from graflo.cli.fmt import fmt as fmt_cmd
 from graflo.cli.inverses import inverses as inverses_cmd
 from graflo.cli.lift import lift as lift_cmd
 from graflo.cli.merge import merge as merge_cmd
+from graflo.cli.vocabulary import vocabulary as vocabulary_cmd
 
 
 @click.group(context_settings={"help_option_names": ["-h", "--help"]})
@@ -75,6 +76,10 @@ graflo.add_command(lift_cmd, name="lift")
 # switch. Planners over the same op vocabulary, like `lift`; a group because the
 # verbs share one subject and one vocabulary of findings.
 graflo.add_command(inverses_cmd, name="inverses")
+
+# A relation vocabulary (canonical names plus inverse and symmetric relations)
+# applied to one manifest as one plan of primitive ops, in the order the rules need.
+graflo.add_command(vocabulary_cmd, name="vocabulary")
 
 # Formats a reader without graflo can use: the GSTL JSON Schema, the schema as
 # OWL and SHACL, the manifest as Apache Ossie; and the two simple schema forms,

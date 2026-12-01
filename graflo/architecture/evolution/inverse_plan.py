@@ -26,7 +26,11 @@ from typing import Literal
 from pydantic import Field as PydanticField
 
 from graflo.architecture.base import ConfigBaseModel
-from graflo.architecture.contract.ingestion.steps.ref import EdgeStepRef
+from graflo.architecture.contract.ingestion.steps.ref import (
+    EdgeStepRef,
+    EdgeStepView,
+    iter_edge_steps,
+)
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types import EdgeId
 from graflo.architecture.profile.inverses import (
@@ -49,9 +53,13 @@ from .ops import (
     AddEdgePropertiesOp,
     AddInverseEdgesOp,
     DeclareEdgeInversesOp,
+    EdgeRetargetEntry,
     EdgeSelector,
     ManifestOp,
+    MergeEdgesOp,
     RemoveEdgesOp,
+    RetargetEdgesOp,
+    RetractEdgeInversesOp,
     SetEdgeDirectedOp,
     SetInverseEmissionOp,
     SetNativeInversesOp,
@@ -141,6 +149,14 @@ def _summary(op: ManifestOp) -> str:
             [f"{r}: {op.field_names(r)}" for r in op.additions]
             + [f"{e.edge_id()}: {e.field_names()}" for e in op.per_edge]
         )
+    if isinstance(op, RetargetEdgesOp):
+        return ", ".join(
+            f"{entry.edge_id()} -> {entry.retargeted_edge_id()}" for entry in op.edges
+        )
+    if isinstance(op, RetractEdgeInversesOp):
+        return ", ".join(op.relations)
+    if isinstance(op, MergeEdgesOp):
+        return f"{', '.join(op.sources)} -> {op.into}"
     return ""
 
 
@@ -578,16 +594,117 @@ def _subject(
 
 def _withdrawal(
     manifest: GraphManifest, pair: PairStatus, forward: str
-) -> tuple[str, list[ManifestOp]]:
-    """The relation that stays stored, and the ops that undo the pair's realization."""
+) -> tuple[str, list[ManifestOp]] | Skipped:
+    """The relation that stays stored, and the ops that undo the pair's realization.
+
+    Withdrawing keeps every row that fed the inverse. An inverse written only
+    by mirroring (``emit_inverse``) or by inference is removed, and the forward
+    relation's rows still write the forward edge. An inverse a step writes on
+    its own is *folded*: its edges are reversed and merged into the forward
+    relation, so that step's rows are written as the forward relation with its
+    endpoints swapped. An inverse no rewrite can keep -- written by a step whose
+    relation comes from the data, or between one type and itself -- is skipped.
+    """
     if pair.state == "native":
         assert pair.native_side is not None
         return pair.native_side, [
             SetNativeInversesOp(relations=[pair.native_side], enabled=False)
         ]
     inverse = pair.inverse if forward == pair.relation else pair.relation
+    writers = _own_writers(manifest, inverse)
+    if isinstance(writers, Skipped):
+        return writers
+    if writers:
+        return _fold(manifest, forward, inverse)
     mirrors = _mirror_edges(manifest, forward, inverse)
     return forward, [RemoveEdgesOp(edges=_selectors(mirrors))] if mirrors else []
+
+
+def _edge_views(manifest: GraphManifest) -> list[tuple[str, EdgeStepView]]:
+    if manifest.ingestion_model is None:
+        return []
+    return [
+        (resource.name, view)
+        for resource in manifest.ingestion_model.resources
+        for view in iter_edge_steps(resource.pipeline)
+    ]
+
+
+def _own_writers(
+    manifest: GraphManifest, inverse: str
+) -> list[tuple[str, EdgeStepView]] | Skipped:
+    """Steps that write *inverse* themselves (not by mirroring), or why none can be kept."""
+    assert manifest.graph_schema is not None
+    edges = [
+        e
+        for e in manifest.graph_schema.core_schema.edge_config.edges
+        if e.relation == inverse
+    ]
+    endpoints = {(e.source, e.target) for e in edges}
+    writers: list[tuple[str, EdgeStepView]] = []
+    for resource, view in _edge_views(manifest):
+        written = view.relations_written()
+        reaches = (
+            view.source is None
+            or view.target is None
+            or (view.source, view.target) in endpoints
+        )
+        if view.relation_is_data_driven:
+            if reaches and (written is None or inverse in written):
+                return Skipped(
+                    relation=inverse,
+                    code="data_driven_writer",
+                    reason=(
+                        f"resource {resource!r} writes {inverse!r} with a relation "
+                        "taken from the data; withdrawing would drop those rows"
+                    ),
+                )
+            continue
+        if view.relation == inverse and (view.source, view.target) in endpoints:
+            writers.append((resource, view))
+    if writers and any(e.source == e.target for e in edges):
+        return Skipped(
+            relation=inverse,
+            code="self_loop_writer",
+            reason=(
+                f"{inverse!r} is written between one type and itself, and reversing "
+                "such an edge needs its steps' roles swapped, which no op does"
+            ),
+        )
+    return writers
+
+
+def _fold(
+    manifest: GraphManifest, forward: str, inverse: str
+) -> tuple[str, list[ManifestOp]]:
+    """Ops that write every *inverse* edge as *forward*, reversed, and keep the pair."""
+    assert manifest.graph_schema is not None
+    mirroring: dict[str, list[EdgeStepRef]] = {}
+    for resource, view in _edge_views(manifest):
+        if view.emit_inverse and view.relation == forward:
+            mirroring.setdefault(resource, []).append(view.ref)
+    ops: list[ManifestOp] = []
+    if mirroring:
+        ops.append(SetInverseEmissionOp(steps=mirroring, enabled=False))
+    ops += [
+        RetargetEdgesOp(
+            edges=[
+                EdgeRetargetEntry(
+                    source=e.source,
+                    target=e.target,
+                    relation=inverse,
+                    new_source=e.target,
+                    new_target=e.source,
+                )
+                for e in manifest.graph_schema.core_schema.edge_config.edges
+                if e.relation == inverse
+            ]
+        ),
+        RetractEdgeInversesOp(relations=[forward]),
+        MergeEdgesOp(sources=[inverse], into=forward),
+        DeclareEdgeInversesOp(inverses={forward: inverse}),
+    ]
+    return forward, ops
 
 
 def plan_switch_realization(
@@ -624,7 +741,11 @@ def plan_switch_realization(
         if pair.state == "native" or (
             pair.state in ("materialized", "partial") and to != "materialized"
         ):
-            forward, withdraw = _withdrawal(manifest, pair, forward)
+            withdrawal = _withdrawal(manifest, pair, forward)
+            if isinstance(withdrawal, Skipped):
+                skipped.append(withdrawal)
+                continue
+            forward, withdraw = withdrawal
 
         add: list[ManifestOp] = []
         if to == "native":
@@ -661,8 +782,10 @@ def plan_withdraw_realization(
 
     The reverse of realizing: a native inverse is handed back to nothing, and the
     declared edges of a materialized inverse are removed -- which also clears the
-    ``emit_inverse`` flags that fed them. Each relation named is the side that
-    stays stored. The pair remains in ``edge_config.inverses``, so the inverse
+    ``emit_inverse`` flags that fed them. An inverse a resource writes with a
+    step of its own is folded into the side that stays stored instead, so no
+    row is dropped (see :func:`_withdrawal`). Each relation named is the side
+    that stays stored. The pair remains in ``edge_config.inverses``, so the inverse
     name keeps resolving on reads wherever the backend can follow an edge from
     its target.
     """
@@ -686,7 +809,11 @@ def plan_withdraw_realization(
                 )
             )
             continue
-        _forward, withdraw = _withdrawal(manifest, pair, forward)
+        withdrawal = _withdrawal(manifest, pair, forward)
+        if isinstance(withdrawal, Skipped):
+            skipped.append(withdrawal)
+            continue
+        _forward, withdraw = withdrawal
         if withdraw:
             candidates.append((label, withdraw))
     return _finish(manifest, before, candidates, skipped)

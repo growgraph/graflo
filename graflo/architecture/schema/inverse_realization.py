@@ -27,7 +27,9 @@ a manifest that no longer loads can still be inspected.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import hashlib
+import json
+from collections.abc import Collection, Iterable, Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import Field as PydanticField
@@ -89,6 +91,24 @@ class StepAddress(ConfigBaseModel):
         return f"{self.resource}:{path}{suffix}"
 
 
+#: Finding kinds a reviewer may silence: judgments a modeller can settle (a
+#: heuristic, a deliberate omission, a mirror that does nothing). Every other
+#: kind -- a schema or stored data that disagrees with itself, rows dropped, a
+#: load refusal, and any kind added later -- is reported on every run.
+SUPPRESSIBLE_KINDS: frozenset[str] = frozenset(
+    {
+        "same_side_pair",
+        "property_drift",
+        "partial_endpoint_pairs",
+        "symmetric_on_directed",
+        "undirected_not_symmetric",
+        "reverse_unreadable",
+        "idle_emit_inverse",
+        "double_fed",
+    }
+)
+
+
 class InverseFinding(ConfigBaseModel):
     """One thing worth knowing about how declared inverses are realized."""
 
@@ -112,6 +132,113 @@ class InverseFinding(ConfigBaseModel):
             tuple(self.edges),
             tuple(str(step) for step in self.steps),
         )
+
+    @property
+    def id(self) -> str:
+        """Stable id: ``<kind>:<digest of key>``.
+
+        Independent of the message wording, so it survives across runs and
+        releases; it changes when the subject does (a renamed relation or
+        edge), so a reviewed finding about something renamed is reported again.
+        """
+        subject = json.dumps(
+            [
+                self.kind,
+                list(self.relations),
+                [list(edge) for edge in self.edges],
+                [str(step) for step in self.steps],
+            ],
+            separators=(",", ":"),
+        )
+        return f"{self.kind}:{hashlib.sha256(subject.encode()).hexdigest()[:12]}"
+
+    @property
+    def suppressible(self) -> bool:
+        """Whether a reviewer may silence this finding (:data:`SUPPRESSIBLE_KINDS`)."""
+        return self.kind in SUPPRESSIBLE_KINDS
+
+
+def check_reviewed(reviewed: Iterable[str]) -> None:
+    """Refuse reviewed ids whose kind may not be silenced.
+
+    Checked on the ids themselves, so a stale id (its finding gone) is accepted
+    and a list that would hide a conflict is refused whether or not that
+    conflict is present right now.
+
+    Raises:
+        ValueError: naming every id that is malformed or of a kind outside
+            :data:`SUPPRESSIBLE_KINDS`.
+    """
+    bad = sorted(
+        {
+            finding_id
+            for finding_id in reviewed
+            if finding_id.partition(":")[0] not in SUPPRESSIBLE_KINDS
+            or not finding_id.partition(":")[2]
+        }
+    )
+    if bad:
+        raise ValueError(
+            "reviewed findings: these ids name kinds that cannot be silenced "
+            f"(or are not finding ids): {bad}; suppressible kinds are "
+            f"{sorted(SUPPRESSIBLE_KINDS)}"
+        )
+
+
+def partition_reviewed(
+    findings: Iterable[InverseFinding], reviewed: Collection[str]
+) -> tuple[list[InverseFinding], list[InverseFinding]]:
+    """``(open, silenced)``: *findings* split by whether their id was reviewed.
+
+    Call :func:`check_reviewed` on *reviewed* first; a non-suppressible finding
+    is never silenced here either way.
+    """
+    open_: list[InverseFinding] = []
+    silenced: list[InverseFinding] = []
+    for finding in findings:
+        if finding.suppressible and finding.id in reviewed:
+            silenced.append(finding)
+        else:
+            open_.append(finding)
+    return open_, silenced
+
+
+class FindingsDelta(ConfigBaseModel):
+    """What a change did to the findings: what it raised, silenced and settled."""
+
+    new: list[InverseFinding] = PydanticField(
+        default_factory=list, description="Raised by the change and not reviewed."
+    )
+    reviewed: list[InverseFinding] = PydanticField(
+        default_factory=list, description="Raised by the change, silenced by review."
+    )
+    resolved: list[InverseFinding] = PydanticField(
+        default_factory=list, description="Present before the change, gone after."
+    )
+
+
+def inverse_findings_delta(
+    before: Sequence[InverseFinding],
+    after: Sequence[InverseFinding],
+    *,
+    reviewed: Collection[str] = (),
+) -> FindingsDelta:
+    """The findings *after* has and *before* had not, split by review, and those settled.
+
+    Raises:
+        ValueError: when *reviewed* names a kind that cannot be silenced
+            (:func:`check_reviewed`).
+    """
+    check_reviewed(reviewed)
+    known_before = {finding.id for finding in before}
+    known_after = {finding.id for finding in after}
+    raised = [finding for finding in after if finding.id not in known_before]
+    new, silenced = partition_reviewed(raised, reviewed)
+    return FindingsDelta(
+        new=new,
+        reviewed=silenced,
+        resolved=[finding for finding in before if finding.id not in known_after],
+    )
 
 
 class NativeInverseViolation(ConfigBaseModel):
