@@ -55,6 +55,23 @@ def test_declaration_order_does_not_change_the_bytes(extraction_schema):
     )
 
 
+def test_property_order_does_not_change_the_bytes(extraction_schema):
+    data = extraction_schema.to_dict()
+    core = data["core_schema"]
+    for element in [*core["vertex_config"]["vertices"], *core["edge_config"]["edges"]]:
+        element.get("properties", []).reverse()
+    assert render_type_sheet(Schema.model_validate(data)) == EXPECTED
+
+
+def test_key_fields_come_first_then_the_rest_by_name(extraction_schema):
+    sheet = render_type_sheet(extraction_schema)
+    # Person: email (id), phone (alt id), then name and tags by name.
+    assert "    email STRING · phone STRING · name STRING" in sheet
+    # Company: tax_id (id) before title, though `title` sorts after it anyway;
+    # Substation: code (hash key) before voltage.
+    assert "    code STRING · voltage FLOAT" in sheet
+
+
 def test_minted_keys_are_not_offered(extraction_schema):
     sheet = render_type_sheet(extraction_schema)
     # WorkOrder (assigned), Note (blank) and the hash vertices mint `id`.

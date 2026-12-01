@@ -75,6 +75,7 @@ from .merge_report import (
     SharedKeySpace,
     _order_after_merge,
 )
+from .merge_semantics import RelationSemantics, resolve_relation_semantics
 from .merge_types import (
     MERGE_RETYPE_REMEDY,
     UnionNames,
@@ -1369,8 +1370,13 @@ def _union_schema(
     index: ClusterIndex,
     member_keys: dict[tuple[Side, str], tuple[str, ...] | None],
     member_property_names: dict[tuple[Side, str], set[str]],
+    semantics: RelationSemantics | None = None,
 ) -> tuple[Schema, set[str], set[str]]:
     """Assemble both schemas by name, merging at every name they share.
+
+    *semantics*, when the canonical maps declare any, is the union's inverse
+    table (:func:`resolve_relation_semantics`), replacing the union of the
+    sides' tables.
 
     Both levels of the operation in one pass: the walk over names is the
     *union*, and ``merge_vertex_models`` / ``merge_edge_pair`` at a shared name
@@ -1479,9 +1485,13 @@ def _union_schema(
     )
 
     db_profile = _merge_db_profiles(left.db_profile, right.db_profile)
-    inverses, symmetric = union_inverses(
-        left.core_schema.edge_config, right.core_schema.edge_config
-    )
+    if semantics is None:
+        inverses, symmetric = union_inverses(
+            left.core_schema.edge_config, right.core_schema.edge_config
+        )
+    else:
+        inverses, symmetric = list(semantics.inverses), list(semantics.symmetric)
+        merged_edges = _undirect(merged_edges, semantics.undirected)
 
     schema = Schema(
         metadata=meta,
@@ -1496,6 +1506,27 @@ def _union_schema(
         db_profile=db_profile,
     )
     return schema, rekeyed, derived
+
+
+def _undirect(edges: list[Edge], relations: Collection[str]) -> list[Edge]:
+    """*edges* with those of *relations* made undirected (a forced symmetric)."""
+    return [
+        edge.model_copy(update={"directed": False})
+        if edge.relation in relations and edge.directed
+        else edge
+        for edge in edges
+    ]
+
+
+def _with_semantics(schema: Schema, semantics: RelationSemantics) -> Schema:
+    """A one-sided union carrying the vocabulary's relation semantics."""
+    config = schema.core_schema.edge_config
+    schema.core_schema.edge_config = EdgeConfig(
+        edges=_undirect(list(config.edges), semantics.undirected),
+        inverses=list(semantics.inverses),
+        symmetric=list(semantics.symmetric),
+    )
+    return schema
 
 
 def _union_transforms(
@@ -1874,6 +1905,12 @@ def _merge_manifests(
     # default flavor could not be told from one that never spoke.
     post_left = _schema_of(out_left)
     post_right = _schema_of(out_right)
+    semantics = resolve_relation_semantics(
+        resolution.declared,
+        {"left": post_left, "right": post_right},
+        override=op.override_relation_semantics,
+        allow_dangling=op.allow_dangling_entries,
+    )
     rekeyed: set[str] = set()
     derived: set[str] = set()
     composed_schema: Schema | None
@@ -1884,6 +1921,7 @@ def _merge_manifests(
             index,
             member_keys,
             member_property_names,
+            semantics,
         )
     elif post_left is not None:
         composed_schema = post_left.model_copy(deep=True)
@@ -1891,6 +1929,12 @@ def _merge_manifests(
         composed_schema = post_right.model_copy(deep=True)
     else:
         composed_schema = None
+    if (
+        semantics is not None
+        and composed_schema is not None
+        and (post_left is None or post_right is None)
+    ):
+        composed_schema = _with_semantics(composed_schema, semantics)
     if composed_schema is not None:
         _assert_no_canonical_split(composed_schema)
     composed_ingestion = _concat_ingestion(

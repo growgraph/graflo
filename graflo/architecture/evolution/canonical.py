@@ -30,7 +30,8 @@ Vocabulary
   — it cannot tell that from a target that never had that source — so it is
   logged.
 - **dangling entry** — a declared entry that matches nothing on any side it
-  could apply to. A typo, refused, each with a near-miss candidate where
+  could apply to (for an inverse pair, neither relation; for a symmetric
+  relation, itself — both read in canonical names). A typo, refused, each with a near-miss candidate where
   another spelling denotes the same concept. ``allow_dangling_entries`` drops
   them instead, for a shared vocabulary deliberately broader than the
   manifest it is applied to.
@@ -50,7 +51,8 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from graflo.architecture.contract.manifest import GraphManifest
-from graflo.architecture.refusal import Refusal, RefusalKind
+from graflo.architecture.refusal import OpRefusal, Refusal, RefusalKind
+from graflo.architecture.schema.edge import normalize_inverse_table
 from graflo.architecture.schema.naming import canonical_slug
 
 from .equivalence import (
@@ -249,7 +251,7 @@ class DanglingEntry:
     """
 
     side: Side
-    kind: Kind | Literal["property"]
+    kind: Kind | Literal["property", "inverse", "symmetric"]
     source: str
     target: str | None = None
     suggestion: str = ""
@@ -262,6 +264,10 @@ class DanglingEntry:
         """
         if self.kind == "property":
             return f"attribute map for {self.source!r}"
+        if self.kind == "inverse":
+            return f"inverse pair {self.source!r} <-> {self.target!r}"
+        if self.kind == "symmetric":
+            return f"symmetric relation {self.source!r}"
         return f"{self.kind} {self.source!r} -> {self.target!r}"
 
 
@@ -354,10 +360,13 @@ def compose_canonical_maps(base: CanonicalMap, extension: CanonicalMap) -> Canon
                     "Reconcile the canonical maps.",
                 )
             bucket[old] = new
+    inverses, symmetric = _compose_semantics(base, extension, relations)
     return CanonicalMap(
         vertices=vertices,
         relations=relations,
         properties=properties,
+        inverses=inverses,
+        symmetric=symmetric,
         allow_merges=base.allow_merges or extension.allow_merges,
         allow_dangling_entries=(
             base.allow_dangling_entries or extension.allow_dangling_entries
@@ -367,6 +376,41 @@ def compose_canonical_maps(base: CanonicalMap, extension: CanonicalMap) -> Canon
         allow_observation_fusion=base.allow_observation_fusion
         or extension.allow_observation_fusion,
     )
+
+
+def _compose_semantics(
+    base: CanonicalMap, extension: CanonicalMap, relations: Mapping[str, str]
+) -> tuple[dict[str, str], list[str]]:
+    """The union of two maps' relation semantics, in canonical names.
+
+    A relation the two give different inverses is a clash; a relation one map
+    gives semantics and the other renames away is a re-target, since semantics
+    speak canonical names only.
+    """
+    try:
+        pairs, symmetric = normalize_inverse_table(
+            [*base.inverses.items(), *extension.inverses.items()],
+            [*base.symmetric, *extension.symmetric],
+            kind="composed canonical maps",
+        )
+    except ValueError as exc:
+        raise _conflict(
+            "canonical-clash",
+            "canonical relation semantics clash",
+            str(exc),
+            "Reconcile the canonical maps.",
+        ) from exc
+    named = {name for pair in pairs for name in (pair.relation, pair.inverse)}
+    moved = sorted(_moving(relations) & (named | set(symmetric)))
+    if moved:
+        raise _conflict(
+            "canonical-retarget",
+            "canonical relation semantics re-target",
+            f"{moved} carry relation semantics in one map and are renamed away "
+            "by the other",
+            "Relation semantics are stated in canonical names.",
+        )
+    return {pair.relation: pair.inverse for pair in pairs}, symmetric
 
 
 def _effective(
@@ -407,7 +451,23 @@ def canonical_map_to_ops(
     into the result. A map with no effective entry lowers to no op at all. A
     group of more than one class or relation is a merge and is refused unless
     ``allow_merges`` is set.
+
+    Lowers names only. A map carrying relation semantics (``inverses``,
+    ``symmetric``) is refused: declaring a relation symmetric also makes its
+    edges undirected, which is planning, not renaming, so
+    :func:`~graflo.architecture.evolution.vocabulary.plan_relation_vocabulary`
+    is the one lowering of a whole vocabulary.
+
+    Raises:
+        OpRefusal: ``invalid-op`` when *cm* carries relation semantics.
     """
+    if cm.has_semantics:
+        raise OpRefusal(
+            "canonical_map_to_ops lowers names only; this map declares relation "
+            "semantics (inverses / symmetric); plan_relation_vocabulary lowers "
+            "them together with the names.",
+            check="invalid-op",
+        )
     return canonicalize_ops(
         CanonicalizeOp(
             vertices=dict(cm.vertices),
@@ -525,6 +585,11 @@ def dangling_refusal(
                 f"the canonical map's {side} attribute map for {entry.source!r} "
                 f"matches no class on that side{context}{entry.suggestion}"
             )
+        elif entry.kind in ("inverse", "symmetric"):
+            detail = (
+                f"the canonical map's {side} {entry.describe()} names no relation "
+                f"on that side{context}{entry.suggestion}"
+            )
         else:
             detail = (
                 f"the canonical map's {side} entry {entry.source!r} -> "
@@ -603,6 +668,7 @@ class ClusterResolution:
 def fold_declared_maps(
     op: MergeManifestsOp, extra: Sequence[tuple[Side, CanonicalMap]]
 ) -> DeclaredMaps:
+    """Fold the op's scoped maps and *extra* into what each side sees."""
     scoped: dict[str, CanonicalMap] = {
         "left": CanonicalMap(),
         "right": CanonicalMap(),
@@ -837,7 +903,51 @@ def dangling_entries(
                 suggestion=did_you_mean(cls, names.vertices),
             )
         )
+    out.extend(_dangling_semantics(cm, manifest, names, side))
     return tuple(out)
+
+
+def _dangling_semantics(
+    cm: CanonicalMap, manifest: GraphManifest, names: SideNames, side: Side
+) -> list[DanglingEntry]:
+    """Semantics entries naming no relation the manifest has once renamed.
+
+    A pair needs one of its two relations; the other may be only declared,
+    which is the usual state of a pair. A manifest with a relation-less
+    template edge names its relations at ingest time, so nothing in it dangles,
+    as :meth:`EdgeConfig.validate_inverses` allows.
+    """
+    schema = manifest.graph_schema
+    if schema is not None and any(
+        edge.relation is None for edge in schema.core_schema.edge_config.edges
+    ):
+        return []
+    canonical = {cm.canonical_relation(name) for name in names.relations}
+    out: list[DanglingEntry] = []
+    for relation, inverse in cm.inverses.items():
+        if relation in canonical or inverse in canonical:
+            continue
+        out.append(
+            DanglingEntry(
+                side=side,
+                kind="inverse",
+                source=relation,
+                target=inverse,
+                suggestion=did_you_mean(relation, canonical),
+            )
+        )
+    for relation in cm.symmetric:
+        if relation in canonical:
+            continue
+        out.append(
+            DanglingEntry(
+                side=side,
+                kind="symmetric",
+                source=relation,
+                suggestion=did_you_mean(relation, canonical),
+            )
+        )
+    return out
 
 
 def trim_canonical_map(
@@ -873,6 +983,10 @@ def trim_canonical_map(
                     for c, a in cm.properties.items()
                     if ("property", c) not in gone
                 },
+                "inverses": {
+                    r: i for r, i in cm.inverses.items() if ("inverse", r) not in gone
+                },
+                "symmetric": [r for r in cm.symmetric if ("symmetric", r) not in gone],
             }
         ),
         dropped,

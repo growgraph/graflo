@@ -32,6 +32,10 @@ from graflo.architecture.evolution.inverse_plan import (
     plan_withdraw_realization,
 )
 from graflo.architecture.profile.inverses import audit_inverses, manifest_for_audit
+from graflo.architecture.schema.inverse_realization import (
+    check_reviewed,
+    partition_reviewed,
+)
 from graflo.cli.io import DECLARED_KEYS, dump_manifest, load_mapping
 
 #: Conflicts remain -- findings only the author can settle.
@@ -144,21 +148,60 @@ def inverses() -> None:
     is_flag=True,
     help="Exit 0 even when conflicts are found (the report is still printed).",
 )
-def audit(manifest: Path, as_json: bool, exit_zero: bool) -> None:
+@click.option(
+    "--reviewed",
+    "reviewed_path",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    default=None,
+    help=(
+        "File of reviewed finding ids, one per line (# starts a comment). Those "
+        "findings are left out of the report and the exit code; only kinds a "
+        "reviewer may settle can be listed."
+    ),
+)
+def audit(
+    manifest: Path, as_json: bool, exit_zero: bool, reviewed_path: Path | None
+) -> None:
     """Report how MANIFEST realizes each declared inverse, and what is wrong.
 
     Findings are *repairable* (one place omits what another states; `repair`
     propagates it), *conflict* (two places disagree; only you can settle it) or
-    *note*. Exits 1 when conflicts are found.
+    *note*. Each carries a stable id for `--reviewed`. Exits 1 when conflicts
+    are found.
     """
-    report = audit_inverses(_load(manifest))
+    reviewed = read_reviewed(reviewed_path)
+    full = audit_inverses(_load(manifest))
+    shown, silenced = partition_reviewed(full.findings, reviewed)
+    report = full.model_copy(update={"findings": shown})
     if as_json:
-        click.echo(json.dumps(report.model_dump(mode="json"), indent=2))
+        payload = report.model_dump(mode="json")
+        for finding, data in zip(report.findings, payload["findings"], strict=True):
+            data["id"] = finding.id
+        payload["reviewed"] = [finding.id for finding in silenced]
+        click.echo(json.dumps(payload, indent=2))
     else:
         for line in report.to_lines():
             click.echo(line)
+        if silenced:
+            click.echo("")
+            click.echo(f"reviewed ({len(silenced)}): not shown")
     if report.conflicts() and not exit_zero:
         raise SystemExit(EXIT_CONFLICTS)
+
+
+def read_reviewed(path: Path | None) -> set[str]:
+    """The ids in a reviewed file; refused if one names a kind that cannot be silenced."""
+    if path is None:
+        return set()
+    ids = {
+        line.split("#", 1)[0].strip()
+        for line in path.read_text(encoding="utf-8").splitlines()
+    } - {""}
+    try:
+        check_reviewed(ids)
+    except ValueError as exc:
+        raise _SetupError(f"{path}: {exc}") from exc
+    return ids
 
 
 @inverses.command("realize")

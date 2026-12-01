@@ -153,6 +153,7 @@ class InverseReport(ConfigBaseModel):
                 lines.append(f"  - [{finding.kind}] {finding.message}")
                 for step in finding.steps:
                     lines.append(f"      at {step}")
+                lines.append(f"      id {finding.id}")
         return lines
 
 

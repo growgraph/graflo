@@ -247,6 +247,7 @@ These commands produce or replay one:
 | `graflo commit --from-manifest A --to-manifest B` | derives the ops from A to B and records them; see [Deriving ops from two manifests](#deriving-ops-from-two-manifests) |
 | `graflo checkout --base A` | replays recorded ops to rebuild a manifest |
 | `graflo inverses realize\|repair\|switch\|withdraw ... --emit-ops FILE -o OUT` | plans ops for inverse relations, writes them, and applies them |
+| `graflo vocabulary apply MANIFEST VOCABULARY --emit-ops FILE -o OUT` | plans the ops that bring a manifest into a vocabulary; see [A whole vocabulary in one plan](#a-whole-vocabulary-in-one-plan) |
 | `graflo lift --spec FILE --emit-ops FILE -o OUT` | plans the ops that add the state and provenance types; see [Aspects](aspects.md) |
 
 ## Undoing ops
@@ -396,7 +397,7 @@ manifest = apply_evolution(manifest, plan.ops)
 | `plan_realize_inverses(manifest, strategy=...)` | `set_native_inverses` or `add_inverse_edges` | store declared pairs: `native`, `materialized`, or `auto`, which chooses from what a reverse read costs on the target database and often stores nothing |
 | `plan_repair_inverses(manifest)` | whatever fills each gap the audit reports | make every resource feed a stored inverse; conflicts are left to you |
 | `plan_switch_realization(manifest, relations, to=...)` | a withdrawal, then a realization | move pairs from native to materialized or back |
-| `plan_withdraw_realization(manifest, relations)` | `set_native_inverses` off, or `remove_edges` | stop storing the reverse edges and keep the declaration |
+| `plan_withdraw_realization(manifest, relations)` | `set_native_inverses` off, `remove_edges`, or a fold | stop storing the reverse edges and keep the declaration; an inverse a resource writes with a step of its own is folded into the named relation (reversed with `retarget_edges`, then `merge_edges`), so its rows are kept |
 | `plan_declare_symmetric(manifest, relations)` | `set_edge_directed`, then `declare_edge_inverses` | declare relations that read the same both ways, such as `adjacent_to` |
 
 Each plan is tried on a copy of the manifest before it is returned, so an op the
@@ -450,6 +451,72 @@ places disagree it has two. The same audit runs as the `inverses`
 [conformance profile](world_model_profile.md) (`graflo check --profile
 inverses`), where conflicts fail and omissions warn. `graflo inverses audit`
 exits `1` when it finds a conflict.
+
+### Findings you have reviewed
+
+Every finding has a stable id, `<kind>:<digest>`, printed by the audit and
+by `apply_evolution` when an op raises it. The digest covers the relations,
+edges and steps the finding is about, not its wording, so the id stays the
+same from run to run and changes when its subject is renamed.
+
+Pass the ids you have settled as `reviewed`, and those findings are no longer
+reported:
+
+```python
+from graflo.architecture.evolution import apply_evolution, inverse_advisory_delta
+
+changed = apply_evolution(manifest, ops, reviewed=settled_ids)
+delta = inverse_advisory_delta(manifest, changed, reviewed=settled_ids)
+# delta.new, delta.reviewed, delta.resolved
+```
+
+```bash
+graflo inverses audit machines.yaml --reviewed reviewed.txt   # one id per line
+```
+
+Only judgments may be reviewed: `same_side_pair`, `property_drift`,
+`partial_endpoint_pairs`, `symmetric_on_directed`, `undirected_not_symmetric`,
+`reverse_unreadable`, `idle_emit_inverse` and `double_fed`. Any other kind means
+the schema or the data it stores disagrees with itself, and a reviewed list
+that names one is refused (`unsuppressible-finding`; exit `2` from the CLI).
+
+### A whole vocabulary in one plan
+
+A canonical map can carry relation semantics beside its names, in the
+canonical names:
+
+```yaml
+relations: {works_at: employed_by}
+inverses: {employed_by: employs}   # the key is the side that stays stored
+symmetric: [knows]
+```
+
+`plan_relation_vocabulary` returns the ops that bring a manifest into it, in the
+order the rules require: entries that match nothing are refused (or dropped with
+`trim`), names are relabeled, then pairs and symmetric relations are declared.
+With `realize`, it also stores each pair (`auto`, `native`, `materialized`) or
+withdraws a stored one (`declared`); an inverse a source writes with a step of
+its own is then folded into the stored side, reversed, so its rows are kept.
+
+```python
+from graflo.architecture.evolution import apply_evolution, plan_relation_vocabulary
+
+plan = plan_relation_vocabulary(manifest, vocabulary, trim=True, realize="materialized")
+print("\n".join(plan.to_lines()))
+aligned = apply_evolution(manifest, plan.ops)
+```
+
+```bash
+graflo vocabulary apply manifest.yaml vocabulary.yaml --trim \
+    --realize materialized --emit-ops vocabulary.ops.yaml -o aligned.yaml
+```
+
+The plan never overwrites a declaration the manifest already has. A
+disagreement is refused; `override` (`--override` on the CLI) forces it for the
+relations it names, where forcing has one meaning: the manifest's other inverse
+is retracted, or a relation declared symmetric gets undirected edges. A pair on
+a relation the manifest stores undirected cannot be forced. Planning against a
+manifest already in the vocabulary plans no op.
 
 ### Rules the schema enforces
 

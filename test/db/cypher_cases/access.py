@@ -175,6 +175,37 @@ def test_the_short_path_through_a_hidden_vertex_is_not_taken(conn_conf, diamond)
     assert _reached(conn_conf, diamond, 2, None) == {"b", "c", "h", "d"}
 
 
+def test_an_edge_filter_holds_on_every_edge_of_a_walk(conn_conf, diamond):
+    """``a -> b -> c`` carry ``installation: i1``; no other edge does."""
+    gc = GraphContainer(
+        vertices={"Node": [{"key": key} for key in ("a", "b", "c")]},
+        edges={
+            NEXT: [
+                ({"key": s}, {"key": t}, {"installation": "i1"})
+                for s, t in (("a", "b"), ("b", "c"))
+            ]
+        },
+    )
+    asyncio.run(
+        _writer(diamond).write(gc, conn_conf, None, stamp={"access_zones": [OPEN]})
+    )
+
+    def walk(filters) -> set[str]:
+        with ConnectionManager(connection_config=conn_conf) as db:
+            found = db.graph_neighbors(
+                "Node",
+                "a",
+                hops=3,
+                direction=EdgeDirection.OUT,
+                schema=diamond,
+                filters=filters,
+            )
+        return {doc["key"] for doc in found.vertices.get("Node", [])}
+
+    assert walk(["==", "i1", "installation"]) == {"b", "c"}
+    assert walk(None) == {"b", "c", "h", "d"}
+
+
 def test_a_guard_over_an_edge_that_was_not_lifted_is_refused(conn_conf, diamond):
     """An unlifted edge would hide every path through it; the read is refused."""
     unlifted = with_unlifted_edge(diamond)
@@ -247,6 +278,29 @@ def test_a_union_field_holds_every_writer_s_zones(conn_conf, diamond):
         (doc,) = db.fetch_docs("Node", filters=["==", "d", "key"])
 
     assert sorted(doc["access_zones"]) == [OPEN, HIDDEN]
+
+
+def test_a_relabel_shrinks_a_union_label(conn_conf, diamond):
+    """A trusted relabel replaces a union label, on a vertex and on an edge."""
+    write_zone(conn_conf, diamond, ["d"], [("a", "b")], HIDDEN)
+
+    stats = _writer(diamond).relabel(
+        conn_conf,
+        GraphContainer(
+            vertices={"Node": [{"key": "d"}, {"key": "absent"}]},
+            edges={NEXT: [({"key": "a"}, {"key": "b"}, {})]},
+        ),
+        {"access_zones": [OPEN]},
+    )
+
+    assert stats.vertices == {"Node": 1}
+    with ConnectionManager(connection_config=conn_conf) as db:
+        (doc,) = db.fetch_docs("Node", filters=["==", "d", "key"])
+        assert not db.fetch_docs("Node", filters=["==", "absent", "key"])
+    assert doc["access_zones"] == [OPEN]
+    assert [row for row in _edge_zones(conn_conf, "next") if row[:2] == ("a", "b")] == [
+        ("a", "b", None, [OPEN])
+    ]
 
 
 def _edge_zones(conn_conf, relation: str) -> list[tuple[str, str, Any, list[int]]]:

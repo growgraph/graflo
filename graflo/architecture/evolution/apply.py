@@ -42,6 +42,12 @@ from graflo.architecture.schema.hierarchy import (
     spliced_superclasses,
     spliced_superproperties,
 )
+from graflo.architecture.schema.inverse_realization import (
+    FindingsDelta,
+    InverseFinding,
+    check_reviewed,
+    inverse_findings_delta,
+)
 from graflo.architecture.schema.vertex import (
     Field,
     FieldMergeConflict,
@@ -2931,11 +2937,39 @@ def _dispatch_op(manifest: GraphManifest, op: Any) -> None:
     handler(manifest, op)
 
 
-def _inverse_advisories(manifest: GraphManifest) -> set[str]:
+def _inverse_advisories(manifest: GraphManifest) -> list[InverseFinding]:
     schema = manifest.graph_schema
     if schema is None:
-        return set()
-    return set(schema.core_schema.edge_config.inverse_advisories())
+        return []
+    return schema.core_schema.edge_config.inverse_advisory_findings()
+
+
+def _check_reviewed(reviewed: Collection[str]) -> None:
+    try:
+        check_reviewed(reviewed)
+    except ValueError as exc:
+        raise OpRefusal(str(exc), check="unsuppressible-finding") from exc
+
+
+def inverse_advisory_delta(
+    before: GraphManifest,
+    after: GraphManifest,
+    *,
+    reviewed: Collection[str] = (),
+) -> FindingsDelta:
+    """The inverse findings a change from *before* to *after* raised and settled.
+
+    The findings :func:`apply_evolution` logs, typed and with stable ids, for a
+    caller that aggregates them across runs.
+
+    Raises:
+        OpRefusal: ``unsuppressible-finding`` when *reviewed* names a finding
+            kind that cannot be silenced.
+    """
+    _check_reviewed(reviewed)
+    return inverse_findings_delta(
+        _inverse_advisories(before), _inverse_advisories(after), reviewed=reviewed
+    )
 
 
 def _apply_one(manifest: GraphManifest, op: Any) -> None:
@@ -2978,23 +3012,32 @@ def apply_evolution(
     finish_init: bool = True,
     strict_references: bool = False,
     dynamic_edge_feedback: bool = False,
+    reviewed: Collection[str] = (),
 ) -> GraphManifest:
     """Return a deep copy of *manifest* with *ops* applied and optionally re-initialized.
 
     Compare before/after contract identity with :func:`graflo.migrate.io.manifest_hash`
     (stable hash over schema, ingestion_model, and bindings blocks).
 
+    Inverse findings the ops raise are logged with their ids; those whose id is
+    in *reviewed* are not. :func:`inverse_advisory_delta` returns the same
+    findings typed.
+
     ``MergeManifestsOp`` is rejected at dispatch — use
     :func:`~graflo.architecture.evolution.merge.merge_manifests` instead.
-    """
-    out = manifest.model_copy(deep=True)
-    advisories_before = _inverse_advisories(manifest)
 
+    Raises:
+        OpRefusal: ``unsuppressible-finding`` when *reviewed* names a finding
+            kind that cannot be silenced.
+    """
+    _check_reviewed(reviewed)
+    out = manifest.model_copy(deep=True)
     for op in ops:
         _apply_one(out, op)
 
-    for advisory in _inverse_advisories(out) - advisories_before:
-        logger.warning("declared inverses: %s", advisory)
+    delta = inverse_advisory_delta(manifest, out, reviewed=reviewed)
+    for finding in delta.new:
+        logger.warning("declared inverses: %s [%s]", finding.message, finding.id)
 
     _bump_schema_version(out, bump_version)
 
