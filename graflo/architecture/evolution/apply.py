@@ -8,21 +8,12 @@ from functools import cache
 from typing import Any, Literal
 
 from graflo.architecture.contract.ingestion import IngestionModel
-from graflo.architecture.contract.ingestion.resource import (
-    iter_steps,
-    step_produces_vertices,
-)
-from graflo.architecture.contract.ingestion.routing import (
-    routed_field_source,
-)
 from graflo.architecture.contract.ingestion.steps import (
     ActorConfig,
     DescendActorConfig,
-    TransformActorConfig,
     VertexActorConfig,
     VertexRouterActorConfig,
 )
-from graflo.architecture.contract.ingestion.transform import ProtoTransform
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types import EdgeId
 from graflo.architecture.refusal import OpRefusal, Refusal
@@ -159,6 +150,7 @@ from .rewrite import (
     rewrite_vertex_weight_names,
 )
 from .sanitize import assign_physical_names
+from .source_pruning import prune_sources_for_removed
 from .version import bump_semver_minor
 
 logger = logging.getLogger(__name__)
@@ -217,151 +209,30 @@ def _prune_ingestion_for_removed_vertices(
         )
 
 
-def _record_reach(
-    pipeline: Sequence[ActorConfig],
-    constants: Mapping[str, Any],
-    declared: Collection[str],
-    transforms: Mapping[str, ProtoTransform],
+def _drop_dead_resources(
+    manifest: GraphManifest, dead: set[str], *, op: str
 ) -> set[str]:
-    """Classes *pipeline* can produce from a record carrying *constants*.
+    """Drop the resources in *dead* still present; return those it dropped.
 
-    A top-level ``vertex_router`` routes the value the constants fix for the
-    source field its ``type_field`` reads (:func:`routed_field_source`), the
-    way the runtime does. Every other producing step, at any level, counts
-    with all it can produce.
+    The caller prunes their bindings. Refuses when no resource would be left.
     """
-    reach: set[str] = set()
-    for step in pipeline:
-        if isinstance(step, TransformActorConfig):
-            continue
-        if isinstance(step, VertexRouterActorConfig):
-            source = routed_field_source(pipeline, step.type_field, transforms).name
-            fixed = constants.get(source) if source is not None else None
-            if isinstance(fixed, str | int | float | bool):
-                vertex = step.route(fixed, declared)
-                if vertex is not None:
-                    reach.add(vertex)
-                continue
-        for inner in iter_steps([step]):
-            reach.update(step_produces_vertices(inner, known_vertices=declared))
-    return reach
-
-
-def prune_connectors_for_removed_vertices(
-    manifest: GraphManifest, removed: set[str], *, declared: Collection[str]
-) -> None:
-    """Drop what the bindings fetch only for classes in *removed*, in place.
-
-    Runs before the resources are trimmed. Each request a connector makes puts
-    constants on its rows (:meth:`ResourceConnector.row_constants`); routed
-    through the pipeline of every resource the connector is bound to, they
-    reach some classes of *declared*. A request is dead when it reached some
-    class and every class it reached, in every bound resource, is removed. An
-    enumerated connector loses each value all of whose requests are dead, and
-    is dropped when a variable has no value left; any other connector is
-    dropped when its request is dead. A connector bound to no resource, or
-    named as another connector's parent, is left alone.
-    """
-    from graflo.architecture.contract.bindings import (
-        APIConnector,
-        Bindings,
-        TemplatedConnector,
-    )
-    from graflo.architecture.contract.bindings.core import ResourceConnectorBinding
-
-    bindings = manifest.bindings
     ingestion = manifest.ingestion_model
-    if bindings is None or ingestion is None or not removed:
-        return
-    pipelines = {resource.name: resource.pipeline for resource in ingestion.resources}
-    transforms = ingestion.transforms_by_name
-    rows = [
-        ResourceConnectorBinding.model_validate(row) if isinstance(row, dict) else row
-        for row in bindings.resource_connector
-    ]
-    bound: dict[str, set[str]] = {}
-    for connector in bindings.connectors:
-        if connector.resource_name is not None:
-            bound.setdefault(connector.hash, set()).add(connector.resource_name)
-    for row in rows:
-        for connector_hash in bindings.resolve_connector_refs_to_hashes(
-            [row.connector]
-        ):
-            bound.setdefault(connector_hash, set()).add(row.resource)
-    parents = {
-        parent.hash
-        for connector in bindings.connectors
-        if isinstance(connector, APIConnector)
-        and (parent := bindings.get_parent_connector(connector)) is not None
-    }
-
-    def dead(constants: Mapping[str, Any], resources: set[str]) -> bool:
-        reaches = [
-            _record_reach(pipelines[name], constants, declared, transforms)
-            for name in resources
-            if name in pipelines
-        ]
-        return bool(reaches) and all(reach and reach <= removed for reach in reaches)
-
-    dropped: set[str] = set()
-    replaced: dict[str, Any] = {}
-    for connector in bindings.connectors:
-        resources = bound.get(connector.hash)
-        if not resources or connector.hash in parents:
-            continue
-        if not isinstance(connector, TemplatedConnector) or not connector.values:
-            if all(dead(c, resources) for c in connector.row_constants()):
-                dropped.add(connector.hash)
-            continue
-        combinations = connector.row_constants()
-        kept: dict[str, list[Any]] = {}
-        for name, items in connector.values.items():
-            kept[name] = [
-                item
-                for item in items
-                if not all(
-                    dead(c, resources)
-                    for c in combinations
-                    if type(c[name]) is type(item) and c[name] == item
-                )
-            ]
-        if any(not items for items in kept.values()):
-            dropped.add(connector.hash)
-        elif kept != connector.values:
-            payload = connector.to_dict(skip_defaults=False)
-            payload["values"] = kept
-            replaced[connector.hash] = type(connector).model_validate(payload)
-
-    if not dropped and not replaced:
-        return
-
-    def ref(reference: str) -> str | None:
-        """*reference* as it should read now; ``None`` when its connector is gone."""
-        hashes = bindings.resolve_connector_refs_to_hashes([reference])
-        if hashes & dropped:
-            return None
-        for old_hash in hashes:
-            if old_hash in replaced and reference == old_hash:
-                return replaced[old_hash].hash
-        return reference
-
-    data = bindings.to_dict(skip_defaults=False)
-    data["connectors"] = [
-        (replaced.get(c.hash) or c).to_dict(skip_defaults=False)
-        for c in bindings.connectors
-        if c.hash not in dropped
-    ]
-    data["resource_connector"] = [
-        {**row.to_dict(), "connector": new}
-        for row in rows
-        if (new := ref(row.connector)) is not None
-    ]
-    data["connector_connection"] = [
-        {**row.to_dict(), "connector": new}
-        for row in bindings.connector_connection_bindings
-        if (new := ref(row.connector)) is not None
-    ]
-    manifest.bindings = Bindings.model_validate(data)
+    if ingestion is None:
+        return set()
+    gone = dead & {resource.name for resource in ingestion.resources}
+    if not gone:
+        return set()
+    ingestion.resources = [r for r in ingestion.resources if r.name not in gone]
+    if not ingestion.resources:
+        raise OpRefusal(
+            f"{op} would leave ingestion_model.resources empty; aborting.",
+            check="not-applicable",
+            subjects=("ingestion_model",),
+        )
+    manifest.ingestion_model = IngestionModel.model_validate(
+        ingestion.to_dict(skip_defaults=False)
+    )
+    return gone
 
 
 def prune_bindings_for_resources(manifest: GraphManifest, removed: set[str]) -> None:
@@ -501,6 +372,7 @@ def apply_remove_vertices(manifest: GraphManifest, op: RemoveVerticesOp) -> None
     # A removed class or relation is spliced out of the hierarchy: what was
     # under it moves under its parents, so the survivors' subsumptions hold.
     parents = spliced_superclasses(core.vertex_config.vertices, removed)
+    edges_before = {e.edge_id for e in core.edge_config.edges}
     cascaded = {
         e.edge_id
         for e in core.edge_config.edges
@@ -532,8 +404,12 @@ def apply_remove_vertices(manifest: GraphManifest, op: RemoveVerticesOp) -> None
     if manifest.ingestion_model is not None:
         resources_before = {r.name for r in manifest.ingestion_model.resources}
         surviving_vertices = set(core.vertex_config.vertex_set)
-        prune_connectors_for_removed_vertices(
-            manifest, removed, declared=surviving_vertices | removed
+        dead = prune_sources_for_removed(
+            manifest,
+            removed_vertices=removed,
+            removed_edges=cascaded,
+            declared_vertices=surviving_vertices | removed,
+            declared_edges=edges_before,
         )
         _prune_ingestion_for_removed_vertices(
             manifest.ingestion_model,
@@ -543,6 +419,7 @@ def apply_remove_vertices(manifest: GraphManifest, op: RemoveVerticesOp) -> None
         manifest.ingestion_model = IngestionModel.model_validate(
             manifest.ingestion_model.to_dict(skip_defaults=False)
         )
+        _drop_dead_resources(manifest, dead, op="remove_vertices")
         surviving = {r.name for r in manifest.ingestion_model.resources}
         prune_bindings_for_resources(manifest, resources_before - surviving)
 
@@ -2080,6 +1957,18 @@ def apply_remove_edges(manifest: GraphManifest, op: RemoveEdgesOp) -> None:
         apply_remove_edge_ids(manifest, wanted)
     if not removed:
         return
+    edges_before = {edge.edge_id for edge in schema.core_schema.edge_config.edges}
+    dead = prune_sources_for_removed(
+        manifest,
+        removed_vertices=set(),
+        removed_edges={
+            edge.edge_id
+            for edge in schema.core_schema.edge_config.edges
+            if edge.relation in removed
+        },
+        declared_vertices=schema.core_schema.vertex_config.vertex_set,
+        declared_edges=edges_before,
+    )
     _splice_superproperties(
         schema.core_schema,
         {
@@ -2141,6 +2030,9 @@ def apply_remove_edges(manifest: GraphManifest, op: RemoveEdgesOp) -> None:
         manifest.ingestion_model = IngestionModel.model_validate(
             manifest.ingestion_model.to_dict(skip_defaults=False)
         )
+        prune_bindings_for_resources(
+            manifest, _drop_dead_resources(manifest, dead, op="remove_edges")
+        )
 
 
 def _clear_stranded_flags(
@@ -2179,6 +2071,14 @@ def apply_remove_edge_ids(
             check="missing-block",
             subjects=("schema",),
         )
+    edges_before = {edge.edge_id for edge in schema.core_schema.edge_config.edges}
+    dead = prune_sources_for_removed(
+        manifest,
+        removed_vertices=set(),
+        removed_edges=removed_edge_ids & edges_before,
+        declared_vertices=schema.core_schema.vertex_config.vertex_set,
+        declared_edges=edges_before,
+    )
     _splice_superproperties(schema.core_schema, removed_edge_ids)
 
     surviving = [
@@ -2228,6 +2128,9 @@ def apply_remove_edge_ids(
     manifest.ingestion_model.resources = resources
     manifest.ingestion_model = IngestionModel.model_validate(
         manifest.ingestion_model.to_dict(skip_defaults=False)
+    )
+    prune_bindings_for_resources(
+        manifest, _drop_dead_resources(manifest, dead, op="remove_edges")
     )
 
 

@@ -88,7 +88,7 @@ relation are fixed; it is refused when a step that may write other edges too
 | Op | What it does | Undo |
 |---|---|---|
 | `add_edges` | Adds edges between existing vertex types. | yes |
-| `remove_edges` | Removes edges by relation (`relations`, every pair of types) or by exact `(source, target, relation)` (`edges`). | yes |
+| `remove_edges` | Removes edges by relation (`relations`, every pair of types) or by exact `(source, target, relation)` (`edges`), the pipeline steps that write them, and the link resources and connector requests left with nothing to write (see [Link resources](#link-resources)). | only when nothing else was removed with it |
 | `rename_relations` | Renames relations everywhere they are named. | yes |
 | `merge_edges` | Merges several relation names into one. | no |
 | `retarget_edges` | Changes which vertex types an edge connects, keeping its properties, keys, direction and database settings. | yes |
@@ -568,7 +568,31 @@ removed types.
 A resource whose pipeline names both kept and removed types is trimmed to the
 kept part and keeps reading its source; the projection logs a warning naming
 each one. `partial_resources: drop` removes those resources instead, keeping
-only the resources the projection leaves whole.
+only the resources the projection leaves whole. A link resource whose edges
+were all removed goes without a warning when it can (see [Link resources](#link-resources)).
+
+### Link resources
+
+`remove_edges`, `remove_vertices` and `project_manifest` apply one rule to a
+resource, and to each request of a connector bound to it, that wrote an edge:
+once every edge it wrote is removed, it is dropped when each class it still
+writes is also written by an *entity resource*, a resource with no edge step.
+The class was there only as an endpoint. A class it writes with
+`lookup_only: true` needs no such resource. A resource that also writes edges
+does not count as one, since its rows hold only the instances its edges touch;
+without an entity resource the link resource is kept, trimmed.
+
+A request counts the relation it picks: an edge step's `relation_field`, read
+through `relation_map`, from the value a connector fixes for it. So an
+enumerated connector loses the values whose relation was removed:
+
+```yaml
+connectors:
+  - name: links_api
+    path: /links/{rel}
+    values: {rel: [knows, mentors]}   # remove_edges relations: [mentors] -> [knows]
+    resource_name: person_links
+```
 
 `depth` turns `keep_vertices` into starting points and keeps every type within
 that many edges of one of them, with every edge among the kept types:

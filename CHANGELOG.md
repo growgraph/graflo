@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `remove_edges`, `remove_vertices` and `project_manifest` drop a link resource, with its connector,
+  once every edge it wrote is removed and an entity resource writes each class it still writes; an
+  enumerated connector loses the values whose relation was removed.
 - `plan_withdraw_realization` (and `plan_switch_realization`) no longer drops a resource's own step
   that writes the inverse: the inverse is folded into the relation kept, reversed, so its rows are
   written as that relation. A writer no op can keep (a relation from the data, a self-loop) is
