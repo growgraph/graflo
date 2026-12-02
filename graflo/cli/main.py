@@ -1,7 +1,7 @@
 """The ``graflo`` command: one umbrella over the verbs.
 
 The package shipped ten flat console scripts (``ingest``, ``migrate_schema``,
-``plot_manifest``, …) with no shared entry point, so there was nowhere for a
+``manage_dbs``, …) with no shared entry point, so there was nowhere for a
 git-shaped verb to live -- ``graflo commit`` had no ``graflo`` to hang off.
 
 This group is that entry point. Existing scripts keep working exactly as they
@@ -105,7 +105,7 @@ def _mount_existing() -> None:
     mounts = {
         "ingest": ("graflo.cli.ingest", "ingest"),
         "migrate-schema": ("graflo.cli.migrate_schema", "migrate_schema"),
-        "plot-manifest": ("graflo.cli.plot_manifest", "plot_manifest"),
+        "plot": ("graflo.cli.plot", "plot"),
         "xml2json": ("graflo.cli.xml2json", "xml2json"),
         "manage-dbs": ("graflo.cli.manage_dbs", "manage_dbs"),
         "manifest-to-rdf": ("graflo.rdf.cli", "manifest_to_rdf"),

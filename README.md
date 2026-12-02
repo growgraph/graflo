@@ -121,7 +121,7 @@ Tooling extras (see the
 - `bulk`: bulk loading into an empty target
 - `dev`: `all` and `bulk`, plus pytest and its plugins, hypothesis, ty, pre-commit
 - `docs`: ProperDocs and its plugins, for building the documentation site
-- `plot`: draws `graflo plot-manifest` and the `--plot` figures of `graflo merge`
+- `plot`: draws `graflo plot` and the `--plot` figures of `graflo merge`
   and `graflo merge3` (SVG, PDF, PNG); no system Graphviz or fonts needed
 
 ```bash

@@ -20,6 +20,7 @@ be written and laid out with a native Graphviz.
 from __future__ import annotations
 
 import io
+import logging
 import os
 import re
 import sys
@@ -35,12 +36,47 @@ from graflo.plot.dot import DotGraph
 if TYPE_CHECKING:  # pragma: no cover - typing only
     import networkx as nx
 
+logger = logging.getLogger(__name__)
+
 #: What :func:`draw` can write. ``dot`` is the source, not a rendering, so it
 #: is the one format that needs no Graphviz layout run.
 OUTPUT_FORMATS: tuple[str, ...] = ("svg", "pdf", "png", "dot")
 
-#: Raster resolution when the caller gives none.
+#: Raster resolution when the caller gives none. Rasterising costs time in
+#: proportion to the page area, so it grows with the square of the resolution.
 DEFAULT_DPI = 150
+
+#: Layout programs :func:`draw` runs. ``dot`` ranks a hierarchy; ``sfdp`` and
+#: ``neato`` place nodes by force, ``sfdp`` fast enough for a hairball;
+#: ``twopi`` draws rings around a centre.
+ENGINES: tuple[str, ...] = ("dot", "sfdp", "neato", "twopi")
+
+#: Graph attributes each engine gets unless the figure sets them. The force
+#: engines: the WebAssembly build has no GTS, so overlaps are removed by
+#: scaling rather than by ``prism``.
+LAYOUT_DEFAULTS: dict[str, dict[str, str]] = {
+    "dot": {},
+    "sfdp": {"overlap": "scale", "splines": "true"},
+    "neato": {"overlap": "scale", "splines": "true"},
+    "twopi": {"overlap": "scale", "splines": "true"},
+}
+
+#: Bounded network-simplex and crossing-minimisation passes, added for ``dot``
+#: from :data:`DOT_BOUNDED_FROM_EDGES` edges on, so a dense graph's layout
+#: cannot run on for minutes. A smaller graph is laid out unbounded: it is fast
+#: either way, and stopping the passes early costs it crossings.
+DOT_BOUNDS: dict[str, str] = {
+    "nslimit": "2",
+    "nslimit1": "2",
+    "mclimit": "0.2",
+    "searchsize": "10",
+}
+DOT_BOUNDED_FROM_EDGES = 300
+
+#: Sizes past which a ``dot`` layout is slow even with the bounds above: an
+#: edge ``label`` is a node to ``dot``, an ``xlabel`` is placed afterwards.
+SLOW_DOT_LABELLED_EDGES = 300
+SLOW_DOT_EDGES = 2000
 
 _UNSAFE = re.compile(r"[^A-Za-z0-9_]")
 
@@ -291,7 +327,11 @@ def draw(
         dot: The graph to write.
         path: Where to write it; its suffix chooses the format by default.
         output_format: Override the format the suffix implies.
-        prog: Graphviz layout program.
+        prog: Layout engine, one of :data:`ENGINES`. Its
+            :data:`LAYOUT_DEFAULTS`, and for a large ``dot`` graph the
+            :data:`DOT_BOUNDS`, are added to the graph attributes *dot* does
+            not already set; a graph ``dot`` lays out slowly is logged as a
+            warning.
         dpi: Raster resolution, for ``png``; :data:`DEFAULT_DPI` if omitted.
 
     Returns:
@@ -300,12 +340,24 @@ def draw(
     Raises:
         RuntimeError: Rendering is unavailable or failed; the message says why.
             :class:`StackExhausted` when the graph is too large to lay out.
-        ValueError: The format is not one this can write.
+        ValueError: The format is not one this can write, or *prog* is not
+            in :data:`ENGINES`.
     """
     out = Path(path)
     chosen = resolve_format(out, output_format)
+    if prog not in ENGINES:
+        raise ValueError(
+            f"unsupported layout engine {prog!r}; expected one of {', '.join(ENGINES)}"
+        )
+    defaults = dict(LAYOUT_DEFAULTS[prog])
+    if prog == "dot" and len(dot.edges) >= DOT_BOUNDED_FROM_EDGES:
+        defaults.update(DOT_BOUNDS)
+    for key, value in defaults.items():
+        dot.graph_attr.setdefault(key, value)
     out.parent.mkdir(parents=True, exist_ok=True)
     source = dot.to_string()
+    if chosen != "dot":
+        _warn_if_slow(dot, prog, out)
     if chosen == "dot":
         # The source, not a rendering: no layout to run.
         out.write_text(source, encoding="utf-8")
@@ -324,6 +376,23 @@ def draw(
     else:
         out.write_bytes(pdf_to_png(pdf, dpi=dpi or DEFAULT_DPI))
     return out
+
+
+def _warn_if_slow(dot: DotGraph, prog: str, out: Path) -> None:
+    """Log a warning when *dot* is large enough that ``dot`` lays it out slowly."""
+    if prog != "dot":
+        return
+    labelled = sum(1 for _, _, attrs in dot.edges if "label" in attrs)
+    if labelled < SLOW_DOT_LABELLED_EDGES and len(dot.edges) < SLOW_DOT_EDGES:
+        return
+    logger.warning(
+        "%s: %d nodes and %d edges (%d labelled) may take minutes to lay out "
+        "with dot; engine sfdp lays out a graph this size in seconds",
+        out.name,
+        len(dot.nodes),
+        len(dot.edges),
+        labelled,
+    )
 
 
 def _missing(exc: ImportError) -> str:
@@ -370,6 +439,10 @@ def _font_map() -> Any:
 
 __all__ = [
     "DEFAULT_DPI",
+    "DOT_BOUNDED_FROM_EDGES",
+    "DOT_BOUNDS",
+    "ENGINES",
+    "LAYOUT_DEFAULTS",
     "OUTPUT_FORMATS",
     "StackExhausted",
     "draw",

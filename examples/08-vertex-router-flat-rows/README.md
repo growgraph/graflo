@@ -65,6 +65,10 @@ edges:
 The values in the `source_type`, `target_type` and `relation` columns are
 exactly these names.
 
+Drawn with `graflo plot`:
+
+![machine to line (installed_on) and a loop standby_for on machine](figs/schema.svg)
+
 ### 2. Route both ends of the row
 
 ```yaml

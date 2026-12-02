@@ -66,7 +66,7 @@ These extras add tooling; they do not switch ingestion features on or off.
 | `bulk` | Bulk loading into an empty target: DuckDB and Zstandard for the staging files |
 | `dev` | Tests and checks: `pytest` and its plugins, `hypothesis`, `ty`, `pre-commit` |
 | `docs` | Building this site: ProperDocs and its plugins |
-| `plot` | Drawing the diagrams of `graflo plot-manifest` and the `--plot` figures of `graflo merge` and `graflo merge3`, as SVG, PDF or PNG |
+| `plot` | Drawing the diagrams of `graflo plot` and the `--plot` figures of `graflo merge` and `graflo merge3`, as SVG, PDF or PNG |
 
 With pip, name the extras you want:
 

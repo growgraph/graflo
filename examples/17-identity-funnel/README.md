@@ -81,6 +81,11 @@ A single fixed list of fields to hash is declared with
 `hash_identity_properties`; a funnel with one branch does the same. Here one
 list is not enough, because no list of fields is filled in on every record.
 
+In the fields figure only `id`, the hash, is the identity. The fields the
+branches read are ordinary properties of `party`:
+
+![party with identity id and the fields email, phone, country, name and dob](figs/fields.svg)
+
 ### 2. See which identifier keys each record
 
 ```bash

@@ -78,6 +78,11 @@ Its `edges` list declares the four relations with their ends: `employed_by`
 (person to institution), `colleague_of` (person to person), `owns` (person to
 vehicle) and `funds` (institution to institution).
 
+The schema, drawn with `graflo plot`: two of the four relations connect a type to
+itself.
+
+![person to institution (employed_by), person to vehicle (owns), and loops colleague_of on person and funds on institution](figs/schema.svg)
+
 ### 2. Route each object by its type
 
 ```yaml
@@ -140,6 +145,11 @@ The `edge` step connects the two roles. `relation_field` takes the relation from
 the row's `relation` column, and `relation_map` translates it the way
 `type_map` translated types. The source and target types come from the routers,
 so this one step writes all four kinds of edges.
+
+`graflo plot --only resources` draws each resource's pipeline as a tree. In the
+`relations` resource, both routers and the edge step run on every row:
+
+![The relations pipeline: a descend step running two vertex routers, for the source and the target, and an edge step](figs/pipeline-relations.svg)
 
 ### 5. Run it
 

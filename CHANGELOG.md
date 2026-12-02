@@ -9,6 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** `plot_manifest` is now `graflo plot MANIFEST -o DIR`, with no alias. Figures and
+  methods are renamed: `vc2vc` → `vertices` (`plot_vertices`), `vc2fields` → `fields`
+  (`plot_fields`), `source2vc` → `sources` (`plot_sources`), `source2vc_detailed` →
+  `sources_detailed` (`plot_sources_detailed`). Options: `--prune-leaves` (a flag),
+  `--group-by-level`, `--color-by-level`, `--include-isolated/--edges-only`. Every file is named
+  `<schema>-v<version>.<figure>[.<part>].<ext>`. `ManifestPlotter.prefix`, `lto_dict`,
+  `map_type2shape`, `map_type2color` and `edge_status` are removed.
+- Manifest figures share one look: a palette keyed by meaning (vertex types blue, identity fields
+  orange square boxes, other fields rounded boxes, resources purple cylinders), Helvetica drawn
+  with Liberation Sans, smaller grey edge names, and the vertex figures left to right. The
+  identity box in `fields` is labelled *identity*. `fields` is drawn one file per vertex type
+  (`fields.<vertex>`) above 400 vertex types and fields. `sources` names links by the legend's
+  actor names. `AuxNodeType.INDEX` and `VERTEX_BLANK`, `NODE_SHAPE_BY_TYPE`, `NODE_COLOR_BY_TYPE`,
+  `fillcolor_palette`, `map_class2color`, `ACTOR_BORDER` and `shortest_unique_prefix_map` are
+  replaced by `NODE_STYLE_BY_TYPE` and `ACTOR_STYLE_BY_CLASS`.
+- The vertex figure (`plot_vertices`) draws one edge per ordered pair of vertex types, named by up to
+  three of its relations (then `+k more`) and wider the more it stands for, up to 3 pt. From 200
+  drawn edges on, relation names are `xlabel`s, so a schema with many relations lays out in seconds
+  instead of minutes. A figure with one kind of node draws no legend.
+- `dot` layouts of 300 or more edges bound their network-simplex and crossing passes
+  (`render.DOT_BOUNDS`); `--output-dpi` defaults to 150 instead of 300.
 - `render_type_sheet` lists a vertex's key fields first (identity, then secondary identities), then
   its other properties by name, and an edge's properties by name, whatever order they are declared
   in. Prompts built on the sheet change once; cached model replies keyed on them need recording
@@ -16,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The fields and resource figures are the same bytes from one run to the next: they no longer
+  follow set iteration or actor hashes, which change with the hash seed.
 - `remove_edges`, `remove_vertices` and `project_manifest` drop a link resource, with its connector,
   once every edge it wrote is removed and an entity resource writes each class it still writes; an
   enumerated connector loses the values whose relation was removed.
@@ -26,6 +49,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `ManifestPlotter.plot_relations` (`graflo plot --only relations`): the vertex figure with one
+  edge per relation. `graflo.plot.FIGURES` names every figure.
+- Layout engine choice: `ManifestPlotter(engine=…)`, `draw(prog=…)` and `graflo plot --engine`
+  take `dot`, `sfdp`, `neato` or `twopi`. A graph `dot` would lay out slowly is logged with a
+  warning naming `sfdp`.
 - `plan_relation_vocabulary(manifest, vocabulary, trim=, realize=, override=, reviewed=)` and
   `graflo vocabulary apply`: the primitive ops that bring a manifest into a vocabulary (renames,
   then inverse and symmetric declarations, then optionally realization), checked on a copy.

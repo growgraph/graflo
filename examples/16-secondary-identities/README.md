@@ -70,6 +70,12 @@ vertex that already exists.
 
 `issuer` declares `by_lei` over `lei` the same way.
 
+`graflo plot --only fields` draws each type with its fields, the identity in the
+orange box. `isin` and `lei` stay ordinary fields: a secondary identity finds a
+vertex, it does not make one.
+
+![instrument with identity sid and fields isin and name; issuer with identity iid and fields lei and name](figs/fields.svg)
+
 ### 2. Look vertices up instead of writing them
 
 The `links` resource reads `links.csv`:

@@ -7,10 +7,10 @@
         "pypdfium2": "5.15.2"
     },
     "figures": [
-        "family.resource-family",
-        "family_source2vc",
-        "family_vc2fields",
-        "family_vc2vc",
+        "family.fields",
+        "family.resources.family",
+        "family.sources",
+        "family.vertices",
         "history",
         "merge3",
         "merge_example",

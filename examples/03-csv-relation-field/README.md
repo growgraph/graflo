@@ -64,6 +64,11 @@ besides its two ends, makes an edge unique: here the relation. A pair of
 companies therefore holds one edge per relation, and loading a row again adds
 nothing.
 
+In the drawing the edge is named `[relation]`: a name in brackets is the field
+the relation is read from, not a relation the schema declares.
+
+![The vertex type company with an edge to itself named [relation]](figs/schema.svg)
+
 ### 2. Read both companies and the relation from each row
 
 The resource `relations` in the `ingestion_model` block:

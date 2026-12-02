@@ -209,6 +209,16 @@ check a manifest without building anything, call
 `manifest.validate(strict_references=True)`: it refuses what `finish_init`
 refuses and leaves the manifest as it was.
 
+Validation cannot tell you that an edge points the wrong way, or that two types
+you meant to connect are not. A drawing can.
+`graflo plot manifest.yaml -o figures --only vertices` draws the quick start's
+manifest as:
+
+![Two vertex types, person and department, and one edge from person to department](../examples/csv-two-resources/figs/schema.svg)
+
+[Drawing a manifest](../guides/drawing_a_manifest.md) explains this figure and
+the others `graflo plot` draws.
+
 ```python
 from graflo import GraphEngine, GraphManifest
 from graflo.connections import ArangoConfig

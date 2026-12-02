@@ -73,6 +73,10 @@ vertex. The edge from the ticker carries the date of the measurement.
 `value` must be greater than 0: `foo` names the comparison, as the Python
 method `__gt__`. A measurement that fails is dropped, and so is its edge.
 
+The schema, drawn with `graflo plot`:
+
+![The vertex types ticker and metric and an edge from ticker to metric](figs/schema.svg)
+
 ### 2. Turn each column into a measurement
 
 Two named transforms, in the `ingestion_model` block:

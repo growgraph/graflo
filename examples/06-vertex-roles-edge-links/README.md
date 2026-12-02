@@ -62,6 +62,11 @@ edges:
 
 Both edges join a `person` to a `person`; the relation name tells them apart.
 
+`graflo plot` draws one edge for every pair of types and names on it all the
+relations it stands for, so both relations appear on the one loop on `person`:
+
+![The vertex type person with one loop named child_of and parent_of](figs/schema.svg)
+
 ### 2. Give each person in the row a role
 
 The resource `family` starts with three steps that each produce a `person`:

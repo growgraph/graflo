@@ -56,6 +56,11 @@ When you read `has_alumnus` from the database, for example with a connection's
 `alumnus_of` edges from the institution. On most databases that costs
 nothing, so the pair alone is usually all you need.
 
+`graflo plot` draws the edges the schema stores. `has_alumnus` is not among
+them, because the pair stores nothing:
+
+![person to institution named alumnus_of and employed_by, institution to person named employs, and a loop collaborates_with on person](figs/schema.svg)
+
 ### 2. Store the other direction where you need it
 
 Some consumers need the reverse edge to exist in the database. For employment

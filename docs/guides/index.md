@@ -20,7 +20,7 @@ assume you have a manifest or a graph to work with.
 | Move a graph from one database to another | [Graph DB migration](graph_db_migration.md) | [A graph on disk, without a database (14)](../examples/file-backend-export/index.md) |
 | Save a graph to files and load it back | [Graph export and replay](graph_export_and_replay.md) | [A graph on disk, without a database (14)](../examples/file-backend-export/index.md) |
 | Load a large graph into an empty database | [Bulk load](bulk_load.md) | [Load a large graph in bulk (13)](../examples/bulk-load/index.md) |
-| Draw my manifest and read its colours and shapes | [Drawing a manifest](drawing_a_manifest.md) | — |
+| See my manifest as a picture: which types connect, what identifies each, which resource writes what | [Drawing a manifest](drawing_a_manifest.md) | [CSV files into a graph (01)](../examples/csv-two-resources/index.md) |
 | Hand my model to a tool that does not use GraFlo: a JSON Schema, OWL and SHACL, or Apache Ossie | [Exporting without GraFlo](exporting_without_graflo.md) | — |
 | Write a schema in a few lines of YAML, or bring one from neo4j-graphrag | [Writing a short schema](short_schema.md) | — |
 | Import only the parts of GraFlo I use, and know which layer my code belongs to | [Importing and layering](importing.md) | — |
