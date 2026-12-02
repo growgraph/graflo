@@ -20,6 +20,8 @@ from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
 from graflo.hq.document_caster import DocumentCaster
 from graflo.hq.ingestion_parameters import IngestionParams
 
+pytestmark = pytest.mark.heavy
+
 # Above the chunking floor, so more than one chunk is actually produced.
 N_DOCS = 500
 

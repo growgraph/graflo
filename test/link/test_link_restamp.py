@@ -22,6 +22,8 @@ from graflo.link.reconcile import reconcile
 from graflo.link.restamp import restamp_derived
 from graflo.link.statements import Statement, entity_key
 
+pytestmark = pytest.mark.heavy
+
 ZONE = "access_zones"
 
 

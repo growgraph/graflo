@@ -8,7 +8,7 @@ from graflo.architecture.refusal import Refusal, RefusalKind
 
 
 class MergeNameConflictError(Refusal):
-    """Two names denote one concept under different naming conventions.
+    """Two sides name one concept, alike or under different naming conventions.
 
     Distinct from ``MergeCanonicalConflictError`` in ``canonical.py``, which
     reports a *declared* CanonicalMap contradicting the op. This one fires on

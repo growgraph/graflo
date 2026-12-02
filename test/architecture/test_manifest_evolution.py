@@ -15,6 +15,7 @@ from graflo.architecture.evolution import (
     RemoveVerticesOp,
     apply_evolution,
 )
+from graflo.architecture.evolution.ops.accept import accept_of
 from graflo.architecture.schema.core import CoreSchema
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge, EdgeConfig
@@ -142,7 +143,7 @@ def test_merge_vertices_into_new_name() -> None:
                 into="ab",
                 # a -> b becomes a self-relation on ab; that is the outcome asserted
                 # below, so state it rather than tripping the guard.
-                allow_self_relations=True,
+                accept=accept_of("self-relation"),
             )
         ],
         bump_version=False,
@@ -169,7 +170,7 @@ def test_merge_vertices_into_existing_canonical() -> None:
                 op="merge_vertices",
                 sources=["b"],
                 into="a",
-                allow_self_relations=True,
+                accept=accept_of("self-relation"),
             )
         ],
         bump_version=False,

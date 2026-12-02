@@ -1,0 +1,38 @@
+# A small schema with a class hierarchy, for the hierarchy figure of the
+# drawing guide: no example declares subclass_of.
+schema:
+    metadata:
+        name: zoo
+    graph:
+        vertex_config:
+            vertices:
+            -   name: agent
+                properties: [id]
+                subclass_of: [iri: "http://xmlns.com/foaf/0.1/Agent"]
+            -   name: person
+                properties: [id, name]
+                subclass_of: [vertex: agent]
+            -   name: organisation
+                properties: [id, name]
+                subclass_of: [vertex: agent]
+            -   name: keeper
+                properties: [id]
+                subclass_of: [vertex: person]
+            -   name: animal
+                properties: [id, species]
+            -   name: mammal
+                properties: [id]
+                subclass_of: [vertex: animal]
+            -   name: bird
+                properties: [id]
+                subclass_of: [vertex: animal]
+            -   name: enclosure
+                properties: [id]
+                subclass_of: [iri: "http://schema.org/Place"]
+        edge_config:
+            edges:
+            -   {source: keeper, target: animal, relation: feeds}
+            -   {source: animal, target: enclosure, relation: lives_in}
+            -   {source: person, target: organisation, relation: works_for}
+ingestion_model:
+    resources: []

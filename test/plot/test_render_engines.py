@@ -108,3 +108,17 @@ def test_no_warning_when_the_layout_is_not_slow(
         )
 
     assert "may take minutes" not in caplog.text
+
+
+@pytest.mark.parametrize("engine", ["sfdp", "neato", "twopi"])
+def test_a_large_force_layout_draws_straight_edges(tmp_path, engine):
+    dot = DotGraph()
+    for i in range(render.SPLINES_UP_TO_NODES + 1):
+        dot.add_node(f"n{i}")
+    small = _graph(1, labelled=False)
+
+    large_source = draw(dot, tmp_path / "l.dot", prog=engine).read_text()
+    small_source = draw(small, tmp_path / "s.dot", prog=engine).read_text()
+
+    assert '"splines"="false"' in large_source
+    assert '"splines"="true"' in small_source

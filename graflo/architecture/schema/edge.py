@@ -715,10 +715,10 @@ class EdgeConfig(ConfigBaseModel):
 
         position = {edge.edge_id: index for index, edge in enumerate(self.edges)}
         per_edge = [
-            "same_side_pair",
-            "property_type_drift",
-            "property_drift",
-            "identity_drift",
+            "same-side-pair",
+            "property-type-drift",
+            "property-drift",
+            "identity-drift",
         ]
         findings = [
             finding
@@ -734,7 +734,7 @@ class EdgeConfig(ConfigBaseModel):
         return findings + [
             finding
             for finding in edge_inverse_findings(self)
-            if finding.kind == "partial_endpoint_pairs"
+            if finding.kind == "partial-endpoint-pairs"
         ]
 
     @model_validator(mode="after")

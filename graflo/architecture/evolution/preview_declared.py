@@ -207,7 +207,7 @@ def _vertex(
         declarations=[position],
         declared_left=declaration.left_members,
         declared_right=declaration.right_members,
-        allow=list(declaration.allow),
+        accept=list(dict.fromkeys(entry.kind for entry in declaration.accept)),
         declared_identity=declaration.identity is not None,
         derived_identity=declaration.has_derivation,
         identity=identity,

@@ -62,7 +62,7 @@ def _add_same_side() -> AddEdgesOp:
 class TestId:
     def test_the_id_ignores_the_message(self) -> None:
         a = InverseFinding(
-            kind="same_side_pair",
+            kind="same-side-pair",
             severity="conflict",
             relations=["a", "b"],
             message="x",
@@ -73,7 +73,7 @@ class TestId:
     def test_ids_are_pinned(self) -> None:
         # A changed digest moves every id a consumer has reviewed: pin it.
         a = InverseFinding(
-            kind="same_side_pair",
+            kind="same-side-pair",
             severity="conflict",
             relations=["employed_by", "employs"],
             edges=[
@@ -83,7 +83,7 @@ class TestId:
             message="",
         )
         b = InverseFinding(
-            kind="property_drift",
+            kind="property-drift",
             severity="repairable",
             relations=["a", "b"],
             message="",
@@ -92,7 +92,7 @@ class TestId:
 
     def test_the_id_changes_with_the_subject(self) -> None:
         a = InverseFinding(
-            kind="property_drift",
+            kind="property-drift",
             severity="repairable",
             relations=["a", "b"],
             message="",
@@ -103,8 +103,8 @@ class TestId:
 
 class TestReviewedList:
     def test_unsuppressible_kinds_are_refused(self) -> None:
-        with pytest.raises(ValueError, match="identity_drift:abc"):
-            check_reviewed(["same_side_pair:abc", "identity_drift:abc"])
+        with pytest.raises(ValueError, match="identity-drift:abc"):
+            check_reviewed(["same-side-pair:abc", "identity-drift:abc"])
 
     def test_a_kind_added_later_is_unsuppressible_by_default(self) -> None:
         assert "some_future_kind" not in SUPPRESSIBLE_KINDS
@@ -113,7 +113,15 @@ class TestReviewedList:
 
     def test_a_bare_kind_is_not_an_id(self) -> None:
         with pytest.raises(ValueError):
-            check_reviewed(["same_side_pair"])
+            check_reviewed(["same-side-pair"])
+
+    def test_an_old_spelling_is_refused_naming_the_new_one(self) -> None:
+        with pytest.raises(OpRefusal) as info:
+            check_reviewed(["same_side_pair:d22af6f8fc14"])
+        assert info.value.check == "unsuppressible-finding"
+        message = str(info.value)
+        assert "same_side_pair:d22af6f8fc14 (same-side-pair)" in message
+        assert "review again" in message
 
 
 class TestApplyEvolution:
@@ -123,7 +131,7 @@ class TestApplyEvolution:
         caplog.set_level(logging.WARNING)
         apply_evolution(_manifest([FORWARD]), [_add_same_side()])
         [record] = [r for r in caplog.records if "declared inverses" in r.getMessage()]
-        assert "[same_side_pair:" in record.getMessage()
+        assert "[same-side-pair:" in record.getMessage()
 
     def test_a_reviewed_finding_is_not_logged(
         self, caplog: pytest.LogCaptureFixture
@@ -140,7 +148,7 @@ class TestApplyEvolution:
 
     def test_a_reviewed_unsuppressible_kind_is_refused(self) -> None:
         with pytest.raises(OpRefusal) as info:
-            apply_evolution(_manifest([FORWARD]), [], reviewed=["identity_drift:abc"])
+            apply_evolution(_manifest([FORWARD]), [], reviewed=["identity-drift:abc"])
         assert info.value.check == "unsuppressible-finding"
 
 
@@ -149,7 +157,7 @@ class TestDelta:
         before = _manifest([FORWARD])
         after = apply_evolution(before, [_add_same_side()])
         raised = inverse_advisory_delta(before, after)
-        assert [f.kind for f in raised.new] == ["same_side_pair"]
+        assert [f.kind for f in raised.new] == ["same-side-pair"]
         silenced = inverse_advisory_delta(before, after, reviewed=[raised.new[0].id])
         assert (silenced.new, [f.id for f in silenced.reviewed]) == (
             [],
@@ -192,7 +200,7 @@ class TestAuditCli:
         self, tmp_path: pathlib.Path
     ) -> None:
         reviewed = tmp_path / "reviewed.txt"
-        reviewed.write_text("identity_drift:abc\n", encoding="utf-8")
+        reviewed.write_text("identity-drift:abc\n", encoding="utf-8")
         result = CliRunner().invoke(
             graflo,
             [
@@ -206,5 +214,5 @@ class TestAuditCli:
         assert result.exit_code == 2
 
 
-PINNED_A = "same_side_pair:d22af6f8fc14"
-PINNED_B = "property_drift:b2ff09d7e969"
+PINNED_A = "same-side-pair:94eb914e0176"
+PINNED_B = "property-drift:0dd2cb5ccb61"

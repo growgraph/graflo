@@ -10,7 +10,9 @@ Three kinds of figure:
   :data:`MANIFEST_FIGURES`, each saved in the example's ``figs/`` under the
   name its README links to;
 * manifest figures for the guide on reading a drawing, listed in
-  :data:`GUIDE_FIGURES`, saved in :data:`GUIDE_ASSETS`;
+  :data:`GUIDE_FIGURES`, saved in :data:`GUIDE_ASSETS`; drawn from the
+  examples, and from :data:`GUIDE_MANIFESTS` where no example has what a
+  figure shows;
 * the merge figures of the union and version-control examples, drawn by the
   commands their READMEs show (:data:`MERGE_COMMANDS`).
 """
@@ -28,11 +30,16 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 EXAMPLES = REPO_ROOT / "examples"
 #: Where the guide's figures go, relative to the repository root.
 GUIDE_ASSETS = Path("docs") / "assets" / "plot"
+#: Manifests drawn only for the guide, relative to the repository root.
+GUIDE_MANIFESTS = Path("docs") / "_build" / "manifests"
 
 
 @dataclass(frozen=True)
 class ManifestFigure:
-    """One ``graflo plot`` figure of an example, saved as ``figs/<out>``."""
+    """One ``graflo plot`` figure of an example, saved as ``figs/<out>``.
+
+    *example* is a directory under *source*, the examples by default.
+    """
 
     example: str
     manifest: str
@@ -40,6 +47,7 @@ class ManifestFigure:
     out: str
     part: str | None = None
     options: dict[str, object] = field(default_factory=dict)
+    source: Path = Path("examples")
 
 
 MANIFEST_FIGURES: tuple[ManifestFigure, ...] = (
@@ -96,6 +104,9 @@ GUIDE_FIGURES: tuple[ManifestFigure, ...] = (
         "resources.svg",
         part="relations",
     ),
+    ManifestFigure(
+        ".", "zoo.yaml", "hierarchy", "hierarchy.svg", source=GUIDE_MANIFESTS
+    ),
 )
 
 #: ``(example, command)``: the merge figures, drawn as the README shows,
@@ -141,7 +152,9 @@ def draw_manifest_figure(spec: ManifestFigure, figs: Path) -> Path:
 
     with tempfile.TemporaryDirectory() as scratch:
         plotter = ManifestPlotter(
-            EXAMPLES / spec.example / spec.manifest, scratch, output_format="svg"
+            REPO_ROOT / spec.source / spec.example / spec.manifest,
+            scratch,
+            output_format="svg",
         )
         getattr(plotter, f"plot_{spec.figure}")(**spec.options)
         suffix = spec.figure if spec.part is None else f"{spec.figure}.{spec.part}"

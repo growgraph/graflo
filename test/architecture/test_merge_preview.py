@@ -27,6 +27,7 @@ from graflo.architecture.evolution.ops import (
     PropertyEquivalence,
     VertexEquivalence,
 )
+from graflo.architecture.evolution.ops.accept import AcceptEntry, accept_of
 from graflo.architecture.evolution.preview import (
     MergeOutcome,
     MergePreview,
@@ -299,7 +300,7 @@ def test_a_member_the_map_merges_joins_the_group(left, right, canonical_map):
     extended = canonical_map.model_copy(
         update={
             "vertices": {**canonical_map.vertices, "Shop": "Company"},
-            "allow_merges": True,
+            "accept": [AcceptEntry(kind="map-merge")],
         }
     )
     op = MergeManifestsOp(
@@ -510,7 +511,7 @@ def _cases(canonical_map: CanonicalMap) -> dict[str, MergeManifestsOp]:
     extended = canonical_map.model_copy(
         update={
             "vertices": {**canonical_map.vertices, "Shop": "Company"},
-            "allow_merges": True,
+            "accept": [AcceptEntry(kind="map-merge")],
         }
     )
     return {
@@ -805,7 +806,7 @@ def _fallback_key_pair(
                     right="B",
                     into="Party",
                     identity=["q"],
-                    allow=["observation_fusion"],
+                    accept=accept_of("observation-fusion"),
                 )
             ]
         ),

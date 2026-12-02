@@ -115,7 +115,7 @@ graph and checks it; it never raises, so the preview reads the same result.
   Machine`), an equivalence's membership, and a `renames` entry. `union_right`
   adds edges between exact same names.
 - **Groups** are the components of the merging edges: a vocabulary sending
-  several sources to one target (acknowledged by its `allow_merges`), an
+  several sources to one target (accepted by its `accept: [map-merge]`), an
   equivalence, and `union_right`. A component holding an equivalence is a
   cluster. Its members are the closed set, and `declared_left` /
   `declared_right` keep the ones the equivalences name.
@@ -198,7 +198,7 @@ translated on read by `lift_recorded_merge_op` in `merge_commit.py`.
 | `into` differing from the vocabulary's name | `into`, with a note |
 | a vocabulary entry whose source is an `into` | dangling, with a hint to set `into` instead |
 | satisfied: source absent, target present | no-op, a `satisfied` note |
-| dangling | one finding per entry; dropped and logged with `allow_dangling_entries` |
+| dangling | one finding per entry; dropped and logged when `accept` lists `dangling-entry` |
 | `properties` keyed by a merged name | refused; the map is keyed by the source type |
 | `properties` renaming a field the member does not declare, or onto a field it keeps | refused; a property rename cannot merge two fields |
 | a property equivalence renaming a canonical attribute | `property-retarget` |
@@ -218,9 +218,9 @@ runtime fuses on: a vertex step stores at its `role` sub-slot when it has one
 and at the bare level otherwise, and a router at its `role` (or `type_field`).
 Both guards are judged per group and per side in the naming pass, on that
 side's manifest before the relabel (`merge_self_relations`, `merge_fused_slots`
-in `apply.py`). A group accepts what one of its equivalences lists in `allow`.
-A side's vocabulary accepts, through `allow_self_relations` and
-`allow_observation_fusion`, only the merges it makes itself. The per-side
+in `apply.py`). A group accepts what one of its equivalences lists in `accept`.
+A side's vocabulary accepts, through its own `accept`, only the merges it
+makes itself. The per-side
 `CanonicalizeOp` then sets both flags, since the judgement is already made.
 
 ## Words for combining things
@@ -232,9 +232,9 @@ Five verbs recur in the code, in seven senses:
 | merge | join two manifests of unrelated lineage by declared equivalence (the union) | `merge_manifests`, `MergeManifestsOp` |
 | union | assemble two collections by name: the outer step | `_union_transforms`, `_union_schema`, `_union_bindings` |
 | merge | combine the two definitions one name has, refusing conflicts: the inner step | `merge_vertex_models`, `merge_edge_pair`, `merge_semantics` |
-| merge (collapse) | send several distinct types or relations to one name | `MergeVerticesOp`, `MergeEdgesOp`, `CanonicalMap.allow_merges` |
+| merge (collapse) | send several distinct types or relations to one name | `MergeVerticesOp`, `MergeEdgesOp`, a `CanonicalMap` accepting `map-merge` |
 | merge3 | reconcile two descendants of a common ancestor | `merge_commits`, `merge_three_way`, `MergeResult`, `MergeConflict` |
-| fuse | two records becoming one node when cast | `allow_observation_fusion`, a derived identity |
+| fuse | two records becoming one node when cast | `accept: [observation-fusion]`, a derived identity |
 | collapse | group members arriving at their merged name | `VertexEquivalence`, `CanonicalizeOp` |
 
 Union and merge are the two levels of one operation: the union walks the names,
@@ -247,7 +247,7 @@ earlier, so the two lists only concatenate.
 Collapse and merge at a name share one implementation: `merge_vertex_models` is
 called by both `MergeVerticesOp` and the union, because at the field level they
 are the same work. What differs is the author's claim about the inputs: an
-equivalence's member list, or a vocabulary's `allow_merges`.
+equivalence's member list, or a vocabulary's `accept: [map-merge]`.
 
 Inside `evolution/merge3.py` and `plot/merge3.py`, a bare "merge" is the
 three-way merge; everywhere else it is the union. The qualifier is spelled out
@@ -263,10 +263,18 @@ The names follow the generic model-management operators: Merge takes two
 models plus correspondences, and Compose takes two mappings. `compose` names
 one thing in the package, `compose_canonical_maps`.
 
+Every refusal kind's layer and remedies live in `REFUSAL_KINDS`
+(`graflo/architecture/refusal.py`), and each model taking `accept` declares
+the kinds it may name in `ACCEPTABLE`; the [Refusal
+kinds](../concepts/schema/refusal_kinds.md) page is generated from both, and
+`test/architecture/test_refusal_rules.py` keeps them consistent.
+
 Some unary ops accept a second spelling (`vertices` for `renames` on
-`rename_vertices`, `allow_row_fusion` on `merge_vertices`, for example); each
-alias is listed in the field's description. `MergeManifestsOp` accepts none: a
-removed key is refused with its replacement named.
+`rename_vertices`, for example); each alias is listed in the field's
+description. A removed key (`allow`, the `allow_*` flags,
+`override_relation_semantics`) is refused with its `accept` replacement named
+in an authored document, and translated in a recorded one: a commit's ops and
+a merge recipe are lifted when loaded, so stored histories replay.
 
 ## How the preview stays complete
 

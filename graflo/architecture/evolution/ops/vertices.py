@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, ClassVar, Literal
 
 from pydantic import AliasChoices, model_validator
 from pydantic import Field as PydanticField
 
 from graflo.architecture.base import ConfigBaseModel
+from graflo.architecture.refusal import RefusalKind
 from graflo.architecture.schema.vertex import (
     Field,
     Vertex,
 )
 
+from .accept import AcceptEntry, check_acceptable, refuse_removed_keys
 from .validation import (
     validate_merge_sources,
     validate_rename_map_is_injective,
@@ -50,30 +52,39 @@ class MergeVerticesOp(ConfigBaseModel):
             "merged into it. If it does not exist, a new vertex is built from all sources."
         ),
     )
-    allow_self_relations: bool = PydanticField(
-        default=False,
+    accept: list[AcceptEntry] = PydanticField(
+        default_factory=list,
         description=(
-            "Accept edges whose endpoints both land on ``into``. A self-relation makes "
-            "both endpoints share one accumulator slot, so assembly merges observations "
-            "that were previously separate nodes. Rejected unless set."
+            "Consequences of the merge it accepts; refused unless listed. "
+            "`self-relation`: an edge whose endpoints both land on ``into``, so "
+            "both endpoints share one accumulator slot and assembly merges "
+            "observations that were separate nodes. `observation-fusion`: "
+            "pipelines whose sources land in one accumulator slot (the same "
+            "level and ``role``, or both bare), fusing into one node what one "
+            "document emitted as two observations; steps with distinct "
+            "``role``s never share a slot."
         ),
     )
-    allow_observation_fusion: bool = PydanticField(
-        default=False,
-        validation_alias=AliasChoices("allow_observation_fusion", "allow_row_fusion"),
-        description=(
-            "Accept resource pipelines whose sources land in one accumulator slot — "
-            "the same level and the same ``role``, or both bare. Those steps then "
-            "write to one slot, fusing into one node what a single source document "
-            "emitted as two vertex observations. Same-level steps with distinct "
-            "``role``s never share a slot and need no acknowledgement. Rejected "
-            "unless set. ``allow_row_fusion`` is accepted as a legacy alias."
-        ),
+
+    #: The refusal kinds a vertex merge's ``accept`` may name.
+    ACCEPTABLE: ClassVar[frozenset[RefusalKind]] = frozenset(
+        {"self-relation", "observation-fusion"}
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_removed_flags(cls, data: Any) -> Any:
+        refuse_removed_keys(
+            data,
+            ("allow_self_relations", "allow_observation_fusion", "allow_row_fusion"),
+            site="merge_vertices",
+        )
+        return data
 
     @model_validator(mode="after")
     def _validate_sources(self) -> MergeVerticesOp:
         validate_merge_sources(self.sources, self.into, kind="merge_vertices")
+        check_acceptable(self.accept, self.ACCEPTABLE, site="merge_vertices")
         return self
 
 

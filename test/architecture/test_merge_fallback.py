@@ -343,7 +343,7 @@ class TestSameSideMembers:
                         "into": "Equipment",
                         "identity": ["serial"],
                         "fallback": "own_key",
-                        "allow": ["observation_fusion"],
+                        "accept": ["observation-fusion"],
                         **extra,
                     }
                 ]
@@ -469,7 +469,7 @@ class TestNothingIsKeyedSilently:
                 "canonical_maps": {
                     "left": {
                         "vertices": {"Machine": "Equipment", "Bench": "Equipment"},
-                        "allow_merges": True,
+                        "accept": ["map-merge"],
                     }
                 },
                 "vertex_equivalences": [

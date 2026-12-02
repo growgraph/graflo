@@ -740,7 +740,7 @@ def _describe(preview: MergePreview, cluster: PreviewCluster) -> dict[str, Any]:
         "declared": {"left": declared_left, "right": declared_right},
         "joined_by_vocabulary": [m for m in cluster.left if m not in declared_left]
         + [m for m in cluster.right if m not in declared_right],
-        "allow": cluster.allow,
+        "accept": cluster.accept,
         "identity": _identity_text(cluster),
         "lookups": [
             {
@@ -814,8 +814,8 @@ def _summary(
             lines.append(
                 f"- `into: {entry['declared_into']}` resolves to `{entry['into']}`."
             )
-        if entry["allow"]:
-            lines.append(f"- Allows: {', '.join(entry['allow'])}.")
+        if entry["accept"]:
+            lines.append(f"- Accepts: {', '.join(entry['accept'])}.")
         if entry["identity"]:
             lines.append(f"- {entry['identity']}")
         for resource, path in entry.get("derive_at", {}).items():

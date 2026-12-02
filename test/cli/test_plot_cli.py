@@ -5,6 +5,7 @@ from __future__ import annotations
 import pathlib
 
 import click
+import yaml
 from click.testing import CliRunner
 
 from graflo.cli.main import graflo
@@ -59,7 +60,10 @@ def test_default_figures_leave_out_relations(monkeypatch, tmp_path):
     result = CliRunner().invoke(plot, [str(MANIFEST), "-o", str(tmp_path)])
 
     assert result.exit_code == 0, result.output
-    assert {name.split(".")[1] for name in drawn} == set(DEFAULT_FIGURES)
+    # The example declares no subclass_of, so there is no hierarchy to draw.
+    assert {name.split(".")[1] for name in drawn} == set(DEFAULT_FIGURES) - {
+        "hierarchy"
+    }
     assert "relations" not in DEFAULT_FIGURES
     # One file per resource, the resource named as the last part.
     assert "hr.resources.people.pdf" in drawn
@@ -101,3 +105,87 @@ def test_plot_is_a_graflo_subcommand():
     assert result.exit_code == 0, result.output
     assert "--prune-leaves" in result.output
     assert "--group-by-level" in result.output
+
+
+HIERARCHY = {
+    "schema": {
+        "metadata": {"name": "zoo"},
+        "graph": {
+            "vertex_config": {
+                "vertices": [
+                    {"name": "animal", "properties": ["id"]},
+                    {
+                        "name": "bird",
+                        "properties": ["id"],
+                        "subclass_of": [{"vertex": "animal"}],
+                    },
+                ]
+            },
+            "edge_config": {"edges": []},
+        },
+    },
+    "ingestion_model": {"resources": []},
+}
+
+
+def _hierarchy_manifest(tmp_path: pathlib.Path) -> pathlib.Path:
+    path = tmp_path / "zoo.yaml"
+    path.write_text(yaml.safe_dump(HIERARCHY), encoding="utf-8")
+    return path
+
+
+def test_hierarchy_is_drawn_by_default_with_twopi_around_the_root(
+    monkeypatch, tmp_path
+):
+    calls: list[tuple[str, str, str]] = []
+
+    def _draw(dot, path, *, prog="dot", **kwargs):
+        calls.append((pathlib.Path(path).name, prog, dot.graph_attr.get("root", "")))
+        return pathlib.Path(path)
+
+    monkeypatch.setattr(plotter_module, "draw", _draw)
+
+    result = CliRunner().invoke(
+        plot,
+        [str(_hierarchy_manifest(tmp_path)), "-o", str(tmp_path), "--root", "bird"],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert ("zoo.hierarchy.pdf", "twopi", "vertex:bird") in calls
+
+
+def test_only_hierarchy_on_a_schema_without_one_is_refused(monkeypatch, tmp_path):
+    drawn = _record_drawn(monkeypatch)
+
+    result = CliRunner().invoke(
+        plot, [str(MANIFEST), "-o", str(tmp_path), "--only", "hierarchy"]
+    )
+
+    assert result.exit_code == 2
+    assert "declares no subclass_of" in result.output
+    assert "--engine twopi" in result.output
+    assert drawn == []
+
+
+def test_an_unknown_root_is_refused(monkeypatch, tmp_path):
+    _record_drawn(monkeypatch)
+
+    result = CliRunner().invoke(
+        plot,
+        [str(_hierarchy_manifest(tmp_path)), "-o", str(tmp_path), "--root", "fish"],
+    )
+
+    assert result.exit_code == 2
+    assert "'fish' is not a vertex type" in result.output
+
+
+def test_unflatten_needs_the_dot_engine(monkeypatch, tmp_path):
+    _record_drawn(monkeypatch)
+
+    result = CliRunner().invoke(
+        plot,
+        [str(MANIFEST), "-o", str(tmp_path), "--unflatten", "--engine", "sfdp"],
+    )
+
+    assert result.exit_code == 2
+    assert "--unflatten" in result.output

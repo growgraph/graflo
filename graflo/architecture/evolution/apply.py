@@ -128,6 +128,7 @@ from .ops import (
     SetVertexSemanticsOp,
     SetVertexSubclassOfOp,
 )
+from .ops.accept import accepts
 from .pipeline_dicts import pipeline_from_dicts, pipeline_to_dicts
 from .project import compute_projection
 from .refusal_subjects import edge_subject, prop_subject
@@ -795,26 +796,26 @@ def apply_merge_vertices(
         merged=into,
         mapping=m,
     )
-    if self_relations and not op.allow_self_relations:
+    if self_relations and not accepts(op.accept, "self-relation", (into,)):
         raise OpRefusal(
             f"merge_vertices: merging {sorted(sset)} into {into!r} turns edges into "
             f"self-relations: {self_relations}. Both endpoints then share one "
             "accumulator slot, so assembly merges observations that were separate "
             "nodes. "
-            "Remove or retarget those edges first, or set allow_self_relations=true "
-            "to accept the self-relation.",
+            "Remove or retarget those edges first, or add `accept: [self-relation]` "
+            "to accept it.",
             check="self-relation",
             subjects=_self_relation_subjects(before_edges, m),
         )
-    if fused_levels and not op.allow_observation_fusion:
+    if fused_levels and not accepts(op.accept, "observation-fusion", (into,)):
         raise OpRefusal(
             f"merge_vertices: merging {sorted(sset)} into {into!r} leaves pipeline "
             f"slots producing {into!r} more than once: {fused_levels}. Steps at "
             "one level share an accumulator slot unless they carry distinct "
             "`role`s, so one document that yields both fuses them into a single "
             "node. Give each step its own `role` (and address it from the edge "
-            "with `source_role` / `target_role`), split the resource, or set "
-            "allow_observation_fusion=true if fusing them is the intent.",
+            "with `source_role` / `target_role`), split the resource, or add "
+            "`accept: [observation-fusion]` if fusing them is the intent.",
             check="observation-fusion",
             subjects=(into,),
         )
@@ -1121,18 +1122,17 @@ def apply_canonicalize(manifest: GraphManifest, op: CanonicalizeOp) -> None:
                 mapping=vertex_map,
             )
             sources = sorted(m for m in vertex_groups[target] if m != target)
-            if self_relations and not op.allow_self_relations:
+            if self_relations and not accepts(op.accept, "self-relation", (target,)):
                 raise OpRefusal(
                     f"canonicalize: merging {sources} into {target!r} turns edges "
                     f"into self-relations: {self_relations}. Both endpoints then "
                     "share one accumulator slot, so assembly merges observations "
                     "that were separate nodes. Remove or retarget those edges "
-                    "first, or set allow_self_relations=true to accept the "
-                    "self-relation.",
+                    "first, or add `accept: [self-relation]` to accept it.",
                     check="self-relation",
                     subjects=_self_relation_subjects(before_edges, vertex_map),
                 )
-            if fused_levels and not op.allow_observation_fusion:
+            if fused_levels and not accepts(op.accept, "observation-fusion", (target,)):
                 raise OpRefusal(
                     f"canonicalize: merging {sources} into {target!r} leaves "
                     f"pipeline slots producing {target!r} more than once: "
@@ -1140,8 +1140,8 @@ def apply_canonicalize(manifest: GraphManifest, op: CanonicalizeOp) -> None:
                     "slot unless they carry distinct `role`s, so one document "
                     "that yields both fuses them into a single node. Give each "
                     "step its own `role` (and address it from the edge with "
-                    "`source_role` / `target_role`), split the resource, or set "
-                    "allow_observation_fusion=true if fusing them is the intent.",
+                    "`source_role` / `target_role`), split the resource, or add "
+                    "`accept: [observation-fusion]` if fusing them is the intent.",
                     check="observation-fusion",
                     subjects=(target,),
                 )
@@ -2847,13 +2847,6 @@ def _inverse_advisories(manifest: GraphManifest) -> list[InverseFinding]:
     return schema.core_schema.edge_config.inverse_advisory_findings()
 
 
-def _check_reviewed(reviewed: Collection[str]) -> None:
-    try:
-        check_reviewed(reviewed)
-    except ValueError as exc:
-        raise OpRefusal(str(exc), check="unsuppressible-finding") from exc
-
-
 def inverse_advisory_delta(
     before: GraphManifest,
     after: GraphManifest,
@@ -2869,7 +2862,7 @@ def inverse_advisory_delta(
         OpRefusal: ``unsuppressible-finding`` when *reviewed* names a finding
             kind that cannot be silenced.
     """
-    _check_reviewed(reviewed)
+    check_reviewed(reviewed)
     return inverse_findings_delta(
         _inverse_advisories(before), _inverse_advisories(after), reviewed=reviewed
     )
@@ -2933,7 +2926,7 @@ def apply_evolution(
         OpRefusal: ``unsuppressible-finding`` when *reviewed* names a finding
             kind that cannot be silenced.
     """
-    _check_reviewed(reviewed)
+    check_reviewed(reviewed)
     out = manifest.model_copy(deep=True)
     for op in ops:
         _apply_one(out, op)

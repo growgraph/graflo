@@ -279,10 +279,12 @@ def _resolve_schema_collisions(
 
     if name_conflict == "error":
         if exact:
-            raise ValueError(
+            raise MergeNameConflictError(
                 f"merge_manifests: {kind} name collision on "
                 f"{sorted(exact)!r}; provide a {equivalence_hint} or set "
-                "name_conflict='prefix_right'"
+                "name_conflict='prefix_right'",
+                check="exact-collision",
+                subjects=tuple(sorted(exact)),
             )
         if near:
             pairs = ", ".join(f"{left!r} / {right!r}" for left, right in near)
@@ -1908,8 +1910,7 @@ def _merge_manifests(
     semantics = resolve_relation_semantics(
         resolution.declared,
         {"left": post_left, "right": post_right},
-        override=op.override_relation_semantics,
-        allow_dangling=op.allow_dangling_entries,
+        accept=op.accept,
     )
     rekeyed: set[str] = set()
     derived: set[str] = set()

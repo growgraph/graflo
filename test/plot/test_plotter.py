@@ -109,6 +109,7 @@ def _build_plotter(
     plotter.output_dpi = None
     plotter.fig_path = "."
     plotter.engine = "dot"
+    plotter.unflatten = False
     plotter.name = "test_schema"
     cast(Any, plotter).schema = SimpleNamespace(
         metadata=SimpleNamespace(name="test_schema"),

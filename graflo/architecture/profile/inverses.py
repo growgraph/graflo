@@ -261,7 +261,7 @@ def _ingestion_findings(
                 certain = all(view.static_edge_id is not None for view in steps)
                 findings.append(
                     InverseFinding(
-                        kind="unfed_inverse",
+                        kind="unfed-inverse",
                         severity="repairable",
                         relations=[relation, inverse],
                         edges=forward_ids,
@@ -277,7 +277,7 @@ def _ingestion_findings(
             elif feeding == "emit_inverse" and steps:
                 findings.append(
                     InverseFinding(
-                        kind="unfed_inverse",
+                        kind="unfed-inverse",
                         severity="repairable",
                         relations=[relation, inverse],
                         edges=forward_ids,
@@ -301,7 +301,7 @@ def _ingestion_findings(
                 if not live:
                     findings.append(
                         InverseFinding(
-                            kind="idle_emit_inverse",
+                            kind="idle-emit-inverse",
                             severity="repairable",
                             relations=sorted(written or ()),
                             steps=[_address(resource, view)],
@@ -319,7 +319,7 @@ def _ingestion_findings(
                     if twin:
                         findings.append(
                             InverseFinding(
-                                kind="double_fed",
+                                kind="double-fed",
                                 severity="note",
                                 relations=[static[2], paired[static[2]]],
                                 edges=[static, mirror],
@@ -339,7 +339,7 @@ def _ingestion_findings(
             ):
                 findings.append(
                     InverseFinding(
-                        kind="orphan_inverse_step",
+                        kind="orphan-inverse-step",
                         severity="conflict",
                         relations=sorted(written),
                         steps=[_address(resource, view)],

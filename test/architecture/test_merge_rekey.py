@@ -38,6 +38,7 @@ from graflo.architecture.evolution import (
     apply_evolution,
     merge_manifests,
 )
+from graflo.architecture.evolution.ops.accept import accept_of
 from graflo.architecture.evolution.preview import preview_merge
 from graflo.architecture.evolution.rewrite import collect_endpoint_selectors
 from graflo.hq.document_caster import DocumentCaster
@@ -153,7 +154,8 @@ def _merge(
         right if right is not None else _side_b(),
         MergeManifestsOp(
             vertex_equivalences=[
-                e.model_copy(update={"allow": ["self_relations"]}) for e in equivalences
+                e.model_copy(update={"accept": accept_of("self-relation")})
+                for e in equivalences
             ],
             canonical_maps={"left": CanonicalMap(vertices={"Ap": "Zp"})},
         ),
@@ -461,7 +463,7 @@ class TestDigestField:
                         into="Z",
                         identity=["x_id", "y_id"],
                         digest_field=digest_field,
-                        allow=["self_relations"],
+                        accept=accept_of("self-relation"),
                     )
                 ],
                 canonical_maps={"left": CanonicalMap(vertices={"Ap": "Zp"})},
@@ -615,7 +617,7 @@ class TestResourcesOutsideTheDerivedBranches:
                                     r_y=DerivationSpec(input=["cname"]),
                                 ),
                             ],
-                            allow=["self_relations"],
+                            accept=accept_of("self-relation"),
                         )
                     ]
                 ),
@@ -833,7 +835,7 @@ def _asset_op(
                     "right": "R",
                     "into": "Asset",
                     "digest_field": "asset_key",
-                    "allow": ["observation_fusion"],
+                    "accept": ["observation-fusion"],
                     "derive": {
                         "phys_a": {
                             "left_resource_A": {"input": ["left_attr_a"]},
@@ -1152,7 +1154,7 @@ def _merge_routed(
                         right="Y",
                         into="Z",
                         identity=_derived_identity(),
-                        allow=["self_relations"],
+                        accept=accept_of("self-relation"),
                     )
                 ],
                 "router_scope": router_scope,
@@ -1252,7 +1254,7 @@ class TestOpenRoutersInResourceOrder:
                             right="Y",
                             into="Z",
                             identity=_derived_identity(),
-                            allow=["self_relations"],
+                            accept=accept_of("self-relation"),
                         )
                     ],
                     "router_scope": "union",
@@ -1391,7 +1393,7 @@ class TestRoutedReferences:
                         right="Y",
                         into="Z",
                         identity=["x_id", "y_id"],
-                        allow=["self_relations"],
+                        accept=accept_of("self-relation"),
                     )
                 ],
             ),
@@ -1469,7 +1471,7 @@ def test_a_link_table_attaches_the_merged_class_in_both_roles() -> None:
                     right="Y",
                     into="Z",
                     identity=_derived_identity(),
-                    allow=["self_relations"],
+                    accept=accept_of("self-relation"),
                 )
             ]
         ),
@@ -1616,7 +1618,7 @@ def _preview(
                     into="Z",
                     identity=identity,
                     fallback=fallback,
-                    allow=["self_relations"],
+                    accept=accept_of("self-relation"),
                 )
             ],
             canonical_maps={"left": CanonicalMap(vertices={"Ap": "Zp"})},
@@ -1658,7 +1660,7 @@ def test_a_merge_that_pins_a_left_reference_is_recordable() -> None:
                 into="Z",
                 identity=_derived_identity(),
                 fallback="own_key",
-                allow=["self_relations"],
+                accept=accept_of("self-relation"),
             )
         ],
         canonical_maps={"left": CanonicalMap(vertices={"Ap": "Zp"})},
@@ -1867,7 +1869,7 @@ def _on_postgres(side: GraphManifest) -> GraphManifest:
 def _long_origin_op(left_origin: str) -> MergeManifestsOp:
     """``X ~ Y`` re-keyed on ``name``, the left's demoted key named by *left_origin*."""
     return MergeManifestsOp(
-        vertex_equivalences=[_rekey(allow=["self_relations"])],
+        vertex_equivalences=[_rekey(accept=accept_of("self-relation"))],
         origins={"left": left_origin, "right": "b"},
     )
 
@@ -1876,7 +1878,7 @@ def _two_clusters(left_origin: str | None = None) -> MergeManifestsOp:
     """``X ~ Y`` re-keyed on ``name``, and ``W ~ V`` on their shared key."""
     return MergeManifestsOp(
         vertex_equivalences=[
-            _rekey(allow=["self_relations"]),
+            _rekey(accept=accept_of("self-relation")),
             VertexEquivalence(left="W", right="V", into="U", identity=["w_id"]),
         ],
         origins=None if left_origin is None else {"left": left_origin, "right": "b"},
@@ -1925,7 +1927,7 @@ class TestOriginNaming:
                         into="Z",
                         identity=["name"],
                         properties=[NAME_EQUIVALENCE],
-                        allow=["observation_fusion"],
+                        accept=accept_of("observation-fusion"),
                     )
                 ]
             ),
@@ -1958,7 +1960,7 @@ class TestOriginNaming:
                             into="Z",
                             identity=["name"],
                             properties=[NAME_EQUIVALENCE],
-                            allow=["observation_fusion"],
+                            accept=accept_of("observation-fusion"),
                         )
                     ]
                 ),
@@ -1987,7 +1989,7 @@ class TestOriginNaming:
                             identity=["lid", "y_id"],
                             key_spaces={"left": {"X": "one", "W": "two"}},
                             properties=[NAME_EQUIVALENCE],
-                            allow=["observation_fusion"],
+                            accept=accept_of("observation-fusion"),
                         )
                     ]
                 ),
@@ -2083,7 +2085,7 @@ class TestOriginNaming:
             _side_a(),
             _side_b(),
             MergeManifestsOp(
-                vertex_equivalences=[_rekey(allow=["self_relations"])],
+                vertex_equivalences=[_rekey(accept=accept_of("self-relation"))],
                 origins={"left": "maint", "right": "sens"},
             ),
             bump_version=False,
@@ -2124,7 +2126,7 @@ class TestOriginNaming:
                 _side_a(),
                 _side_b(),
                 MergeManifestsOp(
-                    vertex_equivalences=[_rekey(allow=["self_relations"])],
+                    vertex_equivalences=[_rekey(accept=accept_of("self-relation"))],
                     origins={"left": origin, "right": "b"},
                 ),
             )
@@ -2150,7 +2152,7 @@ class TestOriginNaming:
                         _rekey(
                             identity=[_name_key()],
                             fallback="own_key",
-                            allow=["self_relations"],
+                            accept=accept_of("self-relation"),
                         )
                     ],
                     origins={"left": "1abc", "right": "b"},
@@ -2171,7 +2173,7 @@ class TestOriginNaming:
                         identity=[_name_key()],
                         fallback="own_key",
                         key_spaces={"left": {"X": "a"}},
-                        allow=["self_relations"],
+                        accept=accept_of("self-relation"),
                     )
                 ],
                 origins={"left": "1abc", "right": "b"},
@@ -2216,7 +2218,7 @@ class TestOriginNaming:
                             NAME_EQUIVALENCE,
                             PropertyEquivalence(left="x_id", right="y_id", into="x_id"),
                         ],
-                        allow=["self_relations"],
+                        accept=accept_of("self-relation"),
                     )
                 ],
                 canonical_maps={"left": CanonicalMap(vertices={"Ap": "Zp"})},
@@ -2310,7 +2312,7 @@ class TestOriginNaming:
             _side_a(),
             _side_b(),
             MergeManifestsOp(
-                vertex_equivalences=[_rekey(allow=["self_relations"])],
+                vertex_equivalences=[_rekey(accept=accept_of("self-relation"))],
                 canonical_maps={
                     "left": CanonicalMap(
                         vertices={"Ap": "Zp"}, properties={"X": {"x_id": "x_id"}}
@@ -2327,7 +2329,7 @@ class TestOriginNaming:
                 _side_a(),
                 _side_b(),
                 MergeManifestsOp(
-                    vertex_equivalences=[_rekey(allow=["self_relations"])],
+                    vertex_equivalences=[_rekey(accept=accept_of("self-relation"))],
                     origins={"left": "", "right": "b"},
                 ),
             )

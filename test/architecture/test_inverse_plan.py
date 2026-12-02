@@ -195,7 +195,7 @@ class TestRealize:
         )
         assert plan.ops == []
         assert [s.code for s in plan.skipped] == ["conflicting"]
-        assert [f.kind for f in plan.remaining] == ["same_side_pair"]
+        assert [f.kind for f in plan.remaining] == ["same-side-pair"]
 
     def test_the_plan_does_not_change_the_manifest_it_was_given(self) -> None:
         manifest = _manifest({"rows": {"pipeline": [*VERTICES, STEP]}})
@@ -264,7 +264,7 @@ class TestRepair:
         keyed = {**FORWARD, "properties": ["since"]}
         plan = plan_repair_inverses(_manifest(edges=[keyed, drifted]))
         assert plan.ops == []
-        assert [f.kind for f in plan.remaining] == ["identity_drift"]
+        assert [f.kind for f in plan.remaining] == ["identity-drift"]
 
     def test_a_clean_manifest_needs_nothing(self) -> None:
         plan = plan_repair_inverses(_manifest())

@@ -14,6 +14,7 @@ from graflo.architecture.evolution import (
     MergeManifestsOp,
     merge_manifests,
 )
+from graflo.architecture.evolution.ops.accept import accept_of
 
 
 def _manifest(
@@ -75,7 +76,11 @@ def _merge(
     op = MergeManifestsOp(
         name_conflict="union_right",
         **_op(**vocab),
-        override_relation_semantics=list(override),
+        accept=(
+            [{"kind": "semantics-conflict", "subjects": list(override)}]
+            if override
+            else []
+        ),
     )
     return merge_manifests(left, right, op)
 
@@ -136,8 +141,7 @@ class TestASideDeclaresAnotherInverse:
             _merge(*self._sides(), inverses={"owns": "owned_by"})
         message = _refusal(info)
         assert "left side pairs 'holds' with 'owns'" in message
-        assert "add 'owns' to override_relation_semantics" in message
-        assert "override_relation_semantics" in message
+        assert "force: accept {kind: semantics-conflict, subjects: [owns]}" in message
 
     def test_forced_drops_the_side_declaration(self) -> None:
         merged = _merge(
@@ -226,7 +230,7 @@ class TestDanglingAndStale:
         op = MergeManifestsOp(
             name_conflict="union_right",
             canonical_maps={"both": CanonicalMap(symmetric=["married_to"])},
-            allow_dangling_entries=True,
+            accept=accept_of("dangling-entry"),
         )
         merged = merge_manifests(_manifest("l", [OWNS]), _manifest("r", []), op)
         assert _table(merged) == (set(), [])
@@ -243,7 +247,8 @@ class TestDanglingAndStale:
 
     def test_an_override_without_any_vocabulary_is_refused(self) -> None:
         op = MergeManifestsOp(
-            name_conflict="union_right", override_relation_semantics=["owns"]
+            name_conflict="union_right",
+            accept=[{"kind": "semantics-conflict", "subjects": ["owns"]}],
         )
         with pytest.raises(MergeCanonicalConflictError):
             merge_manifests(_manifest("l", [OWNS]), _manifest("r", []), op)

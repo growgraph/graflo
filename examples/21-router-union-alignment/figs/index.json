@@ -45,7 +45,7 @@
             "joined_by_vocabulary": [
                 "ProductionLine"
             ],
-            "allow": [],
+            "accept": [],
             "identity": "Keyed by a funnel: a record tries 3 branches in order and the first it completes is digested into `id`. Each member's own key becomes a lookup.",
             "lookups": [
                 {

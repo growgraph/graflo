@@ -55,6 +55,7 @@ plugins:
         scripts:
         -   docs/_build/gen_pages.py
         -   docs/_build/gen_examples.py
+        -   docs/_build/gen_refusals.py
 -   literate-nav
 -   table-reader: []
 -   mkdocstrings:
@@ -96,6 +97,7 @@ nav:
         -   Backend indexes: concepts/schema/backend_indexes.md
         -   Manifest evolution: concepts/schema/manifest_evolution.md
         -   Merging manifests: concepts/schema/merging_manifests.md
+        -   Refusal kinds: concepts/schema/refusal_kinds.md
         -   Version control: concepts/schema/versioning.md
         -   Live schema drift: concepts/schema/live_drift.md
         -   Aspects: concepts/schema/aspects.md

@@ -171,7 +171,7 @@ def test_dry_run_writes_nothing(tmp_path: pathlib.Path) -> None:
 
 def test_repair_feeds_an_inverse_nobody_was_feeding(tmp_path: pathlib.Path) -> None:
     source = _write(tmp_path, edges=[FORWARD, INVERSE], infer_edges=False)
-    assert "unfed_inverse" in _run("audit", str(source)).output
+    assert "unfed-inverse" in _run("audit", str(source)).output
 
     out = tmp_path / "out.yaml"
     result = _run("repair", str(source), "-o", str(out))
@@ -233,7 +233,7 @@ def test_the_shipped_example_audits_as_its_readme_says() -> None:
     assert result.exit_code == 0, result.output
     assert "alumnus_of <-> has_alumnus: declared" in result.output
     assert "fed in registry: none" in result.output
-    for kind in ("property_drift", "undirected_not_symmetric", "unfed_inverse"):
+    for kind in ("property-drift", "undirected-not-symmetric", "unfed-inverse"):
         assert f"[{kind}]" in result.output
 
 

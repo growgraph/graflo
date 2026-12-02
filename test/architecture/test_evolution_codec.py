@@ -23,7 +23,13 @@ from graflo.architecture.evolution.codec import (
     ops_to_dicts,
     ops_to_yaml_str,
 )
-from graflo.architecture.evolution.ops import ManifestOp, MergeManifestsOp
+from graflo.architecture.evolution.commit import Commit
+from graflo.architecture.evolution.ops import (
+    CanonicalizeOp,
+    ManifestOp,
+    MergeManifestsOp,
+    MergeVerticesOp,
+)
 from graflo.architecture.graph_types import EdgeDirection
 
 #: One canonical payload per op, keyed by discriminator.
@@ -653,36 +659,72 @@ class TestMergeExclusion:
         assert is_revision_op(MergeManifestsOp()) is False
 
 
-class TestLegacyFieldAliases:
-    """Recorded revisions predate the ``row`` → ``observation`` rename.
+class TestRemovedAcknowledgementFlags:
+    """``allow_*`` flags became ``accept`` entries.
 
-    ``allow_row_fusion`` named the wrong unit — a pipeline level produces
-    *observations* at a ``LocationIndex``, not rows — but a stored change set
-    written before the rename must still load, and must round-trip out under
-    the new spelling.
+    An authored op with a removed flag is refused, naming the entry to write; a
+    recorded one (a commit's ops) is history and is translated.
     """
 
-    def test_merge_vertices_accepts_allow_row_fusion(self) -> None:
-        (op,) = ops_from_dicts(
-            [
-                {
-                    "op": "merge_vertices",
-                    "sources": ["shop"],
-                    "into": "company",
-                    "allow_row_fusion": True,
-                }
-            ]
+    @pytest.mark.parametrize(
+        ("payload", "replacement"),
+        [
+            (
+                {"op": "merge_vertices", "allow_row_fusion": True},
+                r"accept: \[observation-fusion\]",
+            ),
+            (
+                {"op": "merge_vertices", "allow_self_relations": True},
+                r"accept: \[self-relation\]",
+            ),
+            ({"op": "canonicalize", "allow_merges": True}, r"accept: \[map-merge\]"),
+        ],
+    )
+    def test_an_authored_op_is_refused_naming_the_entry(
+        self, payload: dict, replacement: str
+    ) -> None:
+        base = {"sources": ["shop"], "into": "company"}
+        with pytest.raises(ValueError, match=replacement):
+            ops_from_dicts(
+                [{**(base if payload["op"] == "merge_vertices" else {}), **payload}]
+            )
+
+    def test_a_recorded_op_is_lifted(self) -> None:
+        commit = Commit.model_validate(
+            {
+                "id": "c" * 12,
+                "parents": ["p" * 12],
+                "tree": "t" * 12,
+                "tree_before": "b" * 12,
+                "ops": [
+                    {
+                        "op": "merge_vertices",
+                        "sources": ["shop"],
+                        "into": "company",
+                        "allow_row_fusion": True,
+                        "allow_self_relations": False,
+                    },
+                    {
+                        "op": "canonicalize",
+                        "vertices": {"shop": "company", "company": "company"},
+                        "allow_merges": True,
+                    },
+                ],
+            }
         )
-        assert op.allow_observation_fusion is True
-        payload = ops_to_dicts([op])[0]
-        assert payload["allow_observation_fusion"] is True
-        assert "allow_row_fusion" not in payload
+        merge, relabel = commit.ops
+        assert isinstance(merge, MergeVerticesOp)
+        assert isinstance(relabel, CanonicalizeOp)
+        assert [entry.kind for entry in merge.accept] == ["observation-fusion"]
+        assert [entry.kind for entry in relabel.accept] == ["map-merge"]
+        payload = ops_to_dicts([merge])[0]
+        assert payload["accept"] == ["observation-fusion"]
 
     @pytest.mark.parametrize("key", ["allow_row_fusion", "allow_observation_fusion"])
     def test_merge_manifests_points_a_removed_flag_at_the_equivalence(
         self, key: str
     ) -> None:
-        with pytest.raises(ValueError, match=r"allow: \[observation_fusion\]"):
+        with pytest.raises(ValueError, match=r"accept: \[observation-fusion\]"):
             MergeManifestsOp.model_validate({"op": "merge_manifests", key: True})
 
 

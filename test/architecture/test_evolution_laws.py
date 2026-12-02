@@ -28,7 +28,7 @@ import json
 import re
 import tempfile
 from collections.abc import Collection
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from hypothesis import HealthCheck, Phase, assume, event, given, settings
@@ -90,6 +90,9 @@ from graflo.architecture.evolution.merge3 import (
 from graflo.architecture.evolution.ops import ManifestOp, MergeManifestsOp
 from graflo.architecture.refusal import OpRefusal, Refusal
 from test.hypothesis_budget import examples
+
+#: Property laws run for seconds each: started first under xdist.
+pytestmark = pytest.mark.heavy
 
 # Derandomized and database-free: a law suite that passes or fails depending on
 # the seed is a flaky test, not a law.
@@ -279,9 +282,10 @@ def _profiles(
     fields: dict[str, list[str]],
     edge_fields: dict[Triple, list[str]],
     native: list[str],
+    flavor: str | None = None,
 ) -> dict[str, Any]:
     """A database profile: a flavor, and sometimes indexes and native inverses."""
-    flavor = draw(st.sampled_from(FLAVOR_POOL))
+    flavor = flavor or draw(st.sampled_from(FLAVOR_POOL))
     profile: dict[str, Any] = {"db_flavor": flavor}
     indexable = [(v, f) for v, names in fields.items() for f in names if f != "id"]
     if indexable and draw(st.booleans()):
@@ -373,9 +377,27 @@ def _emitting(edges: list[Triple], pairs: dict[str, str]) -> set[str]:
     }
 
 
+#: What a manifest must carry for an op kind to apply: ``native``, a declared
+#: pair with no stored inverse edges on a TigerGraph profile; ``emission``, a
+#: materialized pair and an ingestion block.
+Need = Literal["native", "emission"]
+
+#: The kinds whose laws draw their manifest with a :data:`Need`. Left to chance,
+#: their preconditions meet in so few manifests that a per-kind law spends its
+#: budget rejecting draws, and can find none at all.
+NEEDS: dict[str, Need] = {
+    "set_native_inverses": "native",
+    "set_inverse_emission": "emission",
+}
+
+
 @st.composite
-def manifests(
-    draw: st.DrawFn, min_vertices: int = 1, blocks: bool = True, extras: bool = True
+def _manifests(
+    draw: st.DrawFn,
+    min_vertices: int = 1,
+    blocks: bool = True,
+    extras: bool = True,
+    need: Need | None = None,
 ) -> GraphManifest:
     """A manifest over the closed vocabulary.
 
@@ -383,7 +405,8 @@ def manifests(
     sometimes semantics, lookup keys, edge identities, a declared inverse pair
     or symmetric relation, and a database profile. With *blocks*, sometimes an
     ingestion block over the schema's types and a bindings block wiring some of
-    its resources.
+    its resources. *need* makes "sometimes" always for what one op kind needs
+    (:data:`NEEDS`), so its law is not left to rejection sampling.
     """
     names = draw(
         st.lists(
@@ -444,7 +467,13 @@ def manifests(
     # too; or a symmetric relation, whose edges the schema requires undirected.
     relations = sorted({edge["relation"] for edge in edges})
     pairable = [r for r in relations if r in INVERSE_OF]
-    declared = draw(st.sampled_from(["none", "pair", "symmetric"])) if extras else ""
+    declared = (
+        "pair"
+        if need is not None
+        else draw(st.sampled_from(["none", "pair", "symmetric"]))
+        if extras
+        else ""
+    )
     inverses: list[dict[str, str]] = []
     symmetric: list[str] = []
     pairs: dict[str, str] = {}
@@ -452,7 +481,7 @@ def manifests(
         relation = draw(st.sampled_from(pairable))
         inverses = [{"relation": relation, "inverse": INVERSE_OF[relation]}]
         pairs = {relation: INVERSE_OF[relation], INVERSE_OF[relation]: relation}
-        if draw(st.booleans()):
+        if need == "emission" or (need is None and draw(st.booleans())):
             edges += [
                 {
                     "source": edge["target"],
@@ -488,7 +517,7 @@ def manifests(
             },
         },
     }
-    if extras and draw(st.booleans()):
+    if need == "native" or (extras and draw(st.booleans())):
         native = [pair["relation"] for pair in inverses if not emitting]
         schema["db_profile"] = draw(
             _profiles(
@@ -500,10 +529,11 @@ def manifests(
                     for e in edges
                 },
                 native,
+                flavor="tigergraph" if need == "native" else None,
             )
         )
     payload: dict[str, Any] = {"schema": schema}
-    if blocks and draw(st.booleans()):
+    if need == "emission" or (blocks and draw(st.booleans())):
         resources = draw(
             st.lists(
                 st.sampled_from(RESOURCE_POOL), unique=True, min_size=1, max_size=2
@@ -524,6 +554,13 @@ def manifests(
         if wired:
             payload["bindings"] = _bindings(wired)
     return GraphManifest.from_dict(payload)
+
+
+def manifests(
+    min_vertices: int = 1, blocks: bool = True, extras: bool = True
+) -> st.SearchStrategy[GraphManifest]:
+    """A manifest over the closed vocabulary; see :func:`_manifests`."""
+    return _manifests(min_vertices, blocks, extras)
 
 
 def _core(manifest: GraphManifest) -> Any:
@@ -1129,9 +1166,11 @@ def _structure_payloads(view: _View) -> Payloads:
             lambda t: {
                 "op": "canonicalize",
                 **t[0],
-                "allow_merges": True,
-                "allow_self_relations": t[1],
-                "allow_observation_fusion": t[2],
+                "accept": [
+                    "map-merge",
+                    *(["self-relation"] if t[1] else []),
+                    *(["observation-fusion"] if t[2] else []),
+                ],
             }
         )
     out["merge_vertices"] = st.tuples(
@@ -1141,8 +1180,10 @@ def _structure_payloads(view: _View) -> Payloads:
             "op": "merge_vertices",
             "sources": [t[0]],
             "into": t[1],
-            "allow_self_relations": t[2],
-            "allow_observation_fusion": t[3],
+            "accept": [
+                *(["self-relation"] if t[2] else []),
+                *(["observation-fusion"] if t[3] else []),
+            ],
         }
     )
     if view.relations:
@@ -1223,12 +1264,13 @@ def ops_for(
         chosen = payloads[kind]
     else:
         applied = [
-            s
-            for k, s in payloads.items()
-            if k not in REFUSED_BY_APPLY and k not in without
+            k for k in payloads if k not in REFUSED_BY_APPLY and k not in without
         ]
         assume(applied)
-        chosen = st.one_of(applied)
+        # The kind first, then its payloads: as uniform over kinds as `one_of`
+        # over every kind's strategy, without Hypothesis validating all of them
+        # on each draw -- which cost more than the laws themselves.
+        chosen = st.sampled_from(applied).flatmap(payloads.__getitem__)
     return chosen.filter(_is_an_op).map(_op)
 
 
@@ -1236,7 +1278,7 @@ def ops_for(
 def manifest_and_op(
     draw: st.DrawFn, kind: str | None = None
 ) -> tuple[GraphManifest, ManifestOp]:
-    manifest = draw(manifests())
+    manifest = draw(_manifests(need=NEEDS.get(kind or "")))
     return manifest, draw(ops_for(manifest, kind))
 
 
@@ -2850,12 +2892,13 @@ def test_contending_three_way_merges_associate(scope, data) -> None:
 
 
 #: The machine's budget: each run is a sequence of steps that replays and
-#: stores the whole history after every one. No explain phase: its tracing
+#: stores the whole history after every one, so a run costs the square of its
+#: length; reduced profiles run shorter histories. No explain phase: its tracing
 #: makes shrinking a failing run outlast the test timeout.
 HISTORY = settings(
     LAWS,
     max_examples=examples(400, reduced=20),
-    stateful_step_count=20,
+    stateful_step_count=examples(20, floor=12),
     phases=[Phase.explicit, Phase.reuse, Phase.generate, Phase.shrink],
 )
 
@@ -3168,4 +3211,4 @@ class HistoryMachine(RuleBasedStateMachine):
 
 
 HistoryMachine.TestCase.settings = HISTORY
-TestHistoryMachine = HistoryMachine.TestCase
+TestHistoryMachine = pytest.mark.heavy(first=True)(HistoryMachine.TestCase)

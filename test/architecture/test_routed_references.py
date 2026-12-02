@@ -24,6 +24,7 @@ from graflo.architecture.contract.ingestion.steps.models import (
     VertexRouterActorConfig,
 )
 from graflo.architecture.contract.manifest import GraphManifest
+from graflo.architecture.evolution.ops.accept import accept_of
 from graflo.hq.document_caster import DocumentCaster
 from graflo.hq.ingestion_parameters import IngestionParams
 
@@ -389,7 +390,7 @@ class TestEvolutionKeepsRoutedReferences:
                     MergeVerticesOp(
                         sources=["ClassA", "ClassC"],
                         into="Asset",
-                        allow_observation_fusion=True,
+                        accept=accept_of("observation-fusion"),
                     )
                 ],
             )

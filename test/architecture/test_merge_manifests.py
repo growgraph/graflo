@@ -20,6 +20,7 @@ from graflo.architecture.evolution import (
     resolve_clusters,
 )
 from graflo.architecture.evolution.naming_graph import MergeNamingError
+from graflo.architecture.evolution.ops.accept import accept_of
 from graflo.architecture.graph_types import Index
 from graflo.architecture.schema.core import CoreSchema
 from graflo.architecture.schema.database_features import (
@@ -363,7 +364,10 @@ def test_relation_equivalence_and_self_loop_after_boundary() -> None:
     op = MergeManifestsOp(
         vertex_equivalences=[
             VertexEquivalence(
-                left=["A", "B"], right=["X", "Y"], into="AB", allow=["self_relations"]
+                left=["A", "B"],
+                right=["X", "Y"],
+                into="AB",
+                accept=accept_of("self-relation"),
             )
         ],
         relation_equivalences=[
@@ -1290,14 +1294,14 @@ def test_a_merge_chain_through_an_occupied_into_composes() -> None:
                 right="Y",
                 into="Z",
                 identity=["x_id", "x2_id", "y_id"],
-                allow=["observation_fusion"],
+                accept=accept_of("observation-fusion"),
             ),
             VertexEquivalence(
                 left="Z",
                 right="W",
                 into="Q",
                 identity=["z_id", "w_id"],
-                allow=["observation_fusion"],
+                accept=accept_of("observation-fusion"),
             ),
         ],
     )
@@ -1314,7 +1318,7 @@ def test_role_separated_members_compose_without_the_fusion_flag() -> None:
     """{X, X2}~{Y} -> Z with X and X2 at one level under distinct roles.
 
     The two steps store in distinct accumulator slots, so nothing fuses and the
-    merge needs only ``allow_merges``.
+    merge needs only ``accept: [map-merge]``.
     """
 
     def _v(name: str, key: str) -> Vertex:

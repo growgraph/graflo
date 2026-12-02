@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** one `accept` list replaces every acknowledgement and override key: an
+  equivalence's `allow`, `CanonicalMap.allow_merges` / `allow_dangling_entries` /
+  `allow_self_relations` / `allow_observation_fusion`, the same flags on `canonicalize` and
+  `merge_vertices`, and `MergeManifestsOp.allow_dangling_entries` /
+  `override_relation_semantics`. An entry names a refusal kind (`map-merge`, `dangling-entry`,
+  `self-relation`, `observation-fusion`, `semantics-conflict`), optionally its `subjects` and a
+  `reason`; `plan_relation_vocabulary(override=)` is `accept=`. An authored document with an old
+  key is refused naming the entry to write; recorded commits and merge recipes are translated
+  on load (`graflo rehash` realigns the ids of commits whose ops carried one).
+- **Breaking:** inverse-finding kinds are spelled with hyphens (`same-side-pair`, `unfed-inverse`,
+  `native-no-edge`, …), so every finding id changes. A reviewed id in the old spelling is refused
+  (`unsuppressible-finding`), naming the new kind; review those findings again under the ids
+  `graflo inverses audit` prints. `SUPPRESSIBLE_KINDS` is derived from the kinds' rules.
+- A name both sides of a merge hold is refused as `exact-collision`, no longer
+  `name-collision`, which stays the kind of a rename landing on a taken name.
 - **Breaking:** `plot_manifest` is now `graflo plot MANIFEST -o DIR`, with no alias. Figures and
   methods are renamed: `vc2vc` → `vertices` (`plot_vertices`), `vc2fields` → `fields`
   (`plot_fields`), `source2vc` → `sources` (`plot_sources`), `source2vc_detailed` →
@@ -30,6 +45,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of minutes. A figure with one kind of node draws no legend.
 - `dot` layouts of 300 or more edges bound their network-simplex and crossing passes
   (`render.DOT_BOUNDS`); `--output-dpi` defaults to 150 instead of 300.
+- The `sfdp`, `neato` and `twopi` layouts keep a margin round each node (`sep=+12`), so edges
+  are routed around nodes instead of through them; past 100 nodes
+  (`render.SPLINES_UP_TO_NODES`) edges are drawn straight, as routing them grows slow.
 - `render_type_sheet` lists a vertex's key fields first (identity, then secondary identities), then
   its other properties by name, and an edge's properties by name, whatever order they are declared
   in. Prompts built on the sheet change once; cached model replies keyed on them need recording
@@ -49,11 +67,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The docs page *Refusal kinds* is generated from the rules: every refusal and inverse-finding
+  kind, its remedies, and where an `accept` entry may name it.
 - `ManifestPlotter.plot_relations` (`graflo plot --only relations`): the vertex figure with one
   edge per relation. `graflo.plot.FIGURES` names every figure.
+- Every refusal and inverse-finding kind has a `RefusalRule` (`REFUSAL_KINDS`, `INVERSE_FINDING_KINDS`
+  in `graflo.architecture.refusal`): its layer and its remedies (`fix`, `declare`, `acknowledge`,
+  `force`, `review`, `policy`), read with `remedies_of(kind)` and `kinds_with(remedy)`. A canonical
+  map that merges names without `allow_merges` is refused as `map-merge`.
 - Layout engine choice: `ManifestPlotter(engine=…)`, `draw(prog=…)` and `graflo plot --engine`
   take `dot`, `sfdp`, `neato` or `twopi`. A graph `dot` would lay out slowly is logged with a
   warning naming `sfdp`.
+- The `hierarchy` figure (`ManifestPlotter.plot_hierarchy`, `graflo plot --only hierarchy`):
+  vertex types in rings by `subclass_of`, laid out with `twopi`, superclasses outside the schema
+  dashed, relations in grey across the rings. `--root` chooses the centre; a hierarchy of several
+  trees hangs from an empty one. Drawn by default when the schema declares `subclass_of`.
+- `--output-format html` (and `draw` to a `.html` path): one self-contained page with the SVG,
+  zoom, pan and fit, that loads nothing from the network.
+- A `pdf` or `png` figure ten times longer one way than the other is logged with a warning naming
+  `svg`, `html` and `--unflatten`. `graflo plot --unflatten` (`ManifestPlotter(unflatten=True)`)
+  stacks the leaves of the layered figures in rows; `dot` engine only.
 - `plan_relation_vocabulary(manifest, vocabulary, trim=, realize=, override=, reviewed=)` and
   `graflo vocabulary apply`: the primitive ops that bring a manifest into a vocabulary (renames,
   then inverse and symmetric declarations, then optionally realization), checked on a copy.

@@ -20,12 +20,14 @@ from __future__ import annotations
 from typing import Any
 
 from graflo.architecture.contract.manifest import GraphManifest
+from graflo.architecture.refusal import RefusalKind
 
 from .commit import Commit, CommitError, RecipeRef, build_multi_parent_commit
 from .hashing import manifest_hash
 from .history import History
 from .merge3 import MergeRecipe
 from .ops import ManifestOp
+from .ops.accept import lift_removed_keys
 
 
 def find_commit_by_tree(history: History, manifest: GraphManifest) -> Commit | None:
@@ -52,11 +54,11 @@ def find_commit_by_tree(history: History, manifest: GraphManifest) -> Commit | N
 
 
 #: Op-level acknowledgements a recorded declaration may still carry, and the
-#: per-equivalence value each became.
-_RECORDED_ACKNOWLEDGEMENTS = {
-    "allow_self_relations": "self_relations",
-    "allow_observation_fusion": "observation_fusion",
-    "allow_row_fusion": "observation_fusion",
+#: kind each became on every vertex equivalence.
+_RECORDED_ACKNOWLEDGEMENTS: dict[str, RefusalKind] = {
+    "allow_self_relations": "self-relation",
+    "allow_observation_fusion": "observation-fusion",
+    "allow_row_fusion": "observation-fusion",
 }
 
 
@@ -67,8 +69,10 @@ def lift_recorded_merge_op(payload: dict[str, Any]) -> dict[str, Any]:
     replacement; a recorded one is history and cannot be edited, so it is
     translated: ``vertices`` / ``relations`` to the ``*_equivalences`` lists,
     ``resource_renames`` to ``renames.right.resources``, an op-level
-    acknowledgement onto every vertex equivalence, ``fuse_right`` to
-    ``union_right``, and ``allow_merges`` dropped.
+    acknowledgement onto every vertex equivalence's ``accept``, ``fuse_right``
+    to ``union_right``, ``allow_merges`` dropped, and every ``allow``,
+    ``allow_*`` flag and ``override_relation_semantics`` -- on the op, its
+    equivalences and its canonical maps -- to ``accept``.
     """
     out = dict(payload)
     for old, new in (
@@ -85,18 +89,29 @@ def lift_recorded_merge_op(payload: dict[str, Any]) -> dict[str, Any]:
         right["resources"] = {**dict(resources), **dict(right.get("resources") or {})}
         renames["right"] = right
         out["renames"] = renames
-    allow = sorted(
-        {
-            value
-            for key, value in _RECORDED_ACKNOWLEDGEMENTS.items()
+    acknowledged = list(
+        dict.fromkeys(
+            kind
+            for key, kind in _RECORDED_ACKNOWLEDGEMENTS.items()
             if out.pop(key, False)
-        }
+        )
     )
-    if allow:
-        out["vertex_equivalences"] = [
-            {**dict(e), "allow": sorted({*dict(e).get("allow", []), *allow})}
-            for e in out.get("vertex_equivalences", [])
-        ]
+    equivalences = []
+    for entry in out.get("vertex_equivalences", []):
+        lifted = lift_removed_keys(dict(entry))
+        accept = list(lifted.get("accept", []))
+        accept += [kind for kind in acknowledged if kind not in accept]
+        if accept:
+            lifted["accept"] = accept
+        equivalences.append(lifted)
+    if "vertex_equivalences" in out:
+        out["vertex_equivalences"] = equivalences
+    if out.get("canonical_maps"):
+        out["canonical_maps"] = {
+            scope: lift_removed_keys(dict(cm))
+            for scope, cm in dict(out["canonical_maps"]).items()
+        }
+    out = lift_removed_keys(out)
     if out.get("name_conflict") == "fuse_right":
         out["name_conflict"] = "union_right"
     return out

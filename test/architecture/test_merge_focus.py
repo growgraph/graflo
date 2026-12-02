@@ -19,6 +19,7 @@ from graflo.architecture.evolution.ops import (
     RelationEquivalence,
     VertexEquivalence,
 )
+from graflo.architecture.evolution.ops.accept import accept_of
 from graflo.architecture.evolution.preview import MergePreview, preview_merge
 from graflo.architecture.evolution.preview_focus import REST, finding_positions
 from test.architecture.test_merge_manifests import (
@@ -70,7 +71,7 @@ def with_relation() -> MergePreview:
                     PropertyEquivalence(left="email", right="email_addr", into="email")
                 ],
                 identity=["email"],
-                allow=["self_relations"],
+                accept=accept_of("self-relation"),
             )
         ],
         relation_equivalences=[
@@ -100,7 +101,7 @@ def test_a_cluster_records_the_declarations_folded_into_it(preview):
 
 def test_a_cluster_records_what_its_declaration_allows(with_relation):
     person = next(c for c in with_relation.clusters if c.into == "Person")
-    assert person.allow == ["self_relations"]
+    assert person.accept == ["self-relation"]
 
 
 # ── targets ─────────────────────────────────────────────────────────────────

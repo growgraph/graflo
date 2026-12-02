@@ -57,6 +57,7 @@ OPTIONS:
 
 ENVIRONMENT:
   SUITE_TIMEOUT      Seconds before a suite is interrupted (default 1800)
+  OTHER_WORKERS      xdist workers for the non-db suites (default auto)
 EOF
       exit 0
       ;;
@@ -98,13 +99,11 @@ for s in "${suites[@]}"; do
   run_suite "db-${s}" "uv run pytest \"$path\" ${pytest_opts[*]}"
 done
 
-# Run all non-db tests as a separate job.
+# Run all non-db tests as a separate job, across every core (pytest-xdist is a
+# dev dependency). It is CPU-bound while the db suites mostly wait on their
+# containers; OTHER_WORKERS caps its workers when the two contend.
 if [ -d "test" ]; then
-  if uv run pytest --help 2>/dev/null | rg -q -- '^\s*-n\s'; then
-    run_suite "other-tests" "uv run pytest test --ignore=test/db -n auto --dist=loadgroup ${pytest_opts[*]}"
-  else
-    run_suite "other-tests" "uv run pytest test --ignore=test/db ${pytest_opts[*]}"
-  fi
+  run_suite "other-tests" "uv run pytest test --ignore=test/db -n ${OTHER_WORKERS:-auto} --dist=loadgroup ${pytest_opts[*]}"
 fi
 
 fail=0

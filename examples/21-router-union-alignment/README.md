@@ -190,7 +190,7 @@ lines `Equipment`, and keeps the equivalence about machines and devices:
 canonical_maps:
     left:
         vertices: {Machine: Equipment, ProductionLine: Equipment}
-        allow_merges: true
+        accept: [map-merge]
 vertex_equivalences:
 -   left: Machine
     right: Device

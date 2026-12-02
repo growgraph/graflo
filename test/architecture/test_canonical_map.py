@@ -26,6 +26,7 @@ from graflo.architecture.evolution import (
     trim_canonical_map,
     validate_and_complete_canonical_map,
 )
+from graflo.architecture.evolution.ops.accept import accept_of
 from graflo.architecture.schema.core import CoreSchema
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge, EdgeConfig
@@ -106,12 +107,13 @@ _CANONICAL = CanonicalMap(
 
 class TestCanonicalMapModel:
     def test_non_injective_vertex_map_rejected(self) -> None:
-        with pytest.raises(ValueError, match="not injective"):
+        with pytest.raises(ValueError, match=r"collapses names.*map-merge"):
             CanonicalMap(vertices={"Firm": "Company", "Shop": "Company"})
 
     def test_non_injective_vertex_map_allowed_with_flag(self) -> None:
         cm = CanonicalMap(
-            vertices={"Firm": "Company", "Shop": "Company"}, allow_merges=True
+            vertices={"Firm": "Company", "Shop": "Company"},
+            accept=accept_of("map-merge"),
         )
         assert cm.canonical_class("Firm") == "Company"
 
@@ -123,16 +125,19 @@ class TestCanonicalMapModel:
         into a `MergeVerticesOp` group instead of a colliding rename.
         """
         cm = CanonicalMap(
-            vertices={"Company": "Company", "Shop": "Company"}, allow_merges=True
+            vertices={"Company": "Company", "Shop": "Company"},
+            accept=accept_of("map-merge"),
         )
         assert cm.canonical_class("Shop") == "Company"
 
     def test_non_injective_relation_map_rejected(self) -> None:
-        with pytest.raises(ValueError, match="not injective"):
+        with pytest.raises(ValueError, match=r"collapses names.*map-merge"):
             CanonicalMap(relations={"signs": "has", "owns": "has"})
 
     def test_non_injective_relation_map_allowed_with_flag(self) -> None:
-        cm = CanonicalMap(relations={"signs": "has", "owns": "has"}, allow_merges=True)
+        cm = CanonicalMap(
+            relations={"signs": "has", "owns": "has"}, accept=accept_of("map-merge")
+        )
         assert cm.canonical_relation("signs") == "has"
 
     def test_non_injective_property_map_rejected(self) -> None:
@@ -212,7 +217,8 @@ class TestCanonicalMapToOps:
 
     def test_a_collapsed_group_is_a_merge_group_on_the_op(self) -> None:
         cm = CanonicalMap(
-            vertices={"Firm": "Company", "Shop": "Company"}, allow_merges=True
+            vertices={"Firm": "Company", "Shop": "Company"},
+            accept=accept_of("map-merge"),
         )
         ops = canonical_map_to_ops(cm)
         assert [type(o) for o in ops] == [CanonicalizeOp]
@@ -221,13 +227,15 @@ class TestCanonicalMapToOps:
         assert op.vertex_groups == {"Company": ["Firm", "Shop"]}
         assert op.merges
 
-    def test_collapsed_group_without_allow_merges_raises(self) -> None:
+    def test_collapsed_group_without_accepting_map_merge_raises(self) -> None:
         cm = CanonicalMap(vertices={"Company": "Company", "Shop": "Company"})
-        with pytest.raises(ValueError, match="allow_merges"):
+        with pytest.raises(ValueError, match="map-merge"):
             canonical_map_to_ops(cm)
 
     def test_relations_lower_onto_the_same_op(self) -> None:
-        cm = CanonicalMap(relations={"a": "r", "b": "r", "c": "d"}, allow_merges=True)
+        cm = CanonicalMap(
+            relations={"a": "r", "b": "r", "c": "d"}, accept=accept_of("map-merge")
+        )
         ops = canonical_map_to_ops(cm)
         assert [type(o) for o in ops] == [CanonicalizeOp]
         op = ops[0]
@@ -257,7 +265,9 @@ class TestCanonicalizeAppliesInOneStep:
 
     def test_a_merge_landing_on_a_name_that_moves_builds_a_fresh_class(self) -> None:
         """{X, X2} -> Z while Z -> Q: Q is the old Z alone, Z is X and X2 alone."""
-        op = CanonicalizeOp(vertices={"X": "Z", "X2": "Z", "Z": "Q"}, allow_merges=True)
+        op = CanonicalizeOp(
+            vertices={"X": "Z", "X2": "Z", "Z": "Q"}, accept=accept_of("map-merge")
+        )
         out = apply_evolution(self._three(), [op])
         assert out.graph_schema is not None
         vc = out.graph_schema.core_schema.vertex_config
@@ -278,7 +288,9 @@ class TestCanonicalizeAppliesInOneStep:
                 for n in ("A", "X", "X2")
             ],
         )
-        op = CanonicalizeOp(vertices={"A": "X", "X": "Z", "X2": "Z"}, allow_merges=True)
+        op = CanonicalizeOp(
+            vertices={"A": "X", "X": "Z", "X2": "Z"}, accept=accept_of("map-merge")
+        )
         out = apply_evolution(m, [op])
         assert out.graph_schema is not None
         vc = out.graph_schema.core_schema.vertex_config
@@ -490,8 +502,7 @@ class TestValidateAndCompleteCanonicalMap:
         """The map merges Firm and Deal; an equivalence naming Firm takes both."""
         cm = CanonicalMap(
             vertices={"Firm": "Company", "Deal": "Company"},
-            allow_merges=True,
-            allow_self_relations=True,
+            accept=accept_of("map-merge", "self-relation"),
         )
         op = MergeManifestsOp(
             vertex_equivalences=[VertexEquivalence(left="Firm", right="Org")]
@@ -577,13 +588,13 @@ class TestValidateAndCompleteCanonicalMap:
             )
         assert "no schema block" in str(excinfo.value)
 
-    def test_allow_dangling_entries_drops_and_logs_them(
+    def test_accepted_dangling_entries_are_dropped_and_logged(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
         """A shared vocabulary is broader than one manifest; saying so is opt-in."""
         cm = CanonicalMap(
             vertices={"Firm": "Company", "Ghost": "Spectre"},
-            allow_dangling_entries=True,
+            accept=accept_of("dangling-entry"),
         )
         with caplog.at_level(
             logging.INFO, logger="graflo.architecture.evolution.naming_graph"
@@ -781,7 +792,7 @@ class TestValidateAndCompleteCanonicalMap:
         cm = CanonicalMap(
             vertices={"Firm": "Company", "Shop": "Company"},
             properties={"Firm": {"firm_id": "company_id"}},
-            allow_merges=True,
+            accept=accept_of("map-merge"),
         )
         op = MergeManifestsOp(
             vertex_equivalences=[
@@ -826,7 +837,7 @@ class TestValidateAndCompleteCanonicalMap:
         )
 
     def _right_collapse_op(
-        self, *, allow_self_relations: bool = False
+        self, *, accept_self_relation: bool = False
     ) -> MergeManifestsOp:
         # One right-side n-ary cluster: {Org, Branch} ~ {Company} -> Company.
         # Declares the merged identity explicitly so this fixture isn't
@@ -839,7 +850,7 @@ class TestValidateAndCompleteCanonicalMap:
                     right=["Org", "Branch"],
                     into="Company",
                     identity=["company_id", "org_id", "branch_id"],
-                    allow=["self_relations"] if allow_self_relations else [],
+                    accept=accept_of("self-relation") if accept_self_relation else [],
                 )
             ],
         )
@@ -849,7 +860,7 @@ class TestValidateAndCompleteCanonicalMap:
             MergeManifestsOp.model_validate({"allow_merges": True})
 
     def test_right_collapse_lowers_and_validates(self) -> None:
-        op = self._right_collapse_op(allow_self_relations=True)
+        op = self._right_collapse_op(accept_self_relation=True)
         side_maps = validate_and_complete_canonical_map(
             op,
             left=self._canonical_a(),
@@ -861,7 +872,7 @@ class TestValidateAndCompleteCanonicalMap:
     def test_self_relation_merge_raises_without_flag(self) -> None:
         # The right edge Org -> Branch lands on Company at both ends once
         # merged; the unary self-relation guard fires because
-        # allow_self_relations was not set on the op.
+        # self-relation was not accepted on the op.
         op = self._right_collapse_op()
         with pytest.raises(ValueError, match="self-relation"):
             merge_manifests(
@@ -872,7 +883,7 @@ class TestValidateAndCompleteCanonicalMap:
             )
 
     def test_self_relation_merge_succeeds_with_flag(self) -> None:
-        op = self._right_collapse_op(allow_self_relations=True)
+        op = self._right_collapse_op(accept_self_relation=True)
         out = merge_manifests(
             self._canonical_a(),
             self._right_two_orgs(),
@@ -893,7 +904,7 @@ class TestValidateAndCompleteCanonicalMap:
                     left=["Company", "Deal"],
                     right=["Org", "Branch"],
                     into="Company",
-                    allow=["self_relations"],
+                    accept=accept_of("self-relation"),
                 )
             ],
         )
@@ -1286,7 +1297,8 @@ class TestCaseTable:
         op = MergeManifestsOp(
             canonical_maps={
                 "left": CanonicalMap(
-                    vertices={"Firm": "Party", "Shop": "Party"}, allow_merges=True
+                    vertices={"Firm": "Party", "Shop": "Party"},
+                    accept=accept_of("map-merge"),
                 )
             },
             name_conflict="union_right",

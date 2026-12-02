@@ -37,13 +37,13 @@ from typing import TYPE_CHECKING, Any
 
 import suthing
 from pydantic import Field as PydanticField
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.refusal import Refusal
 
-from .codec import RevisionOp, ops_from_dicts, ops_to_dicts
+from .codec import RevisionOp, lift_recorded_ops, ops_from_dicts, ops_to_dicts
 from .hashing import manifest_hash
 from .ops import ManifestOp
 
@@ -148,6 +148,12 @@ class Commit(ConfigBaseModel):
         ),
     )
     notes: str | None = None
+
+    @field_validator("ops", mode="before")
+    @classmethod
+    def _lift_recorded_ops(cls, value: Any) -> Any:
+        """Recorded ops in the current vocabulary: history is translated, not refused."""
+        return lift_recorded_ops(value)
 
     @model_validator(mode="after")
     def _a_recipe_matches_its_commit(self) -> Commit:
