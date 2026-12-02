@@ -38,7 +38,6 @@ from graflo.hq.bulk.encode import (
     IdentityKeyError,
     dumps,
     encode,
-    identity_member,
     typed_key,
     write_rows,
 )
@@ -49,6 +48,7 @@ from graflo.hq.write_prepare import (
     prepare_vertices,
     union_fields,
 )
+from graflo.util.typed_values import edge_key
 
 logger = logging.getLogger(__name__)
 
@@ -232,12 +232,7 @@ class Stager:
                         )
                     )
                     continue
-            extra = [identity_member(props.get(f)) for f in key_fields]
-            key = json.dumps(
-                [json.loads(skey), json.loads(tkey), extra],
-                separators=(",", ":"),
-                ensure_ascii=False,
-            )
+            key = edge_key(skey, tkey, (props.get(f) for f in key_fields))
             rows.append(
                 dumps(
                     {

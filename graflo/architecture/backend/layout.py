@@ -48,14 +48,14 @@ class GraFloLayout:
         self.edges_dir.mkdir(parents=True, exist_ok=True)
 
     def vertex_chunk_path(self, vertex_type: str, chunk_index: int) -> Path:
-        stem = self._vertex_stem(vertex_type)
+        stem = vertex_stem(vertex_type)
         filename = f"{stem}.{chunk_index:03d}{CHUNK_SUFFIX}"
         return self.vertices_dir / filename
 
     def edge_chunk_path(
         self, edge_key: tuple[str, str, str | None], chunk_index: int
     ) -> Path:
-        stem = self._edge_stem(edge_key)
+        stem = edge_stem(edge_key)
         filename = f"{stem}.{chunk_index:03d}{CHUNK_SUFFIX}"
         return self.edges_dir / filename
 
@@ -98,20 +98,22 @@ class GraFloLayout:
         source, relation, target = parts
         return (source, target, relation or None)
 
-    @staticmethod
-    def _vertex_stem(vertex_type: str) -> str:
-        if _SAFE_NAME_RE.fullmatch(vertex_type):
-            return vertex_type
-        return GraFloLayout._encode_stem(vertex_type)
 
-    @staticmethod
-    def _edge_stem(edge_key: tuple[str, str, str | None]) -> str:
-        index_name = GraFloLayout.edge_key_to_index_name(edge_key)
-        if _SAFE_NAME_RE.fullmatch(index_name.replace(_EDGE_DELIM, "_")):
-            return index_name
-        return GraFloLayout._encode_stem(serialize_edge_key(edge_key))
+def vertex_stem(vertex_type: str) -> str:
+    """A file-system-safe name for *vertex_type*: itself when safe, else encoded."""
+    if _SAFE_NAME_RE.fullmatch(vertex_type):
+        return vertex_type
+    return _encode_stem(vertex_type)
 
-    @staticmethod
-    def _encode_stem(value: str) -> str:
-        encoded = base64.urlsafe_b64encode(value.encode("utf-8")).decode("ascii")
-        return encoded.rstrip("=")
+
+def edge_stem(edge_key: tuple[str, str, str | None]) -> str:
+    """A file-system-safe name for an edge: ``source__relation__target`` when safe."""
+    index_name = GraFloLayout.edge_key_to_index_name(edge_key)
+    if _SAFE_NAME_RE.fullmatch(index_name.replace(_EDGE_DELIM, "_")):
+        return index_name
+    return _encode_stem(serialize_edge_key(edge_key))
+
+
+def _encode_stem(value: str) -> str:
+    encoded = base64.urlsafe_b64encode(value.encode("utf-8")).decode("ascii")
+    return encoded.rstrip("=")

@@ -1,0 +1,284 @@
+"""Column types of graph tables: the ``FieldType`` map and inference for untyped fields.
+
+A column type is written as text: a scalar name (``int64``, ``string``, …) or
+``list<scalar>``. Every column has one; there is no JSON column. A UUID is
+stored as its 36-character text, the form every target stores and keys.
+
+An untyped field takes the type its values agree on: integers and floats widen
+to ``double``; any other mixture is refused, naming the field, so that its
+type is declared rather than guessed.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import re
+import struct
+from collections.abc import Iterable
+from enum import StrEnum
+from typing import Annotated, Any
+from uuid import UUID
+
+from pydantic import AfterValidator
+
+from graflo.architecture.schema.vertex import Field, FieldType, field_type_value
+
+
+class ScalarType(StrEnum):
+    """A scalar column type, as named in ``snapshot.yaml``."""
+
+    INT64 = "int64"
+    UINT64 = "uint64"
+    FLOAT = "float"
+    DOUBLE = "double"
+    BOOL = "bool"
+    STRING = "string"
+    TIMESTAMP = "timestamp"
+
+
+_LIST_RE = re.compile(r"^list<([a-z0-9]+)>$")
+_INT64_MAX = 2**63 - 1
+_INT64_MIN = -(2**63)
+_UINT64_MAX = 2**64 - 1
+#: Integers beyond this lose precision as doubles, so they never widen to one.
+_EXACT_IN_DOUBLE = 2**53
+
+_FROM_FIELD: dict[FieldType, ScalarType] = {
+    FieldType.INT: ScalarType.INT64,
+    FieldType.UINT: ScalarType.UINT64,
+    FieldType.FLOAT: ScalarType.FLOAT,
+    FieldType.DOUBLE: ScalarType.DOUBLE,
+    FieldType.BOOL: ScalarType.BOOL,
+    FieldType.STRING: ScalarType.STRING,
+    FieldType.DATETIME: ScalarType.TIMESTAMP,
+    FieldType.UUID: ScalarType.STRING,
+}
+
+_TO_FIELD: dict[ScalarType, FieldType] = {
+    ScalarType.INT64: FieldType.INT,
+    ScalarType.UINT64: FieldType.UINT,
+    ScalarType.FLOAT: FieldType.FLOAT,
+    ScalarType.DOUBLE: FieldType.DOUBLE,
+    ScalarType.BOOL: FieldType.BOOL,
+    ScalarType.STRING: FieldType.STRING,
+    ScalarType.TIMESTAMP: FieldType.DATETIME,
+}
+
+_DUCKDB: dict[ScalarType, str] = {
+    ScalarType.INT64: "BIGINT",
+    ScalarType.UINT64: "UBIGINT",
+    ScalarType.FLOAT: "FLOAT",
+    ScalarType.DOUBLE: "DOUBLE",
+    ScalarType.BOOL: "BOOLEAN",
+    ScalarType.STRING: "VARCHAR",
+    ScalarType.TIMESTAMP: "TIMESTAMPTZ",
+}
+
+
+class ColumnTypeConflict(ValueError):
+    """An untyped field whose values agree on no column type."""
+
+
+def parse_column_type(text: str) -> tuple[ScalarType, bool]:
+    """``(scalar, is_list)`` of a column type's text.
+
+    Raises:
+        ValueError: *text* names no column type.
+    """
+    match = _LIST_RE.fullmatch(text)
+    name = match.group(1) if match else text
+    try:
+        return ScalarType(name), match is not None
+    except ValueError:
+        raise ValueError(f"{text!r} is not a graph-tables column type") from None
+
+
+def _checked(text: str) -> str:
+    parse_column_type(text)
+    return text
+
+
+#: A column type's text, checked on validation.
+ColumnType = Annotated[str, AfterValidator(_checked)]
+
+
+def list_of(scalar: ScalarType) -> str:
+    return f"list<{scalar.value}>"
+
+
+def column_type(field: Field) -> str | None:
+    """The column type of a declared *field*; None while it is untyped.
+
+    A LIST field always names its ``item_type``; the schema refuses one without.
+    """
+    type_val = field_type_value(field.type)
+    if type_val is None:
+        return None
+    if type_val == FieldType.LIST.value:
+        return list_of(_FROM_FIELD[FieldType(field_type_value(field.item_type))])
+    return _FROM_FIELD[FieldType(type_val)].value
+
+
+def field_type(text: str) -> tuple[FieldType, FieldType | None]:
+    """``(type, item_type)`` that declares a field of column type *text*."""
+    scalar, is_list = parse_column_type(text)
+    if is_list:
+        return FieldType.LIST, _TO_FIELD[scalar]
+    return _TO_FIELD[scalar], None
+
+
+def duckdb_type(text: str) -> str:
+    """The DuckDB SQL type that writes a column of type *text* to Parquet."""
+    scalar, is_list = parse_column_type(text)
+    return f"{_DUCKDB[scalar]}[]" if is_list else _DUCKDB[scalar]
+
+
+def canonical_value(value: Any, text: str) -> Any:
+    """*value* as a column of type *text* holds it, so equal cells compare equal.
+
+    Integers are ints, ``float`` is rounded to single precision, a UUID is its
+    text, a timestamp is in UTC (a naive one is read as UTC), list members
+    alike; null stays null.
+
+    Raises:
+        ValueError: *value* does not fit the column type.
+    """
+    if value is None:
+        return None
+    scalar, is_list = parse_column_type(text)
+    if is_list:
+        if not isinstance(value, list | tuple):
+            raise ValueError(f"{value!r} is not a list")
+        return [None if v is None else _canonical_scalar(v, scalar) for v in value]
+    return _canonical_scalar(value, scalar)
+
+
+def _canonical_scalar(value: Any, scalar: ScalarType) -> Any:
+    if scalar is ScalarType.BOOL:
+        if not isinstance(value, bool):
+            raise ValueError(f"{value!r} is not a boolean")
+        return value
+    if isinstance(value, bool) and scalar is not ScalarType.STRING:
+        raise ValueError(f"boolean {value!r} is not a {scalar.value}")
+    if scalar in (ScalarType.INT64, ScalarType.UINT64):
+        if isinstance(value, float) and not value.is_integer():
+            raise ValueError(f"{value!r} is not an integer")
+        return int(value)
+    if scalar is ScalarType.DOUBLE:
+        return float(value)
+    if scalar is ScalarType.FLOAT:
+        return struct.unpack("f", struct.pack("f", float(value)))[0]
+    if scalar is ScalarType.STRING:
+        return str(value)
+    if not isinstance(value, dt.datetime):
+        raise ValueError(f"{value!r} is not a datetime")
+    if value.tzinfo is None:
+        return value.replace(tzinfo=dt.UTC)
+    return value.astimezone(dt.UTC)
+
+
+class _Kinds:
+    """What the values of one column have been seen to be."""
+
+    def __init__(self) -> None:
+        self.kinds: set[str] = set()
+        self.int_min = 0
+        self.int_max = 0
+        self.seen_int = False
+
+    def add(self, value: Any) -> None:
+        if isinstance(value, bool):
+            self.kinds.add("bool")
+        elif isinstance(value, int):
+            self.kinds.add("int")
+            if self.seen_int:
+                self.int_min = min(self.int_min, value)
+                self.int_max = max(self.int_max, value)
+            else:
+                self.int_min = self.int_max = value
+                self.seen_int = True
+        elif isinstance(value, float):
+            self.kinds.add("float")
+        elif isinstance(value, str | UUID):
+            self.kinds.add("str")
+        elif isinstance(value, dt.datetime):
+            self.kinds.add("datetime")
+        else:
+            self.kinds.add(type(value).__name__)
+
+    def scalar(self, field: str) -> ScalarType | None:
+        """The scalar type the values agree on; None if there were none."""
+        kinds = self.kinds
+        if not kinds:
+            return None
+        if kinds == {"bool"}:
+            return ScalarType.BOOL
+        if kinds == {"str"}:
+            return ScalarType.STRING
+        if kinds == {"datetime"}:
+            return ScalarType.TIMESTAMP
+        if kinds == {"int"}:
+            if _INT64_MIN <= self.int_min and self.int_max <= _INT64_MAX:
+                return ScalarType.INT64
+            if self.int_min >= 0 and self.int_max <= _UINT64_MAX:
+                return ScalarType.UINT64
+            raise ColumnTypeConflict(
+                f"field {field!r} holds integers outside the INT64 and UINT64 "
+                "ranges; declare its type"
+            )
+        if kinds <= {"int", "float"}:
+            if self.seen_int and max(-self.int_min, self.int_max) > _EXACT_IN_DOUBLE:
+                raise ColumnTypeConflict(
+                    f"field {field!r} mixes floats with integers too large for "
+                    "a double to hold exactly; declare its type"
+                )
+            return ScalarType.DOUBLE
+        raise ColumnTypeConflict(
+            f"field {field!r} holds values of types {sorted(kinds)}, which "
+            "share no column type; declare its type"
+        )
+
+
+def infer_column_type(field: str, values: Iterable[Any]) -> str | None:
+    """The column type every non-null value of *field* fits; None if all are null.
+
+    Scalars: all booleans → ``bool``; all integers → ``int64``, or ``uint64``
+    past the INT64 range when none is negative; integers and floats → ``double``;
+    strings and UUIDs → ``string``; datetimes → ``timestamp``. Lists → ``list<…>``
+    of the type their members agree on, nulls in them skipped; a field of empty
+    lists only is None.
+
+    Raises:
+        ColumnTypeConflict: The values agree on no type: booleans with numbers,
+            numbers with strings, lists with scalars, nested lists or objects,
+            dates, decimals, integers outside UINT64 or too large to widen.
+    """
+    scalars = _Kinds()
+    members = _Kinds()
+    lists = False
+    for value in values:
+        if value is None:
+            continue
+        if isinstance(value, list | tuple):
+            lists = True
+            for member in value:
+                if member is None:
+                    continue
+                if isinstance(member, list | tuple | dict):
+                    raise ColumnTypeConflict(
+                        f"field {field!r} holds nested lists or objects; "
+                        "graph tables hold lists of scalars only"
+                    )
+                members.add(member)
+        else:
+            scalars.add(value)
+    if lists and scalars.kinds:
+        raise ColumnTypeConflict(
+            f"field {field!r} holds both lists and scalars ({sorted(scalars.kinds)}); "
+            "declare its type"
+        )
+    if lists:
+        item = members.scalar(field)
+        return None if item is None else list_of(item)
+    scalar = scalars.scalar(field)
+    return None if scalar is None else scalar.value

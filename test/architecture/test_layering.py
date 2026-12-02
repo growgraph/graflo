@@ -66,6 +66,7 @@ LAYERS: dict[str, int] = {
     "graflo.architecture.profile": 3,
     "graflo.architecture.pipeline": 4,
     "graflo.architecture.backend": 4,
+    "graflo.architecture.tables": 4,  # graph tables: layout, manifest, column contract
     "graflo.architecture.evolution": 4,
     "graflo.architecture.util": 1,  # helpers over graph_types only
     "graflo.architecture.onto_sql": 1,  # leaf pydantic models (SQL introspection)
