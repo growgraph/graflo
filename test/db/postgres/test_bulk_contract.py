@@ -21,6 +21,7 @@ from test.bulk.contract import (
     assert_bulk_equals_upsert,
     assert_data_relation_export_diffs_empty,
     assert_export_diffs_empty,
+    assert_typed_paths_agree,
     assert_version_loads_equal_bulk,
     export,
     ingest,
@@ -136,3 +137,9 @@ def test_an_edge_whose_relation_comes_from_the_data_exports_a_table_per_relation
     postgres_contract, fresh_target, tmp_path
 ) -> None:
     assert_data_relation_export_diffs_empty(fresh_target, tmp_path / "data_relation")
+
+
+def test_upsert_bulk_and_a_version_store_typed_values_alike(
+    postgres_contract, fresh_target, tmp_path
+) -> None:
+    assert_typed_paths_agree(fresh_target, tmp_path / "typed")

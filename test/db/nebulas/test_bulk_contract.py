@@ -22,6 +22,7 @@ from test.bulk import contract
 from test.bulk.contract import (
     assert_apply_equals_load,
     assert_bulk_equals_upsert,
+    assert_typed_paths_agree,
     assert_version_loads_equal_bulk,
     export,
     ingest,
@@ -150,3 +151,9 @@ def test_an_applied_diff_gives_the_graph_a_load_gives(
     nebula_contract, fresh_target, tmp_path
 ) -> None:
     assert_apply_equals_load(fresh_target, tmp_path / "apply")
+
+
+def test_upsert_bulk_and_a_version_store_typed_values_alike(
+    nebula_contract, fresh_target, tmp_path
+) -> None:
+    assert_typed_paths_agree(fresh_target, tmp_path / "typed")

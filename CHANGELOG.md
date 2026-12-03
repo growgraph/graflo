@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: declared field types are enforced on every write path.** Upsert, bulk, sync,
+  graph-tables versions and `write_container` store a typed value in one form: numbers parsed from
+  text, strings stripped, a blank value null, a UUID as lower-case text, a `DATETIME` as an aware
+  UTC datetime (a partial date such as `2020` no longer fits). A record whose value does not fit
+  is refused whole into the document-error sink (`FieldValueError`, naming the field); a
+  `write_container` call is refused before writing. Identities therefore key on the stored form
+  (`" a "` and `"a"` are one vertex), and a `DATETIME` written before as text is now written in
+  the target's datetime form: reload, or rewrite those fields, where a database mixes the two.
+- Graph tables store `FLOAT` fields as `double`, as `DOUBLE`; no value is rounded to single
+  precision. A null or blank member of a typed list is stored as a null member instead of
+  refusing the row.
 - **Breaking: PostgreSQL keeps an edge whose relation is read from the data in one table**,
   `<source>_<target>_relates_edges`, with a `relation` column in its key; writes of such edges
   failed before. A table defined by an earlier release lacks the column: recreate the schema.

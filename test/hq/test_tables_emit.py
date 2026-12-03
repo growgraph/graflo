@@ -260,21 +260,22 @@ def test_values_agreeing_on_no_type_refuse_the_version(tmp_path: Path) -> None:
     assert TablesStore(tmp_path / "store").versions() == []
 
 
-def test_a_value_that_does_not_fit_its_declared_type_is_rejected(
-    tmp_path: Path,
+def test_a_record_whose_value_does_not_fit_its_declared_type_is_refused_whole(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """The cast refuses the record, as on every write path; none of it is written."""
     config = copy.deepcopy(MANIFEST)
     edge = config["schema"]["core_schema"]["edge_config"]["edges"][0]
     edge["properties"] = ["role", {"name": "since", "type": "INT"}]
     rows = [*ROWS, {"pid": "p8", "cid": "c8", "role": "home", "since": "long ago"}]
-    version = _emit(tmp_path / "store", tmp_path / "staging", rows, config=config)
+    with caplog.at_level("ERROR"):
+        version = _emit(tmp_path / "store", tmp_path / "staging", rows, config=config)
 
-    snapshot = TablesStore(tmp_path / "store").snapshot(version)
-    assert snapshot.counts is not None and snapshot.counts.rejected == 1
+    assert "field 'since'" in caplog.text and "'long ago'" in caplog.text
     edges = _table(tmp_path / "store", version, "edges", EDGE)
     assert "p8" not in {r["_src_pid"] for r in edges}
     persons = _table(tmp_path / "store", version, "vertices", "Person")
-    assert "p8" in {r["pid"] for r in persons}
+    assert "p8" not in {r["pid"] for r in persons}
 
 
 # -- resume and commit ------------------------------------------------------------

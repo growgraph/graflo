@@ -111,17 +111,25 @@ properties:
 
 | Type | Holds |
 |---|---|
-| `INT`, `UINT` | integers |
-| `FLOAT`, `DOUBLE` | floating point numbers |
-| `BOOL` | booleans |
-| `STRING` | text |
-| `DATETIME` | timestamps |
-| `UUID` | a UUID; TigerGraph, NebulaGraph and PostgreSQL store it as text |
+| `INT`, `UINT` | integers; the text `" 12 "` is read as `12` |
+| `FLOAT`, `DOUBLE` | 64-bit floating point numbers; `"0.1"` is read as `0.1` |
+| `BOOL` | booleans; `true`/`false`, `yes`/`no`, `1`/`0` in any case |
+| `STRING` | text, without leading or trailing whitespace |
+| `DATETIME` | a full date and time, stored in UTC: `2020-01-02 03:04:05+02:00` is `01:04:05` UTC, and a time with no offset is read as UTC |
+| `UUID` | a UUID, as lower-case text |
 | `LIST` | a list of values of one scalar type, given by `item_type` |
 
+A typed value is stored in this one form on every write path (upsert, bulk,
+sync, a graph-tables version, `write_container`), so the same input gives the
+same graph whichever path writes it. A blank value is null. A record whose
+value does not fit its type (`"soon"` for an `INT`, the partial date `2020` for
+a `DATETIME`) is refused whole: none of its vertices and edges is written, and
+it goes to the document-error sink as `on_doc_error` says.
+
 Types are optional on every target. ArangoDB, Neo4j, Memgraph, FalkorDB, Grafeo
-and the file backend store each value as it arrives. TigerGraph and NebulaGraph
-declare a typed attribute per property and use `STRING` for an untyped one.
+and the file backend store an untyped value as it arrives. TigerGraph and
+NebulaGraph declare a typed attribute per property and use `STRING` for an
+untyped one.
 PostgreSQL stores every scalar property as `TEXT` and a `LIST` as an array.
 [Choosing a backend](../backends.md) sets this beside the other backend
 features.

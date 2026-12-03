@@ -26,6 +26,7 @@ from graflo.architecture.evolution.sanitize import with_physical_names
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.graph_types.identifiers import EdgeId
 from graflo.architecture.graph_types.pending import PendingEdge
+from graflo.architecture.pipeline.runtime.stored_values import StoredForms
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.physical_keys import PhysicalKeys
 from graflo.connections.onto import DBConfig
@@ -195,6 +196,9 @@ async def write_container(
         ValueError: *container* holds ``attached`` or ``linear`` rows, which
             this write does not carry; refused before anything is written
             rather than dropped.
+        FieldValueError: A value does not fit its field's declared type;
+            refused before anything is written. Typed values are written in
+            their stored form (:mod:`graflo.architecture.pipeline.runtime.stored_values`).
     """
     carried = sorted(
         name
@@ -210,7 +214,6 @@ async def write_container(
             f"holds {' and '.join(carried)} rows, which would be dropped"
         )
     schema = schema.model_copy(deep=True)
-    defined = await asyncio.to_thread(define_schema, schema, conn_conf, recreate_schema)
     to_write = GraphContainer(
         vertices={
             name: [dict(doc) for doc in docs]
@@ -221,6 +224,10 @@ async def write_container(
             for edge_id, triples in container.edges.items()
         },
     )
+    StoredForms(
+        schema.core_schema.vertex_config, schema.core_schema.edge_config
+    ).store_entities({**to_write.vertices, **to_write.edges})
+    defined = await asyncio.to_thread(define_schema, schema, conn_conf, recreate_schema)
 
     ingestion_model = IngestionModel(resources=[])
     ingestion_model.finish_init(schema.core_schema)

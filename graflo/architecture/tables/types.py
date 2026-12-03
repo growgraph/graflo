@@ -6,14 +6,14 @@ stored as its 36-character text, the form every target stores and keys.
 
 An untyped field takes the type its values agree on: integers and floats widen
 to ``double``; any other mixture is refused, naming the field, so that its
-type is declared rather than guessed.
+type is declared rather than guessed. ``FLOAT`` and ``DOUBLE`` fields are both
+stored as ``double``: no value is rounded to single precision.
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import re
-import struct
 from collections.abc import Iterable
 from enum import StrEnum
 from typing import Annotated, Any
@@ -30,7 +30,6 @@ class ScalarType(StrEnum):
 
     INT64 = "int64"
     UINT64 = "uint64"
-    FLOAT = "float"
     DOUBLE = "double"
     BOOL = "bool"
     STRING = "string"
@@ -47,7 +46,7 @@ _EXACT_IN_DOUBLE = 2**53
 _FROM_FIELD: dict[FieldType, ScalarType] = {
     FieldType.INT: ScalarType.INT64,
     FieldType.UINT: ScalarType.UINT64,
-    FieldType.FLOAT: ScalarType.FLOAT,
+    FieldType.FLOAT: ScalarType.DOUBLE,
     FieldType.DOUBLE: ScalarType.DOUBLE,
     FieldType.BOOL: ScalarType.BOOL,
     FieldType.STRING: ScalarType.STRING,
@@ -58,7 +57,6 @@ _FROM_FIELD: dict[FieldType, ScalarType] = {
 _TO_FIELD: dict[ScalarType, FieldType] = {
     ScalarType.INT64: FieldType.INT,
     ScalarType.UINT64: FieldType.UINT,
-    ScalarType.FLOAT: FieldType.FLOAT,
     ScalarType.DOUBLE: FieldType.DOUBLE,
     ScalarType.BOOL: FieldType.BOOL,
     ScalarType.STRING: FieldType.STRING,
@@ -68,7 +66,6 @@ _TO_FIELD: dict[ScalarType, FieldType] = {
 _DUCKDB: dict[ScalarType, str] = {
     ScalarType.INT64: "BIGINT",
     ScalarType.UINT64: "UBIGINT",
-    ScalarType.FLOAT: "FLOAT",
     ScalarType.DOUBLE: "DOUBLE",
     ScalarType.BOOL: "BOOLEAN",
     ScalarType.STRING: "VARCHAR",
@@ -139,7 +136,6 @@ def duckdb_type(text: str) -> str:
 _BIGQUERY: dict[ScalarType, str] = {
     ScalarType.INT64: "INT64",
     ScalarType.UINT64: "INT64",
-    ScalarType.FLOAT: "FLOAT64",
     ScalarType.DOUBLE: "FLOAT64",
     ScalarType.BOOL: "BOOL",
     ScalarType.STRING: "STRING",
@@ -156,7 +152,7 @@ def bigquery_type(text: str) -> str:
 def canonical_value(value: Any, text: str) -> Any:
     """*value* as a column of type *text* holds it, so equal cells compare equal.
 
-    Integers are ints, ``float`` is rounded to single precision, a UUID is its
+    Integers are ints, floats are doubles, a UUID is its
     text, a timestamp is in UTC (a naive one is read as UTC), list members
     alike; null stays null.
 
@@ -186,8 +182,6 @@ def _canonical_scalar(value: Any, scalar: ScalarType) -> Any:
         return int(value)
     if scalar is ScalarType.DOUBLE:
         return float(value)
-    if scalar is ScalarType.FLOAT:
-        return struct.unpack("f", struct.pack("f", float(value)))[0]
     if scalar is ScalarType.STRING:
         return str(value)
     if not isinstance(value, dt.datetime):
@@ -338,7 +332,7 @@ def stored_value(value: Any, field: Field) -> Any:
     The field's coercion (:func:`~graflo.architecture.schema.coerce.coerce_value`),
     then the column's canonical form (:func:`canonical_value`). A blank scalar
     is no value, as coercion defines it, and is stored as null; an empty list
-    is a list. A timestamp must be a full date and time; a partial date
+    is a list, and a null or blank member of a list is a null member. A timestamp must be a full date and time; a partial date
     (``2020``) has no timestamp.
 
     Raises:
@@ -348,14 +342,15 @@ def stored_value(value: Any, field: Field) -> Any:
     if text is None or value is None:
         return value
     scalar, is_list = parse_column_type(text)
-    if is_list and isinstance(value, list | tuple) and not value:
-        return []
-    try:
-        coerced = coerce_value(value, field)
-    except CoercionError as exc:
-        if exc.kind == "empty":
-            return None
-        raise
+    if is_list and isinstance(value, list | tuple):
+        coerced = [_stored_member(v, field) for v in value]
+    else:
+        try:
+            coerced = coerce_value(value, field)
+        except CoercionError as exc:
+            if exc.kind == "empty":
+                return None
+            raise
     if scalar is ScalarType.TIMESTAMP:
         coerced = (
             [None if v is None else _timestamp(v) for v in coerced]
@@ -363,6 +358,20 @@ def stored_value(value: Any, field: Field) -> Any:
             else _timestamp(coerced)
         )
     return canonical_value(coerced, text)
+
+
+def _stored_member(value: Any, field: Field) -> Any:
+    """One member of a list *field*, coerced; a null or blank member is null."""
+    if value is None:
+        return None
+    try:
+        (coerced,) = coerce_value([value], field)
+    except CoercionError as exc:
+        cause = exc.__cause__
+        if isinstance(cause, CoercionError) and cause.kind == "empty":
+            return None
+        raise
+    return coerced
 
 
 def _timestamp(value: Any) -> dt.datetime:

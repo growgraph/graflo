@@ -46,7 +46,7 @@ EXAMPLES_DIR = pathlib.Path(__file__).resolve().parents[2] / "examples"
 _SCALAR_COLUMNS = {
     FieldType.INT: "int64",
     FieldType.UINT: "uint64",
-    FieldType.FLOAT: "float",
+    FieldType.FLOAT: "double",
     FieldType.DOUBLE: "double",
     FieldType.BOOL: "bool",
     FieldType.STRING: "string",
@@ -65,7 +65,13 @@ def test_every_scalar_field_type_has_a_column_type(ftype: FieldType) -> None:
     )
 
 
-@pytest.mark.parametrize("ftype", [t for t in _SCALAR_COLUMNS if t != FieldType.UUID])
+#: Stored as another type's column: a UUID as string, FLOAT as double.
+_SHARED_COLUMNS = (FieldType.UUID, FieldType.FLOAT)
+
+
+@pytest.mark.parametrize(
+    "ftype", [t for t in _SCALAR_COLUMNS if t not in _SHARED_COLUMNS]
+)
 def test_a_pinned_column_type_declares_the_field_it_came_from(ftype: FieldType) -> None:
     assert field_type(_SCALAR_COLUMNS[ftype]) == (ftype, None)
     assert field_type(f"list<{_SCALAR_COLUMNS[ftype]}>") == (FieldType.LIST, ftype)
@@ -542,7 +548,7 @@ _COLUMNS = {
     "nick": "string",
     "born": "timestamp",
     "score": "double",
-    "ratio": "float",
+    "ratio": "double",
     "tags": "list<int64>",
 }
 
@@ -570,7 +576,7 @@ def test_the_row_digest_is_taken_over_values_as_their_column_stores_them() -> No
         "name": str(UUID(int=1)),
         "born": dt.datetime(2026, 1, 1, tzinfo=dt.UTC),
         "score": 2.0,
-        "ratio": 0.10000000149011612,
+        "ratio": 0.1,
         "tags": [1, 2],
     }
     assert row_hash(written, _COLUMNS) == row_hash(read_back, _COLUMNS)

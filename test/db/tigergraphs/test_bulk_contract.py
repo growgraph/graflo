@@ -33,6 +33,7 @@ from test.bulk.contract import (
     assert_apply_equals_load,
     assert_bulk_equals_upsert,
     assert_bundle_equals_load,
+    assert_typed_paths_agree,
     assert_version_loads_equal_bulk,
     export,
     ingest,
@@ -293,3 +294,9 @@ def test_an_imported_bundle_holds_the_graph_a_bulk_load_holds(
         return conf
 
     assert_bundle_equals_load(fresh_graphs, tmp_path / "bundle", import_bundle)
+
+
+def test_upsert_bulk_and_a_version_store_typed_values_alike(
+    fresh_graphs: Callable[[str], TigergraphConfig], tmp_path: Path
+) -> None:
+    assert_typed_paths_agree(fresh_graphs, tmp_path / "typed")

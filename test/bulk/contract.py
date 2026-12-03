@@ -192,18 +192,29 @@ def _registry(rows: list[dict[str, Any]] = ROWS) -> DataSourceRegistry:
     return registry
 
 
-def ingest(conf: DBConfig, params: IngestionParams) -> None:
-    """Ingest the contract input into *conf* in *params*' mode."""
+def ingest(
+    conf: DBConfig,
+    params: IngestionParams,
+    *,
+    rows: list[dict[str, Any]] = ROWS,
+    config: dict[str, Any] | None = None,
+) -> None:
+    """Ingest *rows* (the contract input) into *conf* in *params*' mode."""
     engine = GraphEngine(target_db_flavor=conf.connection_type)
-    m = manifest()
+    m = manifest(config)
     if params.mode != "bulk":
         engine.define_schema(m, conf)
-    engine.ingest(m, conf, params, data_source_registry=_registry())
+    engine.ingest(m, conf, params, data_source_registry=_registry(rows))
 
 
-def export(conf: DBConfig) -> dict[str, list[str]]:
-    """The graph *conf* holds, every element as canonical JSON, sorted per type."""
-    m = manifest()
+def export(
+    conf: DBConfig, config: dict[str, Any] | None = None
+) -> dict[str, list[str]]:
+    """The graph *conf* holds, every element as canonical JSON, sorted per type.
+
+    A value JSON cannot hold, such as a datetime, is written as its text.
+    """
+    m = manifest(config)
     schema = m.require_schema()
     ctx = WriteContext.for_flavor(schema, conf.connection_type)
     vc = ctx.db_aware.vertex_config
@@ -211,7 +222,9 @@ def export(conf: DBConfig) -> dict[str, list[str]]:
     with ConnectionManager(connection_config=conf) as db:
         for vertex in schema.core_schema.vertex_config.vertex_set:
             docs = db.fetch_all_docs(vc.vertex_dbname(vertex))
-            out[vertex] = sorted(json.dumps(d, sort_keys=True) for d in docs)
+            out[vertex] = sorted(
+                json.dumps(d, sort_keys=True, default=str) for d in docs
+            )
         for edge in schema.core_schema.edge_config.values():
             stored = project_edges(ctx, edge, edge.relation, [])
             rows = db.fetch_all_edges(
@@ -230,6 +243,7 @@ def export(conf: DBConfig) -> dict[str, list[str]]:
                         row[2] if len(row) > 2 else {},
                     ],
                     sort_keys=True,
+                    default=str,
                 )
                 for row in rows
             )
@@ -501,3 +515,85 @@ def assert_data_relation_export_diffs_empty(
     exported = engine.export_version(store_path, conf, work / "export", page_size=2)
     diff = diff_versions(store, version, exported)
     assert not diff.changed, diff.dumps()
+
+
+def _with_types() -> dict[str, Any]:
+    out = copy.deepcopy(MANIFEST)
+    vertices = out["schema"]["core_schema"]["vertex_config"]["vertices"]
+    vertices[0]["properties"] = [
+        {"name": "pid", "type": "STRING"},
+        {"name": "name", "type": "STRING"},
+        "nick",
+        vertices[0]["properties"][3],
+        {"name": "born", "type": "DATETIME"},
+        {"name": "score", "type": "FLOAT"},
+    ]
+    vertices[1]["properties"] = [{"name": "cid", "type": "STRING"}, "label"]
+    edge = out["schema"]["core_schema"]["edge_config"]["edges"][0]
+    edge["properties"] = ["role", {"name": "since", "type": "INT"}]
+    person = out["ingestion_model"]["resources"][0]["apply"][0]
+    person["from"].update({"born": "born", "score": "score"})
+    return out
+
+
+#: :data:`MANIFEST` with declared types: identities and a name as STRING, a
+#: DATETIME, a FLOAT and an INT edge property.
+TYPED_MANIFEST: dict[str, Any] = _with_types()
+
+#: Input for :data:`TYPED_MANIFEST` as sources deliver it: identities with
+#: whitespace (``" p1 "`` is ``p1``), blank strings, numbers as text, a datetime
+#: with an offset, and two records with a value that fits no declared type
+#: (``p8``'s ``since``, ``p9``'s partial date), which are refused whole.
+ROWS_DIRTY: list[dict[str, Any]] = [
+    {"pid": " p1 ", "name": " Ann ", "born": "2020-01-02 03:04:05+02:00",
+     "score": "0.1", "cid": "c1", "label": "Paris", "role": "home",
+     "since": " 2001 "},
+    {"pid": "p1", "name": "", "cid": "c1 ", "role": "home", "since": "2010"},
+    {"pid": "p2", "name": "Bo", "born": "2021-06-01T00:00:00Z", "score": 2,
+     "cid": " c2", "label": "Lyon", "role": "work", "since": 2015},
+    {"pid": "p8", "name": "Eve", "cid": "c8", "role": "home", "since": "soon"},
+    {"pid": "p9", "name": "Fay", "born": "2020", "cid": "c9", "role": "home"},
+    {"pid": "p3", "name": " ", "score": " 1.5 ", "cid": "c2", "role": "home"},
+]  # fmt: skip
+
+
+def assert_typed_paths_agree(
+    fresh_target: Callable[[str], DBConfig], work: Path, *, batch_size: int = 2
+) -> dict[str, list[str]]:
+    """Upsert, bulk and a version load of dirty input give one graph, typed values stored alike.
+
+    Every path stores each typed value in one form, so the three targets hold
+    the same graph (null fields aside for the version, :func:`without_nulls`).
+    The records whose value fits no declared type are refused on every path.
+    """
+    upsert_conf = fresh_target("typed_upsert")
+    ingest(
+        upsert_conf,
+        IngestionParams(batch_size=batch_size),
+        rows=ROWS_DIRTY,
+        config=TYPED_MANIFEST,
+    )
+    upserted = export(upsert_conf, TYPED_MANIFEST)
+    bulk_conf = fresh_target("typed_bulk")
+    ingest(
+        bulk_conf,
+        IngestionParams(mode="bulk", staging_dir=work / "bulk", batch_size=batch_size),
+        rows=ROWS_DIRTY,
+        config=TYPED_MANIFEST,
+    )
+    assert export(bulk_conf, TYPED_MANIFEST) == upserted
+    version = emit_version(
+        work / "store",
+        work / "emit",
+        batch_size=batch_size,
+        rows=ROWS_DIRTY,
+        config=TYPED_MANIFEST,
+    )
+    loaded_conf = fresh_target("typed_version")
+    GraphEngine().load_version(
+        work / "store", loaded_conf, version, mode="bulk", staging_dir=work / "load"
+    )
+    assert without_nulls(export(loaded_conf, TYPED_MANIFEST)) == without_nulls(upserted)
+    persons = [json.loads(doc) for doc in upserted["Person"]]
+    assert sorted(doc["pid"] for doc in persons) == ["p1", "p2", "p3"]
+    return upserted

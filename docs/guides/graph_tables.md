@@ -276,9 +276,11 @@ edge table has `_src_<field>` for each identity field of its source,
 `_dst_<field>` for each of its target, the edge's own fields, `_key` and
 `_hash`. Only declared fields are written.
 
-Every column is typed. A declared field is stored as its type: a value is
-coerced (`"12"` for an `INT` becomes `12`, a blank string is null), and a row
-whose value does not fit goes to the run's rejects. An untyped field takes the
+Every column is typed. A declared field is stored as its type, in the form
+every write path stores it (see [supported field types](../concepts/architecture/core_components.md#supported-field-types)):
+`"12"` for an `INT` becomes `12`, a blank string is null, and a record whose
+value does not fit is refused whole, into the document-error sink. `FLOAT` and
+`DOUBLE` are both stored as `double`. An untyped field takes the
 type its values agree on, which `schema.yaml` then declares for every later
 version; values that agree on no type stop the run, naming the field.
 
