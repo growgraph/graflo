@@ -134,6 +134,25 @@ def duckdb_type(text: str) -> str:
     return f"{_DUCKDB[scalar]}[]" if is_list else _DUCKDB[scalar]
 
 
+#: BigQuery reads a Parquet ``uint64`` into ``INT64``; a value above its range
+#: fails the read.
+_BIGQUERY: dict[ScalarType, str] = {
+    ScalarType.INT64: "INT64",
+    ScalarType.UINT64: "INT64",
+    ScalarType.FLOAT: "FLOAT64",
+    ScalarType.DOUBLE: "FLOAT64",
+    ScalarType.BOOL: "BOOL",
+    ScalarType.STRING: "STRING",
+    ScalarType.TIMESTAMP: "TIMESTAMP",
+}
+
+
+def bigquery_type(text: str) -> str:
+    """The BigQuery type a column of type *text* is read as from Parquet."""
+    scalar, is_list = parse_column_type(text)
+    return f"ARRAY<{_BIGQUERY[scalar]}>" if is_list else _BIGQUERY[scalar]
+
+
 def canonical_value(value: Any, text: str) -> Any:
     """*value* as a column of type *text* holds it, so equal cells compare equal.
 

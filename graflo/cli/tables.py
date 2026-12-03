@@ -3,7 +3,8 @@
 ``load`` writes a version into a database: by upsert by default, or with
 ``--bulk`` into an empty target through its bulk writer. ``diff`` counts what
 changed between two versions. ``apply`` brings a database from the version it
-holds to another, writing only what changed.
+holds to another, writing only what changed. ``ddl`` prints the SQL/PGQ
+statements that mount a version as a property graph in DuckDB or BigQuery.
 """
 
 from __future__ import annotations
@@ -211,6 +212,63 @@ def apply(
         raise click.ClickException(str(exc)) from exc
     click.echo(result.dumps(), nl=False)
     click.echo(f"applied version {result.a} -> {result.b}")
+
+
+@tables.command()
+@click.argument("root", type=click.Path(exists=True, path_type=pathlib.Path))
+@click.argument("snapshot_id", required=False)
+@click.option(
+    "--dialect",
+    type=click.Choice(["duckpgq", "bigquery"]),
+    required=True,
+    help="duckpgq: views over the Parquet files; bigquery: external tables.",
+)
+@click.option(
+    "--location",
+    default=None,
+    help=(
+        "Where the store's root is read from, if not its local directory: for "
+        "BigQuery the gs:// prefix the store was copied to."
+    ),
+)
+@click.option(
+    "--dataset", default=None, help="BigQuery only: the dataset to create in."
+)
+@click.option(
+    "--graph", default=None, help="The graph's name; the schema's by default."
+)
+def ddl(
+    root: pathlib.Path,
+    snapshot_id: str | None,
+    dialect: str,
+    location: str | None,
+    dataset: str | None,
+    graph: str | None,
+) -> None:
+    """Print the statements that mount version SNAPSHOT_ID (the latest when omitted) as a graph.
+
+    Example:
+        graflo tables ddl /data/graph --dialect duckpgq | duckdb graph.db
+    """
+    from graflo.hq.tables.ddl import version_ddl
+    from graflo.hq.tables.store import TablesStore
+
+    store = TablesStore(root).open()
+    found = snapshot_id or store.latest()
+    if found is None:
+        raise click.ClickException(f"the store {store.root} holds no version")
+    try:
+        text = version_ddl(
+            store,
+            found,
+            "bigquery" if dialect == "bigquery" else "duckpgq",
+            location=location,
+            graph=graph,
+            dataset=dataset,
+        )
+    except (ValueError, FileNotFoundError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(text, nl=False)
 
 
 def _target(path: pathlib.Path) -> DBConfig:

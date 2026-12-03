@@ -102,6 +102,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a field the new version clears is cleared, and `merge: union` lists are written whole.
   `--from` / `--assume-holds` name the version held. `ingest --bulk --tables DIR` now also
   takes a target, and applies the new version to it.
+- **Mounting a graph-tables version as a property graph:** `graflo tables ddl ROOT [ID]
+  --dialect duckpgq|bigquery` prints SQL/PGQ statements: views over the Parquet files (DuckDB
+  with DuckPGQ) or external tables in Cloud Storage (BigQuery, `--location gs://… --dataset`),
+  then `CREATE PROPERTY GRAPH` with labels from type and relation names.
 - `DBWriter.delete_edges` takes a relation read from the data; `DBWriter.delete_vertices`
   derives a key the target computes (a digest, ArangoDB's `_key`) as a write does.
 - `Stager.stage(..., copy_reserved=True)` stages reserved values as carried, as

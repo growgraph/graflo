@@ -134,6 +134,47 @@ deleted. `--out DIR` also writes them as Parquet under
 `updated.parquet`, `deleted.parquet`), with the counts in `DIR/diff.yaml`. A
 table the two versions share unchanged is not read.
 
+## How do I query a version as a graph without GraFlo?
+
+`graflo tables ddl` prints the SQL/PGQ statements that mount a version as a
+property graph. For DuckDB with the DuckPGQ extension:
+
+```bash
+uv run graflo tables ddl /data/graph --dialect duckpgq > mount.sql
+```
+
+`mount.sql` creates one view per table over its Parquet files, then
+`CREATE PROPERTY GRAPH`. Load the extension first (`INSTALL duckpgq FROM
+community; LOAD duckpgq;`), run the file, and query:
+
+```sql
+FROM GRAPH_TABLE (mygraph
+  MATCH (p:Person)-[e:lives_in]->(c:City)
+  COLUMNS (p.name, c.label));
+```
+
+For BigQuery, copy the store to Cloud Storage and name the dataset:
+
+```bash
+uv run graflo tables ddl /data/graph --dialect bigquery \
+    --location gs://bucket/graph --dataset analytics
+```
+
+It creates one external table per table over the copied files, then the
+graph. In both dialects:
+
+- the graph is named after the schema unless you give `--graph`;
+- a vertex type's label is its name, and an edge's label is its relation (its
+  table name when it has none);
+- properties are the declared fields, while `_key`, `_hash` and the endpoint
+  columns stay plain columns;
+- tables that share a label list the same properties, with a typed null where
+  a table lacks one, and a label whose tables give one property two types is
+  refused;
+- a type the schema declares but no run wrote is mounted as an empty table.
+
+`--location` also points DuckDB at a copied store.
+
 ## Which columns does a table have?
 
 A vertex table has the identity fields, the other declared properties, then
