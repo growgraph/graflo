@@ -26,8 +26,10 @@ Example:
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING, Any, LiteralString, cast
+
+from suthing import batched
 
 from graflo.architecture.graph_types import EdgeDirection, GraphContainer, Index
 from graflo.architecture.query.timeout import (
@@ -90,6 +92,7 @@ from graflo.db.graph_introspection import (
     GraphSchemaInferencer,
     strip_internal_properties,
 )
+from graflo.db.neo4j.schema_rules import schema_rule_statements
 from graflo.db.resolve import absent_documents, present_documents
 from graflo.db.sync import SyncEdgeType, SyncOwnerChunk, SyncWritten
 from graflo.filter.onto import (
@@ -171,6 +174,36 @@ def _read_rows(
         if _timed_out(error):
             raise QueryTimeoutError(limit) from error
         raise
+
+
+def _all_docs_query(class_name: str, limit: int | None) -> str:
+    escaped = cypher_name(class_name, quoted=True)
+    limit_clause = f"LIMIT {limit}" if limit is not None else ""
+    return f"MATCH (n:{escaped}) RETURN properties(n) AS props {limit_clause}"
+
+
+def _all_edges_query(
+    source_class: str, target_class: str, relation_name: str | None, limit: int | None
+) -> str:
+    src_esc = cypher_name(source_class, quoted=True)
+    tgt_esc = cypher_name(target_class, quoted=True)
+    rel_clause = f":{cypher_name(relation_name, quoted=True)}" if relation_name else ""
+    limit_clause = f"LIMIT {limit}" if limit is not None else ""
+    return (
+        f"MATCH (source:{src_esc})-[r{rel_clause}]->(target:{tgt_esc}) "
+        "RETURN properties(source) AS source_props, "
+        "properties(target) AS target_props, properties(r) AS edge_props "
+        f"{limit_clause}"
+    )
+
+
+def _edge_row(row: dict[str, Any]) -> list[dict[str, Any]]:
+    """``[source, target, properties]`` of one relationship record."""
+    return [
+        strip_internal_properties(row.get("source_props") or {}),
+        strip_internal_properties(row.get("target_props") or {}),
+        strip_internal_properties(row.get("edge_props") or {}),
+    ]
 
 
 def _create_schema_rule(db: Any, query: str) -> None:
@@ -408,21 +441,12 @@ class Neo4jConnection(Connection):
             is_vertex_index: If True, create index on nodes, otherwise on relationships
             is_identity: Whether *index* is the vertex identity
         """
-        fields_str = ", ".join([f"x.{cypher_name(f)}" for f in index.fields])
-        index_name = cypher_name(f"{obj_name}_{'_'.join(index.fields)}")
-        label = cypher_name(obj_name)
-        formula = f"(x:{label})" if is_vertex_index else f"()-[x:{label}]-()"
-        plain = (
-            f"CREATE INDEX {index_name} IF NOT EXISTS FOR {formula} ON ({fields_str});"
+        plain, constraint = schema_rule_statements(
+            obj_name, index, is_vertex_index=is_vertex_index
         )
-        if not (index.unique and index.fields):
+        if constraint is None:
             _create_schema_rule(self, plain)
             return
-        req = fields_str if len(index.fields) == 1 else f"({fields_str})"
-        constraint = (
-            f"CREATE CONSTRAINT {index_name} IF NOT EXISTS "
-            f"FOR {formula} REQUIRE {req} IS UNIQUE;"
-        )
         try:
             _create_schema_rule(self, constraint)
         except _neo4j_exceptions.ClientError as e:
@@ -1361,14 +1385,7 @@ class Neo4jConnection(Connection):
         timeout_s: float | None = None,
     ) -> list[dict[str, Any]]:
         """Fetch all nodes for a label, within *timeout_s* if set."""
-        escaped = cypher_name(class_name, quoted=True)
-        limit_clause = f"LIMIT {limit}" if limit is not None else ""
-        query = f"""
-            MATCH (n:{escaped})
-            RETURN properties(n) AS props
-            {limit_clause}
-        """
-        rows = _read_rows(self, query, {}, timeout_s)
+        rows = _read_rows(self, _all_docs_query(class_name, limit), {}, timeout_s)
         return [
             strip_internal_properties(row["props"]) for row in rows if row.get("props")
         ]
@@ -1385,24 +1402,40 @@ class Neo4jConnection(Connection):
         collection_name: str | None = None,
     ) -> list[list[dict[str, Any]]]:
         """Fetch all relationships between two labels."""
-        src_esc = cypher_name(source_class, quoted=True)
-        tgt_esc = cypher_name(target_class, quoted=True)
-        rel_clause = ""
-        if relation_name:
-            rel_clause = f":{cypher_name(relation_name, quoted=True)}"
-        limit_clause = f"LIMIT {limit}" if limit is not None else ""
-        query = f"""
-            MATCH (source:{src_esc})-[r{rel_clause}]->(target:{tgt_esc})
-            RETURN properties(source) AS source_props,
-                   properties(target) AS target_props,
-                   properties(r) AS edge_props
-            {limit_clause}
+        query = _all_edges_query(source_class, target_class, relation_name, limit)
+        return [_edge_row(row) for row in _rows(self.execute(query))]
+
+    def _stream(self, query: str) -> Iterator[dict[str, Any]]:
+        """The records of *query* one at a time, as plain-Python dicts.
+
+        The driver fetches records in batches as they are consumed, so memory
+        is bounded by what the caller holds.
         """
-        rows = _rows(self.execute(query))
-        result: list[list[dict[str, Any]]] = []
-        for row in rows:
-            source_doc = strip_internal_properties(row.get("source_props") or {})
-            target_doc = strip_internal_properties(row.get("target_props") or {})
-            edge_props = strip_internal_properties(row.get("edge_props") or {})
-            result.append([source_doc, target_doc, edge_props])
-        return result
+        for record in self.execute(query):
+            yield _native(record.data())
+
+    def iter_docs(
+        self, class_name: str, *, page_size: int
+    ) -> Iterator[list[dict[str, Any]]]:
+        """Every document of a label, streamed from one query."""
+        docs = (
+            strip_internal_properties(row["props"])
+            for row in self._stream(_all_docs_query(class_name, None))
+            if row.get("props")
+        )
+        yield from batched(docs, page_size)
+
+    def iter_edges(
+        self,
+        source_class: str,
+        target_class: str,
+        relation_name: str | None,
+        *,
+        match_keys_source: tuple[str, ...] | None = None,
+        match_keys_target: tuple[str, ...] | None = None,
+        collection_name: str | None = None,
+        page_size: int,
+    ) -> Iterator[list[list[dict[str, Any]]]]:
+        """Every relationship between two labels, streamed from one query."""
+        query = _all_edges_query(source_class, target_class, relation_name, None)
+        yield from batched((_edge_row(r) for r in self._stream(query)), page_size)

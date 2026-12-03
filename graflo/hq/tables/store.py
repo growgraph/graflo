@@ -1,21 +1,20 @@
-"""A graph-tables store on disk: its versions, read and committed, and its watermarks.
+"""A graph-tables store: its versions, read and committed, and its watermarks.
 
-A version exists once its ``snapshot.yaml`` does; that file is written last,
-under a temporary name and then renamed. The latest version is the greatest
-id. A watermark records which version a database holds after a completed
-load or apply, named by a digest of the database's identity. Object-storage roots are
-not opened here yet.
+The root is a local directory or an ``s3://bucket/prefix``
+(:mod:`graflo.hq.tables.files`). A version exists once its ``snapshot.yaml``
+does; that file is written last, whole (renamed into place on disk, one
+upload on object storage). The latest version is the greatest id. A
+watermark records which version a database holds after a completed load,
+apply or export, named by a digest of the database's identity.
 """
 
 from __future__ import annotations
 
-import os
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit, urlunsplit
-from uuid import uuid4
 
 import yaml
 
@@ -25,8 +24,8 @@ from graflo.architecture.tables.layout import (
     SNAPSHOT_ID_RE,
     SNAPSHOTS_DIR,
     STORE_FILE,
+    TARGETS_DIR,
     TablesLayout,
-    is_remote,
 )
 from graflo.architecture.tables.manifest import (
     SnapshotManifest,
@@ -38,52 +37,89 @@ from graflo.architecture.tables.manifest import (
 
 if TYPE_CHECKING:
     from graflo.connections.onto import DBConfig
+    from graflo.connections.sources import FilesConnConfig
 
 
 class TablesStore:
-    """A local graph-tables store rooted at *root*."""
+    """The graph-tables store at *root*: a local directory, an ``s3://`` URL or a files connection.
 
-    def __init__(self, root: str | Path) -> None:
-        if is_remote(root):
-            raise ValueError(
-                f"graph-tables root {root!r}: object-storage roots are not "
-                "supported yet; give a local directory"
-            )
-        self.layout = TablesLayout(root)
-        self.root = Path(self.layout.root)
+    An ``s3://`` URL takes its endpoint and credentials from boto3's standard
+    chain; a :class:`~graflo.connections.sources.FilesConnConfig` names them.
+    """
 
-    def path(self, relative: str) -> Path:
-        """The local path of *relative*, a path under the root."""
-        return self.root / relative
+    def __init__(self, root: str | Path | FilesConnConfig) -> None:
+        from graflo.hq.tables.files import store_files
 
-    def open(self) -> TablesStore:
-        """Create the store if the root holds none; check its format otherwise.
+        self.files = store_files(root)
+        self.layout = TablesLayout(self.files.root)
+        self.root: str = self.files.root
+
+    @property
+    def remote(self) -> bool:
+        """Whether the store is on object storage."""
+        return "://" in self.root
+
+    def url(self, relative: str) -> str:
+        """What DuckDB reads *relative*, a path under the root, by."""
+        return self.files.url(relative)
+
+    def connect(self) -> Any:
+        """A DuckDB connection that reads the store's files."""
+        from graflo.hq.bulk import _deps
+
+        con = _deps.duckdb().connect()
+        try:
+            self.files.configure(con)
+        except BaseException:
+            con.close()
+            raise
+        return con
+
+    def staged_path(self, relative: str, staging_dir: Path) -> Path:
+        """Where a run writes the store's *relative* before :meth:`publish`.
+
+        In the store itself on disk; in *staging_dir* for object storage,
+        where the file is kept once published.
+        """
+        return self.files.staged_path(relative, staging_dir)
+
+    def publish(self, local: Path, relative: str) -> None:
+        """Make the finished file *local* the store's *relative*."""
+        self.files.publish(local, relative)
+
+    def open(self, *, create: bool = True) -> TablesStore:
+        """Check the store's format; with *create*, make the store if the root holds none.
 
         Raises:
+            FileNotFoundError: Without *create*, the root holds no store.
             ValueError: The root holds files but no store, or another format.
         """
-        store_file = self.path(STORE_FILE)
-        if store_file.exists():
-            load_store_manifest(store_file.read_text())
+        text = self.files.read_text(STORE_FILE)
+        if text is not None:
+            load_store_manifest(text)
             return self
-        if self.root.exists() and any(self.root.iterdir()):
+        if not self.files.is_empty():
             raise ValueError(
                 f"{self.root} holds files but no {STORE_FILE}; give an empty or "
-                "new directory for a graph-tables store"
+                "new location for a graph-tables store"
             )
+        if not create:
+            raise FileNotFoundError(f"{self.root} holds no graph-tables store")
         self.write_text(STORE_FILE, StoreManifest().to_yaml_str())
         return self
 
     def versions(self) -> list[str]:
         """Ids of every committed version, oldest first."""
-        directory = self.path(SNAPSHOTS_DIR)
-        if not directory.is_dir():
-            return []
-        return sorted(
-            p.name
-            for p in directory.iterdir()
-            if SNAPSHOT_ID_RE.fullmatch(p.name) and (p / SNAPSHOT_FILE).is_file()
-        )
+        found = []
+        for path in self.files.list_files(SNAPSHOTS_DIR):
+            parts = path.split("/")
+            if (
+                len(parts) == 3
+                and parts[2] == SNAPSHOT_FILE
+                and SNAPSHOT_ID_RE.fullmatch(parts[1])
+            ):
+                found.append(parts[1])
+        return sorted(found)
 
     def latest(self) -> str | None:
         """The id of the latest committed version, if any."""
@@ -96,30 +132,66 @@ class TablesStore:
         Raises:
             FileNotFoundError: No such version is committed.
         """
-        path = self.path(self.layout.snapshot_file(snapshot_id))
-        if not path.is_file():
+        text = self.files.read_text(self.layout.snapshot_file(snapshot_id))
+        if text is None:
             raise FileNotFoundError(f"no version {snapshot_id!r} in {self.root}")
-        return SnapshotManifest.loads(path.read_text())
+        return SnapshotManifest.loads(text)
 
     def schema(self, snapshot_id: str) -> Schema:
         """The schema a version's tables were written under, inferred types pinned."""
-        text = self.path(self.layout.schema_file(snapshot_id)).read_text()
+        text = self.files.read_text(self.layout.schema_file(snapshot_id))
+        if text is None:
+            raise FileNotFoundError(
+                f"no schema of version {snapshot_id!r} in {self.root}"
+            )
         return Schema.from_dict(yaml.safe_load(text))
+
+    def authored_schema(self, snapshot_id: str) -> Schema:
+        """A version's schema as authored: the types its runs inferred untyped again.
+
+        A run that writes under it infers them anew and records them as
+        inferred, as the version does; :meth:`schema` declares them instead.
+        """
+        from graflo.architecture.tables.contract import tables_contract, unpin_types
+
+        snapshot = self.snapshot(snapshot_id)
+        schema = self.schema(snapshot_id)
+        contract = tables_contract(schema)
+        return unpin_types(
+            schema,
+            {
+                contract.vertices[name].vertex: t.inferred
+                for name, t in snapshot.vertices.items()
+                if name in contract.vertices
+            },
+            {
+                (t.source, t.target, t.relation): t.inferred
+                for t in snapshot.edges.values()
+            },
+        )
+
+    def watermarks(self) -> list[TargetWatermark]:
+        """Every target the store records a version for."""
+        marks = []
+        for path in self.files.list_files(TARGETS_DIR):
+            if path.count("/") == 1 and path.endswith(".yaml"):
+                text = self.files.read_text(path)
+                if text is not None:
+                    marks.append(TargetWatermark.loads(text))
+        return marks
 
     def watermark(self, target: TargetIdentity) -> TargetWatermark | None:
         """Which version *target* holds, as its last completed load or apply recorded."""
-        path = self.path(self.layout.target_file(target.target_id()))
-        if not path.is_file():
-            return None
-        return TargetWatermark.loads(path.read_text())
+        text = self.files.read_text(self.layout.target_file(target.target_id()))
+        return None if text is None else TargetWatermark.loads(text)
 
     def record_holds(
         self,
         target: TargetIdentity,
         snapshot_id: str,
-        mode: Literal["bulk", "upsert", "apply"],
+        mode: Literal["bulk", "upsert", "apply", "export"],
     ) -> TargetWatermark:
-        """Record that *target* holds version *snapshot_id*, written in *mode*."""
+        """Record that *target* holds version *snapshot_id*, written in *mode* or exported from it."""
         mark = TargetWatermark(
             target=target,
             snapshot=snapshot_id,
@@ -131,14 +203,7 @@ class TablesStore:
 
     def write_text(self, relative: str, text: str) -> None:
         """Write *text* to *relative* atomically: whole or not at all."""
-        path = self.path(relative)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(f"{path.name}.{uuid4().hex}.tmp")
-        with open(tmp, "w") as out:
-            out.write(text)
-            out.flush()
-            os.fsync(out.fileno())
-        os.replace(tmp, path)
+        self.files.write_text(relative, text)
 
 
 def target_identity(conn_conf: DBConfig) -> TargetIdentity:

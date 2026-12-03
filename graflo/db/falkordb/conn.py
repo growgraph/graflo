@@ -29,7 +29,7 @@ from __future__ import annotations
 import logging
 import math
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
@@ -73,7 +73,11 @@ from graflo.db.cypher.delete import (
     delete_scoped_nodes,
     delete_scoped_relationships,
 )
-from graflo.db.cypher.scan import all_relationships_query
+from graflo.db.cypher.scan import (
+    all_relationships_query,
+    nodes_page_query,
+    relationships_page_query,
+)
 from graflo.db.cypher.sync import (
     changed_owners,
     ensure_nodes_query,
@@ -1438,6 +1442,52 @@ class FalkordbConnection(Connection):
             ]
             for source, target, edge in result.result_set
         ]
+
+    def _pages(self, query: str, page_size: int) -> Iterator[list[list[Any]]]:
+        """The rows of a keyset page query, page after page.
+
+        FalkorDB has no server cursor; each page is a query that seeks past
+        the last internal id read.
+        """
+        start = 0
+        while True:
+            rows = _read(self, query, {"from": start, "page": page_size}, None)
+            page = list(rows.result_set)
+            if page:
+                yield page
+            if len(page) < page_size:
+                return
+            start = page[-1][0] + 1
+
+    def iter_docs(
+        self, class_name: str, *, page_size: int
+    ) -> Iterator[list[dict[str, Any]]]:
+        """Every document of a type, in pages by internal node id."""
+        for page in self._pages(nodes_page_query(class_name), page_size):
+            yield [strip_internal_properties(self._node_to_dict(n)) for _, n in page]
+
+    def iter_edges(
+        self,
+        source_class: str,
+        target_class: str,
+        relation_name: str | None,
+        *,
+        match_keys_source: tuple[str, ...] | None = None,
+        match_keys_target: tuple[str, ...] | None = None,
+        collection_name: str | None = None,
+        page_size: int,
+    ) -> Iterator[list[list[dict[str, Any]]]]:
+        """Every relationship between two labels, in pages by internal id."""
+        query = relationships_page_query(source_class, target_class, relation_name)
+        for page in self._pages(query, page_size):
+            yield [
+                [
+                    strip_internal_properties(self._node_to_dict(source)),
+                    strip_internal_properties(self._node_to_dict(target)),
+                    strip_internal_properties(self._edge_to_dict(edge)),
+                ]
+                for _, source, target, edge in page
+            ]
 
     def _edge_to_dict(self, edge) -> dict:
         """Convert a FalkorDB edge to a dictionary.

@@ -5,7 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import Callable, Collection, Sequence
+import uuid
+from collections.abc import Callable, Collection, Iterator, Sequence
 from functools import partial
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -45,6 +46,34 @@ if TYPE_CHECKING:
 else:
     _psycopg2_extras = lazy_module("psycopg2.extras", "postgres")
     sql = lazy_module("psycopg2.sql", "postgres")
+
+
+def _edge_rows(
+    rows: list[dict[str, Any]],
+    source_class: str,
+    target_class: str,
+    relation_name: str | None,
+    match_keys_source: tuple[str, ...] | None,
+    match_keys_target: tuple[str, ...] | None,
+    schema: Any,
+) -> list[list[dict[str, Any]]]:
+    """Edge-table rows as ``[source, target, properties]``; *schema* resolves endpoints."""
+    result: list[list[dict[str, Any]]] = []
+    for row in rows:
+        docs: list[dict[str, Any]] = []
+        for side, keys, vertex in (
+            ("source", match_keys_source, source_class),
+            ("target", match_keys_target, target_class),
+        ):
+            fields = _endpoint_fields(keys, schema, vertex, side, row)
+            columns = edge_endpoint_columns(side, fields)
+            docs.append({f: row.get(c) for f, c in zip(fields, columns)})
+        source_doc, target_doc = docs
+        weight = {k: v for k, v in row.items() if not is_edge_bookkeeping_column(k)}
+        if relation_name and "relation" not in weight:
+            weight["relation"] = relation_name
+        result.append([source_doc, target_doc, weight])
+    return result
 
 
 class _Psycopg2Conn(Protocol):
@@ -1767,21 +1796,74 @@ class PostgresTargetWriteMixin:
             f"SELECT * FROM {_quote_ident(pg_schema)}.{_quote_ident(table)}"
             f"{limit_clause}"
         )
-        rows = self.read(q)
-        schema = getattr(self, "_target_schema", None)
-        result: list[list[dict[str, Any]]] = []
-        for row in rows:
-            docs: list[dict[str, Any]] = []
-            for side, keys, vertex in (
-                ("source", match_keys_source, source_class),
-                ("target", match_keys_target, target_class),
-            ):
-                fields = _endpoint_fields(keys, schema, vertex, side, row)
-                columns = edge_endpoint_columns(side, fields)
-                docs.append({f: row.get(c) for f, c in zip(fields, columns)})
-            source_doc, target_doc = docs
-            weight = {k: v for k, v in row.items() if not is_edge_bookkeeping_column(k)}
-            if relation_name and "relation" not in weight:
-                weight["relation"] = relation_name
-            result.append([source_doc, target_doc, weight])
-        return result
+        return _edge_rows(
+            self.read(q),
+            source_class,
+            target_class,
+            relation_name,
+            match_keys_source,
+            match_keys_target,
+            getattr(self, "_target_schema", None),
+        )
+
+    def _stream(self, query: str, page_size: int) -> Iterator[list[dict[str, Any]]]:
+        """The rows of *query* in pages, from a server-side cursor.
+
+        The server keeps the result and sends a page per fetch, so memory is
+        bounded by a page. Decimals become floats, as :meth:`read` returns them.
+        """
+        from decimal import Decimal
+
+        name = f"graflo_read_{uuid.uuid4().hex[:12]}"
+        with self.conn.cursor(
+            name=name, cursor_factory=_psycopg2_extras.RealDictCursor
+        ) as cursor:
+            cursor.itersize = page_size
+            cursor.execute(query)
+            while rows := cursor.fetchmany(page_size):
+                yield [
+                    {
+                        k: float(v) if isinstance(v, Decimal) else v
+                        for k, v in row.items()
+                    }
+                    for row in rows
+                ]
+
+    def iter_docs(
+        self, class_name: str, *, page_size: int
+    ) -> Iterator[list[dict[str, Any]]]:
+        """Every row of a vertex table, from a server-side cursor."""
+        pg_schema = _pg_schema_name(self.config)
+        table = vertex_table_name(class_name)
+        yield from self._stream(
+            f"SELECT * FROM {_quote_ident(pg_schema)}.{_quote_ident(table)}",
+            page_size,
+        )
+
+    def iter_edges(
+        self,
+        source_class: str,
+        target_class: str,
+        relation_name: str | None,
+        *,
+        match_keys_source: tuple[str, ...] | None = None,
+        match_keys_target: tuple[str, ...] | None = None,
+        collection_name: str | None = None,
+        page_size: int,
+    ) -> Iterator[list[list[dict[str, Any]]]]:
+        """Every row of an edge table, from a server-side cursor."""
+        pg_schema = _pg_schema_name(self.config)
+        table = collection_name or edge_table_name(
+            source_class, target_class, relation_name
+        )
+        query = f"SELECT * FROM {_quote_ident(pg_schema)}.{_quote_ident(table)}"
+        for rows in self._stream(query, page_size):
+            yield _edge_rows(
+                rows,
+                source_class,
+                target_class,
+                relation_name,
+                match_keys_source,
+                match_keys_target,
+                getattr(self, "_target_schema", None),
+            )

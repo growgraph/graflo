@@ -12,7 +12,6 @@ to the root: a version may reference its parent's files.
     <root>/snapshots/<id>/vertices/<Vertex>/part-00000.parquet
     <root>/snapshots/<id>/edges/<source>__<relation>__<target>/part-00000.parquet
     <root>/targets/<target-id>.yaml
-    <root>/bundles/<id>/<target>/
 """
 
 from __future__ import annotations
@@ -30,7 +29,6 @@ SNAPSHOT_FILE = "snapshot.yaml"
 SCHEMA_FILE = "schema.yaml"
 SNAPSHOTS_DIR = "snapshots"
 TARGETS_DIR = "targets"
-BUNDLES_DIR = "bundles"
 VERTICES_DIR = "vertices"
 EDGES_DIR = "edges"
 PART_SUFFIX = ".parquet"
@@ -120,12 +118,6 @@ class TablesLayout:
     @staticmethod
     def target_file(target_id: str) -> str:
         return f"{TARGETS_DIR}/{_safe(target_id, 'target id')}.yaml"
-
-    @classmethod
-    def bundle_dir(cls, snapshot_id: str, target: str) -> str:
-        return (
-            f"{BUNDLES_DIR}/{check_snapshot_id(snapshot_id)}/{_safe(target, 'target')}"
-        )
 
     @staticmethod
     def snapshot_of(relative: str) -> str | None:

@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from graflo.architecture.graph_types import GraphContainer
+from graflo.connections.sources import FilesConnConfig
 from graflo.filter.onto import FilterExpression
 
 StampFor = Callable[[str, dict[str, Any]], Mapping[str, Any] | None]
@@ -115,11 +116,12 @@ class IngestionParams(BaseModel):
             "stopped run."
         ),
     )
-    tables: str | None = Field(
+    tables: str | FilesConnConfig | None = Field(
         default=None,
         description=(
             "Mode ``bulk`` only: write the run as a new version of the graph-tables "
-            "store at this root (a local directory) instead of loading a target. "
+            "store at this root instead of loading a target: a local directory, an "
+            "``s3://`` URL, or a files connection naming endpoint and credentials. "
             "The version is the latest one plus this run."
         ),
     )

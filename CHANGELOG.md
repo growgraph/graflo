@@ -67,6 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- ArangoDB's `fetch_all_edges` returns only edges of the relation asked for; edges of several
+  relations sharing a collection were returned for each of them.
 - The schema declares every edge field a vertex weight writes (`metric@name`, a `map` target,
   `<vertex>.<field>`), typed like the vertex field; a clash with the edge's own declaration is
   refused. A manifest is normalized when it is built. **Content hashes** (`CANON_VERSION`
@@ -106,6 +108,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   --dialect duckpgq|bigquery` prints SQL/PGQ statements: views over the Parquet files (DuckDB
   with DuckPGQ) or external tables in Cloud Storage (BigQuery, `--location gs://… --dataset`),
   then `CREATE PROPERTY GRAPH` with labels from type and relation names.
+- **Import bundles from a graph-tables version:** `graflo tables bundle ROOT [ID] --target
+  neo4j|arango|tigergraph --out DIR` writes the graph a bulk load writes as files for
+  `neo4j-admin database import full` (typed CSV), `arangoimport` (JSON Lines) or TigerGraph
+  loading jobs, with the scripts that create the schema and indexes and `bundle.yaml` listing
+  the steps.
+- **Exporting a database to a graph-tables version:** `graflo tables export ROOT --source-path
+  conn.yaml --staging-dir DIR` (`GraphEngine.export_version`) reads a database page by page and
+  writes it as a new version that diffs against emitted ones; the store records that the
+  database holds it. A field the schema does not declare refuses the export.
+- **Graph-tables stores on object storage:** every store root (`ingest --tables`, `graflo tables
+  …`, `GraphEngine` version methods) may be `s3://bucket/prefix`, with credentials from boto3's
+  standard chain or a files connection (`--storage-path`, a `FilesConnConfig` root). Needs the
+  `s3` extra; DuckDB reads the Parquet in place through `httpfs`.
+- `Connection.iter_docs` / `iter_edges` read a vertex type or an edge in pages: streamed on
+  Neo4j and ArangoDB, a server-side cursor on PostgreSQL, keyset pages on FalkorDB and Grafeo.
+- `write_folded_to` runs the bulk write through any writer of the bulk protocol;
+  `stage_version` stages and folds a version as a bulk load does.
 - `DBWriter.delete_edges` takes a relation read from the data; `DBWriter.delete_vertices`
   derives a key the target computes (a digest, ArangoDB's `_key`) as a write does.
 - `Stager.stage(..., copy_reserved=True)` stages reserved values as carried, as

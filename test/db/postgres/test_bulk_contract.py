@@ -19,6 +19,7 @@ from test.bulk import contract
 from test.bulk.contract import (
     assert_apply_equals_load,
     assert_bulk_equals_upsert,
+    assert_export_diffs_empty,
     assert_version_loads_equal_bulk,
     export,
     ingest,
@@ -122,3 +123,9 @@ def test_an_applied_diff_gives_the_graph_a_load_gives(
     postgres_contract, fresh_target, tmp_path
 ) -> None:
     assert_apply_equals_load(fresh_target, tmp_path / "apply")
+
+
+def test_an_exported_version_diffs_empty_against_the_loaded_one(
+    postgres_contract, fresh_target, tmp_path
+) -> None:
+    assert_export_diffs_empty(fresh_target, tmp_path / "export")

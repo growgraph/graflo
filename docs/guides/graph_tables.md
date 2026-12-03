@@ -134,6 +134,29 @@ deleted. `--out DIR` also writes them as Parquet under
 `updated.parquet`, `deleted.parquet`), with the counts in `DIR/diff.yaml`. A
 table the two versions share unchanged is not read.
 
+## How do I take a version of what a database holds?
+
+```bash
+uv run graflo tables export /data/graph --source-path neo4j.yaml \
+    --staging-dir /data/staging/export-1
+```
+
+The database is read type by type, a page at a time (`--page-size`, 10 000
+rows by default), and written as a new version the way an ingestion writes
+one, so it diffs against the versions the store already holds. The store then
+records that the database holds the new version, and `graflo tables apply`
+brings it up to date from there.
+
+- The database is read with the schema of the version the store records it
+  holding. Give `--schema-path` for a database the store has not loaded.
+- A field the database holds and the schema does not declare stops the
+  export, naming the table and field. Declare the field to export it.
+- ArangoDB, Neo4j, FalkorDB, PostgreSQL, Grafeo and the file backend export.
+  All but the file backend read in pages, which keeps memory to one page; the
+  file backend reads each type whole.
+- An edge whose relation is read from the data cannot be exported yet.
+- A stopped export resumes from the same `--staging-dir`.
+
 ## How do I query a version as a graph without GraFlo?
 
 `graflo tables ddl` prints the SQL/PGQ statements that mount a version as a
@@ -175,6 +198,74 @@ graph. In both dialects:
 
 `--location` also points DuckDB at a copied store.
 
+## How do I load a version with the database's own importer?
+
+`graflo tables bundle` writes a version as files the database's offline or
+bulk importer reads, for an operator to run where the database is:
+
+```bash
+uv run graflo tables bundle /data/graph --target neo4j --out /data/bundle-neo4j
+```
+
+The bundle holds the graph `graflo tables load --bulk` writes: the same names,
+keys and values, built by the same code. `bundle.yaml` names the version, the
+database and the steps to run, and is written last.
+
+| `--target` | Files | Run |
+|---|---|---|
+| `neo4j` | a header file and a gzipped CSV per label and per relationship, `indexes.cypher` | `./import.sh` with the database stopped or new (`neo4j-admin database import full`), then `cypher-shell -d <db> -f indexes.cypher` once it is started |
+| `arango` | JSON Lines per collection, `schema.js`, `indexes.js` | `./import.sh --server.endpoint … --server.username … --server.password …`: the collections and graphs, `arangoimport` per collection, then the indexes |
+| `tigergraph` | a data file per loading-job file, `schema.gsql`, `jobs.gsql`, `upserts/*.json` | `./load.sh` on a server of the cluster: the graph and its types, the vertex job, the edge job |
+
+- The database is the schema's namespace unless you give `--database`.
+- Every node in the Neo4j files has an `:ID(<label>)` column that is not
+  stored: the canonical text of its identity, which relationships use. A
+  composite identity gets an index in `indexes.cypher`, with its uniqueness
+  constraint commented for Enterprise edition.
+- A TigerGraph row the loader cannot read (text with a newline, a control
+  character or the separator) goes to `upserts/`, which `load.sh` posts to
+  REST++ (`RESTPP_URL`, `RESTPP_TOKEN`) after the job.
+- A value the target's format cannot carry stops the bundle, naming it: in
+  Neo4j's files, a list mixing types or a member holding the array delimiter
+  (the unit separator, `\x1f`).
+- `--staging-dir` stages elsewhere than inside `--out`; `--schema-path` stores
+  the tables differently, as for `load`.
+
+## How do I keep the store on object storage?
+
+Give an `s3://bucket/prefix` root wherever a store root goes. It needs the
+`s3` extra as well as `bulk`:
+
+```bash
+uv add 'graflo[bulk,s3]'
+uv run graflo tables load s3://lake/graph --target-path neo4j.yaml \
+    --bulk --staging-dir /data/staging/load-1
+```
+
+- The endpoint and credentials come from boto3's standard chain: `AWS_*`
+  variables, profiles, instance roles, and `AWS_ENDPOINT_URL` for an
+  S3-compatible service. To name them instead, pass a files connection with
+  `--storage-path` (`--tables-storage-path` for `ingest`):
+
+  ```yaml
+  endpoint_url: http://127.0.0.1:8333
+  region: us-east-1
+  access_key_id: ...
+  secret_access_key: ...
+  ```
+
+  From Python, pass a `FilesConnConfig` as the root (`tables=` for an
+  ingestion).
+- Nothing the store, a version or a watermark holds names the credentials.
+- DuckDB reads the Parquet files in place through its `httpfs` extension,
+  which it downloads on first use; on a host without network access, install
+  it beforehand (`INSTALL httpfs`).
+- A run writes each Parquet file in its staging directory, uploads it whole
+  and keeps the local copy; `snapshot.yaml` is uploaded last and commits the
+  version.
+- Staging directories, `diff --out` and `bundle --out` stay local
+  directories.
+
 ## Which columns does a table have?
 
 A vertex table has the identity fields, the other declared properties, then
@@ -192,7 +283,7 @@ version; values that agree on no type stop the run, naming the field.
 ## What can it not hold?
 
 What bulk mode cannot load (see [bulk load](bulk_load.md)): steps that look up
-stored vertices. The store root is a local directory.
+stored vertices.
 
 An `assigned` vertex needs its UUID from the source. A run that writes a
 version mints none, so that two runs over the same input give the same

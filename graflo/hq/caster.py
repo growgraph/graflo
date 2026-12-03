@@ -48,6 +48,7 @@ from graflo.util.data_normalize import normalize_rows
 
 if TYPE_CHECKING:
     from graflo.architecture.tables.manifest import RunScope
+    from graflo.connections.sources import FilesConnConfig
     from graflo.hq.bulk.stage import Stager
 
 logger = logging.getLogger(__name__)
@@ -953,7 +954,9 @@ class Caster:
         from graflo.hq.tables.store import TablesStore
 
         staging_dir = cast(Path, ingestion_params.staging_dir)
-        store = TablesStore(cast(str, ingestion_params.tables)).open()
+        store = TablesStore(
+            cast("str | FilesConnConfig", ingestion_params.tables)
+        ).open()
         ledger = open_staging(staging_dir, "tables")
         plan = plan_emit(staging_dir, store, rebuild=ingestion_params.rebuild)
         schema = version_schema(self.schema, store, plan)
@@ -993,7 +996,7 @@ class Caster:
         from graflo.hq.tables.load import load_schema
         from graflo.hq.tables.store import TablesStore
 
-        store = TablesStore(cast(str, ingestion_params.tables))
+        store = TablesStore(cast("str | FilesConnConfig", ingestion_params.tables))
         schema = load_schema(
             store,
             version,
@@ -1134,7 +1137,7 @@ class Caster:
         self,
         allowed_resource_names: set[str] | None,
         target_db_config: DBConfig | None,
-        tables: str,
+        tables: str | FilesConnConfig,
     ) -> None:
         """Refuse a graph-tables run that could not complete, before anything is read.
 

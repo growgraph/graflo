@@ -23,7 +23,6 @@ from graflo.architecture.tables.contract import (
 )
 from graflo.architecture.tables.manifest import TableFile
 from graflo.architecture.tables.types import parse_column_type
-from graflo.hq.bulk import _deps
 from graflo.hq.tables.store import TablesStore
 
 _FETCH = 10_000
@@ -43,7 +42,7 @@ def read_table(
 
 def parquet_source(store: TablesStore, files: list[TableFile]) -> str:
     """A SQL table expression reading *files*."""
-    return f"read_parquet({sql_list([str(store.path(f.path)) for f in files])})"
+    return f"read_parquet({sql_list([store.url(f.path) for f in files])})"
 
 
 def typed_select(columns: Mapping[str, str], alias: str | None = None) -> str:
@@ -125,7 +124,7 @@ def iter_version(
     one table only.
     """
     snapshot = store.snapshot(snapshot_id)
-    con = _deps.duckdb().connect()
+    con = store.connect()
     try:
         for name, table in snapshot.vertices.items():
             if not table.files:

@@ -1,0 +1,163 @@
+=== bundle.yaml
+format: graflo-bundle/1
+target: tigergraph
+snapshot_id: <ID>
+database: travel
+graflo: <VERSION>
+vertices:
+  City: 2
+  Flight: 2
+  Person: 3
+edges:
+  Flight located_in City: 2
+  Person located_in City: 2
+  Person booked Flight: 2
+  Person flew Flight: 2
+  Person knows Person: 2
+files:
+- data/v_Person.dat
+- data/v_City.dat
+- data/v_Flight.dat
+- data/e_Person__knows__Person.dat
+- data/e_Person__booked__Flight.dat
+- data/e_Person__flew__Flight.dat
+- data/e_Person__located_in__City.dat
+- data/e_Flight__located_in__City.dat
+- upserts/vertices-00000.json
+- schema.gsql
+- jobs.gsql
+- load.sh
+steps:
+- './load.sh  # on a TigerGraph server, as a user who can run gsql; GSQL, RESTPP_URL
+  and RESTPP_TOKEN may be set'
+
+=== data/v_Person.dat
+p2~^|^~Bo~^|^~~^|^~~^|^~2.0~^|^~false
+p3~^|^~Bo~^|^~~^|^~~^|^~2.0~^|^~false
+
+=== data/v_City.dat
+c1
+c2
+
+=== data/v_Flight.dat
+AF~^|^~7
+LH~^|^~100
+
+=== data/e_Person__knows__Person.dat
+p1~^|^~p2~^|^~2001
+p2~^|^~p3~^|^~2010
+
+=== data/e_Person__booked__Flight.dat
+p1~^|^~LH_100~^|^~1A
+p2~^|^~AF_7~^|^~3C
+
+=== data/e_Person__flew__Flight.dat
+p1~^|^~LH_100~^|^~500
+p2~^|^~AF_7~^|^~900
+
+=== data/e_Person__located_in__City.dat
+p1~^|^~c1~^|^~2001~^|^~
+p2~^|^~c2~^|^~2010~^|^~
+
+=== data/e_Flight__located_in__City.dat
+AF_7~^|^~c2~^|^~~^|^~K1
+LH_100~^|^~c1~^|^~~^|^~B2
+
+=== upserts/vertices-00000.json
+{"vertices": {"Person": {"p1": {"pid": {"value": "p1"}, "name": {"value": "Ann \"A\"\nSmith"}, "tags": {"value": ["a", "b"]}, "born": {"value": "2001-02-03 04:05:06"}, "score": {"value": 1.5}, "vip": {"value": true}}}}}
+=== schema.gsql
+CREATE GRAPH travel()
+USE GRAPH travel
+CREATE SCHEMA_CHANGE JOB schema_change_travel_batch_0 FOR GRAPH travel {
+    ADD VERTEX Person (
+        PRIMARY_ID pid STRING,
+        name STRING,
+        tags LIST<STRING>,
+        born DATETIME,
+        score DOUBLE,
+        vip BOOL
+    ) WITH STATS="OUTDEGREE_BY_EDGETYPE", PRIMARY_ID_AS_ATTRIBUTE="true";
+    ADD VERTEX City (
+        PRIMARY_ID cid STRING
+    ) WITH STATS="OUTDEGREE_BY_EDGETYPE", PRIMARY_ID_AS_ATTRIBUTE="true";
+    ADD VERTEX Flight (
+        carrier STRING,
+        number INT,
+        PRIMARY KEY (carrier, number)
+    ) WITH STATS="OUTDEGREE_BY_EDGETYPE";
+}
+RUN SCHEMA_CHANGE JOB schema_change_travel_batch_0
+USE GRAPH travel
+CREATE SCHEMA_CHANGE JOB schema_change_travel_batch_1 FOR GRAPH travel {
+    ADD DIRECTED EDGE knows (
+    FROM Person, TO Person,
+    since INT
+    );
+    ADD DIRECTED EDGE booked (
+    FROM Person, TO Flight,
+    seat STRING
+    );
+    ADD DIRECTED EDGE flew (
+    FROM Person, TO Flight,
+    miles INT
+    );
+    ADD DIRECTED EDGE located_in (
+    FROM Person, TO City |
+    FROM Flight, TO City,
+    since INT,
+    gate STRING
+    );
+}
+RUN SCHEMA_CHANGE JOB schema_change_travel_batch_1
+USE GRAPH travel
+CREATE SCHEMA_CHANGE job add_Person_name_index FOR GRAPH travel {ALTER VERTEX Person ADD INDEX Person_name_index ON (name);}
+RUN SCHEMA_CHANGE job add_Person_name_index
+
+=== jobs.gsql
+USE GRAPH travel
+CREATE LOADING JOB graflo_bundle_travel_vertices FOR GRAPH travel {
+  DEFINE FILENAME v_Person;
+  DEFINE FILENAME v_City;
+  DEFINE FILENAME v_Flight;
+  LOAD v_Person TO VERTEX Person VALUES ($0, $1, SPLIT($2, "^"), $3, $4, $5) USING SEPARATOR="~^|^~", HEADER="false", NEW_VERTEX_ONLY="true";
+  LOAD v_City TO VERTEX City VALUES ($0) USING SEPARATOR="~^|^~", HEADER="false", NEW_VERTEX_ONLY="true";
+  LOAD v_Flight TO VERTEX Flight VALUES ($0, $1) USING SEPARATOR="~^|^~", HEADER="false", NEW_VERTEX_ONLY="true";
+}
+CREATE LOADING JOB graflo_bundle_travel_edges FOR GRAPH travel {
+  DEFINE FILENAME e_Person__knows__Person;
+  DEFINE FILENAME e_Person__booked__Flight;
+  DEFINE FILENAME e_Person__flew__Flight;
+  DEFINE FILENAME e_Person__located_in__City;
+  DEFINE FILENAME e_Flight__located_in__City;
+  LOAD e_Person__knows__Person TO EDGE knows VALUES ($0 Person, $1 Person, $2) USING SEPARATOR="~^|^~", HEADER="false", VERTEX_MUST_EXIST="true";
+  LOAD e_Person__booked__Flight TO EDGE booked VALUES ($0 Person, $1 Flight, $2) USING SEPARATOR="~^|^~", HEADER="false", VERTEX_MUST_EXIST="true";
+  LOAD e_Person__flew__Flight TO EDGE flew VALUES ($0 Person, $1 Flight, $2) USING SEPARATOR="~^|^~", HEADER="false", VERTEX_MUST_EXIST="true";
+  LOAD e_Person__located_in__City TO EDGE located_in VALUES ($0 Person, $1 City, $2, $3) USING SEPARATOR="~^|^~", HEADER="false", VERTEX_MUST_EXIST="true";
+  LOAD e_Flight__located_in__City TO EDGE located_in VALUES ($0 Flight, $1 City, $2, $3) USING SEPARATOR="~^|^~", HEADER="false", VERTEX_MUST_EXIST="true";
+}
+
+=== load.sh
+#!/bin/sh
+# Load graph 'travel' into TigerGraph: the schema, then the
+# vertices, then the edges. Run it on a server of the cluster: the
+# loading jobs read the files from this directory. GSQL is the gsql
+# command (with its options), RESTPP_URL the REST++ endpoint and
+# RESTPP_TOKEN a token, for rows the loader cannot read.
+set -eu
+BUNDLE_DIR=$(cd "$(dirname "$0")" && pwd)
+cd "$BUNDLE_DIR"
+GSQL=${GSQL:-gsql}
+RESTPP_URL=${RESTPP_URL:-http://localhost:14240/restpp}
+upsert() {
+  if [ -n "${RESTPP_TOKEN:-}" ]; then
+    curl -sSf -X POST -H "Authorization: Bearer $RESTPP_TOKEN" --data-binary "@$2" "$RESTPP_URL/graph/travel?$1"
+  else
+    curl -sSf -X POST --data-binary "@$2" "$RESTPP_URL/graph/travel?$1"
+  fi
+  echo
+}
+$GSQL schema.gsql
+$GSQL jobs.gsql
+$GSQL -g travel "RUN LOADING JOB graflo_bundle_travel_vertices USING v_Person=\"$BUNDLE_DIR/data/v_Person.dat\", v_City=\"$BUNDLE_DIR/data/v_City.dat\", v_Flight=\"$BUNDLE_DIR/data/v_Flight.dat\""
+upsert new_vertex_only=true upserts/vertices-00000.json
+$GSQL -g travel "RUN LOADING JOB graflo_bundle_travel_edges USING e_Person__knows__Person=\"$BUNDLE_DIR/data/e_Person__knows__Person.dat\", e_Person__booked__Flight=\"$BUNDLE_DIR/data/e_Person__booked__Flight.dat\", e_Person__flew__Flight=\"$BUNDLE_DIR/data/e_Person__flew__Flight.dat\", e_Person__located_in__City=\"$BUNDLE_DIR/data/e_Person__located_in__City.dat\", e_Flight__located_in__City=\"$BUNDLE_DIR/data/e_Flight__located_in__City.dat\""

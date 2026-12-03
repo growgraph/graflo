@@ -210,13 +210,17 @@ class TargetIdentity(ConfigBaseModel):
 
 
 class TargetWatermark(ConfigBaseModel):
-    """``targets/<target-id>.yaml``: the version a database holds after a load."""
+    """``targets/<target-id>.yaml``: the version a database holds after a load or an export."""
 
     format: FormatId = FORMAT
     target: TargetIdentity
     snapshot: str
-    mode: Literal["bulk", "upsert", "apply"] = PydanticField(
-        ..., description="How the version was written: loaded, or applied as a diff."
+    mode: Literal["bulk", "upsert", "apply", "export"] = PydanticField(
+        ...,
+        description=(
+            "How the target came to hold the version: loaded, applied as a "
+            "diff, or exported from it."
+        ),
     )
     loaded_at: datetime
 

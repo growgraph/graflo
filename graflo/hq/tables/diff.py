@@ -30,7 +30,6 @@ from graflo.architecture.tables.manifest import (
     TableEntry,
     VersionDiff,
 )
-from graflo.hq.bulk import _deps
 from graflo.hq.tables.read import (
     parquet_source,
     query_rows,
@@ -258,7 +257,7 @@ def diff_versions(
         if out.exists() and any(out.iterdir()):
             raise ValueError(f"{out} holds files; give a new or empty directory")
     diff = VersionDiff(a=a, b=b)
-    con = _deps.duckdb().connect()
+    con = store.connect()
     try:
         for join in table_joins(store, a, b):
             changes = join.counts(con)

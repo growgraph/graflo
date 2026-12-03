@@ -27,7 +27,6 @@ from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.graph_types.identifiers import EdgeId
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.tables.manifest import TargetIdentity, VersionDiff
-from graflo.hq.bulk import _deps
 from graflo.hq.tables.diff import CLEARED, TableJoin, table_joins
 from graflo.hq.tables.emit import version_differences
 from graflo.hq.tables.read import endpoints, row_fields
@@ -134,7 +133,7 @@ def apply_diff(
         )
     ConnectionManager.require(conn_conf, ConnectionCapability.INSTANCE_DELETE)
     diff = VersionDiff(a=a, b=b)
-    con = _deps.duckdb().connect()
+    con = store.connect()
     writer = _copy_writer(schema)
     try:
         joins = table_joins(store, a, b)

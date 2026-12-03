@@ -1,4 +1,4 @@
-"""The bulk contract on ArangoDB, resume after an interrupted write, and refusal.
+"""The bulk contract on ArangoDB, resume after an interrupted write, refusal, and bundles.
 
 ArangoDB writes no ``merge: union`` field, so the contract manifest is run
 without the union.
@@ -6,21 +6,28 @@ without the union.
 
 from __future__ import annotations
 
+import subprocess
 import uuid
 from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import pytest
 
-from graflo.connections.onto import ArangoConfig
+from graflo.connections.env import docker_env
+from graflo.connections.onto import ArangoConfig, DBConfig
 from graflo.db.arango.conn import ArangoConnection
 from graflo.db.arango.keys import edge_key
 from graflo.db.manager import ConnectionManager
 from graflo.hq.graph_engine import GraphEngine
 from graflo.hq.ingestion_parameters import IngestionParams
+from graflo.hq.tables.bundles import write_bundle
+from graflo.hq.tables.store import TablesStore
 from test.bulk import contract
 from test.bulk.contract import (
     assert_apply_equals_load,
     assert_bulk_equals_upsert,
+    assert_bundle_equals_load,
+    assert_export_diffs_empty,
     assert_version_loads_equal_bulk,
     export,
     ingest,
@@ -132,3 +139,54 @@ def test_an_applied_diff_gives_the_graph_a_load_gives(
     arango_contract, fresh_target, tmp_path
 ) -> None:
     assert_apply_equals_load(fresh_target, tmp_path / "apply")
+
+
+def test_an_exported_version_diffs_empty_against_the_loaded_one(
+    arango_contract, fresh_target, tmp_path
+) -> None:
+    assert_export_diffs_empty(fresh_target, tmp_path / "export")
+
+
+def _indexes(conf: DBConfig) -> dict[str, set[tuple[str, tuple[str, ...], bool]]]:
+    """``(type, fields, unique)`` of every index, per collection."""
+    with ConnectionManager(connection_config=conf) as db:
+        return {
+            c["name"]: {
+                (ix["type"], tuple(ix["fields"]), bool(ix.get("unique")))
+                for ix in db.conn.collection(c["name"]).indexes()
+            }
+            for c in db.conn.collections()
+            if not c["system"]
+        }
+
+
+def test_an_imported_bundle_holds_the_graph_a_bulk_load_holds(
+    arango_contract, fresh_target, tmp_path
+) -> None:
+    container = docker_env("arango")["CONTAINER_NAME"]
+
+    def import_bundle(store: TablesStore, version: str, out: Path) -> ArangoConfig:
+        conf = fresh_target("bundle")
+        write_bundle(store, version, "arango", out, database=conf.database)
+        dest = f"/tmp/graflo-bundle-{uuid.uuid4().hex[:8]}"
+        subprocess.run(["docker", "cp", str(out), f"{container}:{dest}"], check=True)
+        try:
+            subprocess.run(
+                [
+                    "docker", "exec", container, "sh", f"{dest}/import.sh",
+                    "--server.endpoint", "tcp://127.0.0.1:8529",
+                    "--server.username", str(conf.username or "root"),
+                    "--server.password", str(conf.password or ""),
+                ],
+                check=True,
+            )  # fmt: skip
+        finally:
+            subprocess.run(
+                ["docker", "exec", container, "rm", "-rf", dest], check=False
+            )
+        return conf
+
+    loaded, imported = assert_bundle_equals_load(
+        fresh_target, tmp_path / "bundle", import_bundle
+    )
+    assert _indexes(imported) == _indexes(loaded)

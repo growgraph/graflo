@@ -26,6 +26,7 @@ from graflo.connections.provider import (
     EmptyConnectionProvider,
     InMemoryConnectionProvider,
 )
+from graflo.connections.sources import FilesConnConfig
 from graflo.data_source.registry import DataSourceRegistry
 from graflo.db.conn import ConnectionCapability
 from graflo.db.manager import ConnectionManager
@@ -963,7 +964,7 @@ class GraphEngine:
 
     def load_version(
         self,
-        root: str | Path,
+        root: str | Path | FilesConnConfig,
         target_db_config: DBConfig,
         snapshot_id: str | None = None,
         *,
@@ -985,7 +986,9 @@ class GraphEngine:
         (``targets/<target-id>.yaml``).
 
         Args:
-            root: The graph-tables store.
+            root: The graph-tables store: a local directory, an ``s3://``
+                URL (credentials from boto3's standard chain) or a files
+                connection naming endpoint and credentials.
             target_db_config: The database to write.
             snapshot_id: The version; the store's latest when None.
             schema: A schema to write under instead of the version's own,
@@ -1035,7 +1038,7 @@ class GraphEngine:
 
     def apply_version(
         self,
-        root: str | Path,
+        root: str | Path | FilesConnConfig,
         target_db_config: DBConfig,
         snapshot_id: str | None = None,
         *,
@@ -1056,7 +1059,9 @@ class GraphEngine:
         safe to run again.
 
         Args:
-            root: The graph-tables store.
+            root: The graph-tables store: a local directory, an ``s3://``
+                URL (credentials from boto3's standard chain) or a files
+                connection naming endpoint and credentials.
             target_db_config: The database to bring up to date; it must
                 support deleting vertices and edges.
             snapshot_id: The version to bring it to; the store's latest when None.
@@ -1096,6 +1101,52 @@ class GraphEngine:
             assume_holds=assume_holds,
             batch_size=batch_size,
         )
+
+    def export_version(
+        self,
+        root: str | Path | FilesConnConfig,
+        source_db_config: DBConfig,
+        staging_dir: str | Path,
+        *,
+        schema: Schema | None = None,
+        page_size: int = 10_000,
+        graph_target_namespace: str | None = None,
+    ) -> str:
+        """Write what a database holds as a new graph-tables version; return its id.
+
+        The database is read type by type, a page at a time, and its rows are
+        written as an emit writes them, so the version diffs against emitted
+        ones. The store then records that the database holds the version.
+        A stopped export resumes from the same *staging_dir*.
+
+        Args:
+            root: The graph-tables store: a local directory, an ``s3://``
+                URL (credentials from boto3's standard chain) or a files
+                connection naming endpoint and credentials.
+            source_db_config: The database to read; it must support graph export.
+            staging_dir: A new or resumable staging directory.
+            schema: The schema the database was written under; by default the
+                schema of the version the store records the database holds.
+            page_size: Rows read per page.
+            graph_target_namespace: As for :meth:`ingest`.
+
+        Raises:
+            ValueError: No schema is given and no version is recorded for the
+                database; the database cannot export; or an edge takes its
+                relation from the data.
+            UndeclaredFieldsError: The database holds fields the schema does
+                not declare.
+        """
+        from graflo.hq.tables.export import export_schema, export_version
+        from graflo.hq.tables.store import TablesStore
+
+        store = TablesStore(root).open()
+        chosen = export_schema(store, source_db_config, schema)
+        _ensure_graph_target_namespace(chosen, source_db_config, graph_target_namespace)
+        manifest = export_version(
+            chosen, store, source_db_config, Path(staging_dir), page_size=page_size
+        )
+        return manifest.id
 
 
 def _refuse_unflagged_reserved(schema: Schema) -> None:

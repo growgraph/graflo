@@ -26,6 +26,7 @@ from suthing import FileHandle
 
 from graflo.architecture.contract.bindings import Bindings
 from graflo.architecture.contract.manifest import GraphManifest
+from graflo.cli.tables import store_root
 from graflo.connections.onto import DBConfig
 from graflo.data_source.factory import DataSourceFactory
 from graflo.data_source.registry import DataSourceRegistry
@@ -123,11 +124,18 @@ logger = logging.getLogger(__name__)
 )
 @click.option(
     "--tables",
-    type=click.Path(file_okay=False, path_type=pathlib.Path),
     default=None,
     help="With --bulk: write the run as a new version of the graph-tables store "
-    "in this directory, on top of its latest version. With --db-config-path too, "
-    "then apply it to that target, from the version the store records it holds.",
+    "at this root (a directory or an s3:// URL), on top of its latest version. "
+    "With --db-config-path too, then apply it to that target, from the version "
+    "the store records it holds.",
+)
+@click.option(
+    "--tables-storage-path",
+    type=click.Path(exists=True, dir_okay=False, path_type=pathlib.Path),
+    default=None,
+    help="A files connection (YAML: endpoint_url, region, access_key_id, "
+    "secret_access_key) for an s3:// --tables root.",
 )
 @click.option(
     "--rebuild",
@@ -151,7 +159,8 @@ def ingest(
     bulk: bool,
     staging_dir: pathlib.Path | None,
     sync: bool,
-    tables: pathlib.Path | None,
+    tables: str | None,
+    tables_storage_path: pathlib.Path | None,
     rebuild: bool,
 ) -> None:
     """Ingest data into a graph database.
@@ -189,6 +198,8 @@ def ingest(
     manifest.require_schema()
     manifest.require_ingestion_model()
 
+    if tables is None and tables_storage_path is not None:
+        raise click.UsageError("--tables-storage-path needs --tables")
     if tables is None and db_config_path is None:
         raise click.UsageError("--db-config-path is required unless --tables is given")
     conn_conf: DBConfig | None = None
@@ -225,7 +236,7 @@ def ingest(
         ingestion_params = IngestionParams(
             mode=mode,
             staging_dir=staging_dir,
-            tables=None if tables is None else str(tables),
+            tables=None if tables is None else store_root(tables, tables_storage_path),
             rebuild=rebuild,
             n_cores=n_cores,
             batch_size=batch_size,

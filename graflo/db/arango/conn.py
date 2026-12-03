@@ -27,8 +27,10 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from typing import TYPE_CHECKING, Any, cast
+
+from suthing import batched
 
 from graflo.architecture.graph_types import (
     EdgeDirection,
@@ -124,6 +126,64 @@ def _aql_rows(
     if limit is None:
         return get_data_from_cursor(conn.execute(query, bind_vars=bind_vars))
     return _timed_aql_rows(conn.conn, query, bind_vars, limit)
+
+
+def _all_docs_aql(class_name: str, limit: int | None) -> str:
+    safe = _arango_safe_collection_name(class_name)
+    limit_clause = f"LIMIT {limit}" if limit is not None else ""
+    return f"FOR doc IN {safe} {limit_clause} RETURN UNSET(doc, '_id', '_rev')"
+
+
+def _all_edges_aql(
+    source_class: str,
+    target_class: str,
+    relation_name: str | None,
+    collection_name: str | None,
+    limit: int | None,
+) -> tuple[str, dict[str, Any]]:
+    """Every edge of *relation_name* between two collections, with its endpoints.
+
+    Edges of several relations may share a collection, each carrying its
+    ``relation``, so a named relation is filtered on.
+    """
+    coll = collection_name or f"{source_class}_{target_class}_edges"
+    safe = _arango_safe_collection_name(coll)
+    limit_clause = f"LIMIT {limit}" if limit is not None else ""
+    bind_vars: dict[str, Any] = {
+        "source": f"{source_class}/",
+        "target": f"{target_class}/",
+    }
+    relation_filter = ""
+    if relation_name:
+        relation_filter = "FILTER edge.relation == @relation"
+        bind_vars["relation"] = relation_name
+    query = f"""
+        FOR edge IN {safe}
+            FILTER STARTS_WITH(edge._from, @source)
+            FILTER STARTS_WITH(edge._to, @target)
+            {relation_filter}
+            {limit_clause}
+            LET source = DOCUMENT(edge._from)
+            LET target = DOCUMENT(edge._to)
+            RETURN {{
+                source: UNSET(source, '_id', '_rev'),
+                target: UNSET(target, '_id', '_rev'),
+                weight: UNSET(edge, '_id', '_key', '_rev', '_from', '_to')
+            }}
+    """
+    return query, bind_vars
+
+
+def _edge_row(row: dict[str, Any], relation_name: str | None) -> list[dict[str, Any]]:
+    """``[source, target, properties]`` of one edge read by :func:`_all_edges_aql`."""
+    edge_props = strip_internal_properties(row.get("weight") or {})
+    if relation_name and "relation" not in edge_props:
+        edge_props["relation"] = relation_name
+    return [
+        strip_internal_properties(row.get("source") or {}),
+        strip_internal_properties(row.get("target") or {}),
+        edge_props,
+    ]
 
 
 # Alias for backward compatibility
@@ -2069,14 +2129,7 @@ class ArangoConnection(Connection):
         timeout_s: float | None = None,
     ) -> list[dict[str, Any]]:
         """Fetch all documents from a vertex collection, within *timeout_s* if set."""
-        safe = _arango_safe_collection_name(class_name)
-        limit_clause = f"LIMIT {limit}" if limit is not None else ""
-        query = f"""
-            FOR doc IN {safe}
-                {limit_clause}
-                RETURN UNSET(doc, '_id', '_rev')
-        """
-        rows = _aql_rows(self, query, None, timeout_s)
+        rows = _aql_rows(self, _all_docs_aql(class_name, limit), None, timeout_s)
         return [strip_internal_properties(row) for row in rows if isinstance(row, dict)]
 
     def fetch_all_edges(
@@ -2091,31 +2144,48 @@ class ArangoConnection(Connection):
         collection_name: str | None = None,
     ) -> list[list[dict[str, Any]]]:
         """Fetch all edges between two vertex collections."""
-        coll = collection_name or f"{source_class}_{target_class}_edges"
-        safe = _arango_safe_collection_name(coll)
-        limit_clause = f"LIMIT {limit}" if limit is not None else ""
-        query = f"""
-            FOR edge IN {safe}
-                FILTER STARTS_WITH(edge._from, CONCAT('{source_class}/'))
-                FILTER STARTS_WITH(edge._to, CONCAT('{target_class}/'))
-                {limit_clause}
-                LET source = DOCUMENT(edge._from)
-                LET target = DOCUMENT(edge._to)
-                RETURN {{
-                    source: UNSET(source, '_id', '_rev'),
-                    target: UNSET(target, '_id', '_rev'),
-                    weight: UNSET(edge, '_id', '_key', '_rev', '_from', '_to')
-                }}
+        query, bind_vars = _all_edges_aql(
+            source_class, target_class, relation_name, collection_name, limit
+        )
+        rows = get_data_from_cursor(self.execute(query, bind_vars))
+        return [_edge_row(row, relation_name) for row in rows if isinstance(row, dict)]
+
+    def _stream(
+        self, query: str, bind_vars: dict[str, Any] | None, page_size: int
+    ) -> Iterator[list[Any]]:
+        """The rows of an AQL read in pages, from a streaming cursor.
+
+        The server computes each batch as the cursor asks for it, so memory is
+        bounded by a page on both sides.
         """
-        rows = get_data_from_cursor(self.execute(query))
-        result: list[list[dict[str, Any]]] = []
-        for row in rows:
-            if not isinstance(row, dict):
-                continue
-            source_doc = strip_internal_properties(row.get("source") or {})
-            target_doc = strip_internal_properties(row.get("target") or {})
-            edge_props = strip_internal_properties(row.get("weight") or {})
-            if relation_name and "relation" not in edge_props:
-                edge_props["relation"] = relation_name
-            result.append([source_doc, target_doc, edge_props])
-        return result
+        # A stream cursor lives while it is read; ttl is its idle time in seconds.
+        options: dict[str, Any] = {"stream": True, "ttl": 3600}
+        cursor = self.conn.aql.execute(
+            query, bind_vars=bind_vars, batch_size=page_size, **options
+        )
+        yield from batched(cast("Iterable[Any]", cursor), page_size)
+
+    def iter_docs(
+        self, class_name: str, *, page_size: int
+    ) -> Iterator[list[dict[str, Any]]]:
+        """Every document of a collection, from a streaming cursor."""
+        for rows in self._stream(_all_docs_aql(class_name, None), None, page_size):
+            yield [strip_internal_properties(r) for r in rows if isinstance(r, dict)]
+
+    def iter_edges(
+        self,
+        source_class: str,
+        target_class: str,
+        relation_name: str | None,
+        *,
+        match_keys_source: tuple[str, ...] | None = None,
+        match_keys_target: tuple[str, ...] | None = None,
+        collection_name: str | None = None,
+        page_size: int,
+    ) -> Iterator[list[list[dict[str, Any]]]]:
+        """Every edge between two collections, from a streaming cursor."""
+        query, bind_vars = _all_edges_aql(
+            source_class, target_class, relation_name, collection_name, None
+        )
+        for rows in self._stream(query, bind_vars, page_size):
+            yield [_edge_row(r, relation_name) for r in rows if isinstance(r, dict)]

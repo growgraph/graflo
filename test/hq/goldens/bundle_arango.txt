@@ -1,0 +1,96 @@
+=== bundle.yaml
+format: graflo-bundle/1
+target: arango
+snapshot_id: <ID>
+database: travel
+graflo: <VERSION>
+vertices:
+  City: 2
+  Flight: 2
+  Person: 3
+edges:
+  Flight located_in City: 2
+  Person located_in City: 2
+  Person booked Flight: 2
+  Person flew Flight: 2
+  Person knows Person: 2
+files:
+- collections/City.jsonl
+- collections/Flight.jsonl
+- collections/Person.jsonl
+- collections/Flight_City_edges.jsonl
+- collections/Person_City_edges.jsonl
+- collections/Person_Flight_edges.jsonl
+- collections/Person_Person_edges.jsonl
+- schema.js
+- indexes.js
+- import.sh
+steps:
+- './import.sh  # extra options (endpoint, credentials) pass to every tool'
+
+=== collections/City.jsonl
+{"cid":"c1","_key":"c1"}
+{"cid":"c2","_key":"c2"}
+
+=== collections/Flight.jsonl
+{"carrier":"AF","number":7,"_key":"f92a83bd1e05690aefc267664aaf234fa0893597d3b302b363b86cfc255023fc"}
+{"carrier":"LH","number":100,"_key":"a9abacf28068b31ba37c8e60e32609835a0c1fc33b55992ad374c6d666cdcd5e"}
+
+=== collections/Person.jsonl
+{"pid":"p1","name":"Ann \"A\"\nSmith","tags":["a","b"],"born":"2001-02-03T04:05:06+00:00","score":1.5,"vip":true,"_key":"p1"}
+{"pid":"p2","name":"Bo","tags":[],"score":2.0,"vip":false,"_key":"p2"}
+{"pid":"p3","name":"Bo","tags":[],"score":2.0,"vip":false,"_key":"p3"}
+
+=== collections/Flight_City_edges.jsonl
+{"gate":"K1","_key":"b5929584679858aa832ecd78d830cbfd9f6e3a54c455b68a92dd96c9832e70d0","_from":"Flight/f92a83bd1e05690aefc267664aaf234fa0893597d3b302b363b86cfc255023fc","_to":"City/c2","relation":"located_in"}
+{"gate":"B2","_key":"9066a90406e89a2e5a4328ab20cb3a2eff6ea5c78c2d40e9e19b5719d0663fab","_from":"Flight/a9abacf28068b31ba37c8e60e32609835a0c1fc33b55992ad374c6d666cdcd5e","_to":"City/c1","relation":"located_in"}
+
+=== collections/Person_City_edges.jsonl
+{"since":2001,"_key":"0e469997caeded0fef04f043c263e319524e0f6167ff9a5d671b0680a4f30112","_from":"Person/p1","_to":"City/c1","relation":"located_in"}
+{"since":2010,"_key":"3eb94734e5f1f95302685be7a7dc044c94c955fb646dadd393a0e34dcb057e6c","_from":"Person/p2","_to":"City/c2","relation":"located_in"}
+
+=== collections/Person_Flight_edges.jsonl
+{"seat":"1A","_key":"5088de5c6a64cef147e90e11574b0129a264ac3258903d26790ae21a508fb3ad","_from":"Person/p1","_to":"Flight/a9abacf28068b31ba37c8e60e32609835a0c1fc33b55992ad374c6d666cdcd5e","relation":"booked"}
+{"seat":"3C","_key":"4772d48413cfd3733f5acfa20926d72f4e0969481f7d2fdd5fd9683001ef35f7","_from":"Person/p2","_to":"Flight/f92a83bd1e05690aefc267664aaf234fa0893597d3b302b363b86cfc255023fc","relation":"booked"}
+{"miles":500,"_key":"ccc7b4d0ab3f6da84c13c58c0461e03cdf318f59285c829a8cb44bd6cde8d4a0","_from":"Person/p1","_to":"Flight/a9abacf28068b31ba37c8e60e32609835a0c1fc33b55992ad374c6d666cdcd5e","relation":"flew"}
+{"miles":900,"_key":"c5203fb3bdcf635fad559767854734161c9d15b0ccdc3cde6bf0525ad18a1f30","_from":"Person/p2","_to":"Flight/f92a83bd1e05690aefc267664aaf234fa0893597d3b302b363b86cfc255023fc","relation":"flew"}
+
+=== collections/Person_Person_edges.jsonl
+{"since":2001,"_key":"bab11c5493c554e12cea8a48f9c375ed488688d2e6718408bc7e2355f27c065d","_from":"Person/p1","_to":"Person/p2","relation":"knows"}
+{"since":2010,"_key":"681aaa6e1941311b864be8ef6ff46e6cc796f4a3d0c58936c70b682ecf362694","_from":"Person/p2","_to":"Person/p3","relation":"knows"}
+
+=== schema.js
+// Collections and graphs, as the online load creates them.
+const gm = require("@arangodb/general-graph");
+const name = "travel";
+if (!db._databases().includes(name)) { db._createDatabase(name); }
+db._useDatabase(name);
+if (!gm._exists("Person_Person_edges")) { gm._create("Person_Person_edges", [gm._relation("Person_Person_edges", ["Person"], ["Person"])], []); }
+if (!gm._exists("Person_Flight_edges")) { gm._create("Person_Flight_edges", [gm._relation("Person_Flight_edges", ["Person"], ["Flight"])], []); }
+if (!gm._exists("Person_City_edges")) { gm._create("Person_City_edges", [gm._relation("Person_City_edges", ["Person"], ["City"])], []); }
+if (!gm._exists("Flight_City_edges")) { gm._create("Flight_City_edges", [gm._relation("Flight_City_edges", ["Flight"], ["City"])], []); }
+
+=== indexes.js
+// Indexes, as the online load creates them once its data is in.
+db._useDatabase("travel");
+db._collection("Person").ensureIndex({"fields": ["pid"], "unique": true, "type": "persistent", "deduplicate": true, "sparse": false});
+db._collection("City").ensureIndex({"fields": ["cid"], "unique": true, "type": "persistent", "deduplicate": true, "sparse": false});
+db._collection("Flight").ensureIndex({"fields": ["carrier", "number"], "unique": true, "type": "persistent", "deduplicate": true, "sparse": false});
+db._collection("Person").ensureIndex({"fields": ["name"], "unique": false, "type": "persistent", "deduplicate": true, "sparse": false});
+
+=== import.sh
+#!/bin/sh
+# Import into ArangoDB database 'travel': collections and
+# graphs, then the documents, then the indexes. Every option given
+# (--server.endpoint, --server.username, ...) goes to each tool.
+set -eu
+cd "$(dirname "$0")"
+arangosh --server.database _system --javascript.execute schema.js "$@"
+arangoimport --server.database 'travel' --collection 'City' --file 'collections/City.jsonl' --type jsonl --create-collection false "$@"
+arangoimport --server.database 'travel' --collection 'Flight' --file 'collections/Flight.jsonl' --type jsonl --create-collection false "$@"
+arangoimport --server.database 'travel' --collection 'Person' --file 'collections/Person.jsonl' --type jsonl --create-collection false "$@"
+arangoimport --server.database 'travel' --collection 'Flight_City_edges' --file 'collections/Flight_City_edges.jsonl' --type jsonl --create-collection false "$@"
+arangoimport --server.database 'travel' --collection 'Person_City_edges' --file 'collections/Person_City_edges.jsonl' --type jsonl --create-collection false "$@"
+arangoimport --server.database 'travel' --collection 'Person_Flight_edges' --file 'collections/Person_Flight_edges.jsonl' --type jsonl --create-collection false "$@"
+arangoimport --server.database 'travel' --collection 'Person_Person_edges' --file 'collections/Person_Person_edges.jsonl' --type jsonl --create-collection false "$@"
+arangosh --server.database _system --javascript.execute indexes.js "$@"

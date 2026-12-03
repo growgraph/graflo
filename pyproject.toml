@@ -46,9 +46,12 @@ bulk = [
   "zstandard>=0.23"
 ]
 dev = [
+  "flask-cors>=5",
+  "flask>=3",
   "graflo[all,bulk]",
   "hypothesis>=6.140.0",
   "jsonschema>=4.23.0",
+  "moto[s3]>=5.1",
   "pre-commit>=4.2.0",
   "pytest-timeout>=2.4.0",
   "pytest-xdist>=3.8.0",

@@ -23,7 +23,7 @@ import json
 import math
 from collections.abc import Iterator, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
@@ -302,8 +302,7 @@ def stage_parent(
     edge_ids = {run.edge_id for run in runs if run.kind == "edge" and run.edge_id}
     vertices = {str(run.name) for run in runs if run.kind == "vertex"}
     vertices |= {v for s, t, _ in edge_ids for v in (s, t)}
-    duckdb = _deps.duckdb()
-    con = duckdb.connect()
+    con = store.connect()
     count = 0
     try:
         for name in sorted(vertices):
@@ -496,16 +495,9 @@ def write_tables(
                 order = [c.name for c in edge.columns if c.role == "source"] + [KEY]
                 columns = _typed_columns(edge.columns)
                 label = f"edge {edge.edge_id}"
-            _write_table(
-                con,
-                staging_dir,
-                run.slot,
-                store.path(part),
-                columns,
-                rows,
-                order,
-                label,
-            )
+            local = store.staged_path(part, staging_dir)
+            _write_table(con, staging_dir, run.slot, local, columns, rows, order, label)
+            store.publish(local, part)
             ledger.committed(chunk)
     finally:
         con.close()
@@ -653,8 +645,14 @@ def commit_version(
     plan: EmitPlan,
     counts: FoldCounts,
     scope: RunScope,
+    staging_dir: Path,
+    *,
+    kind: Literal["bulk", "export"] = "bulk",
 ) -> SnapshotManifest:
     """Write ``schema.yaml``, then ``snapshot.yaml``: the version exists from then on.
+
+    Each part's rows and digest are read from the copy :func:`write_tables`
+    left at :meth:`~graflo.hq.tables.store.TablesStore.staged_path`.
 
     Args:
         base: The run's schema as authored, never resolved for a database: it
@@ -679,7 +677,7 @@ def commit_version(
                     identity=table.identity_mode,
                     **_entry(
                         con,
-                        store,
+                        store.staged_path(part, staging_dir),
                         part,
                         table.columns,
                         base_contract.vertices[name].columns,
@@ -695,7 +693,7 @@ def commit_version(
                     relation=edge.relation,
                     **_entry(
                         con,
-                        store,
+                        store.staged_path(part, staging_dir),
                         part,
                         edge.columns,
                         base_contract.edge(edge.edge_id).columns,
@@ -712,7 +710,7 @@ def commit_version(
         created_at=plan.created_at,
         graflo_version=graflo_version(),
         schema_hash=backend_schema_hash(written),
-        run=RunInfo(kind="bulk", scope=scope),
+        run=RunInfo(kind=kind, scope=scope),
         vertices=vertices,
         edges=edges,
         counts=RunCounts(
@@ -728,12 +726,11 @@ def commit_version(
 
 def _entry(
     con: Any,
-    store: TablesStore,
+    path: Path,
     part: str,
     columns: list[Column],
     base_columns: list[Column],
 ) -> dict[str, Any]:
-    path = store.path(part)
     rows = int(
         con.execute(
             f"SELECT count(*) FROM read_parquet({sql_literal(str(path))})"
@@ -769,11 +766,14 @@ def emit_version(
     counts: FoldCounts,
     scope: RunScope,
     schema: Schema,
+    *,
+    kind: Literal["bulk", "export"] = "bulk",
 ) -> SnapshotManifest:
     """Infer, write the tables and commit the version of a folded run.
 
-    *schema* is the schema the run staged under (the parent's types pinned).
-    A finished run returns the version it committed.
+    *schema* is the schema the run staged under (the parent's types pinned);
+    *kind* names the run, a bulk ingestion or a database export. A finished
+    run returns the version it committed.
     """
     if ledger.has(Phase.TABLED):
         return store.snapshot(plan.snapshot_id)
@@ -785,7 +785,9 @@ def emit_version(
         pinned = pin_types(schema, plan.inferred.vertices, plan.inferred.edge_map())
         pinned.finish_init()
     write_tables(pinned, staging_dir, ledger, store, plan, counts)
-    manifest = commit_version(base, pinned, store, plan, counts, scope)
+    manifest = commit_version(
+        base, pinned, store, plan, counts, scope, staging_dir, kind=kind
+    )
     ledger.mark(Phase.TABLED)
     return manifest
 

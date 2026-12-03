@@ -14,6 +14,7 @@ import shutil
 import threading
 from collections.abc import Callable, Iterator
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any, Self
 
@@ -39,6 +40,7 @@ from graflo.hq.bulk.ledger import ChunkState, Phase, RunLedger
 from graflo.hq.bulk.partition import rounds
 from graflo.hq.bulk.stage import REJECTS, STAGE
 from graflo.hq.write_prepare import WriteContext, project_edges, project_vertices
+from graflo.onto import DBType
 
 logger = logging.getLogger(__name__)
 
@@ -166,13 +168,43 @@ def write_folded(
         BulkVerifyError: The target's counts differ from the fold's.
     """
     ConnectionManager.require(conn_conf, ConnectionCapability.BULK_LOAD)
+    return write_folded_to(
+        schema,
+        conn_conf.connection_type,
+        staging_dir,
+        ledger,
+        cfg,
+        lambda: ConnectionManager(connection_config=conn_conf),
+        recreate=recreate,
+    )
+
+
+def write_folded_to(
+    schema: Schema,
+    flavor: DBType,
+    staging_dir: Path,
+    ledger: RunLedger,
+    cfg: BulkConfig,
+    connect: Callable[[], AbstractContextManager[Any]],
+    *,
+    recreate: bool = False,
+) -> BulkCounts:
+    """Write the folded runs through the bulk writers *connect* opens.
+
+    :func:`write_folded` with the writer given: *connect* returns a context
+    manager entered once per worker thread, whose value implements the bulk
+    protocol of :mod:`graflo.db.bulk` for *flavor*.
+
+    Raises:
+        BulkVerifyError: The writer's counts differ from the fold's.
+    """
     counts = FoldCounts.load(staging_dir)
-    ctx = WriteContext.for_flavor(schema, conn_conf.connection_type)
-    target_schema = physical_schema(schema, conn_conf.connection_type)
+    ctx = WriteContext.for_flavor(schema, flavor)
+    target_schema = physical_schema(schema, flavor)
     if ledger.has(Phase.FINISHED):
         logger.info("Bulk run in %s is already finished", staging_dir)
     resume = ledger.has(Phase.BEGINNING)
-    with ConnectionManager(connection_config=conn_conf) as db:
+    with connect() as db:
         ledger.mark(Phase.BEGINNING)
         plan = db.bulk_begin(target_schema, cfg, recreate=recreate, resume=resume)
         if resume and plan.restart:
@@ -186,7 +218,7 @@ def write_folded(
     vertex_runs = [r for r in counts.runs if r.type.kind == "vertex"]
     edge_runs = [r for r in counts.runs if r.type.kind == "edge" and not r.buckets]
     celled_runs = [r for r in counts.runs if r.type.kind == "edge" and r.buckets]
-    with _Connections(conn_conf) as conns:
+    with _Connections(connect) as conns:
         _write_chunks(
             (
                 c
@@ -451,8 +483,8 @@ def _expected(schema: Schema, ctx: WriteContext, counts: FoldCounts) -> BulkCoun
 class _Connections:
     """One connection per worker thread, all closed together."""
 
-    def __init__(self, conn_conf: DBConfig) -> None:
-        self._conf = conn_conf
+    def __init__(self, connect: Callable[[], AbstractContextManager[Any]]) -> None:
+        self._connect = connect
         self._local = threading.local()
         self._managers: list[Any] = []
         self._lock = threading.Lock()
@@ -460,7 +492,7 @@ class _Connections:
     def get(self) -> Any:
         db = getattr(self._local, "db", None)
         if db is None:
-            manager = ConnectionManager(connection_config=self._conf)
+            manager = self._connect()
             db = manager.__enter__()
             self._local.db = db
             with self._lock:

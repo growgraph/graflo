@@ -47,8 +47,10 @@ from graflo.hq.tables.store import TablesStore
 from graflo.hq.write_prepare import WriteContext
 
 if TYPE_CHECKING:
+    from graflo.connections.bulk import BulkConfig
     from graflo.connections.onto import DBConfig
     from graflo.db.bulk import BulkCounts
+    from graflo.hq.bulk.ledger import RunLedger
     from graflo.onto import DBType
 
 PLAN_FILE = "load.json"
@@ -116,24 +118,51 @@ def load_bulk(
     ledger = open_staging(staging_dir, "load")
     _check_plan(staging_dir, store, snapshot_id)
     cfg = conn_conf.bulk or BulkConfig()
-    if not ledger.has(Phase.STAGED):
-        stager = Stager(
-            schema,
-            WriteContext.for_flavor(schema, conn_conf.connection_type),
-            staging_dir,
-        )
-        for batch, gc in enumerate(iter_version(store, snapshot_id, cfg.chunk_size)):
-            stager.stage(gc, (0, 0, batch, 0), copy_reserved=True)
-        ledger.mark(Phase.STAGED)
-    counts = fold_staged(
+    stage_version(
+        schema,
+        store,
+        snapshot_id,
+        conn_conf.connection_type,
         staging_dir,
         ledger,
         cfg,
         dense_ids=dense_ids_for(conn_conf),
         edge_buckets=edge_buckets_for(conn_conf, cfg),
     )
-    _check_kept(store, snapshot_id, counts, staging_dir)
     return write_folded(schema, conn_conf, staging_dir, ledger, cfg, recreate=recreate)
+
+
+def stage_version(
+    schema: Schema,
+    store: TablesStore,
+    snapshot_id: str,
+    flavor: DBType,
+    staging_dir: Path,
+    ledger: RunLedger,
+    cfg: BulkConfig,
+    *,
+    dense_ids: bool,
+    edge_buckets: int | None,
+) -> FoldCounts:
+    """Stage version *snapshot_id* under *flavor* and fold it, as a bulk load writes it.
+
+    Staging derives every value the flavor stores (keys, names, relation
+    attributes); the fold must keep every row, since a version is folded.
+    A resumed run reuses what was staged and folded.
+
+    Raises:
+        ValueError: Staging dropped or merged rows of the version.
+    """
+    if not ledger.has(Phase.STAGED):
+        stager = Stager(schema, WriteContext.for_flavor(schema, flavor), staging_dir)
+        for batch, gc in enumerate(iter_version(store, snapshot_id, cfg.chunk_size)):
+            stager.stage(gc, (0, 0, batch, 0), copy_reserved=True)
+        ledger.mark(Phase.STAGED)
+    counts = fold_staged(
+        staging_dir, ledger, cfg, dense_ids=dense_ids, edge_buckets=edge_buckets
+    )
+    _check_kept(store, snapshot_id, counts, staging_dir)
+    return counts
 
 
 def load_upsert(
@@ -212,4 +241,4 @@ def _check_kept(
         )
 
 
-__all__ = ["LoadPlan", "load_bulk", "load_schema", "load_upsert"]
+__all__ = ["LoadPlan", "load_bulk", "load_schema", "load_upsert", "stage_version"]

@@ -13,7 +13,7 @@ edge's identity fields and other declared properties, then ``_key`` and
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any, Literal
 
 import suthing
@@ -252,6 +252,36 @@ def pin_types(
             raise ValueError(f"edge {edge_id} is not declared")
         _pin(f"edge {edge_id}", edge.properties, types, strict=strict)
     return pinned
+
+
+def unpin_types(
+    schema: Schema,
+    vertices: Mapping[str, Iterable[str]],
+    edges: Mapping[EdgeId, Iterable[str]],
+) -> Schema:
+    """A copy of *schema* with the named fields untyped again: :func:`pin_types` undone.
+
+    Names that are not declared fields (endpoint columns) are skipped.
+    """
+    unpinned = schema.model_copy(deep=True)
+    core = unpinned.core_schema
+    for vertex_name, names in vertices.items():
+        if vertex_name in core.vertex_config.vertex_set:
+            vertex = core.vertex_config._get_vertex_by_name(vertex_name)
+            _unpin(vertex.properties, set(names))
+    for edge_id, names in edges.items():
+        edge = core.edge_config.declared(edge_id)
+        if edge is not None:
+            _unpin(edge.properties, set(names))
+    return unpinned
+
+
+def _unpin(fields: list[Field], names: set[str]) -> None:
+    for i, field in enumerate(fields):
+        if field.name in names:
+            fields[i] = Field.model_validate(
+                {**field.model_dump(), "type": None, "item_type": None}
+            )
 
 
 def contract_differences(found: TablesContract, expected: TablesContract) -> list[str]:

@@ -20,6 +20,7 @@ from graflo.db.tigergraph.gsql_parsers import (
     parse_show_vertex_output,
 )
 from graflo.db.tigergraph.name_validation import validate_tigergraph_schema_name
+from graflo.db.tigergraph.schema_ddl import vertex_index_job
 from graflo.onto import DBType
 
 logger = logging.getLogger(__name__)
@@ -576,34 +577,16 @@ class GraphAdmin:
                 )
                 return
 
-            # We have exactly one field - proceed with index creation
-            field_name = index.fields[0]
-
-            # Generate index name if not provided
-            if index.name:
-                index_name = index.name
-            else:
-                # Generate name from obj_name and field name
-                index_name = f"{obj_name}_{field_name}_index"
-
-            # Generate job name from obj_name and field name
-            job_name = f"add_{obj_name}_{field_name}_index"
-
-            # Build the ALTER command (single field only)
             graph_name = self._conn._configured_graph_name()
-
             if not graph_name:
                 logger.warning(
                     f"No graph name configured, cannot create index on {obj_name}"
                 )
                 return
-
-            # Build the ALTER statement inside the job
-            # Note: For edges, use "EDGE" not "DIRECTED EDGE" in ALTER statements
-            obj_type = "VERTEX" if is_vertex_index else "EDGE"
-            alter_stmt = (
-                f"ALTER {obj_type} {obj_name} ADD INDEX {index_name} ON ({field_name})"
-            )
+            job = vertex_index_job(graph_name, obj_name, index)
+            assert job is not None
+            job_name, create_job_cmd, run_job_cmd = job
+            index_name = index.name or f"{obj_name}_{index.fields[0]}_index"
 
             # Step 1: Drop existing job if it exists (ignore errors)
             try:
@@ -617,13 +600,6 @@ class GraphAdmin:
                     logger.debug(f"Job '{job_name}' does not exist, skipping drop")
                 else:
                     logger.debug(f"Could not drop job '{job_name}': {e}")
-
-            # Step 2: Create the schema change job
-            # Use local schema change for the graph
-            create_job_cmd = (
-                f"USE GRAPH {graph_name}\n"
-                f"CREATE SCHEMA_CHANGE job {job_name} FOR GRAPH {graph_name} {{{alter_stmt};}}"
-            )
 
             logger.debug(f"Executing GSQL (create job): {create_job_cmd}")
             try:
@@ -644,9 +620,7 @@ class GraphAdmin:
                     )
                     raise
 
-            # Step 2: Run the schema change job
-            run_job_cmd = f"RUN SCHEMA_CHANGE job {job_name}"
-
+            # Step 3: Run the schema change job
             logger.debug(f"Executing GSQL (run job): {run_job_cmd}")
             try:
                 result = self._conn._execute_gsql(run_job_cmd)

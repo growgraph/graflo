@@ -1658,3 +1658,42 @@ class Connection(abc.ABC):
         raise NotImplementedError(
             f"fetch_all_edges is not implemented for {type(self).__name__}"
         )
+
+    def iter_docs(
+        self, class_name: str, *, page_size: int
+    ) -> Iterator[list[dict[str, Any]]]:
+        """Every document of a vertex type, in pages of at most *page_size*.
+
+        The documents are those :meth:`fetch_all_docs` returns. This default
+        reads the whole type first; a backend that can read it in pages
+        overrides it, so memory is bounded by a page.
+        """
+        yield from batched(self.fetch_all_docs(class_name), page_size)
+
+    def iter_edges(
+        self,
+        source_class: str,
+        target_class: str,
+        relation_name: str | None,
+        *,
+        match_keys_source: tuple[str, ...] | None = None,
+        match_keys_target: tuple[str, ...] | None = None,
+        collection_name: str | None = None,
+        page_size: int,
+    ) -> Iterator[list[list[dict[str, Any]]]]:
+        """Every edge between two vertex types, in pages of at most *page_size*.
+
+        The rows are those :meth:`fetch_all_edges` returns; the default reads
+        them all first, as :meth:`iter_docs` does.
+        """
+        yield from batched(
+            self.fetch_all_edges(
+                source_class,
+                target_class,
+                relation_name,
+                match_keys_source=match_keys_source,
+                match_keys_target=match_keys_target,
+                collection_name=collection_name,
+            ),
+            page_size,
+        )

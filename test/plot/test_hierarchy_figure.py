@@ -152,6 +152,7 @@ def test_a_schema_without_subclass_of_has_no_hierarchy_figure(tmp_path):
 
 def test_a_forest_lays_out_as_a_drawing_not_an_empty_page(tmp_path):
     """Left to twopi, a forest with weight-0 relations lays out as 0x0 points."""
+    pytest.importorskip("wasi_graphviz")
     dot = _plotter(FOREST, tmp_path).hierarchy_dot()
     dot.graph_attr.update({"overlap": "scale", "splines": "true"})
 

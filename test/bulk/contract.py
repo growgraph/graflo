@@ -24,6 +24,7 @@ from typing import Any
 
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.connections.onto import DBConfig
+from graflo.connections.sources import FilesConnConfig
 from graflo.data_source.factory import DataSourceFactory
 from graflo.data_source.registry import DataSourceRegistry
 from graflo.db.manager import ConnectionManager
@@ -202,18 +203,21 @@ def export(conf: DBConfig) -> dict[str, list[str]]:
 
 
 def emit_version(
-    store: Path,
+    store: Path | FilesConnConfig,
     staging_dir: Path,
     *,
     batch_size: int = 2,
     rows: list[dict[str, Any]] = ROWS,
     rebuild: bool = False,
 ) -> str:
-    """Write *rows* as a new graph-tables version of *store*; its id."""
+    """Write *rows* as a new graph-tables version of *store*; its id.
+
+    *store* is a local directory or a files connection to object storage.
+    """
     params = IngestionParams(
         mode="bulk",
         staging_dir=staging_dir,
-        tables=str(store),
+        tables=store if isinstance(store, FilesConnConfig) else str(store),
         rebuild=rebuild,
         batch_size=batch_size,
     )
@@ -360,3 +364,72 @@ def assert_bulk_equals_upsert(
     )
     assert export(bulk_conf) == upserted
     return upserted
+
+
+#: :data:`ROWS` with a name holding quotes and a newline: an importer reads it
+#: only as a quoted multiline field, or not at all (TigerGraph's loader).
+ROWS_TEXT: list[dict[str, Any]] = [
+    {**ROWS[0], "name": 'Ann "A"\nSmith'},
+    *ROWS[1:],
+]
+
+
+def assert_bundle_equals_load(
+    fresh_target: Callable[[str], DBConfig],
+    work: Path,
+    import_bundle: Callable[[TablesStore, str, Path], DBConfig],
+    *,
+    batch_size: int = 2,
+) -> tuple[DBConfig, DBConfig]:
+    """A bundle of a version, run by the database's own importer, holds the graph a bulk load of it holds.
+
+    Args:
+        fresh_target: Returns a new, empty target for the given label.
+        work: A new directory for the store, the staging and the bundle.
+        import_bundle: Writes a bundle of the version (store, version id)
+            into the given directory, runs it, and returns the target that
+            now holds it.
+        batch_size: Source rows per batch; small, so repeats span batches.
+
+    Returns:
+        The target the version was loaded into, and the one the bundle was
+        imported into, for further checks.
+    """
+    store_path = work / "store"
+    version = emit_version(
+        store_path, work / "emit", batch_size=batch_size, rows=ROWS_TEXT
+    )
+    load_conf = fresh_target("load")
+    GraphEngine().load_version(
+        store_path, load_conf, version, mode="bulk", staging_dir=work / "load"
+    )
+    loaded = export(load_conf)
+    imported_conf = import_bundle(TablesStore(store_path), version, work / "bundle")
+    assert export(imported_conf) == loaded
+    return load_conf, imported_conf
+
+
+def assert_export_diffs_empty(
+    fresh_target: Callable[[str], DBConfig], work: Path, *, batch_size: int = 2
+) -> None:
+    """A database loaded from version A exports to a version whose diff against A is empty.
+
+    The export reads in pages of two rows, so paging is exercised, and the
+    store then records that the database holds the exported version.
+    """
+    from graflo.hq.tables.diff import diff_versions
+    from graflo.hq.tables.store import target_identity
+
+    store_path = work / "store"
+    version = emit_version(store_path, work / "emit", batch_size=batch_size)
+    conf = fresh_target("export")
+    engine = GraphEngine()
+    engine.load_version(
+        store_path, conf, version, mode="bulk", staging_dir=work / "load"
+    )
+    exported = engine.export_version(store_path, conf, work / "export", page_size=2)
+    store = TablesStore(store_path)
+    diff = diff_versions(store, version, exported)
+    assert not diff.changed, diff.dumps()
+    mark = store.watermark(target_identity(conf))
+    assert mark is not None and mark.snapshot == exported
