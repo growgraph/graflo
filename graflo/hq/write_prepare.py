@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import logging
 from typing import Any
-from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict
 
@@ -19,6 +18,7 @@ from graflo.architecture.evolution.sanitize import with_physical_names
 from graflo.architecture.schema import EdgeRuntime, Schema, SchemaDBAware
 from graflo.architecture.schema.derive import derive_fields
 from graflo.architecture.schema.edge import Edge
+from graflo.architecture.schema.identity_blank import blank_key
 from graflo.architecture.schema.identity_digest import (
     ensure_digest_identities_on_docs,
 )
@@ -110,8 +110,10 @@ def mint_identities(ctx: WriteContext, vcol: str, data: list[dict]) -> None:
     """Fill *vcol*'s generated identity on *data*, by its identity mode.
 
     ``hash`` vertices get their digest and ``assigned`` vertices a uuid4, each
-    only where no value is set (the cast normally sets both); ``blank`` vertices
-    get a random id. A natural identity is never invented: UUID-typed identity
+    only where no value is set (the cast normally sets both). A ``blank``
+    vertex keeps the key the cast derived from its record; one that comes
+    without a key, from a container no cast built, gets the key of its own
+    fields (:func:`~graflo.architecture.schema.identity_blank.blank_key`). A natural identity is never invented: UUID-typed identity
     fields are validated instead.
 
     Raises:
@@ -127,7 +129,7 @@ def mint_identities(ctx: WriteContext, vcol: str, data: list[dict]) -> None:
     elif vc.is_blank(vcol):
         for doc in data:
             if doc.get(preferred) is None or doc.get(preferred) == "":
-                doc[preferred] = str(uuid4())
+                doc[preferred] = blank_key(vcol, doc, identity_field=preferred)
     else:
         vertex = vc.logical._get_vertex_by_name(vcol)
         for doc in data:

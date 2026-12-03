@@ -1,7 +1,7 @@
 """Graph tables: a graph kept as versioned, typed Parquet tables plus a manifest.
 
 This package holds the driver-free contract: the store layout, the
-``store.yaml`` and ``snapshot.yaml`` models, the column contract and its keys,
+``store.yaml``, ``snapshot.yaml``, watermark and diff models, the column contract and its keys,
 and the column types. Writing and reading the tables lives in ``graflo.hq``.
 """
 
@@ -12,6 +12,7 @@ from graflo.architecture.tables.contract import (
     ReservedFieldError,
     TablesContract,
     VertexTableContract,
+    contract_differences,
     pin_types,
     row_hash,
     tables_contract,
@@ -22,7 +23,11 @@ from graflo.architecture.tables.manifest import (
     EdgeTable,
     SnapshotManifest,
     StoreManifest,
+    TableChanges,
     TableFile,
+    TargetIdentity,
+    TargetWatermark,
+    VersionDiff,
     VertexTable,
 )
 from graflo.architecture.tables.types import (
@@ -43,12 +48,17 @@ __all__ = [
     "ScalarType",
     "SnapshotManifest",
     "StoreManifest",
+    "TableChanges",
     "TableFile",
     "TablesContract",
     "TablesLayout",
+    "TargetIdentity",
+    "TargetWatermark",
+    "VersionDiff",
     "VertexTable",
     "VertexTableContract",
     "column_type",
+    "contract_differences",
     "infer_column_type",
     "new_snapshot_id",
     "pin_types",

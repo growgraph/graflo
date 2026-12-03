@@ -27,6 +27,9 @@ from graflo.architecture.graph_types import (
 )
 from graflo.architecture.graph_types.merge import fuse_doc_basis
 from graflo.architecture.schema.edge import EdgeConfig, inverse_map
+from graflo.architecture.schema.identity_blank import (
+    ensure_blank_identities_in_acc_vertex,
+)
 from graflo.architecture.schema.identity_digest import (
     ensure_digest_identities_in_acc_vertex,
 )
@@ -41,7 +44,6 @@ from ..assemble import assemble_edges
 from .base import Actor, ActorInitContext
 from .descend import DescendActor
 from .edge import EdgeActor
-from .edge_render import add_blank_collections
 from .transform import TransformActor
 from .vertex import VertexActor
 from .vertex_router import VertexRouterActor
@@ -166,9 +168,18 @@ class ActorWrapper:
         # docs are deduplicated on their identity fields: a hash/funnel vertex
         # keys on ``id``, so an empty ``id`` gives edges no endpoint key and
         # fuse_doc_basis no basis (it would fold the batch into one doc).
-        ensure_assigned_uuids_in_acc_vertex(assembly_ctx.acc_vertex, self.vertex_config)
+        # Blank keys digest the record's other keys, so they follow the hash
+        # keys and precede the assigned UUIDs a run may mint at random.
         ensure_digest_identities_in_acc_vertex(
             assembly_ctx.acc_vertex, self.vertex_config
+        )
+        ensure_blank_identities_in_acc_vertex(
+            assembly_ctx.acc_vertex, self.vertex_config
+        )
+        ensure_assigned_uuids_in_acc_vertex(
+            assembly_ctx.acc_vertex,
+            self.vertex_config,
+            mint=self.init_ctx.mint_assigned,
         )
         assemble_edges(
             ctx=assembly_ctx,
@@ -208,8 +219,6 @@ class ActorWrapper:
                     assembly_ctx.acc_attached[vertex_name] += attached
         for vertex_name, docs in assembly_ctx.acc_attached.items():
             assembly_ctx.acc_attached[vertex_name] = pick_unique_dict(docs)
-
-        assembly_ctx = add_blank_collections(assembly_ctx, self.vertex_config)
 
         if isinstance(ctx, ActionContext):
             ctx.acc_global = assembly_ctx.acc_global

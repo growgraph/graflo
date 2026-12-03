@@ -47,6 +47,7 @@ from graflo.hq.write_prepare import WriteContext
 from graflo.util.data_normalize import normalize_rows
 
 if TYPE_CHECKING:
+    from graflo.architecture.tables.manifest import RunScope
     from graflo.hq.bulk.stage import Stager
 
 logger = logging.getLogger(__name__)
@@ -72,6 +73,35 @@ def _hook_key(
     )
 
 
+def _check_target(
+    target_db_config: DBConfig | None, ingestion_params: IngestionParams
+) -> None:
+    """Refuse a run with nowhere to write, or one that clears the target it applies to."""
+    if ingestion_params.tables is None and target_db_config is None:
+        raise ValueError("ingestion needs a target, or ingestion_params.tables")
+    if ingestion_params.tables is not None and ingestion_params.clear_data:
+        raise ValueError(
+            "a graph-tables run applies its version to the target from the "
+            "version the target holds, so it cannot clear the target first"
+        )
+
+
+def _run_scope(registry: DataSourceRegistry, resources: list[Any]) -> RunScope:
+    """The resources a run covered and, per resource, the sources it read."""
+    from graflo.architecture.tables.manifest import RunScope
+    from graflo.data_source.file import FileDataSource
+
+    sources: dict[str, list[str]] = {}
+    for resource in resources:
+        found = registry.get_data_sources(resource.name)
+        if found:
+            sources[resource.name] = [
+                str(ds.path) if isinstance(ds, FileDataSource) else ds.source_type
+                for ds in found
+            ]
+    return RunScope(resources=sorted(sources), sources=sources)
+
+
 class Caster:
     """Ingestion orchestrator: cast documents and write graph batches to the database."""
 
@@ -85,6 +115,9 @@ class Caster:
             ingestion_params = IngestionParams()
         self.ingestion_params = ingestion_params
         self.schema = schema
+        # The schema as authored, for a graph-tables version's schema.yaml:
+        # resolving for a target writes generated indexes into self.schema.
+        self._authored_schema = schema.model_copy(deep=True)
         self.ingestion_model = ingestion_model
         self._document_caster = DocumentCaster(ingestion_model)
         self._allowed_vertex_names: set[str] | None = None
@@ -186,7 +219,7 @@ class Caster:
         result = await self.cast_normal_resource(batch, resource_name=resource_name)
         self._warn_failures(result.failures)
         gc = result.graph
-        if conn_conf is None:
+        if conn_conf is None and self._stager is None:
             return
         if gc.is_empty():
             _log_nothing_cast(resource_name)
@@ -196,7 +229,7 @@ class Caster:
     async def _emit(
         self,
         gc: GraphContainer,
-        conn_conf: DBConfig,
+        conn_conf: DBConfig | None,
         resource_name: str | None,
         *,
         batch_seq: tuple[int, int, int] | None,
@@ -214,6 +247,8 @@ class Caster:
                 self._stager.stage, gc, (*batch_seq, part), stamp=stamp
             )
             return
+        if conn_conf is None:
+            raise RuntimeError("a write needs a target")
         writer = self._get_db_writer(conn_conf)
         await writer.write(
             gc=gc,
@@ -263,11 +298,13 @@ class Caster:
         )
         await self._persist_doc_failures(failures)
         self._warn_failures(failures)
-        if conn_conf is None:
+        if conn_conf is None and self._stager is None:
             return
         for key, gc in parts:
             check_stamp(gc, self.schema, hooks[cast(tuple[str, str], key)][0])
-        if any(guard is not None for _, guard in hooks.values()):
+        if conn_conf is not None and any(
+            guard is not None for _, guard in hooks.values()
+        ):
             require_read_guard(conn_conf)
         parts = [(key, gc) for key, gc in parts if not gc.is_empty()]
         if not parts:
@@ -663,7 +700,7 @@ class Caster:
     async def ingest_data_sources(
         self,
         data_source_registry: DataSourceRegistry,
-        conn_conf: DBConfig,
+        conn_conf: DBConfig | None,
         ingestion_params: IngestionParams | None = None,
         allowed_resource_names: set[str] | None = None,
     ):
@@ -719,7 +756,7 @@ class Caster:
 
     def ingest(
         self,
-        target_db_config: DBConfig,
+        target_db_config: DBConfig | None,
         bindings: Bindings | None = None,
         ingestion_params: IngestionParams | None = None,
         connection_provider: ConnectionProvider | None = None,
@@ -731,10 +768,18 @@ class Caster:
 
         The sources are built from *bindings*, unless *data_source_registry*
         supplies them. In bulk mode the run defines the schema itself, dropping
-        an existing one first only when *recreate_schema*.
+        an existing one first only when *recreate_schema*. With
+        ``ingestion_params.tables`` the run writes a graph-tables version; with
+        a target too, it then applies the diff from the version the target
+        holds to the new one (:func:`~graflo.hq.tables.apply.apply_to_target`).
+
+        Raises:
+            ValueError: Neither a target nor ``tables``; or, with both, no
+                version recorded as held by the target.
         """
         bindings = bindings or Bindings()
         ingestion_params = ingestion_params or IngestionParams()
+        _check_target(target_db_config, ingestion_params)
 
         allowed_resource_names = self.validate_run(
             target_db_config, bindings, ingestion_params
@@ -750,6 +795,19 @@ class Caster:
                 strict=ingestion_params.strict_registry,
             )
 
+        if ingestion_params.tables is not None:
+            if recreate_schema:
+                raise ValueError(
+                    "recreate_schema is for a bulk run into a target; a "
+                    "graph-tables run applies to the target's schema"
+                )
+            version = self._ingest_tables(
+                registry, ingestion_params, allowed_resource_names
+            )
+            if target_db_config is not None:
+                self._apply_version(version, target_db_config, ingestion_params)
+            return
+        assert target_db_config is not None
         if ingestion_params.mode == "bulk":
             self._ingest_bulk(
                 registry,
@@ -803,7 +861,17 @@ class Caster:
         cfg = conn_conf.bulk or BulkConfig()
         ledger = open_staging(staging_dir, "bulk")
         self._stage(
-            registry, conn_conf, ingestion_params, allowed_resource_names, ledger
+            registry,
+            conn_conf,
+            ingestion_params,
+            allowed_resource_names,
+            ledger,
+            self._stager_for(
+                self.schema,
+                conn_conf.connection_type,
+                staging_dir,
+                allowed_resource_names,
+            ),
         )
         counts = fold_staged(
             staging_dir,
@@ -832,7 +900,17 @@ class Caster:
         cfg = conn_conf.bulk or BulkConfig()
         ledger = open_staging(staging_dir, "sync")
         self._stage(
-            registry, conn_conf, ingestion_params, allowed_resource_names, ledger
+            registry,
+            conn_conf,
+            ingestion_params,
+            allowed_resource_names,
+            ledger,
+            self._stager_for(
+                self.schema,
+                conn_conf.connection_type,
+                staging_dir,
+                allowed_resource_names,
+            ),
         )
         counts = fold_staged(staging_dir, ledger, cfg, dense_ids=False)
         owner_runs = self._group(staging_dir, counts, ledger, allowed_resource_names)
@@ -856,27 +934,116 @@ class Caster:
             if allowed_resource_names is None or r.name in allowed_resource_names
         ]
 
+    def _ingest_tables(
+        self,
+        registry: DataSourceRegistry,
+        ingestion_params: IngestionParams,
+        allowed_resource_names: set[str] | None,
+    ) -> str:
+        """Stage, fold with the parent version, group, then write a new version; its id."""
+        from graflo.architecture.tables.contract import NEUTRAL_FLAVOR
+        from graflo.hq.bulk.ledger import Phase
+        from graflo.hq.bulk.run import fold_staged, open_staging
+        from graflo.hq.tables.emit import (
+            emit_version,
+            plan_emit,
+            stage_parent,
+            version_schema,
+        )
+        from graflo.hq.tables.store import TablesStore
+
+        staging_dir = cast(Path, ingestion_params.staging_dir)
+        store = TablesStore(cast(str, ingestion_params.tables)).open()
+        ledger = open_staging(staging_dir, "tables")
+        plan = plan_emit(staging_dir, store, rebuild=ingestion_params.rebuild)
+        schema = version_schema(self.schema, store, plan)
+        stager = self._stager_for(
+            schema, NEUTRAL_FLAVOR, staging_dir, allowed_resource_names, coerce=True
+        )
+        self._stage(
+            registry, None, ingestion_params, allowed_resource_names, ledger, stager
+        )
+        if not ledger.has(Phase.FOLDED):
+            stage_parent(stager, store, plan, staging_dir)
+        counts = fold_staged(staging_dir, ledger, BulkConfig(), dense_ids=False)
+        self._group(staging_dir, counts, ledger, allowed_resource_names)
+        manifest = emit_version(
+            self._authored_schema,
+            staging_dir,
+            ledger,
+            store,
+            plan,
+            counts,
+            _run_scope(registry, self._in_scope(allowed_resource_names)),
+            schema,
+        )
+        logger.info(
+            "Wrote graph-tables version %s (parent %s) to %s",
+            manifest.id,
+            manifest.parent,
+            store.root,
+        )
+        return manifest.id
+
+    def _apply_version(
+        self, version: str, conn_conf: DBConfig, ingestion_params: IngestionParams
+    ) -> None:
+        """Bring *conn_conf* from the version it holds to *version*, as authored."""
+        from graflo.hq.tables.apply import apply_to_target
+        from graflo.hq.tables.load import load_schema
+        from graflo.hq.tables.store import TablesStore
+
+        store = TablesStore(cast(str, ingestion_params.tables))
+        schema = load_schema(
+            store,
+            version,
+            conn_conf.connection_type,
+            self._authored_schema.model_copy(deep=True),
+        )
+        diff = apply_to_target(
+            schema, store, version, conn_conf, batch_size=ingestion_params.batch_size
+        )
+        logger.info(
+            "Applied graph-tables version %s -> %s to the target: %s rows changed",
+            diff.a,
+            diff.b,
+            diff.changed,
+        )
+
+    def _stager_for(
+        self,
+        schema: Schema,
+        flavor: Any,
+        staging_dir: Path,
+        allowed_resource_names: set[str] | None,
+        *,
+        coerce: bool = False,
+    ) -> Stager:
+        from graflo.hq.bulk.stage import Stager
+
+        return Stager(
+            schema,
+            WriteContext.for_flavor(schema, flavor),
+            staging_dir,
+            owned_edges(self._in_scope(allowed_resource_names)),
+            coerce=coerce,
+        )
+
     def _stage(
         self,
         registry: DataSourceRegistry,
-        conn_conf: DBConfig,
+        conn_conf: DBConfig | None,
         ingestion_params: IngestionParams,
         allowed_resource_names: set[str] | None,
         ledger: Any,
+        stager: Stager,
     ) -> None:
-        """Cast every batch into the staging directory, unless it is staged."""
+        """Cast every batch into the staging directory with *stager*, unless it is staged."""
         from graflo.hq.bulk.ledger import Phase
-        from graflo.hq.bulk.stage import Stager
 
         if ledger.has(Phase.STAGED):
             return
-        ctx = WriteContext.for_flavor(self.schema, conn_conf.connection_type)
-        self._stager = Stager(
-            self.schema,
-            ctx,
-            cast(Path, ingestion_params.staging_dir),
-            owned_edges(self._in_scope(allowed_resource_names)),
-        )
+        self._stager = stager
         try:
             asyncio.run(
                 self.ingest_data_sources(
@@ -913,7 +1080,7 @@ class Caster:
 
     def validate_run(
         self,
-        target_db_config: DBConfig,
+        target_db_config: DBConfig | None,
         bindings: Bindings,
         ingestion_params: IngestionParams,
     ) -> set[str] | None:
@@ -921,9 +1088,18 @@ class Caster:
         the resources in scope (``None``: all).
 
         Raises on a reference ``ingestion_params.strict_references`` refuses.
-        Touches no database, so callers run it before anything that does.
+        Touches no database, so callers run it before anything that does. A
+        graph-tables run (``ingestion_params.tables``) is checked for the
+        neutral flavor its version is written under, whether or not it then
+        applies the version to a target.
         """
-        db_flavor = target_db_config.connection_type
+        _check_target(target_db_config, ingestion_params)
+        if ingestion_params.tables is not None or target_db_config is None:
+            from graflo.architecture.tables.contract import NEUTRAL_FLAVOR
+
+            db_flavor = NEUTRAL_FLAVOR
+        else:
+            db_flavor = target_db_config.connection_type
         self.schema.db_profile.db_flavor = db_flavor
         self.schema.finish_init()
 
@@ -937,13 +1113,72 @@ class Caster:
             dynamic_edge_feedback=ingestion_params.dynamic_edges,
             allowed_vertex_names=self._allowed_vertex_names,
             target_db_flavor=db_flavor,
+            # A version holds only identities the source gives: a minted UUID
+            # would differ on every run and break diffs between versions.
+            mint_assigned=ingestion_params.tables is None,
         )
         self._document_caster = DocumentCaster(self.ingestion_model)
-        if ingestion_params.mode == "bulk":
+        if ingestion_params.tables is not None:
+            self._validate_tables(
+                allowed_resource_names, target_db_config, ingestion_params.tables
+            )
+        elif target_db_config is None:
+            raise AssertionError("checked by _check_target")
+        elif ingestion_params.mode == "bulk":
             self._validate_bulk(target_db_config, allowed_resource_names)
-        if ingestion_params.mode == "sync":
+        elif ingestion_params.mode == "sync":
             self._validate_sync(target_db_config, allowed_resource_names)
         return allowed_resource_names
+
+    def _validate_tables(
+        self,
+        allowed_resource_names: set[str] | None,
+        target_db_config: DBConfig | None,
+        tables: str,
+    ) -> None:
+        """Refuse a graph-tables run that could not complete, before anything is read.
+
+        A version run stages and folds as a bulk run does, with no target to
+        read, so it refuses what a bulk run refuses for that reason: steps that
+        look up stored vertices. A run that applies its version to a target
+        needs a target that deletes, and a version the store records it holds.
+
+        Raises:
+            MissingExtraError: The ``bulk`` extra is not installed.
+            ValueError: A resource in scope reads the target while ingesting;
+                or the target cannot delete, or holds no recorded version.
+        """
+        if target_db_config is not None:
+            from graflo.db.conn import ConnectionCapability
+            from graflo.db.manager import ConnectionManager
+            from graflo.hq.tables.apply import held_version
+            from graflo.hq.tables.store import TablesStore, target_identity
+
+            ConnectionManager.require(
+                target_db_config, ConnectionCapability.INSTANCE_DELETE
+            )
+            try:
+                held_version(TablesStore(tables), target_identity(target_db_config))
+            except ValueError as exc:
+                raise ValueError(
+                    f"{exc}; a graph-tables run applies its version to a target "
+                    "that holds an earlier one (graflo tables load)"
+                ) from None
+
+        from graflo.hq.bulk import _deps
+        from graflo.hq.bulk.refusals import bulk_refusals
+
+        _deps.require()
+        reasons = bulk_refusals(
+            self.schema,
+            self.ingestion_model,
+            None if allowed_resource_names is None else sorted(allowed_resource_names),
+        )
+        if reasons:
+            raise ValueError(
+                "a graph-tables version cannot hold what reads a target while "
+                "ingesting: " + "; ".join(reasons)
+            )
 
     def _validate_sync(
         self, target_db_config: DBConfig, allowed_resource_names: set[str] | None

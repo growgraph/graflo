@@ -171,12 +171,14 @@ def row_hash(row: Mapping[str, Any], columns: Mapping[str, str]) -> str:
 
 
 def tables_contract(schema: Schema) -> TablesContract:
-    """The tables a version written under *schema* holds.
+    """The tables a version written under *schema* holds. *schema* is not changed.
 
     Raises:
         ReservedFieldError: A vertex or edge declares a field with a reserved name.
     """
-    db_aware = schema.resolve_db_aware(NEUTRAL_FLAVOR)
+    # On a copy: resolving for the schema's own flavor writes generated indexes
+    # into its profile.
+    db_aware = schema.model_copy(deep=True).resolve_db_aware(NEUTRAL_FLAVOR)
     vc = db_aware.vertex_config
     ec = db_aware.edge_config
     vertices: dict[str, VertexTableContract] = {}
@@ -219,30 +221,86 @@ def pin_types(
     schema: Schema,
     vertices: Mapping[str, Mapping[str, str]],
     edges: Mapping[EdgeId, Mapping[str, str]],
+    *,
+    strict: bool = True,
 ) -> Schema:
     """A copy of *schema* whose untyped fields are declared with the given column types.
 
     Args:
         vertices: Per vertex type, field name to inferred column type.
         edges: Per declared edge id, field name to inferred column type.
+        strict: Refuse a named type or field that is not declared, or a field
+            that already has a type. Without it those are skipped, for a
+            schema that :func:`contract_differences` then compares.
 
     Raises:
-        ValueError: A named field is not declared, or already has a type.
+        ValueError: With *strict*: a named field is not declared, or already
+            has a type.
     """
     pinned = schema.model_copy(deep=True)
     core = pinned.core_schema
     for vertex_name, types in vertices.items():
+        if not strict and vertex_name not in core.vertex_config.vertex_set:
+            continue
         vertex = core.vertex_config._get_vertex_by_name(vertex_name)
-        _pin(f"vertex {vertex_name!r}", vertex.properties, types)
+        _pin(f"vertex {vertex_name!r}", vertex.properties, types, strict=strict)
     for edge_id, types in edges.items():
         edge = core.edge_config.declared(edge_id)
         if edge is None:
+            if not strict:
+                continue
             raise ValueError(f"edge {edge_id} is not declared")
-        _pin(f"edge {edge_id}", edge.properties, types)
+        _pin(f"edge {edge_id}", edge.properties, types, strict=strict)
     return pinned
 
 
+def contract_differences(found: TablesContract, expected: TablesContract) -> list[str]:
+    """How the tables *found* describes differ from *expected*; empty when the same.
+
+    Two contracts agree when they hold the same tables with the same identity
+    and the same columns, by name, type and role. Column order, and anything
+    a schema says about how a database stores the tables, do not count.
+    """
+    out: list[str] = []
+    for kind, mine, theirs in (
+        ("vertex table", found.vertices, expected.vertices),
+        ("edge table", found.edges, expected.edges),
+    ):
+        out += [f"{kind} {n!r} is missing" for n in sorted(theirs.keys() - mine.keys())]
+        out += [f"{kind} {n!r} is new" for n in sorted(mine.keys() - theirs.keys())]
+        for name in sorted(mine.keys() & theirs.keys()):
+            out += [
+                f"{kind} {name!r}: {d}"
+                for d in _table_differences(mine[name], theirs[name])
+            ]
+    return out
+
+
 # -- helpers -----------------------------------------------------------------
+
+
+def _table_differences(
+    found: VertexTableContract | EdgeTableContract,
+    expected: VertexTableContract | EdgeTableContract,
+) -> list[str]:
+    out: list[str] = []
+    mine = found.model_dump(exclude={"columns"})
+    theirs = expected.model_dump(exclude={"columns"})
+    for attr in sorted(theirs):
+        if mine.get(attr) != theirs[attr]:
+            out.append(f"{attr} is {mine.get(attr)!r}, expected {theirs[attr]!r}")
+    columns = {c.name: c for c in found.columns}
+    wanted = {c.name: c for c in expected.columns}
+    out += [f"column {n!r} is missing" for n in sorted(wanted.keys() - columns.keys())]
+    out += [f"column {n!r} is new" for n in sorted(columns.keys() - wanted.keys())]
+    for name in sorted(columns.keys() & wanted.keys()):
+        if columns[name] != wanted[name]:
+            out.append(
+                f"column {name!r} is {columns[name].type or 'untyped'} "
+                f"({columns[name].role}), expected "
+                f"{wanted[name].type or 'untyped'} ({wanted[name].role})"
+            )
+    return out
 
 
 def _edge_contract(
@@ -312,14 +370,20 @@ def _refuse_reserved(owner: str, names: list[str]) -> None:
         )
 
 
-def _pin(owner: str, fields: list[Field], types: Mapping[str, str]) -> None:
+def _pin(
+    owner: str, fields: list[Field], types: Mapping[str, str], *, strict: bool
+) -> None:
     """Replace each named field of *fields*, in place, by its typed copy."""
     index = {f.name: i for i, f in enumerate(fields)}
     for name, text in types.items():
         if name not in index:
+            if not strict:
+                continue
             raise ValueError(f"{owner} declares no field {name!r} to pin")
         field = fields[index[name]]
         if column_type(field) is not None:
+            if not strict:
+                continue
             raise ValueError(f"{owner} field {name!r} is already typed")
         type_, item_type = field_type(text)
         fields[index[name]] = Field.model_validate(

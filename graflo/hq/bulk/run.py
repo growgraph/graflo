@@ -50,7 +50,10 @@ class BulkVerifyError(RuntimeError):
 
 
 def open_staging(staging_dir: Path, mode: str = "bulk") -> RunLedger:
-    """The ledger of a new or resumable *mode* run (``bulk`` or ``sync``) in *staging_dir*.
+    """The ledger of a new or resumable *mode* run in *staging_dir*.
+
+    *mode* names the run: ``bulk``, ``sync``, ``tables`` (a version) or
+    ``load`` (a version into a database).
 
     A run stopped while staging is staged again from the start; one stopped
     later resumes.

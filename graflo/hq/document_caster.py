@@ -112,9 +112,9 @@ def filter_graph_container_drop_empty_identity_inplace(
     resource references the vertex rather than owning it, and dropping its
     records without a word hides exactly that.
     """
-    blank = set(vertex_config.blank_vertices)
-    assigned = set(vertex_config.assigned_vertices)
-    skip_minted = blank | assigned
+    # An assigned key may still be minted by the writer; a blank one the cast
+    # has already derived, so a blank document without it is checked too.
+    skip_minted = set(vertex_config.assigned_vertices)
     vertex_set = vertex_config.vertex_set
 
     for vcol, docs in list(gc.vertices.items()):
@@ -179,7 +179,7 @@ def filter_graph_container_drop_empty_identity_inplace(
         else:
             src_ids = vertex_config.identity_fields(vfrom)
             tgt_ids = vertex_config.identity_fields(vto)
-        # A blank or assigned endpoint may still be minted; the other is checked.
+        # An assigned endpoint may still be minted; the other is checked.
         check_src = vfrom not in skip_minted
         check_tgt = vto not in skip_minted
         if not (check_src or check_tgt):
@@ -691,6 +691,7 @@ class DocumentCaster:
                 ],
                 strict_references=params.strict_references,
                 target_db_flavor=_flavor_value(runtime.target_db_flavor),
+                mint_assigned=runtime.mint_assigned,
             )
         except Exception as exc:
             logger.warning(

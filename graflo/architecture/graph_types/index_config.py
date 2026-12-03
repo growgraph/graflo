@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from pydantic import Field
 
 from graflo.architecture.base import ConfigBaseModel
@@ -58,6 +60,18 @@ class Weight(ABCFields):
         default_factory=dict,
         description="Filter conditions applied when resolving vertex-based weights.",
     )
+
+    def edge_fields(self, identity: Sequence[str]) -> dict[str, str]:
+        """Each edge field this weight writes, to the vertex field it copies.
+
+        ``fields`` write under :meth:`cfield`, then ``map`` under its values;
+        with neither, the vertex's *identity* fields write as ``<vertex>.<field>``.
+        """
+        if not self.fields and not self.map:
+            return {f"{self.name}.{field}": field for field in identity}
+        written = {self.cfield(field): field for field in self.fields}
+        written.update({edge_field: field for field, edge_field in self.map.items()})
+        return written
 
 
 class Index(ConfigBaseModel):

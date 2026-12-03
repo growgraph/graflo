@@ -27,22 +27,6 @@ from graflo.util.paths import lookup_field
 logger = logging.getLogger(__name__)
 
 
-def add_blank_collections(
-    ctx: AssemblyContext | ActionContext, vertex_conf: VertexConfig
-) -> AssemblyContext | ActionContext:
-    """Add blank collections for vertices that require them."""
-    transform_buffer = [
-        item for sublist in ctx.transform_buffer.values() for item in sublist
-    ]
-    for vname in vertex_conf.blank_vertices:
-        v = vertex_conf[vname]
-        for item in transform_buffer:
-            prep_doc = {f: item[f] for f in v.property_names if f in item}
-            if vname not in ctx.acc_global:
-                ctx.acc_global[vname] = [prep_doc]
-    return ctx
-
-
 def dress_vertices(
     items_dd: defaultdict[LocationIndex, list[VertexRep]],
     transform_buffer: defaultdict[LocationIndex, list[Any]],
@@ -487,36 +471,16 @@ def render_weights(
                 if all(q in doc and doc[q] == v for q, v in w.filter.items())
             ]
         if vertex_sample:
+            # The names the schema declares on the edge (Weight.edge_fields).
+            written = w.edge_fields(vertex_config.identity_fields(vertex))
             for doc in vertex_sample:
-                weight = {}
-                if w.fields:
-                    weight = {
-                        **{
-                            w.cfield(field): doc[field]
-                            for field in w.fields
-                            if field in doc
-                        },
+                weights.append(
+                    {
+                        edge_field: doc[field]
+                        for edge_field, field in written.items()
+                        if field in doc
                     }
-                if w.map:
-                    weight = {
-                        **weight,
-                        **{q: doc[k] for k, q in w.map.items()},
-                    }
-                if not w.fields and not w.map:
-                    try:
-                        weight = {
-                            f"{vertex}.{k}": doc[k]
-                            for k in vertex_config.identity_fields(vertex)
-                            if k in doc
-                        }
-                    except ValueError:
-                        weight = {}
-                        logger.error(
-                            " weights mapper error : weight definition on"
-                            f" {edge.source} {edge.target} refers to"
-                            f" a non existent vcollection {vertex}"
-                        )
-                weights += [weight]
+                )
         if weights:
             entries.append((vertex, weights))
     if entries:

@@ -299,7 +299,6 @@ def counted_uuids(monkeypatch) -> None:
         return UUID(int=next(counter), version=4)
 
     monkeypatch.setattr("graflo.architecture.schema.identity_uuid.uuid4", _uuid4)
-    monkeypatch.setattr("graflo.hq.write_prepare.uuid4", _uuid4)
 
 
 def _manifest(flavor: DBType) -> GraphManifest:

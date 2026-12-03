@@ -354,6 +354,18 @@ class Edge(ConfigBaseModel):
         if len(augmented) != len(self.properties):
             object.__setattr__(self, "properties", augmented)
 
+    def declare_fields(self, fields: Iterable[Field]) -> None:
+        """Declare *fields* as properties, folding each into a same-named one. Idempotent.
+
+        Raises:
+            ValueError: A field disagrees with the same-named declared one.
+        """
+        merged = union_field_lists(
+            [*self.properties, *fields], owner=f"edge {self.edge_id}"
+        )
+        # Assigned unconditionally: fields compare equal by name alone.
+        object.__setattr__(self, "properties", merged)
+
     def validate(self) -> None:  # ty: ignore[incompatible-method-override]
         """Refuse an identity token that is neither reserved nor a declared field.
 

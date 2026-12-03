@@ -202,10 +202,13 @@ def check_declared_identity(context: CheckContext) -> AssertionResult:
             findings.append(
                 Finding(
                     assertion=_A2,
-                    status="fail",
-                    severity="error",
+                    status="warn",
+                    severity="warning",
                     target=address,
-                    message="identity mode is blank: instances carry no natural key",
+                    message=(
+                        "identity mode is blank: the key is derived from the record "
+                        "each instance is cast from, so editing that record re-keys it"
+                    ),
                     detail={"identity_mode": mode},
                 )
             )

@@ -59,8 +59,8 @@ one vertex per distinct row.
 
 Four declarations cover records without a natural key:
 
-- `blank: true`: a placeholder vertex that gets a random id when the graph is
-  written.
+- `blank: true`: a vertex with no key of its own, keyed by the record it is
+  cast from.
 - `assigned: true`: a vertex whose key is a UUID made when the record is cast.
 - `hash_identity_properties: [a, b]`: a key computed by hashing the listed
   fields, so the same values always give the same key.

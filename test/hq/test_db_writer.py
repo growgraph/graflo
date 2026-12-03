@@ -226,33 +226,6 @@ def test_a_declared_id_receives_the_renamed_digest():
     assert docs[1]["id"] == "own"
 
 
-def test_resolve_blank_edges_prefers_identity_join_over_zip():
-    schema = _build_schema()
-    writer = DBWriter(
-        schema=schema,
-        ingestion_model=_build_ingestion_model(schema),
-        dry=False,
-        max_concurrent=1,
-    )
-    gc = GraphContainer(
-        vertices={
-            "blank_v": [{"id": "b-2"}, {"id": "b-1"}],
-            "target_v": [{"id": "b-1"}, {"id": "b-2"}],
-        },
-        edges={},
-        linear=[],
-    )
-
-    conn_conf = Neo4jConfig(uri="bolt://localhost:7687", username="u", password="p")
-    writer._resolve_blank_edges(gc, conn_conf)
-    edge_id = ("blank_v", "target_v", None)
-    pairs = gc.edges[edge_id]
-
-    assert len(pairs) == 2
-    assert pairs[0][0]["id"] == pairs[0][1]["id"]
-    assert pairs[1][0]["id"] == pairs[1][1]["id"]
-
-
 def test_max_concurrent_bounds_concurrent_write_calls(monkeypatch):
     """One writer instance serves sibling in-flight batches; the semaphore is
     shared, so max_concurrent bounds DB operations across all of them."""

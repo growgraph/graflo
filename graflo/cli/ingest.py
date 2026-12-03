@@ -31,6 +31,7 @@ from graflo.data_source.factory import DataSourceFactory
 from graflo.data_source.registry import DataSourceRegistry
 from graflo.hq.graph_engine import GraphEngine
 from graflo.hq.ingestion_parameters import IngestionParams
+from graflo.onto import DBType
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +40,8 @@ logger = logging.getLogger(__name__)
 @click.option(
     "--db-config-path",
     type=click.Path(exists=True, path_type=pathlib.Path),
-    required=True,
+    default=None,
+    help="The target database; required unless --tables is given.",
 )
 @click.option(
     "--schema-path",
@@ -119,8 +121,22 @@ logger = logging.getLogger(__name__)
     help="Replace what changed owner records wrote in a loaded target (Neo4j, "
     "FalkorDB; needs the `bulk` extra and --staging-dir).",
 )
+@click.option(
+    "--tables",
+    type=click.Path(file_okay=False, path_type=pathlib.Path),
+    default=None,
+    help="With --bulk: write the run as a new version of the graph-tables store "
+    "in this directory, on top of its latest version. With --db-config-path too, "
+    "then apply it to that target, from the version the store records it holds.",
+)
+@click.option(
+    "--rebuild",
+    default=False,
+    is_flag=True,
+    help="With --tables: write a version with no parent, holding this run alone.",
+)
 def ingest(
-    db_config_path: pathlib.Path,
+    db_config_path: pathlib.Path | None,
     schema_path: pathlib.Path,
     limit_files: int | None,
     batch_size: int,
@@ -135,6 +151,8 @@ def ingest(
     bulk: bool,
     staging_dir: pathlib.Path | None,
     sync: bool,
+    tables: pathlib.Path | None,
+    rebuild: bool,
 ) -> None:
     """Ingest data into a graph database.
 
@@ -171,14 +189,16 @@ def ingest(
     manifest.require_schema()
     manifest.require_ingestion_model()
 
-    # Load config from file
-    config_data = FileHandle.load(db_config_path)
-    conn_conf = DBConfig.from_dict(config_data)
-    if not conn_conf.can_be_target():
-        raise click.UsageError(
-            f"--db-config-path names a {conn_conf.connection_type.value} connection, "
-            "which cannot be a target."
-        )
+    if tables is None and db_config_path is None:
+        raise click.UsageError("--db-config-path is required unless --tables is given")
+    conn_conf: DBConfig | None = None
+    if db_config_path is not None:
+        conn_conf = DBConfig.from_dict(FileHandle.load(db_config_path))
+        if not conn_conf.can_be_target():
+            raise click.UsageError(
+                f"--db-config-path names a {conn_conf.connection_type.value} "
+                "connection, which cannot be a target."
+            )
 
     if resource_connector_config_path is not None:
         bindings = Bindings.from_dict(FileHandle.load(resource_connector_config_path))
@@ -187,7 +207,12 @@ def ingest(
     else:
         bindings = Bindings()
 
-    engine = GraphEngine(target_db_flavor=conn_conf.connection_type)
+    # A version is written under the neutral flavor, the file backend's.
+    engine = GraphEngine(
+        target_db_flavor=DBType.GRAFLO_BACKEND
+        if conn_conf is None or tables is not None
+        else conn_conf.connection_type
+    )
 
     if bulk and sync:
         raise click.UsageError("--bulk and --sync are exclusive")
@@ -200,6 +225,8 @@ def ingest(
         ingestion_params = IngestionParams(
             mode=mode,
             staging_dir=staging_dir,
+            tables=None if tables is None else str(tables),
+            rebuild=rebuild,
             n_cores=n_cores,
             batch_size=batch_size,
             init_only=init_only,
@@ -211,7 +238,7 @@ def ingest(
         raise click.UsageError(str(exc)) from exc
 
     # Define schema first (if recreate_schema is requested); a bulk run does it itself.
-    if (fresh_start or init_only) and mode != "bulk":
+    if (fresh_start or init_only) and mode != "bulk" and conn_conf is not None:
         engine.define_schema(
             manifest=manifest,
             target_db_config=conn_conf,

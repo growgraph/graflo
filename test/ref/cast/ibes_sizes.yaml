@@ -1,6 +1,9 @@
 agency: 138
 analyst: 476
 analyst->agency->None: 999
-publication: 999
+analyst->publication->None: 1000
+publication: 1000
+publication->recommendation->None: 1000
+publication->ticker->None: 1000
 recommendation: 106
 ticker: 69

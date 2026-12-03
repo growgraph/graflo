@@ -1,0 +1,384 @@
+"""Diffing graph-tables versions and applying a diff to a database.
+
+The oracle is a load: a target that held version A and was brought to B by an
+apply holds what a load of B gives (:func:`assert_apply_equals_load`). Grafeo
+is embedded, so the target is a real backend without a container.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import pytest
+import yaml
+from click.testing import CliRunner
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
+
+from graflo.architecture.contract.manifest import GraphManifest
+from graflo.architecture.tables.manifest import VersionDiff
+from graflo.cli.main import graflo as graflo_cli
+from graflo.connections.grafeo import GrafeoConfig
+from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.hq.db_writer import DBWriter
+from graflo.hq.graph_engine import GraphEngine
+from graflo.hq.ingestion_parameters import IngestionParams
+from graflo.hq.tables.diff import diff_versions
+from graflo.hq.tables.store import TablesStore, target_identity
+from test.bulk.contract import (
+    MANIFEST,
+    ROWS_B,
+    _registry,
+    assert_apply_equals_load,
+    emit_version,
+    export,
+    manifest,
+    without_nulls,
+)
+
+LIVES_IN = "Person__lives_in__City"
+
+
+def _grafeo(label: str) -> GrafeoConfig:
+    return GrafeoConfig(
+        database=f"gf_apply_{label.replace('-', '_')}_{uuid4().hex[:8]}"
+    )
+
+
+def _versions(tmp_path: Path) -> tuple[Path, str, str]:
+    store = tmp_path / "store"
+    a = emit_version(store, tmp_path / "emit-a")
+    b = emit_version(store, tmp_path / "emit-b", rows=ROWS_B, rebuild=True)
+    return store, a, b
+
+
+@pytest.fixture(scope="module")
+def versions(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, str, str]:
+    """A store holding versions A and B, which no test using it changes."""
+    return _versions(tmp_path_factory.mktemp("versions"))
+
+
+def _loaded(store: Path, version: str, label: str = "target") -> GrafeoConfig:
+    conf = _grafeo(label)
+    engine = GraphEngine()
+    engine.define_schema(manifest(), conf)
+    engine.load_version(store, conf, version, batch_size=2)
+    return conf
+
+
+# -- the contract -----------------------------------------------------------------
+
+
+def test_an_applied_diff_gives_the_graph_a_load_gives(tmp_path: Path) -> None:
+    assert_apply_equals_load(_grafeo, tmp_path / "work")
+
+
+# -- diff -------------------------------------------------------------------------
+
+
+def test_a_diff_counts_each_change_per_table(
+    tmp_path: Path,
+    versions: tuple[Path, str, str],
+) -> None:
+    store, a, b = versions
+    diff = diff_versions(TablesStore(store), a, b)
+    assert diff.vertices["Person"].model_dump() == {
+        "inserted": 1,  # p4
+        "updated": 2,  # p1 renamed, p2's nick cleared
+        "deleted": 1,  # p3
+        "shared": False,
+    }
+    assert diff.vertices["City"].model_dump() == {
+        "inserted": 0,
+        "updated": 0,
+        "deleted": 1,  # c2; c3 keeps its label
+        "shared": False,
+    }
+    # A: p1-c1 home, p2-c1 home, p1-c2 work, p3-c2 home, p2-c3 work.
+    # B: p1-c1 home, p1-c1 work, p2-c1 home, p4-c3 home.
+    assert diff.edges[LIVES_IN].model_dump() == {
+        "inserted": 2,
+        "updated": 0,
+        "deleted": 3,
+        "shared": False,
+    }
+
+
+def test_a_version_diffed_with_itself_reads_no_table(
+    tmp_path: Path,
+    versions: tuple[Path, str, str],
+) -> None:
+    store, a, _ = versions
+    diff = diff_versions(TablesStore(store), a, a)
+    assert diff.changed == 0
+    assert all(t.shared for t in [*diff.vertices.values(), *diff.edges.values()])
+
+
+def test_a_diff_writes_the_changed_rows_where_asked(
+    tmp_path: Path,
+    versions: tuple[Path, str, str],
+) -> None:
+    import duckdb
+
+    store, a, b = versions
+    out = tmp_path / "changes"
+    diff = diff_versions(TablesStore(store), a, b, out=out)
+    assert VersionDiff.loads((out / "diff.yaml").read_text()) == diff
+    person = out / "vertices" / "Person"
+    assert sorted(p.name for p in person.iterdir()) == [
+        "deleted.parquet",
+        "inserted.parquet",
+        "updated.parquet",
+    ]
+    assert sorted(p.name for p in (out / "vertices" / "City").iterdir()) == [
+        "deleted.parquet"
+    ]
+    names = (
+        duckdb.connect()
+        .execute(
+            f"SELECT name FROM read_parquet('{person / 'updated.parquet'}') ORDER BY pid"
+        )
+        .fetchall()
+    )
+    assert names == [("Ann C.",), ("Bob",)]
+    with pytest.raises(ValueError, match="holds files"):
+        diff_versions(TablesStore(store), a, b, out=out)
+
+
+@settings(
+    max_examples=8,
+    deadline=None,
+    suppress_health_check=[HealthCheck.function_scoped_fixture],
+)
+@given(
+    before=st.dictionaries(
+        st.sampled_from([f"p{i}" for i in range(6)]),
+        st.sampled_from(["Ann", "Bo", "Cy"]),
+        min_size=1,
+    ),
+    after=st.dictionaries(
+        st.sampled_from([f"p{i}" for i in range(6)]),
+        st.sampled_from(["Ann", "Bo", "Cy"]),
+        min_size=1,
+    ),
+)
+def test_a_diff_of_generated_versions_is_exact(
+    tmp_path_factory: pytest.TempPathFactory,
+    before: dict[str, str],
+    after: dict[str, str],
+) -> None:
+    work = tmp_path_factory.mktemp("diff")
+    store = work / "store"
+
+    def rows(people: dict[str, str]) -> list[dict[str, Any]]:
+        return [{"pid": pid, "name": name, "cid": "c1"} for pid, name in people.items()]
+
+    a = emit_version(store, work / "a", rows=rows(before))
+    b = emit_version(store, work / "b", rows=rows(after), rebuild=True)
+    changes = diff_versions(TablesStore(store), a, b).vertices["Person"]
+    assert changes.inserted == len(after.keys() - before.keys())
+    assert changes.deleted == len(before.keys() - after.keys())
+    assert changes.updated == sum(
+        1 for pid in before.keys() & after.keys() if before[pid] != after[pid]
+    )
+
+
+# -- apply ------------------------------------------------------------------------
+
+
+def test_apply_writes_upserts_then_edge_deletes_then_vertex_deletes(
+    tmp_path: Path,
+    versions: tuple[Path, str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store, a, b = versions
+    conf = _loaded(store, a)
+    calls: list[str] = []
+    write, del_edges, del_vertices = (
+        DBWriter._write_trusted_copy,
+        DBWriter.delete_edges,
+        DBWriter.delete_vertices,
+    )
+
+    async def record_write(self, gc, conn_conf) -> None:
+        calls.extend(["upsert vertices"] * bool(gc.vertices))
+        calls.extend(["upsert edges"] * bool(gc.edges))
+        await write(self, gc, conn_conf)
+
+    def record_edges(self, conn_conf, edge_id, endpoints) -> None:
+        calls.append("delete edges")
+        del_edges(self, conn_conf, edge_id, endpoints)
+
+    def record_vertices(self, conn_conf, vertex, docs) -> None:
+        calls.append("delete vertices")
+        del_vertices(self, conn_conf, vertex, docs)
+
+    monkeypatch.setattr(DBWriter, "_write_trusted_copy", record_write)
+    monkeypatch.setattr(DBWriter, "delete_edges", record_edges)
+    monkeypatch.setattr(DBWriter, "delete_vertices", record_vertices)
+    GraphEngine().apply_version(store, conf, b, batch_size=1)
+    # B keeps no edge between the pairs whose edges go, so nothing is written
+    # again after the edge deletes.
+    phases = [c for i, c in enumerate(calls) if i == 0 or c != calls[i - 1]]
+    assert phases == [
+        "upsert vertices",
+        "upsert edges",
+        "delete edges",
+        "delete vertices",
+    ]
+
+
+def test_an_edge_beside_a_deleted_parallel_one_is_kept(
+    tmp_path: Path,
+    versions: tuple[Path, str, str],
+) -> None:
+    """Deleting an edge removes its pair's other edges; apply writes them again."""
+    store, a, b = versions
+    conf = _loaded(store, b)
+    GraphEngine().apply_version(store, conf, a)
+    edges = [json.loads(e) for e in export(conf)[str(("Person", "City", "lives_in"))]]
+    assert [["p1"], ["c1"], {"role": "home", "since": 2020}] in edges
+    assert not any(e[2]["role"] == "work" and e[1] == ["c1"] for e in edges)
+
+
+def test_apply_clears_a_field_and_writes_a_union_list_whole(
+    tmp_path: Path,
+    versions: tuple[Path, str, str],
+) -> None:
+    store, a, b = versions
+    conf = _loaded(store, a)
+    people = {json.loads(p)["pid"]: json.loads(p) for p in export(conf)["Person"]}
+    assert people["p2"]["nick"] == "b" and len(people["p1"]["tags"]) == 2
+    GraphEngine().apply_version(store, conf, b)
+    graph = without_nulls(export(conf))
+    people = {json.loads(p)["pid"]: json.loads(p) for p in graph["Person"]}
+    assert "nick" not in people["p2"]
+    assert people["p1"]["tags"] == ["x"]
+
+
+def test_apply_records_the_version_the_target_then_holds(tmp_path: Path) -> None:
+    store, a, b = _versions(tmp_path)
+    conf = _loaded(store, a)
+    GraphEngine().apply_version(store, conf, b)
+    mark = TablesStore(store).watermark(target_identity(conf))
+    assert mark is not None and (mark.snapshot, mark.mode) == (b, "apply")
+
+
+def test_an_apply_with_no_recorded_version_is_refused(
+    tmp_path: Path,
+    versions: tuple[Path, str, str],
+) -> None:
+    store, _, b = versions
+    conf = _grafeo("unrecorded")
+    GraphEngine().define_schema(manifest(), conf)
+    with pytest.raises(ValueError, match="records no version"):
+        GraphEngine().apply_version(store, conf, b)
+
+
+def test_an_apply_from_another_version_names_both(
+    tmp_path: Path,
+    versions: tuple[Path, str, str],
+) -> None:
+    store, a, b = versions
+    conf = _loaded(store, a)
+    with pytest.raises(ValueError) as refused:
+        GraphEngine().apply_version(store, conf, a, base=b)
+    assert a in str(refused.value) and b in str(refused.value)
+
+
+def test_a_target_that_cannot_delete_is_refused(
+    tmp_path: Path,
+    versions: tuple[Path, str, str],
+) -> None:
+    store, a, b = versions
+    conf = GraFloBackendConfig(output_dir=tmp_path / "db")
+    GraphEngine().load_version(store, conf, a, mode="bulk", staging_dir=tmp_path / "s")
+    with pytest.raises(ValueError, match="delet"):
+        GraphEngine().apply_version(store, conf, b)
+
+
+def test_versions_that_give_other_tables_are_refused(tmp_path: Path) -> None:
+    store, a, _ = _versions(tmp_path)
+    config = json.loads(json.dumps(MANIFEST))
+    city = config["schema"]["core_schema"]["vertex_config"]["vertices"][1]
+    city["properties"].append("region")
+    other = GraphManifest.from_config(config)
+    other.finish_init()
+    params = IngestionParams(
+        mode="bulk", staging_dir=tmp_path / "c", tables=str(store), rebuild=True
+    )
+    GraphEngine().ingest(other, None, params, data_source_registry=_registry())
+    c = TablesStore(store).latest()
+    assert c is not None and c != a
+    conf = _loaded(store, a)
+    with pytest.raises(ValueError, match="other tables"):
+        GraphEngine().apply_version(store, conf, c)
+
+
+# -- ingest into a target ---------------------------------------------------------
+
+
+def test_an_ingest_with_tables_and_a_target_applies_the_new_version(
+    tmp_path: Path,
+) -> None:
+    store, a, b = _versions(tmp_path)
+    expected = without_nulls(export(_loaded(store, b, "expected")))
+    conf = _loaded(store, a)
+    params = IngestionParams(
+        mode="bulk", staging_dir=tmp_path / "run", tables=str(store), rebuild=True
+    )
+    GraphEngine().ingest(
+        manifest(), conf, params, data_source_registry=_registry(ROWS_B)
+    )
+    c = TablesStore(store).latest()
+    mark = TablesStore(store).watermark(target_identity(conf))
+    assert mark is not None and mark.snapshot == c
+    assert without_nulls(export(conf)) == expected
+
+
+def test_an_ingest_into_a_target_with_no_recorded_version_reads_nothing(
+    tmp_path: Path,
+) -> None:
+    store, _, _ = _versions(tmp_path)
+    before = TablesStore(store).versions()
+    conf = _grafeo("unrecorded")
+    params = IngestionParams(
+        mode="bulk", staging_dir=tmp_path / "run", tables=str(store)
+    )
+    with pytest.raises(ValueError, match="records no version"):
+        GraphEngine().ingest(manifest(), conf, params, data_source_registry=_registry())
+    assert TablesStore(store).versions() == before
+    assert not (tmp_path / "run").exists()
+
+
+# -- the CLI ----------------------------------------------------------------------
+
+
+def test_the_cli_diffs_and_applies(
+    tmp_path: Path,
+    versions: tuple[Path, str, str],
+) -> None:
+    store, a, b = versions
+    conf = _loaded(store, a)
+    target = tmp_path / "grafeo.yaml"
+    target.write_text(yaml.safe_dump({"db_type": "grafeo", "database": conf.database}))
+    runner = CliRunner()
+    shown = runner.invoke(graflo_cli, ["tables", "diff", str(store), a, b])
+    assert shown.exit_code == 0, shown.output
+    assert VersionDiff.loads(shown.output) == diff_versions(TablesStore(store), a, b)
+
+    refused = runner.invoke(
+        graflo_cli,
+        ["tables", "apply", str(store), "--target-path", str(target), "--from", b],
+    )
+    assert refused.exit_code != 0 and a in refused.output
+
+    applied = runner.invoke(
+        graflo_cli, ["tables", "apply", str(store), "--target-path", str(target)]
+    )
+    assert applied.exit_code == 0, applied.output
+    mark = TablesStore(store).watermark(target_identity(conf))
+    assert mark is not None and mark.snapshot == b

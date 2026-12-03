@@ -54,23 +54,10 @@ class TestGateConditions:
             SerialReason.EXTRA_WEIGHTS,
         )
 
-    def test_blank_vertex_used_by_resource_serializes(self) -> None:
+    def test_blank_vertices_allow_overlap(self) -> None:
+        """A blank key is derived from its record, so batches need no order."""
         runtime = _runtime(blank=("publication",), names=("publication", "ticker"))
-        assert effective_in_flight(runtime, IngestionParams()) == (
-            1,
-            SerialReason.BLANK_VERTICES,
-        )
-
-    def test_blank_vertex_not_touched_by_resource_allows_overlap(self) -> None:
-        runtime = _runtime(blank=("publication",), names=("person", "org"))
         assert effective_in_flight(runtime, IngestionParams()) == (2, None)
-
-    def test_blank_vertex_with_unknown_resource_names_stays_conservative(self) -> None:
-        runtime = _runtime(blank=("publication",), names=())
-        assert effective_in_flight(runtime, IngestionParams()) == (
-            1,
-            SerialReason.BLANK_VERTICES,
-        )
 
     def test_missing_runtime_is_tolerated(self) -> None:
         assert effective_in_flight(None, IngestionParams()) == (2, None)
@@ -113,13 +100,10 @@ class TestRealRuntimeSurface:
         runtime = model.fetch_resource("r")
         assert effective_in_flight(runtime, IngestionParams()) == (2, None)
 
-    def test_blank_resource_serializes(self) -> None:
+    def test_blank_resource_allows_overlap(self) -> None:
         model = self._manifest(blank=True).require_ingestion_model()
         runtime = model.fetch_resource("r")
-        assert effective_in_flight(runtime, IngestionParams()) == (
-            1,
-            SerialReason.BLANK_VERTICES,
-        )
+        assert effective_in_flight(runtime, IngestionParams()) == (2, None)
 
     @staticmethod
     def _finding_manifest() -> GraphManifest:

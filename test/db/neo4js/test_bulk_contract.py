@@ -11,7 +11,13 @@ from graflo.connections.onto import Neo4jConfig
 from graflo.db.manager import ConnectionManager
 from graflo.db.neo4j.conn import Neo4jConnection
 from graflo.hq.ingestion_parameters import IngestionParams
-from test.bulk.contract import assert_bulk_equals_upsert, export, ingest
+from test.bulk.contract import (
+    assert_apply_equals_load,
+    assert_bulk_equals_upsert,
+    assert_version_loads_equal_bulk,
+    export,
+    ingest,
+)
 
 
 def _fresh(label: str) -> Neo4jConfig:
@@ -48,3 +54,11 @@ def test_an_interrupted_bulk_write_resumes_to_the_same_graph(
     ingest(conf, params)
 
     assert export(conf) == upserted
+
+
+def test_a_loaded_version_holds_the_graph_a_bulk_load_holds(tmp_path) -> None:
+    assert_version_loads_equal_bulk(_fresh, tmp_path / "version")
+
+
+def test_an_applied_diff_gives_the_graph_a_load_gives(tmp_path) -> None:
+    assert_apply_equals_load(_fresh, tmp_path / "apply")

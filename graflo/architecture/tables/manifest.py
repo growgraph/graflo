@@ -1,13 +1,17 @@
-"""The ``store.yaml`` and ``snapshot.yaml`` models of a graph-tables store.
+"""The ``store.yaml``, ``snapshot.yaml`` and watermark models of a graph-tables store.
 
 A version (snapshot) holds the whole graph: one table per vertex type and one
 per edge. Its ``snapshot.yaml`` names every table's files, row counts and
 column types; a table the run did not touch keeps its parent's file entries,
-so the paths are relative to the store root, not to the version.
+so the paths are relative to the store root, not to the version. A watermark
+(``targets/<target-id>.yaml``) records which version a database holds. A
+diff (``diff.yaml``) counts what changed between two versions, table by table.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import UTC, datetime
 from typing import Literal, Self
 
@@ -78,7 +82,7 @@ class VertexTable(TableEntry):
     """A vertex type's table."""
 
     identity: IdentityMode = PydanticField(
-        ..., description="The vertex type's identity mode; blank ones are not diffable."
+        ..., description="The vertex type's identity mode."
     )
 
 
@@ -175,6 +179,109 @@ class SnapshotManifest(ConfigBaseModel):
         """Every file the version references, its parent's included."""
         tables: list[TableEntry] = [*self.vertices.values(), *self.edges.values()]
         return [file for table in tables for file in table.files]
+
+
+class TargetIdentity(ConfigBaseModel):
+    """A database a version is loaded into, named without credentials."""
+
+    db_type: str
+    uri: str | None = PydanticField(
+        default=None, description="The connection URI, without user or password."
+    )
+    database: str | None = None
+    schema_name: str | None = None
+    path: str | None = PydanticField(
+        default=None, description="A file-backed target's directory."
+    )
+
+    @field_validator("uri")
+    @classmethod
+    def _no_credentials(cls, value: str | None) -> str | None:
+        if value is not None and "@" in value.split("://", 1)[-1].split("/", 1)[0]:
+            raise ValueError("a target identity's uri must not carry user or password")
+        return value
+
+    def target_id(self) -> str:
+        """The name of this target's watermark file: a digest of its identity."""
+        payload = json.dumps(
+            self.model_dump(exclude_none=True), sort_keys=True, separators=(",", ":")
+        )
+        return hashlib.sha256(payload.encode()).hexdigest()[:16]
+
+
+class TargetWatermark(ConfigBaseModel):
+    """``targets/<target-id>.yaml``: the version a database holds after a load."""
+
+    format: FormatId = FORMAT
+    target: TargetIdentity
+    snapshot: str
+    mode: Literal["bulk", "upsert", "apply"] = PydanticField(
+        ..., description="How the version was written: loaded, or applied as a diff."
+    )
+    loaded_at: datetime
+
+    @field_validator("snapshot")
+    @classmethod
+    def _snapshot(cls, value: str) -> str:
+        return check_snapshot_id(value)
+
+    @field_validator("loaded_at")
+    @classmethod
+    def _utc(cls, value: datetime) -> datetime:
+        if value.tzinfo is None:
+            raise ValueError("loaded_at must carry a time zone")
+        return value.astimezone(UTC)
+
+    def dumps(self) -> str:
+        return self.to_yaml_str()
+
+    @classmethod
+    def loads(cls, text: str) -> TargetWatermark:
+        return cls.model_validate(yaml.safe_load(text))
+
+
+class TableChanges(ConfigBaseModel):
+    """What changed in one table between two versions, by ``_key`` and ``_hash``."""
+
+    inserted: int = PydanticField(default=0, ge=0)
+    updated: int = PydanticField(default=0, ge=0)
+    deleted: int = PydanticField(default=0, ge=0)
+    shared: bool = PydanticField(
+        default=False,
+        description="Both versions hold the same files, so the table was not read.",
+    )
+
+    @property
+    def changed(self) -> int:
+        return self.inserted + self.updated + self.deleted
+
+
+class VersionDiff(ConfigBaseModel):
+    """``diff.yaml``: what changed from version *a* to version *b*, per table."""
+
+    format: FormatId = FORMAT
+    a: str
+    b: str
+    vertices: dict[str, TableChanges] = PydanticField(default_factory=dict)
+    edges: dict[str, TableChanges] = PydanticField(default_factory=dict)
+
+    @field_validator("a", "b")
+    @classmethod
+    def _snapshot(cls, value: str) -> str:
+        return check_snapshot_id(value)
+
+    @property
+    def changed(self) -> int:
+        """Rows inserted, updated or deleted, over every table."""
+        tables = [*self.vertices.values(), *self.edges.values()]
+        return sum(t.changed for t in tables)
+
+    def dumps(self) -> str:
+        return self.to_yaml_str()
+
+    @classmethod
+    def loads(cls, text: str) -> VersionDiff:
+        return cls.model_validate(yaml.safe_load(text))
 
 
 def load_store_manifest(text: str) -> StoreManifest:

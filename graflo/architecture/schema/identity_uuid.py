@@ -50,13 +50,21 @@ def validate_uuid_value(value: Any, *, context: str = "UUID") -> str:
     return text
 
 
-def ensure_assigned_uuid(doc: dict[str, Any], field: str) -> None:
+def ensure_assigned_uuid(doc: dict[str, Any], field: str, *, mint: bool = True) -> None:
     """Fill empty *field* with ``uuid4()``; validate non-empty values in place.
 
     Never overwrites a present valid UUID.
+
+    Raises:
+        ValueError: *field* is empty and *mint* is false, or holds no UUID.
     """
     current = doc.get(field)
     if _identity_value_is_empty(current):
+        if not mint:
+            raise ValueError(
+                f"assigned identity field '{field}' is empty, and this run "
+                "does not mint UUIDs: the source must give one"
+            )
         doc[field] = str(uuid4())
         return
     doc[field] = validate_uuid_value(
@@ -67,11 +75,17 @@ def ensure_assigned_uuid(doc: dict[str, Any], field: str) -> None:
 def ensure_assigned_uuids_in_acc_vertex(
     acc_vertex: Mapping[str, Any],
     vertex_config: VertexConfig,
+    *,
+    mint: bool = True,
 ) -> None:
     """Mint/validate assigned UUIDs on ``acc_vertex`` docs before edge assembly.
 
     ``acc_vertex`` maps vertex name -> location -> list of ``VertexRep`` (or
-    objects with a ``.vertex`` dict attribute).
+    objects with a ``.vertex`` dict attribute). With *mint* false, an empty
+    UUID refuses the record instead of getting a random one.
+
+    Raises:
+        ValueError: An assigned UUID is invalid, or empty while *mint* is false.
     """
     for vname, by_loc in acc_vertex.items():
         if not by_loc or not vertex_config.is_assigned(vname):
@@ -86,7 +100,10 @@ def ensure_assigned_uuids_in_acc_vertex(
                     continue
                 doc = rep.vertex if hasattr(rep, "vertex") else rep
                 if isinstance(doc, dict):
-                    ensure_assigned_uuid(doc, preferred)
+                    try:
+                        ensure_assigned_uuid(doc, preferred, mint=mint)
+                    except ValueError as exc:
+                        raise ValueError(f"vertex {vname!r}: {exc}") from exc
 
 
 def ensure_assigned_uuids_on_docs(

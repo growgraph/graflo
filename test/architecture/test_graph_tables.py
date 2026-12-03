@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import pathlib
 import random
+from typing import Any
 from uuid import UUID
 
 import pytest
@@ -32,7 +33,7 @@ from graflo.architecture.tables import (
 from graflo.architecture.tables.contract import NEUTRAL_FLAVOR
 from graflo.architecture.tables.layout import check_snapshot_id
 from graflo.architecture.tables.manifest import load_store_manifest
-from graflo.architecture.tables.types import duckdb_type, field_type
+from graflo.architecture.tables.types import duckdb_type, field_type, stored_value
 from graflo.hq.bulk.encode import read_rows
 from graflo.hq.bulk.stage import STAGE, Stager
 from graflo.hq.write_prepare import WriteContext
@@ -334,10 +335,14 @@ def test_the_contract_derives_for_every_shipped_manifest(path: pathlib.Path) -> 
     manifest = GraphManifest.from_config(yaml.safe_load(path.read_text()))
     if manifest.graph_schema is None:
         pytest.skip("no schema")
+    # Deriving the contract changes nothing in the schema (no generated index).
+    manifest.graph_schema.db_profile.db_flavor = NEUTRAL_FLAVOR
+    before = manifest.graph_schema.to_dict()
     try:
         contract = tables_contract(manifest.graph_schema)
     except ReservedFieldError:
         return
+    assert manifest.graph_schema.to_dict() == before
     for table in [*contract.vertices.values(), *contract.edges.values()]:
         names = [c.name for c in table.columns]
         assert len(names) == len(set(names))
@@ -577,3 +582,44 @@ def test_the_row_digest_is_taken_over_values_as_their_column_stores_them() -> No
 def test_a_row_that_does_not_fit_its_columns_has_no_digest(row: dict) -> None:
     with pytest.raises(ValueError):
         row_hash(row, _COLUMNS)
+
+
+# -- stored values (staging for a version) -------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "stored"),
+    [
+        (Field(name="n", type=FieldType.INT), "12", 12),
+        (Field(name="s", type=FieldType.STRING), "  ada ", "ada"),
+        (Field(name="s", type=FieldType.STRING), "", None),
+        (Field(name="u", type=FieldType.UUID), UUID(int=1), str(UUID(int=1))),
+        (
+            Field(name="t", type=FieldType.DATETIME),
+            "2024-05-01T10:00:00+02:00",
+            dt.datetime(2024, 5, 1, 8, tzinfo=dt.UTC),
+        ),
+        (
+            Field(name="l", type=FieldType.LIST, item_type=FieldType.INT),
+            [],
+            [],
+        ),
+        (Field(name="x"), "anything", "anything"),
+    ],
+)
+def test_a_value_is_stored_as_its_column_holds_it(
+    field: Field, value: Any, stored: Any
+) -> None:
+    assert stored_value(value, field) == stored
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        (Field(name="n", type=FieldType.INT), "twelve"),
+        (Field(name="t", type=FieldType.DATETIME), "2020"),
+    ],
+)
+def test_a_value_that_does_not_fit_is_refused(field: Field, value: Any) -> None:
+    with pytest.raises(ValueError):
+        stored_value(value, field)

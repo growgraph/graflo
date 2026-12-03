@@ -115,6 +115,21 @@ class IngestionParams(BaseModel):
             "stopped run."
         ),
     )
+    tables: str | None = Field(
+        default=None,
+        description=(
+            "Mode ``bulk`` only: write the run as a new version of the graph-tables "
+            "store at this root (a local directory) instead of loading a target. "
+            "The version is the latest one plus this run."
+        ),
+    )
+    rebuild: bool = Field(
+        default=False,
+        description=(
+            "With ``tables``: write a version with no parent, holding this run "
+            "alone, as needed after the schema changed."
+        ),
+    )
     clear_data: bool = False
     n_cores: int = Field(
         default=1,
@@ -274,6 +289,10 @@ class IngestionParams(BaseModel):
             raise ValueError(f"mode {self.mode!r} needs a staging_dir")
         if not staged and self.staging_dir is not None:
             raise ValueError("staging_dir is only used by modes 'bulk' and 'sync'")
+        if self.tables is not None and self.mode != "bulk":
+            raise ValueError("tables is only used by mode 'bulk'")
+        if self.rebuild and self.tables is None:
+            raise ValueError("rebuild is only used with tables")
         if staged:
             unusable = [
                 name

@@ -9,6 +9,9 @@ The input has, across several batches: repeated vertices whose later rows
 replace some fields, set others to null and leave others absent; ``merge:
 union`` lists holding nulls and repeats; parallel edges told apart by an edge
 identity field; and repeated edges whose properties change.
+
+A second input, :data:`ROWS_B`, differs from it in every way a diff between
+two graph-tables versions can (:func:`assert_apply_equals_load`).
 """
 
 from __future__ import annotations
@@ -26,7 +29,9 @@ from graflo.data_source.registry import DataSourceRegistry
 from graflo.db.manager import ConnectionManager
 from graflo.hq.graph_engine import GraphEngine
 from graflo.hq.ingestion_parameters import IngestionParams
+from graflo.hq.tables.store import TablesStore
 from graflo.hq.write_prepare import WriteContext, project_edges
+from graflo.onto import DBType
 
 MANIFEST: dict[str, Any] = {
     "schema": {
@@ -113,6 +118,19 @@ ROWS: list[dict[str, Any]] = [
      "role": "home", "since": 1999},
 ]  # fmt: skip
 
+#: Against :data:`ROWS`: ``p1`` renamed and its union list shrunk, a parallel
+#: ``work`` edge beside its ``home`` one; ``p2`` loses its nick and its ``c3``
+#: edge; ``p3`` and ``c2`` go with their edges; ``p4`` is new.
+ROWS_B: list[dict[str, Any]] = [
+    {"pid": "p1", "cid": "c1", "role": "work", "since": 2022},
+    {"pid": "p1", "name": "Ann C.", "tags": ["x"], "cid": "c1", "label": "Paris",
+     "role": "home", "since": 2020},
+    {"pid": "p2", "name": "Bob", "tags": ["y"], "cid": "c1", "role": "home",
+     "since": 2010},
+    {"pid": "p4", "name": "Di", "cid": "c3", "label": "Nice", "role": "home",
+     "since": 2023},
+]  # fmt: skip
+
 
 def without_union(config: dict[str, Any]) -> dict[str, Any]:
     """A copy of *config* with no ``merge: union``, for a target whose upsert refuses one."""
@@ -130,10 +148,10 @@ def manifest() -> GraphManifest:
     return out
 
 
-def _registry() -> DataSourceRegistry:
+def _registry(rows: list[dict[str, Any]] = ROWS) -> DataSourceRegistry:
     registry = DataSourceRegistry()
     registry.register(
-        DataSourceFactory.create_in_memory_data_source(data=[dict(r) for r in ROWS]),
+        DataSourceFactory.create_in_memory_data_source(data=[dict(r) for r in rows]),
         resource_name="people",
     )
     return registry
@@ -181,6 +199,142 @@ def export(conf: DBConfig) -> dict[str, list[str]]:
                 for row in rows
             )
     return out
+
+
+def emit_version(
+    store: Path,
+    staging_dir: Path,
+    *,
+    batch_size: int = 2,
+    rows: list[dict[str, Any]] = ROWS,
+    rebuild: bool = False,
+) -> str:
+    """Write *rows* as a new graph-tables version of *store*; its id."""
+    params = IngestionParams(
+        mode="bulk",
+        staging_dir=staging_dir,
+        tables=str(store),
+        rebuild=rebuild,
+        batch_size=batch_size,
+    )
+    GraphEngine(target_db_flavor=DBType.GRAFLO_BACKEND).ingest(
+        manifest(), None, params, data_source_registry=_registry(rows)
+    )
+    latest = TablesStore(store).latest()
+    assert latest is not None
+    return latest
+
+
+def without_nulls(graph: dict[str, list[str]]) -> dict[str, list[str]]:
+    """*graph* with every null field left out: a version holds no absent field.
+
+    A version row is an element's whole state, so a field no input set and one
+    set to null are both null there; a load writes neither.
+    """
+    out: dict[str, list[str]] = {}
+    for name, rows in graph.items():
+        cleaned = []
+        for text in rows:
+            value = json.loads(text)
+            if isinstance(value, dict):
+                value = {k: v for k, v in value.items() if v is not None}
+            else:
+                source, target, props = value
+                value = [
+                    source,
+                    target,
+                    {k: v for k, v in props.items() if v is not None},
+                ]
+            cleaned.append(json.dumps(value, sort_keys=True))
+        out[name] = sorted(cleaned)
+    return out
+
+
+def assert_version_loads_equal_bulk(
+    fresh_target: Callable[[str], DBConfig], work: Path, *, batch_size: int = 2
+) -> dict[str, list[str]]:
+    """Load a version of the input in both modes; each holds the direct bulk graph.
+
+    The input is emitted as a graph-tables version, then loaded in bulk into
+    one fresh target and by upsert into another. Each must hold the graph a
+    direct bulk load of the input holds, null fields aside (:func:`without_nulls`).
+
+    Args:
+        fresh_target: Returns a new, empty target for the given label.
+        work: A new directory for the store and the staging directories.
+        batch_size: Source rows per batch; small, so repeats span batches.
+    """
+    direct_conf = fresh_target("direct")
+    ingest(
+        direct_conf,
+        IngestionParams(
+            mode="bulk", staging_dir=work / "direct", batch_size=batch_size
+        ),
+    )
+    direct = without_nulls(export(direct_conf))
+    store = work / "store"
+    version = emit_version(store, work / "emit", batch_size=batch_size)
+    engine = GraphEngine()
+
+    bulk_conf = fresh_target("load-bulk")
+    engine.load_version(
+        store, bulk_conf, version, mode="bulk", staging_dir=work / "load"
+    )
+    assert without_nulls(export(bulk_conf)) == direct
+
+    upsert_conf = fresh_target("load-upsert")
+    engine.define_schema(manifest(), upsert_conf)
+    engine.load_version(store, upsert_conf, version, batch_size=batch_size)
+    assert without_nulls(export(upsert_conf)) == direct
+    return direct
+
+
+def assert_apply_equals_load(
+    fresh_target: Callable[[str], DBConfig], work: Path, *, batch_size: int = 2
+) -> None:
+    """Applying a diff between two versions gives the graph a load of the second gives.
+
+    Version A holds :data:`ROWS`; version B is a rebuild over :data:`ROWS_B`.
+    Each is loaded by upsert into a fresh target and exported. A third target
+    loaded with A is then brought to B by an apply, and must hold B's graph;
+    applying again from A changes nothing; and applying back to A, which
+    deletes a parallel edge whose pair keeps another edge, gives A's graph.
+    Null fields are left out of every comparison (:func:`without_nulls`).
+
+    Args:
+        fresh_target: Returns a new, empty target for the given label; it may
+            hand out one database, emptied, every time.
+        work: A new directory for the store and the staging directories.
+        batch_size: Rows per batch, small so a table spans several.
+    """
+    store = work / "store"
+    a = emit_version(store, work / "emit-a", batch_size=batch_size)
+    b = emit_version(
+        store, work / "emit-b", batch_size=batch_size, rows=ROWS_B, rebuild=True
+    )
+    engine = GraphEngine()
+    loaded: dict[str, dict[str, list[str]]] = {}
+    for label, version in (("load-a", a), ("load-b", b)):
+        conf = fresh_target(label)
+        engine.define_schema(manifest(), conf)
+        engine.load_version(store, conf, version, batch_size=batch_size)
+        loaded[version] = without_nulls(export(conf))
+    assert loaded[a] != loaded[b]
+
+    conf = fresh_target("apply")
+    engine.define_schema(manifest(), conf)
+    engine.load_version(store, conf, a, batch_size=batch_size)
+    diff = engine.apply_version(store, conf, b, batch_size=batch_size)
+    assert (diff.a, diff.b) == (a, b) and diff.changed
+    assert without_nulls(export(conf)) == loaded[b]
+
+    engine.apply_version(
+        store, conf, b, base=a, assume_holds=True, batch_size=batch_size
+    )
+    assert without_nulls(export(conf)) == loaded[b]
+
+    engine.apply_version(store, conf, a, batch_size=batch_size)
+    assert without_nulls(export(conf)) == loaded[a]
 
 
 def assert_bulk_equals_upsert(

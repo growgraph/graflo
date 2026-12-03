@@ -10,7 +10,7 @@ import inspect
 import logging
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from graflo.architecture.contract.bindings import Bindings
 from graflo.architecture.contract.ingestion import IngestionModel
@@ -39,6 +39,7 @@ from graflo.hq.sql_inferencer import SQLInferenceManager
 from graflo.onto import DBType
 
 if TYPE_CHECKING:
+    from graflo.architecture.tables.manifest import VersionDiff
     from graflo.connections.kinds import AnyConnection
     from graflo.hq.discovery import Discovery
     from graflo.migrate.drift import LiveSchemaDrift
@@ -500,7 +501,7 @@ class GraphEngine:
     def ingest(
         self,
         manifest: GraphManifest,
-        target_db_config: DBConfig,
+        target_db_config: DBConfig | None,
         ingestion_params: IngestionParams | None = None,
         connection_provider: ConnectionProvider | None = None,
         graph_target_namespace: str | None = None,
@@ -515,7 +516,9 @@ class GraphEngine:
 
         Args:
             manifest: GraphManifest with schema/ingestion/bindings blocks.
-            target_db_config: Target database connection configuration
+            target_db_config: Target database connection configuration; None
+                for a run that writes a graph-tables version
+                (``ingestion_params.tables``)
             ingestion_params: IngestionParams instance with ingestion configuration.
                 If None, uses default IngestionParams()
             graph_target_namespace: Same semantics as ``define_schema``; use when
@@ -528,11 +531,14 @@ class GraphEngine:
         schema = manifest.require_schema()
         bindings = manifest.bindings
 
-        _ensure_graph_target_namespace(schema, target_db_config, graph_target_namespace)
+        if target_db_config is not None:
+            _ensure_graph_target_namespace(
+                schema, target_db_config, graph_target_namespace
+            )
 
         ingestion_params = ingestion_params or IngestionParams()
         caster = self._validated_caster(manifest, target_db_config, ingestion_params)
-        if ingestion_params.clear_data:
+        if ingestion_params.clear_data and target_db_config is not None:
             with ConnectionManager(connection_config=target_db_config) as db_client:
                 clear_result = db_client.clear_data(
                     physical_schema(schema, target_db_config.connection_type)
@@ -555,7 +561,7 @@ class GraphEngine:
     @staticmethod
     def _validated_caster(
         manifest: GraphManifest,
-        target_db_config: DBConfig,
+        target_db_config: DBConfig | None,
         ingestion_params: IngestionParams,
     ) -> Caster:
         """A caster for this run, its references already checked.
@@ -954,6 +960,142 @@ class GraphEngine:
             asyncio.run(writer._write_trusted_copy(data, target_config))
         finally:
             writer.close()
+
+    def load_version(
+        self,
+        root: str | Path,
+        target_db_config: DBConfig,
+        snapshot_id: str | None = None,
+        *,
+        schema: Schema | None = None,
+        mode: Literal["upsert", "bulk"] = "upsert",
+        staging_dir: str | Path | None = None,
+        batch_size: int = 10_000,
+        recreate_schema: bool = False,
+        graph_target_namespace: str | None = None,
+    ) -> str:
+        """Load a graph-tables version into a database; return the version's id.
+
+        ``bulk`` writes into an empty target through its bulk writer and
+        defines the schema itself; it needs a *staging_dir*, and the same one
+        again resumes a stopped load. ``upsert`` writes into a target that may
+        already hold a graph, whose schema the caller has defined. Reserved
+        fields are written as the version holds them. Once the load completes,
+        the store records that the target holds the version
+        (``targets/<target-id>.yaml``).
+
+        Args:
+            root: The graph-tables store.
+            target_db_config: The database to write.
+            snapshot_id: The version; the store's latest when None.
+            schema: A schema to write under instead of the version's own,
+                for example to store the tables differently; it must give the
+                version's tables.
+            mode: ``bulk`` or ``upsert``.
+            staging_dir: Bulk only: a new or resumable staging directory.
+            batch_size: Upsert only: rows per write.
+            recreate_schema: Bulk only: drop the target's schema first
+                instead of refusing an existing one.
+            graph_target_namespace: As for :meth:`ingest`.
+
+        Raises:
+            ValueError: The store holds no such version; *schema* gives other
+                tables; or the mode's options do not fit.
+        """
+        from graflo.hq.tables.load import load_bulk, load_schema, load_upsert
+        from graflo.hq.tables.store import TablesStore, target_identity
+
+        if mode == "bulk" and staging_dir is None:
+            raise ValueError("a bulk load needs a staging directory")
+        if mode == "upsert" and (staging_dir is not None or recreate_schema):
+            raise ValueError(
+                "staging_dir and recreate_schema are for a bulk load; for an "
+                "upsert load, call define_schema first"
+            )
+        store = TablesStore(root).open()
+        found = snapshot_id or store.latest()
+        if found is None:
+            raise ValueError(f"the store {store.root} holds no version")
+        chosen = load_schema(store, found, target_db_config.connection_type, schema)
+        _ensure_graph_target_namespace(chosen, target_db_config, graph_target_namespace)
+        if mode == "bulk":
+            assert staging_dir is not None
+            load_bulk(
+                chosen,
+                store,
+                found,
+                target_db_config,
+                Path(staging_dir),
+                recreate=recreate_schema,
+            )
+        else:
+            load_upsert(chosen, store, found, target_db_config, batch_size=batch_size)
+        store.record_holds(target_identity(target_db_config), found, mode)
+        return found
+
+    def apply_version(
+        self,
+        root: str | Path,
+        target_db_config: DBConfig,
+        snapshot_id: str | None = None,
+        *,
+        base: str | None = None,
+        assume_holds: bool = False,
+        schema: Schema | None = None,
+        batch_size: int = 10_000,
+        graph_target_namespace: str | None = None,
+    ) -> "VersionDiff":
+        """Bring a database from the graph-tables version it holds to *snapshot_id*.
+
+        Only what changed between the two versions is written: inserted and
+        updated rows are upserted as the new version holds them, then removed
+        edges and vertices are deleted. The version the target holds is the
+        one the store's watermark names (``targets/<target-id>.yaml``), which
+        a completed load or apply records. Once the apply completes, the store
+        records that the target holds *snapshot_id*. An interrupted apply is
+        safe to run again.
+
+        Args:
+            root: The graph-tables store.
+            target_db_config: The database to bring up to date; it must
+                support deleting vertices and edges.
+            snapshot_id: The version to bring it to; the store's latest when None.
+            base: The version the target holds; it must be the one the
+                watermark names, unless *assume_holds*.
+            assume_holds: Take *base* as held whatever the watermark says,
+                for a target written outside the store's loads and applies.
+            schema: A schema to write under instead of the version's own; it
+                must give the version's tables.
+            batch_size: Rows per write.
+            graph_target_namespace: As for :meth:`ingest`.
+
+        Returns:
+            The diff that was applied, with counts per table.
+
+        Raises:
+            ValueError: No watermark names what the target holds, or another
+                version than *base*; the two versions give other tables; or
+                the target cannot delete vertices and edges.
+        """
+        from graflo.hq.tables.apply import apply_to_target
+        from graflo.hq.tables.load import load_schema
+        from graflo.hq.tables.store import TablesStore
+
+        store = TablesStore(root).open()
+        found = snapshot_id or store.latest()
+        if found is None:
+            raise ValueError(f"the store {store.root} holds no version")
+        chosen = load_schema(store, found, target_db_config.connection_type, schema)
+        _ensure_graph_target_namespace(chosen, target_db_config, graph_target_namespace)
+        return apply_to_target(
+            chosen,
+            store,
+            found,
+            target_db_config,
+            base=base,
+            assume_holds=assume_holds,
+            batch_size=batch_size,
+        )
 
 
 def _refuse_unflagged_reserved(schema: Schema) -> None:

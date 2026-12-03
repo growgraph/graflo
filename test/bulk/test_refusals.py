@@ -33,16 +33,15 @@ def test_a_lookup_only_step_is_refused() -> None:
     assert _refusals(config) == ["people: vertex step 'Org' is lookup_only"]
 
 
-def test_a_blank_vertex_is_refused() -> None:
+def test_a_blank_vertex_is_loaded() -> None:
+    """Its key is derived from its record at the cast, so the fold sees it."""
     config = copy.deepcopy(MANIFEST)
     vertices = config["schema"]["core_schema"]["vertex_config"]["vertices"]
     vertices.append({"name": "Note", "properties": ["text"], "blank": True})
     config["ingestion_model"]["resources"][1]["apply"].append(
         {"vertex": "Note", "from": {"text": "topic"}}
     )
-    assert _refusals(config) == [
-        "topics: blank vertices ['Note'] are keyed by the target"
-    ]
+    assert _refusals(config) == []
 
 
 def test_only_the_named_resources_are_checked() -> None:

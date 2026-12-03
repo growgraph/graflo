@@ -21,6 +21,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator
 
+from graflo.architecture.schema.coerce import CoercionError, coerce_value
 from graflo.architecture.schema.vertex import Field, FieldType, field_type_value
 
 
@@ -239,6 +240,59 @@ class _Kinds:
         )
 
 
+class ColumnInference:
+    """The column type of an untyped field, inferred from values given one by one.
+
+    :func:`infer_column_type` states the rule; this accumulates it, so one pass
+    over a table infers every untyped column at once.
+    """
+
+    def __init__(self, field: str) -> None:
+        self.field = field
+        self._scalars = _Kinds()
+        self._members = _Kinds()
+        self._lists = False
+
+    def add(self, value: Any) -> None:
+        """Take *value* into account; null is ignored.
+
+        Raises:
+            ColumnTypeConflict: *value* is a nested list or object.
+        """
+        if value is None:
+            return
+        if isinstance(value, list | tuple):
+            self._lists = True
+            for member in value:
+                if member is None:
+                    continue
+                if isinstance(member, list | tuple | dict):
+                    raise ColumnTypeConflict(
+                        f"field {self.field!r} holds nested lists or objects; "
+                        "graph tables hold lists of scalars only"
+                    )
+                self._members.add(member)
+        else:
+            self._scalars.add(value)
+
+    def result(self) -> str | None:
+        """The column type every value seen fits; None if all were null.
+
+        Raises:
+            ColumnTypeConflict: The values agree on no type.
+        """
+        if self._lists and self._scalars.kinds:
+            raise ColumnTypeConflict(
+                f"field {self.field!r} holds both lists and scalars "
+                f"({sorted(self._scalars.kinds)}); declare its type"
+            )
+        if self._lists:
+            item = self._members.scalar(self.field)
+            return None if item is None else list_of(item)
+        scalar = self._scalars.scalar(self.field)
+        return None if scalar is None else scalar.value
+
+
 def infer_column_type(field: str, values: Iterable[Any]) -> str | None:
     """The column type every non-null value of *field* fits; None if all are null.
 
@@ -253,32 +307,49 @@ def infer_column_type(field: str, values: Iterable[Any]) -> str | None:
             numbers with strings, lists with scalars, nested lists or objects,
             dates, decimals, integers outside UINT64 or too large to widen.
     """
-    scalars = _Kinds()
-    members = _Kinds()
-    lists = False
+    inference = ColumnInference(field)
     for value in values:
-        if value is None:
-            continue
-        if isinstance(value, list | tuple):
-            lists = True
-            for member in value:
-                if member is None:
-                    continue
-                if isinstance(member, list | tuple | dict):
-                    raise ColumnTypeConflict(
-                        f"field {field!r} holds nested lists or objects; "
-                        "graph tables hold lists of scalars only"
-                    )
-                members.add(member)
-        else:
-            scalars.add(value)
-    if lists and scalars.kinds:
-        raise ColumnTypeConflict(
-            f"field {field!r} holds both lists and scalars ({sorted(scalars.kinds)}); "
-            "declare its type"
+        inference.add(value)
+    return inference.result()
+
+
+def stored_value(value: Any, field: Field) -> Any:
+    """*value* as a column of *field*'s declared type stores it; untyped, unchanged.
+
+    The field's coercion (:func:`~graflo.architecture.schema.coerce.coerce_value`),
+    then the column's canonical form (:func:`canonical_value`). A blank scalar
+    is no value, as coercion defines it, and is stored as null; an empty list
+    is a list. A timestamp must be a full date and time; a partial date
+    (``2020``) has no timestamp.
+
+    Raises:
+        ValueError: *value* does not fit the declared type.
+    """
+    text = column_type(field)
+    if text is None or value is None:
+        return value
+    scalar, is_list = parse_column_type(text)
+    if is_list and isinstance(value, list | tuple) and not value:
+        return []
+    try:
+        coerced = coerce_value(value, field)
+    except CoercionError as exc:
+        if exc.kind == "empty":
+            return None
+        raise
+    if scalar is ScalarType.TIMESTAMP:
+        coerced = (
+            [None if v is None else _timestamp(v) for v in coerced]
+            if is_list
+            else _timestamp(coerced)
         )
-    if lists:
-        item = members.scalar(field)
-        return None if item is None else list_of(item)
-    scalar = scalars.scalar(field)
-    return None if scalar is None else scalar.value
+    return canonical_value(coerced, text)
+
+
+def _timestamp(value: Any) -> dt.datetime:
+    if isinstance(value, dt.datetime):
+        return value
+    try:
+        return dt.datetime.fromisoformat(str(value))
+    except ValueError:
+        raise ValueError(f"{value!r} is not a full date and time") from None

@@ -1,6 +1,6 @@
 """Database writer for pushing graph data to the target database.
 
-Handles vertex upserts (including blank-node resolution), attaching records to
+Handles vertex upserts, attaching records to
 vertices found by a secondary identity, extra-weight enrichment, and edge
 insertion.  All heavy DB I/O lives here so that
 :class:`Caster` stays a lightweight orchestrator.
@@ -45,6 +45,7 @@ from graflo.hq.write_prepare import (
     WriteContext,
     derive_vertex_fields,
     edge_union_fields,
+    mint_identities,
     mirror_default_identity,
     prepare_vertices,
     project_edge_docs,
@@ -278,8 +279,8 @@ class DBWriter:
         a class with no documents is skipped the same way.
 
         .. note::
-            *gc* is mutated in-place: blank-vertex keys are updated and blank
-            edges are extended after the vertex round-trip.
+            *gc* is mutated in place: generated keys are set on documents
+            that lack them.
 
         Raises:
             ValueError: If an element of a type with a reserved field and
@@ -334,8 +335,8 @@ class DBWriter:
         self._check_single_valued(gc, conn_conf)
         # A container that no resource produced (``migrate_graph`` writes an
         # exported graph through an empty ingestion model) has no resource to
-        # consult, and needs none: extra weights, endpoint selections and the
-        # blank-sibling join below are resource-level ingestion features.
+        # consult, and needs none: extra weights and endpoint selections are
+        # resource-level ingestion features.
         resource = (
             self.ingestion_model.fetch_resource(resource_name)
             if resource_name is not None or self.ingestion_model.resources
@@ -347,15 +348,8 @@ class DBWriter:
         await self._push_vertices(gc, conn_conf)
         relabels = await self._attach_vertices(gc, conn_conf, guard=guard)
         if resource is not None:
-            # Joins each blank vertex to its siblings from the same cast. A
-            # resource-less container carries its edges explicitly, and the join
-            # would pair unrelated documents. O(blank vertices x edges x
-            # documents) of pure Python, so off the event loop.
-            await asyncio.to_thread(self._resolve_blank_edges, gc, conn_conf)
-        if resource is not None:
             await self._enrich_extra_weights(gc, conn_conf, resource, guard=guard)
-        # Edges last: blank resolution and extra weights add rows and
-        # attributes, and the stamp must win over both.
+        # Edges last: extra weights add attributes, and the stamp must win.
         refuse_reserved_attributes(gc, self.schema)
         if not copy_reserved:
             apply_stamp(gc, self.schema, stamp, vertices=False)
@@ -384,7 +378,10 @@ class DBWriter:
         """Remove vertices of *vertex*, with every edge incident to them.
 
         *key_docs* carry the vertex's identity fields, under logical names; a
-        document missing one removes nothing. Nothing is removed in a dry run.
+        document missing one removes nothing. A key the target derives (a
+        digest, ArangoDB's ``_key``) is derived from them as a write derives
+        it, so a document as written finds its vertex. Nothing is removed in a
+        dry run.
 
         Raises:
             ValueError: If the target does not support deleting vertices.
@@ -395,9 +392,11 @@ class DBWriter:
         vc = self._db_aware_for(conn_conf).vertex_config
         keys = self._keys_for(conn_conf)
         match_keys = tuple(keys.vertex_fields(vertex, vc.identity_fields(vertex)))
+        derived = [dict(doc) for doc in key_docs]
+        mint_identities(self.context(conn_conf), vertex, derived)
         with ConnectionManager(connection_config=conn_conf) as db:
             db.delete_vertices(
-                vc.vertex_dbname(vertex), keys.vertex_docs(vertex, key_docs), match_keys
+                vc.vertex_dbname(vertex), keys.vertex_docs(vertex, derived), match_keys
             )
 
     def delete_edges(
@@ -409,7 +408,9 @@ class DBWriter:
         """Remove the edges *edge_id* between the given ``(source, target)`` pairs.
 
         Endpoints carry their vertices' identity fields, under logical names.
-        Nothing is removed in a dry run.
+        A relation read from the data is named in *edge_id*, as it is written.
+        Where the target stores such a relation as an edge attribute, every
+        relation's edges between a pair go. Nothing is removed in a dry run.
 
         Raises:
             ValueError: If the target does not support deleting edges, or the
@@ -417,17 +418,17 @@ class DBWriter:
         """
         ConnectionManager.require(conn_conf, ConnectionCapability.INSTANCE_DELETE)
         core_ec = self.schema.core_schema.edge_config
-        if edge_id not in core_ec:
+        edge = core_ec.declared(edge_id)
+        if edge is None:
             raise ValueError(f"Edge {edge_id} is not declared in the schema")
         if self.dry:
             return
         schema_db = self._db_aware_for(conn_conf)
         vc = schema_db.vertex_config
         keys = self._keys_for(conn_conf)
-        edge = core_ec.edge_for(edge_id)
         runtime = schema_db.edge_config.runtime(edge)
         _, relation_name = project_edge_docs(
-            self.context(conn_conf), [], edge.relation, runtime
+            self.context(conn_conf), [], edge_id[2], runtime
         )
         source_keys = vc.identity_fields(edge.source)
         target_keys = vc.identity_fields(edge.target)
@@ -677,7 +678,8 @@ class DBWriter:
         Pre-write hooks depend on :attr:`~graflo.architecture.schema.vertex.Vertex.identity_mode`:
         ``hash`` vertices get deterministic SHA256 ids;
         ``assigned`` vertices get idempotent uuid4 fill (usually already minted at assemble);
-        ``blank`` vertices get random UUIDs;
+        ``blank`` vertices keep the key the cast derived from their record
+        (a document that comes without one gets a key from its own fields);
         ``natural`` vertices upsert directly on ``identity`` fields (one or many).
         UUID-typed natural identity fields are validated when present.
         """
@@ -1015,47 +1017,6 @@ class DBWriter:
             logger.debug(
                 "Attached '%s' records found by %s: %s", vcol, selector, stats.summary()
             )
-
-    # ------------------------------------------------------------------
-    # Blank-edge resolution
-    # ------------------------------------------------------------------
-
-    def _resolve_blank_edges(self, gc: GraphContainer, conn_conf: DBConfig) -> None:
-        """Extend edge lists for blank vertices after their keys are resolved."""
-        vc = self._db_aware_for(conn_conf).vertex_config
-        # Only edges between types this batch carries can be joined.
-        present = self.schema.core_schema.edge_config.ids_between(set(gc.vertices))
-        for vcol in vc.blank_vertices:
-            for edge_id in present:
-                vfrom, vto, _relation = edge_id
-                if vcol == vfrom or vcol == vto:
-                    if edge_id not in gc.edges:
-                        gc.edges[edge_id] = []
-                    source_docs = gc.vertices[vfrom]
-                    target_docs = gc.vertices[vto]
-                    source_id_fields = vc.identity_fields(vfrom)
-                    target_id_fields = vc.identity_fields(vto)
-                    shared_fields = [
-                        f for f in source_id_fields if f in target_id_fields
-                    ]
-
-                    if shared_fields:
-                        target_by_key: dict[tuple, list[dict]] = {}
-                        for target_doc in target_docs:
-                            key = tuple(target_doc.get(f) for f in shared_fields)
-                            if any(item is None for item in key):
-                                continue
-                            target_by_key.setdefault(key, []).append(target_doc)
-                        for source_doc in source_docs:
-                            key = tuple(source_doc.get(f) for f in shared_fields)
-                            if any(item is None for item in key):
-                                continue
-                            for target_doc in target_by_key.get(key, []):
-                                gc.edges[edge_id].append((source_doc, target_doc, {}))
-                    else:
-                        gc.edges[edge_id].extend(
-                            (x, y, {}) for x, y in zip(source_docs, target_docs)
-                        )
 
     # ------------------------------------------------------------------
     # Extra weights

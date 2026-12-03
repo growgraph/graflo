@@ -67,6 +67,8 @@ class GraphManifest(ConfigBaseModel):
                 "GraphManifest requires at least one block: "
                 "schema, ingestion_model, or bindings."
             )
+        # Normal form at construction, so a loaded manifest hashes as a finished one.
+        self.normalize()
         return self
 
     def normalize(self) -> None:

@@ -99,11 +99,15 @@ identity is dropped after casting, and the count is logged. That is
 
 ### A blank vertex
 
-A [blank vertex](../glossary.md#blank-vertex) is a placeholder with no business
-identity at all, such as a mention that exists only to hang an edge on. When
-the graph is written, each record that carries no `id` gets a random UUID. Blank
-vertices therefore never merge: the same record ingested twice makes two
-vertices.
+A [blank vertex](../glossary.md#blank-vertex) has no business identity of its
+own, such as a publication event that exists only to tie an analyst, a ticker
+and a recommendation together. Its key is derived from the record it is cast
+from: a digest of its type, its own fields, where it sits in the record, and
+the keys of the record's other vertices. The same record cast again gives the
+same key, so loading the same data twice adds nothing. Two records with the
+same keyed vertices and the same blank fields give one vertex; editing a field
+the key covers gives a new one. A record that carries an `id` for it keeps
+that value.
 
 ```yaml
 -   name: mention
@@ -111,11 +115,9 @@ vertices.
     blank: true
 ```
 
-Because a blank vertex has no key, edges to it cannot be matched by key either.
-When the graph is written, GraFlo adds them: for every declared edge with a
-blank vertex at one end, the blank records of a batch are paired with the other
-endpoint's records from the same batch. The pairing uses the identity fields
-the two types share, and position in the batch when they share none.
+The key exists once the record is cast, so edges to a blank vertex are built
+with the record, like any other edge, and blank vertices load in bulk and into
+[graph tables](../../guides/graph_tables.md).
 
 ### An assigned UUID
 

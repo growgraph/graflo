@@ -68,8 +68,7 @@ starts, since an empty target has nothing to find:
 
 - `find` and `lookup_only` vertex steps;
 - `extra_weights`;
-- edges whose endpoints match by a secondary identity;
-- blank vertices.
+- edges whose endpoints match by a secondary identity.
 
 A `merge: union` field is refused on a backend whose upsert refuses one, so a
 later upsert can always extend the loaded graph.

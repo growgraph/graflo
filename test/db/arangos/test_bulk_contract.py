@@ -18,7 +18,13 @@ from graflo.db.manager import ConnectionManager
 from graflo.hq.graph_engine import GraphEngine
 from graflo.hq.ingestion_parameters import IngestionParams
 from test.bulk import contract
-from test.bulk.contract import assert_bulk_equals_upsert, export, ingest
+from test.bulk.contract import (
+    assert_apply_equals_load,
+    assert_bulk_equals_upsert,
+    assert_version_loads_equal_bulk,
+    export,
+    ingest,
+)
 from test.db.backends import config_for
 
 
@@ -114,3 +120,15 @@ def test_a_bulk_load_refuses_a_target_that_holds_a_schema(
     ingest(conf, IngestionParams())
     with pytest.raises(Exception, match="already exist"):
         ingest(conf, IngestionParams(mode="bulk", staging_dir=tmp_path / "staging"))
+
+
+def test_a_loaded_version_holds_the_graph_a_bulk_load_holds(
+    arango_contract, fresh_target, tmp_path
+) -> None:
+    assert_version_loads_equal_bulk(fresh_target, tmp_path / "version")
+
+
+def test_an_applied_diff_gives_the_graph_a_load_gives(
+    arango_contract, fresh_target, tmp_path
+) -> None:
+    assert_apply_equals_load(fresh_target, tmp_path / "apply")

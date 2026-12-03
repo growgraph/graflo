@@ -8,7 +8,7 @@ entity. :func:`key_contract` states that for a :class:`Vertex`:
 |---|---|---|
 | ``stated`` | ``identity`` | the identity fields themselves |
 | ``derived`` | ``hash_identity_properties``, ``identity_funnel`` | a digest of source fields |
-| ``minted`` | ``assigned``, ``blank`` | the writer; never from the data |
+| ``minted`` | ``assigned``, ``blank`` | GraFlo: a UUID (``assigned``) or a key derived from the record (``blank``); never from a producer |
 
 ``keys`` are the field sets that make a complete primary key (one, or one per
 funnel branch); ``alternates`` are the secondary identities, which find a

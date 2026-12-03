@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: blank vertices get a deterministic key.** A `blank: true` vertex is keyed at the cast
+  by a digest of its type, its fields, its location in the record and the keys of the record's
+  other vertices, instead of a random UUID at write time. The same input no longer duplicates
+  blank vertices on re-ingest; two records with the same keyed vertices and blank fields give
+  one vertex. Blank vertices already stored under random ids are not matched: clear those types,
+  or rebuild, before re-ingesting. A blank document written without a cast (a container built
+  by hand) is keyed by its own fields.
+- Edges to blank vertices are built by the cast, like any other edge. The writer no longer pairs
+  blank documents with their batch's other documents, and resources with blank vertices are no
+  longer written one batch at a time. Bulk, sync and graph-tables runs accept blank vertices.
+- The world-model profile warns on a blank vertex instead of failing it.
+- The `bulk` extra needs `duckdb>=1.3`.
 - **Breaking:** one `accept` list replaces every acknowledgement and override key: an
   equivalence's `allow`, `CanonicalMap.allow_merges` / `allow_dangling_entries` /
   `allow_self_relations` / `allow_observation_fusion`, the same flags on `canonicalize` and
@@ -55,6 +67,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The schema declares every edge field a vertex weight writes (`metric@name`, a `map` target,
+  `<vertex>.<field>`), typed like the vertex field; a clash with the edge's own declaration is
+  refused. A manifest is normalized when it is built. **Content hashes** (`CANON_VERSION`
+  `graflo/canon@7`): manifests with vertex weights hash differently; re-run
+  **`graflo rehash --base`** on histories recorded before this release.
 - The fields and resource figures are the same bytes from one run to the next: they no longer
   follow set iteration or actor hashes, which change with the hash seed.
 - `remove_edges`, `remove_vertices` and `project_manifest` drop a link resource, with its connector,
@@ -67,6 +84,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Graph tables:** `ingest --bulk --tables DIR` (`IngestionParams(tables=…, rebuild=…)`, no target)
+  writes the run as a new version of a store of typed Parquet tables, one per vertex type and per
+  edge, merged onto the latest version; `--rebuild` writes one with no parent. Untyped fields take
+  the type their values agree on, pinned for later versions. A version run mints no assigned
+  UUID: a record whose assigned vertex has none is refused. Needs the `bulk` extra; local roots.
+  `--rebuild` is needed only when the schema gives other tables, not for a `db_profile` change.
+- **Loading a graph-tables version:** `graflo tables load ROOT [ID] --target-path conn.yaml`
+  (`GraphEngine.load_version`) upserts a version into a database, or with `--bulk --staging-dir`
+  loads an empty one through its bulk writer, resumably. Reserved fields keep the version's
+  values; `--schema-path` stores the same tables differently. The store records the version
+  each database holds in `targets/<target-id>.yaml`.
+- **Diffing and applying graph-tables versions:** `graflo tables diff ROOT A [B] [--out DIR]`
+  counts the rows inserted, updated and deleted per table (`--out` writes them as Parquet).
+  `graflo tables apply ROOT [ID] --target-path conn.yaml` (`GraphEngine.apply_version`) brings a
+  database from the version the store records it holds to another, writing only what changed:
+  a field the new version clears is cleared, and `merge: union` lists are written whole.
+  `--from` / `--assume-holds` name the version held. `ingest --bulk --tables DIR` now also
+  takes a target, and applies the new version to it.
+- `DBWriter.delete_edges` takes a relation read from the data; `DBWriter.delete_vertices`
+  derives a key the target computes (a digest, ArangoDB's `_key`) as a write does.
+- `Stager.stage(..., copy_reserved=True)` stages reserved values as carried, as
+  `DBWriter`'s copy does.
 - The docs page *Refusal kinds* is generated from the rules: every refusal and inverse-finding
   kind, its remedies, and where an `accept` entry may name it.
 - `ManifestPlotter.plot_relations` (`graflo plot --only relations`): the vertex figure with one

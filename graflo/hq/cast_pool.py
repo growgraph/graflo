@@ -35,6 +35,7 @@ class CastSpec(BaseModel):
     strict_references: bool = False
     allowed_vertex_names: list[str] | None = None
     target_db_flavor: str | None = None
+    mint_assigned: bool = True
 
 
 # One chunk's outcome as a plain tuple:
@@ -92,6 +93,7 @@ def _build_runtime(spec: CastSpec) -> Any:
         target_db_flavor=(
             DBType(spec.target_db_flavor) if spec.target_db_flavor else None
         ),
+        mint_assigned=spec.mint_assigned,
     )
 
 

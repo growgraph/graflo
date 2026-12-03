@@ -76,7 +76,7 @@ A vertex type's `subclass_of` and an edge type's `subproperty_of`: the classes a
 
 ### identity
 
-The properties that decide whether two records are the same vertex: records with equal identity values become one vertex, which the database upserts. Each vertex type has one identity mode, `natural` (the `identity` list), `hash` (`hash_identity_properties` or an identity funnel), `blank` (a random key per vertex) or `assigned` (a UUID filled in when records are cast), and a type that declares none is keyed on all its properties because `identity_from_all_properties` defaults to `true`. See [Vertex identity](schema/vertex_identity.md).
+The properties that decide whether two records are the same vertex: records with equal identity values become one vertex, which the database upserts. Each vertex type has one identity mode, `natural` (the `identity` list), `hash` (`hash_identity_properties` or an identity funnel), `blank` (a key derived from the record each vertex is cast from) or `assigned` (a UUID filled in when records are cast), and a type that declares none is keyed on all its properties because `identity_from_all_properties` defaults to `true`. See [Vertex identity](schema/vertex_identity.md).
 
 ### secondary identity
 
@@ -97,7 +97,7 @@ See [Vertex identity](schema/vertex_identity.md).
 
 ### blank vertex
 
-A vertex type declared with `blank: true`, for things that have no key of their own. Each of its vertices gets a random UUID when the graph is written, so blank vertices never deduplicate. See [Vertex identity](schema/vertex_identity.md).
+A vertex type declared with `blank: true`, for things that have no key of their own. Each vertex is keyed by the record it is cast from: its fields, its place in the record and the keys of the record's other vertices, so casting the same record again gives the same vertex. See [Vertex identity](schema/vertex_identity.md).
 
 ### inverse
 

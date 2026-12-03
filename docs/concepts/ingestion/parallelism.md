@@ -91,7 +91,6 @@ settings above have no effect on that resource.
 | Configuration | Why order matters |
 |---|---|
 | `IngestionParams(dynamic_edges=True)` | Edge types found while casting are recorded in the casting process, so the resource is cast in one process, in order (see below) |
-| Blank vertices (`blank: true`) produced by the resource | Edges to blank vertices are matched to them by position within a batch |
 | `extra_weights` on the resource | Edge properties are read from the database between the vertex and edge writes of each batch |
 | Edge steps with `source_match` or `target_match` | Endpoints are found in the database, so a later batch's edges must not overtake an earlier batch's vertices |
 

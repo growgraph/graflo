@@ -34,6 +34,7 @@ from graflo.cli.fmt import fmt as fmt_cmd
 from graflo.cli.inverses import inverses as inverses_cmd
 from graflo.cli.lift import lift as lift_cmd
 from graflo.cli.merge import merge as merge_cmd
+from graflo.cli.tables import tables as tables_group
 from graflo.cli.vocabulary import vocabulary as vocabulary_cmd
 
 
@@ -80,6 +81,10 @@ graflo.add_command(inverses_cmd, name="inverses")
 # A relation vocabulary (canonical names plus inverse and symmetric relations)
 # applied to one manifest as one plan of primitive ops, in the order the rules need.
 graflo.add_command(vocabulary_cmd, name="vocabulary")
+
+# Graph tables: the graph as versioned Parquet tables. A group, as later verbs
+# (diff, apply, ddl, bundle, export) share the store argument.
+graflo.add_command(tables_group, name="tables")
 
 # Formats a reader without graflo can use: the GSTL JSON Schema, the schema as
 # OWL and SHACL, the manifest as Apache Ossie; and the two simple schema forms,

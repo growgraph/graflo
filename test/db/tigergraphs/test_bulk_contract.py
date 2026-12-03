@@ -25,7 +25,13 @@ from graflo.hq.graph_engine import GraphEngine
 from graflo.hq.ingestion_parameters import IngestionParams
 from graflo.hq.write_prepare import WriteContext, project_edges
 from test.bulk import contract
-from test.bulk.contract import assert_bulk_equals_upsert, export, ingest
+from test.bulk.contract import (
+    assert_apply_equals_load,
+    assert_bulk_equals_upsert,
+    assert_version_loads_equal_bulk,
+    export,
+    ingest,
+)
 from test.db.backends import config_for
 from test.db.tigergraphs.conftest import (
     TEST_GRAPH_PREFIX,
@@ -225,3 +231,15 @@ def test_a_bulk_load_refuses_a_graph_that_holds_a_schema(
     ingest(conf, IngestionParams())
     with pytest.raises(Exception, match="already exists"):
         ingest(conf, IngestionParams(mode="bulk", staging_dir=tmp_path / "staging"))
+
+
+def test_a_loaded_version_holds_the_graph_a_bulk_load_holds(
+    fresh_graphs: Callable[[str], TigergraphConfig], tmp_path: Path
+) -> None:
+    assert_version_loads_equal_bulk(fresh_graphs, tmp_path / "version")
+
+
+def test_an_applied_diff_gives_the_graph_a_load_gives(
+    fresh_graphs: Callable[[str], TigergraphConfig], tmp_path: Path
+) -> None:
+    assert_apply_equals_load(fresh_graphs, tmp_path / "apply")
