@@ -14,6 +14,12 @@ page where the backend reads in pages; staging and the fold are on disk.
 An export is a rebuild: it holds what the database holds, with no parent.
 A field the database holds and the schema does not declare refuses the
 export, naming it, before anything is committed.
+
+An edge whose relation is read from the data has a table per relation, as
+emit writes them. The database is asked which relations it stores between the
+edge's endpoint types (:meth:`~graflo.db.conn.Connection.edge_relations`);
+those that declared edges between the same types own are left to them, and
+each other relation is read as its own table.
 """
 
 from __future__ import annotations
@@ -25,6 +31,7 @@ from typing import Any
 
 from graflo.architecture.graph_types import GraphContainer
 from graflo.architecture.schema.document import Schema
+from graflo.architecture.schema.edge import Edge
 from graflo.architecture.tables.contract import (
     NEUTRAL_FLAVOR,
     TablesContract,
@@ -40,7 +47,11 @@ from graflo.hq.bulk.run import fold_staged, open_staging
 from graflo.hq.bulk.stage import Stager
 from graflo.hq.tables.emit import emit_version, plan_emit, version_schema
 from graflo.hq.tables.store import TablesStore, target_identity
-from graflo.hq.write_prepare import WriteContext, project_edges
+from graflo.hq.write_prepare import (
+    WriteContext,
+    project_edges,
+    stored_relation_name,
+)
 from graflo.onto import DBType
 
 logger = logging.getLogger(__name__)
@@ -65,16 +76,6 @@ class DatabaseReader:
     """Reads a database written under *schema* as the neutral rows of a version."""
 
     def __init__(self, schema: Schema, flavor: DBType) -> None:
-        relationless = [
-            str(e.edge_id)
-            for e in schema.core_schema.edge_config.values()
-            if e.relation is None
-        ]
-        if relationless:
-            raise ValueError(
-                f"edges {relationless} take their relation from the data; an export "
-                "cannot yet tell which relations a database holds for them"
-            )
         self.schema = schema
         self.flavor = flavor
         self.ctx = WriteContext.for_flavor(schema, flavor)
@@ -118,36 +119,84 @@ class DatabaseReader:
                     for doc in page
                 ]
                 yield GraphContainer(vertices={name: docs})
-        edge_derived = DERIVED_EDGE_FIELDS.get(self.flavor, frozenset())
         for edge in self.schema.core_schema.edge_config.values():
-            contract = self.contract.edge(edge.edge_id)
-            table = edge_table_name(edge.edge_id)
-            declared = {
-                c.name for c in contract.columns if c.role in ("identity", "property")
-            }
-            stored = project_edges(self.ctx, edge, edge.relation, [])
-            pages = db.iter_edges(
+            relations = (
+                [edge.relation]
+                if edge.relation is not None
+                else self._data_relations(db, edge)
+            )
+            for relation in relations:
+                yield from self._edge_pages(db, edge, relation, page_size)
+
+    def _data_relations(self, db: Any, edge: Edge) -> list[str | None]:
+        """The relations *db* stores for *edge*, whose relation is read from the data.
+
+        Relations that declared edges between the same vertex types own, under
+        the names they are stored by, are left to them. A relation read from
+        the data is stored under its own name.
+
+        Raises:
+            ValueError: The backend cannot list the relations it stores.
+        """
+        stored = project_edges(self.ctx, edge, None, [])
+        try:
+            names = db.edge_relations(
                 stored.source_class,
                 stored.target_class,
-                stored.relation_name,
-                match_keys_source=stored.match_keys_source,
-                match_keys_target=stored.match_keys_target,
                 collection_name=stored.collection_name,
-                page_size=page_size,
             )
-            for page in pages:
-                logical = keys.logical_edge_triples(
-                    edge.edge_id, edge.source, edge.target, page
+        except NotImplementedError as exc:
+            raise ValueError(
+                f"edge {edge.source} -> {edge.target} takes its relation from the "
+                f"data, and {exc}"
+            ) from exc
+        pair = (edge.source, edge.target)
+        owned = {
+            stored_relation_name(self.ctx, other, other.relation)
+            for other in self.schema.core_schema.edge_config.values()
+            if (other.source, other.target) == pair and other.relation is not None
+        }
+        return [name for name in names if name not in owned]
+
+    def _edge_pages(
+        self, db: Any, edge: Edge, relation: str | None, page_size: int
+    ) -> Iterator[GraphContainer]:
+        """The edges of *edge* under the concrete *relation*, a container per page."""
+        keys = self.ctx.keys
+        edge_id = (edge.source, edge.target, relation)
+        contract = self.contract.edge(edge_id)
+        table = edge_table_name(edge_id)
+        declared = {
+            c.name for c in contract.columns if c.role in ("identity", "property")
+        }
+        derived = DERIVED_EDGE_FIELDS.get(self.flavor, frozenset())
+        # Where relations share storage, each row carries its own: keep this one's.
+        shared = edge.relation is None and "relation" in derived
+        stored = project_edges(self.ctx, edge, relation, [])
+        pages = db.iter_edges(
+            stored.source_class,
+            stored.target_class,
+            stored.relation_name,
+            match_keys_source=stored.match_keys_source,
+            match_keys_target=stored.match_keys_target,
+            collection_name=stored.collection_name,
+            page_size=page_size,
+        )
+        for page in pages:
+            logical = keys.logical_edge_triples(
+                edge.edge_id, edge.source, edge.target, page
+            )
+            rows = [
+                (
+                    {f: source.get(f) for f in contract.source_identity},
+                    {f: target.get(f) for f in contract.target_identity},
+                    self._keep(table, props or {}, declared, derived),
                 )
-                rows = [
-                    (
-                        {f: source.get(f) for f in contract.source_identity},
-                        {f: target.get(f) for f in contract.target_identity},
-                        self._keep(table, props or {}, declared, edge_derived),
-                    )
-                    for source, target, props in logical
-                ]
-                yield GraphContainer(edges={edge.edge_id: rows})
+                for source, target, props in logical
+                if not shared or (props or {}).get("relation") == relation
+            ]
+            if rows:
+                yield GraphContainer(edges={edge_id: rows})
 
     def check(self) -> None:
         """Refuse an export that met fields the schema does not declare.

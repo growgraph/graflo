@@ -154,7 +154,9 @@ brings it up to date from there.
 - ArangoDB, Neo4j, FalkorDB, PostgreSQL, Grafeo and the file backend export.
   All but the file backend read in pages, which keeps memory to one page; the
   file backend reads each type whole.
-- An edge whose relation is read from the data cannot be exported yet.
+- An edge whose relation is read from the data is read as a table per relation
+  the database holds, leaving out the relations other edges between the same
+  types declare.
 - A stopped export resumes from the same `--staging-dir`.
 
 ## How do I query a version as a graph without GraFlo?

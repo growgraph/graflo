@@ -25,6 +25,14 @@ def all_relationships_query(
     return query if limit is None else f"{query} LIMIT {int(limit)}"
 
 
+def relation_types_query(source_label: str, target_label: str) -> str:
+    """The relationship types from a ``source_label`` to a ``target_label`` node, as ``relation``."""
+    return (
+        f"MATCH (:{cypher_name(source_label)})-[r]->(:{cypher_name(target_label)}) "
+        "RETURN DISTINCT type(r) AS relation"
+    )
+
+
 def nodes_page_query(label: str, *, properties: bool = False) -> str:
     """One page of ``label`` nodes from ``$from`` on, by internal id.
 

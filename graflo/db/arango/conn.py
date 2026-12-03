@@ -2172,6 +2172,32 @@ class ArangoConnection(Connection):
         for rows in self._stream(_all_docs_aql(class_name, None), None, page_size):
             yield [strip_internal_properties(r) for r in rows if isinstance(r, dict)]
 
+    def edge_relations(
+        self,
+        source_class: str,
+        target_class: str,
+        *,
+        collection_name: str | None = None,
+    ) -> list[str | None]:
+        """The ``relation`` values of the edges between two collections, sorted; ``None`` for none."""
+        coll = _arango_safe_collection_name(
+            collection_name or f"{source_class}_{target_class}_edges"
+        )
+        if not self.conn.has_collection(coll):
+            return []
+        query = f"""
+            FOR edge IN {coll}
+                FILTER STARTS_WITH(edge._from, @source)
+                FILTER STARTS_WITH(edge._to, @target)
+                RETURN DISTINCT edge.relation
+        """
+        cursor = self.conn.aql.execute(
+            query,
+            bind_vars={"source": f"{source_class}/", "target": f"{target_class}/"},
+        )
+        found = {r for r in cast("Iterable[Any]", cursor)}
+        return sorted(found, key=lambda r: (r is not None, str(r or "")))
+
     def iter_edges(
         self,
         source_class: str,

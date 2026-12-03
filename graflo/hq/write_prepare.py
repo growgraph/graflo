@@ -36,6 +36,49 @@ CYPHER_FLAVORS = frozenset(
 )
 
 
+class UnnamedRelationError(ValueError):
+    """Edges whose relation is read from the data carry none, for a target that names every relationship."""
+
+
+def stored_relation_name(
+    ctx: WriteContext, edge: Edge, relation: str | None
+) -> str | None:
+    """The relation name the target stores *edge*'s rows of the concrete *relation* under."""
+    runtime = ctx.db_aware.edge_config.runtime(edge)
+    if ctx.flavor in CYPHER_FLAVORS:
+        return runtime.db_profile.edge_relation_name(
+            (edge.source, edge.target, relation), default_relation=relation
+        )
+    if ctx.flavor == DBType.TIGERGRAPH:
+        return runtime.relation_name
+    return relation
+
+
+def require_relation_name(
+    ctx: WriteContext, edge: Edge, relation: str | None, rows: int
+) -> None:
+    """Refuse *rows* of *edge* a Cypher target cannot type.
+
+    A relationship there needs a type. Rows of an edge whose relation is read
+    from the data, from records whose relation field is null, have none,
+    unless the profile names one for the edge.
+
+    Raises:
+        UnnamedRelationError: *rows* is positive and the target stores no name.
+    """
+    if (
+        rows
+        and ctx.flavor in CYPHER_FLAVORS
+        and stored_relation_name(ctx, edge, relation) is None
+    ):
+        raise UnnamedRelationError(
+            f"edge {edge.source} -> {edge.target}: {rows} rows have no relation "
+            "(their records' relation field is null), and a "
+            f"{ctx.flavor.value} relationship needs a type; give those records "
+            "a relation, or leave them out"
+        )
+
+
 class WriteContext(BaseModel):
     """The schema resolved for one target flavor, with its stored names.
 
@@ -254,10 +297,8 @@ def project_edge_docs(
     extracted relation as an edge attribute.
     """
     if ctx.flavor in CYPHER_FLAVORS:
-        edge = runtime.edge
-        return docs, runtime.db_profile.edge_relation_name(
-            (edge.source, edge.target, relation), default_relation=relation
-        )
+        require_relation_name(ctx, runtime.edge, relation, len(docs))
+        return docs, stored_relation_name(ctx, runtime.edge, relation)
     if ctx.flavor != DBType.TIGERGRAPH:
         return docs, relation
 

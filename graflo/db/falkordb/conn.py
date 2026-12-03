@@ -76,6 +76,7 @@ from graflo.db.cypher.delete import (
 from graflo.db.cypher.scan import (
     all_relationships_query,
     nodes_page_query,
+    relation_types_query,
     relationships_page_query,
 )
 from graflo.db.cypher.sync import (
@@ -1488,6 +1489,22 @@ class FalkordbConnection(Connection):
                 ]
                 for _, source, target, edge in page
             ]
+
+    def edge_relations(
+        self,
+        source_class: str,
+        target_class: str,
+        *,
+        collection_name: str | None = None,
+    ) -> list[str | None]:
+        """The relationship types between two labels, sorted."""
+        rows = [
+            row[0]
+            for row in _read(
+                self, relation_types_query(source_class, target_class), {}, None
+            ).result_set
+        ]
+        return [*sorted({str(r) for r in rows if r is not None})]
 
     def _edge_to_dict(self, edge) -> dict:
         """Convert a FalkorDB edge to a dictionary.

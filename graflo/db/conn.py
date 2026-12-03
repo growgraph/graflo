@@ -1697,3 +1697,24 @@ class Connection(abc.ABC):
             ),
             page_size,
         )
+
+    def edge_relations(
+        self,
+        source_class: str,
+        target_class: str,
+        *,
+        collection_name: str | None = None,
+    ) -> list[str | None]:
+        """The relation names stored for edges between two vertex types, sorted.
+
+        Names as the database stores them, every relation between the two
+        types; ``None`` where an edge is stored with no relation. An export
+        reads it for an edge whose relation is read from the data.
+
+        Raises:
+            NotImplementedError: The backend cannot list them.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} cannot list the relations stored between "
+            f"{source_class} and {target_class}"
+        )

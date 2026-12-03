@@ -624,6 +624,22 @@ class GraFloBackendConnection(Connection):
         docs = self._reader.edge_records((source_class, target_class, relation_name))
         return docs if limit is None else docs[:limit]
 
+    def edge_relations(
+        self,
+        source_class: str,
+        target_class: str,
+        *,
+        collection_name: str | None = None,
+    ) -> list[str | None]:
+        """The relations edges between two vertex types are stored under, sorted."""
+        self._sync_for_read()
+        found: set[str | None] = set()
+        for name in self._reader.read_index().edges:
+            source, target, relation = GraFloLayout.index_name_to_edge_key(name)
+            if (source, target) == (source_class, target_class):
+                found.add(relation)
+        return sorted(found, key=lambda r: (r is not None, r or ""))
+
     def fetch_edge_targets(
         self,
         source_class: str,

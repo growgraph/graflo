@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: PostgreSQL keeps an edge whose relation is read from the data in one table**,
+  `<source>_<target>_relates_edges`, with a `relation` column in its key; writes of such edges
+  failed before. A table defined by an earlier release lacks the column: recreate the schema.
 - **Breaking: blank vertices get a deterministic key.** A `blank: true` vertex is keyed at the cast
   by a digest of its type, its fields, its location in the record and the keys of the record's
   other vertices, instead of a random UUID at write time. The same input no longer duplicates
@@ -67,6 +70,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A Neo4j, FalkorDB, Grafeo or Memgraph target refuses edge rows whose relation field is null
+  with `UnnamedRelationError`, naming the edge, before a bulk load writes anything; the write
+  failed on an empty relationship type.
 - ArangoDB's `fetch_all_edges` returns only edges of the relation asked for; edges of several
   relations sharing a collection were returned for each of them.
 - The schema declares every edge field a vertex weight writes (`metric@name`, a `map` target,
@@ -121,6 +127,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   …`, `GraphEngine` version methods) may be `s3://bucket/prefix`, with credentials from boto3's
   standard chain or a files connection (`--storage-path`, a `FilesConnConfig` root). Needs the
   `s3` extra; DuckDB reads the Parquet in place through `httpfs`.
+- `graflo tables export` reads an edge whose relation is read from the data as a table per
+  relation the database holds, as emit writes them. `Connection.edge_relations` lists the
+  relations stored between two vertex types (Neo4j, FalkorDB, Grafeo, ArangoDB, PostgreSQL, the
+  file backend).
 - `Connection.iter_docs` / `iter_edges` read a vertex type or an edge in pages: streamed on
   Neo4j and ArangoDB, a server-side cursor on PostgreSQL, keyset pages on FalkorDB and Grafeo.
 - `write_folded_to` runs the bulk write through any writer of the bulk protocol;

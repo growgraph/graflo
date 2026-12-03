@@ -209,3 +209,73 @@ def test_an_edge_table_no_write_created_reads_as_no_edges() -> None:
 
     assert found == []
     assert fake.reads == []
+
+
+def test_an_edge_whose_relation_comes_from_the_data_has_a_relation_column() -> None:
+    from graflo.architecture.schema.edge import Edge
+    from graflo.db.postgres.target_write import edge_table_key, edge_table_properties
+
+    template = Edge(source="pair", target="org", properties=["since"])
+    declared = Edge(source="pair", target="org", relation="owns", properties=["since"])
+
+    assert edge_table_properties(template) == [("since", "TEXT"), ("relation", "TEXT")]
+    assert edge_table_properties(declared) == [("since", "TEXT")]
+    assert edge_table_key(None, template)[-1] == "relation"
+    assert "relation" not in edge_table_key(None, declared)
+
+
+def test_a_relation_read_from_the_data_is_written_to_its_edge_table(
+    statements,
+) -> None:
+    PostgresConnection.insert_edges_batch(
+        cast(Any, _Pg()),
+        [[{"a": "x", "b": "1"}, {"oid": "o1"}, {"since": "2020"}]],
+        "pair",
+        "org",
+        "visited",
+        PAIR,
+        ("oid",),
+        collection_name="pair_org_relates_edges",
+    )
+
+    [(query, values)] = statements
+    assert "Identifier('pair_org_relates_edges')" in query
+    # The relation is written, and keys the row in the conflict target.
+    conflict = query.split("ON CONFLICT")[1].split("DO UPDATE")[0]
+    assert "Identifier('relation')" in conflict
+    assert values == [("x", "1", "o1", "visited", "2020")]
+
+
+def test_a_named_relation_is_read_from_its_edge_table_alone() -> None:
+    fake = _Pg()
+
+    PostgresConnection.fetch_all_edges(
+        cast(Any, fake),
+        "pair",
+        "org",
+        "it's",
+        match_keys_source=PAIR,
+        match_keys_target=("oid",),
+        collection_name="pair_org_relates_edges",
+    )
+    PostgresConnection.fetch_all_edges(
+        cast(Any, fake),
+        "pair",
+        "org",
+        None,
+        match_keys_source=PAIR,
+        match_keys_target=("oid",),
+        collection_name="pair_org_relates_edges",
+    )
+
+    assert fake.reads == [
+        'SELECT * FROM "g"."pair_org_relates_edges" WHERE "relation" = \'it\'\'s\'',
+        'SELECT * FROM "g"."pair_org_relates_edges"',
+    ]
+
+
+def test_a_relation_clause_survives_a_values_query() -> None:
+    from graflo.db.postgres.target_write import relation_clause
+
+    assert relation_clause("50%") == " AND \"relation\" IS NOT DISTINCT FROM '50%%'"
+    assert relation_clause(None) == ' AND "relation" IS NOT DISTINCT FROM NULL'

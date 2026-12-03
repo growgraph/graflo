@@ -143,10 +143,44 @@ def without_union(config: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def manifest() -> GraphManifest:
-    out = GraphManifest.from_config(json.loads(json.dumps(MANIFEST)))
+def manifest(config: dict[str, Any] | None = None) -> GraphManifest:
+    out = GraphManifest.from_config(json.loads(json.dumps(config or MANIFEST)))
     out.finish_init()
     return out
+
+
+def _with_data_relation() -> dict[str, Any]:
+    out = copy.deepcopy(MANIFEST)
+    out["schema"]["core_schema"]["edge_config"]["edges"].append(
+        {"source": "Person", "target": "City", "properties": ["since"]}
+    )
+    out["ingestion_model"]["resources"][0]["apply"].append(
+        {
+            "edge": {
+                "from": "Person",
+                "to": "City",
+                "relation_field": "kind",
+                "properties": ["since"],
+            }
+        }
+    )
+    return out
+
+
+#: :data:`MANIFEST` plus an edge between the same types whose relation is read
+#: from each record's ``kind``, beside the declared ``lives_in``.
+DATA_RELATION_MANIFEST: dict[str, Any] = _with_data_relation()
+
+#: :data:`ROWS`, each with a ``kind``: two relations, one of them on two rows
+#: that share endpoints.
+ROWS_KIND: list[dict[str, Any]] = [
+    dict(row, kind=kind)
+    for row, kind in zip(
+        ROWS,
+        ["visited", "visited", "works_in", "visited", "visited", "works_in", "visited"],
+        strict=True,
+    )
+]
 
 
 def _registry(rows: list[dict[str, Any]] = ROWS) -> DataSourceRegistry:
@@ -209,10 +243,12 @@ def emit_version(
     batch_size: int = 2,
     rows: list[dict[str, Any]] = ROWS,
     rebuild: bool = False,
+    config: dict[str, Any] | None = None,
 ) -> str:
     """Write *rows* as a new graph-tables version of *store*; its id.
 
-    *store* is a local directory or a files connection to object storage.
+    *store* is a local directory or a files connection to object storage;
+    *config* is the manifest, :data:`MANIFEST` by default.
     """
     params = IngestionParams(
         mode="bulk",
@@ -222,7 +258,7 @@ def emit_version(
         batch_size=batch_size,
     )
     GraphEngine(target_db_flavor=DBType.GRAFLO_BACKEND).ingest(
-        manifest(), None, params, data_source_registry=_registry(rows)
+        manifest(config), None, params, data_source_registry=_registry(rows)
     )
     latest = TablesStore(store).latest()
     assert latest is not None
@@ -433,3 +469,35 @@ def assert_export_diffs_empty(
     assert not diff.changed, diff.dumps()
     mark = store.watermark(target_identity(conf))
     assert mark is not None and mark.snapshot == exported
+
+
+def assert_data_relation_export_diffs_empty(
+    fresh_target: Callable[[str], DBConfig], work: Path
+) -> None:
+    """An edge whose relation is read from the data exports one table per relation.
+
+    The version holds ``visited`` and ``works_in`` tables beside the declared
+    ``lives_in`` between the same types; the export finds both relations in
+    the database, leaves ``lives_in``'s edges to it, and diffs empty.
+    """
+    from graflo.hq.tables.diff import diff_versions
+
+    store_path = work / "store"
+    version = emit_version(
+        store_path,
+        work / "emit",
+        rows=ROWS_KIND,
+        config=DATA_RELATION_MANIFEST,
+    )
+    store = TablesStore(store_path)
+    assert {"Person__visited__City", "Person__works_in__City"} <= set(
+        store.snapshot(version).edges
+    )
+    conf = fresh_target("data_relation")
+    engine = GraphEngine()
+    engine.load_version(
+        store_path, conf, version, mode="bulk", staging_dir=work / "load"
+    )
+    exported = engine.export_version(store_path, conf, work / "export", page_size=2)
+    diff = diff_versions(store, version, exported)
+    assert not diff.changed, diff.dumps()

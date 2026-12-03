@@ -39,7 +39,12 @@ from graflo.hq.bulk.fold import (
 from graflo.hq.bulk.ledger import ChunkState, Phase, RunLedger
 from graflo.hq.bulk.partition import rounds
 from graflo.hq.bulk.stage import REJECTS, STAGE
-from graflo.hq.write_prepare import WriteContext, project_edges, project_vertices
+from graflo.hq.write_prepare import (
+    WriteContext,
+    project_edges,
+    project_vertices,
+    require_relation_name,
+)
 from graflo.onto import DBType
 
 logger = logging.getLogger(__name__)
@@ -197,10 +202,17 @@ def write_folded_to(
 
     Raises:
         BulkVerifyError: The writer's counts differ from the fold's.
+        UnnamedRelationError: Edge rows have no relation, for a target that
+            names every relationship; refused before anything is written.
     """
     counts = FoldCounts.load(staging_dir)
     ctx = WriteContext.for_flavor(schema, flavor)
     target_schema = physical_schema(schema, flavor)
+    for run in counts.runs:
+        if run.type.kind == "edge" and run.type.edge_id is not None:
+            edge = schema.core_schema.edge_config.declared(run.type.edge_id)
+            if edge is not None:
+                require_relation_name(ctx, edge, run.type.edge_id[2], run.folded)
     if ledger.has(Phase.FINISHED):
         logger.info("Bulk run in %s is already finished", staging_dir)
     resume = ledger.has(Phase.BEGINNING)

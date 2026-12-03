@@ -157,9 +157,13 @@ def relationship_merge_properties(edge: Edge, db_flavor: DBType) -> list[str]:
     See :meth:`EdgeConfigDBAware.relationship_merge_property_names`; needs no
     db-aware projection, only the edge's first ``identities`` key.
     """
-    if not edge.identities:
-        return []
     fields: list[str] = []
+    if db_flavor == DBType.POSTGRES and edge.relation is None:
+        # One table holds every relation read from the data, in a ``relation``
+        # column, so the relation keys a row whatever the identities say.
+        fields.append("relation")
+    if not edge.identities:
+        return fields
     for token in edge.identities[0]:
         if token in ("source", "target"):
             continue

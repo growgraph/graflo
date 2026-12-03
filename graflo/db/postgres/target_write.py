@@ -249,6 +249,34 @@ EDGE_TABLE_SUFFIX = "_edges"
 EDGE_TABLE_COMMENT_PREFIX = "graflo:edge "
 
 
+#: The column of an edge table that holds the relation of an edge whose
+#: relation is read from the data: one table, ``{source}_{target}_relates_edges``,
+#: keeps every such relation, as one ArangoDB collection does.
+RELATION_COLUMN = "relation"
+
+
+def _text_literal(value: str | None) -> str:
+    """*value* as a SQL literal (``standard_conforming_strings``, on by default)."""
+    return "NULL" if value is None else "'" + value.replace("'", "''") + "'"
+
+
+def relation_clause(relation: str | None) -> str:
+    """`` AND relation IS NOT DISTINCT FROM <relation>``, safe inside a ``VALUES %s`` query."""
+    literal = _text_literal(relation).replace("%", "%%")
+    return f" AND {_quote_ident(RELATION_COLUMN)} IS NOT DISTINCT FROM {literal}"
+
+
+def relation_where(collection_name: str | None, relation_name: str | None) -> str:
+    """`` WHERE relation = <relation>`` for a named relation of an edge read from the data.
+
+    Such an edge's relations share its table (*collection_name*); with no
+    relation named, every relation is read, as on the other backends.
+    """
+    if collection_name is None or relation_name is None:
+        return ""
+    return f" WHERE {_quote_ident(RELATION_COLUMN)} = {_text_literal(relation_name)}"
+
+
 def edge_table_name(source: str, target: str, relation: str | None) -> str:
     """``{source}_{target}_{relation}_edges``, digest-shortened past 63 bytes."""
     rel = relation or "relates"
@@ -315,24 +343,30 @@ def split_edge_table_name(
     return None
 
 
-def delete_rows_query(schema: str, table: str, columns: list[str]) -> str:
-    """Remove the rows of *table* whose *columns* match a row of ``VALUES %s``."""
+def delete_rows_query(
+    schema: str, table: str, columns: list[str], where: str = ""
+) -> str:
+    """Remove the rows of *table* whose *columns* match a row of ``VALUES %s``, and *where*."""
     cols = ", ".join(_quote_ident(c) for c in columns)
     return (
         f"DELETE FROM {_quote_ident(schema)}.{_quote_ident(table)} "
-        f"WHERE ({cols}) IN (VALUES %s)"
+        f"WHERE ({cols}) IN (VALUES %s){where}"
     )
 
 
 def select_edge_targets_query(
-    schema: str, table: str, source_columns: list[str], target_columns: list[str]
+    schema: str,
+    table: str,
+    source_columns: list[str],
+    target_columns: list[str],
+    where: str = "",
 ) -> str:
-    """The source and target columns of the rows of *table* whose source matches ``VALUES %s``."""
+    """The source and target columns of the rows of *table* whose source matches ``VALUES %s``, and *where*."""
     sources = ", ".join(_quote_ident(c) for c in source_columns)
     selected = ", ".join(_quote_ident(c) for c in [*source_columns, *target_columns])
     return (
         f"SELECT {selected} FROM {_quote_ident(schema)}.{_quote_ident(table)} "
-        f"WHERE ({sources}) IN (VALUES %s)"
+        f"WHERE ({sources}) IN (VALUES %s){where}"
     )
 
 
@@ -637,8 +671,18 @@ def _edge_key_columns(schema: Schema | None, edge: Edge) -> list[str]:
     ``ON CONFLICT`` target ``DBWriter`` writes with; none without a schema.
     """
     if schema is None:
-        return []
+        return [RELATION_COLUMN] if edge.relation is None else []
     return relationship_merge_properties(edge, DBType.POSTGRES)
+
+
+def edge_table_properties(edge: Edge) -> list[tuple[str, str]]:
+    """``(column, type)`` of *edge*'s properties; the relation column for a relation read from the data."""
+    columns = [
+        (field.name, _pg_column_type_for_field(field)) for field in edge.properties
+    ]
+    if edge.relation is None and all(name != RELATION_COLUMN for name, _ in columns):
+        columns.append((RELATION_COLUMN, _PG_TEXT))
+    return columns
 
 
 def edge_table_key(schema: Schema | None, edge: Edge) -> list[str]:
@@ -1060,10 +1104,7 @@ class PostgresTargetWriteMixin:
             source_fields=_identity_fields(schema, edge.source),
             target_table=vertex_table_name(edge.target),
             target_fields=_identity_fields(schema, edge.target),
-            properties=[
-                (field.name, _pg_column_type_for_field(field))
-                for field in edge.properties
-            ],
+            properties=edge_table_properties(edge),
         )
         key = edge_table_key(schema, edge)
         with self.conn.cursor() as cursor:
@@ -1154,7 +1195,9 @@ class PostgresTargetWriteMixin:
         edge gets the other weights a row carries. Rows sharing a key are fused,
         later weights winning, and rows missing an endpoint value are dropped.
         The first write to a table on this connection gives it that key if it
-        lacks it.
+        lacks it. With ``collection_name`` (an edge whose relation is read from
+        the data) the rows go to that table, *relation_name* in its
+        ``relation`` column.
 
         Raises:
             RuntimeError: The table lacks the key and holds duplicate edges.
@@ -1165,10 +1208,14 @@ class PostgresTargetWriteMixin:
         if head is not None:
             docs_edges = docs_edges[:head]
         pg_schema = _pg_schema_name(self.config)
-        table = edge_table_name(source_class, target_class, relation_name)
+        table = opts.collection_name or edge_table_name(
+            source_class, target_class, relation_name
+        )
         match_keys_source = match_keys_source or ("id",)
         match_keys_target = match_keys_target or ("id",)
-        merge = list(opts.relationship_merge_properties or ())
+        merge: list[str] = list(opts.relationship_merge_properties or ())
+        if opts.collection_name is not None and RELATION_COLUMN not in merge:
+            merge.append(RELATION_COLUMN)
         endpoints = [
             *edge_endpoint_columns("source", match_keys_source),
             *edge_endpoint_columns("target", match_keys_target),
@@ -1186,6 +1233,8 @@ class PostgresTargetWriteMixin:
                 continue
             raw = item[2] if len(item) > 2 and isinstance(item[2], dict) else {}
             weight = {k: v for k, v in raw.items() if not k.startswith("_")}
+            if opts.collection_name is not None:
+                weight[RELATION_COLUMN] = relation_name
             # A NULL merge property is part of the key (NULLS NOT DISTINCT).
             ident = tuple(
                 _key_text(v)
@@ -1303,19 +1352,21 @@ class PostgresTargetWriteMixin:
         pairs = deletable_endpoints(endpoints, source_keys, target_keys)
         if not pairs:
             return
-        query = delete_rows_query(
-            _pg_schema_name(self.config),
-            edge_table_name(source_class, target_class, relation_name),
-            [
-                *edge_endpoint_columns("source", source_keys),
-                *edge_endpoint_columns("target", target_keys),
-            ],
-        )
         values = [
             (*(str(s[k]) for k in source_keys), *(str(t[k]) for k in target_keys))
             for s, t in pairs
         ]
         with self.conn.cursor() as cursor:
+            query = delete_rows_query(
+                _pg_schema_name(self.config),
+                collection_name
+                or edge_table_name(source_class, target_class, relation_name),
+                [
+                    *edge_endpoint_columns("source", source_keys),
+                    *edge_endpoint_columns("target", target_keys),
+                ],
+                relation_clause(relation_name) if collection_name else "",
+            )
             for start in range(0, len(values), chunk_size):
                 _psycopg2_extras.execute_values(
                     cursor, query, values[start : start + chunk_size]
@@ -1345,14 +1396,16 @@ class PostgresTargetWriteMixin:
         found: dict[int, list[dict[str, Any]]] = {}
         if not positions:
             return found
-        query = select_edge_targets_query(
-            _pg_schema_name(self.config),
-            edge_table_name(source_class, target_class, relation_name),
-            edge_endpoint_columns("source", source_keys),
-            edge_endpoint_columns("target", target_keys),
-        )
         keys = list(positions)
         with self.conn.cursor() as cursor:
+            query = select_edge_targets_query(
+                _pg_schema_name(self.config),
+                collection_name
+                or edge_table_name(source_class, target_class, relation_name),
+                edge_endpoint_columns("source", source_keys),
+                edge_endpoint_columns("target", target_keys),
+                relation_clause(relation_name) if collection_name else "",
+            )
             for start in range(0, len(keys), chunk_size):
                 rows = _psycopg2_extras.execute_values(
                     cursor, query, keys[start : start + chunk_size], fetch=True
@@ -1794,7 +1847,7 @@ class PostgresTargetWriteMixin:
         limit_clause = f" LIMIT {int(limit)}" if limit is not None else ""
         q = (
             f"SELECT * FROM {_quote_ident(pg_schema)}.{_quote_ident(table)}"
-            f"{limit_clause}"
+            f"{relation_where(collection_name, relation_name)}{limit_clause}"
         )
         return _edge_rows(
             self.read(q),
@@ -1804,6 +1857,26 @@ class PostgresTargetWriteMixin:
             match_keys_source,
             match_keys_target,
             getattr(self, "_target_schema", None),
+        )
+
+    def edge_relations(
+        self,
+        source_class: str,
+        target_class: str,
+        *,
+        collection_name: str | None = None,
+    ) -> list[str | None]:
+        """The relations stored in the table of an edge whose relation is read from the data."""
+        pg_schema = _pg_schema_name(self.config)
+        table = collection_name or edge_table_name(source_class, target_class, None)
+        if RELATION_COLUMN not in _edge_table_columns(self, pg_schema, table):
+            return []
+        rows = self.read(
+            f"SELECT DISTINCT {_quote_ident(RELATION_COLUMN)} AS relation "
+            f"FROM {_quote_ident(pg_schema)}.{_quote_ident(table)}"
+        )
+        return sorted(
+            (r["relation"] for r in rows), key=lambda r: (r is not None, r or "")
         )
 
     def _stream(self, query: str, page_size: int) -> Iterator[list[dict[str, Any]]]:
@@ -1856,7 +1929,10 @@ class PostgresTargetWriteMixin:
         table = collection_name or edge_table_name(
             source_class, target_class, relation_name
         )
-        query = f"SELECT * FROM {_quote_ident(pg_schema)}.{_quote_ident(table)}"
+        query = (
+            f"SELECT * FROM {_quote_ident(pg_schema)}.{_quote_ident(table)}"
+            f"{relation_where(collection_name, relation_name)}"
+        )
         for rows in self._stream(query, page_size):
             yield _edge_rows(
                 rows,

@@ -764,6 +764,20 @@ class DatabaseProfile(ConfigBaseModel):
         target_storage: str,
         purpose: str | None = None,
     ) -> str | None:
+        """Where *edge_id*'s rows are stored, when the relation does not say.
+
+        ArangoDB: the edge collection, shared by the relations between two
+        collections. PostgreSQL: the table of an edge whose relation is read
+        from the data, which keeps every relation in a ``relation`` column. No
+        storage name elsewhere: the relation names the edge type.
+        """
+        if self.db_flavor == DBType.POSTGRES:
+            if edge_id[2] is not None:
+                return None
+            # The table naming lives with the backend; imported when used.
+            from graflo.db.postgres.target_write import edge_table_name
+
+            return edge_table_name(edge_id[0], edge_id[1], None)
         if self.db_flavor != DBType.ARANGO:
             return None
         spec = self._edge_variant_spec(edge_id, purpose=purpose)
@@ -781,6 +795,8 @@ class DatabaseProfile(ConfigBaseModel):
         target_storage: str,
         purpose: str | None = None,
     ) -> str | None:
+        if self.db_flavor != DBType.ARANGO:
+            return None
         return self.edge_storage_name(
             edge_id,
             source_storage=source_storage,

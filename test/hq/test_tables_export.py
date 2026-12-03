@@ -8,6 +8,7 @@ run the same round trip in their bulk-contract suites.
 
 from __future__ import annotations
 
+import json
 import tracemalloc
 from pathlib import Path
 from typing import Any
@@ -24,10 +25,19 @@ from graflo.connections.onto import DBConfig
 from graflo.db.manager import ConnectionManager
 from graflo.hq.graph_engine import GraphEngine
 from graflo.hq.tables.diff import diff_versions
-from graflo.hq.tables.export import DatabaseReader, UndeclaredFieldsError
+from graflo.hq.tables.export import UndeclaredFieldsError
 from graflo.hq.tables.store import TablesStore, target_identity
-from graflo.onto import DBType
-from test.bulk.contract import ROWS, ROWS_B, emit_version, export, manifest
+from graflo.hq.write_prepare import UnnamedRelationError
+from test.bulk.contract import (
+    DATA_RELATION_MANIFEST,
+    ROWS,
+    ROWS_B,
+    ROWS_KIND,
+    assert_data_relation_export_diffs_empty,
+    emit_version,
+    export,
+    manifest,
+)
 
 
 def _grafeo(label: str) -> GrafeoConfig:
@@ -121,13 +131,128 @@ def test_a_field_the_schema_does_not_declare_refuses_the_export(
     assert TablesStore(store).latest() == loaded
 
 
-def test_an_edge_whose_relation_comes_from_the_data_is_refused() -> None:
-    schema = manifest().require_schema().model_copy(deep=True)
-    edge = next(iter(schema.core_schema.edge_config.values()))
-    edge.relation = None
+@pytest.mark.parametrize(
+    "target",
+    [
+        pytest.param(lambda tmp, label: _grafeo(label), id="grafeo"),
+        pytest.param(
+            lambda tmp, label: GraFloBackendConfig(output_dir=tmp / label),
+            id="file-backend",
+        ),
+    ],
+)
+def test_an_edge_whose_relation_comes_from_the_data_exports_a_table_per_relation(
+    tmp_path: Path, target: Any
+) -> None:
+    assert_data_relation_export_diffs_empty(
+        lambda label: target(tmp_path, label), tmp_path / "work"
+    )
 
-    with pytest.raises(ValueError, match="relation from the data"):
-        DatabaseReader(schema, DBType.GRAFEO)
+
+#: :data:`ROWS_KIND` with one record whose relation field is null.
+ROWS_NULL_KIND = [
+    dict(row, kind=None) if i == 3 else row for i, row in enumerate(ROWS_KIND)
+]
+
+
+def test_a_null_relation_exports_where_the_database_stores_it(
+    tmp_path: Path,
+) -> None:
+    store = tmp_path / "store"
+    version = emit_version(
+        store, tmp_path / "emit", rows=ROWS_NULL_KIND, config=DATA_RELATION_MANIFEST
+    )
+    assert "Person____City" in TablesStore(store).snapshot(version).edges
+    conf = GraFloBackendConfig(output_dir=tmp_path / "db")
+    GraphEngine().load_version(
+        store, conf, version, mode="bulk", staging_dir=tmp_path / "load"
+    )
+
+    exported = GraphEngine().export_version(
+        store, conf, tmp_path / "export", page_size=2
+    )
+
+    assert not diff_versions(TablesStore(store), version, exported).changed
+
+
+def test_a_cypher_target_refuses_rows_with_no_relation_before_writing(
+    tmp_path: Path,
+) -> None:
+    store = tmp_path / "store"
+    version = emit_version(
+        store, tmp_path / "emit", rows=ROWS_NULL_KIND, config=DATA_RELATION_MANIFEST
+    )
+    conf = _grafeo("null")
+
+    with pytest.raises(UnnamedRelationError, match="Person -> City: 1 rows"):
+        GraphEngine().load_version(
+            store, conf, version, mode="bulk", staging_dir=tmp_path / "load"
+        )
+    with ConnectionManager(connection_config=conf) as db:
+        assert db.fetch_all_docs("Person") == []
+
+
+def test_an_upsert_into_a_cypher_target_refuses_rows_with_no_relation(
+    tmp_path: Path,
+) -> None:
+    from graflo.hq.ingestion_parameters import IngestionParams
+    from test.bulk.contract import _registry
+
+    conf = _grafeo("upsert_null")
+    graph = manifest(DATA_RELATION_MANIFEST)
+    engine = GraphEngine(target_db_flavor=conf.connection_type)
+    engine.define_schema(graph, conf)
+
+    with pytest.raises(UnnamedRelationError, match="relationship needs a type"):
+        engine.ingest(
+            graph,
+            conf,
+            IngestionParams(batch_size=10, on_doc_error="fail"),
+            data_source_registry=_registry(ROWS_NULL_KIND),
+        )
+
+
+def test_a_declared_relation_stored_under_another_name_is_left_to_its_edge(
+    tmp_path: Path,
+) -> None:
+    """The profile stores ``lives_in`` as ``LIVES_IN``; the export does not read it twice."""
+    config = json.loads(json.dumps(DATA_RELATION_MANIFEST))
+    config["schema"]["db_profile"] = {
+        "edge_specs": [
+            {
+                "source": "Person",
+                "target": "City",
+                "relation": "lives_in",
+                "relation_name": "LIVES_IN",
+            }
+        ]
+    }
+    schema = manifest(config).require_schema()
+    store = tmp_path / "store"
+    version = emit_version(
+        store, tmp_path / "emit", rows=ROWS_KIND, config=DATA_RELATION_MANIFEST
+    )
+    conf = _grafeo("renamed")
+    GraphEngine().load_version(
+        store,
+        conf,
+        version,
+        schema=schema,
+        mode="bulk",
+        staging_dir=tmp_path / "load",
+    )
+    with ConnectionManager(connection_config=conf) as db:
+        assert db.edge_relations("Person", "City") == [
+            "LIVES_IN",
+            "visited",
+            "works_in",
+        ]
+
+    exported = GraphEngine().export_version(
+        store, conf, tmp_path / "export", schema=schema, page_size=2
+    )
+
+    assert not diff_versions(TablesStore(store), version, exported).changed
 
 
 def test_an_exported_database_is_brought_up_to_date_with_no_named_base(

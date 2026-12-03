@@ -64,7 +64,11 @@ from graflo.db.cypher.delete import (
     delete_scoped_nodes,
     delete_scoped_relationships,
 )
-from graflo.db.cypher.scan import nodes_page_query, relationships_page_query
+from graflo.db.cypher.scan import (
+    nodes_page_query,
+    relation_types_query,
+    relationships_page_query,
+)
 from graflo.db.cypher.sync import (
     changed_owners,
     ensure_nodes_query,
@@ -1016,6 +1020,20 @@ class GrafeoConnection(Connection):
             docs = [strip_internal_properties(r["n"]) for r in rows if r.get("n")]
             if docs:
                 yield docs
+
+    def edge_relations(
+        self,
+        source_class: str,
+        target_class: str,
+        *,
+        collection_name: str | None = None,
+    ) -> list[str | None]:
+        """The relationship types between two labels, sorted."""
+        rows = [
+            row["relation"]
+            for row in self._rows(relation_types_query(source_class, target_class))
+        ]
+        return [*sorted({str(r) for r in rows if r is not None})]
 
     def iter_edges(
         self,

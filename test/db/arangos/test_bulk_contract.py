@@ -27,6 +27,7 @@ from test.bulk.contract import (
     assert_apply_equals_load,
     assert_bulk_equals_upsert,
     assert_bundle_equals_load,
+    assert_data_relation_export_diffs_empty,
     assert_export_diffs_empty,
     assert_version_loads_equal_bulk,
     export,
@@ -190,3 +191,9 @@ def test_an_imported_bundle_holds_the_graph_a_bulk_load_holds(
         fresh_target, tmp_path / "bundle", import_bundle
     )
     assert _indexes(imported) == _indexes(loaded)
+
+
+def test_an_edge_whose_relation_comes_from_the_data_exports_a_table_per_relation(
+    arango_contract, fresh_target, tmp_path
+) -> None:
+    assert_data_relation_export_diffs_empty(fresh_target, tmp_path / "data_relation")

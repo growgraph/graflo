@@ -32,6 +32,7 @@ from graflo.db.bulk import (
     StoredEdgeId,
 )
 from graflo.db.postgres.target_write import (
+    RELATION_COLUMN,
     PostgresTargetWriteMixin,
     _create_edge_key,
     _identity_fields,
@@ -272,8 +273,11 @@ def edge_copy_rows(
         ]
         if None in ends:
             continue
-        kept.append((ends, {k: v for k, v in props.items() if not k.startswith("_")}))
-    _warn_dropped(len(chunk.rows) - len(kept), edge_table_name(*_triple(chunk)))
+        row = {k: v for k, v in props.items() if not k.startswith("_")}
+        if chunk.collection_name is not None:
+            row[RELATION_COLUMN] = chunk.relation_name
+        kept.append((ends, row))
+    _warn_dropped(len(chunk.rows) - len(kept), chunk_table(chunk))
     weights = sorted({k for _, props in kept for k in props})
     columns = [*endpoints, *weights]
     return columns, [
@@ -282,8 +286,15 @@ def edge_copy_rows(
     ]
 
 
-def _triple(chunk: BulkEdgeChunk) -> tuple[str, str, str | None]:
-    return chunk.source_class, chunk.target_class, chunk.relation_name
+def chunk_table(chunk: BulkEdgeChunk) -> str:
+    """The table of an edge chunk: its relation's, or the shared table its collection names.
+
+    An edge whose relation is read from the data keeps every relation in one
+    table, with a ``relation`` column.
+    """
+    return chunk.collection_name or edge_table_name(
+        chunk.source_class, chunk.target_class, chunk.relation_name
+    )
 
 
 def _warn_dropped(dropped: int, table: str) -> None:
@@ -431,7 +442,7 @@ class PostgresBulkMixin(PostgresTargetWriteMixin):
             self.conn.commit()
 
     def bulk_write_edges(self, schema: Schema, chunk: BulkEdgeChunk) -> None:
-        table = edge_table_name(*_triple(chunk))
+        table = chunk_table(chunk)
         self._bulk_copy(
             chunk.chunk_id,
             chunk.replay,
@@ -617,11 +628,19 @@ class PostgresBulkMixin(PostgresTargetWriteMixin):
             vertex_table_name(v.name): count(vertex_table_name(v.name))
             for v in schema.core_schema.vertex_config.vertices
         }
-        edges: dict[StoredEdgeId, int] = {
-            (e.source, e.relation, e.target): count(
-                edge_table_name(e.source, e.target, e.relation)
-            )
-            for e in schema.core_schema.edge_config.values()
-        }
+        edges: dict[StoredEdgeId, int] = {}
+        for e in schema.core_schema.edge_config.values():
+            table = edge_table_name(e.source, e.target, e.relation)
+            if e.relation is not None:
+                edges[(e.source, e.relation, e.target)] = count(table)
+                continue
+            # A relation read from the data: one count per relation it holds.
+            with self.conn.cursor() as cursor:
+                cursor.execute(
+                    f"SELECT {_quote_ident(RELATION_COLUMN)}, count(*) FROM "
+                    f"{_qualified(pg_schema, table)} GROUP BY 1"
+                )
+                for relation, n in cursor.fetchall():
+                    edges[(e.source, relation, e.target)] = int(n)
         self.conn.commit()
         return BulkCounts(vertices=vertices, edges=edges)

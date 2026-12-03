@@ -10,6 +10,7 @@ from graflo.hq.ingestion_parameters import IngestionParams
 from test.bulk.contract import (
     assert_apply_equals_load,
     assert_bulk_equals_upsert,
+    assert_data_relation_export_diffs_empty,
     assert_export_diffs_empty,
     assert_version_loads_equal_bulk,
     export,
@@ -68,3 +69,9 @@ def test_an_applied_diff_gives_the_graph_a_load_gives(tmp_path) -> None:
 
 def test_an_exported_version_diffs_empty_against_the_loaded_one(tmp_path) -> None:
     assert_export_diffs_empty(_fresh, tmp_path / "export")
+
+
+def test_an_edge_whose_relation_comes_from_the_data_exports_a_table_per_relation(
+    tmp_path,
+) -> None:
+    assert_data_relation_export_diffs_empty(_fresh, tmp_path / "data_relation")

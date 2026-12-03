@@ -77,6 +77,7 @@ from graflo.db.cypher.delete import (
     delete_scoped_nodes,
     delete_scoped_relationships,
 )
+from graflo.db.cypher.scan import relation_types_query
 from graflo.db.cypher.sync import (
     changed_owners,
     ensure_nodes_query,
@@ -1413,6 +1414,20 @@ class Neo4jConnection(Connection):
         """
         for record in self.execute(query):
             yield _native(record.data())
+
+    def edge_relations(
+        self,
+        source_class: str,
+        target_class: str,
+        *,
+        collection_name: str | None = None,
+    ) -> list[str | None]:
+        """The relationship types between two labels, sorted."""
+        rows = [
+            row["relation"]
+            for row in self._stream(relation_types_query(source_class, target_class))
+        ]
+        return [*sorted({str(r) for r in rows if r is not None})]
 
     def iter_docs(
         self, class_name: str, *, page_size: int
