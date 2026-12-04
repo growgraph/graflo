@@ -1,4 +1,4 @@
-"""A graph-tables store on the S3 service of ``docker/seaweedfs``: emit, load, export, diff.
+"""A graph-tables store on the S3 service of ``docker/seaweedfs``: emit, load, export, diff, lock.
 
 Needs the service running (``docker/start-all.sh``); skipped when its
 endpoint does not answer. The in-process suite (``test/hq/test_tables_s3.py``)
@@ -12,10 +12,11 @@ from uuid import uuid4
 
 import pytest
 
-from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.connections.sources import FilesConnConfig
 from graflo.hq.graph_engine import GraphEngine
 from graflo.hq.tables.diff import diff_versions
+from graflo.hq.tables.lock import StoreLockedError, acquire, holder, release
 from graflo.hq.tables.store import TablesStore
 from graflo.object_storage import (
     S3EndpointConfig,
@@ -41,7 +42,7 @@ def test_a_version_round_trips_through_the_s3_service(
     tmp_path: Path, root: FilesConnConfig
 ) -> None:
     version = emit_version(root, tmp_path / "emit")
-    target = GraFloBackendConfig(output_dir=tmp_path / "db")
+    target = GraphTablesConfig(root=tmp_path / "db")
     engine = GraphEngine()
     engine.load_version(
         root, target, version, mode="bulk", staging_dir=tmp_path / "load"
@@ -52,3 +53,19 @@ def test_a_version_round_trips_through_the_s3_service(
     store = TablesStore(root)
     assert store.versions() == [version, exported]
     assert not diff_versions(store, version, exported).changed
+
+
+def test_the_service_lets_one_run_at_a_time_hold_the_lock(
+    root: FilesConnConfig,
+) -> None:
+    """The lock is a conditional create: the service must refuse the second one."""
+    store = TablesStore(root).open()
+    acquire(store, "run-a")
+    try:
+        with pytest.raises(StoreLockedError, match="run-a"):
+            acquire(store, "run-b")
+        held = holder(store)
+        assert held is not None and held.run == "run-a"
+    finally:
+        release(store, "run-a")
+    assert holder(store) is None

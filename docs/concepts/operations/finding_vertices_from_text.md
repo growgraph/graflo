@@ -51,7 +51,7 @@ Declare the normal form as a derived field; GraFlo fills it on every write, and 
     derived: {source: name, form: normal}
 ```
 
-A `form: keys` field feeds the `compatible` lane the same way. It is read by `ANY_IN`, which Neo4j, FalkorDB and the file backend support (`supports_membership_read`); on another backend, a lookup of a type with a keys field is refused. See [Comparing and deriving field values](../schema/comparing_values.md).
+A `form: keys` field feeds the `compatible` lane the same way. It is read by `ANY_IN`, which Neo4j, FalkorDB and graph tables support (`supports_membership_read`); on another backend, a lookup of a type with a keys field is refused. See [Comparing and deriving field values](../schema/comparing_values.md).
 
 ## Results
 

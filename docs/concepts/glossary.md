@@ -255,15 +255,15 @@ The runtime object that turns each connection proxy into a real connection confi
 
 ### target backend
 
-The database the graph is written to, chosen when you run ingestion by the connection config you pass. Nine are supported: ArangoDB, Neo4j, TigerGraph, FalkorDB, Memgraph, NebulaGraph, PostgreSQL, Grafeo and the file backend, listed in the `DBType` enum. See [Concepts overview](index.md).
+The database the graph is written to, chosen when you run ingestion by the connection config you pass. Nine are supported: ArangoDB, Neo4j, TigerGraph, FalkorDB, Memgraph, NebulaGraph, PostgreSQL, Grafeo and graph tables, listed in the `DBType` enum. See [Concepts overview](index.md).
 
-### file backend
+### graph tables
 
-A target backend that is a directory instead of a database: `schema.yaml`, `INDEX.json`, and gzip JSON Lines chunks under `vertices/` and `edges/`, configured with `GraFloBackendConfig`. It is for dumping a graph, not for serving one. It appends every record it receives and does not upsert, so loading the same records twice without recreating the schema stores them twice. See [Graph export and migration](operations/graph_export_migration.md).
+A target backend that is a store of typed Parquet tables instead of a database, in a directory or under `s3://`, configured with `GraphTablesConfig`. Each run writes one **version**: its parent plus the run, merged as an upsert merges them. Any engine that reads Parquet can read a version; GraFlo loads one into a database, diffs two, and applies the difference. It has no index and no query language. See [Graph tables](../guides/graph_tables.md).
 
 ### graph migration
 
-Copying a whole graph, schema and data, from one database to another with `GraphEngine.migrate_graph()`, without a manifest. The source can be Neo4j, ArangoDB, FalkorDB, PostgreSQL, Grafeo or the file backend, and the target any of the nine target backends. See [Graph export and migration](operations/graph_export_migration.md).
+Copying a whole graph, schema and data, from one database to another with `GraphEngine.migrate_graph()`, without a manifest. The source can be Neo4j, ArangoDB, FalkorDB, PostgreSQL, Grafeo or graph tables, and the target any of the nine target backends. See [Graph export and migration](operations/graph_export_migration.md).
 
 ## Evolution
 

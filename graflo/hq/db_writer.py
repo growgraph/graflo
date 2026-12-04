@@ -16,7 +16,7 @@ import queue
 import threading
 from collections.abc import Coroutine, Generator, Iterator, Mapping, Sequence
 from contextlib import AsyncExitStack, contextmanager
-from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from graflo.architecture.contract.ingestion import IngestionModel
 from graflo.architecture.graph_types import EdgeId, GraphContainer, Weight
@@ -62,10 +62,6 @@ logger = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
 
-#: How a target keeps a ``merge: replace`` edge single-valued: by deleting the
-#: source's other stored targets before the insert, or by folding on read.
-SingleValuedMode = Literal["delete", "fold"]
-
 # Backends whose upsert primitive is atomic per key under concurrency:
 # Postgres INSERT .. ON CONFLICT and the keyed REST/NGQL upserts of TigerGraph
 # and Nebula cannot create duplicate vertices for the same identity. Cypher
@@ -82,10 +78,6 @@ _CONCURRENT_UPSERT_SAFE_FLAVORS = frozenset(
 # transactions that change the edges of one node, and does not retry them;
 # Grafeo runs one query at a time per store, so concurrency buys nothing.
 _SERIAL_EDGE_FLAVORS = frozenset({DBType.MEMGRAPH, DBType.GRAFEO})
-
-# Flavors whose connection is opened per write rather than kept for the run:
-# the file backend flushes its on-disk index on close, and readers need it.
-_UNPOOLED_FLAVORS = frozenset({DBType.GRAFLO_BACKEND})
 
 
 async def _gather_settled(aws: Sequence[Coroutine[Any, Any, _T]]) -> list[_T]:
@@ -136,8 +128,8 @@ def _document_edges(item: dict[Any, list], edge: Edge) -> list[tuple]:
 class DBWriter:
     """Push :class:`GraphContainer` data to the target graph database.
 
-    The orchestrator (e.g. :class:`Caster`) must initialize ``schema`` and
-    ``ingestion_model`` for the target database (``db_profile.db_flavor``,
+    The orchestrator (e.g. :class:`Caster`) must initialize ``schema``, a copy
+    it owns, and ``ingestion_model`` for the target database (``db_profile.db_flavor``,
     :meth:`Schema.finish_init`, :meth:`IngestionModel.finish_init`) before
     calling :meth:`write`; this class does not repeat that work on every batch.
 
@@ -159,7 +151,6 @@ class DBWriter:
         schema: Schema configuration providing vertex/edge metadata.
         dry: When ``True`` no database mutations are performed.
         max_concurrent: Upper bound on concurrent DB operations (semaphore size).
-            A file-backend target is written by one operation at a time.
         stats: What attaching records and resolving edge endpoints found,
             accumulated over every :meth:`write` of this instance.
     """
@@ -221,10 +212,6 @@ class DBWriter:
         is used by one thread at a time; one whose work raised is closed rather
         than reused. :meth:`close` closes the rest.
         """
-        if conn_conf.connection_type in _UNPOOLED_FLAVORS:
-            with ConnectionManager(connection_config=conn_conf) as db:
-                yield db
-            return
         with self._pools_lock:
             entry = self._pools.get(id(conn_conf))
             if entry is None:
@@ -530,8 +517,8 @@ class DBWriter:
             ValueError: *gc* holds attached or linear rows, a type with no
                 reserved field, an undeclared edge, or a stamp that does not
                 set every reserved field it names; or a ``merge: union`` field
-                on a target that folds appended records on read, which cannot
-                shrink one; or edges on a target that cannot read which are
+                on a target that cannot replace one (``supports_union_replace``);
+                or edges on a target that cannot read which are
                 stored. Nothing is written then.
         """
         if any(gc.attached.values()) or gc.linear:
@@ -555,12 +542,12 @@ class DBWriter:
         }
         if any(
             f.merge == "union" for fields in owners.values() for f in fields
-        ) and conn_conf.connection_type in ConnectionManager.flavors_supporting(
-            ConnectionCapability.SINGLE_VALUED_FOLD
+        ) and not ConnectionManager.declares(
+            conn_conf, ConnectionCapability.UNION_REPLACE
         ):
             raise ValueError(
-                f"{conn_conf.connection_type} folds appended records on read, so a "
-                "union label cannot be relabelled"
+                f"{conn_conf.connection_type} cannot replace a union-merged field, "
+                "so a union label cannot be relabelled"
             )
         if any(gc.edges.values()):
             # Which named edges are stored is read first, so none is created.
@@ -750,13 +737,13 @@ class DBWriter:
         Checked once, before anything is written.
 
         Raises:
-            ValueError: As :func:`single_valued_mode`.
+            ValueError: As :func:`single_valued`.
         """
         core_ec = self.schema.core_schema.edge_config
         for edge_id, rows in gc.edges.items():
             edge = core_ec.declared(edge_id)
             if rows and edge is not None:
-                single_valued_mode(edge, conn_conf)
+                single_valued(edge, conn_conf)
 
     def _upsert(self, db: Any, batch: StoredVertices, conn_conf: DBConfig) -> None:
         """Upsert one vertex type's stored documents on their identity.
@@ -1182,7 +1169,7 @@ class DBWriter:
 
         async def _insert_one(edge_id: tuple, edge: Edge, edge_docs: list) -> list[str]:
             source, target, relation = edge_id
-            mode = single_valued_mode(edge, conn_conf)
+            single = single_valued(edge, conn_conf)
             # Projected before a write slot or a connection is taken.
             stored = (
                 None
@@ -1211,7 +1198,7 @@ class DBWriter:
                 # batches doing that for one source at once would both keep
                 # their target, so its writes never overlap, on any flavor.
                 await self._acquire_write_slot(
-                    stack, conn_conf, lock_key, serialize=mode is not None
+                    stack, conn_conf, lock_key, serialize=single
                 )
 
                 def _sync() -> list[str]:
@@ -1219,9 +1206,9 @@ class DBWriter:
                         if stored is None:
                             return []
                         docs, conflicts = stored.docs, []
-                        if mode is not None:
+                        if single:
                             docs, conflicts = self._keep_single_valued(
-                                db, edge, stored, mode, ctx
+                                db, edge, stored, ctx
                             )
                         if docs:
                             db.insert_edges_batch(
@@ -1261,18 +1248,14 @@ class DBWriter:
         db: Any,
         edge: Edge,
         stored: StoredEdges,
-        mode: SingleValuedMode,
         ctx: WriteContext,
     ) -> tuple[list[Any], list[str]]:
         """The rows of a ``merge: replace`` edge to insert, one per source.
 
         Within the batch the last row per source wins, or, for an
-        ``exclusive`` edge, the first target per source. A source's stored
-        targets are read where the target deletes them or the edge is
-        ``exclusive``: under ``delete`` the other stored targets are removed
-        here, before the insert; under ``fold`` the target's reads keep the
-        edge single-valued. A row of an ``exclusive`` edge whose source holds
-        another target is not written.
+        ``exclusive`` edge, the first target per source. A source's other stored
+        targets are read and removed here, before the insert. A row of an
+        ``exclusive`` edge whose source holds another target is not written.
 
         Returns:
             The rows to insert, and one line per row refused as a conflict.
@@ -1311,8 +1294,6 @@ class DBWriter:
             else:
                 conflict(row, rows[position][1])
 
-        if mode == "fold" and not edge.exclusive:
-            return rows, conflicts
         held = db.fetch_edge_targets(
             stored.source_class,
             stored.target_class,
@@ -1336,7 +1317,7 @@ class DBWriter:
                 continue
             stale.extend((row[0], doc) for doc in others)
             kept.append(row)
-        if stale and mode == "delete":
+        if stale:
             db.delete_edges(
                 stored.source_class,
                 stored.target_class,
@@ -1550,36 +1531,27 @@ def require_read_guard(conn_conf: DBConfig) -> None:
         ) from exc
 
 
-def single_valued_mode(edge: Edge, conn_conf: DBConfig) -> SingleValuedMode | None:
-    """How *conn_conf*'s target keeps *edge* single-valued; ``None`` if it accumulates.
+def single_valued(edge: Edge, conn_conf: DBConfig) -> bool:
+    """Whether *edge* is kept single-valued on *conn_conf*'s target; false if it accumulates.
 
-    A ``merge: replace`` edge is kept by deleting a source's other stored
-    targets (``supports_instance_delete`` with ``supports_edge_target_read``),
-    or by folding on read (``supports_single_valued_fold``). An ``exclusive``
-    edge also needs the read, to refuse a second target.
+    A ``merge: replace`` edge is kept by reading a source's stored targets and
+    deleting the others (``supports_edge_target_read`` with
+    ``supports_instance_delete``).
 
     Raises:
-        ValueError: If the target can do neither, rather than letting targets
+        ValueError: If the target cannot, rather than letting targets
             accumulate.
     """
     if edge.merge != "replace":
-        return None
+        return False
     declares = ConnectionManager.declares
-    reads = declares(conn_conf, ConnectionCapability.EDGE_TARGET_READ)
-    if declares(conn_conf, ConnectionCapability.SINGLE_VALUED_FOLD) and (
-        reads or not edge.exclusive
+    if declares(conn_conf, ConnectionCapability.INSTANCE_DELETE) and declares(
+        conn_conf, ConnectionCapability.EDGE_TARGET_READ
     ):
-        return "fold"
-    if declares(conn_conf, ConnectionCapability.INSTANCE_DELETE) and reads:
-        return "delete"
+        return True
     read = ConnectionCapability.EDGE_TARGET_READ.label
     delete = ConnectionCapability.INSTANCE_DELETE.label
-    fold = ConnectionCapability.SINGLE_VALUED_FOLD.label
-    needs = (
-        f"{delete} and {read}, or {fold} and {read}"
-        if edge.exclusive
-        else f"{delete} and {read}, or {fold}"
-    )
+    needs = f"{delete} and {read}"
     raise ValueError(
         f"Database type {conn_conf.connection_type!r} cannot write edge "
         f"{edge.edge_id}: merge 'replace'{' with exclusive' if edge.exclusive else ''}"

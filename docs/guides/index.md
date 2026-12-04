@@ -17,8 +17,8 @@ assume you have a manifest or a graph to work with.
 | Change my manifest: rename, add, re-key or remove a type or a property | [Evolving a manifest](evolving_a_manifest.md) | [Version control for a manifest (22)](../examples/version-control/index.md) |
 | Keep manifests in one order so `git diff` shows only real changes, and see a change as operations | [Reviewing manifest changes](reviewing_manifest_changes.md) | — |
 | Read REST API addresses and credentials from environment variables | [API env wiring](api_env_wiring.md) | [API sources from environment variables (12)](../examples/api-env-config/index.md) |
-| Move a graph from one database to another | [Graph DB migration](graph_db_migration.md) | [A graph on disk, without a database (14)](../examples/file-backend-export/index.md) |
-| Save a graph to files and load it back | [Graph export and replay](graph_export_and_replay.md) | [A graph on disk, without a database (14)](../examples/file-backend-export/index.md) |
+| Move a graph from one database to another | [Graph DB migration](graph_db_migration.md) | [A graph as versioned tables, without a database (14)](../examples/graph-tables/index.md) |
+| Save a graph to files and load it back | [Graph export and replay](graph_export_and_replay.md) | [A graph as versioned tables, without a database (14)](../examples/graph-tables/index.md) |
 | Load a large graph into an empty database | [Bulk load](bulk_load.md) | [Load a large graph in bulk (13)](../examples/bulk-load/index.md) |
 | See my manifest as a picture: which types connect, what identifies each, which resource writes what | [Drawing a manifest](drawing_a_manifest.md) | [CSV files into a graph (01)](../examples/csv-two-resources/index.md) |
 | Hand my model to a tool that does not use GraFlo: a JSON Schema, OWL and SHACL, or Apache Ossie | [Exporting without GraFlo](exporting_without_graflo.md) | — |

@@ -126,8 +126,9 @@ value does not fit its type (`"soon"` for an `INT`, the partial date `2020` for
 a `DATETIME`) is refused whole: none of its vertices and edges is written, and
 it goes to the document-error sink as `on_doc_error` says.
 
-Types are optional on every target. ArangoDB, Neo4j, Memgraph, FalkorDB, Grafeo
-and the file backend store an untyped value as it arrives. TigerGraph and
+Types are optional on every target. ArangoDB, Neo4j, Memgraph, FalkorDB and
+Grafeo store an untyped value as it arrives. Graph tables give an untyped field
+the type its values agree on, which the version's schema then declares. TigerGraph and
 NebulaGraph declare a typed attribute per property and use `STRING` for an
 untyped one.
 PostgreSQL stores every scalar property as `TEXT` and a `LIST` as an array.
@@ -195,10 +196,8 @@ edges:
 
   The writer keeps both. Within a batch the last target per source wins (the
   first, for `exclusive`). A database target reads each source's stored targets
-  and deletes the others before the insert; the file backend, which only
-  appends, folds the edge on read to one record per source. A target that can
-  do neither (NebulaGraph, TigerGraph) refuses the write before anything is
-  stored. An `exclusive` edge whose source already holds another target is not
+  and deletes the others before the insert. A target that cannot (NebulaGraph,
+  TigerGraph) refuses the write before anything is stored. An `exclusive` edge whose source already holds another target is not
   written: the stored target stays, the rest of the batch is written, and the
   write raises `WriteRefusal` with check `exclusive-conflict`, one subject per
   refused edge.
@@ -264,7 +263,7 @@ Read an undirected edge with `ANY`. A reverse read (`IN` or `ANY`) costs:
 | Neo4j, Memgraph, FalkorDB, Grafeo | little: relationships are stored in both directions |
 | NebulaGraph | little: GraFlo adds the reverse clause to the query |
 | TigerGraph | possible only on an undirected edge type or one with a native inverse; otherwise it raises `UnsupportedEdgeDirectionError` instead of returning half a neighborhood |
-| GraFlo file backend | an index GraFlo builds over the edge files it reads |
+| Graph tables | an index GraFlo builds over the edge tables it reads |
 
 !!! warning "Identity keys keep endpoint order"
     On an undirected edge the `source` and `target` tokens of an identity key

@@ -1,11 +1,11 @@
 # Graph export and migration
 
 You have a labeled property graph in a database and you want it somewhere
-else: in another database, on disk, or in memory as Python objects. GraFlo
-reads the graph without a [manifest](../glossary.md#manifest), recovers its
-schema, and writes it to any backend it supports. This page explains the three
-operations behind that, what the file backend is, and where the limits are.
-Two guides do the tasks:
+else: in another database, in a graph-tables store, or in memory as Python
+objects. GraFlo reads the graph without a [manifest](../glossary.md#manifest),
+recovers its schema, and writes it to any backend it supports. This page
+explains the three operations behind that and where the limits are. Two
+guides do the tasks:
 [move a graph from one database to another](../../guides/graph_db_migration.md)
 and [save a graph to files and load it back](../../guides/graph_export_and_replay.md).
 
@@ -50,7 +50,7 @@ and not every backend has both.
 | FalkorDB | yes | yes | yes |
 | PostgreSQL | yes | yes, in the table layout GraFlo writes | yes, as tables |
 | Grafeo | yes | yes | yes |
-| GraFlo file backend | yes | yes | yes |
+| Graph tables | yes | yes, the latest version | yes, as a new version |
 | TigerGraph | yes | no | yes |
 | Memgraph | yes | no | yes |
 | NebulaGraph | yes | no | yes |
@@ -58,9 +58,9 @@ and not every backend has both.
 `infer_schema_from_graph` works on every row. `export_graph` and
 `migrate_graph` need a source that can be read as a graph, so a source in the
 last three rows raises `ValueError` before anything is read. To move a graph
-out of one of those, build a file backend from the data it was built from
-(see [the file backend](#the-file-backend)) and migrate from there. For what
-else each backend supports, see [Choosing a backend](../backends.md).
+out of one of those, ingest the data it was built from into a graph-tables
+store and migrate from there. For what else each backend supports, see
+[Choosing a backend](../backends.md).
 
 PostgreSQL is a graph source only when its tables have the layout GraFlo
 writes to a PostgreSQL target (described [below](#what-a-migration-does)).
@@ -75,7 +75,7 @@ from graflo.db.manager import ConnectionManager
 
 ConnectionManager.graph_export_flavors()
 # [DBType.ARANGO, DBType.NEO4J, DBType.FALKORDB, DBType.POSTGRES, DBType.GRAFEO,
-#  DBType.GRAFLO_BACKEND]
+#  DBType.GRAPH_TABLES]
 ConnectionManager.flavors_supporting(ConnectionCapability.SCHEMA_INTROSPECTION)
 # all nine
 ```
@@ -87,16 +87,16 @@ ConnectionManager.flavors_supporting(ConnectionCapability.SCHEMA_INTROSPECTION)
 1. Opens one connection to the source and reads its schema. Neo4j, FalkorDB,
    ArangoDB and Grafeo have no schema catalog, so the schema is recovered by sampling
    `sample_limit` records per type (default 100); a property that appears in
-   none of the sampled records is missed. PostgreSQL reads its catalog and the
-   file backend reads its `schema.yaml`; neither samples.
+   none of the sampled records is missed. PostgreSQL reads its catalog and a
+   graph-tables store reads the `schema.yaml` of its latest version; neither
+   samples.
 2. Reads every vertex and every edge into a `GraphContainer`. `data_limit`
    caps the number of records per vertex type and per edge type; use it for a
    trial run.
 3. Adapts the schema to the target, which comes from the target config, not
    from the engine. A name the target cannot store, such as a reserved word,
-   gets a stored name, and the source name stays the logical one. When the
-   target is a file backend, this step runs only if the config carries a
-   `target_flavor_hint`.
+   gets a stored name, and the source name stays the logical one. A
+   graph-tables store keeps the schema as it is.
 4. Creates the target namespace (the database, graph or space) unless
    `create_namespace=False`, then the vertex and edge types.
    `recreate_schema` (default `True`) drops existing types first;
@@ -114,90 +114,35 @@ a composite identity is stored in a column per field, `source__<field>` or
 `target__<field>`; edge queries (`graph_neighbors`) refuse such a table,
 because they address a vertex by one value.
 
-## The file backend
+## Graph tables
 
-The file backend is a directory that holds a dump of one graph: its schema and
-its data in compressed chunks. It can be the target of a migration or an ingest,
-and the source of another migration, and it needs no database server. It is not
-a database to serve a graph from: it has no index and no query language, and
-every read scans the records it reads.
-
-```text
-artifacts/plant-graph/
-├── INDEX.json                              record counts and chunk paths per type
-├── schema.yaml                             the Schema, no data
-├── vertices/
-│   └── machine.000.jsonl.gz
-└── edges/
-    └── work_order__services__machine.000.jsonl.gz
-```
-
-Chunks are gzip-compressed JSON Lines, one record per line, at most
-`chunk_size` records per file (default 50 000). An edge type is named
-`{source}__{relation}__{target}`; an edge without a relation leaves the middle
-empty (`person____department`). When a name contains characters other than
-letters, digits and underscores, `INDEX.json` uses a JSON array of the edge
-key instead and the chunk file gets an encoded name. `INDEX.json` also records
-the GraFlo version, the creation time and a hash of the schema.
-
-Several writers, in one process or in several, can write one directory at the
-same time. Each claims its own chunk files and adds them to `INDEX.json` while
-holding a lock on the file `.lock` in the directory.
-
-The config is `GraFloBackendConfig` from `graflo.connections`:
+A graph-tables store keeps a graph as typed Parquet tables, one version per
+run, in a directory or under `s3://`. As a migration target it receives the
+graph as one new version; as a source it is read at its latest version. It is
+not a database to serve a graph from: it has no index and no query language,
+and every read scans the tables it reads. For streaming a database into a
+store page by page, diffs between versions and loading a version back, see
+[Graph tables](../../guides/graph_tables.md).
 
 ```python
-from pathlib import Path
+from graflo.connections.graph_tables import GraphTablesConfig
 
-from graflo.connections import GraFloBackendConfig
-
-backend = GraFloBackendConfig(
-    output_dir=Path("artifacts/plant-graph"),
-    chunk_size=50_000,
-)
+store = GraphTablesConfig(root="artifacts/plant-graph")
 ```
-
-The file backend appends. Every record that reaches it is added to the chunks;
-it does not look up and replace a record with the same identity, as a
-database does. Two consequences:
-
-- Ingesting the same data twice into one directory stores it twice. Pass
-  `IngestionParams(clear_data=True)` or `recreate_schema=True` to start from
-  an empty directory.
-- When two resources of one manifest produce the same vertex, the directory
-  holds one record per resource. A database target merges them when the
-  directory is loaded into it.
-
-To read a directory without an engine, use `GraFloBackendReader` from
-`graflo.architecture.backend`: `read_index()`, `read_schema()`,
-`iter_vertex_batches()` and `iter_edge_batches()` stream the chunks.
-
-### Writing for a known target
-
-`GraFloBackendConfig` also takes `target_flavor_hint`, a `DBType`. With it,
-step 3 of the migration runs for that flavor: `schema.yaml` records the stored
-names, and chunk files and records use them. A directory written this way
-records how the graph would be stored in that database.
-
-Reading such a directory back, with `export_graph`, `migrate_graph` or
-`GraFloBackendReader.load_graph_container()`, returns the records under the
-names of its `schema.yaml`.
 
 ## Limits
 
 - `export_graph` and `migrate_graph` hold the whole graph in memory between
-  reading and writing. `data_limit` bounds a trial run; there is no streaming
-  move. The file backend writes chunks as it goes, but the read side still
-  reads all records first.
-- Only ArangoDB, Neo4j, FalkorDB, PostgreSQL and the file backend can be read
-  as a graph.
+  reading and writing. `data_limit` bounds a trial run. To copy a large
+  database without holding it, export it to a graph-tables store page by page
+  (`graflo tables export`).
+- Only ArangoDB, Neo4j, FalkorDB, PostgreSQL, Grafeo and a graph-tables store
+  can be read as a graph.
 - A sampled schema is a lower bound: it lists what the sample showed. Raise
   `sample_limit` when types have rare properties, or check the result of
   `infer_schema_from_graph` before you migrate.
-- The file backend appends instead of merging records, as described above,
-  and cannot [remove vertices or edges](deleting_instances.md).
-- `GraFloBackendConfig.from_docker_env()` raises `NotImplementedError`: a
-  file backend has no container, so give it an `output_dir`.
+- `GraphTablesConfig.from_docker_env()` raises `NotImplementedError`: a
+  store has no container, so give it a `root`.
 - Edge keys are tuples `(source, target, relation)` in Python. In JSON output
   a key becomes a JSON array string such as `["work_order","machine","services"]`.
 
@@ -205,4 +150,5 @@ names of its `schema.yaml`.
 
 - [Graph DB migration](../../guides/graph_db_migration.md): move a graph from one database to another.
 - [Graph export and replay](../../guides/graph_export_and_replay.md): save a graph to files and load it back.
-- [A graph on disk, without a database (14)](../../examples/file-backend-export/index.md): runnable scripts for both.
+- [Graph tables](../../guides/graph_tables.md): versions, diffs, loads and exports of a store.
+- [A graph as versioned tables, without a database (14)](../../examples/graph-tables/index.md): runnable scripts.

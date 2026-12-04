@@ -4,7 +4,7 @@ This package is the single home for *how to reach things*:
 
 - :mod:`graflo.connections.onto` — target-DB config models (``DBConfig`` and
   per-backend subclasses). Pure pydantic; importable without any DB driver.
-- :mod:`graflo.connections.graflo_backend` — config for the on-disk GraFlo backend.
+- :mod:`graflo.connections.graph_tables` — config for a graph-tables store as a database.
 - :mod:`graflo.connections.mapping` — ``DBType`` → config-class mapping.
 - :mod:`graflo.connections.sources` — runtime *source* connection models
   (REST API, Kafka, files on a local disk or S3) and ``ConnConfig``, the union
@@ -16,7 +16,7 @@ This package is the single home for *how to reach things*:
 - :mod:`graflo.connections.provider` — ``ConnectionProvider`` protocol resolving
   ``conn_proxy`` labels to runtime configs (keeps YAML manifests secret-free).
 
-Layering: ``onto`` / ``graflo_backend`` / ``mapping`` / ``sources`` sit below
+Layering: ``onto`` / ``graph_tables`` / ``mapping`` / ``sources`` sit below
 ``graflo.architecture.contract`` (bindings reference ``PostgresConfig``);
 ``provider`` sits above it (it resolves contract connectors). The façade is
 lazy so importing one side never drags in the other.
@@ -39,8 +39,8 @@ _EXPORTS: dict[str, str] = {
     "GraphDBConfig": "graflo.connections.onto",
     "SparqlEndpointConfig": "graflo.connections.onto",
     "TigergraphConfig": "graflo.connections.onto",
-    # graflo_backend
-    "GraFloBackendConfig": "graflo.connections.graflo_backend",
+    # graph_tables
+    "GraphTablesConfig": "graflo.connections.graph_tables",
     # grafeo — embedded
     "GrafeoConfig": "graflo.connections.grafeo",
     # mapping
@@ -89,9 +89,9 @@ __all__ = [
     "EmptyConnectionProvider",
     "FalkordbConfig",
     "FilesConnConfig",
-    "GraFloBackendConfig",
     "GrafeoConfig",
     "GraphDBConfig",
+    "GraphTablesConfig",
     "InMemoryConnectionProvider",
     "KafkaConnConfig",
     "KafkaSecurityProtocol",

@@ -40,6 +40,10 @@ if TYPE_CHECKING:
     from graflo.connections.sources import FilesConnConfig
 
 
+#: The index of the removed JSON Lines file form, refused by name.
+_OLD_FORM_INDEX = "INDEX.json"
+
+
 class TablesStore:
     """The graph-tables store at *root*: a local directory, an ``s3://`` URL or a files connection.
 
@@ -98,6 +102,12 @@ class TablesStore:
         if text is not None:
             load_store_manifest(text)
             return self
+        if self.files.read_text(_OLD_FORM_INDEX) is not None:
+            raise ValueError(
+                f"{self.root} holds a graph in the JSON Lines file form "
+                f"({_OLD_FORM_INDEX}), which GraFlo no longer reads; ingest the "
+                "graph again into a new graph-tables store"
+            )
         if not self.files.is_empty():
             raise ValueError(
                 f"{self.root} holds files but no {STORE_FILE}; give an empty or "
@@ -215,16 +225,23 @@ def target_identity(conn_conf: DBConfig) -> TargetIdentity:
     the database the rows went to.
     """
     from graflo.connections.grafeo import GrafeoConfig
-    from graflo.connections.graflo_backend import GraFloBackendConfig
+    from graflo.connections.graph_tables import GraphTablesConfig
+    from graflo.connections.sources import FilesConnConfig
 
-    path: Path | None = None
-    if isinstance(conn_conf, GraFloBackendConfig):
-        path = conn_conf.output_dir
+    path: Path | str | None = None
+    uri = conn_conf.uri
+    if isinstance(conn_conf, GraphTablesConfig):
+        root = conn_conf.root
+        text = str(root.root if isinstance(root, FilesConnConfig) else root)
+        if "://" in text:
+            uri = text
+        else:
+            path = text
     elif isinstance(conn_conf, GrafeoConfig):
         path = conn_conf.path
     return TargetIdentity(
         db_type=conn_conf.connection_type.value,
-        uri=_without_credentials(conn_conf.uri),
+        uri=_without_credentials(uri),
         database=conn_conf.database,
         schema_name=conn_conf.schema_name,
         path=None if path is None else str(Path(path).resolve()),

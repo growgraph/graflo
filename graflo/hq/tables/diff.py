@@ -14,7 +14,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from graflo.architecture.backend.layout import edge_stem, vertex_stem
 from graflo.architecture.graph_types.identifiers import EdgeId
 from graflo.architecture.tables.contract import (
     HASH,
@@ -23,7 +22,12 @@ from graflo.architecture.tables.contract import (
     TARGET_PREFIX,
     is_reserved,
 )
-from graflo.architecture.tables.layout import EDGES_DIR, VERTICES_DIR
+from graflo.architecture.tables.layout import (
+    EDGES_DIR,
+    VERTICES_DIR,
+    edge_stem,
+    vertex_stem,
+)
 from graflo.architecture.tables.manifest import (
     EdgeTable,
     TableChanges,

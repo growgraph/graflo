@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from graflo.architecture.backend import GraFloBackendWriter
+from graflo.architecture.graph_types import GraphContainer
 from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.derive import derive_fields
 from graflo.architecture.schema.edge import Edge, EdgeConfig
@@ -22,9 +22,9 @@ from graflo.architecture.schema.vertex import (
     Vertex,
     VertexConfig,
 )
-from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.db.conn import Connection
-from graflo.db.graflo_backend.connection import GraFloBackendConnection
+from graflo.db.graph_tables.connection import GraphTablesConnection
 from graflo.db.manager import ConnectionManager
 from graflo.filter.onto import ComparisonOperator, FilterExpression
 from graflo.hq.lookup import (
@@ -39,6 +39,7 @@ from graflo.hq.lookup import (
 from graflo.onto import DBType
 from graflo.util.transform import normalize_label
 from test.access_lift import lift_access
+from test.tables_seed import seed
 
 NAME = "https://schema.org/name"
 ALT_LABEL = "http://www.w3.org/2004/02/skos/core#altLabel"
@@ -109,26 +110,32 @@ def _product(sku: str, name: str) -> dict[str, Any]:
 @pytest.fixture
 def conn(tmp_path: Path) -> Iterator[Any]:
     schema = _schema()
-    with GraFloBackendWriter(tmp_path) as writer:
-        writer.write_schema(schema)
-        writer.write_vertex_batch(
-            "Product",
-            [_product("P-200", "Pump X1"), _product("P-300", "Valve Pro")],
-        )
-        writer.write_vertex_batch(
-            "Alias",
-            [{"label": "Berlin pump", "label_norm": normalize_label("Berlin pump")}],
-        )
-        writer.write_vertex_batch(
-            "Ticket", [{"number": "SUP-42", "title": "pump noise"}]
-        )
-        writer.write_edge_batch(
-            ("Alias", "Product", "ALIAS_OF"),
-            [[{"label": "Berlin pump"}, {"sku": "P-200"}, {}]],
-        )
-        writer.flush_index()
+    seed(
+        tmp_path,
+        schema,
+        GraphContainer(
+            vertices={
+                "Product": [
+                    _product("P-200", "Pump X1"),
+                    _product("P-300", "Valve Pro"),
+                ],
+                "Alias": [
+                    {
+                        "label": "Berlin pump",
+                        "label_norm": normalize_label("Berlin pump"),
+                    }
+                ],
+                "Ticket": [{"number": "SUP-42", "title": "pump noise"}],
+            },
+            edges={
+                ("Alias", "Product", "ALIAS_OF"): [
+                    ({"label": "Berlin pump"}, {"sku": "P-200"}, {})
+                ]
+            },
+        ),
+    )
     with ConnectionManager(
-        connection_config=GraFloBackendConfig(output_dir=tmp_path)
+        connection_config=GraphTablesConfig(root=tmp_path)
     ) as connection:
         yield connection
 
@@ -315,7 +322,7 @@ def test_a_time_limit_reaches_every_read_the_lookup_makes(
     conn: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A backend that declares an enforced time limit.
-    monkeypatch.setattr(GraFloBackendConnection, "supports_query_timeout", True)
+    monkeypatch.setattr(GraphTablesConnection, "supports_query_timeout", True)
     limits: list[tuple[str, float | None]] = []
     for method in ("resolve_vertices", "graph_neighbors"):
         original = getattr(conn, method)
@@ -342,7 +349,7 @@ def test_a_time_limit_reaches_every_read_the_lookup_makes(
 def test_a_lookup_without_a_limit_passes_none(
     conn: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(GraFloBackendConnection, "supports_query_timeout", True)
+    monkeypatch.setattr(GraphTablesConnection, "supports_query_timeout", True)
     seen: list[dict[str, Any]] = []
     original = conn.resolve_vertices
 
@@ -361,7 +368,7 @@ def test_a_guard_is_refused_where_the_backend_cannot_apply_it(
     conn: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A backend that declares no read guard.
-    monkeypatch.setattr(GraFloBackendConnection, "supports_read_guard", False)
+    monkeypatch.setattr(GraphTablesConnection, "supports_read_guard", False)
     with pytest.raises(NotImplementedError, match="read guard"):
         lookup_candidates(conn, _schema(), "pump", guard=zones_guard({1}))
 
@@ -407,12 +414,13 @@ def sites(tmp_path: Path) -> Iterator[Any]:
         {"serial": "KP-2", "site": "Berlin / hall 5"},
         {"serial": "KP-3", "site": "Lyon"},
     ]
-    with GraFloBackendWriter(tmp_path) as writer:
-        writer.write_schema(schema)
-        writer.write_vertex_batch("Unit", [derive_fields(unit, dict(r)) for r in rows])
-        writer.flush_index()
+    seed(
+        tmp_path,
+        schema,
+        GraphContainer(vertices={"Unit": [derive_fields(unit, dict(r)) for r in rows]}),
+    )
     with ConnectionManager(
-        connection_config=GraFloBackendConfig(output_dir=tmp_path)
+        connection_config=GraphTablesConfig(root=tmp_path)
     ) as connection:
         yield connection
 
@@ -449,12 +457,13 @@ def test_an_elided_form_finds_the_one_value_it_shortens(tmp_path: Path) -> None:
         {"serial": "SD-2", "site": "Northfield, East depot, bay 4"},
         {"serial": "SD-3", "site": "Southport, West depot, bay 1"},
     ]
-    with GraFloBackendWriter(tmp_path) as writer:
-        writer.write_schema(schema)
-        writer.write_vertex_batch("Unit", [derive_fields(unit, dict(r)) for r in rows])
-        writer.flush_index()
+    seed(
+        tmp_path,
+        schema,
+        GraphContainer(vertices={"Unit": [derive_fields(unit, dict(r)) for r in rows]}),
+    )
     with ConnectionManager(
-        connection_config=GraFloBackendConfig(output_dir=tmp_path)
+        connection_config=GraphTablesConfig(root=tmp_path)
     ) as connection:
         found = lookup_candidates(connection, schema, "East bay 3 tripped again")
 
@@ -470,6 +479,6 @@ def test_an_elided_form_finds_the_one_value_it_shortens(tmp_path: Path) -> None:
 def test_a_keys_field_is_refused_where_membership_cannot_be_read(
     sites: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(GraFloBackendConnection, "supports_membership_read", False)
+    monkeypatch.setattr(GraphTablesConnection, "supports_membership_read", False)
     with pytest.raises(NotImplementedError, match="ANY_IN"):
         lookup_candidates(sites, _sites(), "Berlin")

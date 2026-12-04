@@ -19,7 +19,7 @@ from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
-from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.db.manager import ConnectionManager
 from graflo.filter.onto import ComparisonOperator, FilterExpression
 from graflo.hq.db_writer import DBWriter
@@ -77,12 +77,12 @@ def _schema(edge_zones: str = "replace") -> Schema:
                 ]
             ),
         ),
-        db_profile=DatabaseProfile(db_flavor=DBType.GRAFLO_BACKEND),
+        db_profile=DatabaseProfile(db_flavor=DBType.GRAPH_TABLES),
     )
 
 
 def _write(
-    conf: GraFloBackendConfig,
+    conf: GraphTablesConfig,
     schema: Schema,
     nodes: list[dict[str, Any]],
     edges: list[tuple[str, str, dict[str, Any]]],
@@ -103,12 +103,12 @@ def _keys(*keys: str) -> list[dict[str, Any]]:
 
 
 @pytest.fixture
-def conf(tmp_path: Path) -> GraFloBackendConfig:
-    return GraFloBackendConfig(output_dir=tmp_path)
+def conf(tmp_path: Path) -> GraphTablesConfig:
+    return GraphTablesConfig(root=tmp_path)
 
 
 @pytest.fixture
-def diamond(conf: GraFloBackendConfig) -> Schema:
+def diamond(conf: GraphTablesConfig) -> Schema:
     schema = _schema()
     with ConnectionManager(connection_config=conf) as db:
         db.init_db(schema, recreate_schema=True)
@@ -124,7 +124,7 @@ def diamond(conf: GraFloBackendConfig) -> Schema:
 
 
 def _walk(
-    conf: GraFloBackendConfig, schema: Schema, hops: int, guard, anchor: str = "a"
+    conf: GraphTablesConfig, schema: Schema, hops: int, guard, anchor: str = "a"
 ) -> GraphContainer:
     with ConnectionManager(connection_config=conf) as db:
         return db.graph_neighbors(
@@ -266,13 +266,13 @@ def test_the_backend_declares_what_it_applies(conf):
 
 def test_a_guarded_walk_raises_when_an_endpoint_read_fails(conf, diamond, monkeypatch):
     """A guarded read that failed is not an empty one."""
-    from graflo.db.graflo_backend.connection import GraFloBackendConnection
+    from graflo.db.graph_tables.connection import GraphTablesConnection
 
     def broken(*args, **kwargs):
         raise RuntimeError("endpoint read failed")
 
     with ConnectionManager(connection_config=conf) as db:
-        monkeypatch.setattr(GraFloBackendConnection, "fetch_docs", broken)
+        monkeypatch.setattr(GraphTablesConnection, "fetch_docs", broken)
         with pytest.raises(RuntimeError, match="endpoint read failed"):
             db.graph_neighbors(
                 "Node", "a", hops=2, schema=diamond, guard=zones_guard({OPEN})

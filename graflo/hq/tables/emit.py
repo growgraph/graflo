@@ -27,7 +27,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from graflo.architecture.backend.index import backend_schema_hash
 from graflo.architecture.graph_types.identifiers import EdgeId
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.tables.contract import (
@@ -44,6 +43,8 @@ from graflo.architecture.tables.contract import (
     pin_types,
     row_hash,
     tables_contract,
+    typed_like,
+    version_schema_hash,
 )
 from graflo.architecture.tables.layout import (
     TablesLayout,
@@ -68,7 +69,7 @@ from graflo.hq.bulk import _deps
 from graflo.hq.bulk.encode import dumps, encode, read_rows, typed_key, write_rows
 from graflo.hq.bulk.fold import FoldCounts, folded_path
 from graflo.hq.bulk.ledger import ChunkState, Phase, RunLedger
-from graflo.hq.bulk.stage import Stager, staged_runs
+from graflo.hq.bulk.stage import Stager, has_deletes, staged_runs
 from graflo.hq.tables.read import (
     read_table,
     row_fields,
@@ -196,7 +197,7 @@ def same_tables(schema: Schema, store: TablesStore, snapshot_id: str) -> Schema:
     pinned = pin_types(schema, pins.vertices, pins.edge_map(), strict=False)
     pinned.finish_init()
     found = tables_contract(pinned.model_copy(deep=True))
-    expected = tables_contract(store.schema(snapshot_id))
+    expected = typed_like(tables_contract(store.schema(snapshot_id)), found)
     differences = contract_differences(found, expected)
     if differences:
         raise ValueError("; ".join(differences))
@@ -228,9 +229,7 @@ def declared_schema(
 ) -> Schema:
     """A version's ``schema.yaml``: *base* as authored, the tables' inferred types pinned.
 
-    *base* must never have been resolved for a database: resolving writes the
-    indexes a flavor generates into the profile, and saved there they would
-    read as declared to every later load. The flavor is set to the neutral one.
+    The flavor is set to the neutral one.
     """
     pins = table_pins(vertices, edges, base)
     written = pin_types(base, pins.vertices, pins.edge_map(), strict=False)
@@ -288,9 +287,11 @@ def stage_parent(
 ) -> None:
     """Stage the parent's rows of every table the run touches; count them in *plan*.
 
-    Touched: every staged vertex type and concrete edge, and the endpoint
-    vertex types of those edges, so the fold finds every endpoint. Rewritten
-    on every call, so a resumed run stages the same rows.
+    Touched: every staged vertex type and concrete edge, every edge of the
+    parent incident to a vertex type with staged deletes (so the fold drops
+    the edges of deleted vertices), and the endpoint vertex types of those
+    edges, so the fold finds every endpoint. Rewritten on every call, so a
+    resumed run stages the same rows.
     """
     if plan.parent is None:
         plan.parent_rows = 0
@@ -298,8 +299,19 @@ def stage_parent(
         return
     parent = store.snapshot(plan.parent)
     contract = tables_contract(stager.schema)
-    runs = [run for _, run in staged_runs(staging_dir)]
+    staged = list(staged_runs(staging_dir))
+    runs = [run for _, run in staged]
     edge_ids = {run.edge_id for run in runs if run.kind == "edge" and run.edge_id}
+    deleting = {
+        str(run.name)
+        for slot, run in staged
+        if run.kind == "vertex" and has_deletes(staging_dir, slot)
+    }
+    edge_ids |= {
+        (e.source, e.target, e.relation)
+        for e in parent.edges.values()
+        if e.source in deleting or e.target in deleting
+    }
     vertices = {str(run.name) for run in runs if run.kind == "vertex"}
     vertices |= {v for s, t, _ in edge_ids for v in (s, t)}
     con = store.connect()
@@ -647,7 +659,7 @@ def commit_version(
     scope: RunScope,
     staging_dir: Path,
     *,
-    kind: Literal["bulk", "export"] = "bulk",
+    kind: Literal["bulk", "export", "upsert"] = "bulk",
 ) -> SnapshotManifest:
     """Write ``schema.yaml``, then ``snapshot.yaml``: the version exists from then on.
 
@@ -709,7 +721,7 @@ def commit_version(
         parent=plan.parent,
         created_at=plan.created_at,
         graflo_version=graflo_version(),
-        schema_hash=backend_schema_hash(written),
+        schema_hash=version_schema_hash(written),
         run=RunInfo(kind=kind, scope=scope),
         vertices=vertices,
         edges=edges,
@@ -767,7 +779,7 @@ def emit_version(
     scope: RunScope,
     schema: Schema,
     *,
-    kind: Literal["bulk", "export"] = "bulk",
+    kind: Literal["bulk", "export", "upsert"] = "bulk",
 ) -> SnapshotManifest:
     """Infer, write the tables and commit the version of a folded run.
 

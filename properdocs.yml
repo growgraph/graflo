@@ -159,8 +159,8 @@ nav:
         -   12 - API sources from environment variables: examples/api-env-config/index.md
     -   Bulk load:
         -   13 - Load a large graph in bulk: examples/bulk-load/index.md
-    -   File backend:
-        -   14 - A graph on disk, without a database: examples/file-backend-export/index.md
+    -   Graph tables:
+        -   14 - A graph as versioned tables, without a database: examples/graph-tables/index.md
     -   Identity:
         -   15 - Find what identifies a record: examples/identity-inference/index.md
         -   16 - Link by an alternative identifier: examples/secondary-identities/index.md

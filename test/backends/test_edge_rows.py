@@ -12,7 +12,7 @@ ROWS = [
     (DBType.POSTGRES, {"source_id": "1", "target_id": "2", "since": 1}),
     (DBType.NEBULA, {"_src": "1", "_dst": "2", "since": 1}),
     (DBType.TIGERGRAPH, {"from_id": "1", "to_id": "2", "since": 1}),
-    (DBType.GRAFLO_BACKEND, {"_from_key": "1", "_to_key": "2", "since": 1}),
+    (DBType.GRAPH_TABLES, {"_from_key": "1", "_to_key": "2", "since": 1}),
 ]
 
 

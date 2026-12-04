@@ -1,9 +1,9 @@
 # How do I keep the graph as Parquet tables?
 
-Run a bulk ingestion with `--tables` instead of a target database. GraFlo
-writes the graph as a new **version** of a graph-tables store: one Parquet
-table per vertex type and one per edge, plus a `snapshot.yaml` that names them.
-Any engine that reads Parquet can query the tables without GraFlo.
+Point an ingestion at a graph-tables store as its target. GraFlo writes the
+graph as a new **version** of the store: one Parquet table per vertex type and
+one per edge, plus a `snapshot.yaml` that names them. Any engine that reads
+Parquet can query the tables without GraFlo.
 
 It needs the `bulk` extra:
 
@@ -13,41 +13,63 @@ uv add 'graflo[bulk]'
 
 ## Run it
 
-```bash
-uv run ingest --schema-path manifest.yaml \
-    --bulk --staging-dir /data/staging/run-1 --tables /data/graph
+The store is a target like a database. Its connection file names the root:
+
+```yaml
+# graph.yaml
+db_type: graph_tables
+root: /data/graph
 ```
 
-From Python, set `tables` on the ingestion parameters and pass no target:
+```bash
+uv run ingest --schema-path manifest.yaml --db-config-path graph.yaml
+```
+
+From Python, pass a `GraphTablesConfig`:
 
 ```python
 from graflo import GraphEngine, IngestionParams
+from graflo.connections.graph_tables import GraphTablesConfig
 
-GraphEngine().ingest(
-    manifest,
-    None,
-    IngestionParams(
-        mode="bulk", staging_dir="/data/staging/run-1", tables="/data/graph"
-    ),
+store = GraphTablesConfig(root="/data/graph")
+GraphEngine().define_and_ingest(
+    manifest=manifest, target_db_config=store, ingestion_params=IngestionParams()
 )
 ```
 
-Each run needs its own staging directory; giving the same one again resumes a
-stopped run, which writes the same version.
+Defining the schema writes an empty version; each ingestion after it writes
+one version on the latest. Both modes write the same version:
+
+- **Upsert** (the default) stages each batch as it is cast. Reads made during
+  the run, such as lookups of stored vertices, see the latest version with the
+  run's own writes over it.
+- **Bulk** (`--bulk --staging-dir DIR`, `mode="bulk"`) casts first and folds
+  once, for a large input. Giving the same staging directory again resumes a
+  stopped run, which writes the same version.
+
+The version is written when the run ends; a run that fails writes none. A run
+that does not end, such as one reading a Kafka topic, also writes a version
+every N batches or T seconds: `--commit-every-batches N` and
+`--commit-every-seconds T` (`commit_every_batches`, `commit_every_seconds`).
+
+Deletes (`GraphEngine.delete_vertices`, `delete_edges`, `delete_scoped`) are
+runs too: the next version lacks what they removed, and a deleted vertex's
+edges go with it.
 
 ## What is in a version?
 
-A version is the whole graph: the store's latest version plus this run, merged
-as an upsert merges them (the latest value per field wins, `merge: union`
-fields accumulate). Tables the run does not touch keep the previous version's
-files. `--rebuild` (`rebuild=True`) writes a version with no parent, holding
-this run alone. A run whose schema gives other tables than the latest
-version's (another field, type or identity) needs it; a change to how a
-database stores them, such as an index, does not.
+A version is the whole graph: its parent plus the run, merged as an upsert
+merges them (the latest value per field wins, `merge: union` fields
+accumulate). Tables the run does not touch keep the parent's files.
+`--rebuild` (`rebuild=True`) writes a version with no parent, holding this run
+alone. A run whose schema gives other tables than the latest version's
+(another field, type or identity) needs it; a change to how a database stores
+them, such as an index, does not.
 
 ```
 /data/graph/
   store.yaml
+  runs/lock.yaml         # held while a run writes
   snapshots/20261202T101500Z-3f9a/
     snapshot.yaml        # written last: a version without it does not exist
     schema.yaml          # the schema the tables were written under
@@ -57,6 +79,22 @@ database stores them, such as an index, does not.
 
 `snapshot.yaml` lists each table's files, row count and column types, the
 parent version, and what the run covered.
+
+## Can two runs write at once?
+
+No. A run holds `runs/lock.yaml` while it writes, and another run into the
+same store is refused, naming the run, host and process that hold it. A run
+whose parent is no longer the latest version when it takes the lock is
+refused too; run it again to write on the new latest. A store written by a
+stopped process stays locked; once that process is gone, clear the lock with
+the run id the refusal names:
+
+```bash
+uv run graflo tables unlock /data/graph --run 20261202T101500Z-3f9a
+```
+
+A store written by an earlier GraFlo as a directory of JSON Lines chunks
+(with an `INDEX.json`) is refused; ingest the source again into a new store.
 
 ## How do I load a version into a database?
 
@@ -114,13 +152,8 @@ From Python:
 GraphEngine().apply_version("/data/graph", neo4j_config)
 ```
 
-An ingestion can write a version and apply it in one run, once the target
-holds an earlier version of the store:
-
-```bash
-uv run ingest --schema-path manifest.yaml --db-config-path neo4j.yaml \
-    --bulk --staging-dir /data/staging/run-2 --tables /data/graph
-```
+To keep a database in step with a store, ingest into the store, then apply
+the new version.
 
 ## How do I see what changed between two versions?
 
@@ -151,9 +184,9 @@ brings it up to date from there.
   holding. Give `--schema-path` for a database the store has not loaded.
 - A field the database holds and the schema does not declare stops the
   export, naming the table and field. Declare the field to export it.
-- ArangoDB, Neo4j, FalkorDB, PostgreSQL, Grafeo and the file backend export.
-  All but the file backend read in pages, which keeps memory to one page; the
-  file backend reads each type whole.
+- ArangoDB, Neo4j, FalkorDB, PostgreSQL, Grafeo and another graph-tables
+  store export. All but a graph-tables store read in pages, which keeps memory
+  to one page; a store reads each type whole.
 - An edge whose relation is read from the data is read as a table per relation
   the database holds, leaving out the relations other edges between the same
   types declare.
@@ -246,8 +279,9 @@ uv run graflo tables load s3://lake/graph --target-path neo4j.yaml \
 
 - The endpoint and credentials come from boto3's standard chain: `AWS_*`
   variables, profiles, instance roles, and `AWS_ENDPOINT_URL` for an
-  S3-compatible service. To name them instead, pass a files connection with
-  `--storage-path` (`--tables-storage-path` for `ingest`):
+  S3-compatible service. To name them instead, give the store's root as a
+  files connection (`root:` in the connection file), or pass one with
+  `--storage-path` to `graflo tables`:
 
   ```yaml
   endpoint_url: http://127.0.0.1:8333
@@ -256,8 +290,7 @@ uv run graflo tables load s3://lake/graph --target-path neo4j.yaml \
   secret_access_key: ...
   ```
 
-  From Python, pass a `FilesConnConfig` as the root (`tables=` for an
-  ingestion).
+  From Python, pass a `FilesConnConfig` as `GraphTablesConfig(root=...)`.
 - Nothing the store, a version or a watermark holds names the credentials.
 - DuckDB reads the Parquet files in place through its `httpfs` extension,
   which it downloads on first use; on a host without network access, install
@@ -266,7 +299,8 @@ uv run graflo tables load s3://lake/graph --target-path neo4j.yaml \
   and keeps the local copy; `snapshot.yaml` is uploaded last and commits the
   version.
 - Staging directories, `diff --out` and `bundle --out` stay local
-  directories.
+  directories. An upsert run into an `s3://` store stages in a temporary
+  directory unless the connection names a `staging_dir`.
 
 ## Which columns does a table have?
 
@@ -293,3 +327,8 @@ An `assigned` vertex needs its UUID from the source. A run that writes a
 version mints none, so that two runs over the same input give the same
 version; a record whose assigned vertex has no UUID is refused whole and goes
 to the document-error sink.
+
+A relabel (`DBWriter.relabel`) of a `merge: union` field is refused: a
+version folds every write by the schema's merge modes, so a union field only
+grows. The store has no index and no query language; every read scans the
+tables it reads.

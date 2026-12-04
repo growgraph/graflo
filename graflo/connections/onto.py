@@ -39,7 +39,7 @@ TARGET_DATABASES: set[DBType] = {
     DBType.MEMGRAPH,
     DBType.NEBULA,
     DBType.GRAFEO,
-    DBType.GRAFLO_BACKEND,
+    DBType.GRAPH_TABLES,
     DBType.POSTGRES,
 }
 

@@ -46,19 +46,19 @@ clone of the repository. The repository has a Docker Compose setup under
 |---|---|---|
 | 13 | [How do I load a large graph into an empty database?](bulk-load/index.md) | Neo4j |
 
-## File backend
+## Graph tables
 
 | No. | Question | Needs to run |
 |---|---|---|
-| 14 | [How do I try GraFlo without a database, and export a graph to files?](file-backend-export/index.md) | Nothing to write the graph to disk; Neo4j to export from, ArangoDB to move the graph into |
+| 14 | [How do I try GraFlo without a database, and keep a graph as versioned tables?](graph-tables/index.md) | The `bulk` extra to write the tables; Neo4j to export from, ArangoDB to load a version into |
 
 ## Identity
 
 | No. | Question | Needs to run |
 |---|---|---|
-| 15 | [My data has no obvious key. How do I find out what identifies a record?](identity-inference/index.md) | Nothing; the graph is written to disk |
-| 16 | [How do I link to a record when the source only knows its alternative identifier?](secondary-identities/index.md) | Nothing; the graph is written to disk |
-| 17 | [Records arrive with different identifiers filled in. How do I still get one vertex per thing?](identity-funnel/index.md) | Nothing; the graph is written to disk |
+| 15 | [My data has no obvious key. How do I find out what identifies a record?](identity-inference/index.md) | Nothing; the graph is written as graph tables |
+| 16 | [How do I link to a record when the source only knows its alternative identifier?](secondary-identities/index.md) | Nothing; the graph is written as graph tables |
+| 17 | [Records arrive with different identifiers filled in. How do I still get one vertex per thing?](identity-funnel/index.md) | Nothing; the graph is written as graph tables |
 | 18 | [Two systems describe the same customers. How do I find the columns that match them?](cross-resource-identity/index.md) | Nothing |
 
 ## Evolution

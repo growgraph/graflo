@@ -18,10 +18,10 @@ from click.testing import CliRunner
 
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.cli.main import graflo as graflo_cli
-from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.data_source.factory import DataSourceFactory
 from graflo.data_source.registry import DataSourceRegistry
-from graflo.db.graflo_backend.connection import GraFloBackendConnection
+from graflo.db.graph_tables.connection import GraphTablesConnection
 from graflo.db.manager import ConnectionManager
 from graflo.hq.graph_engine import GraphEngine
 from graflo.hq.ingestion_parameters import IngestionParams
@@ -38,8 +38,8 @@ from test.bulk.contract import (
 
 
 def _fresh(tmp_path: Path):
-    def fresh(label: str) -> GraFloBackendConfig:
-        return GraFloBackendConfig(output_dir=tmp_path / "db" / label)
+    def fresh(label: str) -> GraphTablesConfig:
+        return GraphTablesConfig(root=tmp_path / "db" / label)
 
     return fresh
 
@@ -63,23 +63,23 @@ def test_an_interrupted_bulk_load_resumes_to_the_same_graph(
 ) -> None:
     store = tmp_path / "store"
     version = emit_version(store, tmp_path / "emit")
-    conf = GraFloBackendConfig(output_dir=tmp_path / "db")
-    real = GraFloBackendConnection.bulk_write_edges
+    conf = GraphTablesConfig(root=tmp_path / "db")
+    real = GraphTablesConnection.bulk_write_edges
 
     def _fail(self, schema, chunk) -> None:
         real(self, schema, chunk)
         raise RuntimeError("connection lost")
 
-    monkeypatch.setattr(GraFloBackendConnection, "bulk_write_edges", _fail)
+    monkeypatch.setattr(GraphTablesConnection, "bulk_write_edges", _fail)
     with pytest.raises(RuntimeError, match="connection lost"):
         GraphEngine().load_version(
             store, conf, mode="bulk", staging_dir=tmp_path / "load"
         )
     assert TablesStore(store).watermark(target_identity(conf)) is None
-    monkeypatch.setattr(GraFloBackendConnection, "bulk_write_edges", real)
+    monkeypatch.setattr(GraphTablesConnection, "bulk_write_edges", real)
     GraphEngine().load_version(store, conf, mode="bulk", staging_dir=tmp_path / "load")
 
-    whole = GraFloBackendConfig(output_dir=tmp_path / "whole")
+    whole = GraphTablesConfig(root=tmp_path / "whole")
     GraphEngine().load_version(
         store, whole, version, mode="bulk", staging_dir=tmp_path / "load2"
     )
@@ -97,21 +97,21 @@ def test_a_version_schema_holds_no_index_a_flavor_generated(tmp_path: Path) -> N
     the whole edge collection instead of per endpoint pair.
     """
     from graflo.hq.tables.load import load_schema
-    from graflo.hq.write_prepare import WriteContext
 
     store = tmp_path / "store"
     version = emit_version(store, tmp_path / "emit")
     assert TablesStore(store).schema(version).db_profile.edge_specs == []
 
     schema = load_schema(TablesStore(store), version, DBType.ARANGO)
-    WriteContext.for_flavor(schema, DBType.ARANGO)
+    resolved = schema.resolve_db_aware(DBType.ARANGO).db_profile
     indexes = [
         index.fields
-        for spec in schema.db_profile.edge_specs
+        for spec in resolved.edge_specs
         for index in spec.indexes
         if index.unique
     ]
     assert indexes and all(fields[:2] == ["_from", "_to"] for fields in indexes)
+    assert schema.db_profile.edge_specs == []
 
 
 def test_a_schema_that_stores_the_same_tables_differently_is_accepted(
@@ -123,7 +123,7 @@ def test_a_schema_that_stores_the_same_tables_differently_is_accepted(
     config["schema"]["db_profile"] = {
         "vertex_indexes": {"Person": [{"fields": ["name"]}]}
     }
-    conf = GraFloBackendConfig(output_dir=tmp_path / "db")
+    conf = GraphTablesConfig(root=tmp_path / "db")
     GraphEngine().load_version(
         store,
         conf,
@@ -141,7 +141,7 @@ def test_a_schema_that_gives_other_tables_is_refused(tmp_path: Path) -> None:
     config = copy.deepcopy(MANIFEST)
     person = config["schema"]["core_schema"]["vertex_config"]["vertices"][0]
     person["properties"].append({"name": "age", "type": "INT"})
-    conf = GraFloBackendConfig(output_dir=tmp_path / "db")
+    conf = GraphTablesConfig(root=tmp_path / "db")
     with pytest.raises(ValueError, match="column 'age' is new"):
         GraphEngine().load_version(
             store,
@@ -161,9 +161,7 @@ def test_a_profile_change_needs_no_rebuild_to_emit(tmp_path: Path) -> None:
     config["schema"]["db_profile"] = {
         "vertex_indexes": {"Person": [{"fields": ["name"]}]}
     }
-    params = IngestionParams(
-        mode="bulk", staging_dir=tmp_path / "emit2", tables=str(store), batch_size=2
-    )
+    params = IngestionParams(mode="bulk", staging_dir=tmp_path / "emit2", batch_size=2)
     registry = DataSourceRegistry()
     registry.register(
         DataSourceFactory.create_in_memory_data_source(
@@ -173,8 +171,8 @@ def test_a_profile_change_needs_no_rebuild_to_emit(tmp_path: Path) -> None:
     )
     manifest = GraphManifest.from_config(json.loads(json.dumps(config)))
     manifest.finish_init()
-    GraphEngine(target_db_flavor=DBType.GRAFLO_BACKEND).ingest(
-        manifest, None, params, data_source_registry=registry
+    GraphEngine(target_db_flavor=DBType.GRAPH_TABLES).ingest(
+        manifest, GraphTablesConfig(root=store), params, data_source_registry=registry
     )
     second = TablesStore(store).latest()
     assert second is not None and second != first
@@ -188,7 +186,7 @@ def test_a_profile_change_needs_no_rebuild_to_emit(tmp_path: Path) -> None:
 def test_a_completed_load_records_the_version_the_target_holds(tmp_path: Path) -> None:
     store = tmp_path / "store"
     version = emit_version(store, tmp_path / "emit")
-    conf = GraFloBackendConfig(output_dir=tmp_path / "db")
+    conf = GraphTablesConfig(root=tmp_path / "db")
     GraphEngine().load_version(store, conf, mode="bulk", staging_dir=tmp_path / "load")
 
     mark = TablesStore(store).watermark(target_identity(conf))
@@ -218,14 +216,14 @@ def test_a_staging_directory_loads_one_version(tmp_path: Path) -> None:
     store = tmp_path / "store"
     first = emit_version(store, tmp_path / "emit1")
     second = emit_version(store, tmp_path / "emit2")
-    conf = GraFloBackendConfig(output_dir=tmp_path / "db")
+    conf = GraphTablesConfig(root=tmp_path / "db")
     GraphEngine().load_version(
         store, conf, first, mode="bulk", staging_dir=tmp_path / "load"
     )
     with pytest.raises(ValueError, match="needs its own directory"):
         GraphEngine().load_version(
             store,
-            GraFloBackendConfig(output_dir=tmp_path / "db2"),
+            GraphTablesConfig(root=tmp_path / "db2"),
             second,
             mode="bulk",
             staging_dir=tmp_path / "load",
@@ -235,7 +233,7 @@ def test_a_staging_directory_loads_one_version(tmp_path: Path) -> None:
 def test_mode_options_are_checked(tmp_path: Path) -> None:
     store = tmp_path / "store"
     emit_version(store, tmp_path / "emit")
-    conf = GraFloBackendConfig(output_dir=tmp_path / "db")
+    conf = GraphTablesConfig(root=tmp_path / "db")
     with pytest.raises(ValueError, match="staging directory"):
         GraphEngine().load_version(store, conf, mode="bulk")
     with pytest.raises(ValueError, match="for a bulk load"):
@@ -304,16 +302,18 @@ def test_reserved_fields_are_loaded_as_the_version_holds_them(
     params = IngestionParams(
         mode="bulk",
         staging_dir=tmp_path / "emit",
-        tables=str(tmp_path / "store"),
         stamp_for=lambda _, record: {"access_zones": [zone[record["channel"]]]},
     )
     manifest = GraphManifest.from_config(json.loads(json.dumps(STAMPED)))
     manifest.finish_init()
-    GraphEngine(target_db_flavor=DBType.GRAFLO_BACKEND).ingest(
-        manifest, None, params, data_source_registry=registry
+    GraphEngine(target_db_flavor=DBType.GRAPH_TABLES).ingest(
+        manifest,
+        GraphTablesConfig(root=tmp_path / "store"),
+        params,
+        data_source_registry=registry,
     )
 
-    conf = GraFloBackendConfig(output_dir=tmp_path / "db")
+    conf = GraphTablesConfig(root=tmp_path / "db")
     engine = GraphEngine()
     if mode == "upsert":
         engine.define_schema(manifest, conf)
@@ -335,9 +335,7 @@ def test_the_cli_loads_a_version(tmp_path: Path) -> None:
     version = emit_version(store, tmp_path / "emit")
     db = tmp_path / "db"
     conn = tmp_path / "conn.yaml"
-    conn.write_text(
-        yaml.safe_dump({"db_type": "graflo_backend", "output_dir": str(db)})
-    )
+    conn.write_text(yaml.safe_dump({"db_type": "graph_tables", "root": str(db)}))
     result = CliRunner().invoke(
         graflo_cli,
         [
@@ -355,7 +353,7 @@ def test_the_cli_loads_a_version(tmp_path: Path) -> None:
     assert version in result.output
     # The load resolved the target's namespace from the schema before recording it.
     mark = TablesStore(store).watermark(
-        target_identity(GraFloBackendConfig(output_dir=db, database="bulk_contract"))
+        target_identity(GraphTablesConfig(root=db, database="bulk_contract"))
     )
     assert mark is not None and mark.snapshot == version
 

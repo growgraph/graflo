@@ -291,7 +291,7 @@ def index_rules(schema: Schema) -> list[tuple[str, Index, bool, bool]]:
         )
         if relation is None:
             continue
-        for index in schema.db_profile.edge_secondary_indexes(edge.edge_id):
+        for index in db.db_profile.edge_secondary_indexes(edge.edge_id):
             rules.append((relation, index, False, False))
     return rules
 

@@ -5,9 +5,9 @@ casting rows through an ingestion resource. The schema is defined on the
 target first, and an existing definition is reused. Edges whose endpoint is
 known only by a secondary identity (:class:`PendingEdge`) are looked up in the
 target after the container is written, so an endpoint the container itself
-carries is found. Everything is upserted by identity through :class:`DBWriter`, so writing the same container twice leaves the
-database as it was after the first write. The file backend is the exception:
-it appends.
+carries is found. Everything is upserted by identity through :class:`DBWriter`,
+so writing the same container twice leaves the database as it was after the
+first write.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.physical_keys import PhysicalKeys
 from graflo.connections.onto import DBConfig
 from graflo.db.conn import SchemaExistsError
-from graflo.db.manager import ConnectionManager
+from graflo.db.manager import ConnectionManager, write_run
 from graflo.hq.db_writer import DBWriter
 from graflo.hq.endpoint_resolve import resolve_edge_endpoints
 from graflo.hq.graph_engine import GraphEngine
@@ -71,7 +71,13 @@ def _copy_row(row: Any) -> Any:
 
 
 def define_schema(schema: Schema, conn_conf: DBConfig, recreate: bool) -> bool:
-    """Define *schema* on the target, or reuse its definition; True when defined."""
+    """Define *schema* on the target, or reuse its definition; True when defined.
+
+    Points *schema* at the target's flavor, for the writes that follow: callers
+    pass a copy they own.
+    """
+    schema.db_profile.db_flavor = conn_conf.connection_type
+    schema.finish_init()
     manifest = GraphManifest(
         graph_schema=schema, ingestion_model=IngestionModel(resources=[])
     )
@@ -80,8 +86,6 @@ def define_schema(schema: Schema, conn_conf: DBConfig, recreate: bool) -> bool:
             manifest=manifest, target_db_config=conn_conf, recreate_schema=recreate
         )
     except SchemaExistsError:
-        schema.db_profile.db_flavor = conn_conf.connection_type
-        schema.finish_init()
         return False
     return True
 
@@ -234,28 +238,29 @@ async def write_container(
     resolved: dict[EdgeId, list[Any]] = {}
     resolved_count = unresolved_count = 0
     writer = DBWriter(schema=schema, ingestion_model=ingestion_model)
-    try:
-        await writer.write(
-            gc=to_write,
-            conn_conf=conn_conf,
-            resource_name=None,
-            stamp=stamp,
-            guard=guard,
-        )
-        if pending:
-            resolved, resolved_count, unresolved_count = await asyncio.to_thread(
-                _resolve_pending, schema, conn_conf, pending, ambiguity, guard
+    with write_run(conn_conf, schema):
+        try:
+            await writer.write(
+                gc=to_write,
+                conn_conf=conn_conf,
+                resource_name=None,
+                stamp=stamp,
+                guard=guard,
             )
-            if resolved:
-                await writer.write(
-                    gc=GraphContainer(edges=dict(resolved)),
-                    conn_conf=conn_conf,
-                    resource_name=None,
-                    stamp=stamp,
-                    guard=guard,
+            if pending:
+                resolved, resolved_count, unresolved_count = await asyncio.to_thread(
+                    _resolve_pending, schema, conn_conf, pending, ambiguity, guard
                 )
-    finally:
-        writer.close()
+                if resolved:
+                    await writer.write(
+                        gc=GraphContainer(edges=dict(resolved)),
+                        conn_conf=conn_conf,
+                        resource_name=None,
+                        stamp=stamp,
+                        guard=guard,
+                    )
+        finally:
+            writer.close()
 
     edges: dict[str, int] = {}
     for source in (to_write.edges, resolved):

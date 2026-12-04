@@ -21,6 +21,7 @@ from pydantic import Field as PydanticField
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.graph_types.identifiers import EdgeId
+from graflo.architecture.schema.db_aware import relationship_merge_properties
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.vertex import Field, IdentityMode
@@ -30,7 +31,7 @@ from graflo.onto import DBType
 from graflo.util.typed_values import edge_key, encode, typed_key
 
 #: The flavor tables are staged under: logical names, no database conventions.
-NEUTRAL_FLAVOR = DBType.GRAFLO_BACKEND
+NEUTRAL_FLAVOR = DBType.GRAPH_TABLES
 
 KEY = "_key"
 HASH = "_hash"
@@ -38,6 +39,29 @@ SOURCE_PREFIX = "_src_"
 TARGET_PREFIX = "_dst_"
 
 ColumnRole = Literal["identity", "property", "source", "target", "key", "hash"]
+
+
+def version_schema_hash(schema: Schema) -> str:
+    """The hash ``snapshot.yaml`` records for a version's schema (graph and profile)."""
+    return suthing.stable_hash(
+        {
+            "core_schema": schema.core_schema.to_minimal_canonical_dict(),
+            "db_profile": schema.db_profile.to_minimal_canonical_dict(),
+        }
+    )
+
+
+def edge_identity_fields(edge: Edge) -> list[str]:
+    """The fields that, with its endpoints, key a row of *edge*'s table.
+
+    The edge's first ``identities`` key less ``relation``: a table holds the
+    edges of one relation, so the relation keys nothing more.
+    """
+    return [
+        f
+        for f in relationship_merge_properties(edge, NEUTRAL_FLAVOR)
+        if f != "relation"
+    ]
 
 
 class ReservedFieldError(ValueError):
@@ -176,9 +200,7 @@ def tables_contract(schema: Schema) -> TablesContract:
     Raises:
         ReservedFieldError: A vertex or edge declares a field with a reserved name.
     """
-    # On a copy: resolving for the schema's own flavor writes generated indexes
-    # into its profile.
-    db_aware = schema.model_copy(deep=True).resolve_db_aware(NEUTRAL_FLAVOR)
+    db_aware = schema.resolve_db_aware(NEUTRAL_FLAVOR)
     vc = db_aware.vertex_config
     ec = db_aware.edge_config
     vertices: dict[str, VertexTableContract] = {}
@@ -210,9 +232,7 @@ def tables_contract(schema: Schema) -> TablesContract:
         vertices[contract.name] = contract
     edges: dict[str, EdgeTableContract] = {}
     for edge in ec.edges:
-        contract = _edge_contract(
-            edge, vertices, list(ec.relationship_merge_property_names(edge))
-        )
+        contract = _edge_contract(edge, vertices, edge_identity_fields(edge))
         edges[contract.name] = contract
     return TablesContract(vertices=vertices, edges=edges)
 
@@ -306,6 +326,35 @@ def contract_differences(found: TablesContract, expected: TablesContract) -> lis
     return out
 
 
+def typed_like(untyped: TablesContract, typed: TablesContract) -> TablesContract:
+    """*untyped* with each column it leaves untyped given *typed*'s type for it.
+
+    A version's column has no type only when the version holds no value in
+    it, so any type a later run gives the column agrees with it.
+    """
+
+    def fill(table: Any, other: Any) -> Any:
+        if other is None:
+            return table
+        types = {c.name: c.type for c in other.columns}
+        columns = [
+            c.model_copy(update={"type": types.get(c.name)})
+            if c.type is None and types.get(c.name) is not None
+            else c
+            for c in table.columns
+        ]
+        return table.model_copy(update={"columns": columns})
+
+    return untyped.model_copy(
+        update={
+            "vertices": {
+                n: fill(t, typed.vertices.get(n)) for n, t in untyped.vertices.items()
+            },
+            "edges": {n: fill(t, typed.edges.get(n)) for n, t in untyped.edges.items()},
+        }
+    )
+
+
 # -- helpers -----------------------------------------------------------------
 
 
@@ -360,10 +409,12 @@ def _edge_contract(
         )
         for f in identity
     ]
+    # ``relation``, declared as a property when an identity names it, is the
+    # table's own relation: never a column.
     columns += [
         Column(name=f.name, type=column_type(f), role="property")
         for f in edge.properties
-        if f.name not in identity
+        if f.name not in identity and f.name != "relation"
     ]
     columns += _reserved_columns()
     return EdgeTableContract(

@@ -530,7 +530,7 @@ def _routed_manifest(base_url: str):
 
 
 def test_an_enumerated_connector_feeds_one_router_end_to_end(api: _Server, tmp_path):
-    from graflo.connections.graflo_backend import GraFloBackendConfig
+    from graflo.connections.graph_tables import GraphTablesConfig
     from graflo.db.manager import ConnectionManager
     from graflo.hq.graph_engine import GraphEngine
     from graflo.hq.ingestion_parameters import IngestionParams
@@ -541,8 +541,8 @@ def test_an_enumerated_connector_feeds_one_router_end_to_end(api: _Server, tmp_p
     registry = RegistryBuilder(
         manifest.require_schema(), manifest.require_ingestion_model()
     ).build(manifest.require_bindings(), params, provider, strict=True)
-    backend = GraFloBackendConfig(output_dir=tmp_path)
-    engine = GraphEngine(target_db_flavor=DBType.GRAFLO_BACKEND)
+    backend = GraphTablesConfig(root=tmp_path)
+    engine = GraphEngine(target_db_flavor=DBType.GRAPH_TABLES)
     engine.define_schema(manifest=manifest, target_db_config=backend)
     engine.ingest(
         manifest=manifest,

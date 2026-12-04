@@ -6,7 +6,7 @@ The package is layered (low to high):
     L1  filter, architecture.graph_types
     L2  architecture.schema
     L3  connections (configs), architecture.contract
-    L4  architecture.pipeline, architecture.backend, architecture.evolution,
+    L4  architecture.pipeline, architecture.evolution,
         data_source, connections.provider
     L5  db, object_storage
     L6  hq, migrate, rdf, interop, plot, cli
@@ -65,7 +65,6 @@ LAYERS: dict[str, int] = {
     # default and quietly let a conformance check reach a driver.
     "graflo.architecture.profile": 3,
     "graflo.architecture.pipeline": 4,
-    "graflo.architecture.backend": 4,
     "graflo.architecture.tables": 4,  # graph tables: layout, manifest, column contract
     "graflo.architecture.evolution": 4,
     "graflo.architecture.util": 1,  # helpers over graph_types only

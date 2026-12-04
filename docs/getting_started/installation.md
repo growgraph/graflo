@@ -8,7 +8,7 @@ where to get a database to load into.
 
 - Python 3.12 or newer.
 - A graph database to load into, unless you use Grafeo, which runs inside your
-  Python process, or the file backend, which writes the graph to a directory. See [Get a database](#get-a-database) below.
+  Python process, or graph tables, which write the graph as Parquet files. See [Get a database](#get-a-database) below.
 
 ## Install the package
 
@@ -38,8 +38,8 @@ uv sync --extra all
 ## Databases and sources
 
 A plain `pip install graflo` holds the manifest, the ingestion pipeline, file,
-REST API and RDF file sources, the file backend and TigerGraph, whose client is
-plain HTTP. Every other database and source needs its extra; without it,
+REST API and RDF file sources, and TigerGraph, whose client is plain HTTP.
+Graph tables need the `bulk` extra. Every other database and source needs its extra; without it,
 connecting raises an error naming the extra to install.
 
 | Extra | What it adds |
@@ -112,12 +112,12 @@ SeaweedFS as object storage.
 explains how to start one or all of them; the examples read their connection
 settings from those containers.
 
-If you do not want to run a database server, use Grafeo or the file backend.
+If you do not want to run a database server, use Grafeo or graph tables.
 Grafeo is a graph database that runs inside your Python process, from a file or
-from memory, with nothing to install but `graflo[grafeo]`. The file backend
-writes the graph to a directory, and you can load it into a database later. The
-[file backend example (14)](../examples/file-backend-export/index.md) shows
-how.
+from memory, with nothing to install but `graflo[grafeo]`. Graph tables write
+the graph as versioned Parquet files (`graflo[bulk]`), which you can query with
+any engine that reads Parquet and load into a database later. The
+[graph tables example (14)](../examples/graph-tables/index.md) shows how.
 
 ## What to read next
 

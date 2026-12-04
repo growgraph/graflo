@@ -34,7 +34,7 @@ _LIST_NATIVE_DBS: frozenset[DBType] = frozenset(
         DBType.GRAFEO,
         DBType.ARANGO,
         DBType.POSTGRES,
-        DBType.GRAFLO_BACKEND,
+        DBType.GRAPH_TABLES,
     }
 )
 
@@ -105,7 +105,7 @@ class UnsupportedIndexKindError(ValueError):
 
 #: Index kinds each backend's DDL builds, beyond a plain index. A plain index
 #: (``persistent``, and its ArangoDB-era aliases ``hash`` and ``skiplist``) is
-#: built everywhere an index is built; the file backend builds none, and has no
+#: built everywhere an index is built; a graph-tables store builds none, and has no
 #: queries for one to serve.
 _INDEX_KINDS_BUILT: dict[DBType, frozenset[IndexType]] = {
     DBType.ARANGO: frozenset({IndexType.FULLTEXT}),
@@ -122,7 +122,7 @@ def assert_index_kind_supported(db_type: DBType, index: Index, owner: str) -> No
     A kind the target cannot build would otherwise become a plain index, so a
     full-text search declared in the schema would silently match nothing.
     """
-    if db_type == DBType.GRAFLO_BACKEND or index.type in _PLAIN_INDEX_KINDS:
+    if db_type == DBType.GRAPH_TABLES or index.type in _PLAIN_INDEX_KINDS:
         return
     if index.type in _INDEX_KINDS_BUILT.get(db_type, frozenset()):
         return

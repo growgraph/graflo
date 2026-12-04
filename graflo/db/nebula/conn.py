@@ -169,17 +169,23 @@ def tag_index_specs(
 
 
 def edge_index_specs(edges: list[Edge], schema: Schema | None) -> list[IndexSpec]:
-    """The declared edge indexes of *edges*, each index once."""
+    """The edge indexes of *edges* on NebulaGraph, each index once.
+
+    Declared indexes, plus those the edges' ``identities`` compile to.
+    """
     specs: list[IndexSpec] = []
     seen: set[str] = set()
+    profile = (
+        schema.resolve_db_aware(DBType.NEBULA).db_profile
+        if schema is not None
+        else None
+    )
     for edge in edges:
         rel = edge_type_name(edge)
-        declared = (
-            schema.db_profile.edge_secondary_indexes(edge.edge_id)
-            if schema is not None
-            else []
+        indexes = (
+            profile.edge_secondary_indexes(edge.edge_id) if profile is not None else []
         )
-        for idx in declared:
+        for idx in indexes:
             key = [str(f) for f in idx.fields]
             name = f"idx_{rel}_{'_'.join(key)}"
             if name in seen:

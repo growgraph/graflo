@@ -11,13 +11,13 @@ from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
-from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.connections.onto import Neo4jConfig
 from graflo.db.arango.conn import ArangoConnection
-from graflo.db.conn import ConnectionCapability
+from graflo.db.conn import Connection, ConnectionCapability
 from graflo.db.cypher.delete import delete_nodes_query, delete_relationships_query
 from graflo.db.falkordb.conn import FalkordbConnection
-from graflo.db.graflo_backend.connection import GraFloBackendConnection
+from graflo.db.graph_tables.connection import GraphTablesConnection
 from graflo.db.manager import ConnectionManager
 from graflo.db.memgraph.conn import MemgraphConnection
 from graflo.db.neo4j.conn import Neo4jConnection
@@ -39,14 +39,13 @@ def test_the_backends_that_delete() -> None:
         DBType.POSTGRES,
         DBType.NEBULA,
         DBType.GRAFEO,
+        DBType.GRAPH_TABLES,
     }
 
 
 def test_a_backend_without_it_says_so() -> None:
     with pytest.raises(NotImplementedError, match="deleting vertices"):
-        GraFloBackendConnection.delete_vertices(
-            cast(Any, object()), "t", [{"id": 1}], ("id",)
-        )
+        Connection.delete_vertices(cast(Any, object()), "t", [{"id": 1}], ("id",))
 
 
 # -- Cypher ---------------------------------------------------------------------
@@ -435,8 +434,11 @@ def test_a_dry_run_removes_nothing(recorded: _Recorder) -> None:
     assert recorded.calls == []
 
 
-def test_the_file_backend_is_refused_before_anything_is_opened(tmp_path) -> None:
+def test_a_target_that_cannot_delete_is_refused_before_anything_is_opened(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setattr(GraphTablesConnection, "supports_instance_delete", False)
     with pytest.raises(ValueError, match="deleting vertices and edges"):
         _writer().delete_vertices(
-            GraFloBackendConfig(output_dir=tmp_path), "person", [{"pid": 7}]
+            GraphTablesConfig(root=tmp_path), "person", [{"pid": 7}]
         )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from collections import Counter
 from typing import TYPE_CHECKING
 
@@ -99,6 +100,17 @@ class IngestionModel(ConfigBaseModel):
         if duplicates:
             raise ValueError(f"Duplicate ingestion transform names found: {duplicates}")
         return {t.name: t for t in self.transforms if t.name is not None}
+
+    def config_copy(self) -> IngestionModel:
+        """A copy of the declared model, holding no runtimes.
+
+        A run builds its runtimes on its own copy (:meth:`finish_init`), so
+        runs sharing a model never see each other's flavor, scope or schema.
+        """
+        fields = {
+            name: copy.deepcopy(getattr(self, name)) for name in type(self).model_fields
+        }
+        return type(self).model_validate(fields)
 
     def normalize(self, core_schema: CoreSchema) -> None:
         """Bring the model, and the edges its weights write, to normal form. Idempotent.

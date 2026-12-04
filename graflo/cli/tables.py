@@ -436,6 +436,36 @@ def bundle(
         click.echo(f"  {step}")
 
 
+@tables.command()
+@_store_argument
+@click.option(
+    "--run",
+    "run",
+    required=True,
+    help="The run holding the lock, as the refusal names it.",
+)
+def unlock(root: str, run: str, storage_path: pathlib.Path | None) -> None:
+    """Clear the lock of a run that died holding it.
+
+    A run holds the store's lock while it writes a version and releases it
+    when it ends; a process killed mid-run leaves it behind, and the next run
+    is refused naming it. Clear it only when that run is no longer running.
+
+    Example:
+        graflo tables unlock /data/graph --run 20261204T101500Z-3f9a
+    """
+    from graflo.hq.tables.lock import unlock as clear
+
+    store = _existing_store(root, storage_path)
+    try:
+        cleared = clear(store, run)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(
+        f"cleared the lock of run {cleared.run} (host {cleared.host}, pid {cleared.pid})"
+    )
+
+
 def _target(path: pathlib.Path) -> DBConfig:
     conn_conf = DBConfig.from_dict(FileHandle.load(path))
     if not conn_conf.can_be_target():

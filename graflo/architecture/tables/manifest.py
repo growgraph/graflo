@@ -107,7 +107,7 @@ class RunScope(ConfigBaseModel):
 class RunInfo(ConfigBaseModel):
     """The run that produced a version."""
 
-    kind: Literal["bulk", "export"]
+    kind: Literal["bulk", "export", "upsert"]
     scope: RunScope = PydanticField(default_factory=RunScope)
 
 

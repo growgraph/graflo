@@ -33,7 +33,7 @@ ALL_BACKENDS: tuple[str, ...] = (
     "postgres",
     "nebula",
     "tigergraph",
-    "graflo_backend",
+    "graph_tables",
     "grafeo",
 )
 
@@ -89,7 +89,7 @@ def config_for(
     *,
     space: str,
     tmp_path_factory: pytest.TempPathFactory | None = None,
-    output_dir: Path | None = None,
+    root: Path | None = None,
 ) -> Any:
     """Build a live connection config for *flavor*, namespaced to *space*.
 
@@ -106,9 +106,9 @@ def config_for(
     Args:
         flavor: One of :data:`ALL_BACKENDS`.
         space: Namespace to isolate this suite in.
-        tmp_path_factory: Required for ``graflo_backend`` unless *output_dir*
-            is given; ignored by every other flavor.
-        output_dir: Explicit on-disk root for ``graflo_backend``.
+        tmp_path_factory: Required for ``graph_tables`` unless *root* is
+            given; ignored by every other flavor.
+        root: Explicit store root for ``graph_tables``.
 
     Returns:
         A ``DBConfig`` subclass instance for *flavor*.
@@ -150,16 +150,14 @@ def config_for(
         config = TigergraphConfig.from_docker_env()
         config.database = space
         return config
-    if flavor == "graflo_backend":
-        from graflo.connections.graflo_backend import GraFloBackendConfig
+    if flavor == "graph_tables":
+        from graflo.connections.graph_tables import GraphTablesConfig
 
-        if output_dir is None:
+        if root is None:
             if tmp_path_factory is None:
-                raise ValueError(
-                    "graflo_backend needs either output_dir or tmp_path_factory"
-                )
-            output_dir = tmp_path_factory.mktemp(space)
-        return GraFloBackendConfig(output_dir=output_dir)
+                raise ValueError("graph_tables needs either root or tmp_path_factory")
+            root = tmp_path_factory.mktemp(space)
+        return GraphTablesConfig(root=root)
     if flavor == "grafeo":
         from graflo.connections.grafeo import GrafeoConfig
 

@@ -26,13 +26,11 @@ from suthing import FileHandle
 
 from graflo.architecture.contract.bindings import Bindings
 from graflo.architecture.contract.manifest import GraphManifest
-from graflo.cli.tables import store_root
 from graflo.connections.onto import DBConfig
 from graflo.data_source.factory import DataSourceFactory
 from graflo.data_source.registry import DataSourceRegistry
 from graflo.hq.graph_engine import GraphEngine
 from graflo.hq.ingestion_parameters import IngestionParams
-from graflo.onto import DBType
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +40,7 @@ logger = logging.getLogger(__name__)
     "--db-config-path",
     type=click.Path(exists=True, path_type=pathlib.Path),
     default=None,
-    help="The target database; required unless --tables is given.",
+    help="The target: a database, or a graph-tables store (db_type: graph_tables).",
 )
 @click.option(
     "--schema-path",
@@ -123,25 +121,25 @@ logger = logging.getLogger(__name__)
     "FalkorDB; needs the `bulk` extra and --staging-dir).",
 )
 @click.option(
-    "--tables",
-    default=None,
-    help="With --bulk: write the run as a new version of the graph-tables store "
-    "at this root (a directory or an s3:// URL), on top of its latest version. "
-    "With --db-config-path too, then apply it to that target, from the version "
-    "the store records it holds.",
-)
-@click.option(
-    "--tables-storage-path",
-    type=click.Path(exists=True, dir_okay=False, path_type=pathlib.Path),
-    default=None,
-    help="A files connection (YAML: endpoint_url, region, access_key_id, "
-    "secret_access_key) for an s3:// --tables root.",
-)
-@click.option(
     "--rebuild",
     default=False,
     is_flag=True,
-    help="With --tables: write a version with no parent, holding this run alone.",
+    help="Into a graph-tables store: write a version with no parent, holding "
+    "this run alone.",
+)
+@click.option(
+    "--commit-every-batches",
+    type=int,
+    default=None,
+    help="Into a graph-tables store, upsert or sync: also write a version "
+    "every this many batches (for a stream).",
+)
+@click.option(
+    "--commit-every-seconds",
+    type=float,
+    default=None,
+    help="Into a graph-tables store, upsert or sync: also write a version "
+    "when this many seconds have passed since the last one.",
 )
 def ingest(
     db_config_path: pathlib.Path | None,
@@ -159,9 +157,9 @@ def ingest(
     bulk: bool,
     staging_dir: pathlib.Path | None,
     sync: bool,
-    tables: str | None,
-    tables_storage_path: pathlib.Path | None,
     rebuild: bool,
+    commit_every_batches: int | None,
+    commit_every_seconds: float | None,
 ) -> None:
     """Ingest data into a graph database.
 
@@ -198,18 +196,14 @@ def ingest(
     manifest.require_schema()
     manifest.require_ingestion_model()
 
-    if tables is None and tables_storage_path is not None:
-        raise click.UsageError("--tables-storage-path needs --tables")
-    if tables is None and db_config_path is None:
-        raise click.UsageError("--db-config-path is required unless --tables is given")
-    conn_conf: DBConfig | None = None
-    if db_config_path is not None:
-        conn_conf = DBConfig.from_dict(FileHandle.load(db_config_path))
-        if not conn_conf.can_be_target():
-            raise click.UsageError(
-                f"--db-config-path names a {conn_conf.connection_type.value} "
-                "connection, which cannot be a target."
-            )
+    if db_config_path is None:
+        raise click.UsageError("--db-config-path is required")
+    conn_conf = DBConfig.from_dict(FileHandle.load(db_config_path))
+    if not conn_conf.can_be_target():
+        raise click.UsageError(
+            f"--db-config-path names a {conn_conf.connection_type.value} "
+            "connection, which cannot be a target."
+        )
 
     if resource_connector_config_path is not None:
         bindings = Bindings.from_dict(FileHandle.load(resource_connector_config_path))
@@ -218,12 +212,7 @@ def ingest(
     else:
         bindings = Bindings()
 
-    # A version is written under the neutral flavor, the file backend's.
-    engine = GraphEngine(
-        target_db_flavor=DBType.GRAFLO_BACKEND
-        if conn_conf is None or tables is not None
-        else conn_conf.connection_type
-    )
+    engine = GraphEngine(target_db_flavor=conn_conf.connection_type)
 
     if bulk and sync:
         raise click.UsageError("--bulk and --sync are exclusive")
@@ -236,8 +225,9 @@ def ingest(
         ingestion_params = IngestionParams(
             mode=mode,
             staging_dir=staging_dir,
-            tables=None if tables is None else store_root(tables, tables_storage_path),
             rebuild=rebuild,
+            commit_every_batches=commit_every_batches,
+            commit_every_seconds=commit_every_seconds,
             n_cores=n_cores,
             batch_size=batch_size,
             init_only=init_only,
@@ -249,7 +239,7 @@ def ingest(
         raise click.UsageError(str(exc)) from exc
 
     # Define schema first (if recreate_schema is requested); a bulk run does it itself.
-    if (fresh_start or init_only) and mode != "bulk" and conn_conf is not None:
+    if (fresh_start or init_only) and mode != "bulk":
         engine.define_schema(
             manifest=manifest,
             target_db_config=conn_conf,

@@ -13,8 +13,8 @@ from graflo.architecture.evolution import apply_evolution
 from graflo.architecture.evolution.aspects import LiftSpec, plan_lift
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.schema.document import Schema
-from graflo.connections.graflo_backend import GraFloBackendConfig
-from graflo.db.graflo_backend.connection import GraFloBackendConnection
+from graflo.connections.graph_tables import GraphTablesConfig
+from graflo.db.graph_tables.connection import GraphTablesConnection
 from graflo.db.manager import ConnectionManager
 from graflo.filter.onto import ComparisonOperator, FilterExpression
 from graflo.hq.container_write import write_container
@@ -141,7 +141,7 @@ RECORDS = [
 ]
 
 
-def _write(conf: GraFloBackendConfig, schema: Schema, runs: list[str]) -> None:
+def _write(conf: GraphTablesConfig, schema: Schema, runs: list[str]) -> None:
     """The entities, the records, the stated ``runs`` edges and the statements."""
     graph = GraphContainer(
         vertices={
@@ -195,7 +195,7 @@ def test_a_statement_about_an_undeclared_type_is_refused() -> None:
 
 
 def test_statements_read_back_whole_and_about_one_entity(tmp_path) -> None:
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     schema = _schema()
     _write(conf, schema, ["R-3.1"])
     with ConnectionManager(connection_config=conf) as conn:
@@ -249,33 +249,26 @@ def _stored_runs(monkeypatch, rids: list[str]) -> None:
     monkeypatch.setattr(reconcile_module, "stored_edges", stored)
 
 
-def test_reconcile_on_a_graph_that_cannot_delete_keeps_and_rewrites(
+def test_reconcile_on_a_graph_that_cannot_delete_refuses_a_replace_edge(
     tmp_path, monkeypatch
 ) -> None:
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     schema = _schema()
     _write(conf, schema, [])
+    # Without deleting, a target cannot keep a replace edge single-valued.
+    monkeypatch.setattr(GraphTablesConnection, "supports_instance_delete", False)
     # The corrected 3.1 and the pending 3.2 are stored; 3.0 is not.
     _stored_runs(monkeypatch, ["R-3.1", "R-3.2", "R-9.9"])
-    report = asyncio.run(reconcile(schema, conf))
-    assert report.as_of == _t(16, 9)
-    assert report.statements == 4
-    assert (report.removed, report.kept, report.written) == (
-        {},
-        {"runs": 2},
-        {"runs": 1},
-    )
+    with pytest.raises(ValueError, match="merge 'replace' holds one target"):
+        asyncio.run(reconcile(schema, conf))
     with ConnectionManager(connection_config=conf) as conn:
-        targets = [
-            row[1]["rid"] for row in conn.fetch_all_edges("Unit", "Release", "runs")
-        ]
-    assert targets[-1:] == ["R-3.0"]
+        assert conn.fetch_all_edges("Unit", "Release", "runs") == []
 
 
 def test_reconcile_deletes_what_does_not_hold_and_restores_a_due_plan(
     tmp_path, monkeypatch
 ) -> None:
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     schema = _schema()
     _write(conf, schema, [])
     deleted: list[Any] = []
@@ -286,7 +279,7 @@ def test_reconcile_deletes_what_does_not_hold_and_restores_a_due_plan(
             for edge, pairs in deletes
         )
 
-    monkeypatch.setattr(GraFloBackendConnection, "supports_instance_delete", True)
+    monkeypatch.setattr(GraphTablesConnection, "supports_instance_delete", True)
     monkeypatch.setattr(reconcile_module, "_delete", _delete)
     _stored_runs(monkeypatch, ["R-3.1", "R-3.0", "R-3.2", "R-9.9"])
     report = asyncio.run(reconcile(schema, conf))
@@ -305,7 +298,7 @@ def test_reconcile_deletes_what_does_not_hold_and_restores_a_due_plan(
 def test_a_written_value_is_visible_where_its_statements_are(
     tmp_path, monkeypatch
 ) -> None:
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     base = _schema()
     manifest = GraphManifest(graph_schema=base)
     manifest.finish_init()
@@ -382,7 +375,7 @@ def test_a_written_value_is_visible_where_its_statements_are(
 
 
 def test_an_exclusive_value_the_stored_graph_refuses_is_reported(tmp_path) -> None:
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     manifest = GraphManifest.from_config(
         {
             "schema": {
@@ -461,7 +454,7 @@ def test_an_exclusive_value_the_stored_graph_refuses_is_reported(tmp_path) -> No
 
 
 def test_a_schema_without_statements_reads_and_reconciles_nothing(tmp_path) -> None:
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     plain = Schema.model_validate(
         {
             "metadata": {"name": "plain", "version": "1.0.0"},

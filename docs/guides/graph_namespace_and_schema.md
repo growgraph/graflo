@@ -60,7 +60,7 @@ print(manifest.require_schema().effective_namespace(DBType.ARANGO))
 ```
 
 On PostgreSQL the namespace is the SQL schema named by the config's
-`schema_name` (default `public`). A file backend writes to its `output_dir`.
+`schema_name` (default `public`). A graph-tables store writes under its `root`.
 
 ### 2. Pin the name
 

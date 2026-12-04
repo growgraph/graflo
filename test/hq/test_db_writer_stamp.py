@@ -7,7 +7,6 @@ from typing import Any, cast
 
 import pytest
 
-from graflo.architecture.backend.fold import fold_vertices
 from graflo.architecture.contract.ingestion import IngestionModel
 from graflo.architecture.graph_types import GraphContainer
 from graflo.architecture.graph_types.merge import fuse_doc_basis
@@ -20,6 +19,7 @@ from graflo.db.manager import ConnectionManager
 from graflo.db.neo4j.conn import Neo4jConnection
 from graflo.hq.db_writer import DBWriter, apply_stamp, refuse_reserved_attributes
 from graflo.onto import DBType
+from test.reference_fold import fold_vertices
 
 ZONES = "access_zones"
 

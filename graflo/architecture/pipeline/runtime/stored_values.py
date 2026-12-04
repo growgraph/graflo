@@ -44,7 +44,9 @@ def store_doc(doc: dict[str, Any], typed: Mapping[str, Field], owner: str) -> No
         try:
             doc[name] = stored_value(value, field)
         except ValueError as exc:
-            raise FieldValueError(f"{owner}, field {name!r}: {exc}") from None
+            # Coercion messages open with the field name, given here already.
+            reason = str(exc).removeprefix(f"{name}: ")
+            raise FieldValueError(f"{owner}, field {name!r}: {reason}") from None
 
 
 class StoredForms:

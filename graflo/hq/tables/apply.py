@@ -122,7 +122,7 @@ def apply_diff(
             delete vertices and edges.
     """
     from graflo.db.conn import ConnectionCapability
-    from graflo.db.manager import ConnectionManager
+    from graflo.db.manager import ConnectionManager, write_run
 
     differences = version_differences(store, a, b)
     if differences:
@@ -136,31 +136,39 @@ def apply_diff(
     con = store.connect()
     writer = _copy_writer(schema)
     try:
-        joins = table_joins(store, a, b)
-        for join in joins:
-            changes = join.counts(con)
-            (diff.vertices if join.kind == "vertex" else diff.edges)[join.name] = (
-                changes
-            )
-        changed = [
-            join
-            for join in joins
-            if (diff.vertices if join.kind == "vertex" else diff.edges)[
-                join.name
-            ].changed
-        ]
-        asyncio.run(
-            _write(writer, conn_conf, _upserts(con, changed, "vertex", batch_size))
-        )
-        asyncio.run(
-            _write(writer, conn_conf, _upserts(con, changed, "edge", batch_size))
-        )
-        _delete_edges(con, writer, conn_conf, schema, joins, diff, batch_size)
-        _delete_vertices(con, writer, conn_conf, joins, diff, batch_size)
+        with write_run(conn_conf, schema):
+            _apply(con, store, a, b, writer, conn_conf, schema, diff, batch_size)
     finally:
         writer.close()
         con.close()
     return diff
+
+
+def _apply(
+    con: Any,
+    store: TablesStore,
+    a: str,
+    b: str,
+    writer: DBWriter,
+    conn_conf: DBConfig,
+    schema: Schema,
+    diff: VersionDiff,
+    batch_size: int,
+) -> None:
+    """Upsert what changed from *a* to *b*, then delete stale edges, then vertices."""
+    joins = table_joins(store, a, b)
+    for join in joins:
+        changes = join.counts(con)
+        (diff.vertices if join.kind == "vertex" else diff.edges)[join.name] = changes
+    changed = [
+        join
+        for join in joins
+        if (diff.vertices if join.kind == "vertex" else diff.edges)[join.name].changed
+    ]
+    asyncio.run(_write(writer, conn_conf, _upserts(con, changed, "vertex", batch_size)))
+    asyncio.run(_write(writer, conn_conf, _upserts(con, changed, "edge", batch_size)))
+    _delete_edges(con, writer, conn_conf, schema, joins, diff, batch_size)
+    _delete_vertices(con, writer, conn_conf, joins, diff, batch_size)
 
 
 def _copy_writer(schema: Schema) -> DBWriter:

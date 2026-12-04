@@ -16,7 +16,7 @@ import pytest
 
 from graflo.architecture.graph_types import GraphContainer
 from graflo.connections.bulk import BulkConfig
-from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.db.bulk import BulkCounts, BulkEdgeChunk, BulkPlan, BulkVertexChunk
 from graflo.hq.bulk.ledger import Phase, RunLedger
 from graflo.hq.bulk.run import (
@@ -145,9 +145,7 @@ def _manager(target: _Target, *, partition: bool = False) -> type:
 
 def _staged(root: Path, *, edge_buckets: int | None = None) -> RunLedger:
     ledger = open_staging(root)
-    stager = Stager(
-        SCHEMA, WriteContext.for_flavor(SCHEMA, DBType.GRAFLO_BACKEND), root
-    )
+    stager = Stager(SCHEMA, WriteContext.for_flavor(SCHEMA, DBType.GRAPH_TABLES), root)
     stager.stage(
         GraphContainer(
             vertices={"V": [{"id": i, "a": i} for i in range(7)]},
@@ -169,7 +167,7 @@ def _run(
     monkeypatch.setattr(
         "graflo.hq.bulk.run.ConnectionManager", _manager(target, partition=partition)
     )
-    conf = GraFloBackendConfig(output_dir=root / "unused")
+    conf = GraphTablesConfig(root=root / "unused")
     return write_folded(SCHEMA, conf, root, RunLedger(root), CFG)
 
 
@@ -223,7 +221,7 @@ def test_a_directory_with_other_files_is_refused(tmp_path) -> None:
 def test_a_run_stopped_while_staging_stages_again(tmp_path) -> None:
     open_staging(tmp_path)
     Stager(
-        SCHEMA, WriteContext.for_flavor(SCHEMA, DBType.GRAFLO_BACKEND), tmp_path
+        SCHEMA, WriteContext.for_flavor(SCHEMA, DBType.GRAPH_TABLES), tmp_path
     ).stage(GraphContainer(vertices={"V": [{"id": 1}]}), (0, 0, 0, 0))
     assert (tmp_path / "stage").exists()
 

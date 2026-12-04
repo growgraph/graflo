@@ -14,7 +14,6 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from graflo.architecture.graph_types import GraphContainer
-from graflo.connections.sources import FilesConnConfig
 from graflo.filter.onto import FilterExpression
 
 StampFor = Callable[[str, dict[str, Any]], Mapping[str, Any] | None]
@@ -116,20 +115,27 @@ class IngestionParams(BaseModel):
             "stopped run."
         ),
     )
-    tables: str | FilesConnConfig | None = Field(
-        default=None,
-        description=(
-            "Mode ``bulk`` only: write the run as a new version of the graph-tables "
-            "store at this root instead of loading a target: a local directory, an "
-            "``s3://`` URL, or a files connection naming endpoint and credentials. "
-            "The version is the latest one plus this run."
-        ),
-    )
     rebuild: bool = Field(
         default=False,
         description=(
-            "With ``tables``: write a version with no parent, holding this run "
-            "alone, as needed after the schema changed."
+            "Into a graph-tables store: write a version with no parent, holding "
+            "this run alone, as needed after the schema changed."
+        ),
+    )
+    commit_every_batches: int | None = Field(
+        default=None,
+        ge=1,
+        description=(
+            "Into a graph-tables store, upsert or sync: also commit a version "
+            "every this many batches, for a run that does not end (a stream)."
+        ),
+    )
+    commit_every_seconds: float | None = Field(
+        default=None,
+        gt=0,
+        description=(
+            "Into a graph-tables store, upsert or sync: also commit a version "
+            "when this many seconds have passed since the last one."
         ),
     )
     clear_data: bool = False
@@ -291,10 +297,11 @@ class IngestionParams(BaseModel):
             raise ValueError(f"mode {self.mode!r} needs a staging_dir")
         if not staged and self.staging_dir is not None:
             raise ValueError("staging_dir is only used by modes 'bulk' and 'sync'")
-        if self.tables is not None and self.mode != "bulk":
-            raise ValueError("tables is only used by mode 'bulk'")
-        if self.rebuild and self.tables is None:
-            raise ValueError("rebuild is only used with tables")
+        cadence = self.commit_every_batches or self.commit_every_seconds
+        if cadence is not None and self.mode == "bulk":
+            raise ValueError(
+                "a bulk run writes one version; commit_every_* is for upsert and sync"
+            )
         if staged:
             unusable = [
                 name

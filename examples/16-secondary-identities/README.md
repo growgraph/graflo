@@ -23,8 +23,8 @@ flowchart LR
 ## What you need
 
 - GraFlo installed (`pip install graflo`).
-- No database is needed. The graph is written to a directory, as in
-  [the file backend example (14)](../14-file-backend-export/README.md).
+- No database is needed. The graph is written to disk as graph tables, as in
+  [the graph tables example (14)](../14-graph-tables/README.md).
 
 ## The data
 
@@ -129,7 +129,7 @@ edges:
 
 ```text
 Edge ('instrument', 'issuer', 'issuedBy') endpoint resolution (policy=all): endpoints=source+target documents=3 written=4 dropped=0 unresolvable=0 unmatched=0 ambiguous=1
-Wrote artifacts/csv-backend
+Wrote artifacts/graph
 ```
 
 `inspect_graph.py` prints what was written:

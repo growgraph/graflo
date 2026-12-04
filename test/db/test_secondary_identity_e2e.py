@@ -123,7 +123,7 @@ BACKENDS = backend_params(
         "postgres",
         "nebula",
         "tigergraph",
-        "graflo_backend",
+        "graph_tables",
         "grafeo",
     ]
 )
@@ -131,8 +131,8 @@ BACKENDS = backend_params(
 SPACE = "gf_secondary_e2e"
 
 
-def _config(flavor: str, output_dir: Path):
-    return config_for(flavor, space=SPACE, output_dir=output_dir)
+def _config(flavor: str, root: Path):
+    return config_for(flavor, space=SPACE, root=root)
 
 
 @pytest.fixture(scope="module")
@@ -255,7 +255,7 @@ def _edge_pairs(flavor: str, db) -> list[tuple[str, str]]:
                     pairs.append((sid, str(target)))
         return pairs
 
-    if flavor == "graflo_backend":
+    if flavor == "graph_tables":
         return [
             (triple[0]["sid"], triple[1]["iid"])
             for triple in db.fetch_all_edges(INSTRUMENT, ISSUER, RELATION)

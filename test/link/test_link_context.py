@@ -11,7 +11,7 @@ import pytest
 
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.schema.document import Schema
-from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.db.manager import ConnectionManager
 from graflo.hq.container_write import write_container
 from graflo.hq.lookup import AliasHop, LookupSpec
@@ -105,7 +105,7 @@ def _schema() -> Schema:
 
 @pytest.fixture
 def db(tmp_path: Path) -> Iterator[Any]:
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     asyncio.run(
         write_container(
             _schema(),

@@ -11,10 +11,10 @@ import pytest
 import graflo.hq.caster as caster_module
 from graflo.architecture.contract.bindings import Bindings
 from graflo.architecture.contract.manifest import GraphManifest
-from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.data_source.factory import DataSourceFactory
 from graflo.data_source.registry import DataSourceRegistry
-from graflo.db.graflo_backend.connection import GraFloBackendConnection
+from graflo.db.graph_tables.connection import GraphTablesConnection
 from graflo.db.manager import ConnectionManager
 from graflo.filter.onto import ComparisonOperator, FilterExpression
 from graflo.hq.caster import Caster
@@ -105,8 +105,8 @@ def _zone_guard(resource: str, record: dict[str, Any]) -> FilterExpression:
 
 def _ingest(tmp_path: Path, records: list[dict], params: IngestionParams):
     manifest = _manifest()
-    backend = GraFloBackendConfig(output_dir=tmp_path)
-    engine = GraphEngine(target_db_flavor=DBType.GRAFLO_BACKEND)
+    backend = GraphTablesConfig(root=tmp_path)
+    engine = GraphEngine(target_db_flavor=DBType.GRAPH_TABLES)
     engine.define_schema(manifest=manifest, target_db_config=backend)
     registry = DataSourceRegistry()
     registry.register(
@@ -157,9 +157,7 @@ def test_a_lifted_type_cast_from_an_unstamped_record_is_refused(tmp_path, params
     with pytest.raises(ValueError, match="write it with a stamp"):
         _ingest(tmp_path, RECORDS, params)
 
-    with ConnectionManager(
-        connection_config=GraFloBackendConfig(output_dir=tmp_path)
-    ) as conn:
+    with ConnectionManager(connection_config=GraphTablesConfig(root=tmp_path)) as conn:
         assert conn.fetch_all_docs("Message") == []
 
 
@@ -178,7 +176,7 @@ def _recorded_writes(tmp_path: Path, params: IngestionParams) -> list[dict[str, 
         manifest.require_ingestion_model(),
         ingestion_params=params,
     )
-    backend = GraFloBackendConfig(output_dir=tmp_path)
+    backend = GraphTablesConfig(root=tmp_path)
     caster.validate_run(backend, Bindings(), params)
     writer = _RecordingWriter()
     caster._get_db_writer = lambda conn_conf: writer  # ty: ignore[invalid-assignment]
@@ -232,13 +230,11 @@ def test_a_guard_on_a_backend_without_read_guards_writes_nothing(
     tmp_path, guard_for, monkeypatch
 ):
     # A backend that declares no read guard.
-    monkeypatch.setattr(GraFloBackendConnection, "supports_read_guard", False)
+    monkeypatch.setattr(GraphTablesConnection, "supports_read_guard", False)
     params = IngestionParams(stamp_for=_zone_stamp, guard_for=guard_for)
 
     with pytest.raises(NotImplementedError, match="read guard"):
         _ingest(tmp_path, RECORDS, params)
 
-    with ConnectionManager(
-        connection_config=GraFloBackendConfig(output_dir=tmp_path)
-    ) as conn:
+    with ConnectionManager(connection_config=GraphTablesConfig(root=tmp_path)) as conn:
         assert conn.fetch_all_docs("Message") == []

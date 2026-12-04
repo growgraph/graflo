@@ -16,13 +16,13 @@ to the root: a version may reference its parent's files.
 
 from __future__ import annotations
 
+import base64
 import re
 import secrets
 from datetime import UTC, datetime
 from pathlib import Path
 
-from graflo.architecture.backend.layout import GraFloLayout, edge_stem, vertex_stem
-from graflo.architecture.graph_types.identifiers import EdgeId
+from graflo.architecture.graph_types.identifiers import EdgeId, serialize_edge_key
 
 STORE_FILE = "store.yaml"
 SNAPSHOT_FILE = "snapshot.yaml"
@@ -32,6 +32,9 @@ TARGETS_DIR = "targets"
 VERTICES_DIR = "vertices"
 EDGES_DIR = "edges"
 PART_SUFFIX = ".parquet"
+
+_EDGE_DELIM = "__"
+_SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9_]+$")
 
 #: A snapshot id: UTC time to the second, then a random suffix. Ids sort by time.
 SNAPSHOT_ID_RE = re.compile(r"^\d{8}T\d{6}Z-[0-9a-f]{4}$")
@@ -64,9 +67,36 @@ def edge_table_name(edge_id: EdgeId) -> str:
     """The key of an edge table in ``snapshot.yaml``: ``source__relation__target``.
 
     Names that are not plain identifiers fall back to the JSON form of the
-    edge id, as the file backend names them.
+    edge id.
     """
-    return GraFloLayout.edge_key_to_index_name(edge_id)
+    source, target, relation = edge_id
+    if (
+        _SAFE_NAME_RE.fullmatch(source)
+        and _SAFE_NAME_RE.fullmatch(target)
+        and (relation is None or _SAFE_NAME_RE.fullmatch(relation))
+    ):
+        return f"{source}{_EDGE_DELIM}{relation or ''}{_EDGE_DELIM}{target}"
+    return serialize_edge_key(edge_id)
+
+
+def vertex_stem(vertex_type: str) -> str:
+    """A file-system-safe name for *vertex_type*: itself when safe, else encoded."""
+    if _SAFE_NAME_RE.fullmatch(vertex_type):
+        return vertex_type
+    return _encode_stem(vertex_type)
+
+
+def edge_stem(edge_id: EdgeId) -> str:
+    """A file-system-safe name for an edge: ``source__relation__target`` when safe."""
+    name = edge_table_name(edge_id)
+    if _SAFE_NAME_RE.fullmatch(name.replace(_EDGE_DELIM, "_")):
+        return name
+    return _encode_stem(serialize_edge_key(edge_id))
+
+
+def _encode_stem(value: str) -> str:
+    encoded = base64.urlsafe_b64encode(value.encode("utf-8")).decode("ascii")
+    return encoded.rstrip("=")
 
 
 def is_remote(root: str | Path) -> bool:

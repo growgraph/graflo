@@ -29,7 +29,7 @@ from graflo.connections.provider import (
 from graflo.connections.sources import FilesConnConfig
 from graflo.data_source.registry import DataSourceRegistry
 from graflo.db.conn import ConnectionCapability
-from graflo.db.manager import ConnectionManager
+from graflo.db.manager import ConnectionManager, write_run
 from graflo.db.postgres.conn import PostgresConnection
 from graflo.hq.caster import Caster, IngestionParams
 from graflo.hq.db_writer import DBWriter
@@ -363,13 +363,17 @@ class GraphEngine:
         target_db_config: DBConfig,
         graph_target_namespace: str | None,
     ) -> Schema:
-        """Point *manifest*'s schema at the target and return it as the target stores it.
+        """*manifest*'s schema as the target stores it, on a copy.
 
-        The manifest's own schema keeps its logical names; the returned copy has
-        the target's physical names folded in, which is what DDL declares.
+        The copy is pointed at the target's flavor and has the target's
+        physical names folded in, which is what DDL declares; the manifest's
+        own schema is not changed.
         """
-        schema = manifest.require_schema()
-        _ensure_graph_target_namespace(schema, target_db_config, graph_target_namespace)
+        authored = manifest.require_schema()
+        _ensure_graph_target_namespace(
+            authored, target_db_config, graph_target_namespace
+        )
+        schema = authored.model_copy(deep=True)
         schema.db_profile.db_flavor = target_db_config.connection_type
         schema.finish_init()
         return physical_schema(schema, target_db_config.connection_type)
@@ -517,9 +521,8 @@ class GraphEngine:
 
         Args:
             manifest: GraphManifest with schema/ingestion/bindings blocks.
-            target_db_config: Target database connection configuration; None
-                for a run that writes a graph-tables version
-                (``ingestion_params.tables``)
+            target_db_config: The target: a database, or a graph-tables
+                store, into which the run writes one version.
             ingestion_params: IngestionParams instance with ingestion configuration.
                 If None, uses default IngestionParams()
             graph_target_namespace: Same semantics as ``define_schema``; use when
@@ -720,12 +723,9 @@ class GraphEngine:
         return manifest.require_schema()
 
     def _resolve_target_schema(self, schema: Schema, target_config: DBConfig) -> Schema:
-        """Resolve schema for migration/ingest target, honoring file-backend hints."""
-        if target_config.connection_type == DBType.GRAFLO_BACKEND:
-            hint = getattr(target_config, "target_flavor_hint", None)
-            if hint is None:
-                return schema
-            return self._sanitize_schema_for_target(schema, hint)
+        """*schema* sanitized for the target; a graph-tables store keeps it as authored."""
+        if target_config.connection_type == DBType.GRAPH_TABLES:
+            return schema
         return self._sanitize_schema_for_target(schema, target_config.connection_type)
 
     def infer_schema_from_graph(
@@ -807,11 +807,11 @@ class GraphEngine:
                 under logical names. A document missing one removes nothing.
 
         Raises:
-            ValueError: If the target does not support deleting vertices, as
-                the file backend, which is append-only, does not.
+            ValueError: If the target does not support deleting vertices.
         """
         writer = DBWriter(schema=schema, ingestion_model=IngestionModel(resources=[]))
-        writer.delete_vertices(target_db_config, vertex, key_docs)
+        with write_run(target_db_config, schema):
+            writer.delete_vertices(target_db_config, vertex, key_docs)
 
     def delete_edges(
         self,
@@ -834,7 +834,8 @@ class GraphEngine:
                 schema does not declare *edge_id*.
         """
         writer = DBWriter(schema=schema, ingestion_model=IngestionModel(resources=[]))
-        writer.delete_edges(target_db_config, edge_id, endpoints)
+        with write_run(target_db_config, schema):
+            writer.delete_edges(target_db_config, edge_id, endpoints)
 
     def delete_scoped(
         self,
@@ -864,9 +865,10 @@ class GraphEngine:
                 declare *field*.
         """
         writer = DBWriter(schema=schema, ingestion_model=IngestionModel(resources=[]))
-        writer.delete_scoped(
-            target_db_config, field, value, vertices=vertices, edges=edges
-        )
+        with write_run(target_db_config, schema):
+            writer.delete_scoped(
+                target_db_config, field, value, vertices=vertices, edges=edges
+            )
 
     def export_graph(
         self,
@@ -957,10 +959,11 @@ class GraphEngine:
         ingestion_model = IngestionModel(resources=[])
         ingestion_model.finish_init(schema.core_schema)
         writer = DBWriter(schema=schema, ingestion_model=ingestion_model)
-        try:
-            asyncio.run(writer._write_trusted_copy(data, target_config))
-        finally:
-            writer.close()
+        with write_run(target_config, schema):
+            try:
+                asyncio.run(writer._write_trusted_copy(data, target_config))
+            finally:
+                writer.close()
 
     def load_version(
         self,

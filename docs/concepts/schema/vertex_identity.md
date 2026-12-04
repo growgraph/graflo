@@ -14,12 +14,6 @@ On NebulaGraph the identity values form the vertex ID behind the tag,
 `<tag>::<identity values>`, so vertices of two types with the same identity
 values stay two vertices.
 
-!!! note "The GraFlo file backend appends"
-    The GraFlo file backend writes every record it receives and does not
-    upsert. Two records with the same identity are two rows on disk, and
-    ingesting the same file twice stores it twice. Write to a database when
-    records must merge by key.
-
 ## A natural key
 
 In the simplest case the records carry a field that identifies the thing.
@@ -306,9 +300,6 @@ ingestion_model:
             target_match: by_tag
             on_ambiguous: error
 ```
-
-On the GraFlo file backend, ingesting the owning resource twice stores every
-machine twice, and every lookup then matches two rows.
 
 ## Options
 

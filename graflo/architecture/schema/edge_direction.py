@@ -67,7 +67,7 @@ REVERSE_TRAVERSAL_COST: dict[DBType, ReverseTraversalCost] = {
     # index on `target_id` when it is defined, so both lookups are indexed.
     DBType.POSTGRES: ReverseTraversalCost.FREE,
     # Edge batches are partitioned by (source, target, relation).
-    DBType.GRAFLO_BACKEND: ReverseTraversalCost.MATERIALIZATION_REQUIRED,
+    DBType.GRAPH_TABLES: ReverseTraversalCost.MATERIALIZATION_REQUIRED,
 }
 
 

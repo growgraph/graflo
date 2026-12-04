@@ -1,4 +1,4 @@
-"""``graflo ingest`` end to end through Click, writing to the file backend."""
+"""``graflo ingest`` end to end through Click, writing to a graph-tables store."""
 
 from __future__ import annotations
 
@@ -9,8 +9,9 @@ import pytest
 import yaml
 from click.testing import CliRunner, Result
 
-from graflo.architecture.backend import GraFloBackendReader
 from graflo.cli.main import graflo
+from graflo.hq.tables.run import TablesView
+from graflo.hq.tables.store import TablesStore
 
 
 @dataclass(frozen=True)
@@ -36,12 +37,9 @@ class Project:
         )
 
     def person_ids(self) -> set[str]:
-        reader = GraFloBackendReader(self.output_dir)
-        return {
-            str(doc["id"])
-            for batch in reader.iter_vertex_batches("person")
-            for doc in batch
-        }
+        store = TablesStore(self.output_dir)
+        view = TablesView(store, store.latest(), None)
+        return {str(doc["id"]) for doc in view.vertex_records("person")}
 
 
 def _write(path: pathlib.Path, payload: object) -> pathlib.Path:
@@ -91,7 +89,7 @@ def project(tmp_path: pathlib.Path) -> Project:
     )
     db_config = _write(
         tmp_path / "db.yaml",
-        {"db_type": "graflo_backend", "output_dir": str(output_dir)},
+        {"db_type": "graph_tables", "root": str(output_dir)},
     )
     return Project(
         manifest=manifest,

@@ -10,8 +10,8 @@ that you can point any script or example at your own database.
 
 - GraFlo installed with your database's extra, such as
   `pip install "graflo[neo4j]"`; see [Installation](../getting_started/installation.md#databases-and-sources).
-- The address and credentials of a running database, or a directory for the
-  file backend. To decide which database, see
+- The address and credentials of a running database, or a directory or
+  `s3://` prefix for a graph-tables store. To decide which database, see
   [Choosing a backend](../concepts/backends.md).
 
 ## Steps
@@ -30,7 +30,7 @@ Every class is imported from `graflo.connections`.
 | NebulaGraph | `NebulaConfig` | `NEBULA_` | `nebula://localhost:9669` | `schema_name` (the space) |
 | PostgreSQL | `PostgresConfig` | `POSTGRES_` | `postgresql://localhost:5432` | `database` and `schema_name` |
 | Grafeo | `GrafeoConfig` | `GRAFEO_` | none; `path` names the file | `database` (a named graph) |
-| File backend | `GraFloBackendConfig` | `GRAFLO_BACKEND_` | none | `output_dir` |
+| Graph tables | `GraphTablesConfig` | `GRAPH_TABLES_` | none; `root` names the store | none |
 
 If you leave the field that names the graph empty, GraFlo uses the manifest's
 `schema.metadata.name`, adjusted to the characters the database accepts; see
@@ -125,7 +125,7 @@ fills the address, credentials and database from one connection string.
 `graflo ingest --db-config-path db.yaml` and
 `graflo migrate-schema apply --db-config-path db.yaml` read the database from
 a file. `db_type` picks the class: `arango`, `neo4j`, `tigergraph`,
-`falkordb`, `memgraph`, `nebula`, `postgres`, `grafeo` or `graflo_backend`. The other
+`falkordb`, `memgraph`, `nebula`, `postgres`, `grafeo` or `graph_tables`. The other
 keys are the fields of that class. Every config writes its `db_type` back, with
 `kind: database`, when dumped.
 
@@ -154,7 +154,7 @@ conn_conf = ArangoConfig.from_docker_env()
 `from_docker_env()` reads the settings file of the container in
 `docker/arango/` (`docker/neo4j/` for `Neo4jConfig`, and so on). It works only
 in a clone, because those files belong to the repository, not to the installed
-package; pass `docker_dir=` to read another directory. `GraFloBackendConfig`
+package; pass `docker_dir=` to read another directory. `GraphTablesConfig`
 has no container: give it `output_dir` instead.
 
 ### 3. Pass the config to the engine
@@ -207,5 +207,5 @@ APIs.
   the graph is chosen, and how to use a graph an administrator created.
 - [Credentials outside the manifest](../examples/connection-proxy/index.md):
   the settings of the databases you read from.
-- [A graph on disk, without a database](../examples/file-backend-export/index.md):
-  the file backend.
+- [A graph as versioned tables, without a database](../examples/graph-tables/index.md):
+  graph tables.

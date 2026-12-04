@@ -10,8 +10,8 @@ import pytest
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.graph_types.pending import EdgeEndpoint, PendingEdge
 from graflo.architecture.schema.document import Schema
-from graflo.connections.graflo_backend import GraFloBackendConfig
-from graflo.db.graflo_backend.connection import GraFloBackendConnection
+from graflo.connections.graph_tables import GraphTablesConfig
+from graflo.db.graph_tables.connection import GraphTablesConnection
 from graflo.db.manager import ConnectionManager
 from graflo.hq.container_write import write_container
 
@@ -59,7 +59,7 @@ def _container() -> GraphContainer:
 
 
 def test_a_container_is_defined_and_written(tmp_path):
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     schema, container = _schema(), _container()
     before = (schema.to_dict(), container.vertices, container.edges)
 
@@ -75,14 +75,14 @@ def test_a_container_is_defined_and_written(tmp_path):
 
 
 def test_a_second_write_reuses_the_definition(tmp_path):
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     asyncio.run(write_container(_schema(), _container(), conf))
     report = asyncio.run(write_container(_schema(), _container(), conf))
     assert not report.schema_defined
 
 
 def test_a_pending_edge_is_looked_up_by_its_secondary_identity(tmp_path):
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     asyncio.run(write_container(_schema(), _container(), conf))
     pending = [
         PendingEdge(
@@ -106,7 +106,7 @@ def test_a_pending_edge_is_looked_up_by_its_secondary_identity(tmp_path):
 
 
 def test_a_pending_edge_finds_a_vertex_of_the_same_container(tmp_path):
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     pending = [
         PendingEdge(
             edge_id=OPERATES,
@@ -123,10 +123,10 @@ def test_a_pending_edge_finds_a_vertex_of_the_same_container(tmp_path):
 
 def test_a_guard_on_a_backend_without_read_guards_is_refused(tmp_path, monkeypatch):
     # A backend that declares no read guard.
-    monkeypatch.setattr(GraFloBackendConnection, "supports_read_guard", False)
+    monkeypatch.setattr(GraphTablesConnection, "supports_read_guard", False)
     from graflo.filter.onto import FilterExpression
 
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     pending = [
         PendingEdge(
             edge_id=OPERATES,
@@ -151,7 +151,7 @@ def test_a_stamped_write_leaves_the_callers_edges_as_they_were(tmp_path):
         "reserved": True,
     }
     raw["core_schema"]["edge_config"]["edges"][0]["properties"] = [zones]
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     container = _container()
     before = copy.deepcopy(container.edges)
 
@@ -166,7 +166,7 @@ def test_a_stamped_write_leaves_the_callers_edges_as_they_were(tmp_path):
 
 @pytest.mark.parametrize("part", ["attached", "linear"])
 def test_rows_the_write_does_not_carry_are_refused_not_dropped(tmp_path, part):
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     container = _container()
     if part == "attached":
         container.attached = {"Person": [{"phone": "+1 555", "nickname": "A"}]}

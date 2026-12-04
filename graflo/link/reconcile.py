@@ -15,8 +15,8 @@ relation slot:
 
 An edge no statement backs is never deleted here; writing a replace edge may
 still displace it, as the edge declares. On a connection that cannot delete
-edges the stale ones stay and are counted as ``kept``, and the value that holds
-in a single-valued slot is written again, so it is the slot's last.
+edges the stale ones stay and are counted as ``kept``; a ``merge: replace``
+edge cannot be kept single-valued there, so the writer refuses to write it.
 
 An exclusive edge whose source already holds another target is refused by the
 writer; the stored target stays and the refusal is reported, not raised.

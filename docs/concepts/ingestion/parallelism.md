@@ -121,8 +121,8 @@ When throughput matters, use `dynamic_edges` to discover edges, not to load:
     concurrent transactions: two writers merging the same key could both
     create it. GraFlo therefore writes each vertex type and each relation
     through one connection at a time on those databases, while different
-    types still write in parallel. The file backend is written the same
-    way. Memgraph writes one edge type at a time: it aborts concurrent
+    types still write in parallel. A graph-tables store is written the
+    same way. Memgraph writes one edge type at a time: it aborts concurrent
     transactions that change the edges of one node. PostgreSQL, ArangoDB,
     TigerGraph and NebulaGraph accept fully concurrent writes.
 

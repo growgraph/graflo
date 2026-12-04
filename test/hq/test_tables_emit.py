@@ -26,7 +26,8 @@ from graflo.architecture.tables.contract import (
     tables_contract,
 )
 from graflo.architecture.tables.types import ColumnTypeConflict
-from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.connections.grafeo import GrafeoConfig
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.data_source.factory import DataSourceFactory
 from graflo.data_source.registry import DataSourceRegistry
 from graflo.hq.graph_engine import GraphEngine
@@ -68,12 +69,14 @@ def _emit(
     params = IngestionParams(
         mode="bulk",
         staging_dir=staging,
-        tables=str(store),
         rebuild=rebuild,
         batch_size=2,
     )
-    GraphEngine(target_db_flavor=DBType.GRAFLO_BACKEND).ingest(
-        _manifest(config), None, params, data_source_registry=_registry(rows)
+    GraphEngine(target_db_flavor=DBType.GRAPH_TABLES).ingest(
+        _manifest(config),
+        GraphTablesConfig(root=store),
+        params,
+        data_source_registry=_registry(rows),
     )
     latest = TablesStore(store).latest()
     assert latest is not None
@@ -109,7 +112,7 @@ def _non_null(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_a_version_holds_the_graph_an_upsert_holds(tmp_path: Path) -> None:
-    upsert = GraFloBackendConfig(output_dir=tmp_path / "upsert")
+    upsert = GraphTablesConfig(root=tmp_path / "upsert")
     ingest(upsert, IngestionParams(batch_size=2))
     expected = export(upsert)
 
@@ -214,11 +217,13 @@ def test_a_table_the_run_does_not_touch_keeps_its_parent_files(tmp_path: Path) -
     params = IngestionParams(
         mode="bulk",
         staging_dir=tmp_path / "s2",
-        tables=str(store),
         resources=["cities"],
     )
-    GraphEngine(target_db_flavor=DBType.GRAFLO_BACKEND).ingest(
-        _manifest(config), None, params, data_source_registry=registry
+    GraphEngine(target_db_flavor=DBType.GRAPH_TABLES).ingest(
+        _manifest(config),
+        GraphTablesConfig(root=store),
+        params,
+        data_source_registry=registry,
     )
     tables = TablesStore(store)
     second = tables.latest()
@@ -321,23 +326,23 @@ def test_a_version_without_its_snapshot_file_does_not_exist(tmp_path: Path) -> N
 # -- refusals ---------------------------------------------------------------------
 
 
-def test_a_tables_run_refuses_a_target_that_cannot_delete(tmp_path: Path) -> None:
-    """A run with a target applies its version, which deletes; nothing is read first."""
+def test_a_rebuild_is_refused_into_a_database(tmp_path: Path) -> None:
+    """Only a graph-tables run writes a version on no parent; nothing is read first."""
     params = IngestionParams(
-        mode="bulk", staging_dir=tmp_path / "staging", tables=str(tmp_path / "store")
+        mode="bulk", staging_dir=tmp_path / "staging", rebuild=True
     )
-    with pytest.raises(ValueError, match="delet"):
-        GraphEngine(target_db_flavor=DBType.GRAFLO_BACKEND).ingest(
+    with pytest.raises(ValueError, match="rebuild is for a graph-tables target"):
+        GraphEngine(target_db_flavor=DBType.GRAFEO).ingest(
             _manifest(),
-            GraFloBackendConfig(output_dir=tmp_path / "db"),
+            GrafeoConfig(database="never_written"),
             params,
             data_source_registry=_registry(ROWS),
         )
     assert not (tmp_path / "staging").exists()
-    with pytest.raises(ValueError, match="mode 'bulk'"):
-        IngestionParams(tables=str(tmp_path / "store"))
-    with pytest.raises(ValueError, match="only used with tables"):
-        IngestionParams(rebuild=True)
+    with pytest.raises(ValueError, match="commit_every"):
+        IngestionParams(
+            mode="bulk", staging_dir=tmp_path / "staging", commit_every_batches=2
+        )
 
 
 def test_blank_vertices_get_the_same_key_in_every_version(tmp_path: Path) -> None:
@@ -391,11 +396,13 @@ def test_a_record_whose_assigned_vertex_has_no_uuid_is_refused(
     params = IngestionParams(
         mode="bulk",
         staging_dir=tmp_path / "staging",
-        tables=str(tmp_path / "store"),
         doc_error_sink_path=sink,
     )
-    GraphEngine(target_db_flavor=DBType.GRAFLO_BACKEND).ingest(
-        _manifest(config), None, params, data_source_registry=_registry(rows)
+    GraphEngine(target_db_flavor=DBType.GRAPH_TABLES).ingest(
+        _manifest(config),
+        GraphTablesConfig(root=tmp_path / "store"),
+        params,
+        data_source_registry=_registry(rows),
     )
     store = tmp_path / "store"
     first = TablesStore(store).latest()
@@ -439,9 +446,12 @@ def test_a_weighted_edge_writes_its_weight_column(
     )
     manifest.finish_init()
     params = IngestionParams(
-        mode="bulk", staging_dir=tmp_path / "staging", tables=str(tmp_path / "store")
+        mode="bulk",
+        staging_dir=tmp_path / "staging",
     )
-    GraphEngine(target_db_flavor=DBType.GRAFLO_BACKEND).ingest(manifest, None, params)
+    GraphEngine(target_db_flavor=DBType.GRAPH_TABLES).ingest(
+        manifest, GraphTablesConfig(root=tmp_path / "store"), params
+    )
 
     store = TablesStore(tmp_path / "store")
     snapshot = store.snapshot(str(store.latest()))
@@ -506,28 +516,31 @@ def test_the_cli_writes_a_version(
 
     example = EXAMPLES / "05-vertex-filters-and-weights"
     monkeypatch.chdir(example)
+    target = tmp_path / "store.yaml"
+    target.write_text(
+        yaml.safe_dump({"db_type": "graph_tables", "root": str(tmp_path / "store")})
+    )
     args = [
         "--schema-path",
         str(example / "manifest.yaml"),
+        "--db-config-path",
+        str(target),
         "--bulk",
         "--staging-dir",
         str(tmp_path / "staging"),
-        "--tables",
-        str(tmp_path / "store"),
     ]
     result = CliRunner().invoke(ingest_cli, args)
     assert result.exit_code == 0, result.output
     assert len(TablesStore(tmp_path / "store").versions()) == 1
 
-    target = tmp_path / "files.yaml"
-    target.write_text(
-        yaml.safe_dump(
-            {"db_type": "graflo_backend", "output_dir": str(tmp_path / "db")}
-        )
+    upsert = CliRunner().invoke(
+        ingest_cli,
+        [
+            "--schema-path",
+            str(example / "manifest.yaml"),
+            "--db-config-path",
+            str(target),
+        ],
     )
-    with_target = [*args, "--db-config-path", str(target)]
-    refused = CliRunner().invoke(ingest_cli, with_target)
-    assert refused.exit_code != 0 and "delet" in str(
-        refused.exception or refused.output
-    )
-    assert len(TablesStore(tmp_path / "store").versions()) == 1
+    assert upsert.exit_code == 0, upsert.output
+    assert len(TablesStore(tmp_path / "store").versions()) == 2

@@ -18,9 +18,10 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
+from graflo.architecture.tables.contract import tables_contract
 from graflo.cli.main import graflo as graflo_cli
 from graflo.connections.grafeo import GrafeoConfig
-from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.connections.onto import DBConfig
 from graflo.db.manager import ConnectionManager
 from graflo.hq.graph_engine import GraphEngine
@@ -58,9 +59,7 @@ def _loaded(tmp_path: Path, conf: DBConfig) -> tuple[Path, str]:
     "target",
     [
         pytest.param(lambda tmp: _grafeo("rt"), id="grafeo"),
-        pytest.param(
-            lambda tmp: GraFloBackendConfig(output_dir=tmp / "db"), id="file-backend"
-        ),
+        pytest.param(lambda tmp: GraphTablesConfig(root=tmp / "db"), id="file-backend"),
     ],
 )
 def test_an_exported_version_diffs_empty_against_the_loaded_one(
@@ -136,7 +135,7 @@ def test_a_field_the_schema_does_not_declare_refuses_the_export(
     [
         pytest.param(lambda tmp, label: _grafeo(label), id="grafeo"),
         pytest.param(
-            lambda tmp, label: GraFloBackendConfig(output_dir=tmp / label),
+            lambda tmp, label: GraphTablesConfig(root=tmp / label),
             id="file-backend",
         ),
     ],
@@ -163,7 +162,7 @@ def test_a_null_relation_exports_where_the_database_stores_it(
         store, tmp_path / "emit", rows=ROWS_NULL_KIND, config=DATA_RELATION_MANIFEST
     )
     assert "Person____City" in TablesStore(store).snapshot(version).edges
-    conf = GraFloBackendConfig(output_dir=tmp_path / "db")
+    conf = GraphTablesConfig(root=tmp_path / "db")
     GraphEngine().load_version(
         store, conf, version, mode="bulk", staging_dir=tmp_path / "load"
     )
@@ -273,13 +272,11 @@ def test_an_exported_database_is_brought_up_to_date_with_no_named_base(
 
 
 def test_the_cli_exports_a_database(tmp_path: Path) -> None:
-    conf = GraFloBackendConfig(output_dir=tmp_path / "db")
+    conf = GraphTablesConfig(root=tmp_path / "db")
     store, _ = _loaded(tmp_path, conf)
     conn = tmp_path / "conn.yaml"
     conn.write_text(
-        yaml.safe_dump(
-            {"db_type": "graflo_backend", "output_dir": str(tmp_path / "db")}
-        )
+        yaml.safe_dump({"db_type": "graph_tables", "root": str(tmp_path / "db")})
     )
 
     result = CliRunner().invoke(
@@ -328,3 +325,68 @@ def test_export_memory_does_not_grow_with_the_graph(tmp_path: Path) -> None:
 
     small, large = peak(5_000), peak(20_000)
     assert large < 2 * small, (small, large)
+
+
+class _ArangoShaped:
+    """A connection that returns rows as ArangoDB stores them.
+
+    Each document carries ``_key``; each edge carries its ``relation``.
+    """
+
+    def __init__(self, inner: Any) -> None:
+        self.inner = inner
+
+    def iter_docs(self, name: str, *, page_size: int) -> Any:
+        for page in self.inner.iter_docs(name, page_size=page_size):
+            yield [{"_key": f"k{i}", **doc} for i, doc in enumerate(page)]
+
+    def iter_edges(self, source: str, target: str, relation: Any, **kw: Any) -> Any:
+        for page in self.inner.iter_edges(source, target, relation, **kw):
+            yield [
+                [
+                    row[0],
+                    row[1],
+                    {**(row[2] if len(row) > 2 else {}), "relation": relation},
+                ]
+                for row in page
+            ]
+
+    def edge_relations(self, *args: Any, **kwargs: Any) -> Any:
+        return self.inner.edge_relations(*args, **kwargs)
+
+    def close(self) -> None:
+        self.inner.close()
+
+
+def test_an_edge_identity_naming_the_relation_exports_the_key_it_was_written_with(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A table holds one relation, so ``relation`` is neither a column nor part of the key.
+
+    The contract edge's identity names ``relation``. A database that stores
+    the relation on each edge exports the keys the version was written with.
+    """
+    from graflo.connections.onto import ArangoConfig
+
+    loaded_into = GraphTablesConfig(root=tmp_path / "db")
+    store, loaded = _loaded(tmp_path, loaded_into)
+    open_read = ConnectionManager.open_read_connection
+
+    def arango_shaped(conf: DBConfig, *, require: Any) -> _ArangoShaped:
+        return _ArangoShaped(open_read(loaded_into, require=require))
+
+    monkeypatch.setattr(ConnectionManager, "open_read_connection", arango_shaped)
+    exported = GraphEngine().export_version(
+        store,
+        ArangoConfig(uri="http://localhost:8529", database="shaped"),
+        tmp_path / "export",
+        page_size=2,
+        schema=TablesStore(store).schema(loaded),
+    )
+
+    tables = TablesStore(store)
+    diff = diff_versions(tables, loaded, exported)
+    assert not diff.changed, diff.dumps()
+    contract = tables_contract(tables.schema(exported))
+    edge = contract.edge(("Person", "City", "lives_in"))
+    assert "relation" not in {c.name for c in edge.columns}

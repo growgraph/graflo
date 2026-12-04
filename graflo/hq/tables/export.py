@@ -274,45 +274,47 @@ def export_version(
     """
     from graflo.db.conn import ConnectionCapability
     from graflo.db.manager import ConnectionManager
+    from graflo.hq.tables.lock import writing
 
     staging_dir = Path(staging_dir)
     ledger = open_staging(staging_dir, "export")
     plan = plan_emit(staging_dir, store, rebuild=True)
-    staged_schema = version_schema(schema, store, plan)
-    if not ledger.has(Phase.STAGED):
-        read_schema = schema.model_copy(deep=True)
-        read_schema.db_profile.db_flavor = source.connection_type
-        read_schema.finish_init()
-        reader = DatabaseReader(read_schema, source.connection_type)
-        stager = Stager(
-            staged_schema,
-            WriteContext.for_flavor(staged_schema, NEUTRAL_FLAVOR),
+    with writing(store, plan.snapshot_id, plan.parent, rebuild=plan.rebuild):
+        staged_schema = version_schema(schema, store, plan)
+        if not ledger.has(Phase.STAGED):
+            read_schema = schema.model_copy(deep=True)
+            read_schema.db_profile.db_flavor = source.connection_type
+            read_schema.finish_init()
+            reader = DatabaseReader(read_schema, source.connection_type)
+            stager = Stager(
+                staged_schema,
+                WriteContext.for_flavor(staged_schema, NEUTRAL_FLAVOR),
+                staging_dir,
+                version=True,
+            )
+            db = ConnectionManager.open_read_connection(
+                source, require=ConnectionCapability.GRAPH_EXPORT
+            )
+            try:
+                for batch, gc in enumerate(reader.containers(db, page_size)):
+                    stager.stage(gc, (0, 0, batch, 0), copy_reserved=True)
+            finally:
+                db.close()
+            reader.check()
+            ledger.mark(Phase.STAGED)
+        counts = fold_staged(staging_dir, ledger, BulkConfig(), dense_ids=False)
+        identity = target_identity(source)
+        manifest = emit_version(
+            schema,
             staging_dir,
-            coerce=True,
+            ledger,
+            store,
+            plan,
+            counts,
+            RunScope(sources={"database": [identity.target_id()]}),
+            staged_schema,
+            kind="export",
         )
-        db = ConnectionManager.open_read_connection(
-            source, require=ConnectionCapability.GRAPH_EXPORT
-        )
-        try:
-            for batch, gc in enumerate(reader.containers(db, page_size)):
-                stager.stage(gc, (0, 0, batch, 0), copy_reserved=True)
-        finally:
-            db.close()
-        reader.check()
-        ledger.mark(Phase.STAGED)
-    counts = fold_staged(staging_dir, ledger, BulkConfig(), dense_ids=False)
-    identity = target_identity(source)
-    manifest = emit_version(
-        schema,
-        staging_dir,
-        ledger,
-        store,
-        plan,
-        counts,
-        RunScope(sources={"database": [identity.target_id()]}),
-        staged_schema,
-        kind="export",
-    )
     store.record_holds(identity, manifest.id, "export")
     logger.info(
         "Exported %s %s to graph-tables version %s",

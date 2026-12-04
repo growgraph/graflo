@@ -13,7 +13,7 @@ import pytest
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.identity_digest import compute_vertex_identity
-from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.db.manager import ConnectionManager
 from graflo.hq.container_write import write_container
 from graflo.hq.document_caster import filter_graph_container_drop_empty_identity_inplace
@@ -75,7 +75,7 @@ def test_a_key_on_a_derived_field_survives_the_cast(schema: Schema) -> None:
 def test_a_secondary_identity_on_a_derived_field_is_read_from_its_source(
     schema: Schema, tmp_path: Path
 ) -> None:
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     asyncio.run(
         write_container(
             schema,

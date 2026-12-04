@@ -41,6 +41,18 @@ class MemoryGraph:
     def close(self) -> None:
         pass
 
+    # A database writes as it goes: a run of writes needs nothing.
+    def begin_run(
+        self, schema: Any, *, rebuild: bool = False, scope: Any = None
+    ) -> None:
+        pass
+
+    def checkpoint_run(self) -> None:
+        return None
+
+    def end_run(self, *, commit: bool) -> None:
+        return None
+
     # -- reading ------------------------------------------------------------
 
     @classmethod

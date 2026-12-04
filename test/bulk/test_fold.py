@@ -1,8 +1,8 @@
-"""Staging then the DuckDB fold equals the reference fold the file backend reads with.
+"""Staging then the DuckDB fold equals the reference fold, a plain-Python upsert.
 
 Rows are staged in random batches and folded; the result must equal
-:func:`~graflo.architecture.backend.fold.fold_vertices` /
-:func:`~graflo.architecture.backend.fold.fold_edges` over the same rows in
+:func:`~test.reference_fold.fold_vertices` /
+:func:`~test.reference_fold.fold_edges` over the same rows in
 ``seq`` order. Identities are type-consistent, the domain on which the typed
 bulk key and the reference's string key agree.
 """
@@ -22,7 +22,6 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from graflo.architecture.backend.fold import fold_edges, fold_vertices
 from graflo.architecture.graph_types import GraphContainer
 from graflo.architecture.schema.document import Schema
 from graflo.hq.bulk.encode import (
@@ -39,6 +38,7 @@ from graflo.hq.bulk.stage import Stager
 from graflo.hq.write_prepare import WriteContext
 from graflo.onto import DBType
 from test.hypothesis_budget import examples
+from test.reference_fold import fold_edges, fold_vertices
 
 UNION = "u"
 SCHEMA = Schema.model_validate(
@@ -83,7 +83,7 @@ SCHEMA = Schema.model_validate(
                 ]
             },
         },
-        "db_profile": {"db_flavor": "graflo_backend"},
+        "db_profile": {"db_flavor": "graph_tables"},
     }
 )
 EDGE = ("V", "V", "r")
@@ -133,7 +133,7 @@ def _batches(rows: list, cut: list[int]) -> list[list]:
 
 
 def _stage(root: Path, vertices: list[dict], edges: list[tuple], cut: list[int]):
-    ctx = WriteContext.for_flavor(SCHEMA, DBType.GRAFLO_BACKEND)
+    ctx = WriteContext.for_flavor(SCHEMA, DBType.GRAPH_TABLES)
     stager = Stager(SCHEMA, ctx, root)
     # Every endpoint exists, so no edge is rejected here.
     stager.stage(
@@ -184,7 +184,7 @@ def test_the_duckdb_fold_equals_the_reference_fold(vertices, edges, cut) -> None
 
 
 def test_an_edge_to_a_vertex_never_staged_is_rejected_and_counted(tmp_path) -> None:
-    ctx = WriteContext.for_flavor(SCHEMA, DBType.GRAFLO_BACKEND)
+    ctx = WriteContext.for_flavor(SCHEMA, DBType.GRAPH_TABLES)
     stager = Stager(SCHEMA, ctx, tmp_path)
     stager.stage(
         GraphContainer(
@@ -203,7 +203,7 @@ def test_an_edge_to_a_vertex_never_staged_is_rejected_and_counted(tmp_path) -> N
 
 
 def test_a_row_with_an_incomplete_identity_is_rejected_at_staging(tmp_path) -> None:
-    ctx = WriteContext.for_flavor(SCHEMA, DBType.GRAFLO_BACKEND)
+    ctx = WriteContext.for_flavor(SCHEMA, DBType.GRAPH_TABLES)
     Stager(SCHEMA, ctx, tmp_path).stage(
         GraphContainer(vertices={"V": [{"id": 1}, {"id": float("nan")}]}), (0, 0, 0, 0)
     )
@@ -214,7 +214,7 @@ def test_a_row_with_an_incomplete_identity_is_rejected_at_staging(tmp_path) -> N
 def test_dense_ids_number_vertices_across_types_and_reach_edge_endpoints(
     tmp_path,
 ) -> None:
-    ctx = WriteContext.for_flavor(SCHEMA, DBType.GRAFLO_BACKEND)
+    ctx = WriteContext.for_flavor(SCHEMA, DBType.GRAPH_TABLES)
     Stager(SCHEMA, ctx, tmp_path).stage(
         GraphContainer(
             vertices={"V": [{"id": 2}, {"id": 1}, {"id": 2}]},

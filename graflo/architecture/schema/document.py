@@ -141,14 +141,12 @@ class Schema(ConfigBaseModel):
         return self.core_schema.remove_disconnected_vertices()
 
     def resolve_db_aware(self, db_flavor: DBType | None = None) -> SchemaDBAware:
-        """Build DB-aware runtime wrappers for *db_flavor*.
+        """Build DB-aware runtime wrappers for *db_flavor* (default: the profile's).
 
-        Non-mutating: when *db_flavor* differs from the authored profile, the
-        wrappers are built over a copy. This used to assign onto
-        ``self.db_profile``, which made the schema's flavor a function of
-        whoever resolved it last — fine while resolution only ever happened once
-        per ingest, wrong as soon as two readers want two different targets from
-        one shared ``Schema``.
+        Never mutates the schema: the wrappers hold a copy of the profile, and
+        the indexes a flavor compiles (secondary identities, edge identities)
+        are added to that copy only. Read them from the returned view's
+        ``db_profile``.
         """
         from .db_aware import (
             EdgeConfigDBAware,
@@ -156,9 +154,8 @@ class Schema(ConfigBaseModel):
             VertexConfigDBAware,
         )
 
-        profile = self.db_profile
-        if db_flavor is not None and profile.db_flavor != db_flavor:
-            profile = profile.model_copy(deep=True)
+        profile = self.db_profile.model_copy(deep=True)
+        if db_flavor is not None:
             profile.db_flavor = db_flavor
 
         vertex_db = VertexConfigDBAware(self.core_schema.vertex_config, profile)

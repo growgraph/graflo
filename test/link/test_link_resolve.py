@@ -10,7 +10,7 @@ from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.identity_uuid import mint_uuid
 from graflo.architecture.schema.vertex import FieldMerge
-from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.db.guard import GuardCoverageError
 from graflo.db.manager import ConnectionManager
 from graflo.filter.onto import ComparisonOperator, FilterExpression
@@ -240,7 +240,7 @@ def _seed(conf, schema):
 
 
 def test_the_graph_resolves_alternate_and_owned_keys(schema, tmp_path):
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     _seed(conf, schema)
     graph = _g(
         "chat-1",
@@ -267,7 +267,7 @@ def test_the_graph_resolves_alternate_and_owned_keys(schema, tmp_path):
 
 
 def test_write_record_graphs_resolves_then_writes(schema, tmp_path):
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     _seed(conf, schema)
     graph = _g(
         "chat-1",
@@ -313,7 +313,7 @@ def _ticket_only_zoned_schema() -> Schema:
 
 
 def test_a_write_into_a_reserved_field_needs_a_stamp(tmp_path):
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     graph = _g("chat-1", [_m("t", "Ticket", number="HD-7")])
 
     with pytest.raises(ValueError, match="access_zones"):
@@ -321,7 +321,7 @@ def test_a_write_into_a_reserved_field_needs_a_stamp(tmp_path):
 
 
 def test_the_stamp_reaches_what_a_record_graph_writes(tmp_path):
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     graph = _g("chat-1", [_m("t", "Ticket", number="HD-7")])
 
     asyncio.run(
@@ -344,7 +344,7 @@ def test_the_guard_reaches_every_lookup(tmp_path, monkeypatch, guarded_backend):
         return real(self, vertex_type, fields, docs, returned)
 
     monkeypatch.setattr(lookup._Reader, "find_by", find_by)
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     schema = _zoned_schema()
     asyncio.run(
         write_container(
@@ -398,14 +398,14 @@ def _opens(*zones: int) -> FilterExpression:
 
 @pytest.fixture
 def guarded_backend(monkeypatch):
-    from graflo.db.graflo_backend.connection import GraFloBackendConnection
+    from graflo.db.graph_tables.connection import GraphTablesConnection
 
     # The file backend evaluates a guard in memory; declare it for these tests.
-    monkeypatch.setattr(GraFloBackendConnection, "supports_read_guard", True)
+    monkeypatch.setattr(GraphTablesConnection, "supports_read_guard", True)
 
 
 def test_a_stated_key_of_a_hidden_entity_stages_as_hidden(tmp_path, guarded_backend):
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     _zoned_ticket(conf, "HD-9", [2])
     graph = _g(
         "chat-1",
@@ -427,7 +427,7 @@ def test_a_stated_key_of_a_hidden_entity_stages_as_hidden(tmp_path, guarded_back
 def test_a_stated_key_joins_a_hidden_entity_whose_guard_field_merges_by_union(
     tmp_path, guarded_backend
 ):
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     _zoned_ticket(conf, "HD-9", [2], merge="union")
     schema = _zoned_schema("union")
     graph = _g("doc-1", [_m("t", "Ticket", number="HD-9")])
@@ -456,7 +456,7 @@ def test_a_stated_key_joins_a_hidden_entity_whose_guard_field_merges_by_union(
 def test_a_stated_key_the_guard_shows_or_nobody_holds_resolves(
     tmp_path, guarded_backend
 ):
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     _zoned_ticket(conf, "HD-1", [1])
     graph = _g(
         "chat-1",
@@ -475,7 +475,7 @@ def test_a_stated_key_the_guard_shows_or_nobody_holds_resolves(
 def test_a_mention_of_a_key_nobody_holds_stages_until_it_is_written(
     tmp_path, guarded_backend
 ):
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     _zoned_ticket(conf, "HD-1", [1])
     graph = _g(
         "chat-1",
@@ -501,7 +501,7 @@ def test_a_mention_of_a_key_nobody_holds_stages_until_it_is_written(
 def test_a_mention_neither_joins_a_hidden_entity_nor_creates_one(
     tmp_path, guarded_backend
 ):
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     _zoned_ticket(conf, "HD-9", [2], merge="union")
     graph = _g(
         "chat-1",
@@ -554,7 +554,7 @@ def _only(zone: int) -> FilterExpression:
 def test_an_entity_the_write_may_not_change_is_linked_not_written(
     tmp_path, guarded_backend
 ):
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     _zoned_ticket(conf, "HD-2", [2])
     _zoned_ticket(conf, "HD-1", [1])
     graph = _g(
@@ -587,7 +587,7 @@ def test_an_entity_the_write_may_not_change_is_linked_not_written(
 def test_a_writable_filter_on_fields_a_type_lacks_leaves_it_link_only(
     tmp_path, guarded_backend
 ):
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     _zoned_ticket(conf, "HD-1", [1])
     graph = _g("chat-1", [_m("t", "Ticket", number="HD-1", severity=5)])
     writable = {"Ticket": FilterExpression.from_dict(["==", "x", "owner"])}
@@ -603,7 +603,7 @@ def test_a_writable_filter_on_fields_a_type_lacks_leaves_it_link_only(
 def test_a_guarded_type_the_writable_mapping_leaves_out_is_link_only(
     tmp_path, guarded_backend
 ):
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     _zoned_ticket(conf, "HD-1", [1])
     graph = _g("chat-1", [_m("t", "Ticket", number="HD-1", severity=5)])
 
@@ -618,7 +618,7 @@ def test_a_guarded_type_the_writable_mapping_leaves_out_is_link_only(
 def test_a_type_whose_filter_is_the_guard_is_written_wherever_the_guard_shows_it(
     tmp_path, guarded_backend
 ):
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     _zoned_ticket(conf, "HD-2", [2])
     graph = _g("chat-1", [_m("wide", "Ticket", number="HD-2", severity=9)])
 
@@ -637,7 +637,7 @@ def test_a_type_whose_filter_is_the_guard_is_written_wherever_the_guard_shows_it
 def test_a_guard_over_a_schema_with_a_type_it_cannot_apply_to_is_refused(
     tmp_path, guarded_backend
 ):
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     _seed(conf, schema=Schema.model_validate(SCHEMA))
     graph = _g("chat-1", [_m("c", "Customer", email="jo@x.com")])
 
@@ -723,7 +723,7 @@ def test_a_record_fixed_by_hand_to_its_related_records_entity_is_dropped(schema)
 
 
 def test_a_picked_key_naming_the_related_records_entity_is_dropped(schema, tmp_path):
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     asyncio.run(
         write_container(
             schema, GraphContainer(vertices={"Ticket": [{"number": "HD-42"}]}), conf

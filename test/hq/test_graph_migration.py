@@ -113,15 +113,15 @@ def test_migrate_graph_moves_vertices_and_edges_between_file_backends(
     tmp_path,
 ) -> None:
     """The whole move, with no database: seed one file backend, migrate, read back."""
-    from graflo.connections.graflo_backend import GraFloBackendConfig
+    from graflo.connections.graph_tables import GraphTablesConfig
     from graflo.db.manager import ConnectionManager
 
     schema = _sample_schema()
     schema.core_schema.edge_config = EdgeConfig(
         edges=[Edge(source="person", target="person", relation="knows")]
     )
-    source = GraFloBackendConfig(output_dir=tmp_path / "source")
-    target = GraFloBackendConfig(output_dir=tmp_path / "target")
+    source = GraphTablesConfig(root=tmp_path / "source")
+    target = GraphTablesConfig(root=tmp_path / "target")
     with ConnectionManager(connection_config=source) as conn:
         conn.init_db(schema, recreate_schema=True)
         conn.upsert_docs_batch(
@@ -138,7 +138,7 @@ def test_migrate_graph_moves_vertices_and_edges_between_file_backends(
             match_keys_target=("id",),
         )
 
-    GraphEngine(target_db_flavor=DBType.GRAFLO_BACKEND).migrate_graph(
+    GraphEngine(target_db_flavor=DBType.GRAPH_TABLES).migrate_graph(
         source, target, recreate_schema=True
     )
 
@@ -154,7 +154,7 @@ def _lifted_source(tmp_path):
     import asyncio
 
     from graflo.architecture.contract.ingestion import IngestionModel
-    from graflo.connections.graflo_backend import GraFloBackendConfig
+    from graflo.connections.graph_tables import GraphTablesConfig
     from graflo.db.manager import ConnectionManager
     from graflo.hq.db_writer import DBWriter
     from test.access_lift import lift_access
@@ -164,7 +164,7 @@ def _lifted_source(tmp_path):
         edges=[Edge(source="person", target="person", relation="knows")]
     )
     schema = lift_access(schema)
-    source = GraFloBackendConfig(output_dir=tmp_path / "source")
+    source = GraphTablesConfig(root=tmp_path / "source")
     with ConnectionManager(connection_config=source) as conn:
         conn.init_db(schema, recreate_schema=True)
     model = IngestionModel(resources=[])
@@ -182,13 +182,13 @@ def _lifted_source(tmp_path):
 
 
 def test_a_migration_copies_every_label_and_keeps_the_field_reserved(tmp_path):
-    from graflo.connections.graflo_backend import GraFloBackendConfig
+    from graflo.connections.graph_tables import GraphTablesConfig
     from graflo.db.manager import ConnectionManager
 
     _schema, source = _lifted_source(tmp_path)
-    target = GraFloBackendConfig(output_dir=tmp_path / "target")
+    target = GraphTablesConfig(root=tmp_path / "target")
 
-    GraphEngine(target_db_flavor=DBType.GRAFLO_BACKEND).migrate_graph(
+    GraphEngine(target_db_flavor=DBType.GRAPH_TABLES).migrate_graph(
         source, target, recreate_schema=True
     )
 
@@ -205,16 +205,16 @@ def test_a_migration_copies_every_label_and_keeps_the_field_reserved(tmp_path):
 
 
 def test_an_unmarked_label_in_an_introspected_schema_is_refused(tmp_path):
-    from graflo.connections.graflo_backend import GraFloBackendConfig
+    from graflo.connections.graph_tables import GraphTablesConfig
     from graflo.db.manager import ConnectionManager
 
     governed, source = _lifted_source(tmp_path)
-    target = GraFloBackendConfig(output_dir=tmp_path / "target")
+    target = GraphTablesConfig(root=tmp_path / "target")
     unmarked = governed.model_copy(deep=True)
     for vertex in unmarked.core_schema.vertex_config.vertices:
         for field in vertex.properties:
             field.reserved = False
-    engine = GraphEngine(target_db_flavor=DBType.GRAFLO_BACKEND)
+    engine = GraphEngine(target_db_flavor=DBType.GRAPH_TABLES)
 
     with (
         patch.object(

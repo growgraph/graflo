@@ -518,10 +518,15 @@ class GraphAdmin:
         The schema gate refuses a declared one; one compiled from an edge
         identity is skipped here with a log message.
         """
+        profile = (
+            schema.resolve_db_aware(DBType.TIGERGRAPH).db_profile
+            if schema is not None
+            else None
+        )
         for edge in edges:
             index_list = (
-                schema.db_profile.edge_secondary_indexes(edge.edge_id)
-                if schema is not None
+                profile.edge_secondary_indexes(edge.edge_id)
+                if profile is not None
                 else []
             )
             if index_list:

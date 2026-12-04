@@ -117,7 +117,7 @@ class TestRealize:
         self,
     ) -> None:
         manifest = _manifest(
-            {"rows": {"pipeline": [*VERTICES, STEP]}}, flavor="graflo_backend"
+            {"rows": {"pipeline": [*VERTICES, STEP]}}, flavor="graph_tables"
         )
         plan = plan_realize_inverses(manifest)
         assert [op.op for op in plan.ops] == ["add_inverse_edges"]

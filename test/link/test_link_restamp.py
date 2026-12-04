@@ -13,7 +13,7 @@ from graflo.architecture.evolution import apply_evolution
 from graflo.architecture.evolution.aspects import LiftSpec, plan_lift
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.schema.document import Schema
-from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.db.manager import ConnectionManager
 from graflo.hq.container_write import write_container
 from graflo.hq.db_writer import DBWriter
@@ -78,7 +78,7 @@ def _schema() -> Schema:
     return lifted.require_schema()
 
 
-def _write(conf: GraFloBackendConfig, schema: Schema, gc: GraphContainer, zone: int):
+def _write(conf: GraphTablesConfig, schema: Schema, gc: GraphContainer, zone: int):
     asyncio.run(write_container(schema, gc, conf, stamp={ZONE: [zone]}))
 
 
@@ -92,7 +92,7 @@ def _derived(vertex: str, key: dict[str, Any], record: str) -> GraphContainer:
     )
 
 
-def _zones(conf: GraFloBackendConfig, storage: str) -> dict[str, list[int]]:
+def _zones(conf: GraphTablesConfig, storage: str) -> dict[str, list[int]]:
     with ConnectionManager(connection_config=conf) as conn:
         docs = conn.fetch_all_docs(storage)
     return {
@@ -101,13 +101,13 @@ def _zones(conf: GraFloBackendConfig, storage: str) -> dict[str, list[int]]:
     }
 
 
-def _world(tmp_path) -> tuple[GraFloBackendConfig, Schema]:
+def _world(tmp_path) -> tuple[GraphTablesConfig, Schema]:
     """m1, m2 in zone 1, m3 in zone 3; a catalog release in zone 9; U-1 minted from m1.
 
     m1 states U-1 runs R-1 (written by reconcile, in zone 1) and mentions R-1,
     which the catalog owns: a mention, not a derivation.
     """
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     schema = _schema()
     records = [{"source_record_id": "m1"}, {"source_record_id": "m2"}]
     _write(conf, schema, GraphContainer(vertices={"SourceRecord": records}), 1)
@@ -143,7 +143,7 @@ def _world(tmp_path) -> tuple[GraFloBackendConfig, Schema]:
     return conf, schema
 
 
-def _runs_zones(conf: GraFloBackendConfig) -> list[Any]:
+def _runs_zones(conf: GraphTablesConfig) -> list[Any]:
     with ConnectionManager(connection_config=conf) as conn:
         rows = conn.fetch_all_edges("Unit", "Release", "runs")
     return [row[2].get(ZONE) for row in rows]
@@ -178,7 +178,7 @@ def test_a_moved_record_takes_what_it_carried_to_its_new_zone(tmp_path) -> None:
     assert unit["site"] == "north"
 
 
-def _assertions(conf: GraFloBackendConfig) -> list[dict[str, Any]]:
+def _assertions(conf: GraphTablesConfig) -> list[dict[str, Any]]:
     with ConnectionManager(connection_config=conf) as conn:
         return conn.fetch_all_docs("Assertion")
 
@@ -218,7 +218,7 @@ def test_a_stamp_that_does_not_set_the_records_field_is_refused(tmp_path) -> Non
         asyncio.run(restamp_derived(schema, conf, {"m1": {}}))
 
 
-def _writer(schema: Schema, conf: GraFloBackendConfig) -> DBWriter:
+def _writer(schema: Schema, conf: GraphTablesConfig) -> DBWriter:
     flavored = schema.model_copy(deep=True)
     flavored.db_profile.db_flavor = conf.connection_type
     flavored.finish_init()
@@ -265,7 +265,7 @@ def test_relabel_refuses_a_union_label_on_a_target_that_folds(tmp_path) -> None:
             manifest, LiftSpec(access_for={"Release": "union"}), aspects=["access"]
         ),
     ).require_schema()
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     with pytest.raises(ValueError, match="union label cannot be relabelled"):
         _writer(schema, conf).relabel(
             conf,

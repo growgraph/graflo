@@ -56,7 +56,7 @@ from pathlib import Path
 from suthing import FileHandle
 
 from graflo import GraphEngine, GraphManifest
-from graflo.connections import GraFloBackendConfig, InMemoryConnectionProvider
+from graflo.connections import GraphTablesConfig, InMemoryConnectionProvider
 
 manifest = GraphManifest.from_config(FileHandle.load("manifest.yaml"))
 manifest.finish_init()
@@ -65,7 +65,7 @@ bindings = manifest.require_bindings()
 # Reads MAINTENANCE_API_BASE_URL and MAINTENANCE_API_TOKEN
 provider = InMemoryConnectionProvider.from_env(bindings)
 
-target = GraFloBackendConfig(output_dir=Path("artifacts/work-orders"))
+target = GraphTablesConfig(root=Path("artifacts/work-orders"))
 engine = GraphEngine(target_db_flavor=target.connection_type)
 engine.define_and_ingest(
     manifest=manifest,
@@ -75,7 +75,7 @@ engine.define_and_ingest(
 )
 ```
 
-Each request goes to `https://maintenance.example.com/api/work-orders` with the header `Authorization: Bearer your-token`. This run writes the graph to the [file backend](../glossary.md#file-backend), a directory on disk, so you can try it without a database. To write to a database, pass its config, such as a `Neo4jConfig`, as `target_db_config`.
+Each request goes to `https://maintenance.example.com/api/work-orders` with the header `Authorization: Bearer your-token`. This run writes the graph to [graph tables](../glossary.md#graph-tables), Parquet files on disk, so you can try it without a database. To write to a database, pass its config, such as a `Neo4jConfig`, as `target_db_config`.
 
 ## Base URL and credentials
 

@@ -43,6 +43,17 @@ class StoreFiles(Protocol):
         """Write *relative* whole: a reader sees the old file or the new one."""
         ...
 
+    def create_text(self, relative: str, text: str) -> bool:
+        """Create *relative* with *text* unless it exists; whether it was created.
+
+        Exclusive: of two writers creating one file, exactly one succeeds.
+        """
+        ...
+
+    def delete(self, relative: str) -> None:
+        """Remove *relative*; nothing when there is no such file."""
+        ...
+
     def list_files(self, relative_dir: str) -> list[str]:
         """Every file under *relative_dir*, at any depth, as paths under the root."""
         ...
@@ -90,6 +101,22 @@ class LocalFiles:
             out.flush()
             os.fsync(out.fileno())
         os.replace(tmp, path)
+
+    def create_text(self, relative: str, text: str) -> bool:
+        path = self._path(relative)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+        except FileExistsError:
+            return False
+        with os.fdopen(fd, "w") as out:
+            out.write(text)
+            out.flush()
+            os.fsync(out.fileno())
+        return True
+
+    def delete(self, relative: str) -> None:
+        self._path(relative).unlink(missing_ok=True)
 
     def list_files(self, relative_dir: str) -> list[str]:
         base = self._path(relative_dir)
@@ -163,6 +190,25 @@ class S3Files:
         self._client.put_object(
             Bucket=self.bucket, Key=self._key(relative), Body=text.encode()
         )
+
+    def create_text(self, relative: str, text: str) -> bool:
+        # A conditional create: S3 refuses it when the key exists.
+        try:
+            self._client.put_object(
+                Bucket=self.bucket,
+                Key=self._key(relative),
+                Body=text.encode(),
+                IfNoneMatch="*",
+            )
+        except self._client.exceptions.ClientError as exc:
+            code = exc.response.get("Error", {}).get("Code")
+            if code in ("PreconditionFailed", "ConditionalRequestConflict"):
+                return False
+            raise
+        return True
+
+    def delete(self, relative: str) -> None:
+        self._client.delete_object(Bucket=self.bucket, Key=self._key(relative))
 
     def _keys(self, prefix: str, *, limit: int | None = None) -> list[str]:
         paginator = self._client.get_paginator("list_objects_v2")

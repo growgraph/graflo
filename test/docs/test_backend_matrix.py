@@ -39,7 +39,7 @@ BACKENDS = {
     "NebulaGraph": DBType.NEBULA,
     "PostgreSQL": DBType.POSTGRES,
     "Grafeo": DBType.GRAFEO,
-    "GraFlo file backend": DBType.GRAFLO_BACKEND,
+    "Graph tables": DBType.GRAPH_TABLES,
 }
 
 INDEXES = "Indexes"
@@ -118,7 +118,7 @@ def test_index_cells_match_the_index_limits(backend: str, column: str) -> None:
     cell = _cell(INDEXES, backend, column)
     if index_limit(db_type, index, on_edge=on_edge) is not None:
         assert cell == "refused"
-    elif db_type == DBType.GRAFLO_BACKEND:
+    elif db_type == DBType.GRAPH_TABLES:
         assert cell == "no"
     else:
         assert cell in {"yes", "per field"}
@@ -128,7 +128,7 @@ def test_index_cells_match_the_index_limits(backend: str, column: str) -> None:
 def test_fulltext_cell_matches_the_index_kinds(backend: str) -> None:
     db_type = BACKENDS[backend]
     cell = _cell(INDEXES, backend, "Fulltext")
-    if db_type == DBType.GRAFLO_BACKEND:
+    if db_type == DBType.GRAPH_TABLES:
         assert cell == "no"
         return
     try:
@@ -181,7 +181,7 @@ def test_introspection_cell_matches_the_connection_flags(backend: str) -> None:
 
 def test_every_free_edition_row_is_a_server_with_a_vendor_link() -> None:
     table = _table(FREE_EDITIONS)
-    assert set(table) == set(BACKENDS) - {"GraFlo file backend"}
+    assert set(table) == set(BACKENDS) - {"Graph tables"}
     for server, row in table.items():
         assert "](https://" in " ".join(row.values()), f"{server} has no vendor link"
 
@@ -207,8 +207,10 @@ def test_tree_fulltext_leaf_is_the_target_with_fulltext() -> None:
 
 
 def test_tree_types_leaf_is_the_targets_with_declared_types() -> None:
+    """Among the servers: the tree's first question already chose graph tables."""
     column = "Declared types reach the schema"
-    assert _tree_targets()["TYPES_LEAF"] == _with(TYPES, column, "yes")
+    servers = _with(TYPES, column, "yes") - {"Graph tables"}
+    assert _tree_targets()["TYPES_LEAF"] == servers
 
 
 @pytest.mark.parametrize("leaf", ["DEFAULT_LEAF", "GUARD_LEAF"])

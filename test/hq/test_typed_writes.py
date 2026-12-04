@@ -24,7 +24,7 @@ from graflo.architecture.pipeline.runtime.stored_values import (
     StoredForms,
 )
 from graflo.connections.grafeo import GrafeoConfig
-from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.hq.container_write import write_container
 from graflo.hq.ingestion_parameters import IngestionParams
 from test.bulk.contract import (
@@ -44,7 +44,7 @@ from test.bulk.contract import (
             id="grafeo",
         ),
         pytest.param(
-            lambda tmp, label: GraFloBackendConfig(output_dir=tmp / label),
+            lambda tmp, label: GraphTablesConfig(root=tmp / label),
             id="file-backend",
         ),
     ],
@@ -92,7 +92,7 @@ def test_a_container_with_a_value_that_does_not_fit_is_refused_before_writing(
     tmp_path: Path,
 ) -> None:
     schema = manifest(TYPED_MANIFEST).require_schema()
-    conf = GraFloBackendConfig(output_dir=tmp_path / "db")
+    conf = GraphTablesConfig(root=tmp_path / "db")
     container = GraphContainer(
         vertices={"Person": [{"pid": "p1", "born": "yesterday"}]}, edges={}
     )

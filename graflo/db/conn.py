@@ -85,6 +85,7 @@ from graflo.onto import (
 
 if TYPE_CHECKING:
     from graflo.architecture.graph_types import EdgeId
+    from graflo.architecture.tables.manifest import RunScope
     from graflo.db.edge_direction_support import EdgeDirectionDiagnostic
 
 logger = logging.getLogger(__name__)
@@ -163,7 +164,7 @@ class ConnectionCapability(Enum):
     SYNC = "supports_sync"
     QUERY_TIMEOUT = "supports_query_timeout"
     EDGE_TARGET_READ = "supports_edge_target_read"
-    SINGLE_VALUED_FOLD = "supports_single_valued_fold"
+    UNION_REPLACE = "supports_union_replace"
 
     @property
     def label(self) -> str:
@@ -186,8 +187,8 @@ class ConnectionCapability(Enum):
             ConnectionCapability.EDGE_TARGET_READ: (
                 "reading the stored targets of a source's edges"
             ),
-            ConnectionCapability.SINGLE_VALUED_FOLD: (
-                "folding a single-valued relation on read"
+            ConnectionCapability.UNION_REPLACE: (
+                "replacing a union-merged field on upsert"
             ),
         }[self]
 
@@ -346,10 +347,9 @@ class Connection(abc.ABC):
     #: it lets a writer keep a ``merge: replace`` edge single-valued, and it
     #: lets a writer refuse an ``exclusive`` edge's second target.
     supports_edge_target_read: ClassVar[bool] = False
-    #: Keeps a ``merge: replace`` edge single-valued without deleting: reads
-    #: fold its records to one per source (the last, or the first when
-    #: ``exclusive``). An append-only store declares it instead of deleting.
-    supports_single_valued_fold: ClassVar[bool] = False
+    #: An upsert replaces a ``merge: union`` field the call leaves out of
+    #: ``union_fields``, so a union field can shrink (a relabel).
+    supports_union_replace: ClassVar[bool] = False
 
     def __init__(self):
         """Initialize the connection."""
@@ -483,6 +483,40 @@ class Connection(abc.ABC):
             create_namespace: Whether namespace creation is allowed. Backends use
                 this during recreate to decide if the graph/db shell may be dropped.
         """
+
+    # -- runs ------------------------------------------------------------------
+
+    def begin_run(
+        self,
+        schema: Schema,
+        *,
+        rebuild: bool = False,
+        scope: "RunScope | None" = None,
+    ) -> None:
+        """Start a run of writes that :meth:`end_run` finishes.
+
+        A database writes as it goes and needs none: the default does nothing.
+        A backend that keeps versions (graph tables) collects the run's writes
+        and deletes and commits them as one version. Runs nest: the outermost
+        :meth:`end_run` finishes.
+
+        Args:
+            schema: The schema the run writes under, as authored.
+            rebuild: The run writes the whole graph, on no earlier version.
+            scope: What the run covers, which a version records.
+        """
+
+    def checkpoint_run(self) -> str | None:
+        """Commit the open run's writes so far and go on; the version committed, if any."""
+        return None
+
+    def end_run(self, *, commit: bool) -> str | None:
+        """Finish the run :meth:`begin_run` started; the version it committed, if any.
+
+        Args:
+            commit: Keep the run's writes; ``False`` drops them (the run failed).
+        """
+        return None
 
     # -- bulk load (graflo.db.bulk) -------------------------------------------
 

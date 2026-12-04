@@ -243,6 +243,7 @@ class Neo4jConnection(Connection):
     supports_schema_introspection = True
     supports_read_guard = True
     supports_union_merge = True
+    supports_union_replace = True
     supports_membership_read = True
     supports_bulk_load = True
     # Creating a relationship locks both endpoint nodes.
@@ -407,10 +408,15 @@ class Neo4jConnection(Connection):
         Args:
             edges: List of edge configurations containing index definitions
         """
+        profile = (
+            schema.resolve_db_aware(DBType.NEO4J).db_profile
+            if schema is not None
+            else None
+        )
         for edge in edges:
             index_list = (
-                schema.db_profile.edge_secondary_indexes(edge.edge_id)
-                if schema is not None
+                profile.edge_secondary_indexes(edge.edge_id)
+                if profile is not None
                 else []
             )
             for index_obj in index_list:

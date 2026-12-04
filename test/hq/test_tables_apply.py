@@ -22,7 +22,7 @@ from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.tables.manifest import VersionDiff
 from graflo.cli.main import graflo as graflo_cli
 from graflo.connections.grafeo import GrafeoConfig
-from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.hq.db_writer import DBWriter
 from graflo.hq.graph_engine import GraphEngine
 from graflo.hq.ingestion_parameters import IngestionParams
@@ -292,10 +292,14 @@ def test_an_apply_from_another_version_names_both(
 def test_a_target_that_cannot_delete_is_refused(
     tmp_path: Path,
     versions: tuple[Path, str, str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from graflo.db.graph_tables.connection import GraphTablesConnection
+
     store, a, b = versions
-    conf = GraFloBackendConfig(output_dir=tmp_path / "db")
+    conf = GraphTablesConfig(root=tmp_path / "db")
     GraphEngine().load_version(store, conf, a, mode="bulk", staging_dir=tmp_path / "s")
+    monkeypatch.setattr(GraphTablesConnection, "supports_instance_delete", False)
     with pytest.raises(ValueError, match="delet"):
         GraphEngine().apply_version(store, conf, b)
 
@@ -307,51 +311,15 @@ def test_versions_that_give_other_tables_are_refused(tmp_path: Path) -> None:
     city["properties"].append("region")
     other = GraphManifest.from_config(config)
     other.finish_init()
-    params = IngestionParams(
-        mode="bulk", staging_dir=tmp_path / "c", tables=str(store), rebuild=True
+    params = IngestionParams(mode="bulk", staging_dir=tmp_path / "c", rebuild=True)
+    GraphEngine().ingest(
+        other, GraphTablesConfig(root=store), params, data_source_registry=_registry()
     )
-    GraphEngine().ingest(other, None, params, data_source_registry=_registry())
     c = TablesStore(store).latest()
     assert c is not None and c != a
     conf = _loaded(store, a)
     with pytest.raises(ValueError, match="other tables"):
         GraphEngine().apply_version(store, conf, c)
-
-
-# -- ingest into a target ---------------------------------------------------------
-
-
-def test_an_ingest_with_tables_and_a_target_applies_the_new_version(
-    tmp_path: Path,
-) -> None:
-    store, a, b = _versions(tmp_path)
-    expected = without_nulls(export(_loaded(store, b, "expected")))
-    conf = _loaded(store, a)
-    params = IngestionParams(
-        mode="bulk", staging_dir=tmp_path / "run", tables=str(store), rebuild=True
-    )
-    GraphEngine().ingest(
-        manifest(), conf, params, data_source_registry=_registry(ROWS_B)
-    )
-    c = TablesStore(store).latest()
-    mark = TablesStore(store).watermark(target_identity(conf))
-    assert mark is not None and mark.snapshot == c
-    assert without_nulls(export(conf)) == expected
-
-
-def test_an_ingest_into_a_target_with_no_recorded_version_reads_nothing(
-    tmp_path: Path,
-) -> None:
-    store, _, _ = _versions(tmp_path)
-    before = TablesStore(store).versions()
-    conf = _grafeo("unrecorded")
-    params = IngestionParams(
-        mode="bulk", staging_dir=tmp_path / "run", tables=str(store)
-    )
-    with pytest.raises(ValueError, match="records no version"):
-        GraphEngine().ingest(manifest(), conf, params, data_source_registry=_registry())
-    assert TablesStore(store).versions() == before
-    assert not (tmp_path / "run").exists()
 
 
 # -- the CLI ----------------------------------------------------------------------

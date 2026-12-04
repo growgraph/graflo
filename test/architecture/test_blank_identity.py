@@ -14,7 +14,7 @@ from typing import Any
 
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.schema.identity_blank import blank_key
-from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.data_source.factory import DataSourceFactory
 from graflo.data_source.registry import DataSourceRegistry
 from graflo.db.manager import ConnectionManager
@@ -122,7 +122,7 @@ def test_a_blank_document_keeps_a_key_it_carries() -> None:
 def test_the_writer_keys_a_blank_document_by_its_own_fields() -> None:
     """A container no cast built: the key of its fields, the same each time."""
     schema = _manifest().require_schema()
-    ctx = WriteContext.for_flavor(schema, DBType.GRAFLO_BACKEND)
+    ctx = WriteContext.for_flavor(schema, DBType.GRAPH_TABLES)
     docs = [{"text": "a"}, {"text": "a"}, {"text": "b"}]
     mint_identities(ctx, "Note", docs)
     assert (
@@ -144,7 +144,7 @@ def _registry() -> DataSourceRegistry:
     return registry
 
 
-def _stored(conf: GraFloBackendConfig) -> tuple[int, int]:
+def _stored(conf: GraphTablesConfig) -> tuple[int, int]:
     with ConnectionManager(connection_config=conf) as db:
         notes = db.fetch_all_docs("Note")
         edges = db.fetch_all_edges(
@@ -159,8 +159,8 @@ def _stored(conf: GraFloBackendConfig) -> tuple[int, int]:
 
 
 def test_reingesting_adds_no_blank_vertex(tmp_path: Path) -> None:
-    conf = GraFloBackendConfig(output_dir=tmp_path / "db")
-    engine = GraphEngine(target_db_flavor=DBType.GRAFLO_BACKEND)
+    conf = GraphTablesConfig(root=tmp_path / "db")
+    engine = GraphEngine(target_db_flavor=DBType.GRAPH_TABLES)
     engine.define_schema(_manifest(), conf)
     for _ in range(2):
         engine.ingest(
@@ -170,13 +170,13 @@ def test_reingesting_adds_no_blank_vertex(tmp_path: Path) -> None:
 
 
 def test_a_bulk_load_holds_blank_vertices_as_an_upsert_does(tmp_path: Path) -> None:
-    upsert = GraFloBackendConfig(output_dir=tmp_path / "upsert")
-    engine = GraphEngine(target_db_flavor=DBType.GRAFLO_BACKEND)
+    upsert = GraphTablesConfig(root=tmp_path / "upsert")
+    engine = GraphEngine(target_db_flavor=DBType.GRAPH_TABLES)
     engine.define_schema(_manifest(), upsert)
     engine.ingest(
         _manifest(), upsert, IngestionParams(), data_source_registry=_registry()
     )
-    bulk = GraFloBackendConfig(output_dir=tmp_path / "bulk")
+    bulk = GraphTablesConfig(root=tmp_path / "bulk")
     engine.ingest(
         _manifest(),
         bulk,

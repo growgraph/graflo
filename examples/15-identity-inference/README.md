@@ -14,8 +14,8 @@ you to review. Then you ingest with it.
 ## What you need
 
 - GraFlo installed (`pip install graflo`).
-- No database is needed. The graph is written to a directory, as in
-  [the file backend example (14)](../14-file-backend-export/README.md).
+- No database is needed. The graph is written to disk as graph tables, as in
+  [the graph tables example (14)](../14-graph-tables/README.md).
 
 ## The data
 
@@ -107,7 +107,7 @@ uv run python ingest.py
 ```
 
 [`ingest.py`](ingest.py) loads both files through the inferred manifest into
-`artifacts/csv-backend`, then counts the records and their distinct identities.
+`artifacts/graph`, then counts the vertices of each type.
 
 ## What you should see
 
@@ -128,12 +128,12 @@ samples, each 80% of the rows, on which the key stayed unique.
 `ingest.py` prints:
 
 ```text
-product   150 records, 150 distinct identities (product_code, org)
-supplier  120 records, 120 distinct identities (supplier_code)
+product   150 vertices (product_code, org)
+supplier  120 vertices (supplier_code)
 ```
 
-Every row has its own identity: 150 products and 120 suppliers, which is what
-a correct key gives on this data.
+Every row becomes its own vertex: 150 products and 120 suppliers, which is
+what a correct key gives on this data.
 
 ## What goes wrong
 

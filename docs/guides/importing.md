@@ -45,7 +45,7 @@ loaded, only from its own layer and the layers below it.
 | L1 | `graflo.filter`, `graflo.architecture.graph_types`, `graflo.architecture.util`, `graflo.architecture.onto_sql` | Filter expressions and `SelectSpec`; `GraphContainer` and edge identifiers; SQL introspection models |
 | L2 | `graflo.architecture.schema`, `graflo.architecture.query`, `graflo.architecture.onto_sample` | `Schema`, vertex and edge configs, the database profile; read queries; sample models |
 | L3 | `graflo.connections` (except `provider`), `graflo.architecture.contract`, `graflo.architecture.profile` | Connection configs; the manifest, its bindings and its ingestion model; conformance profiles |
-| L4 | `graflo.architecture.pipeline`, `graflo.architecture.backend`, `graflo.architecture.evolution`, `graflo.data_source`, `graflo.connections.provider` | Running resources; the file backend; manifest operations; reading sources; resolving connection labels |
+| L4 | `graflo.architecture.pipeline`, `graflo.architecture.tables`, `graflo.architecture.evolution`, `graflo.data_source`, `graflo.connections.provider` | Running resources; the graph-tables layout and column contract; manifest operations; reading sources; resolving connection labels |
 | L5 | `graflo.db`, `graflo.object_storage` | Live database connections, one subpackage per backend; S3 uploads |
 | L6 | `graflo.hq`, `graflo.migrate`, `graflo.rdf`, `graflo.interop`, `graflo.plot`, `graflo.cli` | `GraphEngine` and ingestion; schema migration; RDF; other schema formats; plotting; the command line |
 

@@ -179,6 +179,7 @@ def load_upsert(
     for it stays.
     """
     from graflo.architecture.contract.ingestion.model import IngestionModel
+    from graflo.db.manager import write_run
     from graflo.hq.db_writer import DBWriter
 
     ingestion_model = IngestionModel(resources=[])
@@ -189,10 +190,11 @@ def load_upsert(
         for gc in iter_version(store, snapshot_id, batch_size):
             await writer._write_trusted_copy(gc, conn_conf)
 
-    try:
-        asyncio.run(write_all())
-    finally:
-        writer.close()
+    with write_run(conn_conf, schema):
+        try:
+            asyncio.run(write_all())
+        finally:
+            writer.close()
 
 
 def _check_plan(staging_dir: Path, store: TablesStore, snapshot_id: str) -> None:

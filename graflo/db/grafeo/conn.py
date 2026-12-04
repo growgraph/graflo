@@ -159,6 +159,7 @@ class GrafeoConnection(Connection):
     supports_schema_introspection = True
     supports_read_guard = True
     supports_union_merge = True
+    supports_union_replace = True
     supports_membership_read = True
     supports_bulk_load = True
     supports_sync = True

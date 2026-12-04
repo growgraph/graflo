@@ -28,7 +28,7 @@ in the package repo. Layering (low to high):
       -> filter, architecture.graph_types
       -> architecture.schema
       -> connections (configs), architecture.contract
-      -> architecture.pipeline, data_source, architecture.backend, architecture.evolution
+      -> architecture.pipeline, data_source, architecture.evolution
       -> db (live connections), object_storage
       -> hq (orchestration), migrate, rdf, plot, cli
 """

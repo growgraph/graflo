@@ -14,7 +14,7 @@ from typing import Annotated, Any, TypeAlias
 from pydantic import Discriminator, Field, Tag, TypeAdapter
 
 from graflo.connections.grafeo import GrafeoConfig
-from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.connections.onto import (
     SOURCE_DATABASES,
     TARGET_DATABASES,
@@ -68,7 +68,7 @@ DatabaseConnection: TypeAlias = Annotated[
     | Annotated[MemgraphConfig, Tag("memgraph")]
     | Annotated[NebulaConfig, Tag("nebula")]
     | Annotated[GrafeoConfig, Tag("grafeo")]
-    | Annotated[GraFloBackendConfig, Tag("graflo_backend")]
+    | Annotated[GraphTablesConfig, Tag("graph_tables")]
     | Annotated[PostgresConfig, Tag("postgres")]
     | Annotated[SparqlEndpointConfig, Tag("sparql")]
     | Annotated[GraphDBConfig, Tag("graphdb")],

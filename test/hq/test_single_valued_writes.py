@@ -13,7 +13,7 @@ from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types import EdgeDirection, GraphContainer
 from graflo.architecture.refusal import WriteRefusal
 from graflo.architecture.schema import Schema
-from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.connections.onto import (
     ArangoConfig,
     DBConfig,
@@ -28,7 +28,7 @@ from graflo.db.arango.conn import arango_edge_targets_query
 from graflo.db.cypher.targets import relationship_targets, relationship_targets_query
 from graflo.db.manager import ConnectionManager
 from graflo.db.postgres.target_write import select_edge_targets_query
-from graflo.hq.db_writer import DBWriter, single_valued_mode
+from graflo.hq.db_writer import DBWriter, single_valued
 from graflo.hq.graph_engine import GraphEngine
 from graflo.onto import DBType
 
@@ -110,14 +110,14 @@ def _write(writer: DBWriter, conn_conf: DBConfig, edges: dict) -> None:
     )
 
 
-# -- the file backend: folded on read --------------------------------------------
+# -- a graph-tables store: stale targets deleted in the run ---------------------
 
 
 @pytest.fixture
-def file_target(tmp_path: Path) -> tuple[DBWriter, GraFloBackendConfig]:
+def file_target(tmp_path: Path) -> tuple[DBWriter, GraphTablesConfig]:
     schema = _schema()
-    conn_conf = GraFloBackendConfig(output_dir=tmp_path)
-    GraphEngine(target_db_flavor=DBType.GRAFLO_BACKEND).define_schema(
+    conn_conf = GraphTablesConfig(root=tmp_path)
+    GraphEngine(target_db_flavor=DBType.GRAPH_TABLES).define_schema(
         manifest=GraphManifest(
             graph_schema=schema, ingestion_model=IngestionModel(resources=[])
         ),
@@ -201,31 +201,6 @@ def test_an_exclusive_edge_keeps_the_first_target_of_a_batch(file_target) -> Non
     with pytest.raises(WriteRefusal, match="refused"):
         _write(writer, conn_conf, {MODEL: [("U1", "M1", {}), ("U1", "M2", {})]})
 
-    assert _stored(conn_conf, MODEL) == [("U1", "M1")]
-
-
-def test_appended_records_fold_to_one_target_per_source(file_target) -> None:
-    """Records written past the writer fold on read: last for replace, first for exclusive."""
-    _, conn_conf = file_target
-    with ConnectionManager(connection_config=conn_conf) as conn:
-        conn.insert_edges_batch(
-            [({"serial": "U1"}, {"release_id": r}, {}) for r in ("R1", "R2", "R3")],
-            "Unit",
-            "Release",
-            "runs",
-            ("serial",),
-            ("release_id",),
-        )
-        conn.insert_edges_batch(
-            [({"serial": "U1"}, {"sku": m}, {}) for m in ("M1", "M2")],
-            "Unit",
-            "Model",
-            "instanceOf",
-            ("serial",),
-            ("sku",),
-        )
-
-    assert _stored(conn_conf, RUNS) == [("U1", "R3")]
     assert _stored(conn_conf, MODEL) == [("U1", "M1")]
 
 
@@ -411,31 +386,27 @@ def _edge(relation: str):
 
 
 @pytest.mark.parametrize(
-    ("conn_conf", "mode"),
+    "conn_conf",
     [
-        (
-            ArangoConfig(uri="http://localhost:8529", username="u", password="p"),
-            "delete",
+        ArangoConfig(uri="http://localhost:8529", username="u", password="p"),
+        NEO4J,
+        MemgraphConfig(uri="bolt://localhost:7687"),
+        FalkordbConfig(uri="redis://localhost:6379"),
+        PostgresConfig(
+            uri="postgresql://localhost:5432/db",
+            username="u",
+            password="p",
+            database="db",
         ),
-        (NEO4J, "delete"),
-        (MemgraphConfig(uri="bolt://localhost:7687"), "delete"),
-        (FalkordbConfig(uri="redis://localhost:6379"), "delete"),
-        (
-            PostgresConfig(
-                uri="postgresql://localhost:5432/db",
-                username="u",
-                password="p",
-                database="db",
-            ),
-            "delete",
-        ),
-        (GraFloBackendConfig(output_dir=Path("unused")), "fold"),
+        GraphTablesConfig(root=Path("unused")),
     ],
 )
-def test_how_each_target_keeps_a_replace_edge(conn_conf: DBConfig, mode: str) -> None:
-    assert single_valued_mode(_edge("runs"), conn_conf) == mode
-    assert single_valued_mode(_edge("instanceOf"), conn_conf) == mode
-    assert single_valued_mode(_edge("has"), conn_conf) is None
+def test_each_target_that_reads_and_deletes_keeps_a_replace_edge(
+    conn_conf: DBConfig,
+) -> None:
+    assert single_valued(_edge("runs"), conn_conf)
+    assert single_valued(_edge("instanceOf"), conn_conf)
+    assert not single_valued(_edge("has"), conn_conf)
 
 
 @pytest.mark.parametrize(
@@ -449,8 +420,8 @@ def test_targets_that_cannot_read_edge_targets_refuse_replace_edges(
     conn_conf: DBConfig,
 ) -> None:
     with pytest.raises(ValueError, match="merge 'replace' holds one target per source"):
-        single_valued_mode(_edge("runs"), conn_conf)
-    assert single_valued_mode(_edge("has"), conn_conf) is None
+        single_valued(_edge("runs"), conn_conf)
+    assert not single_valued(_edge("has"), conn_conf)
 
 
 # -- the reads behind it -----------------------------------------------------------
@@ -509,7 +480,7 @@ def test_the_postgres_read() -> None:
     )
 
 
-def test_the_file_backend_reads_targets_by_source(file_target) -> None:
+def test_a_graph_tables_store_reads_targets_by_source(file_target) -> None:
     writer, conn_conf = file_target
     _write(writer, conn_conf, {OWNS: [("U1", "P1", {}), ("U1", "P2", {})]})
 

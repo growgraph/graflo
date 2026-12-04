@@ -19,6 +19,7 @@ from click.testing import CliRunner
 
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.cli.main import graflo as graflo_cli
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.data_source.factory import DataSourceFactory
 from graflo.data_source.registry import DataSourceRegistry
 from graflo.hq.graph_engine import GraphEngine
@@ -110,10 +111,14 @@ def _emit(work: Path, config: dict[str, Any], rows: list[dict[str, Any]] = ROWS)
         resource_name="trips",
     )
     params = IngestionParams(
-        mode="bulk", staging_dir=work / "staging", tables=str(work / "store")
+        mode="bulk",
+        staging_dir=work / "staging",
     )
-    GraphEngine(target_db_flavor=DBType.GRAFLO_BACKEND).ingest(
-        manifest, None, params, data_source_registry=registry
+    GraphEngine(target_db_flavor=DBType.GRAPH_TABLES).ingest(
+        manifest,
+        GraphTablesConfig(root=work / "store"),
+        params,
+        data_source_registry=registry,
     )
     store = TablesStore(work / "store")
     latest = store.latest()

@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: the JSON Lines file backend is removed:** `GraFloBackendConfig`,
+  `DBType.GRAFLO_BACKEND`, `graflo.architecture.backend` and `GraFloIndex`. Write to graph tables
+  instead; a directory the file backend wrote (with `INDEX.json`) is refused as a store.
+- **Breaking:** `supports_single_valued_fold` and `ConnectionCapability.SINGLE_VALUED_FOLD` are
+  removed, and `single_valued_mode` is `single_valued(edge, conn_conf) -> bool`: a `merge:
+  replace` edge needs a target that reads and deletes stored targets. A relabel of a `merge:
+  union` field needs `supports_union_replace` (Neo4j, FalkorDB, Grafeo).
+- Example 14 is `examples/14-graph-tables`; examples 15–17 write graph tables.
 - **Breaking: declared field types are enforced on every write path.** Upsert, bulk, sync,
   graph-tables versions and `write_container` store a typed value in one form: numbers parsed from
   text, strings stripped, a blank value null, a UUID as lower-case text, a `DATETIME` as an aware
@@ -81,6 +89,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `Schema.resolve_db_aware` never changes the schema: the indexes a flavor compiles from edge
+  `identities` live on the returned view only. Before, resolving for the profile's own flavor
+  wrote them into `db_profile`, so a schema saved or hashed afterwards carried them as declared.
+- A `GraphEngine` run (`define_schema`, `create_target_namespace`, `ingest`) never changes the
+  manifest it is given: the target's flavor, the edges a run registers and the ingestion runtimes
+  live on the run's own copies. Before, the manifest's `db_profile.db_flavor` was left set to the
+  last target, and runs sharing a manifest could cast with each other's runtimes.
 - A Neo4j, FalkorDB, Grafeo or Memgraph target refuses edge rows whose relation field is null
   with `UnnamedRelationError`, naming the edge, before a bulk load writes anything; the write
   failed on an empty relationship type.
@@ -103,12 +118,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Graph tables:** `ingest --bulk --tables DIR` (`IngestionParams(tables=…, rebuild=…)`, no target)
-  writes the run as a new version of a store of typed Parquet tables, one per vertex type and per
-  edge, merged onto the latest version; `--rebuild` writes one with no parent. Untyped fields take
-  the type their values agree on, pinned for later versions. A version run mints no assigned
-  UUID: a record whose assigned vertex has none is refused. Needs the `bulk` extra; local roots.
-  `--rebuild` is needed only when the schema gives other tables, not for a `db_profile` change.
+- **Graph tables:** a store of typed Parquet tables, one per vertex type and per edge, is a target
+  database: `GraphTablesConfig(root=…)` (`db_type: graph_tables`). Every run into it (an upsert,
+  bulk or sync ingestion, a delete, `migrate_graph`, `write_container`) writes one version, merged
+  onto the latest; reads see the latest version with the open run's writes over it. A failed run
+  writes nothing. `--rebuild` writes a version with no parent, needed only when the schema gives
+  other tables. `--commit-every-batches` / `--commit-every-seconds` also write a version during a
+  run that does not end. Untyped fields take the type their values agree on, pinned for later
+  versions. A version run mints no assigned UUID: a record whose assigned vertex has none is
+  refused. Needs the `bulk` extra.
+- One run writes a store at a time: it holds `runs/lock.yaml` (an exclusive create, a conditional
+  put on `s3://`), and `graflo tables unlock ROOT --run ID` clears a stale lock.
+- `Connection.begin_run` / `checkpoint_run` / `end_run` and `write_run(conn_conf, schema)` hold a
+  run of writes across connections; on a database they do nothing.
 - **Loading a graph-tables version:** `graflo tables load ROOT [ID] --target-path conn.yaml`
   (`GraphEngine.load_version`) upserts a version into a database, or with `--bulk --staging-dir`
   loads an empty one through its bulk writer, resumably. Reserved fields keep the version's
@@ -119,8 +141,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `graflo tables apply ROOT [ID] --target-path conn.yaml` (`GraphEngine.apply_version`) brings a
   database from the version the store records it holds to another, writing only what changed:
   a field the new version clears is cleared, and `merge: union` lists are written whole.
-  `--from` / `--assume-holds` name the version held. `ingest --bulk --tables DIR` now also
-  takes a target, and applies the new version to it.
+  `--from` / `--assume-holds` name the version held.
 - **Mounting a graph-tables version as a property graph:** `graflo tables ddl ROOT [ID]
   --dialect duckpgq|bigquery` prints SQL/PGQ statements: views over the Parquet files (DuckDB
   with DuckPGQ) or external tables in Cloud Storage (BigQuery, `--location gs://… --dataset`),
@@ -134,14 +155,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   conn.yaml --staging-dir DIR` (`GraphEngine.export_version`) reads a database page by page and
   writes it as a new version that diffs against emitted ones; the store records that the
   database holds it. A field the schema does not declare refuses the export.
-- **Graph-tables stores on object storage:** every store root (`ingest --tables`, `graflo tables
+- **Graph-tables stores on object storage:** every store root (`GraphTablesConfig`, `graflo tables
   …`, `GraphEngine` version methods) may be `s3://bucket/prefix`, with credentials from boto3's
   standard chain or a files connection (`--storage-path`, a `FilesConnConfig` root). Needs the
   `s3` extra; DuckDB reads the Parquet in place through `httpfs`.
 - `graflo tables export` reads an edge whose relation is read from the data as a table per
   relation the database holds, as emit writes them. `Connection.edge_relations` lists the
-  relations stored between two vertex types (Neo4j, FalkorDB, Grafeo, ArangoDB, PostgreSQL, the
-  file backend).
+  relations stored between two vertex types (Neo4j, FalkorDB, Grafeo, ArangoDB, PostgreSQL, graph
+  tables).
 - `Connection.iter_docs` / `iter_edges` read a vertex type or an edge in pages: streamed on
   Neo4j and ArangoDB, a server-side cursor on PostgreSQL, keyset pages on FalkorDB and Grafeo.
 - `write_folded_to` runs the bulk write through any writer of the bulk protocol;

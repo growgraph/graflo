@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from graflo.architecture.contract.manifest import GraphManifest
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.connections.onto import DBConfig
 from graflo.connections.sources import FilesConnConfig
 from graflo.data_source.factory import DataSourceFactory
@@ -265,14 +266,13 @@ def emit_version(
     *config* is the manifest, :data:`MANIFEST` by default.
     """
     params = IngestionParams(
-        mode="bulk",
-        staging_dir=staging_dir,
-        tables=store if isinstance(store, FilesConnConfig) else str(store),
-        rebuild=rebuild,
-        batch_size=batch_size,
+        mode="bulk", staging_dir=staging_dir, rebuild=rebuild, batch_size=batch_size
     )
-    GraphEngine(target_db_flavor=DBType.GRAFLO_BACKEND).ingest(
-        manifest(config), None, params, data_source_registry=_registry(rows)
+    GraphEngine(target_db_flavor=DBType.GRAPH_TABLES).ingest(
+        manifest(config),
+        GraphTablesConfig(root=store),
+        params,
+        data_source_registry=_registry(rows),
     )
     latest = TablesStore(store).latest()
     assert latest is not None
@@ -565,35 +565,38 @@ def assert_typed_paths_agree(
     Every path stores each typed value in one form, so the three targets hold
     the same graph (null fields aside for the version, :func:`without_nulls`).
     The records whose value fits no declared type are refused on every path.
+    The typed manifest is built from :data:`MANIFEST` as it is when called, so
+    a suite that adapts the manifest to its backend runs this with it.
     """
+    typed = _with_types()
     upsert_conf = fresh_target("typed_upsert")
     ingest(
         upsert_conf,
         IngestionParams(batch_size=batch_size),
         rows=ROWS_DIRTY,
-        config=TYPED_MANIFEST,
+        config=typed,
     )
-    upserted = export(upsert_conf, TYPED_MANIFEST)
+    upserted = export(upsert_conf, typed)
     bulk_conf = fresh_target("typed_bulk")
     ingest(
         bulk_conf,
         IngestionParams(mode="bulk", staging_dir=work / "bulk", batch_size=batch_size),
         rows=ROWS_DIRTY,
-        config=TYPED_MANIFEST,
+        config=typed,
     )
-    assert export(bulk_conf, TYPED_MANIFEST) == upserted
+    assert export(bulk_conf, typed) == upserted
     version = emit_version(
         work / "store",
         work / "emit",
         batch_size=batch_size,
         rows=ROWS_DIRTY,
-        config=TYPED_MANIFEST,
+        config=typed,
     )
     loaded_conf = fresh_target("typed_version")
     GraphEngine().load_version(
         work / "store", loaded_conf, version, mode="bulk", staging_dir=work / "load"
     )
-    assert without_nulls(export(loaded_conf, TYPED_MANIFEST)) == without_nulls(upserted)
+    assert without_nulls(export(loaded_conf, typed)) == without_nulls(upserted)
     persons = [json.loads(doc) for doc in upserted["Person"]]
     assert sorted(doc["pid"] for doc in persons) == ["p1", "p2", "p3"]
     return upserted
