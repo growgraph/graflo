@@ -42,7 +42,9 @@ one version on the latest. Both modes write the same version:
 
 - **Upsert** (the default) stages each batch as it is cast. Reads made during
   the run, such as lookups of stored vertices, see the latest version with the
-  run's own writes over it.
+  run's own writes over it. A write that names a `merge: union` field in its
+  `union_fields` joins its members to what the store holds; one that leaves it
+  out, such as a relabel, replaces them.
 - **Bulk** (`--bulk --staging-dir DIR`, `mode="bulk"`) casts first and folds
   once, for a large input. Giving the same staging directory again resumes a
   stopped run, which writes the same version.
@@ -328,7 +330,5 @@ version mints none, so that two runs over the same input give the same
 version; a record whose assigned vertex has no UUID is refused whole and goes
 to the document-error sink.
 
-A relabel (`DBWriter.relabel`) of a `merge: union` field is refused: a
-version folds every write by the schema's merge modes, so a union field only
-grows. The store has no index and no query language; every read scans the
-tables it reads.
+The store has no index and no query language; every read scans the tables it
+reads.

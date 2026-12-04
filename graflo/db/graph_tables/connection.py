@@ -136,9 +136,7 @@ class GraphTablesConnection(Connection):
     """Read and write a graph-tables store (:class:`GraphTablesConfig`).
 
     Does not declare ``supports_query_timeout``: reads run in process with
-    nothing to cancel them, so ``timeout_s`` is accepted and ignored. Nor
-    ``supports_union_replace``: a version folds every write by the schema's
-    merge modes, so a ``merge: union`` field only grows.
+    nothing to cancel them, so ``timeout_s`` is accepted and ignored.
     """
 
     flavor = DBType.GRAPH_TABLES
@@ -149,6 +147,9 @@ class GraphTablesConnection(Connection):
     #: Guards are evaluated in process, on every document and edge row read.
     supports_read_guard = True
     supports_union_merge = True
+    #: A field the write leaves out of ``union_fields`` replaces the folded
+    #: members, from that write on.
+    supports_union_replace = True
     supports_membership_read = True
     supports_bulk_load = True
     #: A ``merge: replace`` edge keeps one target per source: the writer reads
@@ -403,11 +404,12 @@ class GraphTablesConnection(Connection):
         match_keys: list[str] | tuple[str, ...],
         **kwargs: Any,
     ) -> None:
-        # ``union_fields`` needs no handling here: the commit folds every row
-        # by the schema's identity and merge modes.
         if kwargs.get("dry") or not docs:
             return
-        self._run().stage(GraphContainer(vertices={class_name: list(docs)}))
+        self._run().stage(
+            GraphContainer(vertices={class_name: list(docs)}),
+            unioned={class_name: tuple(kwargs.get("union_fields") or ())},
+        )
 
     def insert_edges_batch(
         self,
@@ -425,7 +427,10 @@ class GraphTablesConnection(Connection):
             return
         edge_id = (source_class, target_class, relation_name or None)
         rows = [tuple(row) for row in docs_edges]
-        self._run().stage(GraphContainer(edges={edge_id: rows}))
+        self._run().stage(
+            GraphContainer(edges={edge_id: rows}),
+            unioned={edge_id: tuple(kwargs.get("union_fields") or ())},
+        )
 
     def insert_return_batch(
         self, docs: list[dict[str, Any]], class_name: str

@@ -187,7 +187,7 @@ def version_schema(schema: Schema, store: TablesStore, plan: EmitPlan) -> Schema
 def same_tables(schema: Schema, store: TablesStore, snapshot_id: str) -> Schema:
     """*schema* with the types version *snapshot_id* inferred pinned, its tables checked.
 
-    Types the version inferred are pinned onto fields *schema* leaves untyped;
+    The version's column types are pinned onto fields *schema* leaves untyped;
     then *schema*'s tables (:func:`tables_contract`) must equal the version's.
 
     Raises:
@@ -207,9 +207,10 @@ def same_tables(schema: Schema, store: TablesStore, snapshot_id: str) -> Schema:
 def version_differences(store: TablesStore, a: str, b: str) -> list[str]:
     """How versions *a* and *b* give other tables; empty when they give the same.
 
-    A field one version leaves untyped takes the type the other inferred, as
-    a run pins its parent's types (:func:`same_tables`): a version whose rows
-    never set a field has no type for it, and that is no difference.
+    A field one version leaves untyped takes the type the other holds it
+    under, as a run pins its parent's types (:func:`same_tables`): a version
+    whose rows never set a field has no type for it, and that is no
+    difference.
     """
 
     def pinned(own: str, other: str) -> TablesContract:
@@ -245,19 +246,32 @@ def _schema_differs(parent: str, why: str) -> ValueError:
 
 
 def parent_pins(parent: SnapshotManifest, schema: Schema) -> Pins:
-    """The types *parent*'s tables inferred, as fields of *schema* to pin."""
-    return table_pins(parent.vertices, parent.edges, schema)
+    """The types of *parent*'s columns, as fields of *schema* to pin.
+
+    Every type counts, declared or inferred: a field a run leaves untyped
+    takes the type the store holds it under. Fields *schema* types keep theirs.
+    """
+    return table_pins(parent.vertices, parent.edges, schema, inferred_only=False)
 
 
 def table_pins(
     tables: Mapping[str, VertexTable],
     edge_tables: Mapping[str, EdgeTable],
     schema: Schema,
+    *,
+    inferred_only: bool = True,
 ) -> Pins:
-    """The types these tables inferred, as fields of *schema* to pin."""
+    """The types these tables inferred (all their types, without *inferred_only*).
+
+    As fields of *schema* to pin.
+    """
+
+    def named(table: VertexTable | EdgeTable) -> list[str]:
+        return list(table.inferred) if inferred_only else list(table.columns)
+
     vertices: dict[str, dict[str, str]] = {}
     for name, table in tables.items():
-        types = {c: table.columns[c] for c in table.inferred}
+        types = {c: table.columns[c] for c in named(table)}
         if types:
             vertices[name] = types
     edges: dict[EdgeId, dict[str, str]] = {}
@@ -268,7 +282,7 @@ def table_pins(
             continue
         types = {
             c: table.columns[c]
-            for c in table.inferred
+            for c in named(table)
             if not c.startswith((SOURCE_PREFIX, TARGET_PREFIX))
         }
         if types:

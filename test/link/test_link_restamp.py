@@ -14,6 +14,7 @@ from graflo.architecture.evolution.aspects import LiftSpec, plan_lift
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.schema.document import Schema
 from graflo.connections.graph_tables import GraphTablesConfig
+from graflo.db.graph_tables.connection import GraphTablesConnection
 from graflo.db.manager import ConnectionManager
 from graflo.hq.container_write import write_container
 from graflo.hq.db_writer import DBWriter
@@ -257,17 +258,41 @@ def test_relabel_refuses_what_it_cannot_set(tmp_path) -> None:
         _writer(plain, conf).relabel(conf, unit, {ZONE: [1]})
 
 
-def test_relabel_refuses_a_union_label_on_a_target_that_folds(tmp_path) -> None:
+def _union_schema() -> Schema:
+    """``Release`` carries a ``merge: union`` access label."""
     manifest = _manifest()
-    schema = apply_evolution(
+    return apply_evolution(
         manifest,
         plan_lift(
             manifest, LiftSpec(access_for={"Release": "union"}), aspects=["access"]
         ),
     ).require_schema()
+
+
+def test_relabel_shrinks_a_union_label_held_in_earlier_versions(tmp_path) -> None:
+    schema = _union_schema()
+    conf = GraphTablesConfig(root=tmp_path)
+    release = GraphContainer(vertices={"Release": [{"rid": "R-1"}]})
+    _write(conf, schema, release, 1)
+    _write(conf, schema, GraphContainer(vertices={"Release": [{"rid": "R-1"}]}), 2)
+    assert _zones(conf, "Release") == {"R-1": [1, 2]}
+
+    _writer(schema, conf).relabel(
+        conf, GraphContainer(vertices={"Release": [{"rid": "R-1"}]}), {ZONE: [3]}
+    )
+
+    assert _zones(conf, "Release") == {"R-1": [3]}
+    _write(conf, schema, GraphContainer(vertices={"Release": [{"rid": "R-1"}]}), 4)
+    assert _zones(conf, "Release") == {"R-1": [3, 4]}, "a later write unions again"
+
+
+def test_relabel_refuses_a_union_label_where_the_target_cannot_replace_it(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setattr(GraphTablesConnection, "supports_union_replace", False)
     conf = GraphTablesConfig(root=tmp_path)
     with pytest.raises(ValueError, match="union label cannot be relabelled"):
-        _writer(schema, conf).relabel(
+        _writer(_union_schema(), conf).relabel(
             conf,
             GraphContainer(vertices={"Release": [{"rid": "R-1"}]}),
             {ZONE: [1]},

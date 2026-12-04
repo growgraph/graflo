@@ -125,6 +125,8 @@ edge_rows = st.lists(
     max_size=20,
 )
 cuts = st.lists(st.integers(0, 25), max_size=4)
+#: Per batch, whether its rows replace the union field instead of joining it.
+replacing = st.lists(st.booleans(), max_size=6)
 
 
 def _batches(rows: list, cut: list[int]) -> list[list]:
@@ -132,20 +134,45 @@ def _batches(rows: list, cut: list[int]) -> list[list]:
     return [rows[a:b] for a, b in itertools.pairwise(bounds)]
 
 
-def _stage(root: Path, vertices: list[dict], edges: list[tuple], cut: list[int]):
+def _replaces(rows: list, cut: list[int], flags: list[bool]) -> list[list[str]]:
+    """Per row, the union fields its batch replaces."""
+    return [
+        [UNION] if index < len(flags) and flags[index] else []
+        for index, batch in enumerate(_batches(rows, cut))
+        for _ in batch
+    ]
+
+
+def _stage(
+    root: Path,
+    vertices: list[dict],
+    edges: list[tuple],
+    cut: list[int],
+    flags: list[bool],
+):
     ctx = WriteContext.for_flavor(SCHEMA, DBType.GRAPH_TABLES)
     stager = Stager(SCHEMA, ctx, root)
     # Every endpoint exists, so no edge is rejected here.
     stager.stage(
         GraphContainer(vertices={"V": [{"id": i} for i in range(5)]}), (0, 0, 0, 0)
     )
-    for index, batch in enumerate(_batches(vertices, cut), start=1):
+
+    def replace(index: int, name: str | tuple) -> dict:
+        return {name: [UNION]} if index < len(flags) and flags[index] else {}
+
+    for index, batch in enumerate(_batches(vertices, cut)):
         stager.stage(
-            GraphContainer(vertices={"V": [dict(d) for d in batch]}), (0, 0, index, 0)
+            GraphContainer(vertices={"V": [dict(d) for d in batch]}),
+            (0, 0, index + 1, 0),
+            replace=replace(index, "V"),
         )
-    for index, batch in enumerate(_batches(edges, cut), start=1):
+    for index, batch in enumerate(_batches(edges, cut)):
         triples = [(dict(s), dict(t), dict(p)) for s, t, p in batch]
-        stager.stage(GraphContainer(edges={EDGE: triples}), (1, 0, index, 0))
+        stager.stage(
+            GraphContainer(edges={EDGE: triples}),
+            (1, 0, index + 1, 0),
+            replace=replace(index, EDGE),
+        )
 
 
 def _by(rows: list, key) -> dict:
@@ -153,11 +180,11 @@ def _by(rows: list, key) -> dict:
 
 
 @settings(max_examples=examples(100))
-@given(vertices=vertex_rows, edges=edge_rows, cut=cuts)
-def test_the_duckdb_fold_equals_the_reference_fold(vertices, edges, cut) -> None:
+@given(vertices=vertex_rows, edges=edge_rows, cut=cuts, flags=replacing)
+def test_the_duckdb_fold_equals_the_reference_fold(vertices, edges, cut, flags) -> None:
     root = Path(tempfile.mkdtemp())
     try:
-        _stage(root, vertices, edges, cut)
+        _stage(root, vertices, edges, cut, flags)
         counts = fold(root)
         v_run = counts.vertex("V")
         assert v_run is not None
@@ -172,10 +199,18 @@ def test_the_duckdb_fold_equals_the_reference_fold(vertices, edges, cut) -> None
         shutil.rmtree(root)
 
     want_v = fold_vertices(
-        [{"id": i} for i in range(5)] + [dict(d) for d in vertices], ["id"], [UNION]
+        [{"id": i} for i in range(5)] + [dict(d) for d in vertices],
+        ["id"],
+        [UNION],
+        replaces=[[]] * 5 + _replaces(vertices, cut, flags),
     )
     want_e = fold_edges(
-        [[dict(s), dict(t), dict(p)] for s, t, p in edges], ["id"], ["id"], [], [UNION]
+        [[dict(s), dict(t), dict(p)] for s, t, p in edges],
+        ["id"],
+        ["id"],
+        [],
+        [UNION],
+        replaces=_replaces(edges, cut, flags),
     )
     assert _by(got_v, lambda d: d["id"]) == _by(want_v, lambda d: d["id"])
     edge_key = lambda e: (e[0]["id"], e[1]["id"])

@@ -2,8 +2,8 @@
 
 A database loaded from version A exports to a version whose diff against A is
 empty. The databases here run in process: embedded Grafeo, which reads in
-pages, and the file backend, which reads each type whole. The live backends
-run the same round trip in their bulk-contract suites.
+pages, and a graph-tables store. The live backends run the same round trip in
+their bulk-contract suites.
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ def _loaded(tmp_path: Path, conf: DBConfig) -> tuple[Path, str]:
     "target",
     [
         pytest.param(lambda tmp: _grafeo("rt"), id="grafeo"),
-        pytest.param(lambda tmp: GraphTablesConfig(root=tmp / "db"), id="file-backend"),
+        pytest.param(lambda tmp: GraphTablesConfig(root=tmp / "db"), id="graph-tables"),
     ],
 )
 def test_an_exported_version_diffs_empty_against_the_loaded_one(
@@ -80,6 +80,60 @@ def test_an_exported_version_diffs_empty_against_the_loaded_one(
     assert snapshot.parent is None
     mark = tables.watermark(target_identity(conf))
     assert mark is not None and (mark.snapshot, mark.mode) == (exported, "export")
+
+
+def _as_text(value: Any) -> Any:
+    """*value* as a backend that stores every scalar as text returns it."""
+    if isinstance(value, bool | int | float):
+        return str(value)
+    return value
+
+
+@pytest.fixture
+def scalars_as_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Grafeo reads return every non-string scalar as text, as PostgreSQL's do."""
+    from graflo.db.grafeo.conn import GrafeoConnection
+
+    iter_docs, iter_edges = GrafeoConnection.iter_docs, GrafeoConnection.iter_edges
+
+    def docs_as_text(self, *args: Any, **kwargs: Any) -> Any:
+        for page in iter_docs(self, *args, **kwargs):
+            yield [{k: _as_text(v) for k, v in doc.items()} for doc in page]
+
+    def edges_as_text(self, *args: Any, **kwargs: Any) -> Any:
+        for page in iter_edges(self, *args, **kwargs):
+            yield [
+                [source, target, {k: _as_text(v) for k, v in (props or {}).items()}]
+                for source, target, props in page
+            ]
+
+    monkeypatch.setattr(GrafeoConnection, "iter_docs", docs_as_text)
+    monkeypatch.setattr(GrafeoConnection, "iter_edges", edges_as_text)
+
+
+def test_a_backend_holding_scalars_as_text_exports_the_types_it_was_loaded_with(
+    tmp_path: Path, scalars_as_text: None
+) -> None:
+    conf = _grafeo("text")
+    store, loaded = _loaded(tmp_path, conf)
+
+    exported = GraphEngine().export_version(
+        store, conf, tmp_path / "export", page_size=2
+    )
+
+    tables = TablesStore(store)
+    diff = diff_versions(tables, loaded, exported)
+    assert not diff.changed, diff.dumps()
+    edge = tables.snapshot(exported).edges["Person__lives_in__City"]
+    assert edge.columns["since"] == "int64" and "since" in edge.inferred
+
+
+def test_relations_from_the_data_export_their_types_from_a_text_backend(
+    tmp_path: Path, scalars_as_text: None
+) -> None:
+    assert_data_relation_export_diffs_empty(
+        lambda label: _grafeo(f"text_{label}"), tmp_path / "work"
+    )
 
 
 def test_paged_reads_return_every_row_whatever_the_page(tmp_path: Path) -> None:
@@ -136,7 +190,7 @@ def test_a_field_the_schema_does_not_declare_refuses_the_export(
         pytest.param(lambda tmp, label: _grafeo(label), id="grafeo"),
         pytest.param(
             lambda tmp, label: GraphTablesConfig(root=tmp / label),
-            id="file-backend",
+            id="graph-tables",
         ),
     ],
 )

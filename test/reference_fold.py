@@ -25,12 +25,19 @@ SingleValued = Literal["last", "first"]
 
 
 def merge_record(
-    into: dict[str, Any], record: dict[str, Any], union: Collection[str]
+    into: dict[str, Any],
+    record: dict[str, Any],
+    union: Collection[str],
+    replace: Collection[str] = (),
 ) -> None:
-    """Apply *record* to *into* as an upsert: replace, and union *union* fields."""
+    """Apply *record* to *into* as an upsert: replace, and union *union* fields.
+
+    A union field in *replace* takes *record*'s members alone.
+    """
     for field, value in record.items():
         if field in union:
-            into[field] = union_members(into.get(field), value)
+            held = None if field in replace else into.get(field)
+            into[field] = union_members(held, value)
         else:
             into[field] = value
 
@@ -49,11 +56,16 @@ def fold_vertices(
     records: Iterable[dict[str, Any]],
     identity: Sequence[str],
     union: Collection[str] = (),
+    replaces: Sequence[Collection[str]] | None = None,
 ) -> list[dict[str, Any]]:
-    """One document per entity of *records*, keyed by the *identity* fields."""
+    """One document per entity of *records*, keyed by the *identity* fields.
+
+    *replaces*, one per record, names the union fields a record replaces.
+    """
     out: list[dict[str, Any]] = []
     position: dict[tuple[Any, ...], int] = {}
-    for record in records:
+    for index, record in enumerate(records):
+        replace = replaces[index] if replaces is not None else ()
         key = _key(record, identity)
         if key is None:
             out.append(record)
@@ -63,7 +75,7 @@ def fold_vertices(
             position[key] = len(out)
             out.append(_first(record, union))
         else:
-            merge_record(out[at], record, union)
+            merge_record(out[at], record, union, replace)
     return out
 
 
@@ -74,17 +86,20 @@ def fold_edges(
     key_fields: Sequence[str] = (),
     union: Collection[str] = (),
     single: SingleValued | None = None,
+    replaces: Sequence[Collection[str]] | None = None,
 ) -> list[list[Any]]:
     """One ``[source, target, properties]`` record per edge of *records*.
 
     An edge is keyed by its endpoints' identities and the values of
     *key_fields* among its properties (the relation is the collection's own).
     With *single*, by its source alone: one edge per source, folded as the
-    module says.
+    module says. *replaces*, one per record, names the union fields a record
+    replaces.
     """
     out: list[list[Any]] = []
     position: dict[tuple[Any, ...], int] = {}
-    for record in records:
+    for index, record in enumerate(records):
+        replace = replaces[index] if replaces is not None else ()
         if not isinstance(record, list) or len(record) < 2:
             out.append(record)
             continue
@@ -116,7 +131,7 @@ def fold_edges(
             continue
         folded[0].update(source)
         folded[1].update(target)
-        merge_record(folded[2], properties, union)
+        merge_record(folded[2], properties, union, replace)
     return out
 
 

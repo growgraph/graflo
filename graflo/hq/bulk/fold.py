@@ -5,7 +5,8 @@ The rules are the upsert's, applied once to the whole load:
 - per field, the value of the latest row (largest ``seq``) that carries it; a
   field a later row lacks keeps its earlier value;
 - ``merge: union`` fields take the members of every row in ``seq`` order, each
-  once, nulls dropped;
+  once, nulls dropped, from the latest row whose ``replace`` names the field
+  (the row's members replace the earlier ones), or from the first;
 - an edge's endpoint documents fold the same way as its properties;
 - a staged delete (``deleted``: ``key``, or ``pair`` for every edge between
   two endpoints) drops the rows it covers staged before it, and a deleted
@@ -175,7 +176,13 @@ def _fold_vertices(
         con,
         root,
         slot,
-        {"seq": "BIGINT[]", "key": "VARCHAR", "doc": "JSON", "deleted": "VARCHAR"},
+        {
+            "seq": "BIGINT[]",
+            "key": "VARCHAR",
+            "doc": "JSON",
+            "deleted": "VARCHAR",
+            "replace": "VARCHAR[]",
+        },
     )
     con.execute(
         f"CREATE OR REPLACE TABLE {deletes} AS "
@@ -240,6 +247,7 @@ def _fold_edges(
         "target": "JSON",
         "doc": "JSON",
         "deleted": "VARCHAR",
+        "replace": "VARCHAR[]",
     }
     staged = _load(con, root, slot, columns)
     assert run.edge_id is not None
@@ -355,10 +363,16 @@ def _fold_table(
     """Fold table ``r`` into table ``folded`` (``key``, *extra*, *parts*).
 
     *parts* are JSON objects folded field by field; *union* names fields of the
-    ``doc`` part. *extra* columns are functions of the key.
+    ``doc`` part. A row's ``replace`` names union fields its members replace:
+    the union starts again from the latest such row. *extra* columns are
+    functions of the key.
     """
     union_set = "[" + ", ".join(_lit(f) for f in union) + "]::VARCHAR[]"
-    is_union = f"(part = 'doc' AND list_contains({union_set}, field))"
+
+    def is_union(at: str = "") -> str:
+        """Whether a ``long`` row (aliased *at*) holds a union field of ``doc``."""
+        return f"({at}part = 'doc' AND list_contains({union_set}, {at}field))"
+
     con.execute(
         "CREATE OR REPLACE TABLE g AS SELECT key, count(*) AS n FROM r GROUP BY key"
     )
@@ -368,8 +382,9 @@ def _fold_table(
     )
     exploded = " UNION ALL ".join(
         f"""SELECT key, seq, {_lit(p)} AS part, e.key AS field,
-               coalesce(e.value, 'null'::JSON) AS value
-            FROM (SELECT key, seq, unnest(map_entries({p}::MAP(VARCHAR, JSON))) AS e
+               coalesce(e.value, 'null'::JSON) AS value, replace
+            FROM (SELECT key, seq, replace,
+                         unnest(map_entries({p}::MAP(VARCHAR, JSON))) AS e
                   FROM m)"""
         for p in parts
     )
@@ -377,18 +392,24 @@ def _fold_table(
     con.execute(
         f"""CREATE OR REPLACE TABLE fields AS
         SELECT key, part, field, arg_max(value, seq) AS value
-        FROM long WHERE NOT {is_union} GROUP BY key, part, field"""
+        FROM long WHERE NOT {is_union()} GROUP BY key, part, field"""
     )
     if union:
         con.execute(
             f"""INSERT INTO fields
             WITH present AS (
-                SELECT DISTINCT key, field FROM long WHERE {is_union}
+                SELECT DISTINCT key, field FROM long WHERE {is_union()}
+            ), resets AS (
+                SELECT key, field, max(seq) AS since FROM long
+                WHERE {is_union()} AND list_contains(coalesce(replace, []), field)
+                GROUP BY key, field
             ), exploded AS (
                 SELECT key, field, seq, generate_subscripts(arr, 1) AS idx,
                        unnest(arr) AS member
-                FROM (SELECT key, field, seq, value::JSON[] AS arr
-                      FROM long WHERE {is_union})
+                FROM (SELECT l.key, l.field, l.seq, l.value::JSON[] AS arr
+                      FROM long l LEFT JOIN resets USING (key, field)
+                      WHERE {is_union("l.")}
+                        AND (resets.since IS NULL OR l.seq >= resets.since))
             ), firsts AS (
                 SELECT key, field, member, min(list_append(seq, idx)) AS pos
                 FROM exploded WHERE member IS NOT NULL

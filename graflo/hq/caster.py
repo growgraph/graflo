@@ -12,7 +12,7 @@ import logging
 import sys
 import time
 from collections.abc import Callable, Coroutine, Generator, Mapping
-from contextlib import contextmanager
+from contextlib import AbstractAsyncContextManager, contextmanager, nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self, cast
 
@@ -34,7 +34,7 @@ from graflo.data_source.registry import DataSourceRegistry
 from graflo.db.conn import ConnectionCapability
 from graflo.db.manager import ConnectionManager
 from graflo.filter.onto import FilterExpression
-from graflo.hq.concurrency_gate import SerialReason, effective_in_flight
+from graflo.hq.concurrency_gate import SerialReason, WriteTurns, effective_in_flight
 from graflo.hq.db_writer import DBWriter, check_stamp, require_read_guard
 from graflo.hq.doc_error_sink import failure_sinks_from_ingestion_params
 from graflo.hq.document_caster import DocumentCaster
@@ -242,29 +242,32 @@ class Caster:
         conn_conf: None | DBConfig = None,
         *,
         batch_seq: tuple[int, int, int] | None = None,
+        turn: AbstractAsyncContextManager[None] | None = None,
     ):
         """Cast *batch* and write it to *conn_conf* (cast only when ``None``).
 
         In the staging phase of a bulk run it is staged instead, as batch
-        *batch_seq* ``(resource, source, batch)``.
+        *batch_seq* ``(resource, source, batch)``. The writes run inside
+        *turn*, entered once the batch is cast, so batches cast concurrently
+        still write in order.
         """
         params = self.ingestion_params
         if params.stamp_for is not None or params.guard_for is not None:
             await self._process_batch_per_record(
-                batch, resource_name, conn_conf, batch_seq=batch_seq
+                batch, resource_name, conn_conf, batch_seq=batch_seq, turn=turn
             )
-            await self._checkpoint()
             return
         result = await self.cast_normal_resource(batch, resource_name=resource_name)
         self._warn_failures(result.failures)
         gc = result.graph
-        if conn_conf is None and self._stager is None:
-            return
-        if gc.is_empty():
-            _log_nothing_cast(resource_name)
-        else:
-            await self._emit(gc, conn_conf, resource_name, batch_seq=batch_seq)
-        await self._checkpoint()
+        async with turn or nullcontext():
+            if conn_conf is None and self._stager is None:
+                return
+            if gc.is_empty():
+                _log_nothing_cast(resource_name)
+            else:
+                await self._emit(gc, conn_conf, resource_name, batch_seq=batch_seq)
+            await self._checkpoint()
 
     async def _checkpoint(self) -> None:
         """Commit the run's writes so far when its cadence says so (graph tables)."""
@@ -311,6 +314,7 @@ class Caster:
         conn_conf: DBConfig | None,
         *,
         batch_seq: tuple[int, int, int] | None = None,
+        turn: AbstractAsyncContextManager[None] | None = None,
     ) -> None:
         """Cast *batch* and write each record's output under its own stamp and guard.
 
@@ -319,7 +323,8 @@ class Caster:
         :meth:`DBWriter.write` per distinct pair, in the order the pair first
         appears; nothing one record casts to is written with another's stamp.
         Every stamp, and the backend's support for any guard, is checked before
-        the first write, so a batch that would be refused writes nothing.
+        the first write, so a batch that would be refused writes nothing. The
+        writes run inside *turn*, as :meth:`process_batch`'s do.
         """
         params = self.ingestion_params
         records = list(batch)
@@ -344,6 +349,24 @@ class Caster:
         )
         await self._persist_doc_failures(failures)
         self._warn_failures(failures)
+        async with turn or nullcontext():
+            await self._write_parts(
+                parts, hooks, resource_name, conn_conf, batch_seq=batch_seq
+            )
+            await self._checkpoint()
+
+    async def _write_parts(
+        self,
+        parts: list[tuple[Any, GraphContainer]],
+        hooks: Mapping[
+            tuple[str, str], tuple[Mapping[str, Any] | None, FilterExpression | None]
+        ],
+        resource_name: str | None,
+        conn_conf: DBConfig | None,
+        *,
+        batch_seq: tuple[int, int, int] | None,
+    ) -> None:
+        """Write each part of a per-record batch under its stamp and guard, in order."""
         if conn_conf is None and self._stager is None:
             return
         for key, gc in parts:
@@ -444,6 +467,7 @@ class Caster:
                 await queue.put(sentinel)
 
         source_seq = self._source_seq.get(id(data_source))
+        turns = WriteTurns()
 
         async def _write_batch(index: int, batch: list[dict]) -> None:
             await self.process_batch(
@@ -451,6 +475,7 @@ class Caster:
                 resource_name=resource_name,
                 conn_conf=conn_conf,
                 batch_seq=None if source_seq is None else (*source_seq, index),
+                turn=turns.turn(index),
             )
             self._batch_written(data_source, index, conn_conf)
 

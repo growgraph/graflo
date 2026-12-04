@@ -44,8 +44,10 @@ class _BatchSpy:
         self.high_water = 0
         self.calls = 0
 
-    async def __call__(self, batch, resource_name=None, conn_conf=None, batch_seq=None):
-        del batch, resource_name, conn_conf, batch_seq
+    async def __call__(
+        self, batch, resource_name=None, conn_conf=None, batch_seq=None, turn=None
+    ):
+        del batch, resource_name, conn_conf, batch_seq, turn
         self.calls += 1
         call_index = self.calls
         self.active += 1
@@ -167,7 +169,9 @@ class TestErrors:
     def test_doc_error_budget_type_survives(self) -> None:
         """Callers catch DocErrorBudgetExceeded directly; no ExceptionGroup."""
 
-        async def _fail(batch, resource_name=None, conn_conf=None, batch_seq=None):
+        async def _fail(
+            batch, resource_name=None, conn_conf=None, batch_seq=None, turn=None
+        ):
             raise DocErrorBudgetExceeded(
                 total_failures=3, limit=1, doc_error_sink_path=None
             )
@@ -249,7 +253,9 @@ class TestAcknowledgement:
         source = _AcknowledgedSource(3)
         seen: list[tuple[int, list[int]]] = []
 
-        async def _write(batch, resource_name=None, conn_conf=None, batch_seq=None):
+        async def _write(
+            batch, resource_name=None, conn_conf=None, batch_seq=None, turn=None
+        ):
             del resource_name, conn_conf, batch_seq
             await asyncio.sleep(0.01)
             seen.append((batch[0]["id"], list(source.acknowledged)))
@@ -288,8 +294,10 @@ class TestWriteResolutionLog:
         stats = WriteStats()
         stats.add_attached("pump", AttachStats(documents=3, unmatched=2))
 
-        async def _write(batch, resource_name=None, conn_conf=None, batch_seq=None):
-            del batch, resource_name, conn_conf, batch_seq
+        async def _write(
+            batch, resource_name=None, conn_conf=None, batch_seq=None, turn=None
+        ):
+            del batch, resource_name, conn_conf, batch_seq, turn
             caster._db_writer = SimpleNamespace(stats=stats, close=lambda: None)  # ty: ignore[invalid-assignment]
             if fail:
                 raise ConnectionError("write failed")
@@ -334,8 +342,10 @@ class TestWriterLifetime:
 
     @staticmethod
     def _ingest(caster: Caster, writer: MagicMock, *, fail: bool) -> None:
-        async def _write(batch, resource_name=None, conn_conf=None, batch_seq=None):
-            del batch, resource_name, conn_conf, batch_seq
+        async def _write(
+            batch, resource_name=None, conn_conf=None, batch_seq=None, turn=None
+        ):
+            del batch, resource_name, conn_conf, batch_seq, turn
             caster._db_writer = writer
             if fail:
                 raise RuntimeError("write failed")

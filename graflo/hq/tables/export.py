@@ -12,6 +12,9 @@ come out as an emitted version's, and the two diff. Memory is bounded by a
 page where the backend reads in pages; staging and the fold are on disk.
 
 An export is a rebuild: it holds what the database holds, with no parent.
+Its rows are staged under the types of the version the store records the
+database holds, when the schema gives that version's tables, so a value a
+backend returns as text is coerced back; otherwise the types are inferred.
 A field the database holds and the schema does not declare refuses the
 export, naming it, before anything is committed.
 
@@ -45,7 +48,7 @@ from graflo.connections.onto import DBConfig
 from graflo.hq.bulk.ledger import Phase
 from graflo.hq.bulk.run import fold_staged, open_staging
 from graflo.hq.bulk.stage import Stager
-from graflo.hq.tables.emit import emit_version, plan_emit, version_schema
+from graflo.hq.tables.emit import emit_version, plan_emit, same_tables, version_schema
 from graflo.hq.tables.store import TablesStore, target_identity
 from graflo.hq.write_prepare import (
     WriteContext,
@@ -253,6 +256,25 @@ def export_schema(
     return store.authored_schema(mark.snapshot)
 
 
+def _held_types(schema: Schema, store: TablesStore, source: DBConfig) -> Schema | None:
+    """*schema* with the types of the version *source* holds pinned, to stage under.
+
+    A backend may return a typed value as text (PostgreSQL stores every scalar
+    as ``TEXT``); staging under the held version's types coerces it back, as
+    an emit stages under its parent's, and the fields stay recorded as
+    inferred. None when the store records no version for *source*, or
+    *schema* gives other tables than that version: the rows' types are then
+    inferred from what the database returns.
+    """
+    mark = store.watermark(target_identity(source))
+    if mark is None:
+        return None
+    try:
+        return same_tables(schema, store, mark.snapshot)
+    except ValueError:
+        return None
+
+
 def export_version(
     schema: Schema,
     store: TablesStore,
@@ -280,7 +302,9 @@ def export_version(
     ledger = open_staging(staging_dir, "export")
     plan = plan_emit(staging_dir, store, rebuild=True)
     with writing(store, plan.snapshot_id, plan.parent, rebuild=plan.rebuild):
-        staged_schema = version_schema(schema, store, plan)
+        staged_schema = _held_types(schema, store, source) or version_schema(
+            schema, store, plan
+        )
         if not ledger.has(Phase.STAGED):
             read_schema = schema.model_copy(deep=True)
             read_schema.db_profile.db_flavor = source.connection_type

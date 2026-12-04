@@ -200,8 +200,9 @@ class IngestionParams(BaseModel):
         default=2,
         ge=1,
         description=(
-            "How many batches of one data source may be cast/written concurrently, "
-            "so casting batch N+1 overlaps writing batch N. Configurations where "
+            "How many batches of one data source may be in flight at once, so "
+            "casting batch N+1 overlaps writing batch N; writes run in batch order, "
+            "so a later row of an element wins. Configurations where "
             "batch order is semantic are forced to 1 automatically and logged at "
             "INFO — see the 'Parallelism' concept page for the full list "
             "(dynamic_edges, blank vertices, extra_weights, secondary-identity "

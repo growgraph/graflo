@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `supports_single_valued_fold` and `ConnectionCapability.SINGLE_VALUED_FOLD` are
   removed, and `single_valued_mode` is `single_valued(edge, conn_conf) -> bool`: a `merge:
   replace` edge needs a target that reads and deletes stored targets. A relabel of a `merge:
-  union` field needs `supports_union_replace` (Neo4j, FalkorDB, Grafeo).
+  union` field needs `supports_union_replace` (Neo4j, FalkorDB, Grafeo, graph tables).
 - Example 14 is `examples/14-graph-tables`; examples 15–17 write graph tables.
 - **Breaking: declared field types are enforced on every write path.** Upsert, bulk, sync,
   graph-tables versions and `write_container` store a typed value in one form: numbers parsed from
@@ -92,6 +92,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Schema.resolve_db_aware` never changes the schema: the indexes a flavor compiles from edge
   `identities` live on the returned view only. Before, resolving for the profile's own flavor
   wrote them into `db_profile`, so a schema saved or hashed afterwards carried them as declared.
+- Batches of one data source write in the order the source yields them, whatever order their
+  casts finish in, so an element repeated across batches keeps its later row's values, as a bulk
+  run does. Before, overlapping batches (`max_in_flight_batches > 1`, the default) could leave
+  the earlier row's values: on PostgreSQL, TigerGraph and Nebula whenever two writes overlapped,
+  and on any backend when a later batch finished casting first.
 - A `GraphEngine` run (`define_schema`, `create_target_namespace`, `ingest`) never changes the
   manifest it is given: the target's flavor, the edges a run registers and the ingestion runtimes
   live on the run's own copies. Before, the manifest's `db_profile.db_flavor` was left set to the
@@ -124,8 +129,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   onto the latest; reads see the latest version with the open run's writes over it. A failed run
   writes nothing. `--rebuild` writes a version with no parent, needed only when the schema gives
   other tables. `--commit-every-batches` / `--commit-every-seconds` also write a version during a
-  run that does not end. Untyped fields take the type their values agree on, pinned for later
-  versions. A version run mints no assigned UUID: a record whose assigned vertex has none is
+  run that does not end. A write's `union_fields` join `merge: union` members; a union field
+  it leaves out (a relabel) replaces them. Untyped fields take the type their values agree on,
+  pinned for later versions; a field a run leaves untyped takes the type the store holds it
+  under. A version run mints no assigned UUID: a record whose assigned vertex has none is
   refused. Needs the `bulk` extra.
 - One run writes a store at a time: it holds `runs/lock.yaml` (an exclusive create, a conditional
   put on `s3://`), and `graflo tables unlock ROOT --run ID` clears a stale lock.
@@ -154,7 +161,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Exporting a database to a graph-tables version:** `graflo tables export ROOT --source-path
   conn.yaml --staging-dir DIR` (`GraphEngine.export_version`) reads a database page by page and
   writes it as a new version that diffs against emitted ones; the store records that the
-  database holds it. A field the schema does not declare refuses the export.
+  database holds it. A field the schema does not declare refuses the export. Rows are typed
+  as the version the database holds, so a backend that stores scalars as text (PostgreSQL)
+  exports them with their types.
 - **Graph-tables stores on object storage:** every store root (`GraphTablesConfig`, `graflo tables
   …`, `GraphEngine` version methods) may be `s3://bucket/prefix`, with credentials from boto3's
   standard chain or a files connection (`--storage-path`, a `FilesConnConfig` root). Needs the

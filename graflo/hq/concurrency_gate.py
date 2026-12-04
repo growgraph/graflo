@@ -1,15 +1,20 @@
-"""Decide how many batches of one data source may be in flight concurrently.
+"""Decide how many batches of one data source may be in flight, and in what order they write.
 
-Casting is per-document pure and every real backend upserts idempotently, so
-overlapping cast/write of sibling batches is safe by default. A handful of
-configurations are genuinely order- or state-dependent; this module is the
-single place that names them and forces those sources back to strictly serial
-batch processing.
+Casting is per-document pure, so sibling batches may be cast concurrently.
+Their writes are admitted in batch order (:class:`WriteTurns`): an upsert is
+atomic, not ordered across concurrent transactions, and a later row of an
+element must win as it does in a bulk run. A handful of configurations are
+order- or state-dependent while casting too; this module is the single place
+that names them and forces those sources back to strictly serial batch
+processing.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
@@ -61,3 +66,28 @@ def effective_in_flight(
         if derivation is not None and derivation.has_endpoint_matches():
             return 1, SerialReason.SECONDARY_IDENTITY
     return params.max_in_flight_batches, None
+
+
+class WriteTurns:
+    """Admits the writes of one data source's numbered batches in batch order.
+
+    Batch *i* writes only after every batch before it has written, or failed;
+    batches are numbered from 0. Casting is not held back, so it still runs
+    ahead of the writes. Create one per data source, inside its event loop.
+    """
+
+    def __init__(self) -> None:
+        self._next = 0
+        self._changed = asyncio.Condition()
+
+    @asynccontextmanager
+    async def turn(self, index: int) -> AsyncGenerator[None]:
+        """Hold batch *index*'s turn to write; the next batch's starts on exit."""
+        async with self._changed:
+            await self._changed.wait_for(lambda: self._next == index)
+        try:
+            yield
+        finally:
+            async with self._changed:
+                self._next = index + 1
+                self._changed.notify_all()

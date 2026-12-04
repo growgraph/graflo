@@ -18,7 +18,7 @@ import logging
 import shutil
 import tempfile
 import threading
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -186,12 +186,37 @@ class TablesRun:
     def _seq(self) -> tuple[int, int, int, int]:
         return (0, 0, next(self._batches), 0)
 
-    def stage(self, gc: GraphContainer) -> None:
-        """Stage the vertices and edges of *gc*, as they are stored."""
+    def stage(
+        self,
+        gc: GraphContainer,
+        *,
+        unioned: Mapping[str | EdgeId, Collection[str]] | None = None,
+    ) -> None:
+        """Stage the vertices and edges of *gc*, as they are stored.
+
+        *unioned* names, per vertex type or edge id, the ``merge: union``
+        fields this write joins to what is stored; the type's other union
+        fields replace it, as an upsert's ``union_fields`` says. Without it,
+        every union field joins.
+        """
         with self._lock:
             self._check_open()
-            self.stager.stage(gc, self._seq(), copy_reserved=True)
+            replace = (
+                None
+                if unioned is None
+                else {
+                    name: [f for f in self._union_of(name) if f not in fields]
+                    for name, fields in unioned.items()
+                }
+            )
+            self.stager.stage(gc, self._seq(), copy_reserved=True, replace=replace)
             self._view = None
+
+    def _union_of(self, name: str | EdgeId) -> list[str]:
+        """The ``merge: union`` fields of a vertex type or an edge id."""
+        if isinstance(name, tuple):
+            return self.stager.edge_run(self._edge(name), name).union
+        return self.stager.vertex_run(name).union
 
     def delete_vertices(self, name: str, key_docs: list[dict[str, Any]]) -> None:
         """Stage deleting the vertices of *name* that *key_docs* identify, with their edges."""

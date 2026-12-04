@@ -25,7 +25,7 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -151,12 +151,17 @@ class Stager:
         *,
         stamp: Mapping[str, Any] | None = None,
         copy_reserved: bool = False,
+        replace: Mapping[str | EdgeId, Collection[str]] | None = None,
     ) -> None:
         """Stage *gc*, cast as ``seq = (resource, source, batch, part)``.
 
         Every reserved field is set from *stamp*, as an upsert write sets it.
         With *copy_reserved*, reserved values stay as each element carries
         them, for a copy of a graph already written through stamps.
+
+        *replace* names, per vertex type or edge id, ``merge: union`` fields
+        whose members replace what earlier rows held instead of joining it, as
+        an upsert that leaves them out of its ``union_fields`` does.
 
         *gc* is changed in place, as an upsert write changes it.
 
@@ -172,9 +177,10 @@ class Stager:
         if not copy_reserved:
             apply_stamp(gc, self.schema, stamp)
         name = batch_name(seq)
+        replace = replace or {}
         for vcol, docs in gc.vertices.items():
             if docs:
-                self._stage_vertices(vcol, docs, seq, name)
+                self._stage_vertices(vcol, docs, seq, name, replace.get(vcol, ()))
         core_ec = self.schema.core_schema.edge_config
         for edge_id, rows in gc.edges.items():
             if not rows:
@@ -187,12 +193,19 @@ class Stager:
                     len(rows),
                 )
                 continue
-            self._stage_edges(edge, edge_id, rows, seq, name)
+            self._stage_edges(
+                edge, edge_id, rows, seq, name, replace=replace.get(edge_id, ())
+            )
 
     # -- vertices ---------------------------------------------------------
 
     def _stage_vertices(
-        self, vcol: str, docs: list[dict], seq: Sequence[int], name: str
+        self,
+        vcol: str,
+        docs: list[dict],
+        seq: Sequence[int],
+        name: str,
+        replace: Collection[str] = (),
     ) -> None:
         run = self.vertex_run(vcol)
         identity = self.ctx.db_aware.vertex_config.identity_fields(vcol)
@@ -212,7 +225,8 @@ class Stager:
             except IdentityKeyError as exc:
                 rejects.append(_reject(row_seq, f"identity {identity}: {exc}", doc))
                 continue
-            rows.append(dumps({"seq": row_seq, "key": key, "doc": encode(doc)}))
+            row = {"seq": row_seq, "key": key, "doc": encode(doc)}
+            rows.append(dumps(_with_replace(row, doc, run.union, replace)))
         self._write(run, name, rows, rejects)
 
     # -- edges ------------------------------------------------------------
@@ -226,6 +240,7 @@ class Stager:
         name: str,
         *,
         deleted: bool = False,
+        replace: Collection[str] = (),
     ) -> None:
         vc = self.ctx.db_aware.vertex_config
         ec = self.ctx.db_aware.edge_config
@@ -302,20 +317,17 @@ class Stager:
                     )
                 )
                 continue
-            rows.append(
-                dumps(
-                    {
-                        "seq": row_seq,
-                        "key": key,
-                        "skey": skey,
-                        "tkey": tkey,
-                        "okey": okey,
-                        "source": encode(source),
-                        "target": encode(target),
-                        "doc": encode(props),
-                    }
-                )
-            )
+            row = {
+                "seq": row_seq,
+                "key": key,
+                "skey": skey,
+                "tkey": tkey,
+                "okey": okey,
+                "source": encode(source),
+                "target": encode(target),
+                "doc": encode(props),
+            }
+            rows.append(dumps(_with_replace(row, props, run.union, replace)))
         self._write(run, name, rows, rejects)
 
     # -- deletes ----------------------------------------------------------
@@ -495,6 +507,19 @@ def _coerce(doc: dict[str, Any], typed: Mapping[str, Field], where: str = "") ->
             doc[name] = stored_value(doc[name], field)
         except ValueError as exc:
             raise ValueError(f"{where}field {name!r}: {exc}") from None
+
+
+def _with_replace(
+    row: dict[str, Any],
+    doc: Mapping[str, Any],
+    union: Sequence[str],
+    replace: Collection[str],
+) -> dict[str, Any]:
+    """*row* with ``replace``: the union fields of *replace* that *doc* carries."""
+    fields = [f for f in union if f in replace and f in doc]
+    if fields:
+        row["replace"] = fields
+    return row
 
 
 def _normalized(doc: dict[str, Any], union: Sequence[str]) -> dict[str, Any]:

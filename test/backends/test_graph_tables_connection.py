@@ -11,7 +11,7 @@ from graflo.architecture.graph_types import GraphContainer
 from graflo.architecture.graph_types.enums import EdgeDirection
 from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.edge import Edge, EdgeConfig
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import Field, FieldType, Vertex, VertexConfig
 from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.data_source.factory import DataSourceFactory
 from graflo.data_source.registry import DataSourceRegistry
@@ -199,6 +199,28 @@ class TestRuns:
         ):
             db.clear_data(_schema())
 
+    def test_a_field_the_run_leaves_untyped_takes_the_type_the_store_declares(
+        self, tmp_path: Path
+    ) -> None:
+        typed = _schema()
+        typed.core_schema.vertex_config["person"].properties[1].type = FieldType.STRING
+        typed.finish_init()
+        conf = GraphTablesConfig(root=tmp_path / "typed")
+        with ConnectionManager(connection_config=conf) as conn:
+            conn.init_db(typed)
+            conn.upsert_docs_batch([{"id": "1", "name": "Ann"}], "person", ["id"])
+
+        with write_run(conf, _schema()) as db:
+            db.upsert_docs_batch([{"id": "2", "name": 7}], "person", ["id"])
+
+        store = TablesStore(conf.root)
+        latest = store.latest()
+        assert latest is not None
+        assert store.snapshot(latest).vertices["person"].columns["name"] == "string"
+        with ConnectionManager(connection_config=conf) as conn:
+            names = {d["id"]: d["name"] for d in conn.fetch_all_docs("person")}
+        assert names == {"1": "Ann", "2": "7"}
+
     def test_clearing_the_data_writes_an_empty_version(
         self, conf: GraphTablesConfig
     ) -> None:
@@ -208,6 +230,80 @@ class TestRuns:
             conn.clear_data(_schema())
 
         assert _ids(conf) == set()
+
+
+class TestUnionFields:
+    """A write unions the ``merge: union`` fields it names and replaces the rest."""
+
+    @pytest.fixture
+    def tagged(self, tmp_path: Path) -> GraphTablesConfig:
+        tags = Field(name="tags", type="LIST", item_type="STRING", merge="union")
+        schema = Schema(
+            metadata=GraphMetadata(name="tagged"),
+            core_schema=CoreSchema(
+                vertex_config=VertexConfig(
+                    vertices=[
+                        Vertex(
+                            name="person",
+                            properties=[Field(name="id"), tags],
+                            identity=["id"],
+                        )
+                    ]
+                ),
+                edge_config=EdgeConfig(
+                    edges=[
+                        Edge(
+                            source="person",
+                            target="person",
+                            relation="knows",
+                            properties=[tags.model_copy()],
+                        )
+                    ]
+                ),
+            ),
+        )
+        schema.finish_init()
+        conf = GraphTablesConfig(root=tmp_path / "store")
+        with ConnectionManager(connection_config=conf) as conn:
+            conn.init_db(schema)
+        self._write(conf, ["a"], union=True)
+        self._write(conf, ["b"], union=True)
+        return conf
+
+    @staticmethod
+    def _write(conf: GraphTablesConfig, tags: list[str], *, union: bool) -> None:
+        unioned = {"union_fields": ("tags",)} if union else {}
+        with ConnectionManager(connection_config=conf) as conn:
+            conn.upsert_docs_batch(
+                [{"id": "1", "tags": tags}, {"id": "2"}], "person", ["id"], **unioned
+            )
+            conn.insert_edges_batch(
+                [[{"id": "1"}, {"id": "2"}, {"tags": tags}]],
+                *KNOWS,
+                match_keys_source=("id",),
+                match_keys_target=("id",),
+                **unioned,
+            )
+
+    @staticmethod
+    def _tags(conf: GraphTablesConfig) -> tuple[list[str], list[str]]:
+        with ConnectionManager(connection_config=conf) as conn:
+            (person,) = [d for d in conn.fetch_all_docs("person") if d["id"] == "1"]
+            ((_, _, edge),) = conn.fetch_all_edges(*KNOWS)
+        return person["tags"], edge["tags"]
+
+    def test_writes_that_name_the_field_union_across_versions(
+        self, tagged: GraphTablesConfig
+    ) -> None:
+        assert self._tags(tagged) == (["a", "b"], ["a", "b"])
+
+    def test_a_write_that_leaves_it_out_replaces_what_earlier_versions_held(
+        self, tagged: GraphTablesConfig
+    ) -> None:
+        self._write(tagged, ["c"], union=False)
+        assert self._tags(tagged) == (["c"], ["c"])
+        self._write(tagged, ["d"], union=True)
+        assert self._tags(tagged) == (["c", "d"], ["c", "d"])
 
 
 def test_an_ingestion_writes_the_registry_it_is_given(tmp_path: Path) -> None:
