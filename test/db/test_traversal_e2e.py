@@ -109,7 +109,7 @@ BACKENDS = backend_params(
         "falkordb",
         "postgres",
         "nebula",
-        "graflo_backend",
+        "graph_tables",
         "grafeo",
     ]
 )

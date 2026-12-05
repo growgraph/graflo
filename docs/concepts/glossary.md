@@ -76,7 +76,7 @@ A vertex type's `subclass_of` and an edge type's `subproperty_of`: the classes a
 
 ### identity
 
-The properties that decide whether two records are the same vertex: records with equal identity values become one vertex, which the database upserts. Each vertex type has one identity mode, `natural` (the `identity` list), `hash` (`hash_identity_properties` or an identity funnel), `blank` (a random key per vertex) or `assigned` (a UUID filled in when records are cast), and a type that declares none is keyed on all its properties because `identity_from_all_properties` defaults to `true`. See [Vertex identity](schema/vertex_identity.md).
+The properties that decide whether two records are the same vertex: records with equal identity values become one vertex, which the database upserts. Each vertex type has one identity mode, `natural` (the `identity` list), `hash` (`hash_identity_properties` or an identity funnel), `blank` (a key derived from the record each vertex is cast from) or `assigned` (a UUID filled in when records are cast), and a type that declares none is keyed on all its properties because `identity_from_all_properties` defaults to `true`. See [Vertex identity](schema/vertex_identity.md).
 
 ### secondary identity
 
@@ -97,7 +97,7 @@ See [Vertex identity](schema/vertex_identity.md).
 
 ### blank vertex
 
-A vertex type declared with `blank: true`, for things that have no key of their own. Each of its vertices gets a random UUID when the graph is written, so blank vertices never deduplicate. See [Vertex identity](schema/vertex_identity.md).
+A vertex type declared with `blank: true`, for things that have no key of their own. Each vertex is keyed by the record it is cast from: its fields, its place in the record and the keys of the record's other vertices, so casting the same record again gives the same vertex. See [Vertex identity](schema/vertex_identity.md).
 
 ### inverse
 
@@ -255,15 +255,15 @@ The runtime object that turns each connection proxy into a real connection confi
 
 ### target backend
 
-The database the graph is written to, chosen when you run ingestion by the connection config you pass. Nine are supported: ArangoDB, Neo4j, TigerGraph, FalkorDB, Memgraph, NebulaGraph, PostgreSQL, Grafeo and the file backend, listed in the `DBType` enum. See [Concepts overview](index.md).
+The database the graph is written to, chosen when you run ingestion by the connection config you pass. Nine are supported: ArangoDB, Neo4j, TigerGraph, FalkorDB, Memgraph, NebulaGraph, PostgreSQL, Grafeo and graph tables, listed in the `DBType` enum. See [Concepts overview](index.md).
 
-### file backend
+### graph tables
 
-A target backend that is a directory instead of a database: `schema.yaml`, `INDEX.json`, and gzip JSON Lines chunks under `vertices/` and `edges/`, configured with `GraFloBackendConfig`. It is for dumping a graph, not for serving one. It appends every record it receives and does not upsert, so loading the same records twice without recreating the schema stores them twice. See [Graph export and migration](operations/graph_export_migration.md).
+A target backend that is a store of typed Parquet tables instead of a database, in a directory or under `s3://`, configured with `GraphTablesConfig`. Each run writes one **version**: its parent plus the run, merged as an upsert merges them. Any engine that reads Parquet can read a version; GraFlo loads one into a database, diffs two, and applies the difference. It has no index and no query language. See [Graph tables](../guides/graph_tables.md).
 
 ### graph migration
 
-Copying a whole graph, schema and data, from one database to another with `GraphEngine.migrate_graph()`, without a manifest. The source can be Neo4j, ArangoDB, FalkorDB, PostgreSQL, Grafeo or the file backend, and the target any of the nine target backends. See [Graph export and migration](operations/graph_export_migration.md).
+Copying a whole graph, schema and data, from one database to another with `GraphEngine.migrate_graph()`, without a manifest. The source can be Neo4j, ArangoDB, FalkorDB, PostgreSQL, Grafeo or graph tables, and the target any of the nine target backends. See [Graph export and migration](operations/graph_export_migration.md).
 
 ## Evolution
 

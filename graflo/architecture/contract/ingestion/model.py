@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from collections import Counter
 from typing import TYPE_CHECKING
 
@@ -30,6 +31,7 @@ from .steps.models import (
 )
 from .sync import sync_errors
 from .transform import ProtoTransform
+from .weights import declare_weight_fields
 
 if TYPE_CHECKING:
     # Runtime types are imported lazily: the declarative contract must stay
@@ -99,16 +101,29 @@ class IngestionModel(ConfigBaseModel):
             raise ValueError(f"Duplicate ingestion transform names found: {duplicates}")
         return {t.name: t for t in self.transforms if t.name is not None}
 
+    def config_copy(self) -> IngestionModel:
+        """A copy of the declared model, holding no runtimes.
+
+        A run builds its runtimes on its own copy (:meth:`finish_init`), so
+        runs sharing a model never see each other's flavor, scope or schema.
+        """
+        fields = {
+            name: copy.deepcopy(getattr(self, name)) for name in type(self).model_fields
+        }
+        return type(self).model_validate(fields)
+
     def normalize(self, core_schema: CoreSchema) -> None:
-        """Bring the model to normal form. Idempotent.
+        """Bring the model, and the edges its weights write, to normal form. Idempotent.
 
         Declares each ``extra_weights`` edge's identity tokens as its
-        properties (see :meth:`Edge.normalize`); *core_schema* is not consulted.
+        properties (see :meth:`Edge.normalize`), and on each edge of
+        *core_schema* the fields its vertex weights write
+        (:func:`~graflo.architecture.contract.ingestion.weights.declare_weight_fields`).
         """
-        _ = core_schema
         for config in self.resources:
             for entry in config.extra_weights:
                 entry.edge.normalize()
+            declare_weight_fields(core_schema, config)
 
     def validate(  # ty: ignore[incompatible-method-override]
         self,
@@ -136,6 +151,7 @@ class IngestionModel(ConfigBaseModel):
             dynamic_edge_feedback=False,
             allowed_vertex_names=allowed_vertex_names,
             target_db_flavor=target_db_flavor,
+            mint_assigned=True,
         )
 
     def finish_init(
@@ -146,6 +162,7 @@ class IngestionModel(ConfigBaseModel):
         dynamic_edge_feedback: bool = False,
         allowed_vertex_names: set[str] | None = None,
         target_db_flavor: DBType | None = None,
+        mint_assigned: bool = True,
     ) -> None:
         """Normalize, validate, and keep the per-resource runtimes.
 
@@ -154,7 +171,8 @@ class IngestionModel(ConfigBaseModel):
         :meth:`validate` refuses. With it, each runtime writes the edges its
         pipeline registers into ``core_schema.edge_config``, where later
         resources see them: the one step of initialization that changes the
-        schema.
+        schema. With ``mint_assigned`` false, the cast refuses a record whose
+        assigned vertex the source gives no UUID.
         """
         self.normalize(core_schema)
         self._rebuild_config_state()
@@ -165,6 +183,7 @@ class IngestionModel(ConfigBaseModel):
             dynamic_edge_feedback=dynamic_edge_feedback,
             allowed_vertex_names=allowed_vertex_names,
             target_db_flavor=target_db_flavor,
+            mint_assigned=mint_assigned,
         )
         object.__setattr__(self, "_runtimes", runtimes)
 
@@ -177,6 +196,7 @@ class IngestionModel(ConfigBaseModel):
         dynamic_edge_feedback: bool,
         allowed_vertex_names: set[str] | None,
         target_db_flavor: DBType | None,
+        mint_assigned: bool,
     ) -> dict[str, ResourceRuntime]:
         """One runtime per resource, then the sync ownership check across them."""
         # Deferred: the single seam where the declarative model builds runtime state.
@@ -193,6 +213,7 @@ class IngestionModel(ConfigBaseModel):
                 dynamic_edge_feedback=dynamic_edge_feedback,
                 allowed_vertex_names=allowed_vertex_names,
                 target_db_flavor=target_db_flavor,
+                mint_assigned=mint_assigned,
             )
         if any(config.sync is not None for config in self.resources):
             errors = sync_errors(

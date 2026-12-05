@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -63,6 +63,11 @@ from graflo.db.cypher.delete import (
     delete_relationships,
     delete_scoped_nodes,
     delete_scoped_relationships,
+)
+from graflo.db.cypher.scan import (
+    nodes_page_query,
+    relation_types_query,
+    relationships_page_query,
 )
 from graflo.db.cypher.sync import (
     changed_owners,
@@ -154,6 +159,7 @@ class GrafeoConnection(Connection):
     supports_schema_introspection = True
     supports_read_guard = True
     supports_union_merge = True
+    supports_union_replace = True
     supports_membership_read = True
     supports_bulk_load = True
     supports_sync = True
@@ -994,3 +1000,63 @@ class GrafeoConnection(Connection):
             ]
             for row in self._rows(query)
         ]
+
+    def _pages(self, query: str, page_size: int) -> Iterator[list[dict[str, Any]]]:
+        """The rows of a keyset page query, page after page."""
+        start = 0
+        while True:
+            rows = self._rows(query, {"from": start, "page": page_size})
+            if rows:
+                yield rows
+            if len(rows) < page_size:
+                return
+            start = rows[-1]["gid"] + 1
+
+    def iter_docs(
+        self, class_name: str, *, page_size: int
+    ) -> Iterator[list[dict[str, Any]]]:
+        """Every document of a type, in pages by internal node id."""
+        query = nodes_page_query(class_name, properties=True)
+        for rows in self._pages(query, page_size):
+            docs = [strip_internal_properties(r["n"]) for r in rows if r.get("n")]
+            if docs:
+                yield docs
+
+    def edge_relations(
+        self,
+        source_class: str,
+        target_class: str,
+        *,
+        collection_name: str | None = None,
+    ) -> list[str | None]:
+        """The relationship types between two labels, sorted."""
+        rows = [
+            row["relation"]
+            for row in self._rows(relation_types_query(source_class, target_class))
+        ]
+        return [*sorted({str(r) for r in rows if r is not None})]
+
+    def iter_edges(
+        self,
+        source_class: str,
+        target_class: str,
+        relation_name: str | None,
+        *,
+        match_keys_source: tuple[str, ...] | None = None,
+        match_keys_target: tuple[str, ...] | None = None,
+        collection_name: str | None = None,
+        page_size: int,
+    ) -> Iterator[list[list[dict[str, Any]]]]:
+        """Every relationship between two labels, in pages by internal id."""
+        query = relationships_page_query(
+            source_class, target_class, relation_name, properties=True
+        )
+        for rows in self._pages(query, page_size):
+            yield [
+                [
+                    strip_internal_properties(row.get("source") or {}),
+                    strip_internal_properties(row.get("target") or {}),
+                    strip_internal_properties(row.get("r") or {}),
+                ]
+                for row in rows
+            ]

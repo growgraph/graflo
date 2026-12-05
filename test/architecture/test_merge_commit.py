@@ -12,6 +12,8 @@ case. What makes it a merge is the recipe riding alongside it.
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from graflo.architecture.contract.manifest import GraphManifest
@@ -386,9 +388,60 @@ class TestARecordedDeclarationStillLoads:
         op = MergeManifestsOp.model_validate(lift_recorded_merge_op(recorded))
 
         (equivalence,) = op.vertex_equivalences
-        assert equivalence.allow == ["self_relations"]
+        assert [entry.kind for entry in equivalence.accept] == ["self-relation"]
         assert op.renames.right.resources == {"r": "r_right"}
         assert op.name_conflict == "union_right"
+
+    def test_every_acknowledgement_becomes_an_accept_entry(self) -> None:
+        from graflo.architecture.evolution import MergeManifestsOp
+        from graflo.architecture.evolution.merge_commit import lift_recorded_merge_op
+
+        recorded = {
+            "op": "merge_manifests",
+            "vertex_equivalences": [
+                {
+                    "left": ["A", "A2"],
+                    "right": "B",
+                    "into": "C",
+                    "allow": ["observation_fusion"],
+                }
+            ],
+            "allow_observation_fusion": True,
+            "allow_dangling_entries": True,
+            "override_relation_semantics": ["owns"],
+            "canonical_maps": {
+                "left": {
+                    "vertices": {"A": "C", "A2": "C"},
+                    "allow_merges": True,
+                    "allow_dangling_entries": True,
+                    "allow_self_relations": True,
+                }
+            },
+        }
+
+        op = MergeManifestsOp.model_validate(lift_recorded_merge_op(recorded))
+
+        (equivalence,) = op.vertex_equivalences
+        assert [entry.kind for entry in equivalence.accept] == ["observation-fusion"]
+        assert [(e.kind, e.subjects) for e in op.accept] == [
+            ("dangling-entry", []),
+            ("semantics-conflict", ["owns"]),
+        ]
+        assert [e.kind for e in op.canonical_maps["left"].accept] == [
+            "map-merge",
+            "dangling-entry",
+            "self-relation",
+        ]
+
+    def test_an_authored_declaration_with_a_removed_key_is_refused(self) -> None:
+        from graflo.architecture.evolution import MergeManifestsOp
+
+        for key, value, replacement in (
+            ("allow_dangling_entries", True, "accept: [dangling-entry]"),
+            ("override_relation_semantics", ["owns"], "semantics-conflict"),
+        ):
+            with pytest.raises(ValueError, match=re.escape(replacement)):
+                MergeManifestsOp.model_validate({key: value})
 
     def test_a_declaration_recorded_before_origins_loads_without_them(self) -> None:
         from graflo.architecture.evolution.merge_commit import lift_recorded_merge_op

@@ -8,7 +8,7 @@ from typing import Any
 
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.schema.document import Schema
-from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.db.manager import ConnectionManager
 from graflo.hq.container_write import write_container
 
@@ -59,7 +59,7 @@ SCHEMA: dict[str, Any] = {
 def test_a_stated_derived_value_is_overwritten_and_one_alias_per_normal_form(
     tmp_path: Path,
 ):
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     container = GraphContainer(
         vertices={
             "Unit": [{"serial": "KP-1", "site": "Berlin, hall 2", "site_keys": ["x"]}],

@@ -14,7 +14,7 @@ target you reach against the tables for anything else you need.
 
 ```mermaid
 flowchart TD
-    DUMP(["Do you only need a dump on disk?"])
+    DUMP(["Should the graph be versioned<br/>Parquet tables, not a server?"])
     EMBEDDED(["Should the database run inside your<br/>Python process, with no server?"])
     POSTGRES(["Must the graph live in PostgreSQL?"])
     SPAN(["Must one graph span servers,<br/>on a free licence?"])
@@ -23,7 +23,7 @@ flowchart TD
     FREE(["Do you need several graphs on one server,<br/>or a replica on a free licence?"])
     GUARD(["Do you need union merge<br/>or several graphs?"])
 
-    FILE_LEAF["<b>GraFlo file backend</b><br/>a dump, not a database"]
+    FILE_LEAF["<b>Graph tables</b><br/>a version per run;<br/>reads scan the tables"]
     EMBEDDED_LEAF["<b>Grafeo</b><br/>in memory, one process per file;<br/>alpha"]
     POSTGRES_LEAF["<b>PostgreSQL</b><br/>scalars stored as TEXT"]
     SPAN_LEAF["<b>NebulaGraph</b><br/>no parallel edges or<br/>list properties"]
@@ -54,10 +54,11 @@ flowchart TD
     class FILE_LEAF,EMBEDDED_LEAF,POSTGRES_LEAF,SPAN_LEAF,FULLTEXT_LEAF,TYPES_LEAF,DEFAULT_LEAF,GUARD_LEAF,REPLICA_LEAF target
 ```
 
-- **File backend:** a dump of a graph, not a database to serve it from. It has no
-  index and no query language, every read scans the records it reads, and it
-  cannot delete. Use it to save or move a graph and in tests, and load the graph
-  into a database to use it.
+- **Graph tables:** a store of typed Parquet tables, one version per run, on a
+  local path or `s3://`. It has no index and no query language, and every read
+  scans the tables it reads. Keep the graph there, read it with any engine that
+  reads Parquet, and load a version into a database to serve it. See
+  [graph tables](../guides/graph_tables.md).
 - **Grafeo:** an embedded database: it runs inside the Python process that
   loads the graph, from a file or from memory, with no server to install.
   [Its graph data stays in memory](https://github.com/GrafeoDB/grafeo), one
@@ -93,7 +94,7 @@ cannot build. `no` means the target does not have the feature.
 | NebulaGraph | yes | yes | refused | refused | yes | refused |
 | PostgreSQL | yes | yes | yes | yes | yes | refused |
 | Grafeo | per field | refused | refused | refused | refused | refused |
-| GraFlo file backend | no | no | no | no | no | no |
+| Graph tables | no | no | no | no | no | no |
 
 - `refused` applies to an index you declare. One GraFlo derives itself, for an
   identity or a secondary identity, is skipped with a warning instead.
@@ -122,7 +123,7 @@ cannot build. `no` means the target does not have the feature.
 | NebulaGraph | yes | refused | vertex ID built from the identity | no | no | reverse clause |
 | PostgreSQL | lists only | yes | primary key | yes | no | same as forward |
 | Grafeo | no | yes | `MERGE` on the identity | yes | no | little cost |
-| GraFlo file backend | no | yes | not enforced; reads fold by identity | yes | no | index built on read |
+| Graph tables | yes | yes | one row per identity in a version | yes | no | index built on read |
 
 - **Declared types reach the schema:** where it says `no`, a value is stored as
   it arrives. PostgreSQL stores every scalar as `TEXT`. See
@@ -151,7 +152,7 @@ cannot build. `no` means the target does not have the feature.
 | NebulaGraph | no | sampled | no | yes | no | no | no | yes | no |
 | PostgreSQL | yes | catalog | no | yes | no | yes | no | yes | no |
 | Grafeo | yes | sampled | no | yes | yes | yes | yes | yes | yes |
-| GraFlo file backend | yes | catalog | no | no | no | yes | yes | yes | no |
+| Graph tables | yes | catalog | no | yes | yes | yes | yes | yes | no |
 
 - **Read back whole:** the target can be the source of `export_graph` and
   `migrate_graph`. See

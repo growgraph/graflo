@@ -26,9 +26,10 @@ from graflo.connections.provider import (
     EmptyConnectionProvider,
     InMemoryConnectionProvider,
 )
+from graflo.connections.sources import FilesConnConfig
 from graflo.data_source.registry import DataSourceRegistry
 from graflo.db.conn import ConnectionCapability
-from graflo.db.manager import ConnectionManager
+from graflo.db.manager import ConnectionManager, write_run
 from graflo.db.postgres.conn import PostgresConnection
 from graflo.hq.caster import Caster, IngestionParams
 from graflo.hq.db_writer import DBWriter
@@ -41,6 +42,7 @@ from graflo.onto import DBType
 if TYPE_CHECKING:
     from graflo.connections.kinds import AnyConnection
     from graflo.hq.discovery import Discovery
+    from graflo.hq.tables.api import GraphTables
     from graflo.migrate.drift import LiveSchemaDrift
 
 logger = logging.getLogger(__name__)
@@ -74,7 +76,7 @@ def _resolve_graph_target_namespace(
     return schema.effective_namespace(db_flavor, graph_target_namespace)
 
 
-def _ensure_graph_target_namespace(
+def ensure_graph_target_namespace(
     schema: Schema,
     target_db_config: DBConfig,
     graph_target_namespace: str | None,
@@ -361,13 +363,17 @@ class GraphEngine:
         target_db_config: DBConfig,
         graph_target_namespace: str | None,
     ) -> Schema:
-        """Point *manifest*'s schema at the target and return it as the target stores it.
+        """*manifest*'s schema as the target stores it, on a copy.
 
-        The manifest's own schema keeps its logical names; the returned copy has
-        the target's physical names folded in, which is what DDL declares.
+        The copy is pointed at the target's flavor and has the target's
+        physical names folded in, which is what DDL declares; the manifest's
+        own schema is not changed.
         """
-        schema = manifest.require_schema()
-        _ensure_graph_target_namespace(schema, target_db_config, graph_target_namespace)
+        authored = manifest.require_schema()
+        ensure_graph_target_namespace(
+            authored, target_db_config, graph_target_namespace
+        )
+        schema = authored.model_copy(deep=True)
         schema.db_profile.db_flavor = target_db_config.connection_type
         schema.finish_init()
         return physical_schema(schema, target_db_config.connection_type)
@@ -500,7 +506,7 @@ class GraphEngine:
     def ingest(
         self,
         manifest: GraphManifest,
-        target_db_config: DBConfig,
+        target_db_config: DBConfig | None,
         ingestion_params: IngestionParams | None = None,
         connection_provider: ConnectionProvider | None = None,
         graph_target_namespace: str | None = None,
@@ -515,7 +521,8 @@ class GraphEngine:
 
         Args:
             manifest: GraphManifest with schema/ingestion/bindings blocks.
-            target_db_config: Target database connection configuration
+            target_db_config: The target: a database, or a graph-tables
+                store, into which the run writes one version.
             ingestion_params: IngestionParams instance with ingestion configuration.
                 If None, uses default IngestionParams()
             graph_target_namespace: Same semantics as ``define_schema``; use when
@@ -528,11 +535,14 @@ class GraphEngine:
         schema = manifest.require_schema()
         bindings = manifest.bindings
 
-        _ensure_graph_target_namespace(schema, target_db_config, graph_target_namespace)
+        if target_db_config is not None:
+            ensure_graph_target_namespace(
+                schema, target_db_config, graph_target_namespace
+            )
 
         ingestion_params = ingestion_params or IngestionParams()
         caster = self._validated_caster(manifest, target_db_config, ingestion_params)
-        if ingestion_params.clear_data:
+        if ingestion_params.clear_data and target_db_config is not None:
             with ConnectionManager(connection_config=target_db_config) as db_client:
                 clear_result = db_client.clear_data(
                     physical_schema(schema, target_db_config.connection_type)
@@ -555,7 +565,7 @@ class GraphEngine:
     @staticmethod
     def _validated_caster(
         manifest: GraphManifest,
-        target_db_config: DBConfig,
+        target_db_config: DBConfig | None,
         ingestion_params: IngestionParams,
     ) -> Caster:
         """A caster for this run, its references already checked.
@@ -713,12 +723,9 @@ class GraphEngine:
         return manifest.require_schema()
 
     def _resolve_target_schema(self, schema: Schema, target_config: DBConfig) -> Schema:
-        """Resolve schema for migration/ingest target, honoring file-backend hints."""
-        if target_config.connection_type == DBType.GRAFLO_BACKEND:
-            hint = getattr(target_config, "target_flavor_hint", None)
-            if hint is None:
-                return schema
-            return self._sanitize_schema_for_target(schema, hint)
+        """*schema* sanitized for the target; a graph-tables store keeps it as authored."""
+        if target_config.connection_type == DBType.GRAPH_TABLES:
+            return schema
         return self._sanitize_schema_for_target(schema, target_config.connection_type)
 
     def infer_schema_from_graph(
@@ -800,11 +807,11 @@ class GraphEngine:
                 under logical names. A document missing one removes nothing.
 
         Raises:
-            ValueError: If the target does not support deleting vertices, as
-                the file backend, which is append-only, does not.
+            ValueError: If the target does not support deleting vertices.
         """
         writer = DBWriter(schema=schema, ingestion_model=IngestionModel(resources=[]))
-        writer.delete_vertices(target_db_config, vertex, key_docs)
+        with write_run(target_db_config, schema):
+            writer.delete_vertices(target_db_config, vertex, key_docs)
 
     def delete_edges(
         self,
@@ -827,7 +834,8 @@ class GraphEngine:
                 schema does not declare *edge_id*.
         """
         writer = DBWriter(schema=schema, ingestion_model=IngestionModel(resources=[]))
-        writer.delete_edges(target_db_config, edge_id, endpoints)
+        with write_run(target_db_config, schema):
+            writer.delete_edges(target_db_config, edge_id, endpoints)
 
     def delete_scoped(
         self,
@@ -857,9 +865,10 @@ class GraphEngine:
                 declare *field*.
         """
         writer = DBWriter(schema=schema, ingestion_model=IngestionModel(resources=[]))
-        writer.delete_scoped(
-            target_db_config, field, value, vertices=vertices, edges=edges
-        )
+        with write_run(target_db_config, schema):
+            writer.delete_scoped(
+                target_db_config, field, value, vertices=vertices, edges=edges
+            )
 
     def export_graph(
         self,
@@ -950,10 +959,29 @@ class GraphEngine:
         ingestion_model = IngestionModel(resources=[])
         ingestion_model.finish_init(schema.core_schema)
         writer = DBWriter(schema=schema, ingestion_model=ingestion_model)
-        try:
-            asyncio.run(writer._write_trusted_copy(data, target_config))
-        finally:
-            writer.close()
+        with write_run(target_config, schema):
+            try:
+                asyncio.run(writer._write_trusted_copy(data, target_config))
+            finally:
+                writer.close()
+
+    def tables(
+        self, root: str | Path | FilesConnConfig, *, lease_seconds: float | None = None
+    ) -> "GraphTables":
+        """The graph-tables store at *root*: its versions, and loads, applies and exports.
+
+        Args:
+            root: A local directory, an ``s3://`` URL (credentials from
+                boto3's standard chain) or a files connection naming the
+                endpoint and credentials.
+            lease_seconds: The term of the lease an export or a garbage
+                collection holds on the store; five minutes by default.
+        """
+        from graflo.hq.tables.api import GraphTables
+
+        if lease_seconds is None:
+            return GraphTables(root)
+        return GraphTables(root, lease_seconds=lease_seconds)
 
 
 def _refuse_unflagged_reserved(schema: Schema) -> None:

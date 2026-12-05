@@ -268,43 +268,6 @@ def test_assign_assigned_vertex_ids_writer_net(monkeypatch) -> None:
         mint_identities(writer.context(conn_conf), "event", [{"id": "bad"}])
 
 
-def test_assigned_vertices_not_in_blank_edge_resolution() -> None:
-    vertex_config = VertexConfig(
-        vertices=[
-            Vertex(name="event", properties=[], assigned=True),
-            Vertex(
-                name="user",
-                properties=[Field(name="id")],
-                identity=["id"],
-            ),
-        ]
-    )
-    schema = Schema(
-        metadata=GraphMetadata(name="test"),
-        core_schema=CoreSchema(
-            vertex_config=vertex_config,
-            edge_config=EdgeConfig(
-                edges=[Edge(source="event", target="user", relation="by")]
-            ),
-        ),
-        db_profile=DatabaseProfile(db_flavor=DBType.NEO4J),
-    )
-    ingestion_model = IngestionModel(resources=[])
-    ingestion_model.finish_init(schema.core_schema)
-    writer = DBWriter(schema=schema, ingestion_model=ingestion_model, dry=False)
-    gc = GraphContainer(
-        vertices={
-            "event": [{"id": "e1"}, {"id": "e2"}],
-            "user": [{"id": "e1"}, {"id": "e2"}],
-        },
-        edges={},
-        linear=[],
-    )
-    conn_conf = Neo4jConfig(uri="bolt://localhost:7687", username="u", password="p")
-    writer._resolve_blank_edges(gc, conn_conf)
-    assert gc.edges == {}
-
-
 def test_natural_uuid_validate_on_writer(monkeypatch) -> None:
     class _FakeDB:
         def upsert_docs_batch(self, docs, class_name, match_keys, **kwargs):

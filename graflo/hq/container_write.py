@@ -5,9 +5,9 @@ casting rows through an ingestion resource. The schema is defined on the
 target first, and an existing definition is reused. Edges whose endpoint is
 known only by a secondary identity (:class:`PendingEdge`) are looked up in the
 target after the container is written, so an endpoint the container itself
-carries is found. Everything is upserted by identity through :class:`DBWriter`, so writing the same container twice leaves the
-database as it was after the first write. The file backend is the exception:
-it appends.
+carries is found. Everything is upserted by identity through :class:`DBWriter`,
+so writing the same container twice leaves the database as it was after the
+first write.
 """
 
 from __future__ import annotations
@@ -26,11 +26,12 @@ from graflo.architecture.evolution.sanitize import with_physical_names
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.graph_types.identifiers import EdgeId
 from graflo.architecture.graph_types.pending import PendingEdge
+from graflo.architecture.pipeline.runtime.stored_values import StoredForms
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.physical_keys import PhysicalKeys
 from graflo.connections.onto import DBConfig
 from graflo.db.conn import SchemaExistsError
-from graflo.db.manager import ConnectionManager
+from graflo.db.manager import ConnectionManager, write_run
 from graflo.hq.db_writer import DBWriter
 from graflo.hq.endpoint_resolve import resolve_edge_endpoints
 from graflo.hq.graph_engine import GraphEngine
@@ -70,7 +71,13 @@ def _copy_row(row: Any) -> Any:
 
 
 def define_schema(schema: Schema, conn_conf: DBConfig, recreate: bool) -> bool:
-    """Define *schema* on the target, or reuse its definition; True when defined."""
+    """Define *schema* on the target, or reuse its definition; True when defined.
+
+    Points *schema* at the target's flavor, for the writes that follow: callers
+    pass a copy they own.
+    """
+    schema.db_profile.db_flavor = conn_conf.connection_type
+    schema.finish_init()
     manifest = GraphManifest(
         graph_schema=schema, ingestion_model=IngestionModel(resources=[])
     )
@@ -79,8 +86,6 @@ def define_schema(schema: Schema, conn_conf: DBConfig, recreate: bool) -> bool:
             manifest=manifest, target_db_config=conn_conf, recreate_schema=recreate
         )
     except SchemaExistsError:
-        schema.db_profile.db_flavor = conn_conf.connection_type
-        schema.finish_init()
         return False
     return True
 
@@ -195,6 +200,9 @@ async def write_container(
         ValueError: *container* holds ``attached`` or ``linear`` rows, which
             this write does not carry; refused before anything is written
             rather than dropped.
+        FieldValueError: A value does not fit its field's declared type;
+            refused before anything is written. Typed values are written in
+            their stored form (:mod:`graflo.architecture.pipeline.runtime.stored_values`).
     """
     carried = sorted(
         name
@@ -210,7 +218,6 @@ async def write_container(
             f"holds {' and '.join(carried)} rows, which would be dropped"
         )
     schema = schema.model_copy(deep=True)
-    defined = await asyncio.to_thread(define_schema, schema, conn_conf, recreate_schema)
     to_write = GraphContainer(
         vertices={
             name: [dict(doc) for doc in docs]
@@ -221,34 +228,39 @@ async def write_container(
             for edge_id, triples in container.edges.items()
         },
     )
+    StoredForms(
+        schema.core_schema.vertex_config, schema.core_schema.edge_config
+    ).store_entities({**to_write.vertices, **to_write.edges})
+    defined = await asyncio.to_thread(define_schema, schema, conn_conf, recreate_schema)
 
     ingestion_model = IngestionModel(resources=[])
     ingestion_model.finish_init(schema.core_schema)
     resolved: dict[EdgeId, list[Any]] = {}
     resolved_count = unresolved_count = 0
     writer = DBWriter(schema=schema, ingestion_model=ingestion_model)
-    try:
-        await writer.write(
-            gc=to_write,
-            conn_conf=conn_conf,
-            resource_name=None,
-            stamp=stamp,
-            guard=guard,
-        )
-        if pending:
-            resolved, resolved_count, unresolved_count = await asyncio.to_thread(
-                _resolve_pending, schema, conn_conf, pending, ambiguity, guard
+    with write_run(conn_conf, schema):
+        try:
+            await writer.write(
+                gc=to_write,
+                conn_conf=conn_conf,
+                resource_name=None,
+                stamp=stamp,
+                guard=guard,
             )
-            if resolved:
-                await writer.write(
-                    gc=GraphContainer(edges=dict(resolved)),
-                    conn_conf=conn_conf,
-                    resource_name=None,
-                    stamp=stamp,
-                    guard=guard,
+            if pending:
+                resolved, resolved_count, unresolved_count = await asyncio.to_thread(
+                    _resolve_pending, schema, conn_conf, pending, ambiguity, guard
                 )
-    finally:
-        writer.close()
+                if resolved:
+                    await writer.write(
+                        gc=GraphContainer(edges=dict(resolved)),
+                        conn_conf=conn_conf,
+                        resource_name=None,
+                        stamp=stamp,
+                        guard=guard,
+                    )
+        finally:
+            writer.close()
 
     edges: dict[str, int] = {}
     for source in (to_write.edges, resolved):

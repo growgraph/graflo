@@ -18,7 +18,6 @@ from __future__ import annotations
 from typing import Any
 
 _EXPORTS: dict[str, str] = {
-    "GraFloIndex": "graflo.architecture.backend",
     "CoreSchema": "graflo.architecture.schema",
     "EdgeConfigDBAware": "graflo.architecture.schema",
     "GraFloOutput": "graflo.architecture.schema",
@@ -96,7 +95,6 @@ __all__ = [
     "ElisionReport",
     "FieldType",
     "FileConnector",
-    "GraFloIndex",
     "GraFloOutput",
     "GraphManifest",
     "GraphMetadata",

@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from graflo.architecture.schema import Schema
-from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.connections.mapping import get_config_class
 from graflo.connections.onto import DBConfig
 from graflo.db.conn import ConnectionCapability
@@ -100,8 +100,8 @@ def test_unsupported_backend_is_refused_by_name(flavor: DBType, tmp_path: Path) 
     a connection is attempted.
     """
     config: DBConfig
-    if flavor is DBType.GRAFLO_BACKEND:
-        config = GraFloBackendConfig(output_dir=tmp_path)
+    if flavor is DBType.GRAPH_TABLES:
+        config = GraphTablesConfig(root=tmp_path)
     else:
         config = get_config_class(flavor)()
 

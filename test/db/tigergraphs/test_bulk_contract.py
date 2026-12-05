@@ -1,4 +1,4 @@
-"""The bulk contract on a live TigerGraph, resume, and edge types sharing a relation.
+"""The bulk contract on a live TigerGraph, resume, edge types sharing a relation, and bundles.
 
 TigerGraph's upsert writes no ``merge: union`` field, so the contract manifest
 is run without the union.
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -16,6 +17,7 @@ from typing import Any
 import pytest
 
 from graflo.architecture.contract.manifest import GraphManifest
+from graflo.connections.env import docker_env
 from graflo.connections.onto import TigergraphConfig
 from graflo.data_source.factory import DataSourceFactory
 from graflo.data_source.registry import DataSourceRegistry
@@ -23,9 +25,19 @@ from graflo.db.manager import ConnectionManager
 from graflo.db.tigergraph.conn import TigerGraphConnection
 from graflo.hq.graph_engine import GraphEngine
 from graflo.hq.ingestion_parameters import IngestionParams
+from graflo.hq.tables.bundles import write_bundle
+from graflo.hq.tables.store import TablesStore
 from graflo.hq.write_prepare import WriteContext, project_edges
 from test.bulk import contract
-from test.bulk.contract import assert_bulk_equals_upsert, export, ingest
+from test.bulk.contract import (
+    assert_apply_equals_load,
+    assert_bulk_equals_upsert,
+    assert_bundle_equals_load,
+    assert_typed_paths_agree,
+    assert_version_loads_equal_bulk,
+    export,
+    ingest,
+)
 from test.db.backends import config_for
 from test.db.tigergraphs.conftest import (
     TEST_GRAPH_PREFIX,
@@ -225,3 +237,66 @@ def test_a_bulk_load_refuses_a_graph_that_holds_a_schema(
     ingest(conf, IngestionParams())
     with pytest.raises(Exception, match="already exists"):
         ingest(conf, IngestionParams(mode="bulk", staging_dir=tmp_path / "staging"))
+
+
+def test_a_loaded_version_holds_the_graph_a_bulk_load_holds(
+    fresh_graphs: Callable[[str], TigergraphConfig], tmp_path: Path
+) -> None:
+    assert_version_loads_equal_bulk(fresh_graphs, tmp_path / "version")
+
+
+def test_an_applied_diff_gives_the_graph_a_load_gives(
+    fresh_graphs: Callable[[str], TigergraphConfig], tmp_path: Path
+) -> None:
+    assert_apply_equals_load(fresh_graphs, tmp_path / "apply")
+
+
+def test_an_imported_bundle_holds_the_graph_a_bulk_load_holds(
+    fresh_graphs: Callable[[str], TigergraphConfig], tmp_path: Path
+) -> None:
+    """The bundle runs inside the container, as the user that owns gsql.
+
+    The input's name holding a newline goes to a REST++ upsert, so the run
+    covers both paths of the bundle.
+    """
+    container = docker_env("tigergraph")["CONTAINER_NAME"]
+
+    def import_bundle(store: TablesStore, version: str, out: Path) -> TigergraphConfig:
+        conf = fresh_graphs("bundle")
+        manifest = write_bundle(
+            store, version, "tigergraph", out, database=conf.database
+        )
+        assert any(f.startswith("upserts/") for f in manifest.files)
+        with ConnectionManager(connection_config=conf) as db:
+            token = db.api_token
+        dest = f"/tmp/graflo-bundle-{uuid.uuid4().hex[:8]}"
+        subprocess.run(["docker", "cp", str(out), f"{container}:{dest}"], check=True)
+        subprocess.run(
+            ["docker", "exec", "-u", "root", container, "chmod", "-R", "a+rwX", dest],
+            check=True,
+        )
+        try:
+            subprocess.run(
+                [
+                    "docker", "exec", "-u", "tigergraph",
+                    "-e", f"GSQL=gsql -u {conf.username or 'tigergraph'} -p {conf.password}",
+                    "-e", "RESTPP_URL=http://localhost:9000",
+                    "-e", f"RESTPP_TOKEN={token or ''}",
+                    container, "bash", "-lc", f"{dest}/load.sh",
+                ],
+                check=True,
+            )  # fmt: skip
+        finally:
+            subprocess.run(
+                ["docker", "exec", "-u", "root", container, "rm", "-rf", dest],
+                check=False,
+            )
+        return conf
+
+    assert_bundle_equals_load(fresh_graphs, tmp_path / "bundle", import_bundle)
+
+
+def test_upsert_bulk_and_a_version_store_typed_values_alike(
+    fresh_graphs: Callable[[str], TigergraphConfig], tmp_path: Path
+) -> None:
+    assert_typed_paths_agree(fresh_graphs, tmp_path / "typed")

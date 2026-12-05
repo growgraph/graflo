@@ -15,7 +15,7 @@ several vertex and edge types at once.
 
 | Setting | What runs at the same time | Default |
 |---|---|---|
-| `max_in_flight_batches` | Batches of one data source: casting batch N+1 overlaps writing batch N | `2` |
+| `max_in_flight_batches` | Batches of one data source: casting batch N+1 overlaps writing batch N; writes run in batch order | `2` |
 | `max_concurrent_sources` | Data sources of one resource; a file connector gives one data source per file | `min(4, number of sources)` |
 | `n_cores` with `cast_executor` | Casting, spread over worker processes | `1` (in the main process) |
 | `max_concurrent_db_ops` | Database writes, counted over all batches in flight; a batch writes its vertex types, then its edge types | `8` |
@@ -23,7 +23,9 @@ several vertex and edge types at once.
 `batch_prefetch` (default `2`) is a separate setting: it says how many batches
 the reader fetches ahead of processing, which keeps source reads overlapped
 while bounding memory. `max_in_flight_batches` says how many batches are cast
-and written at once.
+at once. Their writes run in the order the source yields the batches, whatever
+order the casts finish in, so an element that repeats across batches keeps
+its later row's values, as in a bulk run.
 
 Resources never overlap. They run in the order the manifest declares them,
 and each one finishes before the next starts, because a later resource may
@@ -91,7 +93,6 @@ settings above have no effect on that resource.
 | Configuration | Why order matters |
 |---|---|
 | `IngestionParams(dynamic_edges=True)` | Edge types found while casting are recorded in the casting process, so the resource is cast in one process, in order (see below) |
-| Blank vertices (`blank: true`) produced by the resource | Edges to blank vertices are matched to them by position within a batch |
 | `extra_weights` on the resource | Edge properties are read from the database between the vertex and edge writes of each batch |
 | Edge steps with `source_match` or `target_match` | Endpoints are found in the database, so a later batch's edges must not overtake an earlier batch's vertices |
 
@@ -122,8 +123,8 @@ When throughput matters, use `dynamic_edges` to discover edges, not to load:
     concurrent transactions: two writers merging the same key could both
     create it. GraFlo therefore writes each vertex type and each relation
     through one connection at a time on those databases, while different
-    types still write in parallel. The file backend is written the same
-    way. Memgraph writes one edge type at a time: it aborts concurrent
+    types still write in parallel. A graph-tables store is written the
+    same way. Memgraph writes one edge type at a time: it aborts concurrent
     transactions that change the edges of one node. PostgreSQL, ArangoDB,
     TigerGraph and NebulaGraph accept fully concurrent writes.
 

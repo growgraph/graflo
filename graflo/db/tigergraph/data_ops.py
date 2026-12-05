@@ -146,6 +146,150 @@ def stored_attributes(
     return out
 
 
+def vertex_upsert_payload(
+    data: list[dict[str, Any]],
+    vname: str,
+    vindex: tuple[str, ...],
+    types: dict[str, str],
+) -> dict[str, Any]:
+    """
+    Transforms a list of dictionaries into the TigerGraph REST++ batch upsert JSON format.
+
+    The composite Primary ID is created by concatenating the values of the fields
+    specified in vindex with an underscore '_'. Index fields are included in the
+    vertex attributes since PRIMARY KEY fields are automatically accessible as
+    attributes in TigerGraph queries.
+
+    Attribute values are wrapped in {"value": ...} format as required by TigerGraph REST++ API.
+
+    Args:
+        data: List of document dictionaries to upsert
+        vname: Target vertex name
+        vindex: Tuple of index fields used to create the composite Primary ID
+        types: Declared GSQL type per attribute of *vname*
+
+    Returns:
+        Dictionary in TigerGraph REST++ batch upsert format:
+        {"vertices": {vname: {vertex_id: {attr_name: {"value": attr_value}, ...}}}}
+    """
+    # Initialize the required JSON structure for vertices
+    payload: dict[str, Any] = {"vertices": {vname: {}}}
+    vertex_map = payload["vertices"][vname]
+
+    for record in data:
+        try:
+            # Composite ids join the key values with "_"; key fields stay
+            # attributes, which PRIMARY KEY types read them from.
+            vertex_id = "_".join(str(record[key]) for key in vindex)
+            vertex_map[vertex_id] = stored_attributes(record, types)
+        except KeyError as e:
+            logger.warning(
+                f"Record is missing a required index field: {e}. Skipping record: {record}"
+            )
+            continue
+
+    return payload
+
+
+def edge_upsert_payloads(
+    edges_data: list[tuple[dict, dict, dict]],
+    source_class: str,
+    target_class: str,
+    edge_type: str,
+    match_keys_source: tuple[str, ...],
+    match_keys_target: tuple[str, ...],
+    types: dict[str, str],
+) -> list[dict[str, Any]]:
+    """
+    Transforms edge data into multiple TigerGraph REST++ batch upsert JSON payloads.
+
+    Groups edges by (source_id, target_id, edge_type) and collects all weight combinations
+    for each triple. Then creates separate payloads by "zipping" the weight lists across
+    all (source_id, target_id, edge_type) groups.
+
+    Args:
+        edges_data: List of tuples (source_doc, target_doc, edge_props)
+        source_class: Source vertex type name
+        target_class: Target vertex type name
+        edge_type: Edge type/relation name (e.g., "relates")
+        match_keys_source: Tuple of index fields for source vertex
+        match_keys_target: Tuple of index fields for target vertex
+        types: Declared GSQL type per attribute of *edge_type*
+
+    Returns:
+        List of payload dictionaries in TigerGraph REST++ format:
+        [{"edges": {source_v_type: {source_id: {edge_type: {target_v_type: {target_id: attributes}}}}}}, ...]
+    """
+    from collections import defaultdict
+
+    # Step 1: Group edges by (source_id, target_id, edge_type) and collect weight combinations
+    # Structure: {(source_id, target_id, edge_type): [weight_dict1, weight_dict2, ...]}
+    uvr_weights_map: defaultdict[tuple[str, str, str], list[dict]] = defaultdict(list)
+
+    for source_doc, target_doc, edge_props in edges_data:
+        source_id = extract_id(source_doc, match_keys_source)
+        target_id = extract_id(target_doc, match_keys_target)
+        if not source_id or not target_id:
+            logger.warning(
+                f"Missing source_id ({source_id}) or target_id ({target_id}) for edge"
+            )
+            continue
+        uvr_weights_map[(source_id, target_id, edge_type)].append(
+            stored_attributes(edge_props or {}, types)
+        )
+
+    # Step 2: Find the maximum number of weights across all (u, v, r) groups
+    # This determines how many payloads we need to create (k payloads for k max elements)
+    max_weights = (
+        max(len(weights_list) for weights_list in uvr_weights_map.values())
+        if uvr_weights_map
+        else 0
+    )
+
+    if max_weights == 0:
+        return []
+
+    # Step 3: Create k payloads by "zipping" weight lists across all (u, v, r) groups
+    # Unlike Python's zip() which stops at the shortest iterable, we create k payloads
+    # where k is the maximum group size. Payload i contains element i from each group
+    # (if that group has an element at index i).
+    payloads = []
+    for weight_idx in range(max_weights):
+        payload: dict[str, Any] = {"edges": {source_class: {}}}
+        source_map = payload["edges"][source_class]
+        filled = False
+
+        # Iterate through all (u, v, r) groups and take element at weight_idx
+        for uvr_key, weights_list in uvr_weights_map.items():
+            # Skip if this group doesn't have a weight at this index
+            if weight_idx >= len(weights_list):
+                continue
+
+            source_id, target_id, _edge_type_key = uvr_key
+            weight_attrs = weights_list[weight_idx]
+
+            # Build nested structure
+            if source_id not in source_map:
+                source_map[source_id] = {edge_type: {}}
+
+            if edge_type not in source_map[source_id]:
+                source_map[source_id][edge_type] = {target_class: {}}
+
+            if target_class not in source_map[source_id][edge_type]:
+                source_map[source_id][edge_type][target_class] = {}
+
+            target_map = source_map[source_id][edge_type][target_class]
+
+            # Add edge at this index from this (u, v, r) group
+            target_map[target_id] = weight_attrs
+            filled = True
+
+        if filled:
+            payloads.append(payload)
+
+    return payloads
+
+
 class TigerGraphDataOps:
     def __init__(self, conn) -> None:
         self._conn = conn
@@ -189,43 +333,8 @@ class TigerGraphDataOps:
     def _generate_upsert_payload(
         self, data: list[dict[str, Any]], vname: str, vindex: tuple[str, ...]
     ) -> dict[str, Any]:
-        """
-        Transforms a list of dictionaries into the TigerGraph REST++ batch upsert JSON format.
-
-        The composite Primary ID is created by concatenating the values of the fields
-        specified in vindex with an underscore '_'. Index fields are included in the
-        vertex attributes since PRIMARY KEY fields are automatically accessible as
-        attributes in TigerGraph queries.
-
-        Attribute values are wrapped in {"value": ...} format as required by TigerGraph REST++ API.
-
-        Args:
-            data: List of document dictionaries to upsert
-            vname: Target vertex name
-            vindex: Tuple of index fields used to create the composite Primary ID
-
-        Returns:
-            Dictionary in TigerGraph REST++ batch upsert format:
-            {"vertices": {vname: {vertex_id: {attr_name: {"value": attr_value}, ...}}}}
-        """
-        # Initialize the required JSON structure for vertices
-        payload: dict[str, Any] = {"vertices": {vname: {}}}
-        vertex_map = payload["vertices"][vname]
-        types = self.attribute_types(vname)
-
-        for record in data:
-            try:
-                # Composite ids join the key values with "_"; key fields stay
-                # attributes, which PRIMARY KEY types read them from.
-                vertex_id = "_".join(str(record[key]) for key in vindex)
-                vertex_map[vertex_id] = stored_attributes(record, types)
-            except KeyError as e:
-                logger.warning(
-                    f"Record is missing a required index field: {e}. Skipping record: {record}"
-                )
-                continue
-
-        return payload
+        """*data* as one REST++ upsert payload (:func:`vertex_upsert_payload`)."""
+        return vertex_upsert_payload(data, vname, vindex, self.attribute_types(vname))
 
     def _upsert_data(
         self,
@@ -326,96 +435,16 @@ class TigerGraphDataOps:
         match_keys_source: tuple[str, ...],
         match_keys_target: tuple[str, ...],
     ) -> list[dict[str, Any]]:
-        """
-        Transforms edge data into multiple TigerGraph REST++ batch upsert JSON payloads.
-
-        Groups edges by (source_id, target_id, edge_type) and collects all weight combinations
-        for each triple. Then creates separate payloads by "zipping" the weight lists across
-        all (source_id, target_id, edge_type) groups.
-
-        Args:
-            edges_data: List of tuples (source_doc, target_doc, edge_props)
-            source_class: Source vertex type name
-            target_class: Target vertex type name
-            edge_type: Edge type/relation name (e.g., "relates")
-            match_keys_source: Tuple of index fields for source vertex
-            match_keys_target: Tuple of index fields for target vertex
-
-        Returns:
-            List of payload dictionaries in TigerGraph REST++ format:
-            [{"edges": {source_v_type: {source_id: {edge_type: {target_v_type: {target_id: attributes}}}}}}, ...]
-        """
-        from collections import defaultdict
-
-        # Step 1: Group edges by (source_id, target_id, edge_type) and collect weight combinations
-        # Structure: {(source_id, target_id, edge_type): [weight_dict1, weight_dict2, ...]}
-        uvr_weights_map: defaultdict[tuple[str, str, str], list[dict]] = defaultdict(
-            list
+        """*edges_data* as REST++ upsert payloads (:func:`edge_upsert_payloads`)."""
+        return edge_upsert_payloads(
+            edges_data,
+            source_class,
+            target_class,
+            edge_type,
+            match_keys_source,
+            match_keys_target,
+            self.attribute_types(edge_type),
         )
-        types = self.attribute_types(edge_type)
-
-        for source_doc, target_doc, edge_props in edges_data:
-            source_id = extract_id(source_doc, match_keys_source)
-            target_id = extract_id(target_doc, match_keys_target)
-            if not source_id or not target_id:
-                logger.warning(
-                    f"Missing source_id ({source_id}) or target_id ({target_id}) for edge"
-                )
-                continue
-            uvr_weights_map[(source_id, target_id, edge_type)].append(
-                stored_attributes(edge_props or {}, types)
-            )
-
-        # Step 2: Find the maximum number of weights across all (u, v, r) groups
-        # This determines how many payloads we need to create (k payloads for k max elements)
-        max_weights = (
-            max(len(weights_list) for weights_list in uvr_weights_map.values())
-            if uvr_weights_map
-            else 0
-        )
-
-        if max_weights == 0:
-            return []
-
-        # Step 3: Create k payloads by "zipping" weight lists across all (u, v, r) groups
-        # Unlike Python's zip() which stops at the shortest iterable, we create k payloads
-        # where k is the maximum group size. Payload i contains element i from each group
-        # (if that group has an element at index i).
-        payloads = []
-        for weight_idx in range(max_weights):
-            payload: dict[str, Any] = {"edges": {source_class: {}}}
-            source_map = payload["edges"][source_class]
-            filled = False
-
-            # Iterate through all (u, v, r) groups and take element at weight_idx
-            for uvr_key, weights_list in uvr_weights_map.items():
-                # Skip if this group doesn't have a weight at this index
-                if weight_idx >= len(weights_list):
-                    continue
-
-                source_id, target_id, _edge_type_key = uvr_key
-                weight_attrs = weights_list[weight_idx]
-
-                # Build nested structure
-                if source_id not in source_map:
-                    source_map[source_id] = {edge_type: {}}
-
-                if edge_type not in source_map[source_id]:
-                    source_map[source_id][edge_type] = {target_class: {}}
-
-                if target_class not in source_map[source_id][edge_type]:
-                    source_map[source_id][edge_type][target_class] = {}
-
-                target_map = source_map[source_id][edge_type][target_class]
-
-                # Add edge at this index from this (u, v, r) group
-                target_map[target_id] = weight_attrs
-                filled = True
-
-            if filled:
-                payloads.append(payload)
-
-        return payloads
 
     def insert_edges_batch(
         self,

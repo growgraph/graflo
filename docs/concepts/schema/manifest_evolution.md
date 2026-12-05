@@ -88,7 +88,7 @@ relation are fixed; it is refused when a step that may write other edges too
 | Op | What it does | Undo |
 |---|---|---|
 | `add_edges` | Adds edges between existing vertex types. | yes |
-| `remove_edges` | Removes edges by relation (`relations`, every pair of types) or by exact `(source, target, relation)` (`edges`). | yes |
+| `remove_edges` | Removes edges by relation (`relations`, every pair of types) or by exact `(source, target, relation)` (`edges`), the pipeline steps that write them, and the link resources and connector requests left with nothing to write (see [Link resources](#link-resources)). | only when nothing else was removed with it |
 | `rename_relations` | Renames relations everywhere they are named. | yes |
 | `merge_edges` | Merges several relation names into one. | no |
 | `retarget_edges` | Changes which vertex types an edge connects, keeping its properties, keys, direction and database settings. | yes |
@@ -158,7 +158,7 @@ are cast or written.
 
 | Op | What it does | Undo |
 |---|---|---|
-| `canonicalize` | Renames types, properties and relations by one map, all at once. A group of names sent to one target merges them and needs `allow_merges`. | when it only renames |
+| `canonicalize` | Renames types, properties and relations by one map, all at once. A group of names sent to one target merges them and needs `accept: [map-merge]`. | when it only renames |
 | `project_manifest` | Keeps a part of the manifest: named vertex types and edges, or the neighborhood of some types. See [Keeping part of a manifest](#keeping-part-of-a-manifest). | no |
 
 `merge_manifests` is the one op that takes two manifests. It is applied with
@@ -441,7 +441,7 @@ come in three severities:
 
 | Severity | Meaning | Examples |
 |---|---|---|
-| `repairable` | One place states something another omits. Filling it in cannot change the meaning. | a resource writes the forward relation but not its stored inverse (`unfed_inverse`); the reverse edge exists for some pairs of types only; one direction declares a property the other lacks |
+| `repairable` | One place states something another omits. Filling it in cannot change the meaning. | a resource writes the forward relation but not its stored inverse (`unfed-inverse`); the reverse edge exists for some pairs of types only; one direction declares a property the other lacks |
 | `conflict` | Two places disagree, and only you know which is right. | a pair whose two relations run the same way; the two directions declare different keys or property types; a step writes an inverse no edge declares |
 | `note` | Nothing is wrong. | a pair that is only declared, on a database that cannot read an edge from its target |
 
@@ -474,11 +474,13 @@ delta = inverse_advisory_delta(manifest, changed, reviewed=settled_ids)
 graflo inverses audit machines.yaml --reviewed reviewed.txt   # one id per line
 ```
 
-Only judgments may be reviewed: `same_side_pair`, `property_drift`,
-`partial_endpoint_pairs`, `symmetric_on_directed`, `undirected_not_symmetric`,
-`reverse_unreadable`, `idle_emit_inverse` and `double_fed`. Any other kind means
-the schema or the data it stores disagrees with itself, and a reviewed list
-that names one is refused (`unsuppressible-finding`; exit `2` from the CLI).
+Only judgments may be reviewed: the kinds whose remedy is `review` in
+[Refusal kinds](refusal_kinds.md#inverse-findings). Any other kind means the
+schema or the data it stores disagrees with itself, and a reviewed list that
+names one is refused (`unsuppressible-finding`; exit `2` from the CLI). An id
+recorded before the kinds were spelled with hyphens (`same_side_pair:…`) is
+refused too: its digest covers the kind, so review the finding again under the
+id the audit prints now.
 
 ### A whole vocabulary in one plan
 
@@ -512,8 +514,8 @@ graflo vocabulary apply manifest.yaml vocabulary.yaml --trim \
 ```
 
 The plan never overwrites a declaration the manifest already has. A
-disagreement is refused; `override` (`--override` on the CLI) forces it for the
-relations it names, where forcing has one meaning: the manifest's other inverse
+disagreement is refused; a `semantics-conflict` entry in `accept` (`--override` on
+the CLI) forces it for the relations it names, where forcing has one meaning: the manifest's other inverse
 is retracted, or a relation declared symmetric gets undirected edges. A pair on
 a relation the manifest stores undirected cannot be forced. Planning against a
 manifest already in the vocabulary plans no op.
@@ -568,7 +570,31 @@ removed types.
 A resource whose pipeline names both kept and removed types is trimmed to the
 kept part and keeps reading its source; the projection logs a warning naming
 each one. `partial_resources: drop` removes those resources instead, keeping
-only the resources the projection leaves whole.
+only the resources the projection leaves whole. A link resource whose edges
+were all removed goes without a warning when it can (see [Link resources](#link-resources)).
+
+### Link resources
+
+`remove_edges`, `remove_vertices` and `project_manifest` apply one rule to a
+resource, and to each request of a connector bound to it, that wrote an edge:
+once every edge it wrote is removed, it is dropped when each class it still
+writes is also written by an *entity resource*, a resource with no edge step.
+The class was there only as an endpoint. A class it writes with
+`lookup_only: true` needs no such resource. A resource that also writes edges
+does not count as one, since its rows hold only the instances its edges touch;
+without an entity resource the link resource is kept, trimmed.
+
+A request counts the relation it picks: an edge step's `relation_field`, read
+through `relation_map`, from the value a connector fixes for it. So an
+enumerated connector loses the values whose relation was removed:
+
+```yaml
+connectors:
+  - name: links_api
+    path: /links/{rel}
+    values: {rel: [knows, mentors]}   # remove_edges relations: [mentors] -> [knows]
+    resource_name: person_links
+```
 
 `depth` turns `keep_vertices` into starting points and keeps every type within
 that many edges of one of them, with every edge among the kept types:

@@ -31,7 +31,7 @@ import pytest
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types import GraphContainer
 from graflo.connections.grafeo import GrafeoConfig
-from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.connections.onto import (
     ArangoConfig,
     DBConfig,
@@ -220,7 +220,7 @@ def _configs() -> dict[DBType, DBConfig]:
         DBType.POSTGRES: PostgresConfig(
             uri="postgresql://localhost:5432", database="d"
         ),
-        DBType.GRAFLO_BACKEND: GraFloBackendConfig(output_dir=Path("unused")),
+        DBType.GRAPH_TABLES: GraphTablesConfig(root=Path("unused")),
         DBType.GRAFEO: GrafeoConfig(database="g"),
     }
 
@@ -299,7 +299,6 @@ def counted_uuids(monkeypatch) -> None:
         return UUID(int=next(counter), version=4)
 
     monkeypatch.setattr("graflo.architecture.schema.identity_uuid.uuid4", _uuid4)
-    monkeypatch.setattr("graflo.hq.write_prepare.uuid4", _uuid4)
 
 
 def _manifest(flavor: DBType) -> GraphManifest:

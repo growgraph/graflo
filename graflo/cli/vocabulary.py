@@ -18,6 +18,7 @@ from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution.apply import apply_evolution
 from graflo.architecture.evolution.codec import ops_to_yaml_str
 from graflo.architecture.evolution.ops import CanonicalMap
+from graflo.architecture.evolution.ops.accept import AcceptEntry
 from graflo.architecture.evolution.vocabulary import (
     VocabularyRealize,
     plan_relation_vocabulary,
@@ -128,7 +129,11 @@ def apply(
             side="right" if side == "right" else "left",
             trim=trim,
             realize=cast(VocabularyRealize | None, realize),
-            override=list(override),
+            accept=(
+                [AcceptEntry(kind="semantics-conflict", subjects=list(override))]
+                if override
+                else []
+            ),
             reviewed=reviewed,
         )
     except Refusal as exc:

@@ -366,6 +366,7 @@ def test_postgres_merge_properties_leave_out_the_relation_token(
         {
             "source": "entity",
             "target": "entity",
+            "relation": "mentions",
             "identities": [identity],
             "properties": ["pub_id", "date"],
         }
@@ -375,6 +376,34 @@ def test_postgres_merge_properties_leave_out_the_relation_token(
     vc_db = VertexConfigDBAware(vertex_config, profile)
     ec_db = EdgeConfigDBAware(EdgeConfig(edges=[edge]), vc_db, profile)
     assert ec_db.relationship_merge_property_names(edge) == expected
+
+
+@pytest.mark.parametrize(
+    ("identities", "expected"),
+    [
+        ([], ["relation"]),
+        ([["source", "target", "relation", "pub_id"]], ["relation", "pub_id"]),
+    ],
+)
+def test_a_postgres_edge_whose_relation_comes_from_the_data_is_keyed_on_it(
+    vertex_config_kg, identities, expected
+):
+    """Its relations share one table, in a ``relation`` column, whatever the identities say."""
+    vertex_config = VertexConfig.from_dict(vertex_config_kg)
+    edge = Edge.from_dict(
+        {
+            "source": "entity",
+            "target": "entity",
+            "identities": identities,
+            "properties": ["pub_id", "date"],
+        }
+    )
+    edge.finish_init(vertex_config)
+    profile = DatabaseProfile(db_flavor=DBType.POSTGRES)
+    vc_db = VertexConfigDBAware(vertex_config, profile)
+    ec_db = EdgeConfigDBAware(EdgeConfig(edges=[edge]), vc_db, profile)
+    assert ec_db.relationship_merge_property_names(edge) == expected
+    assert ec_db.runtime(edge).storage_name() == "entity_entity_relates_edges"
 
 
 def test_edge_property_dicts_keep_every_field_key():

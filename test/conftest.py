@@ -76,6 +76,25 @@ def pytest_collection_modifyitems(config, items):
             if item.get_closest_marker(marker_name) is not None:
                 item.add_marker(skip)
     _group_live_service_files(items)
+    _heavy_first(items)
+
+
+def _heavy_first(items) -> None:
+    """Collect ``heavy`` tests first, ``heavy(first=True)`` before the rest.
+
+    xdist hands out work in collection order, so a test that runs for seconds
+    collected late starts late and sets the wall-clock alone. Started first, the
+    light tests fill in around it. The sort is stable, so every worker collects
+    the same order.
+    """
+
+    def rank(item) -> int:
+        marker = item.get_closest_marker("heavy")
+        if marker is None:
+            return 2
+        return 0 if marker.kwargs.get("first") else 1
+
+    items.sort(key=rank)
 
 
 #: Directories whose tests share a live service (a Kafka topic, a bucket); under

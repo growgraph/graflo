@@ -7,7 +7,7 @@ import time
 from collections import defaultdict
 from typing import TYPE_CHECKING, Literal
 
-from graflo.architecture.graph_types import EdgeId
+from graflo.architecture.graph_types import EdgeId, Index
 from graflo.architecture.schema import Schema
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.db_aware import EdgeConfigDBAware
@@ -39,11 +39,41 @@ def _wrap_tg_exception(func):
     return wrapper
 
 
+def vertex_index_job(
+    graph_name: str, vertex_type: str, index: Index
+) -> tuple[str, str, str] | None:
+    """The schema-change job that adds *index* to *vertex_type*.
+
+    Returns:
+        ``(job name, CREATE job GSQL, RUN job GSQL)``, or ``None`` for an
+        index TigerGraph cannot hold: one with no field or several (secondary
+        indexes take a single attribute).
+    """
+    if len(index.fields) != 1:
+        return None
+    field_name = index.fields[0]
+    index_name = index.name or f"{vertex_type}_{field_name}_index"
+    job_name = f"add_{vertex_type}_{field_name}_index"
+    alter = f"ALTER VERTEX {vertex_type} ADD INDEX {index_name} ON ({field_name})"
+    create = (
+        f"USE GRAPH {graph_name}\n"
+        f"CREATE SCHEMA_CHANGE job {job_name} FOR GRAPH {graph_name} {{{alter};}}"
+    )
+    return job_name, create, f"RUN SCHEMA_CHANGE job {job_name}"
+
+
 class SchemaDdlBuilder:
     """Builds GSQL ADD VERTEX/EDGE statements and runs SCHEMA_CHANGE jobs."""
 
-    def __init__(self, conn: TigerGraphConnection) -> None:
+    def __init__(self, conn: TigerGraphConnection | None = None) -> None:
+        """*conn* is needed only to apply a schema; building statements needs none."""
         self._conn = conn
+
+    @property
+    def conn(self) -> TigerGraphConnection:
+        if self._conn is None:
+            raise RuntimeError("this SchemaDdlBuilder has no connection")
+        return self._conn
 
     def _gsql_vertex_field_def(
         self,
@@ -617,20 +647,17 @@ class SchemaDdlBuilder:
 
         return batches
 
-    def _define_schema_local(self, schema: Schema) -> None:
-        """Define TigerGraph schema locally for the current graph using a SCHEMA_CHANGE job.
+    def schema_statements(self, schema: Schema) -> tuple[list[str], list[str]]:
+        """The ``ADD VERTEX`` and ``ADD EDGE`` statements of *schema*, in order.
 
-        Args:
-            schema: Schema definition
+        Raises:
+            ValueError: A type name is not valid in TigerGraph, an edge type is
+                declared both directed and undirected, or a native inverse
+                collides with a type name.
         """
         from graflo.db.field_type_support import assert_schema_supported
 
         assert_schema_supported(DBType.TIGERGRAPH, schema)
-        graph_name = self._conn._require_configured_graph_name()
-
-        # Validate graph name
-        validate_tigergraph_schema_name(graph_name, "graph")
-
         vertex_config = schema.core_schema.vertex_config
         edge_config = schema.core_schema.edge_config
         db_schema = schema.resolve_db_aware(DBType.TIGERGRAPH)
@@ -733,36 +760,71 @@ class SchemaDdlBuilder:
             )
             edge_stmts.append(stmt)
 
-        if not vertex_stmts and not edge_stmts:
-            logger.debug(f"No schema changes to apply for graph '{graph_name}'")
-            return
+        return vertex_stmts, edge_stmts
 
-        # Estimate the size of the GSQL command to determine if we need to split it.
-        # Large SCHEMA_CHANGE JOBs (>30k chars) can cause parser failures with misleading errors
-        # like "Missing return statement" (which is actually a parser size limit issue).
-        # Vertices and edges are batched separately so every vertex type exists before
-        # any ADD EDGE statement runs.
-        max_job_size = self._conn.config.max_job_size
-        vertex_batches = self._batch_schema_statements(
+    def schema_change_jobs(
+        self,
+        graph_name: str,
+        vertex_stmts: list[str],
+        edge_stmts: list[str],
+        max_job_size: int,
+    ) -> list[tuple[str, str]]:
+        """``(job name, GSQL)`` per schema-change job: create it, then run it.
+
+        Vertices and edges are batched apart, so every vertex type exists
+        before an ``ADD EDGE`` runs; a batch stays under *max_job_size*
+        characters, past which the GSQL parser fails.
+        """
+        batches = self._batch_schema_statements(
             vertex_stmts, graph_name, max_job_size
-        )
-        edge_batches = self._batch_schema_statements(
-            edge_stmts, graph_name, max_job_size
-        )
-        batches = vertex_batches + edge_batches
-
-        # Execute batches sequentially
+        ) + self._batch_schema_statements(edge_stmts, graph_name, max_job_size)
+        jobs: list[tuple[str, str]] = []
         for batch_idx, batch_stmts in enumerate(batches):
             job_name = (
                 f"schema_change_{graph_name}_batch_{batch_idx}"
                 if len(batches) > 1
                 else f"schema_change_{graph_name}"
             )
+            gsql = "\n".join(
+                [
+                    f"USE GRAPH {graph_name}",
+                    f"CREATE SCHEMA_CHANGE JOB {job_name} FOR GRAPH {graph_name} {{",
+                    "    " + ";\n    ".join(batch_stmts) + ";",
+                    "}",
+                    f"RUN SCHEMA_CHANGE JOB {job_name}",
+                ]
+            )
+            jobs.append((job_name, gsql))
+        return jobs
 
+    def _define_schema_local(self, schema: Schema) -> None:
+        """Define TigerGraph schema locally for the current graph using a SCHEMA_CHANGE job.
+
+        Args:
+            schema: Schema definition
+        """
+        graph_name = self.conn._require_configured_graph_name()
+        validate_tigergraph_schema_name(graph_name, "graph")
+        vertex_stmts, edge_stmts = self.schema_statements(schema)
+        db_schema = schema.resolve_db_aware(DBType.TIGERGRAPH)
+        vertex_config = schema.core_schema.vertex_config
+        expected_edge_types = {
+            db_schema.edge_config.runtime(e).relation_name or f"{e.source}_{e.target}"
+            for e in schema.core_schema.edge_config.values()
+        }
+
+        if not vertex_stmts and not edge_stmts:
+            logger.debug(f"No schema changes to apply for graph '{graph_name}'")
+            return
+
+        jobs = self.schema_change_jobs(
+            graph_name, vertex_stmts, edge_stmts, self.conn.config.max_job_size
+        )
+        for batch_idx, (job_name, full_gsql) in enumerate(jobs):
             # First, try to drop the job if it exists (ignore errors if it doesn't)
             try:
                 drop_job_cmd = f"USE GRAPH {graph_name}\nDROP JOB {job_name}"
-                self._conn._execute_gsql(drop_job_cmd)
+                self.conn._execute_gsql(drop_job_cmd)
                 logger.debug(f"Dropped existing schema change job '{job_name}'")
             except Exception as e:
                 err_str = str(e).lower()
@@ -774,28 +836,18 @@ class SchemaDdlBuilder:
                 else:
                     logger.debug(f"Could not drop schema change job '{job_name}': {e}")
 
-            # Create and run SCHEMA_CHANGE job for this batch
-            gsql_commands = [
-                f"USE GRAPH {graph_name}",
-                f"CREATE SCHEMA_CHANGE JOB {job_name} FOR GRAPH {graph_name} {{",
-                "    " + ";\n    ".join(batch_stmts) + ";",
-                "}",
-                f"RUN SCHEMA_CHANGE JOB {job_name}",
-            ]
-
-            full_gsql = "\n".join(gsql_commands)
             actual_size = len(full_gsql)
 
             # Safety check: warn if actual size exceeds limit (indicates estimation error)
-            if actual_size > self._conn.config.max_job_size:
+            if actual_size > self.conn.config.max_job_size:
                 logger.warning(
-                    f"Batch {batch_idx + 1} actual size ({actual_size} chars) exceeds limit ({self._conn.config.max_job_size} chars). "
+                    f"Batch {batch_idx + 1} actual size ({actual_size} chars) exceeds limit ({self.conn.config.max_job_size} chars). "
                     f"This may cause parser errors. Consider reducing max_job_size or improving estimation."
                 )
 
             logger.info(
-                f"Applying schema change batch {batch_idx + 1}/{len(batches)} for graph '{graph_name}' "
-                f"({len(batch_stmts)} statements, {actual_size} chars)"
+                f"Applying schema change batch {batch_idx + 1}/{len(jobs)} for graph '{graph_name}' "
+                f"({actual_size} chars)"
             )
             if actual_size < 5000:  # Only log full command if it's reasonably small
                 logger.debug(f"GSQL command:\n{full_gsql}")
@@ -803,7 +855,7 @@ class SchemaDdlBuilder:
                 logger.debug(f"GSQL command size: {actual_size} characters")
 
             try:
-                result = self._conn._execute_gsql(full_gsql)
+                result = self.conn._execute_gsql(full_gsql)
                 logger.debug(f"Schema change batch {batch_idx + 1} result: {result}")
 
                 # Check if result indicates success - should contain "Local schema change succeeded." near the end
@@ -864,9 +916,9 @@ class SchemaDdlBuilder:
 
         time.sleep(1.0)  # Increased wait time
 
-        with self._conn._ensure_graph_context(graph_name):
-            vertex_types = self._conn._get_vertex_types()
-            edge_types = self._conn._get_edge_types()
+        with self.conn._ensure_graph_context(graph_name):
+            vertex_types = self.conn._get_vertex_types()
+            edge_types = self.conn._get_edge_types()
 
             # Use vertex_dbname instead of v.name to match what TigerGraph actually creates
             # vertex_dbname returns dbname if set, otherwise None - fallback to v.name if None
@@ -880,12 +932,6 @@ class SchemaDdlBuilder:
                     # Fallback to vertex name if vertex_dbname fails
                     expected_name = v.name
                 expected_vertex_types.add(expected_name)
-
-            expected_edge_types = {
-                relation_names[id(e)]
-                for e in edges_to_create
-                if relation_names.get(id(e))
-            }
 
             # Convert to sets for case-insensitive comparison
             # TigerGraph may capitalize vertex names, so compare case-insensitively

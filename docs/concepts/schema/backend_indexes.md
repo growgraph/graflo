@@ -39,7 +39,7 @@ An index entry takes `fields` and, optionally, `unique` (default `false`),
 `name`. Every backend builds `persistent`, `hash` and `skiplist` as a plain
 index. Only ArangoDB builds `fulltext`; on any other database a `fulltext`
 index is refused when the schema is applied, with the vertex or edge it is
-declared on. The file backend builds no index and ignores it. With
+declared on. Graph tables build no index and ignore it. With
 `unique: true`, the index is a uniqueness constraint over its fields together,
 and a write that repeats their values is rejected.
 
@@ -125,7 +125,7 @@ For the same limits at a glance, beside the other features of each backend, see
 | ArangoDB | A unique persistent index over the identity fields, created with the collection; none when the identity is `_key`, which ArangoDB indexes itself | As declared, with `unique` and `type` applied | As declared, on each edge collection |
 | TigerGraph | The primary key (`PRIMARY_ID`, or `PRIMARY KEY` for a composite identity), which TigerGraph indexes itself | One field only, never unique | None |
 | PostgreSQL | The vertex table's `PRIMARY KEY` | `CREATE INDEX`, or `CREATE UNIQUE INDEX` when `unique: true` | The same, over the edge's property columns. Every edge table also gets an index on its target columns, and a unique index over its endpoint columns and the edge's identity properties, which covers its `identities` |
-| GraFlo file backend | None | None | None |
+| Graph tables | None | None | None |
 
 On ArangoDB, TigerGraph and PostgreSQL the identity is covered when the
 collection, vertex type or table is created. On Neo4j, Memgraph, FalkorDB, Grafeo

@@ -43,7 +43,7 @@ from pathlib import Path
 from suthing import FileHandle
 
 from graflo import GraphEngine, GraphManifest
-from graflo.connections import GraFloBackendConfig, InMemoryConnectionProvider
+from graflo.connections import GraphTablesConfig, InMemoryConnectionProvider
 
 manifest = GraphManifest.from_config(FileHandle.load("manifest.yaml"))
 manifest.finish_init()
@@ -52,7 +52,7 @@ bindings = manifest.require_bindings()
 # Reads SENSOR_FEED_BOOTSTRAP_SERVERS and the optional SENSOR_FEED_* variables
 provider = InMemoryConnectionProvider.from_env(bindings)
 
-target = GraFloBackendConfig(output_dir=Path("artifacts/readings"))
+target = GraphTablesConfig(root=Path("artifacts/readings"))
 engine = GraphEngine(target_db_flavor=target.connection_type)
 engine.define_and_ingest(
     manifest=manifest,
@@ -62,7 +62,7 @@ engine.define_and_ingest(
 )
 ```
 
-A new consumer group has no committed offsets, so the first run reads the topic from its oldest message. The run stops two seconds after the last message arrives and writes the graph to the [file backend](../glossary.md#file-backend), a directory on disk. To write to a database, pass its config, such as a `Neo4jConfig`, as `target_db_config`. A second run with the same `group_id` reads only the messages that arrived after the first.
+A new consumer group has no committed offsets, so the first run reads the topic from its oldest message. The run stops two seconds after the last message arrives and writes the graph to [graph tables](../glossary.md#graph-tables), Parquet files on disk. To write to a database, pass its config, such as a `Neo4jConfig`, as `target_db_config`. A second run with the same `group_id` reads only the messages that arrived after the first.
 
 ## Try it with a local broker
 
@@ -149,7 +149,7 @@ GraFlo commits the offsets of the consumer group itself; automatic commits are o
 
 A group with no committed offsets starts where `auto_offset_reset` says: `earliest` reads the topic from its oldest message, and `latest` reads only messages that arrive after the consumer joins. To read a topic again from the start, run with a new `group_id`.
 
-Delivery is at least once. A batch that was read and not written, because the run failed or was stopped, is read again by the next run; a batch written out of turn is committed only when every batch before it is written too. A database target upserts, so a record read twice is stored once; the [file backend](../glossary.md#file-backend) appends, so it stores the record twice. Two cases commit nothing: a dry run (`IngestionParams(dry=True)`) and a sample taken with `GraphEngine.sample_resources`.
+Delivery is at least once. A batch that was read and not written, because the run failed or was stopped, is read again by the next run; a batch written out of turn is committed only when every batch before it is written too. Every target upserts, so a record read twice is stored once. Two cases commit nothing: a dry run (`IngestionParams(dry=True)`) and a sample taken with `GraphEngine.sample_resources`.
 
 `KafkaDataSource` used on its own follows the same rule: `iter_batches` commits nothing until you call `acknowledge(batch_index)` for a batch you have written, and `close()` commits what is acknowledged and leaves the group.
 

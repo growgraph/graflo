@@ -29,8 +29,8 @@ description in one reviewable file rather than spread across load scripts.
   and edge types, says which properties identify a vertex, and says how each
   kind of record becomes vertices and edges. The same manifest loads into
   ArangoDB, Neo4j, TigerGraph, FalkorDB, Memgraph, NebulaGraph, PostgreSQL,
-  Grafeo (embedded, in your Python process) or the file backend, and records
-  with the same identity become one vertex. GraFlo also copies an existing graph
+  Grafeo (embedded, in your Python process) or graph tables (versioned Parquet
+  files), and records with the same identity become one vertex. GraFlo also copies an existing graph
   from Neo4j, ArangoDB, FalkorDB, PostgreSQL or Grafeo into another database
   (`GraphEngine.migrate_graph`).
 - **Change the description over time, with a recorded history.** Renaming a
@@ -113,7 +113,8 @@ pip install "graflo[neo4j]"
 
 Database extras: `arango`, `neo4j`, `falkordb`, `memgraph`, `nebula`,
 `postgres`, `grafeo`. Source extras: `sql`, `kafka`, `s3`, `sparql`. `all`
-installs every one; TigerGraph and the file backend need none.
+installs every one; TigerGraph needs none. Graph tables and bulk loads need
+`bulk`.
 
 Tooling extras (see the
 [Installation](https://growgraph.github.io/graflo/getting_started/installation/) guide):
@@ -121,7 +122,7 @@ Tooling extras (see the
 - `bulk`: bulk loading into an empty target
 - `dev`: `all` and `bulk`, plus pytest and its plugins, hypothesis, ty, pre-commit
 - `docs`: ProperDocs and its plugins, for building the documentation site
-- `plot`: draws `graflo plot-manifest` and the `--plot` figures of `graflo merge`
+- `plot`: draws `graflo plot` and the `--plot` figures of `graflo merge`
   and `graflo merge3` (SVG, PDF, PNG); no system Graphviz or fonts needed
 
 ```bash

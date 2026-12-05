@@ -556,6 +556,7 @@ class _Chain:
     supports_query_timeout = True
     query_deadline = Connection.query_deadline
     vertex_address = Connection.vertex_address
+    fetch_vertices_at = Connection.fetch_vertices_at
 
     def __init__(self, clock: _Clock, cost: float) -> None:
         self.clock = clock

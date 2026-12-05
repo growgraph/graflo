@@ -686,12 +686,17 @@ class MemgraphConnection(Connection):
         """
         if self.conn is None:
             raise RuntimeError("Connection is closed")
+        profile = (
+            schema.resolve_db_aware(DBType.MEMGRAPH).db_profile
+            if schema is not None
+            else None
+        )
         for edge in edges:
             if edge.relation is None:
                 continue
             index_list = (
-                schema.db_profile.edge_secondary_indexes(edge.edge_id)
-                if schema is not None
+                profile.edge_secondary_indexes(edge.edge_id)
+                if profile is not None
                 else []
             )
             for idx in index_list:

@@ -56,6 +56,11 @@ Other methods have a default that you override for a capability or for speed:
   `NotImplementedError`. Implement them together with the matching capability
   flag below. `export_graph_container` reads the whole graph through the last
   two; override it where a store reads its graph another way.
+- `iter_docs` and `iter_edges` read through `fetch_all_docs` and
+  `fetch_all_edges`; override them to read in pages. `edge_relations`, the
+  relations stored between two vertex types, raises `NotImplementedError`;
+  `graflo tables export` needs it for an edge whose relation is read from the
+  data.
 - `delete_vertices` and `delete_edges` raise `NotImplementedError`. Implement
   them together with `supports_instance_delete`; `delete_vertices` must remove
   the edges that touch a removed vertex.

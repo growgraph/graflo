@@ -1,0 +1,401 @@
+"""Write one version of a graph-tables store: every write path's one pipeline.
+
+A writer plans a version on the store's head (none for a rebuild), takes the
+store's lease (:class:`~graflo.hq.tables.lock.Lease`, renewed while the run
+works), pins its parent's column types onto the schema, stages what it is
+given, and commits: the parent's rows of every touched table are staged as
+the earliest rows, the staging is folded by the upsert rules, typed, written as
+Parquet and committed by a catalog entry, which refuses the version if the
+head moved on. Tables it did not touch are the parent's.
+
+What fills a writer is pluggable: a bulk ingestion's cast, a database export,
+or a connection's writes and deletes, staged one call at a time.
+
+A *resumable* writer works in the staging directory it is given and keeps it:
+opened again on it after a stop, it resumes the plan kept there and refills
+nothing its ledger records as staged. A failure releases the lease and keeps
+the staging. Any other writer stages in a directory of its own, one per
+segment (up to a :meth:`~VersionWriter.checkpoint`, or the end), and drops it
+when the segment ends however it ends.
+"""
+
+from __future__ import annotations
+
+import itertools
+import logging
+import shutil
+import tempfile
+import threading
+from collections.abc import Collection, Mapping
+from pathlib import Path
+from typing import Any, Literal, Protocol, Self
+from uuid import uuid4
+
+from graflo.architecture.contract.ingestion.sync import OwnedEdge
+from graflo.architecture.graph_types import EdgeId, GraphContainer
+from graflo.architecture.schema.document import Schema
+from graflo.architecture.tables.contract import NEUTRAL_FLAVOR
+from graflo.architecture.tables.manifest import RunScope, SnapshotManifest
+from graflo.architecture.tables.version import VersionSchema
+from graflo.connections.bulk import BulkConfig
+from graflo.hq.bulk.fold import FoldCounts, fold
+from graflo.hq.bulk.ledger import Phase
+from graflo.hq.bulk.run import fold_staged, open_staging
+from graflo.hq.bulk.stage import Stager
+from graflo.hq.tables.catalog import moved_on
+from graflo.hq.tables.emit import emit_version, infer_types, plan_emit, stage_parent
+from graflo.hq.tables.lock import LEASE_SECONDS, Lease
+from graflo.hq.tables.store import TablesStore
+from graflo.hq.tables.view import VersionView, touched_keys, write_delta
+from graflo.hq.write_prepare import WriteContext
+
+logger = logging.getLogger(__name__)
+
+RUNS_DIR = "runs"
+
+RunKind = Literal["bulk", "export", "upsert"]
+
+
+class VersionSource(Protocol):
+    """What fills a writer: stages its whole content with the writer's stager."""
+
+    def stage_into(self, stager: Stager) -> None:
+        """Stage every row of the source; a call starts over from the first."""
+        ...
+
+
+class VersionWriter:
+    """Writes one version of *store* from *schema*, a segment at a time.
+
+    Args:
+        store: The store; created if it does not exist.
+        schema: The schema rows are staged under; the parent's column types
+            are pinned onto the fields it leaves untyped.
+        authored: The schema as authored, the version's ``schema.yaml``;
+            *schema* when not given.
+        staging_dir: A resumable writer's staging directory; otherwise where
+            its segments stage (by default ``runs/`` under a local root, a
+            temporary directory for an ``s3://`` root).
+        resumable: Resume the run kept in *staging_dir*, and keep it.
+        rebuild: Write a version with no parent.
+        kind: The run, as ``snapshot.yaml`` records it.
+        scope: What the run covers, unless :meth:`commit` is given one.
+        bulk: Fold settings.
+        types_from: The version whose column types the run stages under,
+            when it is not the parent (an export of a database that a version
+            was loaded into); its tables must be the ones *schema* gives.
+        owners: How each owned edge is owned, for the stager.
+        lease_seconds: The term of the run's lease on the store, renewed
+            every third of it while the run is open.
+
+    Raises:
+        StoreLockedError: Another run holds the store's lease.
+        ValueError: The store moved on since a resumed run chose its parent;
+            or *schema* gives other tables than the parent's, so the run needs
+            *rebuild*.
+    """
+
+    def __init__(
+        self,
+        store: TablesStore,
+        schema: Schema,
+        *,
+        authored: Schema | None = None,
+        staging_dir: Path | None = None,
+        resumable: bool = False,
+        rebuild: bool = False,
+        kind: RunKind = "upsert",
+        scope: RunScope | None = None,
+        bulk: BulkConfig | None = None,
+        types_from: str | None = None,
+        owners: Mapping[EdgeId, OwnedEdge] | None = None,
+        lease_seconds: float = LEASE_SECONDS,
+    ) -> None:
+        if resumable and staging_dir is None:
+            raise ValueError("a resumable writer needs its staging directory")
+        self.store = store.open(create=True)
+        self.source_schema = schema
+        self.authored = (authored or schema).model_copy(deep=True)
+        self.resumable = resumable
+        self.kind: RunKind = kind
+        self.scope = scope
+        self.bulk = bulk or BulkConfig()
+        self._types_from = types_from
+        self._owners = dict(owners or {})
+        if resumable:
+            assert staging_dir is not None
+            self._base = Path(staging_dir)
+        elif staging_dir is not None:
+            self._base = Path(staging_dir)
+        elif self.store.remote:
+            self._base = Path(tempfile.mkdtemp(prefix="graflo-run-"))
+        else:
+            self._base = Path(self.store.root) / RUNS_DIR
+        self._lock = threading.RLock()
+        self._view: VersionView | None = None
+        self.closed = False
+        self._open_segment(rebuild=rebuild)
+        self.lease = Lease(self.store, self.id, lease_seconds=lease_seconds)
+        try:
+            current = self.store.catalog()
+            if moved_on(current, self.id, self.plan.planned_on):
+                raise ValueError(
+                    f"graph-tables store {self.store.root} moved on since run "
+                    f"{self.id} was planned on {self.plan.planned_on} (the head "
+                    f"is now {current.head}); start the run again"
+                    + (" with a new staging directory" if resumable else "")
+                )
+            self._pin_schema()
+        except BaseException:
+            self._close()
+            raise
+
+    # -- segments ---------------------------------------------------------------
+
+    def _open_segment(self, *, rebuild: bool) -> None:
+        """The staging directory and plan of the next segment, on the latest version."""
+        self.staging_dir = self._base if self.resumable else self._base / uuid4().hex
+        self.ledger = open_staging(
+            self.staging_dir, "export" if self.kind == "export" else "tables"
+        )
+        self.plan = plan_emit(self.staging_dir, self.store, rebuild=rebuild)
+        self.id = self.plan.snapshot_id
+        self._batches = itertools.count()
+
+    def _pin_schema(self) -> None:
+        self.schema = self._run_schema()
+        self.stager = Stager(
+            self.schema,
+            WriteContext.for_flavor(self.schema, NEUTRAL_FLAVOR),
+            self.staging_dir,
+            self._owners,
+            version=True,
+        )
+
+    def _run_schema(self) -> Schema:
+        """The source schema with the column types of the version it stages on pinned."""
+        on = self._types_from if self._types_from is not None else self.plan.parent
+        if on is None:
+            return VersionSchema(self.source_schema).pinned()
+        try:
+            return self.store.version_schema(on).read_with(self.source_schema).pinned()
+        except ValueError as exc:
+            if self._types_from is not None:
+                raise
+            raise ValueError(
+                f"the schema is not the one parent version {on} was written "
+                f"under ({exc}); give --rebuild to write a version with no parent"
+            ) from None
+
+    # -- filling ----------------------------------------------------------------
+
+    def fill(self, source: VersionSource) -> None:
+        """Stage *source* whole, unless the staging already holds it (a resumed run)."""
+        with self._lock:
+            self._check_open()
+            if self.ledger.has(Phase.STAGED):
+                return
+            source.stage_into(self.stager)
+            self.ledger.mark(Phase.STAGED)
+            self._view = None
+
+    def _seq(self) -> tuple[int, int, int, int]:
+        return (0, 0, next(self._batches), 0)
+
+    def stage(
+        self,
+        gc: GraphContainer,
+        *,
+        unioned: Mapping[str | EdgeId, Collection[str]] | None = None,
+    ) -> None:
+        """Stage the vertices and edges of *gc*, as they are stored.
+
+        *unioned* names, per vertex type or edge id, the ``merge: union``
+        fields this write joins to what is stored; the type's other union
+        fields replace it, as an upsert's ``union_fields`` says. Without it,
+        every union field joins.
+        """
+        with self._lock:
+            self._check_open()
+            replace = (
+                None
+                if unioned is None
+                else {
+                    name: [f for f in self._union_of(name) if f not in fields]
+                    for name, fields in unioned.items()
+                }
+            )
+            self.stager.stage(gc, self._seq(), copy_reserved=True, replace=replace)
+            self._view = None
+
+    def _union_of(self, name: str | EdgeId) -> list[str]:
+        """The ``merge: union`` fields of a vertex type or an edge id."""
+        if isinstance(name, tuple):
+            return self.stager.edge_run(self._edge(name), name).union
+        return self.stager.vertex_run(name).union
+
+    def delete_vertices(self, name: str, key_docs: list[dict[str, Any]]) -> None:
+        """Stage deleting the vertices of *name* that *key_docs* identify, with their edges."""
+        with self._lock:
+            self._check_open()
+            self.stager.stage_vertex_deletes(name, key_docs, self._seq())
+            self._view = None
+
+    def delete_edges(
+        self, edge_id: EdgeId, pairs: list[tuple[dict[str, Any], dict[str, Any]]]
+    ) -> None:
+        """Stage deleting every edge *edge_id* between each ``(source, target)`` pair."""
+        with self._lock:
+            self._check_open()
+            edge = self._edge(edge_id)
+            self.stager.stage_edge_deletes(edge, edge_id, pairs, self._seq())
+            self._view = None
+
+    def delete_edge_rows(self, edge_id: EdgeId, triples: list[Any]) -> None:
+        """Stage deleting the edges *triples* (``source, target, properties``) are."""
+        with self._lock:
+            self._check_open()
+            edge = self._edge(edge_id)
+            self.stager.stage_edge_key_deletes(edge, edge_id, triples, self._seq())
+            self._view = None
+
+    def _edge(self, edge_id: EdgeId) -> Any:
+        edge = self.schema.core_schema.edge_config.declared(edge_id)
+        if edge is None:
+            raise ValueError(f"edge {edge_id} is not declared by the run's schema")
+        return edge
+
+    # -- reads ------------------------------------------------------------------
+
+    def view(self) -> VersionView:
+        """The parent version with the run's writes over it.
+
+        Only the keys the run touched are folded, with their parent rows
+        (:func:`~graflo.hq.tables.view.touched_keys`); the commit still folds
+        whole tables.
+
+        Raises:
+            ValueError: A staged row does not fit the tables, as the commit
+                would refuse it.
+        """
+        with self._lock:
+            self._check_open()
+            if self._view is None:
+                self._view = self._fold_view()
+            return self._view
+
+    def _fold_view(self) -> VersionView:
+        touched, deleted = touched_keys(self.staging_dir)
+        stage_parent(self.stager, self.store, self.plan, self.staging_dir, touched)
+        counts = fold(
+            self.staging_dir,
+            memory_limit=self.bulk.memory_limit,
+            threads=self.bulk.fold_threads,
+        )
+        _, typed = infer_types(self.schema, self.staging_dir, counts)
+        delta = write_delta(typed, self.staging_dir, counts, deleted)
+        return VersionView(self.store, self.plan.parent, typed, delta)
+
+    # -- versions ---------------------------------------------------------------
+
+    def fold(self) -> FoldCounts:
+        """Stage the parent's rows of the touched tables, then fold; kept by the ledger.
+
+        A caller may rework the folded rows (a bulk ingestion groups owners)
+        before :meth:`commit`, which folds no more.
+        """
+        with self._lock:
+            self._check_open()
+            if not self.ledger.has(Phase.FOLDED):
+                stage_parent(self.stager, self.store, self.plan, self.staging_dir)
+            return fold_staged(
+                self.staging_dir, self.ledger, self.bulk, dense_ids=False
+            )
+
+    def _write_version(self, scope: RunScope | None) -> SnapshotManifest:
+        manifest = emit_version(
+            self.authored,
+            self.staging_dir,
+            self.ledger,
+            self.store,
+            self.plan,
+            self.fold(),
+            scope or self.scope or RunScope(),
+            self.schema,
+            kind=self.kind,
+        )
+        logger.info(
+            "Wrote graph-tables version %s (parent %s) to %s",
+            manifest.id,
+            manifest.parent,
+            self.store.root,
+        )
+        return manifest
+
+    def checkpoint(self, scope: RunScope | None = None) -> SnapshotManifest:
+        """Commit what the run staged so far and go on, on the version committed.
+
+        The lease passes to the run's next segment with no gap, so no other run
+        writes in between. A checkpoint that fails ends the run.
+
+        Raises:
+            ValueError: The writer is resumable: its one staging directory
+                holds one version.
+        """
+        with self._lock:
+            self._check_open()
+            if self.resumable:
+                raise ValueError(
+                    "a resumable run writes one version; it has no checkpoint"
+                )
+            committed = self.id
+            try:
+                manifest = self._write_version(scope)
+                shutil.rmtree(self.staging_dir, ignore_errors=True)
+                self._open_segment(rebuild=False)
+                self.lease.transfer(self.id)
+                self._pin_schema()
+            except BaseException:
+                self._close(also=committed)
+                raise
+            self._view = None
+            return manifest
+
+    def commit(self, scope: RunScope | None = None) -> SnapshotManifest:
+        """Write the run's version and end the run; a resumed run already committed returns its version.
+
+        The run ends whether or not the version is written.
+        """
+        with self._lock:
+            self._check_open()
+            try:
+                return self._write_version(scope)
+            finally:
+                self._close()
+
+    def abort(self) -> None:
+        """End the run with nothing committed."""
+        with self._lock:
+            if not self.closed:
+                self._close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.abort()
+
+    def _close(self, *, also: str | None = None) -> None:
+        """Release the lease, held under the run's id or *also*; drop a segment's staging."""
+        self.closed = True
+        self._view = None
+        self.lease.release(*([also] if also else []))
+        if not self.resumable:
+            shutil.rmtree(self.staging_dir, ignore_errors=True)
+
+    def _check_open(self) -> None:
+        if self.closed:
+            raise RuntimeError(f"graph-tables run {self.id} has ended")
+
+
+__all__ = ["RUNS_DIR", "RunKind", "VersionSource", "VersionWriter"]

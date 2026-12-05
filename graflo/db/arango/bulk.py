@@ -35,6 +35,11 @@ def import_params(collection: str) -> dict[str, int | str]:
     }
 
 
+def import_line(doc: dict[str, Any]) -> str:
+    """One document as a line of an import body: compact JSON, text ASCII-escaped."""
+    return json.dumps(doc, default=json_serializer, separators=(",", ":"))
+
+
 def import_bodies(
     docs: Iterable[dict[str, Any]], limit: int = IMPORT_REQUEST_BYTES
 ) -> Iterator[tuple[str, int]]:
@@ -46,7 +51,7 @@ def import_bodies(
     lines: list[str] = []
     size = 0
     for doc in docs:
-        line = json.dumps(doc, default=json_serializer, separators=(",", ":"))
+        line = import_line(doc)
         if lines and size + len(line) + 1 > limit:
             yield "\n".join(lines) + "\n", len(lines)
             lines, size = [], 0

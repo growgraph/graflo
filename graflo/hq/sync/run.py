@@ -127,7 +127,7 @@ def write_sync(
             report.written[owner] = report.written.get(owner, 0) + done.written
             report.skipped[owner] = report.skipped.get(owner, 0) + done.skipped
 
-    with _Connections(conn_conf) as conns:
+    with _Connections(lambda: ConnectionManager(connection_config=conn_conf)) as conns:
         _write_chunks(
             (
                 c

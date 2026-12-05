@@ -5,7 +5,7 @@ own names, never erased. Three declarations add edges:
 
 * the **vocabulary** (``canonical_maps``) — a class's default name in the
   union; several classes a side's vocabulary sends to one name are merged by
-  it, which its ``allow_merges`` acknowledges;
+  it, which its ``accept: [map-merge]`` accepts;
 * an **equivalence** — its members are one class, across the two sides;
 * ``renames`` — a class or relation no group holds, called something else.
 
@@ -85,6 +85,7 @@ from .ops import (
     VertexEquivalence,
     branch_fields,
 )
+from .ops.accept import accept_of, accepts, union_accepts
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +101,9 @@ Via = Literal["equivalence", "vocabulary", "rename", "union_right", "own name"]
 
 #: A node: which kind of name, which side, the name as that side spells it.
 NodeKey = tuple[Kind, Side, str]
+
+#: The consequences of a merge a group or a vocabulary must accept.
+_Consequence = Literal["self-relation", "observation-fusion"]
 
 #: The finding kind of each refusal
 #: :func:`~graflo.architecture.evolution.canonical.check_property_maps_against_manifest`
@@ -704,21 +708,25 @@ class _Naming:
                 self._report_dangling(side, dangling)
 
     def _report_dangling(self, side: Side, entries: Sequence[DanglingEntry]) -> None:
-        if not entries:
-            return
-        if self.op.allow_dangling_entries or self.declared[side].allow_dangling_entries:
-            for entry in entries:
-                logger.info(
-                    "merge: dropping the %s canonical %s, which matches "
-                    "nothing on that side (allow_dangling_entries)%s",
-                    entry.side,
-                    entry.describe(),
-                    entry.suggestion,
-                )
-            return
+        accepted = [
+            entry
+            for entry in entries
+            if accepts(self.op.accept, "dangling-entry", (entry.source,))
+            or accepts(self.declared[side].accept, "dangling-entry", (entry.source,))
+        ]
+        for entry in accepted:
+            logger.info(
+                "merge: dropping the %s canonical %s, which matches "
+                "nothing on that side (accept: dangling-entry)%s",
+                entry.side,
+                entry.describe(),
+                entry.suggestion,
+            )
         # One finding per entry, so the count is the number of mistakes; the
         # merge error still names every one of them at once.
         for entry in entries:
+            if entry in accepted:
+                continue
             self.from_refusal(
                 dangling_refusal((entry,), names=self.names[side]),
                 kind="dangling-entry",
@@ -1015,7 +1023,7 @@ class _Naming:
                             ),
                         ),
                     ),
-                    check="name-collision",
+                    check="exact-collision",
                 )
             return {}
         out: dict[Kind, list[_Declaration]] = {}
@@ -1482,12 +1490,11 @@ class _Naming:
                         check="derive-at-disagreement",
                     )
                 derive_at[resource] = list(path)
-        allow = sorted(
-            {
-                value
+        accept = union_accepts(
+            *(
+                cast(VertexEquivalence, declaration.declaration).accept
                 for declaration in declarations
-                for value in cast(VertexEquivalence, declaration.declaration).allow
-            }
+            )
         )
         identity = source.identity
         derive = source.derive if identity is not None else None
@@ -1529,7 +1536,7 @@ class _Naming:
                 retire=source.retire,
                 fallback=source.fallback if identity is not None else None,
                 key_spaces=key_spaces if identity is not None else {},
-                allow=allow,  # type: ignore[arg-type]
+                accept=accept,
             )
         except ValueError as exc:
             self.from_refusal(exc, kind="disagreement")
@@ -1898,18 +1905,20 @@ class _Naming:
             properties = self._side_properties(side, index)
             try:
                 # Each group's self-relations and fused observations were
-                # judged against its own acknowledgement in _consequences.
+                # judged against its own acceptance in _consequences.
                 maps[side] = CanonicalizeOp(
                     vertices=mappings["vertex"],
                     relations=mappings["relation"],
                     properties=properties,
-                    allow_merges=merges,
-                    allow_self_relations=True,
-                    allow_observation_fusion=True,
+                    accept=accept_of(
+                        *(("map-merge",) if merges else ()),
+                        "self-relation",
+                        "observation-fusion",
+                    ),
                 )
             except ValueError as exc:
                 self.from_refusal(exc, kind="disagreement")
-                maps[side] = CanonicalizeOp(allow_merges=True)
+                maps[side] = CanonicalizeOp(accept=accept_of("map-merge"))
         return SideMaps(left=maps["left"], right=maps["right"])
 
     def _consequences(self, components: Sequence[_Component]) -> None:
@@ -1917,20 +1926,21 @@ class _Naming:
 
         Judged per group and per side, on that side's manifest before the
         relabel. A group accepts what one of its equivalences lists in
-        ``allow``; a side's vocabulary accepts, through its own flags, what a
-        merge it makes causes.
+        ``accept``; a side's vocabulary accepts, through its own ``accept``,
+        what a merge it makes causes.
         """
         from .apply import merge_fused_slots, merge_self_relations
 
         for component in components:
             if component.kind != "vertex" or component.name is None:
                 continue
-            accepted = {
-                value
-                for d in component.declarations
-                if isinstance(d.declaration, VertexEquivalence)
-                for value in d.declaration.allow
-            }
+            accepted = union_accepts(
+                *(
+                    d.declaration.accept
+                    for d in component.declarations
+                    if isinstance(d.declaration, VertexEquivalence)
+                )
+            )
             for side in _SIDES:
                 members = component.on(side)
                 if len(members) < 2:
@@ -1950,79 +1960,72 @@ class _Naming:
                     if manifest.ingestion_model is not None
                     else []
                 )
-                checks: tuple[
-                    tuple[
-                        Literal["self_relations", "observation_fusion"], list[str], bool
-                    ],
-                    ...,
-                ] = (
+                checks: tuple[tuple[_Consequence, list[str]], ...] = (
                     (
-                        "self_relations",
+                        "self-relation",
                         merge_self_relations(
                             schema.core_schema.edge_config.edges, mapping
                         ),
-                        vocabulary.allow_self_relations,
                     ),
                     (
-                        "observation_fusion",
+                        "observation-fusion",
                         merge_fused_slots(
                             resources, merged=component.name, mapping=mapping
                         ),
-                        vocabulary.allow_observation_fusion,
                     ),
                 )
-                for value, found, flag in checks:
-                    if not found or value in accepted or (by_vocabulary and flag):
+                merged = (component.name,)
+                for kind, found in checks:
+                    if (
+                        not found
+                        or accepts(accepted, kind, merged)
+                        or (by_vocabulary and accepts(vocabulary.accept, kind, merged))
+                    ):
                         continue
-                    self._unacknowledged(component, side, members, value, found)
+                    self._unacknowledged(component, side, members, kind, found)
 
     def _unacknowledged(
         self,
         component: _Component,
         side: Side,
         members: Sequence[str],
-        value: Literal["self_relations", "observation_fusion"],
+        kind: _Consequence,
         found: Sequence[str],
     ) -> None:
         assert component.name is not None
         name = component.name
-        if value == "self_relations":
-            kind, check, phrase = "self-relation", "self-relation", "self-relation"
+        if kind == "self-relation":
+            phrase = "self-relation"
             detail = (
                 f"turns edges into self-relations: {list(found)}. Both endpoints "
                 "then land on one vertex"
             )
-            flag = "allow_self_relations"
         else:
-            kind, check, phrase = (
-                "observation-fusion",
-                "observation-fusion",
-                "observation fusion",
-            )
+            phrase = "observation fusion"
             detail = (
                 f"leaves pipeline slots producing {name!r} more than once: "
                 f"{list(found)}. One document that yields both members then fuses "
                 "them into a single node; give each step its own `role`, or accept it"
             )
-            flag = "allow_observation_fusion"
         repairs: tuple[Completion, ...] = ()
         if component.grouped:
             first = component.declarations[0]
             payload = self._payload(first)
-            payload["allow"] = sorted({*payload.get("allow", []), value})
+            entries = list(payload.get("accept", []))
+            payload["accept"] = [*entries, kind]
             repairs = (
                 self._completion(
                     "acknowledge",
                     "vertex",
                     payload,
                     side=side,
-                    label=f"accept {value.replace('_', ' ')}",
+                    label=f"accept {phrase}",
                     replaces=None if first.synthesized else first.position,
                 ),
             )
-            how = f"add `allow: [{value}]` to the equivalence"
+            how = f"add `accept: [{kind}]` to the equivalence"
         else:
-            how = f"set `{flag}: true` on the {side} canonical map"
+            how = f"add `accept: [{kind}]` to the {side} canonical map"
         self.finding(
             kind,
             f"{phrase}: {side} {list(members)} become {name!r}, which {detail}. "
@@ -2032,7 +2035,7 @@ class _Naming:
                 *(subject(side, m) for m in members),
             ),
             repairs=repairs,
-            check=check,
+            check=kind,
         )
 
     def _side_properties(
@@ -2374,7 +2377,9 @@ class _Naming:
                     self.from_refusal(exc, kind="property-retarget")
         for side in _SIDES:
             for member, attr_map in side_maps[side].properties.items():
-                one = CanonicalizeOp(properties={member: attr_map}, allow_merges=True)
+                one = CanonicalizeOp(
+                    properties={member: attr_map}, accept=accept_of("map-merge")
+                )
                 try:
                     check_property_maps_against_manifest(
                         self.manifests[side], one, side=side

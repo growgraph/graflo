@@ -80,6 +80,11 @@ edges:
 record one vertex. Fields that `properties` does not list, such as `type`, are
 not stored.
 
+Drawn with `graflo plot`, the schema is one vertex type and an edge back to
+itself:
+
+![The vertex type work with a cites edge from work to work](figs/schema.svg)
+
 ### 2. Give every id a field name
 
 OpenAlex ids are URLs, and an element of `referenced_works` is a bare string,

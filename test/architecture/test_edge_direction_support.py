@@ -94,7 +94,7 @@ def test_tigergraph_represents_undirected_natively() -> None:
         (DBType.GRAFEO, "info"),
         (DBType.NEBULA, "info"),
         (DBType.POSTGRES, "info"),
-        (DBType.GRAFLO_BACKEND, "warning"),
+        (DBType.GRAPH_TABLES, "warning"),
     ],
 )
 def test_one_diagnostic_per_undirected_edge(db_type: DBType, severity: str) -> None:
@@ -128,11 +128,11 @@ def test_the_capability_table_is_importable_below_the_backends() -> None:
 def test_graflo_backend_reports_the_materialization_tier() -> None:
     """Direction is the storage partition key there — the one unhonourable case."""
     assert (
-        reverse_traversal_cost(DBType.GRAFLO_BACKEND)
+        reverse_traversal_cost(DBType.GRAPH_TABLES)
         is ReverseTraversalCost.MATERIALIZATION_REQUIRED
     )
     (diagnostic,) = check_schema_edge_directions(
-        DBType.GRAFLO_BACKEND, _schema(undirected=True)
+        DBType.GRAPH_TABLES, _schema(undirected=True)
     )
     assert "cannot be honoured" in diagnostic.message
 

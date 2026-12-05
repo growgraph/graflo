@@ -29,7 +29,9 @@ fi
 
 # Default suites (safe-ish parallelism: backend-level only)
 suites=()
-pytest_opts=()
+# -rs lists every skip with its reason: a suite whose service is down, or whose
+# marker was not enabled, skips rather than fails.
+pytest_opts=(-rs)
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -57,6 +59,7 @@ OPTIONS:
 
 ENVIRONMENT:
   SUITE_TIMEOUT      Seconds before a suite is interrupted (default 1800)
+  OTHER_WORKERS      xdist workers for the non-db suites (default auto)
 EOF
       exit 0
       ;;
@@ -98,13 +101,11 @@ for s in "${suites[@]}"; do
   run_suite "db-${s}" "uv run pytest \"$path\" ${pytest_opts[*]}"
 done
 
-# Run all non-db tests as a separate job.
+# Run all non-db tests as a separate job, across every core (pytest-xdist is a
+# dev dependency). It is CPU-bound while the db suites mostly wait on their
+# containers; OTHER_WORKERS caps its workers when the two contend.
 if [ -d "test" ]; then
-  if uv run pytest --help 2>/dev/null | rg -q -- '^\s*-n\s'; then
-    run_suite "other-tests" "uv run pytest test --ignore=test/db -n auto --dist=loadgroup ${pytest_opts[*]}"
-  else
-    run_suite "other-tests" "uv run pytest test --ignore=test/db ${pytest_opts[*]}"
-  fi
+  run_suite "other-tests" "uv run pytest test --ignore=test/db -n ${OTHER_WORKERS:-auto} --dist=loadgroup ${pytest_opts[*]}"
 fi
 
 fail=0
@@ -118,6 +119,10 @@ reap() {
     wait "$pid" || status=$?
     if [ "$status" -eq 0 ]; then
       echo "✅ ${name} passed (log: ${log_file})"
+      skipped=$(grep '^SKIPPED' "$log_file" || true)
+      if [ -n "$skipped" ]; then
+        echo "${skipped}" | sed 's/^/    /'
+      fi
     else
       # 124 is GNU timeout's "the command was still running". Worth calling out
       # separately: a timeout means a hang to investigate, not a failed assertion.

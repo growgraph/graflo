@@ -1,8 +1,8 @@
-"""Staging then the DuckDB fold equals the reference fold the file backend reads with.
+"""Staging then the DuckDB fold equals the reference fold, a plain-Python upsert.
 
 Rows are staged in random batches and folded; the result must equal
-:func:`~graflo.architecture.backend.fold.fold_vertices` /
-:func:`~graflo.architecture.backend.fold.fold_edges` over the same rows in
+:func:`~test.reference_fold.fold_vertices` /
+:func:`~test.reference_fold.fold_edges` over the same rows in
 ``seq`` order. Identities are type-consistent, the domain on which the typed
 bulk key and the reference's string key agree.
 """
@@ -22,7 +22,6 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from graflo.architecture.backend.fold import fold_edges, fold_vertices
 from graflo.architecture.graph_types import GraphContainer
 from graflo.architecture.schema.document import Schema
 from graflo.hq.bulk.encode import (
@@ -39,6 +38,7 @@ from graflo.hq.bulk.stage import Stager
 from graflo.hq.write_prepare import WriteContext
 from graflo.onto import DBType
 from test.hypothesis_budget import examples
+from test.reference_fold import fold_edges, fold_vertices
 
 UNION = "u"
 SCHEMA = Schema.model_validate(
@@ -83,7 +83,7 @@ SCHEMA = Schema.model_validate(
                 ]
             },
         },
-        "db_profile": {"db_flavor": "graflo_backend"},
+        "db_profile": {"db_flavor": "graph_tables"},
     }
 )
 EDGE = ("V", "V", "r")
@@ -125,6 +125,8 @@ edge_rows = st.lists(
     max_size=20,
 )
 cuts = st.lists(st.integers(0, 25), max_size=4)
+#: Per batch, whether its rows replace the union field instead of joining it.
+replacing = st.lists(st.booleans(), max_size=6)
 
 
 def _batches(rows: list, cut: list[int]) -> list[list]:
@@ -132,20 +134,45 @@ def _batches(rows: list, cut: list[int]) -> list[list]:
     return [rows[a:b] for a, b in itertools.pairwise(bounds)]
 
 
-def _stage(root: Path, vertices: list[dict], edges: list[tuple], cut: list[int]):
-    ctx = WriteContext.for_flavor(SCHEMA, DBType.GRAFLO_BACKEND)
+def _replaces(rows: list, cut: list[int], flags: list[bool]) -> list[list[str]]:
+    """Per row, the union fields its batch replaces."""
+    return [
+        [UNION] if index < len(flags) and flags[index] else []
+        for index, batch in enumerate(_batches(rows, cut))
+        for _ in batch
+    ]
+
+
+def _stage(
+    root: Path,
+    vertices: list[dict],
+    edges: list[tuple],
+    cut: list[int],
+    flags: list[bool],
+):
+    ctx = WriteContext.for_flavor(SCHEMA, DBType.GRAPH_TABLES)
     stager = Stager(SCHEMA, ctx, root)
     # Every endpoint exists, so no edge is rejected here.
     stager.stage(
         GraphContainer(vertices={"V": [{"id": i} for i in range(5)]}), (0, 0, 0, 0)
     )
-    for index, batch in enumerate(_batches(vertices, cut), start=1):
+
+    def replace(index: int, name: str | tuple) -> dict:
+        return {name: [UNION]} if index < len(flags) and flags[index] else {}
+
+    for index, batch in enumerate(_batches(vertices, cut)):
         stager.stage(
-            GraphContainer(vertices={"V": [dict(d) for d in batch]}), (0, 0, index, 0)
+            GraphContainer(vertices={"V": [dict(d) for d in batch]}),
+            (0, 0, index + 1, 0),
+            replace=replace(index, "V"),
         )
-    for index, batch in enumerate(_batches(edges, cut), start=1):
+    for index, batch in enumerate(_batches(edges, cut)):
         triples = [(dict(s), dict(t), dict(p)) for s, t, p in batch]
-        stager.stage(GraphContainer(edges={EDGE: triples}), (1, 0, index, 0))
+        stager.stage(
+            GraphContainer(edges={EDGE: triples}),
+            (1, 0, index + 1, 0),
+            replace=replace(index, EDGE),
+        )
 
 
 def _by(rows: list, key) -> dict:
@@ -153,11 +180,11 @@ def _by(rows: list, key) -> dict:
 
 
 @settings(max_examples=examples(100))
-@given(vertices=vertex_rows, edges=edge_rows, cut=cuts)
-def test_the_duckdb_fold_equals_the_reference_fold(vertices, edges, cut) -> None:
+@given(vertices=vertex_rows, edges=edge_rows, cut=cuts, flags=replacing)
+def test_the_duckdb_fold_equals_the_reference_fold(vertices, edges, cut, flags) -> None:
     root = Path(tempfile.mkdtemp())
     try:
-        _stage(root, vertices, edges, cut)
+        _stage(root, vertices, edges, cut, flags)
         counts = fold(root)
         v_run = counts.vertex("V")
         assert v_run is not None
@@ -172,10 +199,18 @@ def test_the_duckdb_fold_equals_the_reference_fold(vertices, edges, cut) -> None
         shutil.rmtree(root)
 
     want_v = fold_vertices(
-        [{"id": i} for i in range(5)] + [dict(d) for d in vertices], ["id"], [UNION]
+        [{"id": i} for i in range(5)] + [dict(d) for d in vertices],
+        ["id"],
+        [UNION],
+        replaces=[[]] * 5 + _replaces(vertices, cut, flags),
     )
     want_e = fold_edges(
-        [[dict(s), dict(t), dict(p)] for s, t, p in edges], ["id"], ["id"], [], [UNION]
+        [[dict(s), dict(t), dict(p)] for s, t, p in edges],
+        ["id"],
+        ["id"],
+        [],
+        [UNION],
+        replaces=_replaces(edges, cut, flags),
     )
     assert _by(got_v, lambda d: d["id"]) == _by(want_v, lambda d: d["id"])
     edge_key = lambda e: (e[0]["id"], e[1]["id"])
@@ -184,7 +219,7 @@ def test_the_duckdb_fold_equals_the_reference_fold(vertices, edges, cut) -> None
 
 
 def test_an_edge_to_a_vertex_never_staged_is_rejected_and_counted(tmp_path) -> None:
-    ctx = WriteContext.for_flavor(SCHEMA, DBType.GRAFLO_BACKEND)
+    ctx = WriteContext.for_flavor(SCHEMA, DBType.GRAPH_TABLES)
     stager = Stager(SCHEMA, ctx, tmp_path)
     stager.stage(
         GraphContainer(
@@ -203,7 +238,7 @@ def test_an_edge_to_a_vertex_never_staged_is_rejected_and_counted(tmp_path) -> N
 
 
 def test_a_row_with_an_incomplete_identity_is_rejected_at_staging(tmp_path) -> None:
-    ctx = WriteContext.for_flavor(SCHEMA, DBType.GRAFLO_BACKEND)
+    ctx = WriteContext.for_flavor(SCHEMA, DBType.GRAPH_TABLES)
     Stager(SCHEMA, ctx, tmp_path).stage(
         GraphContainer(vertices={"V": [{"id": 1}, {"id": float("nan")}]}), (0, 0, 0, 0)
     )
@@ -214,7 +249,7 @@ def test_a_row_with_an_incomplete_identity_is_rejected_at_staging(tmp_path) -> N
 def test_dense_ids_number_vertices_across_types_and_reach_edge_endpoints(
     tmp_path,
 ) -> None:
-    ctx = WriteContext.for_flavor(SCHEMA, DBType.GRAFLO_BACKEND)
+    ctx = WriteContext.for_flavor(SCHEMA, DBType.GRAPH_TABLES)
     Stager(SCHEMA, ctx, tmp_path).stage(
         GraphContainer(
             vertices={"V": [{"id": 2}, {"id": 1}, {"id": 2}]},

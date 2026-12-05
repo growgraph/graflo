@@ -35,7 +35,7 @@ translates them to the names the database stores.
 | Target | Removes |
 |---|---|
 | ArangoDB, Neo4j, Memgraph, FalkorDB, Grafeo, TigerGraph, PostgreSQL, NebulaGraph | Vertices with their edges, and edges |
-| File backend | Nothing: its chunks are append-only |
+| Graph tables | The same, in a new version: the latest version less what was removed |
 
 Both calls raise `ValueError` before a connection is opened on a target that
 cannot remove, and `delete_edges` also raises it for an edge the schema does

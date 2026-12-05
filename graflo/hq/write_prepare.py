@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import logging
 from typing import Any
-from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict
 
@@ -19,6 +18,7 @@ from graflo.architecture.evolution.sanitize import with_physical_names
 from graflo.architecture.schema import EdgeRuntime, Schema, SchemaDBAware
 from graflo.architecture.schema.derive import derive_fields
 from graflo.architecture.schema.edge import Edge
+from graflo.architecture.schema.identity_blank import blank_key
 from graflo.architecture.schema.identity_digest import (
     ensure_digest_identities_on_docs,
 )
@@ -34,6 +34,49 @@ logger = logging.getLogger(__name__)
 CYPHER_FLAVORS = frozenset(
     {DBType.NEO4J, DBType.MEMGRAPH, DBType.FALKORDB, DBType.GRAFEO}
 )
+
+
+class UnnamedRelationError(ValueError):
+    """Edges whose relation is read from the data carry none, for a target that names every relationship."""
+
+
+def stored_relation_name(
+    ctx: WriteContext, edge: Edge, relation: str | None
+) -> str | None:
+    """The relation name the target stores *edge*'s rows of the concrete *relation* under."""
+    runtime = ctx.db_aware.edge_config.runtime(edge)
+    if ctx.flavor in CYPHER_FLAVORS:
+        return runtime.db_profile.edge_relation_name(
+            (edge.source, edge.target, relation), default_relation=relation
+        )
+    if ctx.flavor == DBType.TIGERGRAPH:
+        return runtime.relation_name
+    return relation
+
+
+def require_relation_name(
+    ctx: WriteContext, edge: Edge, relation: str | None, rows: int
+) -> None:
+    """Refuse *rows* of *edge* a Cypher target cannot type.
+
+    A relationship there needs a type. Rows of an edge whose relation is read
+    from the data, from records whose relation field is null, have none,
+    unless the profile names one for the edge.
+
+    Raises:
+        UnnamedRelationError: *rows* is positive and the target stores no name.
+    """
+    if (
+        rows
+        and ctx.flavor in CYPHER_FLAVORS
+        and stored_relation_name(ctx, edge, relation) is None
+    ):
+        raise UnnamedRelationError(
+            f"edge {edge.source} -> {edge.target}: {rows} rows have no relation "
+            "(their records' relation field is null), and a "
+            f"{ctx.flavor.value} relationship needs a type; give those records "
+            "a relation, or leave them out"
+        )
 
 
 class WriteContext(BaseModel):
@@ -110,8 +153,10 @@ def mint_identities(ctx: WriteContext, vcol: str, data: list[dict]) -> None:
     """Fill *vcol*'s generated identity on *data*, by its identity mode.
 
     ``hash`` vertices get their digest and ``assigned`` vertices a uuid4, each
-    only where no value is set (the cast normally sets both); ``blank`` vertices
-    get a random id. A natural identity is never invented: UUID-typed identity
+    only where no value is set (the cast normally sets both). A ``blank``
+    vertex keeps the key the cast derived from its record; one that comes
+    without a key, from a container no cast built, gets the key of its own
+    fields (:func:`~graflo.architecture.schema.identity_blank.blank_key`). A natural identity is never invented: UUID-typed identity
     fields are validated instead.
 
     Raises:
@@ -127,7 +172,7 @@ def mint_identities(ctx: WriteContext, vcol: str, data: list[dict]) -> None:
     elif vc.is_blank(vcol):
         for doc in data:
             if doc.get(preferred) is None or doc.get(preferred) == "":
-                doc[preferred] = str(uuid4())
+                doc[preferred] = blank_key(vcol, doc, identity_field=preferred)
     else:
         vertex = vc.logical._get_vertex_by_name(vcol)
         for doc in data:
@@ -252,10 +297,8 @@ def project_edge_docs(
     extracted relation as an edge attribute.
     """
     if ctx.flavor in CYPHER_FLAVORS:
-        edge = runtime.edge
-        return docs, runtime.db_profile.edge_relation_name(
-            (edge.source, edge.target, relation), default_relation=relation
-        )
+        require_relation_name(ctx, runtime.edge, relation, len(docs))
+        return docs, stored_relation_name(ctx, runtime.edge, relation)
     if ctx.flavor != DBType.TIGERGRAPH:
         return docs, relation
 

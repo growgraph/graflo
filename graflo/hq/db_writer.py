@@ -1,6 +1,6 @@
 """Database writer for pushing graph data to the target database.
 
-Handles vertex upserts (including blank-node resolution), attaching records to
+Handles vertex upserts, attaching records to
 vertices found by a secondary identity, extra-weight enrichment, and edge
 insertion.  All heavy DB I/O lives here so that
 :class:`Caster` stays a lightweight orchestrator.
@@ -16,7 +16,7 @@ import queue
 import threading
 from collections.abc import Coroutine, Generator, Iterator, Mapping, Sequence
 from contextlib import AsyncExitStack, contextmanager
-from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from graflo.architecture.contract.ingestion import IngestionModel
 from graflo.architecture.graph_types import EdgeId, GraphContainer, Weight
@@ -45,6 +45,7 @@ from graflo.hq.write_prepare import (
     WriteContext,
     derive_vertex_fields,
     edge_union_fields,
+    mint_identities,
     mirror_default_identity,
     prepare_vertices,
     project_edge_docs,
@@ -60,10 +61,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
-
-#: How a target keeps a ``merge: replace`` edge single-valued: by deleting the
-#: source's other stored targets before the insert, or by folding on read.
-SingleValuedMode = Literal["delete", "fold"]
 
 # Backends whose upsert primitive is atomic per key under concurrency:
 # Postgres INSERT .. ON CONFLICT and the keyed REST/NGQL upserts of TigerGraph
@@ -81,10 +78,6 @@ _CONCURRENT_UPSERT_SAFE_FLAVORS = frozenset(
 # transactions that change the edges of one node, and does not retry them;
 # Grafeo runs one query at a time per store, so concurrency buys nothing.
 _SERIAL_EDGE_FLAVORS = frozenset({DBType.MEMGRAPH, DBType.GRAFEO})
-
-# Flavors whose connection is opened per write rather than kept for the run:
-# the file backend flushes its on-disk index on close, and readers need it.
-_UNPOOLED_FLAVORS = frozenset({DBType.GRAFLO_BACKEND})
 
 
 async def _gather_settled(aws: Sequence[Coroutine[Any, Any, _T]]) -> list[_T]:
@@ -135,8 +128,8 @@ def _document_edges(item: dict[Any, list], edge: Edge) -> list[tuple]:
 class DBWriter:
     """Push :class:`GraphContainer` data to the target graph database.
 
-    The orchestrator (e.g. :class:`Caster`) must initialize ``schema`` and
-    ``ingestion_model`` for the target database (``db_profile.db_flavor``,
+    The orchestrator (e.g. :class:`Caster`) must initialize ``schema``, a copy
+    it owns, and ``ingestion_model`` for the target database (``db_profile.db_flavor``,
     :meth:`Schema.finish_init`, :meth:`IngestionModel.finish_init`) before
     calling :meth:`write`; this class does not repeat that work on every batch.
 
@@ -158,7 +151,6 @@ class DBWriter:
         schema: Schema configuration providing vertex/edge metadata.
         dry: When ``True`` no database mutations are performed.
         max_concurrent: Upper bound on concurrent DB operations (semaphore size).
-            A file-backend target is written by one operation at a time.
         stats: What attaching records and resolving edge endpoints found,
             accumulated over every :meth:`write` of this instance.
     """
@@ -205,9 +197,13 @@ class DBWriter:
                 self._close_quietly(manager)
 
     @staticmethod
-    def _close_quietly(manager: Any) -> None:
+    def _close_quietly(manager: Any, error: BaseException | None = None) -> None:
+        """Close *manager*; after *error*, as a block that raised it would."""
         try:
-            manager.__exit__(None, None, None)
+            if error is None:
+                manager.__exit__(None, None, None)
+            else:
+                manager.__exit__(type(error), error, error.__traceback__)
         except Exception:
             logger.warning("Could not close a database connection", exc_info=True)
 
@@ -220,10 +216,6 @@ class DBWriter:
         is used by one thread at a time; one whose work raised is closed rather
         than reused. :meth:`close` closes the rest.
         """
-        if conn_conf.connection_type in _UNPOOLED_FLAVORS:
-            with ConnectionManager(connection_config=conn_conf) as db:
-                yield db
-            return
         with self._pools_lock:
             entry = self._pools.get(id(conn_conf))
             if entry is None:
@@ -239,8 +231,8 @@ class DBWriter:
             yield db
             if isinstance(db, Connection):
                 db.reset_after_use()
-        except BaseException:
-            self._close_quietly(manager)
+        except BaseException as error:
+            self._close_quietly(manager, error)
             raise
         with self._pools_lock:
             # A writer closed while this work ran has dropped the pool.
@@ -278,8 +270,8 @@ class DBWriter:
         a class with no documents is skipped the same way.
 
         .. note::
-            *gc* is mutated in-place: blank-vertex keys are updated and blank
-            edges are extended after the vertex round-trip.
+            *gc* is mutated in place: generated keys are set on documents
+            that lack them.
 
         Raises:
             ValueError: If an element of a type with a reserved field and
@@ -334,8 +326,8 @@ class DBWriter:
         self._check_single_valued(gc, conn_conf)
         # A container that no resource produced (``migrate_graph`` writes an
         # exported graph through an empty ingestion model) has no resource to
-        # consult, and needs none: extra weights, endpoint selections and the
-        # blank-sibling join below are resource-level ingestion features.
+        # consult, and needs none: extra weights and endpoint selections are
+        # resource-level ingestion features.
         resource = (
             self.ingestion_model.fetch_resource(resource_name)
             if resource_name is not None or self.ingestion_model.resources
@@ -347,15 +339,8 @@ class DBWriter:
         await self._push_vertices(gc, conn_conf)
         relabels = await self._attach_vertices(gc, conn_conf, guard=guard)
         if resource is not None:
-            # Joins each blank vertex to its siblings from the same cast. A
-            # resource-less container carries its edges explicitly, and the join
-            # would pair unrelated documents. O(blank vertices x edges x
-            # documents) of pure Python, so off the event loop.
-            await asyncio.to_thread(self._resolve_blank_edges, gc, conn_conf)
-        if resource is not None:
             await self._enrich_extra_weights(gc, conn_conf, resource, guard=guard)
-        # Edges last: blank resolution and extra weights add rows and
-        # attributes, and the stamp must win over both.
+        # Edges last: extra weights add attributes, and the stamp must win.
         refuse_reserved_attributes(gc, self.schema)
         if not copy_reserved:
             apply_stamp(gc, self.schema, stamp, vertices=False)
@@ -384,7 +369,10 @@ class DBWriter:
         """Remove vertices of *vertex*, with every edge incident to them.
 
         *key_docs* carry the vertex's identity fields, under logical names; a
-        document missing one removes nothing. Nothing is removed in a dry run.
+        document missing one removes nothing. A key the target derives (a
+        digest, ArangoDB's ``_key``) is derived from them as a write derives
+        it, so a document as written finds its vertex. Nothing is removed in a
+        dry run.
 
         Raises:
             ValueError: If the target does not support deleting vertices.
@@ -395,9 +383,11 @@ class DBWriter:
         vc = self._db_aware_for(conn_conf).vertex_config
         keys = self._keys_for(conn_conf)
         match_keys = tuple(keys.vertex_fields(vertex, vc.identity_fields(vertex)))
+        derived = [dict(doc) for doc in key_docs]
+        mint_identities(self.context(conn_conf), vertex, derived)
         with ConnectionManager(connection_config=conn_conf) as db:
             db.delete_vertices(
-                vc.vertex_dbname(vertex), keys.vertex_docs(vertex, key_docs), match_keys
+                vc.vertex_dbname(vertex), keys.vertex_docs(vertex, derived), match_keys
             )
 
     def delete_edges(
@@ -409,7 +399,9 @@ class DBWriter:
         """Remove the edges *edge_id* between the given ``(source, target)`` pairs.
 
         Endpoints carry their vertices' identity fields, under logical names.
-        Nothing is removed in a dry run.
+        A relation read from the data is named in *edge_id*, as it is written.
+        Where the target stores such a relation as an edge attribute, every
+        relation's edges between a pair go. Nothing is removed in a dry run.
 
         Raises:
             ValueError: If the target does not support deleting edges, or the
@@ -417,17 +409,17 @@ class DBWriter:
         """
         ConnectionManager.require(conn_conf, ConnectionCapability.INSTANCE_DELETE)
         core_ec = self.schema.core_schema.edge_config
-        if edge_id not in core_ec:
+        edge = core_ec.declared(edge_id)
+        if edge is None:
             raise ValueError(f"Edge {edge_id} is not declared in the schema")
         if self.dry:
             return
         schema_db = self._db_aware_for(conn_conf)
         vc = schema_db.vertex_config
         keys = self._keys_for(conn_conf)
-        edge = core_ec.edge_for(edge_id)
         runtime = schema_db.edge_config.runtime(edge)
         _, relation_name = project_edge_docs(
-            self.context(conn_conf), [], edge.relation, runtime
+            self.context(conn_conf), [], edge_id[2], runtime
         )
         source_keys = vc.identity_fields(edge.source)
         target_keys = vc.identity_fields(edge.target)
@@ -529,8 +521,8 @@ class DBWriter:
             ValueError: *gc* holds attached or linear rows, a type with no
                 reserved field, an undeclared edge, or a stamp that does not
                 set every reserved field it names; or a ``merge: union`` field
-                on a target that folds appended records on read, which cannot
-                shrink one; or edges on a target that cannot read which are
+                on a target that cannot replace one (``supports_union_replace``);
+                or edges on a target that cannot read which are
                 stored. Nothing is written then.
         """
         if any(gc.attached.values()) or gc.linear:
@@ -554,12 +546,12 @@ class DBWriter:
         }
         if any(
             f.merge == "union" for fields in owners.values() for f in fields
-        ) and conn_conf.connection_type in ConnectionManager.flavors_supporting(
-            ConnectionCapability.SINGLE_VALUED_FOLD
+        ) and not ConnectionManager.declares(
+            conn_conf, ConnectionCapability.UNION_REPLACE
         ):
             raise ValueError(
-                f"{conn_conf.connection_type} folds appended records on read, so a "
-                "union label cannot be relabelled"
+                f"{conn_conf.connection_type} cannot replace a union-merged field, "
+                "so a union label cannot be relabelled"
             )
         if any(gc.edges.values()):
             # Which named edges are stored is read first, so none is created.
@@ -677,7 +669,8 @@ class DBWriter:
         Pre-write hooks depend on :attr:`~graflo.architecture.schema.vertex.Vertex.identity_mode`:
         ``hash`` vertices get deterministic SHA256 ids;
         ``assigned`` vertices get idempotent uuid4 fill (usually already minted at assemble);
-        ``blank`` vertices get random UUIDs;
+        ``blank`` vertices keep the key the cast derived from their record
+        (a document that comes without one gets a key from its own fields);
         ``natural`` vertices upsert directly on ``identity`` fields (one or many).
         UUID-typed natural identity fields are validated when present.
         """
@@ -748,13 +741,13 @@ class DBWriter:
         Checked once, before anything is written.
 
         Raises:
-            ValueError: As :func:`single_valued_mode`.
+            ValueError: As :func:`single_valued`.
         """
         core_ec = self.schema.core_schema.edge_config
         for edge_id, rows in gc.edges.items():
             edge = core_ec.declared(edge_id)
             if rows and edge is not None:
-                single_valued_mode(edge, conn_conf)
+                single_valued(edge, conn_conf)
 
     def _upsert(self, db: Any, batch: StoredVertices, conn_conf: DBConfig) -> None:
         """Upsert one vertex type's stored documents on their identity.
@@ -1017,47 +1010,6 @@ class DBWriter:
             )
 
     # ------------------------------------------------------------------
-    # Blank-edge resolution
-    # ------------------------------------------------------------------
-
-    def _resolve_blank_edges(self, gc: GraphContainer, conn_conf: DBConfig) -> None:
-        """Extend edge lists for blank vertices after their keys are resolved."""
-        vc = self._db_aware_for(conn_conf).vertex_config
-        # Only edges between types this batch carries can be joined.
-        present = self.schema.core_schema.edge_config.ids_between(set(gc.vertices))
-        for vcol in vc.blank_vertices:
-            for edge_id in present:
-                vfrom, vto, _relation = edge_id
-                if vcol == vfrom or vcol == vto:
-                    if edge_id not in gc.edges:
-                        gc.edges[edge_id] = []
-                    source_docs = gc.vertices[vfrom]
-                    target_docs = gc.vertices[vto]
-                    source_id_fields = vc.identity_fields(vfrom)
-                    target_id_fields = vc.identity_fields(vto)
-                    shared_fields = [
-                        f for f in source_id_fields if f in target_id_fields
-                    ]
-
-                    if shared_fields:
-                        target_by_key: dict[tuple, list[dict]] = {}
-                        for target_doc in target_docs:
-                            key = tuple(target_doc.get(f) for f in shared_fields)
-                            if any(item is None for item in key):
-                                continue
-                            target_by_key.setdefault(key, []).append(target_doc)
-                        for source_doc in source_docs:
-                            key = tuple(source_doc.get(f) for f in shared_fields)
-                            if any(item is None for item in key):
-                                continue
-                            for target_doc in target_by_key.get(key, []):
-                                gc.edges[edge_id].append((source_doc, target_doc, {}))
-                    else:
-                        gc.edges[edge_id].extend(
-                            (x, y, {}) for x, y in zip(source_docs, target_docs)
-                        )
-
-    # ------------------------------------------------------------------
     # Extra weights
     # ------------------------------------------------------------------
 
@@ -1221,7 +1173,7 @@ class DBWriter:
 
         async def _insert_one(edge_id: tuple, edge: Edge, edge_docs: list) -> list[str]:
             source, target, relation = edge_id
-            mode = single_valued_mode(edge, conn_conf)
+            single = single_valued(edge, conn_conf)
             # Projected before a write slot or a connection is taken.
             stored = (
                 None
@@ -1250,7 +1202,7 @@ class DBWriter:
                 # batches doing that for one source at once would both keep
                 # their target, so its writes never overlap, on any flavor.
                 await self._acquire_write_slot(
-                    stack, conn_conf, lock_key, serialize=mode is not None
+                    stack, conn_conf, lock_key, serialize=single
                 )
 
                 def _sync() -> list[str]:
@@ -1258,9 +1210,9 @@ class DBWriter:
                         if stored is None:
                             return []
                         docs, conflicts = stored.docs, []
-                        if mode is not None:
+                        if single:
                             docs, conflicts = self._keep_single_valued(
-                                db, edge, stored, mode, ctx
+                                db, edge, stored, ctx
                             )
                         if docs:
                             db.insert_edges_batch(
@@ -1300,18 +1252,14 @@ class DBWriter:
         db: Any,
         edge: Edge,
         stored: StoredEdges,
-        mode: SingleValuedMode,
         ctx: WriteContext,
     ) -> tuple[list[Any], list[str]]:
         """The rows of a ``merge: replace`` edge to insert, one per source.
 
         Within the batch the last row per source wins, or, for an
-        ``exclusive`` edge, the first target per source. A source's stored
-        targets are read where the target deletes them or the edge is
-        ``exclusive``: under ``delete`` the other stored targets are removed
-        here, before the insert; under ``fold`` the target's reads keep the
-        edge single-valued. A row of an ``exclusive`` edge whose source holds
-        another target is not written.
+        ``exclusive`` edge, the first target per source. A source's other stored
+        targets are read and removed here, before the insert. A row of an
+        ``exclusive`` edge whose source holds another target is not written.
 
         Returns:
             The rows to insert, and one line per row refused as a conflict.
@@ -1350,8 +1298,6 @@ class DBWriter:
             else:
                 conflict(row, rows[position][1])
 
-        if mode == "fold" and not edge.exclusive:
-            return rows, conflicts
         held = db.fetch_edge_targets(
             stored.source_class,
             stored.target_class,
@@ -1375,7 +1321,7 @@ class DBWriter:
                 continue
             stale.extend((row[0], doc) for doc in others)
             kept.append(row)
-        if stale and mode == "delete":
+        if stale:
             db.delete_edges(
                 stored.source_class,
                 stored.target_class,
@@ -1589,36 +1535,27 @@ def require_read_guard(conn_conf: DBConfig) -> None:
         ) from exc
 
 
-def single_valued_mode(edge: Edge, conn_conf: DBConfig) -> SingleValuedMode | None:
-    """How *conn_conf*'s target keeps *edge* single-valued; ``None`` if it accumulates.
+def single_valued(edge: Edge, conn_conf: DBConfig) -> bool:
+    """Whether *edge* is kept single-valued on *conn_conf*'s target; false if it accumulates.
 
-    A ``merge: replace`` edge is kept by deleting a source's other stored
-    targets (``supports_instance_delete`` with ``supports_edge_target_read``),
-    or by folding on read (``supports_single_valued_fold``). An ``exclusive``
-    edge also needs the read, to refuse a second target.
+    A ``merge: replace`` edge is kept by reading a source's stored targets and
+    deleting the others (``supports_edge_target_read`` with
+    ``supports_instance_delete``).
 
     Raises:
-        ValueError: If the target can do neither, rather than letting targets
+        ValueError: If the target cannot, rather than letting targets
             accumulate.
     """
     if edge.merge != "replace":
-        return None
+        return False
     declares = ConnectionManager.declares
-    reads = declares(conn_conf, ConnectionCapability.EDGE_TARGET_READ)
-    if declares(conn_conf, ConnectionCapability.SINGLE_VALUED_FOLD) and (
-        reads or not edge.exclusive
+    if declares(conn_conf, ConnectionCapability.INSTANCE_DELETE) and declares(
+        conn_conf, ConnectionCapability.EDGE_TARGET_READ
     ):
-        return "fold"
-    if declares(conn_conf, ConnectionCapability.INSTANCE_DELETE) and reads:
-        return "delete"
+        return True
     read = ConnectionCapability.EDGE_TARGET_READ.label
     delete = ConnectionCapability.INSTANCE_DELETE.label
-    fold = ConnectionCapability.SINGLE_VALUED_FOLD.label
-    needs = (
-        f"{delete} and {read}, or {fold} and {read}"
-        if edge.exclusive
-        else f"{delete} and {read}, or {fold}"
-    )
+    needs = f"{delete} and {read}"
     raise ValueError(
         f"Database type {conn_conf.connection_type!r} cannot write edge "
         f"{edge.edge_id}: merge 'replace'{' with exclusive' if edge.exclusive else ''}"

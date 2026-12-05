@@ -1,0 +1,127 @@
+=== bundle.yaml
+format: graflo-bundle/1
+target: neo4j
+snapshot_id: <ID>
+database: travel
+graflo: <VERSION>
+vertices:
+  City: 2
+  Flight: 2
+  Person: 3
+edges:
+  Flight located_in City: 2
+  Person located_in City: 2
+  Person booked Flight: 2
+  Person flew Flight: 2
+  Person knows Person: 2
+files:
+- nodes/City.header.csv
+- nodes/City.csv.gz
+- nodes/Flight.header.csv
+- nodes/Flight.csv.gz
+- nodes/Person.header.csv
+- nodes/Person.csv.gz
+- relationships/Flight__located_in__City.header.csv
+- relationships/Flight__located_in__City.csv.gz
+- relationships/Person__located_in__City.header.csv
+- relationships/Person__located_in__City.csv.gz
+- relationships/Person__booked__Flight.header.csv
+- relationships/Person__booked__Flight.csv.gz
+- relationships/Person__flew__Flight.header.csv
+- relationships/Person__flew__Flight.csv.gz
+- relationships/Person__knows__Person.header.csv
+- relationships/Person__knows__Person.csv.gz
+- indexes.cypher
+- import.sh
+steps:
+- './import.sh  # with the database stopped; extra neo4j-admin options pass through'
+- 'cypher-shell -d ''travel'' -f indexes.cypher  # once the database is started'
+
+=== nodes/City.header.csv
+":ID(City)","cid:string"
+
+=== nodes/City.csv.gz
+"[[""s"",""c1""]]","c1"
+"[[""s"",""c2""]]","c2"
+
+=== nodes/Flight.header.csv
+":ID(Flight)","carrier:string","number:long"
+
+=== nodes/Flight.csv.gz
+"[[""s"",""AF""],[""n"",7]]","AF","7"
+"[[""s"",""LH""],[""n"",100]]","LH","100"
+
+=== nodes/Person.header.csv
+":ID(Person)","pid:string","name:string","tags:string[]","born:datetime","score:double","vip:boolean"
+
+=== nodes/Person.csv.gz
+"[[""s"",""p1""]]","p1","Ann ""A""
+Smith","ab","2001-02-03T04:05:06+00:00","1.5","true"
+"[[""s"",""p2""]]","p2","Bo","",,"2.0","false"
+"[[""s"",""p3""]]","p3","Bo","",,"2.0","false"
+
+=== relationships/Flight__located_in__City.header.csv
+":START_ID(Flight)",":END_ID(City)","gate:string"
+
+=== relationships/Flight__located_in__City.csv.gz
+"[[""s"",""AF""],[""n"",7]]","[[""s"",""c2""]]","K1"
+"[[""s"",""LH""],[""n"",100]]","[[""s"",""c1""]]","B2"
+
+=== relationships/Person__located_in__City.header.csv
+":START_ID(Person)",":END_ID(City)","since:long"
+
+=== relationships/Person__located_in__City.csv.gz
+"[[""s"",""p1""]]","[[""s"",""c1""]]","2001"
+"[[""s"",""p2""]]","[[""s"",""c2""]]","2010"
+
+=== relationships/Person__booked__Flight.header.csv
+":START_ID(Person)",":END_ID(Flight)","seat:string"
+
+=== relationships/Person__booked__Flight.csv.gz
+"[[""s"",""p1""]]","[[""s"",""LH""],[""n"",100]]","1A"
+"[[""s"",""p2""]]","[[""s"",""AF""],[""n"",7]]","3C"
+
+=== relationships/Person__flew__Flight.header.csv
+":START_ID(Person)",":END_ID(Flight)","miles:long"
+
+=== relationships/Person__flew__Flight.csv.gz
+"[[""s"",""p1""]]","[[""s"",""LH""],[""n"",100]]","500"
+"[[""s"",""p2""]]","[[""s"",""AF""],[""n"",7]]","900"
+
+=== relationships/Person__knows__Person.header.csv
+":START_ID(Person)",":END_ID(Person)","since:long"
+
+=== relationships/Person__knows__Person.csv.gz
+"[[""s"",""p1""]]","[[""s"",""p2""]]","2001"
+"[[""s"",""p2""]]","[[""s"",""p3""]]","2010"
+
+=== indexes.cypher
+// Indexes and constraints, as the online load creates them.
+CREATE CONSTRAINT Person_pid IF NOT EXISTS FOR (x:Person) REQUIRE x.pid IS UNIQUE;
+CREATE INDEX Person_name IF NOT EXISTS FOR (x:Person) ON (x.name);
+CREATE CONSTRAINT City_cid IF NOT EXISTS FOR (x:City) REQUIRE x.cid IS UNIQUE;
+// Enterprise edition: replace the next line with
+// CREATE CONSTRAINT Flight_carrier_number IF NOT EXISTS FOR (x:Flight) REQUIRE (x.carrier, x.number) IS UNIQUE;
+CREATE INDEX Flight_carrier_number IF NOT EXISTS FOR (x:Flight) ON (x.carrier, x.number);
+
+=== import.sh
+#!/bin/sh
+# Full import of database 'travel' with neo4j-admin. Run it
+# where neo4j-admin runs, with the database stopped or new; then start
+# the database and create its indexes with indexes.cypher.
+set -eu
+cd "$(dirname "$0")"
+neo4j-admin database import full \
+  --id-type=string \
+  --multiline-fields=true \
+  --array-delimiter='\31' \
+  --nodes='City=nodes/City.header.csv,nodes/City.csv.gz' \
+  --nodes='Flight=nodes/Flight.header.csv,nodes/Flight.csv.gz' \
+  --nodes='Person=nodes/Person.header.csv,nodes/Person.csv.gz' \
+  --relationships='located_in=relationships/Flight__located_in__City.header.csv,relationships/Flight__located_in__City.csv.gz' \
+  --relationships='located_in=relationships/Person__located_in__City.header.csv,relationships/Person__located_in__City.csv.gz' \
+  --relationships='booked=relationships/Person__booked__Flight.header.csv,relationships/Person__booked__Flight.csv.gz' \
+  --relationships='flew=relationships/Person__flew__Flight.header.csv,relationships/Person__flew__Flight.csv.gz' \
+  --relationships='knows=relationships/Person__knows__Person.header.csv,relationships/Person__knows__Person.csv.gz' \
+  "$@" \
+  'travel'

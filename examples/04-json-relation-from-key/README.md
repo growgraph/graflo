@@ -82,6 +82,11 @@ data. Its identity `[relation]` keeps one edge per pair and relation, as in
 list the same dependency twice, once with a lower and once with an upper
 version bound.
 
+In the drawing, `[key]` on the package-to-package edge says that its relation
+comes from a key of the document:
+
+![maintainer to package, package to bug, and package to package named [key]](figs/schema.svg)
+
 ### 2. Read a package, its maintainer and every dependency group
 
 The resource `package`:

@@ -51,8 +51,9 @@ not a failure, because an unknown namespace is not the same as a wrong one.
 Every vertex declares how it is identified: `identity`, `blank`, `assigned`,
 `hash_identity_properties` or `identity_funnel`.
 
-`blank` fails: its nodes carry no natural key, so loading the same data twice
-creates every node twice. The less visible failure is a vertex that declares
+`blank` warns: its key is derived from the record each node is cast from, so
+loading the same data twice adds nothing, but editing a field the key covers
+makes a new node. The less visible failure is a vertex that declares
 nothing and so, under `identity_from_all_properties` (on by default), is keyed
 on every property it happens to carry. Only the authored document shows that:
 when the manifest is parsed, the missing identity is filled in, and the parsed

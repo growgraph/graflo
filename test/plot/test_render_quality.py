@@ -89,10 +89,10 @@ def _dot_sources(out: Path) -> dict[str, str]:
         str(out),
         output_format="dot",
     )
-    plotter.plot_vc2vc()
-    plotter.plot_vc2fields()
+    plotter.plot_vertices()
+    plotter.plot_fields()
     plotter.plot_resources()
-    plotter.plot_source2vc()
+    plotter.plot_sources()
 
     example = EXAMPLES / "21-router-union-alignment"
     preview = preview_merge(

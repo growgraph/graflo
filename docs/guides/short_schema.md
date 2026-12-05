@@ -45,7 +45,7 @@ relations:
 | `types.<T>.about`, `aka` | what an instance is, other names | `description`, `semantics.synonyms` |
 | `key` | a field, or a list of fields, that identifies an entity | `identity` |
 | `hashed: true` | the key is a value, not a name: the identity is its digest | `hash_identity_properties` |
-| no `key` | each mention is a new entity | `blank: true` |
+| no `key` | an entity keyed by the record that mentions it | `blank: true` |
 | `alt_keys` | other keys: a list (each named `by_<fields>`) or a mapping name → fields | `secondary_identities` |
 | `fields.<f>` | `str`, `int`, `float`, `bool`, `datetime`, `uuid` or `any`; or `{type, about, aka, unit}` | `properties` |
 | `relations` | `"Source RELATION Target"`, or `{from, name, to, about, aka, fields}` | `edge_config.edges` |
@@ -87,7 +87,7 @@ pipeline reads. Both directions print what they leave out on stderr, and
 | node type | vertex |
 | a node type's first `KEY` | `identity` |
 | a further `KEY`, `UNIQUENESS` | `secondary_identities` |
-| a node type without a `KEY` | `blank: true`: each mention is a new entity |
+| a node type without a `KEY` | `blank: true`: keyed by the record that mentions it |
 | each pattern `[A, R, B]` | an edge carrying `R`'s properties |
 | a relationship `KEY` | edge `identities` |
 | `BOOLEAN`, `INTEGER`, `FLOAT`, `STRING` | `BOOL`, `INT`, `FLOAT`, `STRING` |

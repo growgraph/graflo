@@ -116,7 +116,7 @@ console script, so `graflo ingest ...` and `ingest ...` are the same code.
 - **Manifest ↔ RDF**: `manifest-to-rdf`, `rdf-to-manifest` (see [GraFlo ontology](../concepts/schema/ontology.md#cli))
 - **[Other formats](cli/export.md)**: `json-schema`, `schema-to-owl`, `schema-to-shacl`, `schema-to-ossie` (see [Exporting without GraFlo](../guides/exporting_without_graflo.md)); `schema-to-compact`, `schema-from-compact`, `schema-to-neo4j-graphrag`, `schema-from-neo4j-graphrag` (see [Writing a short schema](../guides/short_schema.md))
 - **[Database Management](cli/manage_dbs.md)**: Database administration commands
-- **[Schema Visualization](cli/plot_manifest.md)**: Schema visualization commands
+- **[Schema Visualization](cli/plot.md)**: Schema visualization commands
 - **[XML to JSON](cli/xml2json.md)**: XML data conversion utilities
 
 ## Getting Started

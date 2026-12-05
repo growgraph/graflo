@@ -223,6 +223,7 @@ FindingKind = Literal[
 #: (:attr:`MergeOutcome.kinds`), so none of its kinds is listed.
 _KIND_BY_CHECK: dict[RefusalKind, FindingKind] = {
     "near-collision": "near-collision",
+    "exact-collision": "name-collision",
     "canonical-split": "name-collision",
     "ambiguous-reference": "ambiguous-reference",
     "identity-disagreement": "identity-disagreement",
@@ -394,8 +395,9 @@ class PreviewCluster(ConfigBaseModel):
         default_factory=list,
         description="Right members the declarations name; the rest a vocabulary joined.",
     )
-    allow: list[str] = PydanticField(
-        default_factory=list, description="The declaration's `allow` entries."
+    accept: list[str] = PydanticField(
+        default_factory=list,
+        description="The refusal kinds the declaration's `accept` entries name.",
     )
     declared_identity: bool = PydanticField(
         default=False, description="Whether the declaration states an `identity`."
@@ -1050,7 +1052,9 @@ class _Builder:
                         declarations=list(cluster.declarations),
                         declared_left=list(cluster.declared_members("left")),
                         declared_right=list(cluster.declared_members("right")),
-                        allow=list(declaration.allow)
+                        accept=list(
+                            dict.fromkeys(entry.kind for entry in declaration.accept)
+                        )
                         if isinstance(declaration, VertexEquivalence)
                         else [],
                         declared_identity=isinstance(declaration, VertexEquivalence)

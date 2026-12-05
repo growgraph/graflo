@@ -11,7 +11,7 @@ import pytest
 
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.schema.document import Schema
-from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.db.manager import ConnectionManager
 from graflo.filter.onto import ComparisonOperator, FilterExpression
 from graflo.hq.container_write import write_container
@@ -135,7 +135,7 @@ def _g(source_id: str, records: list[PartialRecord], relations=()) -> RecordGrap
     )
 
 
-def _seed(conf: GraFloBackendConfig) -> None:
+def _seed(conf: GraphTablesConfig) -> None:
     asyncio.run(
         write_container(
             _schema(),
@@ -166,7 +166,7 @@ def _seed(conf: GraFloBackendConfig) -> None:
 
 @pytest.fixture
 def db(tmp_path: Path) -> Iterator[Any]:
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     _seed(conf)
     with ConnectionManager(connection_config=conf) as connection:
         yield connection
@@ -571,7 +571,7 @@ def _opens(*zones: int) -> FilterExpression:
 
 @pytest.fixture
 def zoned(tmp_path: Path) -> Iterator[Any]:
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    conf = GraphTablesConfig(root=tmp_path)
     for zone, customers in ((1, [CUSTOMERS[1]]), (2, [CUSTOMERS[5]])):
         asyncio.run(
             write_container(

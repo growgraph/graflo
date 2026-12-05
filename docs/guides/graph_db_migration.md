@@ -16,9 +16,9 @@ operations do and which backends support them, read
 - GraFlo installed with the extras of both databases, for example
   `pip install "graflo[neo4j,arango]"`; `graflo[all]` installs every driver.
 - A source that GraFlo can read as a graph: Neo4j, ArangoDB, FalkorDB, Grafeo,
-  PostgreSQL holding a graph that GraFlo wrote, or a GraFlo file backend.
+  PostgreSQL holding a graph that GraFlo wrote, or a graph-tables store.
 - A target: any of the nine backends (ArangoDB, Neo4j, TigerGraph, FalkorDB,
-  Memgraph, NebulaGraph, PostgreSQL, Grafeo, the file backend).
+  Memgraph, NebulaGraph, PostgreSQL, Grafeo, graph tables).
 - Connection settings for both. Each config class loads them with
   `from_env()` (environment variables) or `from_docker_env()` (the container
   settings shipped under `docker/`); see
@@ -52,8 +52,8 @@ print([e.edge_id for e in schema.core_schema.edge_config.edges])
 This prints the vertex types and the edge types that will be moved. Neo4j,
 FalkorDB, ArangoDB and Grafeo have no schema catalog, so the schema is recovered from
 `sample_limit` records per type. If a type has a property that the sample
-missed, raise `sample_limit`. PostgreSQL and the file backend read a catalog
-and do not sample.
+missed, raise `sample_limit`. PostgreSQL and a graph-tables store read a
+catalog and do not sample.
 
 ### 3. Move the graph
 
@@ -93,7 +93,9 @@ types are tables, and each edge type is a table named
 `{source}_{target}_{relation}_edges` with `source_id` and `target_id` columns,
 or a column per identity field for a vertex type with a composite identity.
 A name longer than 63 bytes is shortened with a hash before `_edges`; the
-table comment records its source, target and relation.
+table comment records its source, target and relation. An edge whose
+relation is read from the data has one table, `{source}_{target}_relates_edges`,
+with a `relation` column.
 
 ## Options
 
@@ -135,12 +137,12 @@ GraphEngine(target_db_flavor=DBType.POSTGRES).migrate_graph(
 ```
 
 A source that GraFlo cannot read as a graph (TigerGraph, Memgraph,
-NebulaGraph) raises `ValueError` naming the backends that can be read. Build
-a file backend from the original data instead and migrate from that; see
+NebulaGraph) raises `ValueError` naming the backends that can be read. Ingest
+the original data into a graph-tables store instead and migrate from that; see
 [Graph export and replay](graph_export_and_replay.md).
 
 ## What to read next
 
 - [Graph export and migration](../concepts/operations/graph_export_migration.md): what each operation does and its limits.
 - [Graph export and replay](graph_export_and_replay.md): keep a copy on disk between source and target.
-- [A graph on disk, without a database (14)](../examples/file-backend-export/index.md): runnable scripts.
+- [A graph as versioned tables, without a database (14)](../examples/graph-tables/index.md): runnable scripts.

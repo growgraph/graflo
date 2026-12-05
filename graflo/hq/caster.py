@@ -10,7 +10,9 @@ import asyncio
 import json
 import logging
 import sys
-from collections.abc import Callable, Coroutine, Mapping
+import time
+from collections.abc import Callable, Coroutine, Generator, Mapping
+from contextlib import AbstractAsyncContextManager, contextmanager, nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self, cast
 
@@ -32,7 +34,7 @@ from graflo.data_source.registry import DataSourceRegistry
 from graflo.db.conn import ConnectionCapability
 from graflo.db.manager import ConnectionManager
 from graflo.filter.onto import FilterExpression
-from graflo.hq.concurrency_gate import SerialReason, effective_in_flight
+from graflo.hq.concurrency_gate import SerialReason, WriteTurns, effective_in_flight
 from graflo.hq.db_writer import DBWriter, check_stamp, require_read_guard
 from graflo.hq.doc_error_sink import failure_sinks_from_ingestion_params
 from graflo.hq.document_caster import DocumentCaster
@@ -44,9 +46,12 @@ from graflo.hq.ingestion_parameters import (
 )
 from graflo.hq.registry_builder import RegistryBuilder
 from graflo.hq.write_prepare import WriteContext
+from graflo.onto import DBType
 from graflo.util.data_normalize import normalize_rows
 
 if TYPE_CHECKING:
+    from graflo.architecture.tables.manifest import RunScope
+    from graflo.connections.graph_tables import GraphTablesConfig
     from graflo.hq.bulk.stage import Stager
 
 logger = logging.getLogger(__name__)
@@ -72,6 +77,94 @@ def _hook_key(
     )
 
 
+def _check_target(
+    target_db_config: DBConfig | None, ingestion_params: IngestionParams
+) -> None:
+    """Refuse a run with nowhere to write, or a rebuild into a database."""
+    if target_db_config is None:
+        raise ValueError("ingestion needs a target")
+    if ingestion_params.rebuild and not _is_tables(target_db_config):
+        raise ValueError(
+            "rebuild is for a graph-tables target, whose run then writes a "
+            "version on no earlier one"
+        )
+
+
+class _Checkpoints:
+    """When a run into graph tables commits what it has written so far.
+
+    Every ``commit_every_batches`` batches or ``commit_every_seconds`` seconds,
+    whichever comes first; neither set, only at the end of the run.
+    """
+
+    def __init__(self, db: Any, params: IngestionParams) -> None:
+        self.db = db
+        self.every_batches = params.commit_every_batches
+        self.every_seconds = params.commit_every_seconds
+        self.batches = 0
+        self.since = time.monotonic()
+
+    def due(self) -> bool:
+        self.batches += 1
+        if self.every_batches is not None and self.batches >= self.every_batches:
+            return True
+        return (
+            self.every_seconds is not None
+            and time.monotonic() - self.since >= self.every_seconds
+        )
+
+    def commit(self) -> None:
+        self.db.checkpoint_run()
+        self.batches = 0
+        self.since = time.monotonic()
+
+
+def _is_tables(conn_conf: DBConfig | None) -> bool:
+    """Whether *conn_conf* is a graph-tables store."""
+    return conn_conf is not None and conn_conf.connection_type == DBType.GRAPH_TABLES
+
+
+def _run_scope(registry: DataSourceRegistry, resources: list[Any]) -> RunScope:
+    """The resources a run covered and, per resource, the sources it read."""
+    from graflo.architecture.tables.manifest import RunScope
+    from graflo.data_source.file import FileDataSource
+
+    sources: dict[str, list[str]] = {}
+    for resource in resources:
+        found = registry.get_data_sources(resource.name)
+        if found:
+            sources[resource.name] = [
+                str(ds.path) if isinstance(ds, FileDataSource) else ds.source_type
+                for ds in found
+            ]
+    return RunScope(resources=sorted(sources), sources=sources)
+
+
+class _CastSource:
+    """A bulk ingestion's cast, as the source of a graph-tables version."""
+
+    def __init__(
+        self,
+        caster: Caster,
+        registry: DataSourceRegistry,
+        ingestion_params: IngestionParams,
+        allowed_resource_names: set[str] | None,
+    ) -> None:
+        self.caster = caster
+        self.registry = registry
+        self.ingestion_params = ingestion_params
+        self.allowed_resource_names = allowed_resource_names
+
+    def stage_into(self, stager: Stager) -> None:
+        self.caster._cast_into(
+            stager,
+            self.registry,
+            None,
+            self.ingestion_params,
+            self.allowed_resource_names,
+        )
+
+
 class Caster:
     """Ingestion orchestrator: cast documents and write graph batches to the database."""
 
@@ -85,6 +178,8 @@ class Caster:
             ingestion_params = IngestionParams()
         self.ingestion_params = ingestion_params
         self.schema = schema
+        # The schema as authored, for a graph-tables version's schema.yaml.
+        self._authored_schema = schema.model_copy(deep=True)
         self.ingestion_model = ingestion_model
         self._document_caster = DocumentCaster(ingestion_model)
         self._allowed_vertex_names: set[str] | None = None
@@ -99,6 +194,7 @@ class Caster:
         self._db_writer: DBWriter | None = None
         # Set for the staging phase of a bulk run: batches are staged, not written.
         self._stager: Stager | None = None
+        self._checkpoints: _Checkpoints | None = None
         # (resource ordinal, source position) of each data source of the run.
         self._source_seq: dict[int, tuple[int, int]] = {}
 
@@ -171,32 +267,43 @@ class Caster:
         conn_conf: None | DBConfig = None,
         *,
         batch_seq: tuple[int, int, int] | None = None,
+        turn: AbstractAsyncContextManager[None] | None = None,
     ):
         """Cast *batch* and write it to *conn_conf* (cast only when ``None``).
 
         In the staging phase of a bulk run it is staged instead, as batch
-        *batch_seq* ``(resource, source, batch)``.
+        *batch_seq* ``(resource, source, batch)``. The writes run inside
+        *turn*, entered once the batch is cast, so batches cast concurrently
+        still write in order.
         """
         params = self.ingestion_params
         if params.stamp_for is not None or params.guard_for is not None:
             await self._process_batch_per_record(
-                batch, resource_name, conn_conf, batch_seq=batch_seq
+                batch, resource_name, conn_conf, batch_seq=batch_seq, turn=turn
             )
             return
         result = await self.cast_normal_resource(batch, resource_name=resource_name)
         self._warn_failures(result.failures)
         gc = result.graph
-        if conn_conf is None:
-            return
-        if gc.is_empty():
-            _log_nothing_cast(resource_name)
-            return
-        await self._emit(gc, conn_conf, resource_name, batch_seq=batch_seq)
+        async with turn or nullcontext():
+            if conn_conf is None and self._stager is None:
+                return
+            if gc.is_empty():
+                _log_nothing_cast(resource_name)
+            else:
+                await self._emit(gc, conn_conf, resource_name, batch_seq=batch_seq)
+            await self._checkpoint()
+
+    async def _checkpoint(self) -> None:
+        """Commit the run's writes so far when its cadence says so (graph tables)."""
+        checkpoints = self._checkpoints
+        if checkpoints is not None and checkpoints.due():
+            await asyncio.to_thread(checkpoints.commit)
 
     async def _emit(
         self,
         gc: GraphContainer,
-        conn_conf: DBConfig,
+        conn_conf: DBConfig | None,
         resource_name: str | None,
         *,
         batch_seq: tuple[int, int, int] | None,
@@ -214,6 +321,8 @@ class Caster:
                 self._stager.stage, gc, (*batch_seq, part), stamp=stamp
             )
             return
+        if conn_conf is None:
+            raise RuntimeError("a write needs a target")
         writer = self._get_db_writer(conn_conf)
         await writer.write(
             gc=gc,
@@ -230,6 +339,7 @@ class Caster:
         conn_conf: DBConfig | None,
         *,
         batch_seq: tuple[int, int, int] | None = None,
+        turn: AbstractAsyncContextManager[None] | None = None,
     ) -> None:
         """Cast *batch* and write each record's output under its own stamp and guard.
 
@@ -238,7 +348,8 @@ class Caster:
         :meth:`DBWriter.write` per distinct pair, in the order the pair first
         appears; nothing one record casts to is written with another's stamp.
         Every stamp, and the backend's support for any guard, is checked before
-        the first write, so a batch that would be refused writes nothing.
+        the first write, so a batch that would be refused writes nothing. The
+        writes run inside *turn*, as :meth:`process_batch`'s do.
         """
         params = self.ingestion_params
         records = list(batch)
@@ -263,11 +374,31 @@ class Caster:
         )
         await self._persist_doc_failures(failures)
         self._warn_failures(failures)
-        if conn_conf is None:
+        async with turn or nullcontext():
+            await self._write_parts(
+                parts, hooks, resource_name, conn_conf, batch_seq=batch_seq
+            )
+            await self._checkpoint()
+
+    async def _write_parts(
+        self,
+        parts: list[tuple[Any, GraphContainer]],
+        hooks: Mapping[
+            tuple[str, str], tuple[Mapping[str, Any] | None, FilterExpression | None]
+        ],
+        resource_name: str | None,
+        conn_conf: DBConfig | None,
+        *,
+        batch_seq: tuple[int, int, int] | None,
+    ) -> None:
+        """Write each part of a per-record batch under its stamp and guard, in order."""
+        if conn_conf is None and self._stager is None:
             return
         for key, gc in parts:
             check_stamp(gc, self.schema, hooks[cast(tuple[str, str], key)][0])
-        if any(guard is not None for _, guard in hooks.values()):
+        if conn_conf is not None and any(
+            guard is not None for _, guard in hooks.values()
+        ):
             require_read_guard(conn_conf)
         parts = [(key, gc) for key, gc in parts if not gc.is_empty()]
         if not parts:
@@ -361,6 +492,7 @@ class Caster:
                 await queue.put(sentinel)
 
         source_seq = self._source_seq.get(id(data_source))
+        turns = WriteTurns()
 
         async def _write_batch(index: int, batch: list[dict]) -> None:
             await self.process_batch(
@@ -368,6 +500,7 @@ class Caster:
                 resource_name=resource_name,
                 conn_conf=conn_conf,
                 batch_seq=None if source_seq is None else (*source_seq, index),
+                turn=turns.turn(index),
             )
             self._batch_written(data_source, index, conn_conf)
 
@@ -663,7 +796,7 @@ class Caster:
     async def ingest_data_sources(
         self,
         data_source_registry: DataSourceRegistry,
-        conn_conf: DBConfig,
+        conn_conf: DBConfig | None,
         ingestion_params: IngestionParams | None = None,
         allowed_resource_names: set[str] | None = None,
     ):
@@ -719,7 +852,7 @@ class Caster:
 
     def ingest(
         self,
-        target_db_config: DBConfig,
+        target_db_config: DBConfig | None,
         bindings: Bindings | None = None,
         ingestion_params: IngestionParams | None = None,
         connection_provider: ConnectionProvider | None = None,
@@ -731,10 +864,18 @@ class Caster:
 
         The sources are built from *bindings*, unless *data_source_registry*
         supplies them. In bulk mode the run defines the schema itself, dropping
-        an existing one first only when *recreate_schema*.
+        an existing one first only when *recreate_schema*. Into a graph-tables
+        store the run writes one version (a bulk run folds its batches with
+        the parent's rows; an upsert or sync run commits its writes, and a
+        streaming one also every ``commit_every_batches`` batches or
+        ``commit_every_seconds`` seconds).
+
+        Raises:
+            ValueError: No target, or ``rebuild`` into a database.
         """
         bindings = bindings or Bindings()
         ingestion_params = ingestion_params or IngestionParams()
+        _check_target(target_db_config, ingestion_params)
 
         allowed_resource_names = self.validate_run(
             target_db_config, bindings, ingestion_params
@@ -750,6 +891,16 @@ class Caster:
                 strict=ingestion_params.strict_registry,
             )
 
+        assert target_db_config is not None
+        if ingestion_params.mode == "bulk" and _is_tables(target_db_config):
+            self._ingest_tables(
+                registry,
+                target_db_config,
+                ingestion_params,
+                allowed_resource_names,
+                rebuild=ingestion_params.rebuild or recreate_schema,
+            )
+            return
         if ingestion_params.mode == "bulk":
             self._ingest_bulk(
                 registry,
@@ -759,23 +910,49 @@ class Caster:
                 recreate_schema=recreate_schema,
             )
             return
+        scope = _run_scope(registry, self._in_scope(allowed_resource_names))
         if ingestion_params.mode == "sync":
             if recreate_schema:
                 raise ValueError("recreate_schema is for a bulk run")
-            self._ingest_sync(
-                registry, target_db_config, ingestion_params, allowed_resource_names
-            )
+            with self._target_run(target_db_config, ingestion_params, scope):
+                self._ingest_sync(
+                    registry, target_db_config, ingestion_params, allowed_resource_names
+                )
             return
         if recreate_schema:
             raise ValueError("recreate_schema is for a bulk run; call define_schema")
-        asyncio.run(
-            self.ingest_data_sources(
-                data_source_registry=registry,
-                conn_conf=target_db_config,
-                ingestion_params=ingestion_params,
-                allowed_resource_names=allowed_resource_names,
+        with self._target_run(target_db_config, ingestion_params, scope):
+            asyncio.run(
+                self.ingest_data_sources(
+                    data_source_registry=registry,
+                    conn_conf=target_db_config,
+                    ingestion_params=ingestion_params,
+                    allowed_resource_names=allowed_resource_names,
+                )
             )
-        )
+
+    @contextmanager
+    def _target_run(
+        self, conn_conf: DBConfig, ingestion_params: IngestionParams, scope: RunScope
+    ) -> Generator[None]:
+        """Hold a run of writes on *conn_conf* for the ingest (graph tables need one).
+
+        The run commits when the ingest succeeds and is dropped when it fails;
+        on a database, which writes as it goes, it does nothing.
+        """
+        from graflo.db.manager import write_run
+
+        with write_run(
+            conn_conf,
+            self._authored_schema,
+            rebuild=ingestion_params.rebuild,
+            scope=scope,
+        ) as db:
+            self._checkpoints = _Checkpoints(db, ingestion_params)
+            try:
+                yield
+            finally:
+                self._checkpoints = None
 
     def _ingest_bulk(
         self,
@@ -803,7 +980,17 @@ class Caster:
         cfg = conn_conf.bulk or BulkConfig()
         ledger = open_staging(staging_dir, "bulk")
         self._stage(
-            registry, conn_conf, ingestion_params, allowed_resource_names, ledger
+            registry,
+            conn_conf,
+            ingestion_params,
+            allowed_resource_names,
+            ledger,
+            self._stager_for(
+                self.schema,
+                conn_conf.connection_type,
+                staging_dir,
+                allowed_resource_names,
+            ),
         )
         counts = fold_staged(
             staging_dir,
@@ -832,7 +1019,17 @@ class Caster:
         cfg = conn_conf.bulk or BulkConfig()
         ledger = open_staging(staging_dir, "sync")
         self._stage(
-            registry, conn_conf, ingestion_params, allowed_resource_names, ledger
+            registry,
+            conn_conf,
+            ingestion_params,
+            allowed_resource_names,
+            ledger,
+            self._stager_for(
+                self.schema,
+                conn_conf.connection_type,
+                staging_dir,
+                allowed_resource_names,
+            ),
         )
         counts = fold_staged(staging_dir, ledger, cfg, dense_ids=False)
         owner_runs = self._group(staging_dir, counts, ledger, allowed_resource_names)
@@ -856,27 +1053,89 @@ class Caster:
             if allowed_resource_names is None or r.name in allowed_resource_names
         ]
 
-    def _stage(
+    def _ingest_tables(
         self,
         registry: DataSourceRegistry,
         conn_conf: DBConfig,
         ingestion_params: IngestionParams,
         allowed_resource_names: set[str] | None,
-        ledger: Any,
-    ) -> None:
-        """Cast every batch into the staging directory, unless it is staged."""
-        from graflo.hq.bulk.ledger import Phase
+        *,
+        rebuild: bool,
+    ) -> str:
+        """Stage, fold with the parent version, group, then write a new version; its id."""
+        from graflo.hq.tables.store import TablesStore
+        from graflo.hq.tables.writer import VersionWriter
+
+        in_scope = self._in_scope(allowed_resource_names)
+        with VersionWriter(
+            TablesStore(cast("GraphTablesConfig", conn_conf).root),
+            self.schema,
+            authored=self._authored_schema,
+            staging_dir=cast(Path, ingestion_params.staging_dir),
+            resumable=True,
+            rebuild=rebuild,
+            kind="bulk",
+            scope=_run_scope(registry, in_scope),
+            bulk=conn_conf.bulk,
+            owners=owned_edges(in_scope),
+            lease_seconds=cast("GraphTablesConfig", conn_conf).lease_seconds,
+        ) as writer:
+            writer.fill(
+                _CastSource(self, registry, ingestion_params, allowed_resource_names)
+            )
+            self._group(
+                writer.staging_dir, writer.fold(), writer.ledger, allowed_resource_names
+            )
+            return writer.commit().id
+
+    def _stager_for(
+        self,
+        schema: Schema,
+        flavor: Any,
+        staging_dir: Path,
+        allowed_resource_names: set[str] | None,
+        *,
+        version: bool = False,
+    ) -> Stager:
         from graflo.hq.bulk.stage import Stager
+
+        return Stager(
+            schema,
+            WriteContext.for_flavor(schema, flavor),
+            staging_dir,
+            owned_edges(self._in_scope(allowed_resource_names)),
+            version=version,
+        )
+
+    def _stage(
+        self,
+        registry: DataSourceRegistry,
+        conn_conf: DBConfig | None,
+        ingestion_params: IngestionParams,
+        allowed_resource_names: set[str] | None,
+        ledger: Any,
+        stager: Stager,
+    ) -> None:
+        """Cast every batch into the staging directory with *stager*, unless it is staged."""
+        from graflo.hq.bulk.ledger import Phase
 
         if ledger.has(Phase.STAGED):
             return
-        ctx = WriteContext.for_flavor(self.schema, conn_conf.connection_type)
-        self._stager = Stager(
-            self.schema,
-            ctx,
-            cast(Path, ingestion_params.staging_dir),
-            owned_edges(self._in_scope(allowed_resource_names)),
+        self._cast_into(
+            stager, registry, conn_conf, ingestion_params, allowed_resource_names
         )
+        ledger.mark(Phase.STAGED)
+
+    def _cast_into(
+        self,
+        stager: Stager,
+        registry: DataSourceRegistry,
+        conn_conf: DBConfig | None,
+        ingestion_params: IngestionParams,
+        allowed_resource_names: set[str] | None,
+    ) -> None:
+        """Cast every batch into *stager*'s staging directory."""
+        self._stager = stager
         try:
             asyncio.run(
                 self.ingest_data_sources(
@@ -888,7 +1147,6 @@ class Caster:
             )
         finally:
             self._stager = None
-        ledger.mark(Phase.STAGED)
 
     def _group(
         self,
@@ -913,7 +1171,7 @@ class Caster:
 
     def validate_run(
         self,
-        target_db_config: DBConfig,
+        target_db_config: DBConfig | None,
         bindings: Bindings,
         ingestion_params: IngestionParams,
     ) -> set[str] | None:
@@ -923,7 +1181,14 @@ class Caster:
         Raises on a reference ``ingestion_params.strict_references`` refuses.
         Touches no database, so callers run it before anything that does.
         """
+        _check_target(target_db_config, ingestion_params)
+        assert target_db_config is not None
         db_flavor = target_db_config.connection_type
+        # A run works on its own copies of the schema and the ingestion model:
+        # it points them at its target, builds runtimes on them and registers
+        # dynamic edges in them. The caller's, which other runs may share, are
+        # never changed.
+        self.schema = self.schema.model_copy(deep=True)
         self.schema.db_profile.db_flavor = db_flavor
         self.schema.finish_init()
 
@@ -931,19 +1196,52 @@ class Caster:
             ingestion_params, bindings=bindings
         )
 
+        self.ingestion_model = self.ingestion_model.config_copy()
         self.ingestion_model.finish_init(
             self.schema.core_schema,
             strict_references=ingestion_params.strict_references,
             dynamic_edge_feedback=ingestion_params.dynamic_edges,
             allowed_vertex_names=self._allowed_vertex_names,
             target_db_flavor=db_flavor,
+            # A version holds only identities the source gives: a minted UUID
+            # would differ on every run and break diffs between versions.
+            mint_assigned=not _is_tables(target_db_config),
         )
         self._document_caster = DocumentCaster(self.ingestion_model)
-        if ingestion_params.mode == "bulk":
+        if ingestion_params.mode == "bulk" and _is_tables(target_db_config):
+            self._validate_tables(allowed_resource_names)
+        elif ingestion_params.mode == "bulk":
             self._validate_bulk(target_db_config, allowed_resource_names)
-        if ingestion_params.mode == "sync":
+        elif ingestion_params.mode == "sync":
             self._validate_sync(target_db_config, allowed_resource_names)
         return allowed_resource_names
+
+    def _validate_tables(self, allowed_resource_names: set[str] | None) -> None:
+        """Refuse a bulk run into graph tables that could not complete, before anything is read.
+
+        It stages and folds as a bulk run does, reading nothing stored while
+        it ingests, so it refuses what a bulk run refuses for that reason:
+        steps that look up stored vertices. An upsert run into graph tables
+        reads its own writes and refuses none of them.
+
+        Raises:
+            MissingExtraError: The ``bulk`` extra is not installed.
+            ValueError: A resource in scope reads the target while ingesting.
+        """
+        from graflo.hq.bulk import _deps
+        from graflo.hq.bulk.refusals import bulk_refusals
+
+        _deps.require()
+        reasons = bulk_refusals(
+            self.schema,
+            self.ingestion_model,
+            None if allowed_resource_names is None else sorted(allowed_resource_names),
+        )
+        if reasons:
+            raise ValueError(
+                "a graph-tables version cannot hold what reads a target while "
+                "ingesting: " + "; ".join(reasons)
+            )
 
     def _validate_sync(
         self, target_db_config: DBConfig, allowed_resource_names: set[str] | None

@@ -10,6 +10,7 @@ survive the relabel.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
 from typing import Literal
 
 import pytest
@@ -40,7 +41,9 @@ from graflo.architecture.evolution.naming_graph import (
     naming_table,
     suggest_merge_op,
 )
+from graflo.architecture.evolution.ops.accept import accept_of
 from graflo.architecture.evolution.preview import preview_merge
+from graflo.architecture.refusal import RefusalKind
 from graflo.hq.document_caster import DocumentCaster
 from graflo.hq.ingestion_parameters import IngestionParams
 
@@ -140,7 +143,7 @@ def _devices_manifest(*, gauges: bool = False) -> GraphManifest:
 
 _VOCABULARY = CanonicalMap(
     vertices={"Press": "Machine", "Lathe": "Machine", "Bench": "Machine"},
-    allow_merges=True,
+    accept=accept_of("map-merge"),
 )
 
 #: Class-specific triage: each member derives its match key from its own
@@ -993,13 +996,12 @@ class TestAVocabularyAcknowledgesItsOwnMerges:
         return manifest
 
     def test_a_self_relation_needs_the_map_to_accept_it(self) -> None:
-        def op(**flags: bool) -> MergeManifestsOp:
+        def op(*accepted: RefusalKind) -> MergeManifestsOp:
             return MergeManifestsOp(
                 canonical_maps={
                     "left": CanonicalMap(
                         vertices={"Engine": "Part", "Pump": "Part"},
-                        allow_merges=True,
-                        **flags,
+                        accept=accept_of("map-merge", *accepted),
                     )
                 }
             )
@@ -1007,7 +1009,7 @@ class TestAVocabularyAcknowledgesItsOwnMerges:
         with pytest.raises(ValueError, match="self-relation"):
             merge_manifests(self._parts(), _customers("Customer"), op())
         union = merge_manifests(
-            self._parts(), _customers("Customer"), op(allow_self_relations=True)
+            self._parts(), _customers("Customer"), op("self-relation")
         )
         assert _vertex_set(union) == {"Part", "Customer"}
 
@@ -1017,7 +1019,7 @@ class TestAVocabularyAcknowledgesItsOwnMerges:
 # --------------------------------------------------------------------------- #
 
 
-_Allow = Literal["self_relations", "observation_fusion"]
+_Accept = Literal["self-relation", "observation-fusion"]
 
 
 def _two_pairs() -> GraphManifest:
@@ -1054,7 +1056,7 @@ def _two_pairs() -> GraphManifest:
 class TestAnAcknowledgementIsPerGroup:
     @staticmethod
     def _op(
-        first: list[_Allow], second: list[_Allow], **map_flags: bool
+        first: list[_Accept], second: list[_Accept], map_accept: Sequence[_Accept] = ()
     ) -> MergeManifestsOp:
         return MergeManifestsOp(
             vertex_equivalences=[
@@ -1062,16 +1064,20 @@ class TestAnAcknowledgementIsPerGroup:
                     left=["Engine", "Pump"],
                     right="Motor",
                     into="Motor",
-                    allow=first,
+                    accept=accept_of(*first),
                 ),
                 VertexEquivalence(
                     left=["Valve", "Pipe"],
                     right="Fitting",
                     into="Fitting",
-                    allow=second,
+                    accept=accept_of(*second),
                 ),
             ],
-            canonical_maps={"left": CanonicalMap(**map_flags)} if map_flags else {},
+            canonical_maps=(
+                {"left": CanonicalMap(accept=accept_of(*map_accept))}
+                if map_accept
+                else {}
+            ),
         )
 
     def test_one_groups_allow_does_not_license_the_others(self) -> None:
@@ -1079,7 +1085,7 @@ class TestAnAcknowledgementIsPerGroup:
             merge_manifests(
                 _two_pairs(),
                 _customers("Motor", "Fitting"),
-                self._op(["self_relations"], []),
+                self._op(["self-relation"], []),
             )
 
         (finding,) = excinfo.value.findings
@@ -1088,13 +1094,13 @@ class TestAnAcknowledgementIsPerGroup:
         (repair,) = finding.repairs
         assert repair.kind == "acknowledge"
         assert repair.replaces == 1
-        assert repair.vertex_equivalences[0]["allow"] == ["self_relations"]
+        assert repair.vertex_equivalences[0]["accept"] == ["self-relation"]
 
     def test_each_group_accepting_its_own_merges(self) -> None:
         union = merge_manifests(
             _two_pairs(),
             _customers("Motor", "Fitting"),
-            self._op(["self_relations"], ["self_relations"]),
+            self._op(["self-relation"], ["self-relation"]),
         )
 
         assert _vertex_set(union) == {"Motor", "Fitting"}
@@ -1104,7 +1110,7 @@ class TestAnAcknowledgementIsPerGroup:
             merge_manifests(
                 _two_pairs(),
                 _customers("Motor", "Fitting"),
-                self._op([], [], allow_self_relations=True),
+                self._op([], [], ["self-relation"]),
             )
 
         assert {f.kind for f in excinfo.value.findings} == {"self-relation"}
@@ -1114,7 +1120,7 @@ class TestAnAcknowledgementIsPerGroup:
         preview = preview_merge(
             _two_pairs(),
             _customers("Motor", "Fitting"),
-            self._op(["self_relations"], []),
+            self._op(["self-relation"], []),
             attempt=False,
         )
 
@@ -1195,7 +1201,7 @@ def _links_manifest() -> GraphManifest:
 
 
 _LINKS_VOCABULARY = CanonicalMap(
-    vertices={"Press": "Machine", "Bench": "Machine"}, allow_merges=True
+    vertices={"Press": "Machine", "Bench": "Machine"}, accept=accept_of("map-merge")
 )
 
 
@@ -1217,7 +1223,7 @@ def _links_op(
         "left": list(left),
         "right": "Device",
         "into": "Machine",
-        "allow": ["self_relations"],
+        "accept": ["self-relation"],
         "identity": [_LINKS_MATCH] if identity is None else identity,
         "key_spaces": (
             {"left": {"Press": "press"}, "right": {"Device": "device"}}
@@ -1356,7 +1362,7 @@ class TestAnEdgeResourceReferencesAJoinedMember:
                     "left": {"Press": "press"},
                     "right": {"Device": "device"},
                 },
-                "allow": ["self_relations"],
+                "accept": ["self-relation"],
                 "fallback": "own_key",
             },
         )
@@ -1512,13 +1518,13 @@ def test_merged_types_come_in_the_order_their_equivalences_are_declared() -> Non
                 left=["Valve", "Pipe"],
                 right="Fitting",
                 into="Fitting",
-                allow=["self_relations"],
+                accept=accept_of("self-relation"),
             ),
             VertexEquivalence(
                 left=["Engine", "Pump"],
                 right="Motor",
                 into="Motor",
-                allow=["self_relations"],
+                accept=accept_of("self-relation"),
             ),
         ]
     )

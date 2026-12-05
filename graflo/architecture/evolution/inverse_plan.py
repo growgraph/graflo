@@ -74,12 +74,12 @@ declared, which is the default and needs nothing."""
 #: edges contradict keeps the schema from loading; then what the schema lacks;
 #: then what the pipelines lack.
 _REPAIR_ORDER = (
-    "symmetric_on_directed",
-    "undirected_not_symmetric",
-    "partial_endpoint_pairs",
-    "property_drift",
-    "unfed_inverse",
-    "idle_emit_inverse",
+    "symmetric-on-directed",
+    "undirected-not-symmetric",
+    "partial-endpoint-pairs",
+    "property-drift",
+    "unfed-inverse",
+    "idle-emit-inverse",
 )
 
 
@@ -466,20 +466,20 @@ def _materialized_candidates(
 
 def _repair_ops(finding: InverseFinding) -> list[ManifestOp]:
     """The ops that propagate what *finding* says is missing."""
-    if finding.kind == "symmetric_on_directed":
+    if finding.kind == "symmetric-on-directed":
         return [SetEdgeDirectedOp(edges=_selectors(finding.edges), directed=False)]
-    if finding.kind == "undirected_not_symmetric":
+    if finding.kind == "undirected-not-symmetric":
         return [DeclareEdgeInversesOp(symmetric=list(finding.relations))]
-    if finding.kind == "partial_endpoint_pairs":
+    if finding.kind == "partial-endpoint-pairs":
         return [AddInverseEdgesOp(relations=[finding.relations[0]])]
-    if finding.kind == "property_drift":
+    if finding.kind == "property-drift":
         additions = {
             relation: list(names)
             for relation, names in finding.detail.get("missing", {}).items()
             if names
         }
         return [AddEdgePropertiesOp(additions=additions)] if additions else []
-    if finding.kind in ("unfed_inverse", "idle_emit_inverse"):
+    if finding.kind in ("unfed-inverse", "idle-emit-inverse"):
         steps: dict[str, list[EdgeStepRef]] = {}
         for address in finding.steps:
             steps.setdefault(address.resource, []).append(
@@ -488,7 +488,7 @@ def _repair_ops(finding: InverseFinding) -> list[ManifestOp]:
         if not steps:
             return []
         return [
-            SetInverseEmissionOp(steps=steps, enabled=finding.kind == "unfed_inverse")
+            SetInverseEmissionOp(steps=steps, enabled=finding.kind == "unfed-inverse")
         ]
     return []
 

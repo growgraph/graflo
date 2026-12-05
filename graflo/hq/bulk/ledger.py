@@ -24,6 +24,7 @@ class Phase(StrEnum):
     STAGED = "staged"
     FOLDED = "folded"
     GROUPED = "grouped"
+    TABLED = "tabled"
     BEGINNING = "beginning"
     BEGUN = "begun"
     EDGES_PREPARED = "edges_prepared"

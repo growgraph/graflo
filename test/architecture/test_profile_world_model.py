@@ -154,14 +154,15 @@ def test_unrecognised_namespace_warns_rather_than_failing():
 # --- 2. declared identity ---------------------------------------------------
 
 
-def test_blank_identity_fails():
+def test_blank_identity_warns():
+    """A blank key is derived from its record: stable, but re-keyed by an edit."""
     config = _conformant()
     asset = _vertex(config, "Asset")
     del asset["identity"]
     asset["blank"] = True
     result = _assertion(check_manifest_config(config), "declared-identity")
-    assert result.status == "fail"
-    assert "blank" in result.findings[0].message
+    assert result.status == "warn"
+    assert "derived from the record" in result.findings[0].message
 
 
 def test_identity_from_all_properties_fallback_fails():

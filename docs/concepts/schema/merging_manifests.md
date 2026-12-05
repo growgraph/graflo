@@ -169,7 +169,7 @@ chain (`{A: B, B: C}`) or swap (`{A: B, B: A}`); a map with a chain is refused
 when it is loaded. A chain or a swap inside one union is written with
 `renames`, see [Reusing a name](#reusing-a-name). Two sources with one canonical
 name (`{Asset: Machine, Equipment: Machine}`) merge two types, so the map must
-say `allow_merges: true`.
+say `accept: [map-merge]`.
 
 ### How the merged name is found
 
@@ -263,7 +263,7 @@ pruning a map is a change you can review. In Python the same two are
 
 In a union, a dangling entry is refused, and one refusal lists every dangling
 entry, because a misspelled type has the same shape. Set
-`allow_dangling_entries: true` on the map, or on the op for all maps, when a
+`accept: [dangling-entry]` on the map, or on the op for all maps, when a
 shared vocabulary is deliberately broader than the manifest; the entries are
 then dropped and logged. An entry whose source is absent and whose target is
 already present on that side is taken as already applied, and logged.
@@ -291,7 +291,7 @@ vertex_equivalences:
 | `identity` | The merged type's key, as ordered branches, when you declare it; see [Keying the merged type](#keying-the-merged-type) |
 | `derive_at` | Per resource, the pipeline level its derivations run at, needed only when the resource produces the type at more than one level |
 | `retire` | What becomes of each member's own key once the type is re-keyed: `demote` (default) or `keep` |
-| `allow` | Consequences of this merge it accepts: `self_relations`, `observation_fusion` |
+| `accept` | Consequences of this merge it accepts: `self-relation`, `observation-fusion`; see [Accepting a refusal](#accepting-a-refusal) |
 
 Properties with the same spelling on every member become one property without
 any declaration. A property equivalence is needed only to rename, and it takes
@@ -317,28 +317,28 @@ vertex_equivalences:
 ```
 
 Listing them is the declaration. Two consequences need a word of their own on
-the equivalence, under `allow`. An edge between two members becomes an edge
+the equivalence, under `accept`. An edge between two members becomes an edge
 from a type to itself: the union refuses that unless the equivalence says
-`allow: [self_relations]`. And when one resource produces two members from the
+`accept: [self-relation]`. And when one resource produces two members from the
 same record at the same pipeline level, both land on one merged vertex: the
-union refuses that unless it says `allow: [observation_fusion]`. Steps with
+union refuses that unless it says `accept: [observation-fusion]`. Steps with
 distinct [roles](../glossary.md#role) keep their records apart and need neither.
-An `allow` covers its own group only, never another group of the same side.
+An equivalence's `accept` covers its own group only, never another group of the same side.
 A merge a canonical map makes is acknowledged on the map:
-`allow_self_relations: true`, `allow_observation_fusion: true`. Such a flag
+`accept: [self-relation, observation-fusion]`. Such an entry
 covers only the merges that map makes, never an equivalence's.
 
 ### A vocabulary that merges several types
 
 A canonical map may already merge several of a side's types,
-`{Press: Machine, Lathe: Machine, Bench: Machine}` with `allow_merges: true`,
+`{Press: Machine, Lathe: Machine, Bench: Machine}` with `accept: [map-merge]`,
 while an equivalence names only some of them:
 
 ```yaml
 canonical_maps:
     left:
         vertices: {Press: Machine, Lathe: Machine, Bench: Machine}
-        allow_merges: true
+        accept: [map-merge]
 vertex_equivalences:
 -   left: [Press, Lathe]          # or `left: Machine`, for all three
     right: Device
@@ -851,17 +851,46 @@ The merged manifest declares them, as
 would. Declarations either side already carries are kept when they agree.
 Every disagreement is refused at once:
 
-| Disagreement | Forced by `override_relation_semantics: [<relation>]` |
+| Disagreement | Forced by `accept: [{kind: semantics-conflict, subjects: [<relation>]}]` |
 |---|---|
 | a side pairs a vocabulary relation with another inverse | the side's declaration is dropped |
 | the vocabulary says `symmetric`, a side stores the relation directed | the relation's merged edges become undirected |
 | the sides pair one relation differently and no map names it | cannot be forced: declare the pair on a map |
 | the vocabulary pairs a relation a side stores undirected | cannot be forced: an undirected edge already reads both ways |
 
-An override names the vocabulary's relation and is refused when it settles no
+The entry names the vocabulary's relations and is refused when one settles no
 conflict, so a reviewed override cannot outlive its reason. An entry naming no
 relation of either side is a dangling entry, dropped only under
-`allow_dangling_entries`.
+`accept: [dangling-entry]`.
+
+## Accepting a refusal
+
+Some refusals are about a consequence you may want: two types merging into
+one, an edge becoming a self-relation, a vocabulary broader than the manifest.
+Those are lifted by an `accept` entry on the declaration that causes them,
+naming the refusal kind:
+
+```yaml
+canonical_maps:
+    left:
+        vertices: {Press: Machine, Lathe: Machine}
+        accept: [map-merge]
+accept:
+-   dangling-entry
+-   {kind: semantics-conflict, subjects: [owned_by], reason: the vocabulary wins}
+```
+
+An entry is a kind, or a mapping with `kind`, optional `subjects` and an
+optional `reason`. Without `subjects` it accepts every refusal of its kind at
+that place; with them, only the refusals about those names (the merged name
+for a merge's consequences, the map's source name for a dangling entry, the
+relation for a semantics conflict). A `semantics-conflict` entry must name its
+relations. Each place accepts only the kinds it can refuse; [Refusal
+kinds](refusal_kinds.md) lists every kind, how it is lifted, and where an
+`accept` entry may name it.
+
+Every other refusal is settled by a declaration or a change to a side, never
+accepted.
 
 ## References across a union
 
@@ -933,7 +962,7 @@ declarations that would settle it, safest first. The refusal also prints the
 | `incomplete`, `name-collision` | a type a map sends onto a group's name, or a name both sides carry | add the declaration its completion prints; `MergeNamingIncompleteError` |
 | `near-collision` | two spellings of one name | declare an equivalence, or `prefix_right` |
 | `identity-disagreement`, `identity-coverage` | two equivalences of one group declaring `identity`, or a member no key can be derived for | keep one `identity`; add the key source the repair carries |
-| `self-relation`, `observation-fusion` | a group's merge turns an edge into a self-relation, or fuses two members one record produces | accept it with `allow` on the equivalence, or the flag on the map; see [Several types on one side](#several-types-on-one-side) |
+| `self-relation`, `observation-fusion` | a group's merge turns an edge into a self-relation, or fuses two members one record produces | accept it with `accept` on the equivalence, or on the map; see [Several types on one side](#several-types-on-one-side) |
 | `unknown-property`, `property-rename-collision`, `property-disagreement`, `property-retarget` | a property rename naming a missing field, folding two, disagreeing with the map, or renaming an attribute the map established | fix the rename |
 
 A finding that an addition settles, such as a name both sides carry, is
@@ -1072,7 +1101,7 @@ equivalence has only a members view.
 
 `summary.md` has one section per equivalence: its position in the op
 (`vertex_equivalences[0]`), the members it declares and those a vocabulary
-joins, `allow`, the identity in words, each lookup, the findings, and each
+joins, what it accepts, the identity in words, each lookup, the findings, and each
 figure with a caption. `index.json` holds the same as data, plus the outcome
 and the findings no equivalence holds.
 

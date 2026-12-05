@@ -626,7 +626,7 @@ class TestIrreversible:
             {
                 "op": "canonicalize",
                 "vertices": {"order": "party", "party": "party"},
-                "allow_merges": True,
+                "accept": ["map-merge"],
             }
         )
 
@@ -708,7 +708,7 @@ class TestInvertSequence:
                     "op": "merge_vertices",
                     "sources": ["order"],
                     "into": "party",
-                    "allow_self_relations": True,
+                    "accept": ["self-relation"],
                 }
             ),
         ]

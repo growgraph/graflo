@@ -1,13 +1,16 @@
 """Fold staged runs by identity in DuckDB: one row per vertex and per edge.
 
-The rules are the upsert's, applied once to the whole load (the file backend's
-read-side fold applies the same ones):
+The rules are the upsert's, applied once to the whole load:
 
 - per field, the value of the latest row (largest ``seq``) that carries it; a
   field a later row lacks keeps its earlier value;
 - ``merge: union`` fields take the members of every row in ``seq`` order, each
-  once, nulls dropped;
-- an edge's endpoint documents fold the same way as its properties.
+  once, nulls dropped, from the latest row whose ``replace`` names the field
+  (the row's members replace the earlier ones), or from the first;
+- an edge's endpoint documents fold the same way as its properties;
+- a staged delete (``deleted``: ``key``, or ``pair`` for every edge between
+  two endpoints) drops the rows it covers staged before it, and a deleted
+  vertex drops its edges staged before it; rows staged after a delete stand.
 
 Rows whose key occurs once pass through; only repeated keys are exploded into
 one row per field and reduced. Edges whose endpoint is not a folded vertex are
@@ -44,6 +47,8 @@ class RunCounts(BaseModel):
     staged: int
     folded: int
     rejected: int
+    deleted: int = 0
+    """Rows a staged delete dropped, the deletes themselves included."""
     dense: tuple[int, int] | None = None
     buckets: int | None = None
     """Buckets per endpoint of an edge run split into cells."""
@@ -115,19 +120,37 @@ def fold(
         edge_runs = [(s, t) for s, t in runs if t.kind == "edge"]
         counts: list[RunCounts] = []
         key_tables: dict[str, str] = {}
+        delete_tables: dict[str, str] = {}
         offset = 0
         for index, (slot, run) in enumerate(vertex_runs):
             table = f"vk{index}"
             result = _fold_vertices(
-                con, root, slot, run, table, offset if dense_ids else None
+                con,
+                root,
+                slot,
+                run,
+                table,
+                offset if dense_ids else None,
+                deletes=f"vd{index}",
             )
             if dense_ids:
                 offset += result.folded
             key_tables[str(run.name)] = table
+            if result.deleted:
+                delete_tables[str(run.name)] = f"vd{index}"
             counts.append(result)
         for slot, run in edge_runs:
             counts.append(
-                _fold_edges(con, root, slot, run, key_tables, dense_ids, edge_buckets)
+                _fold_edges(
+                    con,
+                    root,
+                    slot,
+                    run,
+                    key_tables,
+                    delete_tables,
+                    dense_ids,
+                    edge_buckets,
+                )
             )
     finally:
         con.close()
@@ -146,10 +169,31 @@ def _fold_vertices(
     run: RunType,
     table: str,
     dense_offset: int | None,
+    *,
+    deletes: str,
 ) -> RunCounts:
     staged = _load(
-        con, root, slot, {"seq": "BIGINT[]", "key": "VARCHAR", "doc": "JSON"}
+        con,
+        root,
+        slot,
+        {
+            "seq": "BIGINT[]",
+            "key": "VARCHAR",
+            "doc": "JSON",
+            "deleted": "VARCHAR",
+            "replace": "VARCHAR[]",
+        },
     )
+    con.execute(
+        f"CREATE OR REPLACE TABLE {deletes} AS "
+        "SELECT key, max(seq) AS t FROM r WHERE deleted = 'key' GROUP BY key"
+    )
+    con.execute(
+        f"""CREATE OR REPLACE TABLE r AS SELECT r.* EXCLUDE (deleted) FROM r
+        LEFT JOIN {deletes} d ON d.key = r.key
+        WHERE r.deleted IS NULL AND (d.t IS NULL OR r.seq > d.t)"""
+    )
+    deleted = staged - _count(con, "r")
     _fold_table(con, ["doc"], run.union, extra=[])
     dense = (
         f", row_number() OVER (ORDER BY key) - 1 + {dense_offset} AS dense"
@@ -173,6 +217,7 @@ def _fold_vertices(
         staged=staged,
         folded=folded,
         rejected=_staged_rejects(con, root, slot),
+        deleted=deleted,
         dense=(dense_offset, dense_offset + folded)
         if dense_offset is not None
         else None,
@@ -188,6 +233,7 @@ def _fold_edges(
     slot: str,
     run: RunType,
     key_tables: dict[str, str],
+    delete_tables: dict[str, str],
     dense_ids: bool,
     edge_buckets: int | None,
 ) -> RunCounts:
@@ -200,12 +246,15 @@ def _fold_edges(
         "source": "JSON",
         "target": "JSON",
         "doc": "JSON",
+        "deleted": "VARCHAR",
+        "replace": "VARCHAR[]",
     }
     staged = _load(con, root, slot, columns)
+    assert run.edge_id is not None
+    deleted = staged - _drop_deleted_edges(con, run.edge_id, delete_tables)
     _fold_table(
         con, ["source", "target", "doc"], run.union, extra=["skey", "tkey", "okey"]
     )
-    assert run.edge_id is not None
     source_type, target_type, _ = run.edge_id
     src = key_tables.get(source_type)
     tgt = key_tables.get(target_type)
@@ -261,8 +310,48 @@ def _fold_edges(
         staged=staged,
         folded=folded,
         rejected=_staged_rejects(con, root, slot) + missing,
+        deleted=deleted,
         buckets=edge_buckets or None,
     )
+
+
+def _drop_deleted_edges(
+    con: Any, edge_id: tuple[str, str, str | None], delete_tables: dict[str, str]
+) -> int:
+    """Drop the edge rows of table ``r`` a staged delete covers; the rows left.
+
+    An edge delete covers the rows of its key (``key``) or of its endpoint
+    pair (``pair``) staged before it; a vertex delete, the rows of its edges
+    staged before it. The deletes themselves are dropped.
+    """
+    source_type, target_type, _ = edge_id
+    by_key = (
+        "LEFT JOIN (SELECT key, max(seq) AS t FROM r WHERE deleted = 'key' "
+        "GROUP BY key) dk ON dk.key = r.key"
+    )
+    by_pair = (
+        "LEFT JOIN (SELECT skey, tkey, max(seq) AS t FROM r WHERE deleted = 'pair' "
+        "GROUP BY skey, tkey) dp ON dp.skey = r.skey AND dp.tkey = r.tkey"
+    )
+    joins = [by_key, by_pair]
+    kept = [
+        "r.deleted IS NULL",
+        "(dk.t IS NULL OR r.seq > dk.t)",
+        "(dp.t IS NULL OR r.seq > dp.t)",
+    ]
+    for alias, vertex, column in (
+        ("ds", source_type, "skey"),
+        ("dt", target_type, "tkey"),
+    ):
+        table = delete_tables.get(vertex)
+        if table is not None:
+            joins.append(f"LEFT JOIN {table} {alias} ON {alias}.key = r.{column}")
+            kept.append(f"({alias}.t IS NULL OR r.seq > {alias}.t)")
+    con.execute(
+        f"""CREATE OR REPLACE TABLE r AS SELECT r.* EXCLUDE (deleted) FROM r
+        {" ".join(joins)} WHERE {" AND ".join(kept)}"""
+    )
+    return _count(con, "r")
 
 
 # -- the fold -----------------------------------------------------------------
@@ -274,10 +363,16 @@ def _fold_table(
     """Fold table ``r`` into table ``folded`` (``key``, *extra*, *parts*).
 
     *parts* are JSON objects folded field by field; *union* names fields of the
-    ``doc`` part. *extra* columns are functions of the key.
+    ``doc`` part. A row's ``replace`` names union fields its members replace:
+    the union starts again from the latest such row. *extra* columns are
+    functions of the key.
     """
     union_set = "[" + ", ".join(_lit(f) for f in union) + "]::VARCHAR[]"
-    is_union = f"(part = 'doc' AND list_contains({union_set}, field))"
+
+    def is_union(at: str = "") -> str:
+        """Whether a ``long`` row (aliased *at*) holds a union field of ``doc``."""
+        return f"({at}part = 'doc' AND list_contains({union_set}, {at}field))"
+
     con.execute(
         "CREATE OR REPLACE TABLE g AS SELECT key, count(*) AS n FROM r GROUP BY key"
     )
@@ -287,8 +382,9 @@ def _fold_table(
     )
     exploded = " UNION ALL ".join(
         f"""SELECT key, seq, {_lit(p)} AS part, e.key AS field,
-               coalesce(e.value, 'null'::JSON) AS value
-            FROM (SELECT key, seq, unnest(map_entries({p}::MAP(VARCHAR, JSON))) AS e
+               coalesce(e.value, 'null'::JSON) AS value, replace
+            FROM (SELECT key, seq, replace,
+                         unnest(map_entries({p}::MAP(VARCHAR, JSON))) AS e
                   FROM m)"""
         for p in parts
     )
@@ -296,18 +392,24 @@ def _fold_table(
     con.execute(
         f"""CREATE OR REPLACE TABLE fields AS
         SELECT key, part, field, arg_max(value, seq) AS value
-        FROM long WHERE NOT {is_union} GROUP BY key, part, field"""
+        FROM long WHERE NOT {is_union()} GROUP BY key, part, field"""
     )
     if union:
         con.execute(
             f"""INSERT INTO fields
             WITH present AS (
-                SELECT DISTINCT key, field FROM long WHERE {is_union}
+                SELECT DISTINCT key, field FROM long WHERE {is_union()}
+            ), resets AS (
+                SELECT key, field, max(seq) AS since FROM long
+                WHERE {is_union()} AND list_contains(coalesce(replace, []), field)
+                GROUP BY key, field
             ), exploded AS (
                 SELECT key, field, seq, generate_subscripts(arr, 1) AS idx,
                        unnest(arr) AS member
-                FROM (SELECT key, field, seq, value::JSON[] AS arr
-                      FROM long WHERE {is_union})
+                FROM (SELECT l.key, l.field, l.seq, l.value::JSON[] AS arr
+                      FROM long l LEFT JOIN resets USING (key, field)
+                      WHERE {is_union("l.")}
+                        AND (resets.since IS NULL OR l.seq >= resets.since))
             ), firsts AS (
                 SELECT key, field, member, min(list_append(seq, idx)) AS pos
                 FROM exploded WHERE member IS NOT NULL

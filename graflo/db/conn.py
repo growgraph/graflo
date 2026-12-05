@@ -85,6 +85,7 @@ from graflo.onto import (
 
 if TYPE_CHECKING:
     from graflo.architecture.graph_types import EdgeId
+    from graflo.architecture.tables.manifest import RunScope
     from graflo.db.edge_direction_support import EdgeDirectionDiagnostic
 
 logger = logging.getLogger(__name__)
@@ -163,7 +164,7 @@ class ConnectionCapability(Enum):
     SYNC = "supports_sync"
     QUERY_TIMEOUT = "supports_query_timeout"
     EDGE_TARGET_READ = "supports_edge_target_read"
-    SINGLE_VALUED_FOLD = "supports_single_valued_fold"
+    UNION_REPLACE = "supports_union_replace"
 
     @property
     def label(self) -> str:
@@ -186,8 +187,8 @@ class ConnectionCapability(Enum):
             ConnectionCapability.EDGE_TARGET_READ: (
                 "reading the stored targets of a source's edges"
             ),
-            ConnectionCapability.SINGLE_VALUED_FOLD: (
-                "folding a single-valued relation on read"
+            ConnectionCapability.UNION_REPLACE: (
+                "replacing a union-merged field on upsert"
             ),
         }[self]
 
@@ -346,10 +347,9 @@ class Connection(abc.ABC):
     #: it lets a writer keep a ``merge: replace`` edge single-valued, and it
     #: lets a writer refuse an ``exclusive`` edge's second target.
     supports_edge_target_read: ClassVar[bool] = False
-    #: Keeps a ``merge: replace`` edge single-valued without deleting: reads
-    #: fold its records to one per source (the last, or the first when
-    #: ``exclusive``). An append-only store declares it instead of deleting.
-    supports_single_valued_fold: ClassVar[bool] = False
+    #: An upsert replaces a ``merge: union`` field the call leaves out of
+    #: ``union_fields``, so a union field can shrink (a relabel).
+    supports_union_replace: ClassVar[bool] = False
 
     def __init__(self):
         """Initialize the connection."""
@@ -405,6 +405,15 @@ class Connection(abc.ABC):
     @abc.abstractmethod
     def close(self):
         """Close the database connection."""
+
+    def abandon(self) -> None:
+        """Drop what a failed block of work left pending, before the connection closes.
+
+        Called when the block using the connection raised. A no-op unless the
+        backend holds writes until the connection closes, as a graph-tables
+        store does for writes made outside a run: those are then dropped
+        rather than kept.
+        """
 
     def reset_after_use(self) -> None:
         """End whatever a unit of work left open, before the connection is reused.
@@ -483,6 +492,40 @@ class Connection(abc.ABC):
             create_namespace: Whether namespace creation is allowed. Backends use
                 this during recreate to decide if the graph/db shell may be dropped.
         """
+
+    # -- runs ------------------------------------------------------------------
+
+    def begin_run(
+        self,
+        schema: Schema,
+        *,
+        rebuild: bool = False,
+        scope: "RunScope | None" = None,
+    ) -> None:
+        """Start a run of writes that :meth:`end_run` finishes.
+
+        A database writes as it goes and needs none: the default does nothing.
+        A backend that keeps versions (graph tables) collects the run's writes
+        and deletes and commits them as one version. Runs nest: the outermost
+        :meth:`end_run` finishes.
+
+        Args:
+            schema: The schema the run writes under, as authored.
+            rebuild: The run writes the whole graph, on no earlier version.
+            scope: What the run covers, which a version records.
+        """
+
+    def checkpoint_run(self) -> str | None:
+        """Commit the open run's writes so far and go on; the version committed, if any."""
+        return None
+
+    def end_run(self, *, commit: bool) -> str | None:
+        """Finish the run :meth:`begin_run` started; the version it committed, if any.
+
+        Args:
+            commit: Keep the run's writes; ``False`` drops them (the run failed).
+        """
+        return None
 
     # -- bulk load (graflo.db.bulk) -------------------------------------------
 
@@ -1227,6 +1270,29 @@ class Connection(abc.ABC):
                 return str(value)
         return None
 
+    def fetch_vertices_at(
+        self,
+        class_name: str,
+        identity_fields: Sequence[str],
+        addresses: Sequence[str],
+        **kwargs: Any,
+    ) -> list[dict[str, Any]]:
+        """The documents of *class_name* at *addresses*, as :meth:`vertex_address` gives them.
+
+        The default matches the first identity field, the address of most
+        backends; a backend that composes its address from every identity
+        field overrides both methods.
+        """
+        if not identity_fields or not addresses:
+            return []
+        leaves = [
+            {"field": identity_fields[0], "cmp_operator": "==", "value": address}
+            for address in dict.fromkeys(addresses)
+        ]
+        # One value is a bare leaf: ``FilterExpression`` refuses a one-member OR.
+        filters = leaves[0] if len(leaves) == 1 else {"OR": leaves}
+        return list(self.fetch_docs(class_name, filters=filters, **kwargs) or [])
+
     def graph_neighbors(
         self,
         vertex_type: str,
@@ -1657,4 +1723,64 @@ class Connection(abc.ABC):
         """
         raise NotImplementedError(
             f"fetch_all_edges is not implemented for {type(self).__name__}"
+        )
+
+    def iter_docs(
+        self, class_name: str, *, page_size: int
+    ) -> Iterator[list[dict[str, Any]]]:
+        """Every document of a vertex type, in pages of at most *page_size*.
+
+        The documents are those :meth:`fetch_all_docs` returns. This default
+        reads the whole type first; a backend that can read it in pages
+        overrides it, so memory is bounded by a page.
+        """
+        yield from batched(self.fetch_all_docs(class_name), page_size)
+
+    def iter_edges(
+        self,
+        source_class: str,
+        target_class: str,
+        relation_name: str | None,
+        *,
+        match_keys_source: tuple[str, ...] | None = None,
+        match_keys_target: tuple[str, ...] | None = None,
+        collection_name: str | None = None,
+        page_size: int,
+    ) -> Iterator[list[list[dict[str, Any]]]]:
+        """Every edge between two vertex types, in pages of at most *page_size*.
+
+        The rows are those :meth:`fetch_all_edges` returns; the default reads
+        them all first, as :meth:`iter_docs` does.
+        """
+        yield from batched(
+            self.fetch_all_edges(
+                source_class,
+                target_class,
+                relation_name,
+                match_keys_source=match_keys_source,
+                match_keys_target=match_keys_target,
+                collection_name=collection_name,
+            ),
+            page_size,
+        )
+
+    def edge_relations(
+        self,
+        source_class: str,
+        target_class: str,
+        *,
+        collection_name: str | None = None,
+    ) -> list[str | None]:
+        """The relation names stored for edges between two vertex types, sorted.
+
+        Names as the database stores them, every relation between the two
+        types; ``None`` where an edge is stored with no relation. An export
+        reads it for an edge whose relation is read from the data.
+
+        Raises:
+            NotImplementedError: The backend cannot list them.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} cannot list the relations stored between "
+            f"{source_class} and {target_class}"
         )

@@ -1,7 +1,7 @@
 """The ``graflo`` command: one umbrella over the verbs.
 
 The package shipped ten flat console scripts (``ingest``, ``migrate_schema``,
-``plot_manifest``, …) with no shared entry point, so there was nowhere for a
+``manage_dbs``, …) with no shared entry point, so there was nowhere for a
 git-shaped verb to live -- ``graflo commit`` had no ``graflo`` to hang off.
 
 This group is that entry point. Existing scripts keep working exactly as they
@@ -34,6 +34,7 @@ from graflo.cli.fmt import fmt as fmt_cmd
 from graflo.cli.inverses import inverses as inverses_cmd
 from graflo.cli.lift import lift as lift_cmd
 from graflo.cli.merge import merge as merge_cmd
+from graflo.cli.tables import tables as tables_group
 from graflo.cli.vocabulary import vocabulary as vocabulary_cmd
 
 
@@ -81,6 +82,10 @@ graflo.add_command(inverses_cmd, name="inverses")
 # applied to one manifest as one plan of primitive ops, in the order the rules need.
 graflo.add_command(vocabulary_cmd, name="vocabulary")
 
+# Graph tables: the graph as versioned Parquet tables. A group, as later verbs
+# (diff, apply, ddl, bundle, export) share the store argument.
+graflo.add_command(tables_group, name="tables")
+
 # Formats a reader without graflo can use: the GSTL JSON Schema, the schema as
 # OWL and SHACL, the manifest as Apache Ossie; and the two simple schema forms,
 # the compact notation and neo4j-graphrag's GraphSchema, both ways.
@@ -105,7 +110,7 @@ def _mount_existing() -> None:
     mounts = {
         "ingest": ("graflo.cli.ingest", "ingest"),
         "migrate-schema": ("graflo.cli.migrate_schema", "migrate_schema"),
-        "plot-manifest": ("graflo.cli.plot_manifest", "plot_manifest"),
+        "plot": ("graflo.cli.plot", "plot"),
         "xml2json": ("graflo.cli.xml2json", "xml2json"),
         "manage-dbs": ("graflo.cli.manage_dbs", "manage_dbs"),
         "manifest-to-rdf": ("graflo.rdf.cli", "manifest_to_rdf"),

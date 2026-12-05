@@ -19,6 +19,7 @@ from graflo.db.postgres.bulk import (
     LOAD_LOG,
     SessionText,
     add_foreign_keys_sql,
+    chunk_table,
     column_text,
     copy_sql,
     csv_text,
@@ -526,3 +527,23 @@ def test_postgres_declares_a_bulk_writer() -> None:
     assert PostgresConnection.supports_bulk_load is True
     assert PostgresConnection.bulk_dense_ids is False
     assert pg_bulk.PostgresBulkMixin in PostgresConnection.__mro__
+
+
+def test_a_relation_read_from_the_data_is_copied_into_its_edge_table() -> None:
+    """Such an edge's relations share one table; each row carries its own."""
+    chunk = BulkEdgeChunk(
+        chunk_id="e:0",
+        source_class="Person",
+        target_class="City",
+        relation_name="visited",
+        match_keys_source=["pid"],
+        match_keys_target=["cid"],
+        collection_name="Person_City_relates_edges",
+        rows=[({"pid": "p1"}, {"cid": "c1"}, {"since": 2001})],
+    )
+
+    columns, rows = edge_copy_rows(chunk, frozenset(), SessionText())
+
+    assert chunk_table(chunk) == "Person_City_relates_edges"
+    assert columns == ["source_id", "target_id", "relation", "since"]
+    assert rows == [["p1", "c1", "visited", "2001"]]

@@ -59,6 +59,13 @@ edges:
     target: department
 ```
 
+To check what you declared, draw it.
+`graflo plot manifest.yaml -o figs --only vertices` writes this figure
+([reading a drawing](../../docs/guides/drawing_a_manifest.md) explains every
+shape and colour):
+
+![Two vertex types, person and department, and one edge from person to department](figs/schema.svg)
+
 ### 2. Say how each file maps onto the graph
 
 The `ingestion_model` block has one resource per kind of file. A resource is a
@@ -87,6 +94,11 @@ says which column fills which property: `id` comes from `person_id`.
 The `departments` resource produces a person and a department from the same
 row. The schema declares an edge between those two types, so GraFlo adds the
 edge.
+
+`--only sources` draws which resource writes which vertex type: `people`
+writes persons, `departments` writes departments and the persons they name.
+
+![The resources people and departments, each linked to the vertex types it writes](figs/sources.svg)
 
 ### 3. Say where the files are
 
@@ -151,6 +163,6 @@ conn_conf = Neo4jConfig.from_docker_env()
 
 - [Records that refer to their own kind](../02-json-self-edges/README.md): edges
   between vertices of the same type.
-- [A graph on disk, without a database](../14-file-backend-export/README.md).
+- [A graph as versioned tables, without a database](../14-graph-tables/README.md).
 - [Creating a manifest](../../docs/getting_started/creating_manifest.md): every
   block of the manifest in detail.

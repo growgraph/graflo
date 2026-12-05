@@ -55,6 +55,7 @@ plugins:
         scripts:
         -   docs/_build/gen_pages.py
         -   docs/_build/gen_examples.py
+        -   docs/_build/gen_refusals.py
 -   literate-nav
 -   table-reader: []
 -   mkdocstrings:
@@ -96,6 +97,7 @@ nav:
         -   Backend indexes: concepts/schema/backend_indexes.md
         -   Manifest evolution: concepts/schema/manifest_evolution.md
         -   Merging manifests: concepts/schema/merging_manifests.md
+        -   Refusal kinds: concepts/schema/refusal_kinds.md
         -   Version control: concepts/schema/versioning.md
         -   Live schema drift: concepts/schema/live_drift.md
         -   Aspects: concepts/schema/aspects.md
@@ -126,6 +128,7 @@ nav:
     -   Graph namespace and schema: guides/graph_namespace_and_schema.md
     -   Graph export and replay: guides/graph_export_and_replay.md
     -   Bulk load: guides/bulk_load.md
+    -   Graph tables: guides/graph_tables.md
     -   Record sync: guides/record_sync.md
     -   API env wiring: guides/api_env_wiring.md
     -   Finding a key for your data: guides/identity_inference.md
@@ -156,8 +159,8 @@ nav:
         -   12 - API sources from environment variables: examples/api-env-config/index.md
     -   Bulk load:
         -   13 - Load a large graph in bulk: examples/bulk-load/index.md
-    -   File backend:
-        -   14 - A graph on disk, without a database: examples/file-backend-export/index.md
+    -   Graph tables:
+        -   14 - A graph as versioned tables, without a database: examples/graph-tables/index.md
     -   Identity:
         -   15 - Find what identifies a record: examples/identity-inference/index.md
         -   16 - Link by an alternative identifier: examples/secondary-identities/index.md

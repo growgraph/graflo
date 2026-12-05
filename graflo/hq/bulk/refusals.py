@@ -19,7 +19,6 @@ def bulk_refusals(
 
     An empty list means every one can.
     """
-    blank = set(schema.core_schema.vertex_config.blank_vertices)
     reasons: list[str] = []
     for config in ingestion_model.resources:
         name = config.name
@@ -48,11 +47,6 @@ def bulk_refusals(
         if runtime.edge_derivation.has_endpoint_matches():
             reasons.append(
                 f"{name}: an edge matches its endpoints by a secondary identity"
-            )
-        produced = runtime.collect_vertex_names() & blank
-        if produced:
-            reasons.append(
-                f"{name}: blank vertices {sorted(produced)} are keyed by the target"
             )
     return reasons
 

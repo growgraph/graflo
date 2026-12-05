@@ -25,8 +25,8 @@ flowchart TD
 ## What you need
 
 - GraFlo installed (`pip install graflo`).
-- No database is needed. The graph is written to a directory, as in
-  [the file backend example (14)](../14-file-backend-export/README.md).
+- No database is needed. The graph is written to disk as graph tables, as in
+  [the graph tables example (14)](../14-graph-tables/README.md).
 
 ## The data
 
@@ -81,6 +81,11 @@ A single fixed list of fields to hash is declared with
 `hash_identity_properties`; a funnel with one branch does the same. Here one
 list is not enough, because no list of fields is filled in on every record.
 
+In the fields figure only `id`, the hash, is the identity. The fields the
+branches read are ordinary properties of `party`:
+
+![party with identity id and the fields email, phone, country, name and dob](figs/fields.svg)
+
 ### 2. See which identifier keys each record
 
 ```bash
@@ -98,8 +103,8 @@ the id the record received.
 uv run python ingest.py
 ```
 
-[`ingest.py`](ingest.py) loads both files into `artifacts/csv-backend`, then
-counts the `party` records written and their distinct ids.
+[`ingest.py`](ingest.py) loads both files into `artifacts/graph`, then counts
+the `party` vertices written.
 
 ## What you should see
 
@@ -127,13 +132,12 @@ every run.
 `ingest.py` prints:
 
 ```text
-Cast dropped 1 'party' document(s) with no value for its identity ['id']. Mark the step lookup_only if the resource only references this vertex.
-party: 7 records, 6 distinct ids
+Cast dropped 1 'party' document(s) with no value for its identity ['id']. Mark the step lookup_only if the resource only references this vertex, or give it find to write onto the vertex a secondary identity finds.
+party: 6 vertices
 ```
 
-The file backend appends records and does not merge them, so Alan's two
-records are both in the files, with the same id. A database stores them as
-one vertex: six `party` vertices in all.
+Alan's two records have the same id, so they are one vertex, as in a
+database: seven records make six `party` vertices.
 
 ## What goes wrong
 

@@ -226,33 +226,6 @@ def test_a_declared_id_receives_the_renamed_digest():
     assert docs[1]["id"] == "own"
 
 
-def test_resolve_blank_edges_prefers_identity_join_over_zip():
-    schema = _build_schema()
-    writer = DBWriter(
-        schema=schema,
-        ingestion_model=_build_ingestion_model(schema),
-        dry=False,
-        max_concurrent=1,
-    )
-    gc = GraphContainer(
-        vertices={
-            "blank_v": [{"id": "b-2"}, {"id": "b-1"}],
-            "target_v": [{"id": "b-1"}, {"id": "b-2"}],
-        },
-        edges={},
-        linear=[],
-    )
-
-    conn_conf = Neo4jConfig(uri="bolt://localhost:7687", username="u", password="p")
-    writer._resolve_blank_edges(gc, conn_conf)
-    edge_id = ("blank_v", "target_v", None)
-    pairs = gc.edges[edge_id]
-
-    assert len(pairs) == 2
-    assert pairs[0][0]["id"] == pairs[0][1]["id"]
-    assert pairs[1][0]["id"] == pairs[1][1]["id"]
-
-
 def test_max_concurrent_bounds_concurrent_write_calls(monkeypatch):
     """One writer instance serves sibling in-flight batches; the semaphore is
     shared, so max_concurrent bounds DB operations across all of them."""
@@ -349,9 +322,9 @@ def _high_water_of_concurrent_writes(
 
 
 def test_the_file_backend_keeps_its_concurrency(monkeypatch, tmp_path):
-    from graflo.connections.graflo_backend import GraFloBackendConfig
+    from graflo.connections.graph_tables import GraphTablesConfig
 
-    conn_conf = GraFloBackendConfig(output_dir=tmp_path)
+    conn_conf = GraphTablesConfig(root=tmp_path)
 
     assert _high_water_of_concurrent_writes(monkeypatch, conn_conf, 4) > 1
 
@@ -1282,7 +1255,7 @@ def test_owner_docs_sharing_an_identity_reach_the_backend_as_one_doc(monkeypatch
 def test_a_resource_less_write_keeps_only_its_explicit_edges(tmp_path):
     """No blank-sibling join without a resource: it would pair unrelated docs."""
     from graflo.architecture.contract.manifest import GraphManifest
-    from graflo.connections.graflo_backend import GraFloBackendConfig
+    from graflo.connections.graph_tables import GraphTablesConfig
     from graflo.db import ConnectionManager
     from graflo.hq.graph_engine import GraphEngine
 
@@ -1308,11 +1281,11 @@ def test_a_resource_less_write_keeps_only_its_explicit_edges(tmp_path):
             },
         }
     )
-    conn_conf = GraFloBackendConfig(output_dir=tmp_path)
+    conn_conf = GraphTablesConfig(root=tmp_path)
     manifest = GraphManifest(
         graph_schema=schema, ingestion_model=IngestionModel(resources=[])
     )
-    GraphEngine(target_db_flavor=DBType.GRAFLO_BACKEND).define_schema(
+    GraphEngine(target_db_flavor=DBType.GRAPH_TABLES).define_schema(
         manifest=manifest, target_db_config=conn_conf
     )
     ingestion_model = IngestionModel(resources=[])
@@ -1389,24 +1362,6 @@ def test_a_connection_is_reset_before_it_is_reused(monkeypatch):
 
     db.reset_after_use.assert_called_once_with()
     writer.close()
-
-
-def test_the_file_backend_opens_a_connection_per_write(monkeypatch, tmp_path):
-    """Its connection flushes the on-disk index on close, which readers need."""
-    from graflo.connections.graflo_backend import GraFloBackendConfig
-
-    writer = _two_relation_writer(max_concurrent=1)
-    opened: list[int] = []
-    closed: list[int] = []
-    monkeypatch.setattr(
-        "graflo.hq.db_writer.ConnectionManager",
-        _slow_manager(_SlowWritesDB(), opened, closed),
-    )
-    conf = GraFloBackendConfig(output_dir=tmp_path)
-
-    asyncio.run(writer._push_edges(_edges("x", "y"), conf))
-
-    assert len(opened) == len(closed) == 2
 
 
 def test_memgraph_writes_one_edge_type_at_a_time(monkeypatch):

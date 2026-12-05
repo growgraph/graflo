@@ -42,6 +42,7 @@ from graflo.architecture.evolution import (
     apply_evolution,
 )
 from graflo.architecture.evolution.ingestion import _widen_router_projection
+from graflo.architecture.evolution.ops.accept import accept_of
 from graflo.architecture.evolution.rewrite import (
     close_routers_in_pipeline,
     evolve_router,
@@ -430,8 +431,7 @@ class TestOps:
             [
                 CanonicalizeOp(
                     vertices={"Line": "Machine", "Machine": "Machine"},
-                    allow_merges=True,
-                    allow_self_relations=True,
+                    accept=accept_of("map-merge", "self-relation"),
                 )
             ],
         )
@@ -449,7 +449,9 @@ class TestOps:
             _manifest(PLANT, PROBE),
             [
                 MergeVerticesOp(
-                    sources=["Machine", "Line"], into="Unit", allow_self_relations=True
+                    sources=["Machine", "Line"],
+                    into="Unit",
+                    accept=accept_of("self-relation"),
                 )
             ],
         )
@@ -467,7 +469,7 @@ class TestOps:
                     MergeVerticesOp(
                         sources=["Machine", "Line"],
                         into="Unit",
-                        allow_self_relations=True,
+                        accept=accept_of("self-relation"),
                     )
                 ],
             )
@@ -548,7 +550,9 @@ class TestOps:
             _manifest(router),
             [
                 MergeVerticesOp(
-                    sources=["Machine", "Line"], into="Unit", allow_self_relations=True
+                    sources=["Machine", "Line"],
+                    into="Unit",
+                    accept=accept_of("self-relation"),
                 )
             ],
         )

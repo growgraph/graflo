@@ -23,21 +23,29 @@ Example:
     ...     conn.execute("FOR doc IN vertex_class RETURN doc")
 """
 
+from __future__ import annotations
+
+from collections.abc import Generator
+from contextlib import contextmanager
 from types import TracebackType
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from graflo.connections.onto import TARGET_DATABASES, DBConfig
 from graflo.db.arango.conn import ArangoConnection
 from graflo.db.conn import ConnectionCapability
 from graflo.db.falkordb.conn import FalkordbConnection
 from graflo.db.grafeo.conn import GrafeoConnection
-from graflo.db.graflo_backend.connection import GraFloBackendConnection
+from graflo.db.graph_tables.connection import GraphTablesConnection
 from graflo.db.memgraph.conn import MemgraphConnection
 from graflo.db.nebula.conn import NebulaConnection
 from graflo.db.neo4j.conn import Neo4jConnection
 from graflo.db.postgres.conn import PostgresConnection
 from graflo.db.tigergraph.conn import TigerGraphConnection
 from graflo.onto import DBType
+
+if TYPE_CHECKING:
+    from graflo.architecture.schema.document import Schema
+    from graflo.architecture.tables.manifest import RunScope
 
 
 class ConnectionManager:
@@ -68,7 +76,7 @@ class ConnectionManager:
         DBType.NEBULA: NebulaConnection,
         DBType.POSTGRES: PostgresConnection,
         DBType.GRAFEO: GrafeoConnection,
-        DBType.GRAFLO_BACKEND: GraFloBackendConnection,
+        DBType.GRAPH_TABLES: GraphTablesConnection,
     }
 
     @classmethod
@@ -216,4 +224,30 @@ class ConnectionManager:
             exc_value: Exception value if an exception occurred
             exc_traceback: Exception traceback if an exception occurred
         """
+        if exc_type is not None and self.conn is not None:
+            self.conn.abandon()
         self.close()
+
+
+@contextmanager
+def write_run(
+    conn_conf: DBConfig,
+    schema: Schema,
+    *,
+    rebuild: bool = False,
+    scope: RunScope | None = None,
+) -> Generator[Any]:
+    """Hold a run of writes on *conn_conf*: kept when the block ends, dropped when it raises.
+
+    A database writes as it goes, so this does nothing there; a graph-tables
+    store commits the block's writes, from every connection, as one version.
+    Yields an open connection to *conn_conf*.
+    """
+    with ConnectionManager(connection_config=conn_conf) as db:
+        db.begin_run(schema, rebuild=rebuild, scope=scope)
+        kept = False
+        try:
+            yield db
+            kept = True
+        finally:
+            db.end_run(commit=kept)

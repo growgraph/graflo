@@ -27,6 +27,9 @@ from graflo.architecture.graph_types import (
 )
 from graflo.architecture.graph_types.merge import fuse_doc_basis
 from graflo.architecture.schema.edge import EdgeConfig, inverse_map
+from graflo.architecture.schema.identity_blank import (
+    ensure_blank_identities_in_acc_vertex,
+)
 from graflo.architecture.schema.identity_digest import (
     ensure_digest_identities_in_acc_vertex,
 )
@@ -38,10 +41,10 @@ from graflo.onto import DBType
 from graflo.util.transform import pick_unique_dict
 
 from ..assemble import assemble_edges
+from ..stored_values import StoredForms
 from .base import Actor, ActorInitContext
 from .descend import DescendActor
 from .edge import EdgeActor
-from .edge_render import add_blank_collections
 from .transform import TransformActor
 from .vertex import VertexActor
 from .vertex_router import VertexRouterActor
@@ -166,9 +169,25 @@ class ActorWrapper:
         # docs are deduplicated on their identity fields: a hash/funnel vertex
         # keys on ``id``, so an empty ``id`` gives edges no endpoint key and
         # fuse_doc_basis no basis (it would fold the batch into one doc).
-        ensure_assigned_uuids_in_acc_vertex(assembly_ctx.acc_vertex, self.vertex_config)
+        # Blank keys digest the record's other keys, so they follow the hash
+        # keys and precede the assigned UUIDs a run may mint at random.
+        # Typed values take their stored form first, so identities key on it.
+        stored = self._stored_forms()
+        for vertex_name, by_location in assembly_ctx.acc_vertex.items():
+            for reps in by_location.values():
+                for rep in reps:
+                    if isinstance(rep.vertex, dict):
+                        stored.store_vertex(vertex_name, rep.vertex)
         ensure_digest_identities_in_acc_vertex(
             assembly_ctx.acc_vertex, self.vertex_config
+        )
+        ensure_blank_identities_in_acc_vertex(
+            assembly_ctx.acc_vertex, self.vertex_config
+        )
+        ensure_assigned_uuids_in_acc_vertex(
+            assembly_ctx.acc_vertex,
+            self.vertex_config,
+            mint=self.init_ctx.mint_assigned,
         )
         assemble_edges(
             ctx=assembly_ctx,
@@ -208,14 +227,24 @@ class ActorWrapper:
                     assembly_ctx.acc_attached[vertex_name] += attached
         for vertex_name, docs in assembly_ctx.acc_attached.items():
             assembly_ctx.acc_attached[vertex_name] = pick_unique_dict(docs)
-
-        assembly_ctx = add_blank_collections(assembly_ctx, self.vertex_config)
+        stored.store_entities(
+            {k: v for k, v in assembly_ctx.acc_global.items() if isinstance(k, tuple)}
+        )
 
         if isinstance(ctx, ActionContext):
             ctx.acc_global = assembly_ctx.acc_global
             ctx.acc_attached = assembly_ctx.acc_attached
             return ctx.acc_global
         return assembly_ctx.acc_global
+
+    def _stored_forms(self) -> StoredForms:
+        """The typed fields of this cast's schema, kept per vertex config."""
+        vertex_config = self.init_ctx.vertex_config
+        cached = self.__dict__.get("_stored_forms_cache")
+        if cached is None or cached.vertex_config is not vertex_config:
+            cached = StoredForms(vertex_config, self.init_ctx.edge_config)
+            self.__dict__["_stored_forms_cache"] = cached
+        return cached
 
     def _fuse_attached(
         self, vertex_name: str, vertex_list: list[VertexRep]

@@ -7,7 +7,14 @@ import pytest
 from graflo.connections.grafeo import GrafeoConfig
 from graflo.db.grafeo.conn import GrafeoConnection
 from graflo.hq.ingestion_parameters import IngestionParams
-from test.bulk.contract import assert_bulk_equals_upsert, export, ingest
+from test.bulk.contract import (
+    assert_apply_equals_load,
+    assert_bulk_equals_upsert,
+    assert_typed_paths_agree,
+    assert_version_loads_equal_bulk,
+    export,
+    ingest,
+)
 
 
 def _fresh(label: str) -> GrafeoConfig:
@@ -43,3 +50,15 @@ def test_an_interrupted_bulk_write_resumes_to_the_same_graph(
     ingest(bulk_conf, params)
 
     assert export(bulk_conf) == export(upsert_conf)
+
+
+def test_a_loaded_version_holds_the_graph_a_bulk_load_holds(tmp_path) -> None:
+    assert_version_loads_equal_bulk(_fresh, tmp_path / "version")
+
+
+def test_an_applied_diff_gives_the_graph_a_load_gives(tmp_path) -> None:
+    assert_apply_equals_load(_fresh, tmp_path / "apply")
+
+
+def test_upsert_bulk_and_a_version_store_typed_values_alike(tmp_path) -> None:
+    assert_typed_paths_agree(_fresh, tmp_path / "typed")

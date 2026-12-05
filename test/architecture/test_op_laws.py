@@ -177,7 +177,7 @@ REGRESSIONS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
         {
             "op": "canonicalize",
             "vertices": {"person": "company", "company": "company"},
-            "allow_merges": True,
+            "accept": ["map-merge"],
         },
     ),
     "retarget_edges": (

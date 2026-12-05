@@ -5,43 +5,101 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.30.0]
 
-### Changed
+### Breaking
 
-- `render_type_sheet` lists a vertex's key fields first (identity, then secondary identities), then
-  its other properties by name, and an edge's properties by name, whatever order they are declared
-  in. Prompts built on the sheet change once; cached model replies keyed on them need recording
-  again.
-
-### Fixed
-
-- `plan_withdraw_realization` (and `plan_switch_realization`) no longer drops a resource's own step
-  that writes the inverse: the inverse is folded into the relation kept, reversed, so its rows are
-  written as that relation. A writer no op can keep (a relation from the data, a self-loop) is
-  skipped with a reason.
+- The JSON Lines file backend is removed (`GraFloBackendConfig`, `DBType.GRAFLO_BACKEND`,
+  `graflo.architecture.backend`, `GraFloIndex`); write to graph tables instead.
+- Declared field types are enforced on every write path: a value is stored in one typed form
+  (numbers parsed, strings stripped, blanks null, `DATETIME` as aware UTC), and a record that does
+  not fit is refused into the document-error sink (`FieldValueError`).
+- Blank vertices are keyed at the cast by a digest of their record, not a random UUID, so
+  re-ingesting no longer duplicates them; clear or rebuild blank types stored earlier.
+- PostgreSQL keeps an edge whose relation is read from the data in one table,
+  `<source>_<target>_relates_edges`, keyed with `relation`; recreate schemas defined earlier.
+- One `accept` list replaces every acknowledgement and override key (`allow`, `allow_merges`,
+  `allow_dangling_entries`, `allow_self_relations`, `allow_observation_fusion`,
+  `override_relation_semantics`; `plan_relation_vocabulary(override=)` is `accept=`). An old key
+  in an authored document is refused; recorded commits and merge recipes are translated on load.
+- Inverse-finding kinds are hyphenated (`same-side-pair`, `unfed-inverse`, …), so finding ids
+  change: review again under the ids `graflo inverses audit` prints.
+- `plot_manifest` is `graflo plot MANIFEST -o DIR`. Figures are renamed (`vc2vc` → `vertices`,
+  `vc2fields` → `fields`, `source2vc` → `sources`, `source2vc_detailed` → `sources_detailed`) and
+  files are named `<schema>-v<version>.<figure>[.<part>].<ext>`.
+- `supports_single_valued_fold` and `ConnectionCapability.SINGLE_VALUED_FOLD` are removed;
+  `single_valued_mode` is `single_valued(edge, conn_conf) -> bool`.
+- Content hashes (`CANON_VERSION` `graflo/canon@7`): manifests with vertex weights hash
+  differently; run `graflo rehash --base` on histories recorded earlier.
 
 ### Added
 
-- `plan_relation_vocabulary(manifest, vocabulary, trim=, realize=, override=, reviewed=)` and
-  `graflo vocabulary apply`: the primitive ops that bring a manifest into a vocabulary (renames,
-  then inverse and symmetric declarations, then optionally realization), checked on a copy.
-- `CanonicalMap.inverses` and `CanonicalMap.symmetric` declare relation semantics in canonical
-  names. On a merge's `canonical_maps` they are declared on the merged manifest; a disagreement
-  with a side is refused (`semantics-conflict`), and `MergeManifestsOp.override_relation_semantics`
-  forces the ones forcing can settle. Two sides that pair a relation differently are now refused
-  with that kind instead of a bare `ValueError`. `canonical_map_to_ops` refuses a map with semantics.
-- Inverse findings have a stable id (`InverseFinding.id`, `<kind>:<digest>`). `apply_evolution`
-  logs it and takes `reviewed=` to silence settled findings; `inverse_advisory_delta` returns them
-  typed (`new`, `reviewed`, `resolved`); `graflo inverses audit --reviewed FILE`. Findings that mean
-  the schema or its data disagree with itself cannot be silenced.
-- `DBWriter.relabel(conn_conf, container, stamp)`: a trusted write that sets the reserved fields
-  of stored vertices and edges, whatever their merge mode, so a `union` label can shrink. Absent
-  elements are skipped, never created.
-- `graflo.link.restamp.restamp_derived(schema, conn_conf, records)`: before records are written
-  under new stamps, brings what they reach in line: an element derived from records
-  (`wasDerivedFrom`, `Assertion`s included) holds the union of its sources' values, a stated
-  relation the union of its assertions', and a record's provenance edges the record's own.
+- **Graph tables** (`bulk` extra): a target that writes one typed Parquet table per vertex type
+  and per edge, as versions of a store (`GraphTablesConfig(root=…)`, local or `s3://`). Each run
+  commits one version on the head; a failed run writes nothing.
+- `GraphEngine.tables(root)` (`GraphTables`) and `graflo tables`: `list`, `diff`, `load`,
+  `apply`, `export`, `ddl` (DuckPGQ, BigQuery), `bundle` (neo4j-admin, arangoimport, TigerGraph),
+  `drop`, `gc`, `verify` and `unlock`.
+- A run holds the store's lease, renewed while it works (`GraphTablesConfig.lease_seconds`);
+  `--commit-every-batches` / `--commit-every-seconds` commit during a run that does not end.
+- `Connection.begin_run` / `checkpoint_run` / `end_run`, `abandon`, `fetch_vertices_at`,
+  `iter_docs` / `iter_edges` (paged reads) and `edge_relations`.
+- `write_folded_to`, `stage_version` and `Stager.stage(..., copy_reserved=True)`.
+- `DBWriter.delete_edges` takes a relation read from the data; `delete_vertices` derives keys the
+  target computes.
+- `RefusalRule` for every refusal and inverse-finding kind (`graflo.architecture.refusal`), and a
+  generated *Refusal kinds* docs page.
+- `graflo plot`: `--only relations`, `--only hierarchy` (by `subclass_of`), `--engine
+  dot|sfdp|neato|twopi`, `--output-format html` and `--unflatten`; `graflo.plot.FIGURES`.
+
+### Changed
+
+- Examples 14–17 write graph tables; example 14 is `examples/14-graph-tables`.
+- Edges to blank vertices are built by the cast; bulk and sync runs accept blank vertices.
+- The world-model profile warns on a blank vertex instead of failing it.
+- Relabelling a `merge: union` field needs `supports_union_replace` (Neo4j, FalkorDB, Grafeo,
+  graph tables).
+- A name both sides of a merge hold is refused as `exact-collision`.
+- Figures share one palette and font; the vertex figure draws one edge per pair of vertex types,
+  and large layouts are bounded (`render.DOT_BOUNDS`). `--output-dpi` defaults to 150.
+- The `bulk` extra needs `duckdb>=1.3`.
+
+### Fixed
+
+- `Schema.resolve_db_aware` and `GraphEngine` runs no longer change the schema or manifest they
+  are given.
+- Batches of one source are written in the order the source yields them, so a repeated element
+  keeps its later values.
+- Neo4j, FalkorDB, Grafeo and Memgraph refuse an edge row with a null relation
+  (`UnnamedRelationError`) before writing.
+- ArangoDB's `fetch_all_edges` returns only edges of the relation asked for.
+- The schema declares the edge fields a vertex weight writes.
+- Figures are byte-identical from one run to the next.
+- `remove_edges`, `remove_vertices` and `project_manifest` drop a link resource once all its edges
+  are removed.
+
+## [1.29.1]
+
+### Changed
+
+- `render_type_sheet` lists key fields first, then the other properties by name; prompts built on
+  it change once.
+
+### Fixed
+
+- `plan_withdraw_realization` and `plan_switch_realization` keep a resource's own step that writes
+  the inverse, folded into the kept relation, reversed.
+
+### Added
+
+- `plan_relation_vocabulary` and `graflo vocabulary apply`: the ops that bring a manifest into a
+  vocabulary.
+- `CanonicalMap.inverses` and `CanonicalMap.symmetric`; a disagreement in a merge is refused as
+  `semantics-conflict`.
+- Stable inverse-finding ids (`InverseFinding.id`), `apply_evolution(reviewed=)` and `graflo
+  inverses audit --reviewed FILE`.
+- `DBWriter.relabel`: sets the reserved fields of stored elements, so a `union` label can shrink.
+- `graflo.link.restamp.restamp_derived`: brings derived elements in line with re-stamped records.
 
 ## [1.29.0]
 

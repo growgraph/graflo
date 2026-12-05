@@ -907,7 +907,9 @@ class Vertex(ConfigBaseModel):
     blank: bool = PydanticField(
         default=False,
         description=(
-            "True when this vertex has no natural identity and gets an auto-generated ID."
+            "True when this vertex has no natural identity: its key is derived from "
+            "the record it is cast from (its fields, its location in the record and "
+            "the keys of the record's other vertices), the same on every cast."
         ),
     )
     assigned: bool = PydanticField(
@@ -922,7 +924,8 @@ class Vertex(ConfigBaseModel):
         description=(
             "Source field names whose combined values are SHA256-hashed to produce "
             "a deterministic synthetic 'id'. Non-empty only when no natural key is "
-            "narrow enough to store directly. Distinct from blank (random UUID)."
+            "narrow enough to store directly. Distinct from blank, whose key also covers "
+            "the record around the vertex."
         ),
     )
     identity_funnel: IdentityFunnel | None = PydanticField(
@@ -1365,7 +1368,7 @@ class VertexConfig(ConfigBaseModel):
 
     @property
     def blank_vertices(self) -> list[str]:
-        """Vertex names marked blank (no natural identity; auto-generated ID)."""
+        """Vertex names marked blank (no natural identity; key derived from the record)."""
         return [v.name for v in self.vertices if v.blank]
 
     @property

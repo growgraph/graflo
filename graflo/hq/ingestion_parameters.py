@@ -115,6 +115,29 @@ class IngestionParams(BaseModel):
             "stopped run."
         ),
     )
+    rebuild: bool = Field(
+        default=False,
+        description=(
+            "Into a graph-tables store: write a version with no parent, holding "
+            "this run alone, as needed after the schema changed."
+        ),
+    )
+    commit_every_batches: int | None = Field(
+        default=None,
+        ge=1,
+        description=(
+            "Into a graph-tables store, upsert or sync: also commit a version "
+            "every this many batches, for a run that does not end (a stream)."
+        ),
+    )
+    commit_every_seconds: float | None = Field(
+        default=None,
+        gt=0,
+        description=(
+            "Into a graph-tables store, upsert or sync: also commit a version "
+            "when this many seconds have passed since the last one."
+        ),
+    )
     clear_data: bool = False
     n_cores: int = Field(
         default=1,
@@ -177,8 +200,9 @@ class IngestionParams(BaseModel):
         default=2,
         ge=1,
         description=(
-            "How many batches of one data source may be cast/written concurrently, "
-            "so casting batch N+1 overlaps writing batch N. Configurations where "
+            "How many batches of one data source may be in flight at once, so "
+            "casting batch N+1 overlaps writing batch N; writes run in batch order, "
+            "so a later row of an element wins. Configurations where "
             "batch order is semantic are forced to 1 automatically and logged at "
             "INFO — see the 'Parallelism' concept page for the full list "
             "(dynamic_edges, blank vertices, extra_weights, secondary-identity "
@@ -274,6 +298,11 @@ class IngestionParams(BaseModel):
             raise ValueError(f"mode {self.mode!r} needs a staging_dir")
         if not staged and self.staging_dir is not None:
             raise ValueError("staging_dir is only used by modes 'bulk' and 'sync'")
+        cadence = self.commit_every_batches or self.commit_every_seconds
+        if cadence is not None and self.mode == "bulk":
+            raise ValueError(
+                "a bulk run writes one version; commit_every_* is for upsert and sync"
+            )
         if staged:
             unusable = [
                 name

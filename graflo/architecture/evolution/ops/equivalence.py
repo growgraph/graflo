@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 from pydantic import Field as PydanticField
 from pydantic import field_validator, model_validator
 
 from graflo.architecture.base import ConfigBaseModel
+from graflo.architecture.refusal import RefusalKind
 
+from .accept import AcceptEntry, check_acceptable, refuse_removed_keys
 from .branches import (
     DerivationSpec,
     DerivedBranch,
@@ -216,16 +218,27 @@ class VertexEquivalence(ConfigBaseModel):
             "members' shared key."
         ),
     )
-    allow: list[Literal["self_relations", "observation_fusion"]] = PydanticField(
+    accept: list[AcceptEntry] = PydanticField(
         default_factory=list,
         description=(
-            "Consequences of this merge it accepts. `self_relations`: an edge "
+            "Consequences of this merge it accepts. `self-relation`: an edge "
             "between two members becomes an edge from the class to itself. "
-            "`observation_fusion`: two members produced in one accumulator "
+            "`observation-fusion`: two members produced in one accumulator "
             "slot (same pipeline level and `role`, or both bare) fuse into one "
             "node."
         ),
     )
+
+    #: The refusal kinds an equivalence's ``accept`` may name.
+    ACCEPTABLE: ClassVar[frozenset[RefusalKind]] = frozenset(
+        {"self-relation", "observation-fusion"}
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_allow(cls, data: Any) -> Any:
+        refuse_removed_keys(data, ("allow",), site="VertexEquivalence")
+        return data
 
     @field_validator("identity", mode="before")
     @classmethod
@@ -329,10 +342,7 @@ class VertexEquivalence(ConfigBaseModel):
                 raise ValueError(
                     f"VertexEquivalence: {side} lists a class more than once: {members}"
                 )
-        if len(self.allow) != len(set(self.allow)):
-            raise ValueError(
-                f"VertexEquivalence: allow lists a value twice: {self.allow}"
-            )
+        check_acceptable(self.accept, self.ACCEPTABLE, site="VertexEquivalence")
         # Per-member property maps may name any class of the group, which only
         # the manifests and the vocabulary decide: checked at resolution.
         return self

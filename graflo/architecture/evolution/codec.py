@@ -72,6 +72,7 @@ from .ops import (
     SetVertexSemanticsOp,
     SetVertexSubclassOfOp,
 )
+from .ops.accept import lift_removed_keys
 
 #: Every op that can appear in a revision: the full vocabulary except the
 #: binary ``merge_manifests``.
@@ -140,6 +141,30 @@ def op_from_dict(payload: dict[str, Any]) -> Any:
 def ops_from_dicts(payloads: list[dict[str, Any]]) -> list[Any]:
     """Validate a heterogeneous list of op payloads."""
     return _op_list_adapter.validate_python(payloads)
+
+
+#: The recorded ops whose acknowledgement flags became ``accept``.
+_LIFTED_OPS = frozenset({"canonicalize", "merge_vertices"})
+
+
+def lift_recorded_op(payload: Any) -> Any:
+    """A recorded op payload in the current op vocabulary.
+
+    Authored ops are refused when they use a removed key, naming its
+    replacement; a recorded one is history and cannot be edited, so its
+    ``allow_*`` flags are translated to ``accept`` entries. A payload that is
+    not a recorded op of a lifted kind is returned as it is.
+    """
+    if isinstance(payload, dict) and payload.get("op") in _LIFTED_OPS:
+        return lift_removed_keys(payload)
+    return payload
+
+
+def lift_recorded_ops(payloads: Any) -> Any:
+    """Every op of a recorded list, lifted (:func:`lift_recorded_op`)."""
+    if isinstance(payloads, list):
+        return [lift_recorded_op(payload) for payload in payloads]
+    return payloads
 
 
 def op_to_dict(op: Any) -> dict[str, Any]:
@@ -211,6 +236,8 @@ def is_revision_op(op: ManifestOp) -> bool:
 __all__ = [
     "RevisionOp",
     "is_revision_op",
+    "lift_recorded_op",
+    "lift_recorded_ops",
     "op_from_dict",
     "op_to_dict",
     "ops_from_dicts",

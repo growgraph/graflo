@@ -354,6 +354,18 @@ class Edge(ConfigBaseModel):
         if len(augmented) != len(self.properties):
             object.__setattr__(self, "properties", augmented)
 
+    def declare_fields(self, fields: Iterable[Field]) -> None:
+        """Declare *fields* as properties, folding each into a same-named one. Idempotent.
+
+        Raises:
+            ValueError: A field disagrees with the same-named declared one.
+        """
+        merged = union_field_lists(
+            [*self.properties, *fields], owner=f"edge {self.edge_id}"
+        )
+        # Assigned unconditionally: fields compare equal by name alone.
+        object.__setattr__(self, "properties", merged)
+
     def validate(self) -> None:  # ty: ignore[incompatible-method-override]
         """Refuse an identity token that is neither reserved nor a declared field.
 
@@ -715,10 +727,10 @@ class EdgeConfig(ConfigBaseModel):
 
         position = {edge.edge_id: index for index, edge in enumerate(self.edges)}
         per_edge = [
-            "same_side_pair",
-            "property_type_drift",
-            "property_drift",
-            "identity_drift",
+            "same-side-pair",
+            "property-type-drift",
+            "property-drift",
+            "identity-drift",
         ]
         findings = [
             finding
@@ -734,7 +746,7 @@ class EdgeConfig(ConfigBaseModel):
         return findings + [
             finding
             for finding in edge_inverse_findings(self)
-            if finding.kind == "partial_endpoint_pairs"
+            if finding.kind == "partial-endpoint-pairs"
         ]
 
     @model_validator(mode="after")

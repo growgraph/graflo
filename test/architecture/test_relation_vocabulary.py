@@ -19,6 +19,7 @@ from graflo.architecture.evolution import (
 )
 from graflo.architecture.evolution.hashing import manifest_hash
 from graflo.architecture.evolution.ops import DeclareEdgeInversesOp
+from graflo.architecture.evolution.ops.accept import AcceptEntry
 from graflo.architecture.refusal import OpRefusal
 
 WORKS_AT = {"source": "person", "target": "company", "relation": "works_at"}
@@ -152,12 +153,15 @@ class TestConflicts:
         with pytest.raises(OpRefusal) as info:
             plan_relation_vocabulary(manifest, VOCABULARY, trim=True)
         assert info.value.check == "semantics-conflict"
-        assert "add 'employed_by' to override" in str(info.value)
+        assert "subjects: [employed_by]" in str(info.value)
 
     def test_forced_retracts_the_manifest_declaration(self) -> None:
         manifest = _manifest([WORKS_AT, STAFFS], inverses={"works_at": "staffs"})
         plan = plan_relation_vocabulary(
-            manifest, VOCABULARY, trim=True, override=["employed_by"]
+            manifest,
+            VOCABULARY,
+            trim=True,
+            accept=[AcceptEntry(kind="semantics-conflict", subjects=["employed_by"])],
         )
         assert [op.op for op in plan.ops] == [
             "canonicalize",
@@ -174,7 +178,11 @@ class TestConflicts:
         with pytest.raises(OpRefusal) as info:
             plan_relation_vocabulary(manifest, vocabulary)
         assert "stores it directed" in str(info.value)
-        plan = plan_relation_vocabulary(manifest, vocabulary, override=["knows"])
+        plan = plan_relation_vocabulary(
+            manifest,
+            vocabulary,
+            accept=[AcceptEntry(kind="semantics-conflict", subjects=["knows"])],
+        )
         assert [op.op for op in plan.ops] == [
             "set_edge_directed",
             "declare_edge_inverses",
@@ -185,14 +193,24 @@ class TestConflicts:
         manifest = _manifest([{**WORKS_AT, "directed": False}])
         with pytest.raises(OpRefusal) as info:
             plan_relation_vocabulary(
-                manifest, VOCABULARY, trim=True, override=["employed_by"]
+                manifest,
+                VOCABULARY,
+                trim=True,
+                accept=[
+                    AcceptEntry(kind="semantics-conflict", subjects=["employed_by"])
+                ],
             )
         assert "cannot be forced" in str(info.value)
 
     def test_a_stale_override_is_refused(self) -> None:
         with pytest.raises(OpRefusal) as info:
             plan_relation_vocabulary(
-                _manifest([WORKS_AT]), VOCABULARY, trim=True, override=["employed_by"]
+                _manifest([WORKS_AT]),
+                VOCABULARY,
+                trim=True,
+                accept=[
+                    AcceptEntry(kind="semantics-conflict", subjects=["employed_by"])
+                ],
             )
         assert "settles no forceable conflict" in str(info.value)
 
@@ -235,7 +253,7 @@ class TestFindings:
         manifest = _manifest([WORKS_AT, {**WORKS_AT, "relation": "staffs"}])
         vocabulary = CanonicalMap(inverses={"works_at": "staffs"})
         plan = plan_relation_vocabulary(manifest, vocabulary)
-        [raised] = [f for f in plan.findings.new if f.kind == "same_side_pair"]
+        [raised] = [f for f in plan.findings.new if f.kind == "same-side-pair"]
         again = plan_relation_vocabulary(manifest, vocabulary, reviewed=[raised.id])
         assert raised.id in {f.id for f in again.findings.reviewed}
         assert raised.id not in {f.id for f in again.findings.new}
@@ -245,6 +263,6 @@ class TestFindings:
             plan_relation_vocabulary(
                 _manifest([WORKS_AT]),
                 CanonicalMap(),
-                reviewed=["identity_drift:abc"],
+                reviewed=["identity-drift:abc"],
             )
         assert info.value.check == "unsuppressible-finding"

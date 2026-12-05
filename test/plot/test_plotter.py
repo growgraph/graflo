@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 from pathlib import Path
 from types import MethodType, SimpleNamespace
 from typing import Any, cast
@@ -16,11 +19,11 @@ from graflo.architecture.schema.edge import Edge
 from graflo.plot import plotter as plotter_module
 from graflo.plot.dot import DotGraph
 from graflo.plot.plotter import (
-    NODE_COLOR_BY_TYPE,
+    ACTOR_STYLE_BY_CLASS,
+    NODE_STYLE_BY_TYPE,
     AuxNodeType,
     ManifestPlotter,
     assemble_tree,
-    fillcolor_palette,
     partition_color_palette,
 )
 
@@ -105,8 +108,9 @@ def _build_plotter(
     plotter.output_format = "pdf"
     plotter.output_dpi = None
     plotter.fig_path = "."
+    plotter.engine = "dot"
+    plotter.unflatten = False
     plotter.name = "test_schema"
-    plotter.prefix = "test_schema"
     cast(Any, plotter).schema = SimpleNamespace(
         metadata=SimpleNamespace(name="test_schema"),
         core_schema=SimpleNamespace(
@@ -120,13 +124,13 @@ def _build_plotter(
     )
     cast(Any, plotter).ingestion_model = SimpleNamespace(resources=[])
     # `__init__` is bypassed here, so the adjacency index it builds is built
-    # explicitly -- `plot_vc2vc` reads the schema through it rather than
+    # explicitly -- `plot_vertices` reads the schema through it rather than
     # walking `vertex_config` / `edge_config` a second time.
     cast(Any, plotter).schema_graph = SchemaGraph.from_schema(cast(Any, plotter).schema)
     return plotter
 
 
-def test_plot_vc2vc_filters_unknown_endpoints_and_logs_error(monkeypatch, caplog):
+def test_vertex_figure_filters_unknown_endpoints_and_logs_error(monkeypatch, caplog):
     configured_edge = Edge.from_dict({"source": "a", "target": "b", "relation": "ab"})
     discovered_invalid_edge = Edge.from_dict({"source": "ghost", "target": "a"})
 
@@ -147,7 +151,7 @@ def test_plot_vc2vc_filters_unknown_endpoints_and_logs_error(monkeypatch, caplog
     captured = _capture(monkeypatch)
 
     with caplog.at_level("ERROR"):
-        plotter.plot_vc2vc(include_all_vertices=False)
+        plotter.plot_vertices(include_all_vertices=False)
 
     graph = captured.graph
     assert "vertex:ghost" not in graph.nodes
@@ -155,7 +159,7 @@ def test_plot_vc2vc_filters_unknown_endpoints_and_logs_error(monkeypatch, caplog
     assert "ignored 1 edge(s) with unknown vertices" in caplog.text
 
 
-def test_plot_vc2vc_preserves_labels_and_partition_grouping(monkeypatch):
+def test_vertex_figure_preserves_labels_and_partition_grouping(monkeypatch):
     edge_ab_actor = EdgeActor(
         EdgeActorConfig.model_validate(
             {"from": "a", "to": "b", "relation_field": "edge_kind"}
@@ -199,7 +203,7 @@ def test_plot_vc2vc_preserves_labels_and_partition_grouping(monkeypatch):
 
     captured = _capture(monkeypatch)
 
-    plotter.plot_vc2vc(
+    plotter.plot_vertices(
         include_all_vertices=False,
         partition={"a": "left", "b": "left", "c": "right"},
         color_by_partition=True,
@@ -222,7 +226,7 @@ def test_manifest_plotter_requires_manifest_or_config():
         ManifestPlotter(config_filename=None, graph_manifest=None)
 
 
-def test_plot_vc2vc_appends_schema_version_to_stem(monkeypatch):
+def test_vertex_figure_file_carries_the_schema_version(monkeypatch):
     configured_edge = Edge.from_dict({"source": "a", "target": "b", "relation": "ab"})
     plotter = _build_plotter(
         configured_edges={configured_edge.edge_id: configured_edge},
@@ -235,12 +239,12 @@ def test_plot_vc2vc_appends_schema_version_to_stem(monkeypatch):
         lambda: ({}, {}, {}),
     )
     captured = _capture(monkeypatch)
-    plotter.plot_vc2vc(include_all_vertices=False)
+    plotter.plot_vertices(include_all_vertices=False)
 
-    assert captured.draws[0]["path"] == "test_schema_vc2vc-v2.3.4.pdf"
+    assert captured.draws[0]["path"] == "test_schema-v2.3.4.vertices.pdf"
 
 
-def test_plot_vc2fields_appends_schema_version_to_stem(monkeypatch):
+def test_fields_figure_file_carries_the_schema_version(monkeypatch):
     plotter = _build_plotter(
         configured_edges={},
         vertex_set={"a"},
@@ -249,24 +253,29 @@ def test_plot_vc2fields_appends_schema_version_to_stem(monkeypatch):
     )
     plotter.schema.metadata.version = "2.3.4"
     captured = _capture(monkeypatch)
-    plotter.plot_vc2fields()
+    plotter.plot_fields()
 
-    assert captured.draws[0]["path"] == "test_schema_vc2fields-v2.3.4.pdf"
+    assert captured.draws[0]["path"] == "test_schema-v2.3.4.fields.pdf"
 
 
 def test_assemble_tree_styles_router_actor_classes():
     router_edge = (
         "root",
         "dynamic_edge",
-        {"class": VertexRouterActor},
-        {"class": EdgeActor},
+        {"class": VertexRouterActor, "level": 0, "label": "router"},
+        {"class": EdgeActor, "level": 1, "label": "edge"},
     )
     actor_wrapper_stub = _ActorWrapperStub([router_edge])
 
     graph = assemble_tree(cast(ActorWrapper, actor_wrapper_stub))
 
-    assert graph.nodes["root"]["fillcolor"] == fillcolor_palette["peach"]
-    assert graph.nodes["dynamic_edge"]["fillcolor"] == fillcolor_palette["periwinkle"]
+    # Nodes are named by level, class and label, not by the actors' hashes,
+    # which change from one process to the next.
+    router = graph.nodes["0:VertexRouterActor:router"]
+    edge = graph.nodes["1:EdgeActor:edge"]
+    assert router["fillcolor"] == ACTOR_STYLE_BY_CLASS[VertexRouterActor]["fillcolor"]
+    assert router["style"] == "filled,diagonals"
+    assert edge["fillcolor"] == ACTOR_STYLE_BY_CLASS[EdgeActor]["fillcolor"]
 
 
 # ── legends ─────────────────────────────────────────────────────────────────
@@ -291,24 +300,24 @@ def _chain_plotter(monkeypatch) -> ManifestPlotter:
     return plotter
 
 
-def test_plain_vc2vc_legend_names_the_one_vertex_colour(monkeypatch):
+def test_plain_vertex_figure_has_no_one_entry_legend(monkeypatch):
     plotter = _chain_plotter(monkeypatch)
     captured = _capture(monkeypatch)
 
-    plotter.plot_vc2vc()
+    plotter.plot_vertices()
 
-    entries = _legend(captured.draws[0]["dot"])
-    assert [label for label, _ in entries] == ["vertex type"]
-    assert entries[0][1]["fillcolor"] == NODE_COLOR_BY_TYPE[AuxNodeType.VERTEX]
+    # Every node is a vertex type: a key with one entry would tell nothing.
+    assert "cluster_legend" not in captured.subgraph_names()
+    vertex_fill = NODE_STYLE_BY_TYPE[AuxNodeType.VERTEX]["fillcolor"]
     fills = {captured.graph.nodes[n]["fillcolor"] for n in captured.graph.nodes}
-    assert fills == {NODE_COLOR_BY_TYPE[AuxNodeType.VERTEX]}
+    assert fills == {vertex_fill}
 
 
-def test_vc2vc_coloured_by_level_has_a_legend_entry_per_level(monkeypatch):
+def test_vertex_figure_coloured_by_level_has_a_legend_entry_per_level(monkeypatch):
     plotter = _chain_plotter(monkeypatch)
     captured = _capture(monkeypatch)
 
-    plotter.plot_vc2vc(group_by_inferred_level=True, color_by_partition=True)
+    plotter.plot_vertices(group_by_inferred_level=True, color_by_partition=True)
 
     entries = _legend(captured.draws[0]["dot"])
     assert [label for label, _ in entries] == [
@@ -321,15 +330,17 @@ def test_vc2vc_coloured_by_level_has_a_legend_entry_per_level(monkeypatch):
         assert graph.nodes[f"vertex:{vertex}"]["fillcolor"] == attrs["fillcolor"]
 
 
-def test_group_colours_never_reuse_a_node_type_colour():
-    assert not set(partition_color_palette) & set(NODE_COLOR_BY_TYPE.values())
+def test_group_colours_never_reuse_a_node_fill():
+    fills = {style["fillcolor"] for style in NODE_STYLE_BY_TYPE.values()}
+    fills |= {style["fillcolor"] for style in ACTOR_STYLE_BY_CLASS.values()}
+    assert not set(partition_color_palette) & fills
 
 
-def test_vc2vc_partition_legend_lists_only_drawn_groups(monkeypatch):
+def test_vertex_figure_partition_legend_lists_only_drawn_groups(monkeypatch):
     plotter = _chain_plotter(monkeypatch)
     captured = _capture(monkeypatch)
 
-    plotter.plot_vc2vc(
+    plotter.plot_vertices(
         partition={"a": "left", "b": "left", "c": "right", "ghost": "unused"},
         color_by_partition=True,
     )
@@ -338,22 +349,24 @@ def test_vc2vc_partition_legend_lists_only_drawn_groups(monkeypatch):
     assert labels == ["left", "right"]
 
 
-def test_vc2fields_legend_keys_identity_and_other_fields(monkeypatch):
+def test_fields_figure_legend_keys_identity_and_other_fields(monkeypatch):
     plotter = _build_plotter(
         configured_edges={},
         vertex_set={"a"},
         identity_by_vertex={"a": ["id"]},
-        property_names_by_vertex={"a": ["id", "name"]},
+        # More than FIELDS_IN_A_ROW, so the fields are staggered too.
+        property_names_by_vertex={"a": ["id", *(f"f{i}" for i in range(9))]},
     )
     captured = _capture(monkeypatch)
 
-    plotter.plot_vc2fields()
+    plotter.plot_fields()
 
     dot = captured.draws[0]["dot"]
     entries = dict(_legend(dot))
     assert list(entries) == ["vertex type", "identity field", "field"]
-    assert entries["identity field"]["shape"] == "trapezium"
-    assert entries["field"]["shape"] == "octagon"
+    # Told apart without colour: a square box against a rounded one.
+    assert entries["identity field"]["style"] == "filled"
+    assert entries["field"]["style"] == "filled,rounded"
     # unflatten ran before the legend was added, so no layout edge reaches it
     legend_nodes = {n for n in dot.nodes if n.startswith("legend__")}
     for tail, head, _ in dot.edges:
@@ -364,8 +377,8 @@ def test_resource_tree_legend_lists_the_actor_classes_present(monkeypatch, tmp_p
     router_edge = (
         "root",
         "dynamic_edge",
-        {"class": VertexRouterActor},
-        {"class": EdgeActor},
+        {"class": VertexRouterActor, "level": 0, "label": "router"},
+        {"class": EdgeActor, "level": 1, "label": "edge"},
     )
     captured = _capture(monkeypatch)
 
@@ -375,4 +388,113 @@ def test_resource_tree_legend_lists_the_actor_classes_present(monkeypatch, tmp_p
 
     entries = dict(_legend(captured.draws[0]["dot"]))
     assert list(entries) == ["edge", "vertex router"]
-    assert entries["edge"]["fillcolor"] == fillcolor_palette["periwinkle"]
+    assert entries["edge"] == {
+        **ACTOR_STYLE_BY_CLASS[EdgeActor],
+        "label": "edge",
+        "fontsize": "10",
+        "style": "filled",
+    }
+
+
+def _parallel_plotter(relations: list[str]) -> ManifestPlotter:
+    edges = {("a", "b", r): Edge(source="a", target="b", relation=r) for r in relations}
+    edges[("b", "a", "back")] = Edge(source="b", target="a", relation="back")
+    plotter = _build_plotter(configured_edges=edges, vertex_set={"a", "b"})
+    plotter.ingestion_model = cast(Any, SimpleNamespace(resources=[]))
+    plotter.schema_graph = SchemaGraph.from_schema(cast(Any, plotter.schema))
+    return plotter
+
+
+def test_vertex_figure_draws_one_edge_per_ordered_pair(monkeypatch):
+    plotter = _parallel_plotter(["r1", "r2", "r3"])
+    captured = _capture(monkeypatch)
+
+    plotter.plot_vertices()
+
+    graph = captured.graph
+    forward = graph.get_edge_data("vertex:a", "vertex:b")
+    assert len(forward) == 1
+    assert forward[0]["label"] == "r1\\nr2\\nr3"
+    assert forward[0]["penwidth"] == f"{1 + 1.584962500721156:.2f}"
+    # The reverse direction stays its own edge.
+    assert graph.get_edge_data("vertex:b", "vertex:a")[0]["label"] == "back"
+    assert "penwidth" not in graph.get_edge_data("vertex:b", "vertex:a")[0]
+    assert captured.dot is not None
+    assert "forcelabel" not in captured.dot.graph_attr
+
+
+def test_vertex_figure_lists_at_most_three_relations(monkeypatch):
+    plotter = _parallel_plotter(["r5", "r1", "r4", "r2", "r3"])
+    captured = _capture(monkeypatch)
+
+    plotter.plot_vertices()
+
+    edge = captured.graph.get_edge_data("vertex:a", "vertex:b")[0]
+    assert edge["label"] == "r1\\nr2\\nr3\\n+2 more"
+    # 1 + log2(5) would be 3.32; the width stops at MAX_PENWIDTH.
+    assert edge["penwidth"] == "3.00"
+
+
+def test_relations_figure_draws_one_edge_per_relation(monkeypatch):
+    plotter = _parallel_plotter(["r1", "r2", "r3"])
+    captured = _capture(monkeypatch)
+
+    plotter.plot_relations()
+
+    forward = captured.graph.get_edge_data("vertex:a", "vertex:b")
+    assert sorted(attrs["label"] for attrs in forward.values()) == ["r1", "r2", "r3"]
+    assert all("penwidth" not in attrs for attrs in forward.values())
+    assert captured.draws[0]["path"].endswith("test_schema.relations.pdf")
+
+
+_DETERMINISM_SCRIPT = """
+import sys
+from pathlib import Path
+from graflo.plot.plotter import ManifestPlotter
+plotter = ManifestPlotter(sys.argv[1], sys.argv[2], output_format="dot")
+plotter.plot_vertices()
+plotter.plot_fields()
+plotter.plot_resources()
+plotter.plot_sources()
+plotter.plot_sources_detailed()
+"""
+
+
+def test_figures_are_the_same_bytes_under_any_hash_seed(tmp_path):
+    """Set iteration and actor hashes must not reach the DOT a figure writes."""
+    manifest = (
+        Path(__file__).resolve().parents[2]
+        / "examples"
+        / "06-vertex-roles-edge-links"
+        / "manifest.yaml"
+    )
+    outputs = {}
+    for seed in ("1", "2"):
+        out = tmp_path / seed
+        subprocess.run(
+            [sys.executable, "-c", _DETERMINISM_SCRIPT, str(manifest), str(out)],
+            env={**os.environ, "PYTHONHASHSEED": seed},
+            check=True,
+            capture_output=True,
+        )
+        outputs[seed] = {path.name: path.read_bytes() for path in out.iterdir()}
+
+    assert outputs["1"].keys() == outputs["2"].keys()
+    assert len(outputs["1"]) >= 4
+    for name, data in outputs["1"].items():
+        assert data == outputs["2"][name], name
+
+
+def test_many_edges_are_named_with_xlabels(monkeypatch):
+    """Past XLABELS_FROM_EDGES a `label` would be a node to dot; names go in xlabels."""
+    relations = [f"r{i:03d}" for i in range(plotter_module.XLABELS_FROM_EDGES)]
+    plotter = _parallel_plotter(relations)
+    captured = _capture(monkeypatch)
+
+    plotter.plot_relations()
+
+    attrs = [data for _, _, data in captured.graph.edges(data=True)]
+    assert all("xlabel" in data and "label" not in data for data in attrs)
+    assert captured.dot is not None
+    assert captured.dot.graph_attr["forcelabel"] == "true"
+    assert captured.dot.graph_attr["ranksep"] == "1.2"

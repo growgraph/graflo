@@ -16,7 +16,16 @@ from graflo.connections.onto import PostgresConfig
 from graflo.db.postgres.conn import PostgresConnection
 from graflo.hq.ingestion_parameters import IngestionParams
 from test.bulk import contract
-from test.bulk.contract import assert_bulk_equals_upsert, export, ingest
+from test.bulk.contract import (
+    assert_apply_equals_load,
+    assert_bulk_equals_upsert,
+    assert_data_relation_export_diffs_empty,
+    assert_export_diffs_empty,
+    assert_typed_paths_agree,
+    assert_version_loads_equal_bulk,
+    export,
+    ingest,
+)
 from test.db.backends import config_for
 
 
@@ -104,3 +113,33 @@ def test_a_bulk_load_refuses_a_target_that_holds_a_schema(
     ingest(conf, IngestionParams())
     with pytest.raises(Exception, match="already exist"):
         ingest(conf, IngestionParams(mode="bulk", staging_dir=tmp_path / "staging"))
+
+
+def test_a_loaded_version_holds_the_graph_a_bulk_load_holds(
+    postgres_contract, fresh_target, tmp_path
+) -> None:
+    assert_version_loads_equal_bulk(fresh_target, tmp_path / "version")
+
+
+def test_an_applied_diff_gives_the_graph_a_load_gives(
+    postgres_contract, fresh_target, tmp_path
+) -> None:
+    assert_apply_equals_load(fresh_target, tmp_path / "apply")
+
+
+def test_an_exported_version_diffs_empty_against_the_loaded_one(
+    postgres_contract, fresh_target, tmp_path
+) -> None:
+    assert_export_diffs_empty(fresh_target, tmp_path / "export")
+
+
+def test_an_edge_whose_relation_comes_from_the_data_exports_a_table_per_relation(
+    postgres_contract, fresh_target, tmp_path
+) -> None:
+    assert_data_relation_export_diffs_empty(fresh_target, tmp_path / "data_relation")
+
+
+def test_upsert_bulk_and_a_version_store_typed_values_alike(
+    postgres_contract, fresh_target, tmp_path
+) -> None:
+    assert_typed_paths_agree(fresh_target, tmp_path / "typed")

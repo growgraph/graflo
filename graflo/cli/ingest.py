@@ -39,7 +39,8 @@ logger = logging.getLogger(__name__)
 @click.option(
     "--db-config-path",
     type=click.Path(exists=True, path_type=pathlib.Path),
-    required=True,
+    default=None,
+    help="The target: a database, or a graph-tables store (db_type: graph_tables).",
 )
 @click.option(
     "--schema-path",
@@ -119,8 +120,29 @@ logger = logging.getLogger(__name__)
     help="Replace what changed owner records wrote in a loaded target (Neo4j, "
     "FalkorDB; needs the `bulk` extra and --staging-dir).",
 )
+@click.option(
+    "--rebuild",
+    default=False,
+    is_flag=True,
+    help="Into a graph-tables store: write a version with no parent, holding "
+    "this run alone.",
+)
+@click.option(
+    "--commit-every-batches",
+    type=int,
+    default=None,
+    help="Into a graph-tables store, upsert or sync: also write a version "
+    "every this many batches (for a stream).",
+)
+@click.option(
+    "--commit-every-seconds",
+    type=float,
+    default=None,
+    help="Into a graph-tables store, upsert or sync: also write a version "
+    "when this many seconds have passed since the last one.",
+)
 def ingest(
-    db_config_path: pathlib.Path,
+    db_config_path: pathlib.Path | None,
     schema_path: pathlib.Path,
     limit_files: int | None,
     batch_size: int,
@@ -135,6 +157,9 @@ def ingest(
     bulk: bool,
     staging_dir: pathlib.Path | None,
     sync: bool,
+    rebuild: bool,
+    commit_every_batches: int | None,
+    commit_every_seconds: float | None,
 ) -> None:
     """Ingest data into a graph database.
 
@@ -171,13 +196,13 @@ def ingest(
     manifest.require_schema()
     manifest.require_ingestion_model()
 
-    # Load config from file
-    config_data = FileHandle.load(db_config_path)
-    conn_conf = DBConfig.from_dict(config_data)
+    if db_config_path is None:
+        raise click.UsageError("--db-config-path is required")
+    conn_conf = DBConfig.from_dict(FileHandle.load(db_config_path))
     if not conn_conf.can_be_target():
         raise click.UsageError(
-            f"--db-config-path names a {conn_conf.connection_type.value} connection, "
-            "which cannot be a target."
+            f"--db-config-path names a {conn_conf.connection_type.value} "
+            "connection, which cannot be a target."
         )
 
     if resource_connector_config_path is not None:
@@ -200,6 +225,9 @@ def ingest(
         ingestion_params = IngestionParams(
             mode=mode,
             staging_dir=staging_dir,
+            rebuild=rebuild,
+            commit_every_batches=commit_every_batches,
+            commit_every_seconds=commit_every_seconds,
             n_cores=n_cores,
             batch_size=batch_size,
             init_only=init_only,

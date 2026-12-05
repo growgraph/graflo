@@ -8,6 +8,7 @@ open. The same scenario runs live against Neo4j in the access-guard suite.
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,7 @@ from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
-from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.db.manager import ConnectionManager
 from graflo.filter.onto import ComparisonOperator, FilterExpression
 from graflo.hq.db_writer import DBWriter
@@ -77,12 +78,12 @@ def _schema(edge_zones: str = "replace") -> Schema:
                 ]
             ),
         ),
-        db_profile=DatabaseProfile(db_flavor=DBType.GRAFLO_BACKEND),
+        db_profile=DatabaseProfile(db_flavor=DBType.GRAPH_TABLES),
     )
 
 
 def _write(
-    conf: GraFloBackendConfig,
+    conf: GraphTablesConfig,
     schema: Schema,
     nodes: list[dict[str, Any]],
     edges: list[tuple[str, str, dict[str, Any]]],
@@ -103,12 +104,12 @@ def _keys(*keys: str) -> list[dict[str, Any]]:
 
 
 @pytest.fixture
-def conf(tmp_path: Path) -> GraFloBackendConfig:
-    return GraFloBackendConfig(output_dir=tmp_path)
+def conf(tmp_path: Path) -> GraphTablesConfig:
+    return GraphTablesConfig(root=tmp_path)
 
 
 @pytest.fixture
-def diamond(conf: GraFloBackendConfig) -> Schema:
+def diamond(conf: GraphTablesConfig) -> Schema:
     schema = _schema()
     with ConnectionManager(connection_config=conf) as db:
         db.init_db(schema, recreate_schema=True)
@@ -124,7 +125,7 @@ def diamond(conf: GraFloBackendConfig) -> Schema:
 
 
 def _walk(
-    conf: GraFloBackendConfig, schema: Schema, hops: int, guard, anchor: str = "a"
+    conf: GraphTablesConfig, schema: Schema, hops: int, guard, anchor: str = "a"
 ) -> GraphContainer:
     with ConnectionManager(connection_config=conf) as db:
         return db.graph_neighbors(
@@ -141,8 +142,17 @@ def _reached(found: GraphContainer) -> set[str]:
     return {doc["key"] for doc in found.vertices.get("Node", [])}
 
 
+def _plain(address: str) -> str:
+    """The one identity value a store addresses a ``Node`` by (its typed key)."""
+    ((_, value),) = json.loads(address)
+    return value
+
+
 def _edges(found: GraphContainer) -> set[tuple[str, str]]:
-    return {(row["source"], row["target"]) for row in found.edges.get(NEXT, [])}
+    return {
+        (_plain(row["source"]), _plain(row["target"]))
+        for row in found.edges.get(NEXT, [])
+    }
 
 
 def test_the_short_path_through_a_hidden_vertex_is_not_taken(conf, diamond):
@@ -266,13 +276,13 @@ def test_the_backend_declares_what_it_applies(conf):
 
 def test_a_guarded_walk_raises_when_an_endpoint_read_fails(conf, diamond, monkeypatch):
     """A guarded read that failed is not an empty one."""
-    from graflo.db.graflo_backend.connection import GraFloBackendConnection
+    from graflo.db.graph_tables.connection import GraphTablesConnection
 
     def broken(*args, **kwargs):
         raise RuntimeError("endpoint read failed")
 
     with ConnectionManager(connection_config=conf) as db:
-        monkeypatch.setattr(GraFloBackendConnection, "fetch_docs", broken)
+        monkeypatch.setattr(GraphTablesConnection, "fetch_vertices_at", broken)
         with pytest.raises(RuntimeError, match="endpoint read failed"):
             db.graph_neighbors(
                 "Node", "a", hops=2, schema=diamond, guard=zones_guard({OPEN})
@@ -312,7 +322,8 @@ def test_nodes_refuses_a_filter_on_a_reserved_field(conf, diamond):
         db.nodes("Node", schema=diamond, filters=["==", 2, "access_zones"])
 
 
-def test_nodes_names_properties_logically_on_both_sides(conf):
+def test_a_store_holds_logical_names_whatever_the_profile_renames(conf):
+    """The profile names what a database stores; a store keeps logical names."""
     schema = _schema()
     schema.db_profile.vertex_property_names = {"Node": {"label": "lbl"}}
     schema.finish_init()
@@ -323,10 +334,11 @@ def test_nodes_names_properties_logically_on_both_sides(conf):
     )
 
     with ConnectionManager(connection_config=conf) as db:
-        stored = db.fetch_docs("Node", filters=["==", "x", "lbl"])
+        stored = db.fetch_docs("Node", filters=["==", "x", "label"])
         found = db.nodes("Node", schema=schema, filters=["==", "x", "label"])
 
     assert [doc["key"] for doc in stored] == ["a"]
+    assert "lbl" not in stored[0]
     assert [(doc["key"], doc["label"]) for doc in found] == [("a", "x")]
 
 

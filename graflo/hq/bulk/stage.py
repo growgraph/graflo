@@ -13,7 +13,10 @@ lands as one file per type it holds. Every row carries:
 - the documents, logical names, values encoded losslessly.
 
 A row whose identity is incomplete cannot be folded or written and goes to the
-rejects with its reason.
+rejects with its reason. Staging for a graph-tables version also coerces every
+typed field to the value its column stores, before keys are taken (a value
+that does not fit sends its row to the rejects), and keys an edge as its table
+does (:func:`~graflo.architecture.tables.contract.edge_identity_fields`).
 """
 
 from __future__ import annotations
@@ -22,7 +25,7 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -34,11 +37,13 @@ from graflo.architecture.graph_types import EdgeId, GraphContainer
 from graflo.architecture.graph_types.merge import union_members
 from graflo.architecture.schema import Schema
 from graflo.architecture.schema.edge import Edge
+from graflo.architecture.schema.vertex import Field
+from graflo.architecture.tables.contract import edge_identity_fields
+from graflo.architecture.tables.types import column_type, stored_value
 from graflo.hq.bulk.encode import (
     IdentityKeyError,
     dumps,
     encode,
-    identity_member,
     typed_key,
     write_rows,
 )
@@ -49,6 +54,7 @@ from graflo.hq.write_prepare import (
     prepare_vertices,
     union_fields,
 )
+from graflo.util.typed_values import edge_key
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +100,20 @@ def batch_name(seq: Sequence[int]) -> str:
     return f"r{resource:05d}-s{source:07d}-b{batch:010d}-p{part:05d}.jsonl.zst"
 
 
+#: The suffix of a file of staged deletes.
+DELETES_SUFFIX = ".del.jsonl.zst"
+
+
+def deletes_name(seq: Sequence[int]) -> str:
+    """The file name of one batch's staged deletes."""
+    return batch_name(seq).removesuffix(".jsonl.zst") + DELETES_SUFFIX
+
+
+def has_deletes(staging_dir: Path, slot: str) -> bool:
+    """Whether run *slot* holds staged deletes."""
+    return any((Path(staging_dir) / STAGE / slot).glob(f"*{DELETES_SUFFIX}"))
+
+
 class Stager:
     """Writes cast batches into a staging directory, one file per type per batch.
 
@@ -106,12 +126,22 @@ class Stager:
         ctx: WriteContext,
         staging_dir: Path,
         owners: Mapping[EdgeId, OwnedEdge] | None = None,
+        *,
+        version: bool = False,
     ) -> None:
-        """*owners*: how each owned edge is owned, by declared edge id."""
+        """*owners*: how each owned edge is owned, by declared edge id.
+
+        *version*: stage the rows of a graph-tables version: every typed field
+        in the form its column stores
+        (:func:`~graflo.architecture.tables.types.stored_value`) before keying,
+        rejecting a row whose value does not fit, and each edge keyed as its
+        table keys it.
+        """
         self.schema = schema
         self.ctx = ctx
         self.root = Path(staging_dir)
         self.owners = dict(owners or {})
+        self.version = version
         self._known: set[str] = set()
 
     def stage(
@@ -120,10 +150,18 @@ class Stager:
         seq: Sequence[int],
         *,
         stamp: Mapping[str, Any] | None = None,
+        copy_reserved: bool = False,
+        replace: Mapping[str | EdgeId, Collection[str]] | None = None,
     ) -> None:
         """Stage *gc*, cast as ``seq = (resource, source, batch, part)``.
 
         Every reserved field is set from *stamp*, as an upsert write sets it.
+        With *copy_reserved*, reserved values stay as each element carries
+        them, for a copy of a graph already written through stamps.
+
+        *replace* names, per vertex type or edge id, ``merge: union`` fields
+        whose members replace what earlier rows held instead of joining it, as
+        an upsert that leaves them out of its ``union_fields`` does.
 
         *gc* is changed in place, as an upsert write changes it.
 
@@ -133,13 +171,16 @@ class Stager:
         """
         if gc.is_empty():
             return
-        check_stamp(gc, self.schema, stamp)
+        if not copy_reserved:
+            check_stamp(gc, self.schema, stamp)
         refuse_reserved_attributes(gc, self.schema)
-        apply_stamp(gc, self.schema, stamp)
+        if not copy_reserved:
+            apply_stamp(gc, self.schema, stamp)
         name = batch_name(seq)
+        replace = replace or {}
         for vcol, docs in gc.vertices.items():
             if docs:
-                self._stage_vertices(vcol, docs, seq, name)
+                self._stage_vertices(vcol, docs, seq, name, replace.get(vcol, ()))
         core_ec = self.schema.core_schema.edge_config
         for edge_id, rows in gc.edges.items():
             if not rows:
@@ -152,27 +193,40 @@ class Stager:
                     len(rows),
                 )
                 continue
-            self._stage_edges(edge, edge_id, rows, seq, name)
+            self._stage_edges(
+                edge, edge_id, rows, seq, name, replace=replace.get(edge_id, ())
+            )
 
     # -- vertices ---------------------------------------------------------
 
     def _stage_vertices(
-        self, vcol: str, docs: list[dict], seq: Sequence[int], name: str
+        self,
+        vcol: str,
+        docs: list[dict],
+        seq: Sequence[int],
+        name: str,
+        replace: Collection[str] = (),
     ) -> None:
-        union = union_fields(self.ctx, vcol)
+        run = self.vertex_run(vcol)
         identity = self.ctx.db_aware.vertex_config.identity_fields(vcol)
-        run = RunType(kind="vertex", name=vcol, union=list(union))
+        typed = self._typed_vertex_fields(vcol)
         rows: list[bytes] = []
         rejects: list[bytes] = []
         for position, doc in enumerate(prepare_vertices(self.ctx, vcol, docs)):
-            doc = _normalized(doc, union)
+            doc = _normalized(doc, run.union)
             row_seq = [*seq, position]
+            try:
+                _coerce(doc, typed)
+            except ValueError as exc:
+                rejects.append(_reject(row_seq, str(exc), doc))
+                continue
             try:
                 key = typed_key(doc.get(field) for field in identity)
             except IdentityKeyError as exc:
                 rejects.append(_reject(row_seq, f"identity {identity}: {exc}", doc))
                 continue
-            rows.append(dumps({"seq": row_seq, "key": key, "doc": encode(doc)}))
+            row = {"seq": row_seq, "key": key, "doc": encode(doc)}
+            rows.append(dumps(_with_replace(row, doc, run.union, replace)))
         self._write(run, name, rows, rejects)
 
     # -- edges ------------------------------------------------------------
@@ -184,29 +238,46 @@ class Stager:
         triples: list,
         seq: Sequence[int],
         name: str,
+        *,
+        deleted: bool = False,
+        replace: Collection[str] = (),
     ) -> None:
         vc = self.ctx.db_aware.vertex_config
         ec = self.ctx.db_aware.edge_config
         source_fields = vc.identity_fields(edge.source)
         target_fields = vc.identity_fields(edge.target)
-        key_fields = list(ec.relationship_merge_property_names(edge))
-        union = edge_union_fields(edge)
-        source_type, target_type, relation = edge_id
-        owned = self.owners.get(edge.edge_id)
-        run = RunType(
-            kind="edge",
-            edge_id=(source_type, target_type, relation),
-            union=union,
-            owner=owned.owner if owned else None,
-            owner_side=owned.side if owned else None,
+        key_fields = (
+            edge_identity_fields(edge)
+            if self.version
+            else list(ec.relationship_merge_property_names(edge))
         )
+        run = self.edge_run(edge, edge_id)
+        owned = self.owners.get(edge.edge_id)
+        typed = self._typed(edge.properties)
+        typed_source = self._typed_identity(edge.source)
+        typed_target = self._typed_identity(edge.target)
         rows: list[bytes] = []
         rejects: list[bytes] = []
         for position, triple in enumerate(triples):
             source, target = triple[0], triple[1]
             props = triple[2] if len(triple) > 2 and triple[2] else {}
-            props = _normalized(dict(props), union)
+            props = _normalized(dict(props), run.union)
             row_seq = [*seq, position]
+            if self.version:
+                source, target = dict(source), dict(target)
+                try:
+                    _coerce(source, typed_source, "source ")
+                    _coerce(target, typed_target, "target ")
+                    _coerce(props, typed)
+                except ValueError as exc:
+                    rejects.append(
+                        _reject(
+                            row_seq,
+                            str(exc),
+                            {"source": source, "target": target, "doc": props},
+                        )
+                    )
+                    continue
             try:
                 skey = typed_key(source.get(f) for f in source_fields)
                 tkey = typed_key(target.get(f) for f in target_fields)
@@ -232,27 +303,150 @@ class Stager:
                         )
                     )
                     continue
-            extra = [identity_member(props.get(f)) for f in key_fields]
-            key = json.dumps(
-                [json.loads(skey), json.loads(tkey), extra],
-                separators=(",", ":"),
-                ensure_ascii=False,
-            )
+            key = edge_key(skey, tkey, (props.get(f) for f in key_fields))
+            if deleted:
+                rows.append(
+                    dumps(
+                        {
+                            "seq": row_seq,
+                            "key": key,
+                            "skey": skey,
+                            "tkey": tkey,
+                            "deleted": "key",
+                        }
+                    )
+                )
+                continue
+            row = {
+                "seq": row_seq,
+                "key": key,
+                "skey": skey,
+                "tkey": tkey,
+                "okey": okey,
+                "source": encode(source),
+                "target": encode(target),
+                "doc": encode(props),
+            }
+            rows.append(dumps(_with_replace(row, props, run.union, replace)))
+        self._write(run, name, rows, rejects)
+
+    # -- deletes ----------------------------------------------------------
+
+    def stage_vertex_deletes(
+        self, vcol: str, key_docs: list[dict], seq: Sequence[int]
+    ) -> None:
+        """Stage deleting the vertices of *vcol* that *key_docs* identify.
+
+        Each vertex's edges staged before the delete go with it. A document
+        that lacks an identity field deletes nothing.
+        """
+        identity = self.ctx.db_aware.vertex_config.identity_fields(vcol)
+        typed = self._typed_identity(vcol)
+        rows: list[bytes] = []
+        for position, doc in enumerate(key_docs):
+            doc = dict(doc)
+            try:
+                _coerce(doc, typed)
+                key = typed_key(doc.get(field) for field in identity)
+            except (ValueError, IdentityKeyError):
+                continue
+            rows.append(dumps({"seq": [*seq, position], "key": key, "deleted": "key"}))
+        self._write(self.vertex_run(vcol), deletes_name(seq), rows, [])
+
+    def stage_edge_deletes(
+        self,
+        edge: Edge,
+        edge_id: EdgeId,
+        endpoints: list[tuple[dict, dict]],
+        seq: Sequence[int],
+    ) -> None:
+        """Stage deleting every edge *edge_id* between each ``(source, target)`` pair."""
+        vc = self.ctx.db_aware.vertex_config
+        source_fields = vc.identity_fields(edge.source)
+        target_fields = vc.identity_fields(edge.target)
+        typed_source = self._typed_identity(edge.source)
+        typed_target = self._typed_identity(edge.target)
+        rows: list[bytes] = []
+        for position, (source, target) in enumerate(endpoints):
+            source, target = dict(source), dict(target)
+            try:
+                _coerce(source, typed_source)
+                _coerce(target, typed_target)
+                skey = typed_key(source.get(f) for f in source_fields)
+                tkey = typed_key(target.get(f) for f in target_fields)
+            except (ValueError, IdentityKeyError):
+                continue
             rows.append(
                 dumps(
                     {
-                        "seq": row_seq,
-                        "key": key,
+                        "seq": [*seq, position],
                         "skey": skey,
                         "tkey": tkey,
-                        "okey": okey,
-                        "source": encode(source),
-                        "target": encode(target),
-                        "doc": encode(props),
+                        "deleted": "pair",
                     }
                 )
             )
-        self._write(run, name, rows, rejects)
+        self._write(self.edge_run(edge, edge_id), deletes_name(seq), rows, [])
+
+    def stage_edge_key_deletes(
+        self, edge: Edge, edge_id: EdgeId, triples: list, seq: Sequence[int]
+    ) -> None:
+        """Stage deleting the edges *triples* (``source, target, properties``) are."""
+        self._stage_edges(edge, edge_id, triples, seq, deletes_name(seq), deleted=True)
+
+    # -- runs -------------------------------------------------------------
+
+    def vertex_run(self, vcol: str) -> RunType:
+        """The run that holds vertex type *vcol*."""
+        return RunType(
+            kind="vertex", name=vcol, union=list(union_fields(self.ctx, vcol))
+        )
+
+    def edge_run(self, edge: Edge, edge_id: EdgeId) -> RunType:
+        """The run that holds the concrete edge *edge_id*, which *edge* declares."""
+        owned = self.owners.get(edge.edge_id)
+        source_type, target_type, relation = edge_id
+        return RunType(
+            kind="edge",
+            edge_id=(source_type, target_type, relation),
+            union=edge_union_fields(edge),
+            owner=owned.owner if owned else None,
+            owner_side=owned.side if owned else None,
+        )
+
+    def owner_key(
+        self, edge: Edge, skey: str, tkey: str, props: Mapping[str, Any]
+    ) -> str | None:
+        """The key of the vertex that owns an edge of *edge*, if a sync block owns it.
+
+        Raises:
+            IdentityKeyError: The owner field holds no key.
+        """
+        owned = self.owners.get(edge.edge_id)
+        return None if owned is None else _owner_key(owned, skey, tkey, props)
+
+    def write_run(self, run: RunType, name: str, rows: Iterable[bytes]) -> int:
+        """Write staged *rows* of *run* to the file *name* of its slot; return the count."""
+        slot = slot_for(run)
+        self._declare(slot, run)
+        return write_rows(self.root / STAGE / slot / name, rows)
+
+    def _typed_vertex_fields(self, vcol: str) -> dict[str, Field]:
+        return self._typed(self.schema.core_schema.vertex_config.properties(vcol))
+
+    def _typed_identity(self, vcol: str) -> dict[str, Field]:
+        identity = set(self.ctx.db_aware.vertex_config.identity_fields(vcol))
+        return {
+            name: field
+            for name, field in self._typed_vertex_fields(vcol).items()
+            if name in identity
+        }
+
+    def _typed(self, fields: Sequence[Field]) -> dict[str, Field]:
+        """The typed fields of *fields*, by name; none unless staging a version."""
+        if not self.version:
+            return {}
+        return {f.name: f for f in fields if column_type(f) is not None}
 
     # -- files ------------------------------------------------------------
 
@@ -298,6 +492,34 @@ def _owner_key(owned: OwnedEdge, skey: str, tkey: str, props: Mapping[str, Any])
         return tkey
     assert owned.owner_field is not None
     return typed_key([props.get(owned.owner_field)])
+
+
+def _coerce(doc: dict[str, Any], typed: Mapping[str, Field], where: str = "") -> None:
+    """Replace each typed field of *doc*, in place, by its stored value.
+
+    Raises:
+        ValueError: A value does not fit its field's type, naming the field.
+    """
+    for name, field in typed.items():
+        if doc.get(name) is None:
+            continue
+        try:
+            doc[name] = stored_value(doc[name], field)
+        except ValueError as exc:
+            raise ValueError(f"{where}field {name!r}: {exc}") from None
+
+
+def _with_replace(
+    row: dict[str, Any],
+    doc: Mapping[str, Any],
+    union: Sequence[str],
+    replace: Collection[str],
+) -> dict[str, Any]:
+    """*row* with ``replace``: the union fields of *replace* that *doc* carries."""
+    fields = [f for f in union if f in replace and f in doc]
+    if fields:
+        row["replace"] = fields
+    return row
 
 
 def _normalized(doc: dict[str, Any], union: Sequence[str]) -> dict[str, Any]:

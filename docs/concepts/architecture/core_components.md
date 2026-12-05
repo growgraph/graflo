@@ -59,8 +59,8 @@ one vertex per distinct row.
 
 Four declarations cover records without a natural key:
 
-- `blank: true`: a placeholder vertex that gets a random id when the graph is
-  written.
+- `blank: true`: a vertex with no key of its own, keyed by the record it is
+  cast from.
 - `assigned: true`: a vertex whose key is a UUID made when the record is cast.
 - `hash_identity_properties: [a, b]`: a key computed by hashing the listed
   fields, so the same values always give the same key.
@@ -111,17 +111,26 @@ properties:
 
 | Type | Holds |
 |---|---|
-| `INT`, `UINT` | integers |
-| `FLOAT`, `DOUBLE` | floating point numbers |
-| `BOOL` | booleans |
-| `STRING` | text |
-| `DATETIME` | timestamps |
-| `UUID` | a UUID; TigerGraph, NebulaGraph and PostgreSQL store it as text |
+| `INT`, `UINT` | integers; the text `" 12 "` is read as `12` |
+| `FLOAT`, `DOUBLE` | 64-bit floating point numbers; `"0.1"` is read as `0.1` |
+| `BOOL` | booleans; `true`/`false`, `yes`/`no`, `1`/`0` in any case |
+| `STRING` | text, without leading or trailing whitespace |
+| `DATETIME` | a full date and time, stored in UTC: `2020-01-02 03:04:05+02:00` is `01:04:05` UTC, and a time with no offset is read as UTC |
+| `UUID` | a UUID, as lower-case text |
 | `LIST` | a list of values of one scalar type, given by `item_type` |
 
-Types are optional on every target. ArangoDB, Neo4j, Memgraph, FalkorDB, Grafeo
-and the file backend store each value as it arrives. TigerGraph and NebulaGraph
-declare a typed attribute per property and use `STRING` for an untyped one.
+A typed value is stored in this one form on every write path (upsert, bulk,
+sync, a graph-tables version, `write_container`), so the same input gives the
+same graph whichever path writes it. A blank value is null. A record whose
+value does not fit its type (`"soon"` for an `INT`, the partial date `2020` for
+a `DATETIME`) is refused whole: none of its vertices and edges is written, and
+it goes to the document-error sink as `on_doc_error` says.
+
+Types are optional on every target. ArangoDB, Neo4j, Memgraph, FalkorDB and
+Grafeo store an untyped value as it arrives. Graph tables give an untyped field
+the type its values agree on, which the version's schema then declares. TigerGraph and
+NebulaGraph declare a typed attribute per property and use `STRING` for an
+untyped one.
 PostgreSQL stores every scalar property as `TEXT` and a `LIST` as an array.
 [Choosing a backend](../backends.md) sets this beside the other backend
 features.
@@ -187,10 +196,8 @@ edges:
 
   The writer keeps both. Within a batch the last target per source wins (the
   first, for `exclusive`). A database target reads each source's stored targets
-  and deletes the others before the insert; the file backend, which only
-  appends, folds the edge on read to one record per source. A target that can
-  do neither (NebulaGraph, TigerGraph) refuses the write before anything is
-  stored. An `exclusive` edge whose source already holds another target is not
+  and deletes the others before the insert. A target that cannot (NebulaGraph,
+  TigerGraph) refuses the write before anything is stored. An `exclusive` edge whose source already holds another target is not
   written: the stored target stays, the rest of the batch is written, and the
   write raises `WriteRefusal` with check `exclusive-conflict`, one subject per
   refused edge.
@@ -256,7 +263,7 @@ Read an undirected edge with `ANY`. A reverse read (`IN` or `ANY`) costs:
 | Neo4j, Memgraph, FalkorDB, Grafeo | little: relationships are stored in both directions |
 | NebulaGraph | little: GraFlo adds the reverse clause to the query |
 | TigerGraph | possible only on an undirected edge type or one with a native inverse; otherwise it raises `UnsupportedEdgeDirectionError` instead of returning half a neighborhood |
-| GraFlo file backend | an index GraFlo builds over the edge files it reads |
+| Graph tables | an index GraFlo builds over the edge tables it reads |
 
 !!! warning "Identity keys keep endpoint order"
     On an undirected edge the `source` and `target` tokens of an identity key

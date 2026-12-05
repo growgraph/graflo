@@ -23,6 +23,7 @@ from graflo.architecture.evolution import (
 )
 from graflo.architecture.evolution.merge_core import VertexMergeError
 from graflo.architecture.evolution.naming_graph import MergeNamingError
+from graflo.architecture.evolution.ops.accept import accept_of
 
 NATURAL = {"name": "X", "properties": ["k", "x", "y"], "identity": ["k"]}
 OTHER_NATURAL = {"name": "W", "properties": ["w", "x", "y"], "identity": ["w"]}
@@ -233,7 +234,11 @@ class TestAFindKeepsItsFieldSet:
 
         out = apply_evolution(
             manifest,
-            [MergeVerticesOp(sources=["Y"], into="X", allow_observation_fusion=True)],
+            [
+                MergeVerticesOp(
+                    sources=["Y"], into="X", accept=accept_of("observation-fusion")
+                )
+            ],
             bump_version=False,
         )
 

@@ -96,11 +96,13 @@ class ResourceRuntime:
         dynamic_edge_feedback: bool = False,
         allowed_vertex_names: set[str] | None = None,
         target_db_flavor: DBType | None = None,
+        mint_assigned: bool = True,
     ) -> None:
         self.config = config
         # Retained so the runtime can describe itself: rebuilding it elsewhere (a cast
         # worker process) has to reproduce the same flavor-dependent behaviour.
         self._target_db_flavor = target_db_flavor
+        self._mint_assigned = mint_assigned
         self._type_casters = resolve_type_casters(config.types)
         self._root = ActorWrapper(*config.pipeline)
         self._executor = ActorExecutor(self._root)
@@ -146,6 +148,7 @@ class ResourceRuntime:
             strict_references=strict_references,
             allowed_vertex_names=allowed_vertex_names,
             target_db_flavor=target_db_flavor,
+            mint_assigned=mint_assigned,
         )
         logger.debug("total resource actor count : %s", self._root.count())
         try:
@@ -182,6 +185,11 @@ class ResourceRuntime:
     def target_db_flavor(self) -> DBType | None:
         """Target flavor this runtime was built for, if any."""
         return self._target_db_flavor
+
+    @property
+    def mint_assigned(self) -> bool:
+        """Whether the cast mints a UUID for an assigned vertex the source gives none."""
+        return self._mint_assigned
 
     @property
     def edge_derivation(self) -> EdgeDerivationRegistry:
@@ -345,6 +353,7 @@ class ResourceRuntime:
         strict_references: bool,
         allowed_vertex_names: set[str] | None,
         target_db_flavor: DBType | None,
+        mint_assigned: bool,
     ) -> ActorInitContext:
         return ActorInitContext(
             vertex_config=self._vertex_config,
@@ -359,6 +368,7 @@ class ResourceRuntime:
             fail_fast=self.config.fail_fast,
             tolerate_transform_errors=self.config.tolerate_transform_errors,
             target_db_flavor=target_db_flavor,
+            mint_assigned=mint_assigned,
             role_reach=role_reach(self.config.pipeline),
         )
 
@@ -415,6 +425,7 @@ def build_resource_runtime(
     dynamic_edge_feedback: bool = False,
     allowed_vertex_names: set[str] | None = None,
     target_db_flavor: DBType | None = None,
+    mint_assigned: bool = True,
 ) -> ResourceRuntime:
     """Construct a fully initialized :class:`ResourceRuntime` from declarative config."""
     return ResourceRuntime(
@@ -426,4 +437,5 @@ def build_resource_runtime(
         dynamic_edge_feedback=dynamic_edge_feedback,
         allowed_vertex_names=allowed_vertex_names,
         target_db_flavor=target_db_flavor,
+        mint_assigned=mint_assigned,
     )

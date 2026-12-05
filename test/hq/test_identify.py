@@ -12,7 +12,7 @@ import pytest
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.identity_digest import compute_vertex_identity
-from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.db.guard import GuardCoverageError
 from graflo.db.manager import ConnectionManager
 from graflo.filter.onto import ComparisonOperator, FilterExpression
@@ -72,11 +72,11 @@ def schema() -> Schema:
 def db(
     tmp_path: Path, schema: Schema, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[Any]:
-    from graflo.db.graflo_backend.connection import GraFloBackendConnection
+    from graflo.db.graph_tables.connection import GraphTablesConnection
 
     # The file backend evaluates a guard on vertex reads in memory.
-    monkeypatch.setattr(GraFloBackendConnection, "supports_read_guard", True)
-    conf = GraFloBackendConfig(output_dir=tmp_path)
+    monkeypatch.setattr(GraphTablesConnection, "supports_read_guard", True)
+    conf = GraphTablesConfig(root=tmp_path)
     for doc, zones in CUSTOMERS:
         asyncio.run(
             write_container(

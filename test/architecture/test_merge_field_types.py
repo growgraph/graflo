@@ -21,6 +21,7 @@ from graflo.architecture.evolution import (
 from graflo.architecture.evolution.merge3 import build_merge_recipe
 from graflo.architecture.evolution.merge_commit import build_merge_commit
 from graflo.architecture.evolution.ops import MergeFieldTypes
+from graflo.architecture.evolution.ops.accept import accept_of
 from graflo.architecture.evolution.preview import preview_merge
 from graflo.architecture.schema.vertex import FieldMergeError
 
@@ -61,7 +62,7 @@ def _ram(type_: str, *, name: str = "ram", item_type: str | None = None) -> dict
 _VOCABULARY = CanonicalMap(
     vertices={"Laptop": "Machine", "Desktop": "Machine", "Tablet": "Machine"},
     properties={"Desktop": {"RAM": "ram"}},
-    allow_merges=True,
+    accept=accept_of("map-merge"),
 )
 
 

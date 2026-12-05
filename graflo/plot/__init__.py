@@ -20,7 +20,7 @@ against — without Graphviz installed.
 
 Example:
     >>> from graflo.plot import ManifestPlotter
-    >>> ManifestPlotter(graph_manifest=manifest, fig_path="figs").plot_vc2vc()
+    >>> ManifestPlotter(graph_manifest=manifest, fig_path="figs").plot_vertices()
 """
 
 from .equivalence import build_equivalence_view, plot_equivalence, plot_equivalences
@@ -31,10 +31,12 @@ from .merge3 import (
     plot_history,
     plot_merge3_preview,
 )
-from .plotter import ManifestPlotter
-from .render import OUTPUT_FORMATS, StackExhausted
+from .plotter import FIGURES, ManifestPlotter
+from .render import ENGINES, OUTPUT_FORMATS, StackExhausted
 
 __all__ = [
+    "ENGINES",
+    "FIGURES",
     "OUTPUT_FORMATS",
     "ManifestPlotter",
     "StackExhausted",

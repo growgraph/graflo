@@ -1,0 +1,440 @@
+"""One surface for a graph-tables store: :class:`GraphTables`.
+
+Everything done with a store goes through it: listing, dropping and
+verifying versions, collecting garbage, diffs, SQL/PGQ statements, import
+bundles, and loading a version into a database, applying a diff to one or
+exporting one. ``GraphEngine.tables(root)`` gives one, and every
+``graflo tables`` command uses it.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime
+from pathlib import Path
+from typing import TYPE_CHECKING, Literal
+
+from pydantic import BaseModel
+
+from graflo.hq.tables.lock import LEASE_SECONDS, StoreLock, StoreLockedError
+from graflo.hq.tables.ops import (
+    DropResult,
+    Finding,
+    GcResult,
+    collect_garbage,
+    drop_versions,
+    verify_store,
+)
+from graflo.hq.tables.store import TablesStore, target_identity
+
+if TYPE_CHECKING:
+    from graflo.architecture.schema.document import Schema
+    from graflo.architecture.tables.manifest import SnapshotManifest, VersionDiff
+    from graflo.connections.onto import DBConfig
+    from graflo.connections.sources import FilesConnConfig
+    from graflo.hq.tables.bundles import BundleTarget
+    from graflo.hq.tables.bundles.base import BundleManifest
+    from graflo.hq.tables.ddl import Dialect
+
+logger = logging.getLogger(__name__)
+
+
+class VersionInfo(BaseModel):
+    """One live version, as ``graflo tables list`` shows it."""
+
+    id: str
+    parent: str | None
+    created_at: datetime
+    kind: str
+    vertices: int
+    """Vertex rows."""
+    edges: int
+    """Edge rows."""
+    head: bool
+    targets: list[str]
+    """Ids of the targets whose watermark names the version."""
+
+
+class GraphTables:
+    """The graph-tables store at *root*: a local directory, an ``s3://`` URL or a files connection.
+
+    An ``s3://`` URL takes its endpoint and credentials from boto3's standard
+    chain; a :class:`~graflo.connections.sources.FilesConnConfig` names them.
+
+    Args:
+        root: The store.
+        lease_seconds: The term of the lease an export or a garbage
+            collection holds on the store.
+    """
+
+    def __init__(
+        self,
+        root: str | Path | FilesConnConfig,
+        *,
+        lease_seconds: float = LEASE_SECONDS,
+    ) -> None:
+        self.store = TablesStore(root)
+        self.root = self.store.root
+        self.lease_seconds = lease_seconds
+
+    def _existing(self) -> TablesStore:
+        """The store, which must exist."""
+        return self.store.open(create=False)
+
+    def _version(self, snapshot_id: str | None) -> str:
+        """*snapshot_id*, or the head when None.
+
+        Raises:
+            ValueError: The store holds no version.
+        """
+        found = snapshot_id or self._existing().latest()
+        if found is None:
+            raise ValueError(f"the store {self.root} holds no version")
+        return found
+
+    # -- versions ---------------------------------------------------------------
+
+    def exists(self) -> bool:
+        """Whether the root holds a store."""
+        try:
+            self._existing()
+        except FileNotFoundError:
+            return False
+        return True
+
+    def head(self) -> str | None:
+        """The latest committed version, if any."""
+        return self._existing().latest()
+
+    def snapshot(self, snapshot_id: str | None = None) -> SnapshotManifest:
+        """The ``snapshot.yaml`` of a live version, the head by default."""
+        return self._existing().snapshot(self._version(snapshot_id))
+
+    def versions(self) -> list[VersionInfo]:
+        """Every live version, in the order they were committed."""
+        store = self._existing()
+        current = store.catalog()
+        held: dict[str, list[str]] = {}
+        for mark in store.watermarks():
+            held.setdefault(mark.snapshot, []).append(mark.target.target_id())
+        out = []
+        for snapshot_id in current.versions:
+            snapshot = store.read_snapshot(snapshot_id)
+            out.append(
+                VersionInfo(
+                    id=snapshot_id,
+                    parent=snapshot.parent,
+                    created_at=snapshot.created_at,
+                    kind=snapshot.run.kind,
+                    vertices=sum(t.rows for t in snapshot.vertices.values()),
+                    edges=sum(t.rows for t in snapshot.edges.values()),
+                    head=snapshot_id == current.head,
+                    targets=sorted(held.get(snapshot_id, [])),
+                )
+            )
+        return out
+
+    def drop(
+        self,
+        versions: list[str] | None = None,
+        *,
+        keep: int | None = None,
+        forget_targets: bool = False,
+    ) -> DropResult:
+        """Drop *versions*, or all but the newest *keep*, from the catalog; no file is deleted.
+
+        See :func:`~graflo.hq.tables.ops.drop_versions`.
+        """
+        return drop_versions(
+            self._existing(), versions, keep=keep, forget_targets=forget_targets
+        )
+
+    def gc(self, *, dry_run: bool = False) -> GcResult:
+        """Delete the files no live version references.
+
+        See :func:`~graflo.hq.tables.ops.collect_garbage`.
+        """
+        return collect_garbage(
+            self._existing(), dry_run=dry_run, lease_seconds=self.lease_seconds
+        )
+
+    def verify(self, *, digests: bool = False) -> list[Finding]:
+        """What is wrong with the store; empty when nothing is.
+
+        See :func:`~graflo.hq.tables.ops.verify_store`.
+        """
+        return verify_store(self.store, digests=digests)
+
+    def unlock(self, run: str) -> StoreLock:
+        """Clear the lease of *run*, a run that died holding it; the lease cleared.
+
+        Raises:
+            ValueError: The store is not locked, or another run holds it.
+        """
+        from graflo.hq.tables.lock import unlock
+
+        return unlock(self._existing(), run)
+
+    # -- reading versions ---------------------------------------------------------
+
+    def diff(
+        self, a: str, b: str | None = None, *, out: Path | None = None
+    ) -> VersionDiff:
+        """What changed from version *a* to *b* (the head by default), table by table.
+
+        With *out*, a new or empty directory, the changed rows are written
+        there as Parquet, with ``diff.yaml``.
+        """
+        from graflo.hq.tables.diff import diff_versions
+
+        return diff_versions(self._existing(), a, self._version(b), out=out)
+
+    def ddl(
+        self,
+        snapshot_id: str | None = None,
+        *,
+        dialect: Dialect,
+        location: str | None = None,
+        graph: str | None = None,
+        dataset: str | None = None,
+    ) -> str:
+        """The statements that mount a version (the head by default) as a property graph."""
+        from graflo.hq.tables.ddl import version_ddl
+
+        return version_ddl(
+            self._existing(),
+            self._version(snapshot_id),
+            dialect,
+            location=location,
+            graph=graph,
+            dataset=dataset,
+        )
+
+    def bundle(
+        self,
+        target: BundleTarget,
+        out: Path,
+        snapshot_id: str | None = None,
+        *,
+        schema: Schema | None = None,
+        database: str | None = None,
+        staging_dir: Path | None = None,
+    ) -> BundleManifest:
+        """Write a version (the head by default) as files *target*'s importer reads."""
+        from graflo.hq.tables.bundles import write_bundle
+
+        return write_bundle(
+            self._existing(),
+            self._version(snapshot_id),
+            target,
+            out,
+            schema=schema,
+            database=database,
+            staging_dir=staging_dir,
+        )
+
+    # -- databases ----------------------------------------------------------------
+
+    def load(
+        self,
+        target_db_config: DBConfig,
+        snapshot_id: str | None = None,
+        *,
+        schema: Schema | None = None,
+        mode: Literal["upsert", "bulk"] = "upsert",
+        staging_dir: str | Path | None = None,
+        batch_size: int = 10_000,
+        recreate_schema: bool = False,
+        graph_target_namespace: str | None = None,
+    ) -> str:
+        """Load a version (the head by default) into a database; the version's id.
+
+        ``bulk`` writes into an empty target through its bulk writer and
+        defines the schema itself; it needs a *staging_dir*, and the same one
+        again resumes a stopped load. ``upsert`` writes into a target that may
+        already hold a graph, whose schema the caller has defined. Reserved
+        fields are written as the version holds them. Once the load completes,
+        the store records that the target holds the version
+        (``targets/<target-id>.yaml``); an upsert into a target that already
+        held a graph records none, since the target then holds both.
+
+        Args:
+            target_db_config: The database to write.
+            snapshot_id: The version; the head when None.
+            schema: A schema to write under instead of the version's own,
+                for example to store the tables differently; it must give the
+                version's tables.
+            mode: ``bulk`` or ``upsert``.
+            staging_dir: Bulk only: a new or resumable staging directory.
+            batch_size: Upsert only: rows per write.
+            recreate_schema: Bulk only: drop the target's schema first
+                instead of refusing an existing one.
+            graph_target_namespace: The target's database or graph name, when
+                its connection names none; the schema's by default.
+
+        Raises:
+            ValueError: The store holds no such version; *schema* gives other
+                tables; or the mode's options do not fit.
+        """
+        from graflo.hq.graph_engine import ensure_graph_target_namespace
+        from graflo.hq.tables.load import (
+            holds_a_graph,
+            load_bulk,
+            load_schema,
+            load_upsert,
+        )
+
+        if mode == "bulk" and staging_dir is None:
+            raise ValueError("a bulk load needs a staging directory")
+        if mode == "upsert" and (staging_dir is not None or recreate_schema):
+            raise ValueError(
+                "staging_dir and recreate_schema are for a bulk load; for an "
+                "upsert load, define the target's schema first"
+            )
+        store = self._existing()
+        found = self._version(snapshot_id)
+        chosen = load_schema(store, found, target_db_config.connection_type, schema)
+        ensure_graph_target_namespace(chosen, target_db_config, graph_target_namespace)
+        target = target_identity(target_db_config)
+        if mode == "bulk":
+            assert staging_dir is not None
+            load_bulk(
+                chosen,
+                store,
+                found,
+                target_db_config,
+                Path(staging_dir),
+                recreate=recreate_schema,
+            )
+            store.record_holds(target, found, mode, chosen)
+            return found
+        held_a_graph = holds_a_graph(chosen, target_db_config)
+        load_upsert(chosen, store, found, target_db_config, batch_size=batch_size)
+        if held_a_graph:
+            # The target now holds the version and what it held before: no
+            # version of the store, so an apply has nothing to start from.
+            store.forget_holds(target)
+            logger.warning(
+                "%s held a graph before this load, so the store records no "
+                "version for it; export it to a version before applying to it",
+                target.target_id(),
+            )
+        else:
+            store.record_holds(target, found, mode, chosen)
+        return found
+
+    def apply(
+        self,
+        target_db_config: DBConfig,
+        snapshot_id: str | None = None,
+        *,
+        base: str | None = None,
+        assume_holds: bool = False,
+        schema: Schema | None = None,
+        batch_size: int = 10_000,
+        graph_target_namespace: str | None = None,
+    ) -> VersionDiff:
+        """Bring a database from the version it holds to *snapshot_id* (the head by default).
+
+        Only what changed between the two versions is written: inserted and
+        updated rows are upserted as the new version holds them, then removed
+        edges and vertices are deleted. The version the target holds is the
+        one its watermark names, which a completed load or apply records.
+        Once the apply completes, the watermark names *snapshot_id*. An
+        interrupted apply is safe to run again.
+
+        Args:
+            target_db_config: The database; it must support deleting
+                vertices and edges.
+            snapshot_id: The version to bring it to; the head when None.
+            base: The version the target holds; it must be the one the
+                watermark names, unless *assume_holds*.
+            assume_holds: Take *base* as held whatever the watermark says,
+                for a target written outside the store's loads and applies.
+            schema: A schema to write under instead of the version's own; it
+                must give the version's tables.
+            batch_size: Rows per write.
+            graph_target_namespace: As for :meth:`load`.
+
+        Returns:
+            The diff that was applied, with counts per table.
+
+        Raises:
+            ValueError: No watermark names what the target holds, or another
+                version than *base*; the two versions give other tables; or
+                the target cannot delete vertices and edges.
+        """
+        from graflo.hq.graph_engine import ensure_graph_target_namespace
+        from graflo.hq.tables.apply import apply_to_target
+        from graflo.hq.tables.load import load_schema
+
+        store = self._existing()
+        found = self._version(snapshot_id)
+        chosen = load_schema(store, found, target_db_config.connection_type, schema)
+        ensure_graph_target_namespace(chosen, target_db_config, graph_target_namespace)
+        return apply_to_target(
+            chosen,
+            store,
+            found,
+            target_db_config,
+            base=base,
+            assume_holds=assume_holds,
+            batch_size=batch_size,
+        )
+
+    def export(
+        self,
+        source_db_config: DBConfig,
+        staging_dir: str | Path,
+        *,
+        schema: Schema | None = None,
+        page_size: int = 10_000,
+        graph_target_namespace: str | None = None,
+    ) -> str:
+        """Write what a database holds as a new version; its id.
+
+        The database is read type by type, a page at a time, and its rows are
+        written as an emit writes them, so the version diffs against emitted
+        ones. The store then records that the database holds the version. A
+        stopped export resumes from the same *staging_dir*. The store is
+        created if it does not exist.
+
+        Args:
+            source_db_config: The database; it must support graph export.
+            staging_dir: A new or resumable staging directory.
+            schema: The schema the database was written under; by default the
+                schema of the version the store records the database holds.
+            page_size: Rows read per page.
+            graph_target_namespace: As for :meth:`load`.
+
+        Raises:
+            ValueError: No schema is given and no version is recorded for the
+                database; the database cannot export; or an edge takes its
+                relation from the data.
+            UndeclaredFieldsError: The database holds fields the schema does
+                not declare.
+        """
+        from graflo.hq.graph_engine import ensure_graph_target_namespace
+        from graflo.hq.tables.export import export_schema, export_version
+
+        store = self.store.open(create=True)
+        chosen = export_schema(store, source_db_config, schema)
+        ensure_graph_target_namespace(chosen, source_db_config, graph_target_namespace)
+        return export_version(
+            chosen,
+            store,
+            source_db_config,
+            Path(staging_dir),
+            page_size=page_size,
+            lease_seconds=self.lease_seconds,
+        ).id
+
+
+__all__ = [
+    "DropResult",
+    "Finding",
+    "GcResult",
+    "GraphTables",
+    "StoreLockedError",
+    "VersionInfo",
+]

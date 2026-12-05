@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+from graflo.architecture.refusal import Refusal
+
+from .accept import AcceptEntry, accepts
+
 
 def validate_rename_map_is_injective(
     renames: dict[str, str], *, kind: str, merge_hint: str
@@ -73,40 +77,54 @@ def vocabulary_groups(mapping: Mapping[str, str]) -> dict[str, list[str]]:
     return groups
 
 
+def refuse_unaccepted_merges(
+    vertices: Mapping[str, str],
+    relations: Mapping[str, str],
+    *,
+    accept: Sequence[AcceptEntry],
+    kind: str,
+) -> None:
+    """Refuse a group of more than one name the map collapses, unless accepted.
+
+    A vocabulary map is a function on names, so its groups are its fibers. A
+    group of more than one name is a merge -- it fuses entities and can create
+    self-relations -- so it must be accepted (``map-merge``, for its target or
+    for every target) rather than inferred from the map.
+    """
+    for noun, mapping in (("class", vertices), ("relation", relations)):
+        collapsed = {
+            target: sorted(sources)
+            for target, sources in vocabulary_groups(mapping).items()
+            if len(sources) > 1 and not accepts(accept, "map-merge", (target,))
+        }
+        if collapsed:
+            detail = "; ".join(
+                f"{target!r} is the target of {sources}"
+                for target, sources in sorted(collapsed.items())
+            )
+            raise Refusal(
+                f"{kind}: {noun} map collapses names: {detail}. A merge is a "
+                "stated intent — add `accept: [map-merge]` to accept it.",
+                check="map-merge",
+                subjects=tuple(sorted(collapsed)),
+            )
+
+
 def validate_vocabulary_map(
     vertices: Mapping[str, str],
     relations: Mapping[str, str],
     properties: Mapping[str, Mapping[str, str]],
     *,
-    allow_merges: bool,
+    accept: Sequence[AcceptEntry],
     kind: str,
-    merge_hint: str,
 ) -> None:
-    """Reject an unacknowledged collapse in a vocabulary map.
+    """Reject an unaccepted collapse in a vocabulary map.
 
-    A vocabulary map is a function on names, so its groups are its fibers:
-    every source of one target, **including** a self entry ``t: t`` that
-    declares an existing ``t`` a member of its own group. A group of more than
-    one name is a merge — it fuses entities and can create self-relations — so
-    it must be acknowledged rather than inferred from the map. Per-class
-    attribute maps are plain renames and must be injective outright.
+    The groups counted include a self entry ``t: t``, which declares an
+    existing ``t`` a member of its own group (:func:`refuse_unaccepted_merges`).
+    Per-class attribute maps are plain renames and must be injective outright.
     """
-    if not allow_merges:
-        for noun, mapping in (("class", vertices), ("relation", relations)):
-            collapsed = {
-                target: sorted(sources)
-                for target, sources in vocabulary_groups(mapping).items()
-                if len(sources) > 1
-            }
-            if collapsed:
-                detail = "; ".join(
-                    f"{target!r} is the target of {sources}"
-                    for target, sources in sorted(collapsed.items())
-                )
-                raise ValueError(
-                    f"{kind}: {noun} map collapses names: {detail}. A merge is a "
-                    f"stated intent — {merge_hint}."
-                )
+    refuse_unaccepted_merges(vertices, relations, accept=accept, kind=kind)
     for source_class, attr_map in properties.items():
         validate_rename_map_is_injective(
             dict(attr_map),

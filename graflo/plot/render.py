@@ -20,6 +20,7 @@ be written and laid out with a native Graphviz.
 from __future__ import annotations
 
 import io
+import logging
 import os
 import re
 import sys
@@ -31,16 +32,68 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from graflo.plot.dot import DotGraph
+from graflo.plot.html import svg_page
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     import networkx as nx
 
-#: What :func:`draw` can write. ``dot`` is the source, not a rendering, so it
-#: is the one format that needs no Graphviz layout run.
-OUTPUT_FORMATS: tuple[str, ...] = ("svg", "pdf", "png", "dot")
+logger = logging.getLogger(__name__)
 
-#: Raster resolution when the caller gives none.
+#: What :func:`draw` can write. ``dot`` is the source, not a rendering, so it
+#: is the one format that needs no Graphviz layout run; ``html`` is the SVG in
+#: a self-contained page with pan and zoom.
+OUTPUT_FORMATS: tuple[str, ...] = ("svg", "pdf", "png", "html", "dot")
+
+#: Aspect ratio, either way, from which a ``pdf`` or ``png`` drawing is
+#: reported as unreadable: at a fixed size its text shrinks out of reach,
+#: where ``svg`` and ``html`` zoom.
+WIDE_ASPECT = 10.0
+
+#: Raster resolution when the caller gives none. Rasterising costs time in
+#: proportion to the page area, so it grows with the square of the resolution.
 DEFAULT_DPI = 150
+
+#: Layout programs :func:`draw` runs. ``dot`` ranks a hierarchy; ``sfdp`` and
+#: ``neato`` place nodes by force, ``sfdp`` fast enough for a hairball;
+#: ``twopi`` draws rings around a centre.
+ENGINES: tuple[str, ...] = ("dot", "sfdp", "neato", "twopi")
+
+#: Graph attributes each engine gets unless the figure sets them. The force
+#: engines: the WebAssembly build has no GTS, so overlaps are removed by
+#: scaling rather than by ``prism``; ``sep`` keeps a margin round each node,
+#: without which the spline router finds no room and draws straight lines
+#: through the nodes in their way.
+_FORCE: dict[str, str] = {"overlap": "scale", "sep": "+12", "splines": "true"}
+LAYOUT_DEFAULTS: dict[str, dict[str, str]] = {
+    "dot": {},
+    "sfdp": dict(_FORCE),
+    "neato": dict(_FORCE),
+    "twopi": dict(_FORCE),
+}
+
+#: Nodes up to which the force engines route edges round nodes. The router
+#: treats every node as an obstacle for every edge, so its time grows steeply
+#: with the node count; past this, edges are drawn straight (``splines=false``).
+SPLINES_UP_TO_NODES = 100
+
+#: Bounded network-simplex and crossing-minimisation passes, added for ``dot``
+#: from :data:`DOT_BOUNDED_FROM_EDGES` edges on, so a dense graph's layout
+#: cannot run on for minutes. A smaller graph is laid out unbounded: it is fast
+#: either way, and stopping the passes early costs it crossings.
+DOT_BOUNDS: dict[str, str] = {
+    "nslimit": "2",
+    "nslimit1": "2",
+    "mclimit": "0.2",
+    "searchsize": "10",
+}
+DOT_BOUNDED_FROM_EDGES = 300
+
+#: Sizes past which a ``dot`` layout is slow even with the bounds above: an
+#: edge ``label`` is a node to ``dot``, an ``xlabel`` is placed afterwards.
+SLOW_DOT_LABELLED_EDGES = 300
+SLOW_DOT_EDGES = 2000
+
+_SVG_SIZE = re.compile(rb'<svg[^>]*?\swidth="([\d.]+)pt"\s+height="([\d.]+)pt"')
 
 _UNSAFE = re.compile(r"[^A-Za-z0-9_]")
 
@@ -291,8 +344,17 @@ def draw(
         dot: The graph to write.
         path: Where to write it; its suffix chooses the format by default.
         output_format: Override the format the suffix implies.
-        prog: Graphviz layout program.
+        prog: Layout engine, one of :data:`ENGINES`. Its
+            :data:`LAYOUT_DEFAULTS`, and for a large ``dot`` graph the
+            :data:`DOT_BOUNDS`, are added to the graph attributes *dot* does
+            not already set; a force layout of more than
+            :data:`SPLINES_UP_TO_NODES` nodes draws its edges straight. A graph
+            ``dot`` lays out slowly is logged as a warning.
         dpi: Raster resolution, for ``png``; :data:`DEFAULT_DPI` if omitted.
+
+    A ``pdf`` or ``png`` drawn :data:`WIDE_ASPECT` times wider than tall, or
+    taller than wide, is still written, and logged as a warning that names the
+    zoomable formats.
 
     Returns:
         The path written.
@@ -300,12 +362,26 @@ def draw(
     Raises:
         RuntimeError: Rendering is unavailable or failed; the message says why.
             :class:`StackExhausted` when the graph is too large to lay out.
-        ValueError: The format is not one this can write.
+        ValueError: The format is not one this can write, or *prog* is not
+            in :data:`ENGINES`.
     """
     out = Path(path)
     chosen = resolve_format(out, output_format)
+    if prog not in ENGINES:
+        raise ValueError(
+            f"unsupported layout engine {prog!r}; expected one of {', '.join(ENGINES)}"
+        )
+    defaults = dict(LAYOUT_DEFAULTS[prog])
+    if prog == "dot" and len(dot.edges) >= DOT_BOUNDED_FROM_EDGES:
+        defaults.update(DOT_BOUNDS)
+    if prog != "dot" and len(dot.nodes) > SPLINES_UP_TO_NODES:
+        defaults["splines"] = "false"
+    for key, value in defaults.items():
+        dot.graph_attr.setdefault(key, value)
     out.parent.mkdir(parents=True, exist_ok=True)
     source = dot.to_string()
+    if chosen != "dot":
+        _warn_if_slow(dot, prog, out)
     if chosen == "dot":
         # The source, not a rendering: no layout to run.
         out.write_text(source, encoding="utf-8")
@@ -318,12 +394,61 @@ def draw(
     if chosen == "svg":
         out.write_bytes(svg)
         return out
+    if chosen == "html":
+        out.write_bytes(svg_page(svg, title=out.stem))
+        return out
+    _warn_if_wide(svg, out)
     pdf = svg_to_pdf(svg)
     if chosen == "pdf":
         out.write_bytes(pdf)
     else:
         out.write_bytes(pdf_to_png(pdf, dpi=dpi or DEFAULT_DPI))
     return out
+
+
+def _warn_if_slow(dot: DotGraph, prog: str, out: Path) -> None:
+    """Log a warning when *dot* is large enough that ``dot`` lays it out slowly."""
+    if prog != "dot":
+        return
+    labelled = sum(1 for _, _, attrs in dot.edges if "label" in attrs)
+    if labelled < SLOW_DOT_LABELLED_EDGES and len(dot.edges) < SLOW_DOT_EDGES:
+        return
+    logger.warning(
+        "%s: %d nodes and %d edges (%d labelled) may take minutes to lay out "
+        "with dot; engine sfdp lays out a graph this size in seconds",
+        out.name,
+        len(dot.nodes),
+        len(dot.edges),
+        labelled,
+    )
+
+
+def svg_aspect(svg: bytes) -> float | None:
+    """How many times longer than the other the long side of *svg* is.
+
+    ``None`` when the drawing gives no size in points, or an empty one.
+    """
+    match = _SVG_SIZE.search(svg)
+    if match is None:
+        return None
+    width, height = float(match.group(1)), float(match.group(2))
+    if width <= 0 or height <= 0:
+        return None
+    return max(width / height, height / width)
+
+
+def _warn_if_wide(svg: bytes, out: Path) -> None:
+    """Log a warning when *svg* is too elongated to read at a fixed size."""
+    aspect = svg_aspect(svg)
+    if aspect is None or aspect < WIDE_ASPECT:
+        return
+    logger.warning(
+        "%s is drawn %.0f times longer one way than the other and will be hard "
+        "to read; write it as svg or html to zoom into it, or stagger the "
+        "leaves of a layered figure with unflatten",
+        out.name,
+        aspect,
+    )
 
 
 def _missing(exc: ImportError) -> str:
@@ -370,7 +495,13 @@ def _font_map() -> Any:
 
 __all__ = [
     "DEFAULT_DPI",
+    "DOT_BOUNDED_FROM_EDGES",
+    "DOT_BOUNDS",
+    "ENGINES",
+    "LAYOUT_DEFAULTS",
     "OUTPUT_FORMATS",
+    "SPLINES_UP_TO_NODES",
+    "WIDE_ASPECT",
     "StackExhausted",
     "draw",
     "header_band",
@@ -379,6 +510,7 @@ __all__ = [
     "render_svg",
     "resolve_format",
     "sanitize_id",
+    "svg_aspect",
     "svg_to_pdf",
     "to_dot",
 ]

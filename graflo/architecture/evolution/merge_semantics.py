@@ -7,8 +7,8 @@ declarations and the two sides *after* they are renamed, and returns the
 union's inverse table and the relations whose edges must become undirected.
 
 Every disagreement is reported at once, in one refusal. Some can be forced
-by naming a relation in ``MergeManifestsOp.override_relation_semantics``,
-where forcing has one meaning:
+by naming the relation in a ``semantics-conflict`` entry of
+``MergeManifestsOp.accept``, where forcing has one meaning:
 
 - a side declares another inverse for a vocabulary relation: the side's
   declaration is dropped;
@@ -37,6 +37,7 @@ from graflo.architecture.schema.edge import (
 
 from .canonical import DeclaredMaps, MergeCanonicalConflictError
 from .equivalence import Side
+from .ops.accept import AcceptEntry, accepts, forced, union_accepts
 
 __all__ = [
     "RelationSemantics",
@@ -131,26 +132,27 @@ def resolve_relation_semantics(
     declared: DeclaredMaps,
     sides: dict[Side, Schema | None],
     *,
-    override: Sequence[str] = (),
-    allow_dangling: bool = False,
+    accept: Sequence[AcceptEntry] = (),
 ) -> RelationSemantics | None:
     """The union's relation semantics, or ``None`` when no map declares any.
 
     *sides* are the two schemas in canonical names (after the per-side relabel).
     The sides' own tables are checked against each other either way, so two
     sides that read one relation's inverse differently are refused here, typed,
-    whether or not a vocabulary is declared.
+    whether or not a vocabulary is declared. *accept* holds the merge's own
+    entries: the relations a ``semantics-conflict`` entry forces, and the
+    vocabulary entries ``dangling-entry`` drops (a map's own ``accept`` drops
+    its entries too).
 
     Raises:
         MergeCanonicalConflictError: ``semantics-conflict`` listing every
-            conflict that is not forced, and every override that settles none;
-            ``dangling-entry`` for a vocabulary entry that names no relation of
-            the union (unless dangling entries are allowed, which drops it).
+            conflict that is not forced, and every forced relation that settles
+            none; ``dangling-entry`` for a vocabulary entry that names no
+            relation of the union, unless accepted, which drops it.
     """
     pairs, symmetric = _vocabulary(declared)
-    pairs, symmetric = _without_dangling(
-        declared, sides, pairs, symmetric, allow_dangling=allow_dangling
-    )
+    override = forced(accept, "semantics-conflict")
+    pairs, symmetric = _without_dangling(declared, sides, pairs, symmetric, accept)
     vocabulary = _inv(pairs, symmetric)
 
     conflicts: list[SemanticsConflict] = []
@@ -285,34 +287,42 @@ def _without_dangling(
     sides: dict[Side, Schema | None],
     pairs: list[EdgeInverse],
     symmetric: list[str],
-    *,
-    allow_dangling: bool,
+    accept: Sequence[AcceptEntry],
 ) -> tuple[list[EdgeInverse], list[str]]:
-    """The vocabulary's entries that name a relation of the union."""
+    """The vocabulary's entries that name a relation of the union.
+
+    An entry naming none is dropped when the merge or a side's map accepts
+    ``dangling-entry`` for it (its relation, or every entry); otherwise refused.
+    """
     if any(_has_template(schema) for schema in sides.values()):
         return pairs, symmetric
     present = set().union(*(_relations(schema) for schema in sides.values()))
+    entries = union_accepts(accept, declared.left.accept, declared.right.accept)
+
+    def accepted(*names: str) -> bool:
+        return accepts(entries, "dangling-entry", names)
+
     dangling = [
         f"inverse pair {p.relation!r} <-> {p.inverse!r}"
         for p in pairs
-        if p.relation not in present and p.inverse not in present
-    ] + [f"symmetric relation {n!r}" for n in symmetric if n not in present]
-    if not dangling:
-        return pairs, symmetric
-    if (
-        allow_dangling
-        or declared.left.allow_dangling_entries
-        or declared.right.allow_dangling_entries
-    ):
-        return (
-            [p for p in pairs if p.relation in present or p.inverse in present],
-            [n for n in symmetric if n in present],
+        if p.relation not in present
+        and p.inverse not in present
+        and not accepted(p.relation, p.inverse)
+    ] + [
+        f"symmetric relation {n!r}"
+        for n in symmetric
+        if n not in present and not accepted(n)
+    ]
+    if dangling:
+        raise MergeCanonicalConflictError(
+            f"dangling entry: canonical map relation semantics name no relation "
+            f"of either side: {dangling}. Check the spelling, drop the entries, "
+            "or add `accept: [dangling-entry]` if the map is deliberately broader.",
+            check="dangling-entry",
         )
-    raise MergeCanonicalConflictError(
-        f"dangling entry: canonical map relation semantics name no relation of "
-        f"either side: {dangling}. Check the spelling, drop the entries, or set "
-        "allow_dangling_entries if the map is deliberately broader.",
-        check="dangling-entry",
+    return (
+        [p for p in pairs if p.relation in present or p.inverse in present],
+        [n for n in symmetric if n in present],
     )
 
 
@@ -321,9 +331,11 @@ def unsettled(
     override: Sequence[str],
     *,
     subject: str,
-    override_name: str,
 ) -> tuple[str, tuple[str, ...]] | None:
-    """The refusal text for every unforced conflict and every override that settles none.
+    """The refusal text for every unforced conflict and every forced relation that settles none.
+
+    *override* lists the relations an ``accept`` entry of kind
+    ``semantics-conflict`` forces.
 
     *subject* names what the vocabulary is checked against ("the sides", "the
     manifest"). ``None`` when there is nothing to refuse; otherwise the message
@@ -337,14 +349,14 @@ def unsettled(
     lines = []
     for conflict in open_:
         remedy = (
-            f" (force: add {conflict.force_by or conflict.relations[0]!r} to "
-            f"{override_name})"
+            " (force: accept {kind: semantics-conflict, subjects: "
+            f"[{conflict.force_by or conflict.relations[0]}]}})"
             if conflict.forceable
             else " (cannot be forced)"
         )
         lines.append(f"  {conflict.reason}{remedy}")
     lines += [
-        f"  {override_name} names {name!r}, which settles no forceable conflict"
+        f"  accept forces {name!r}, which settles no forceable conflict"
         for name in stale
     ]
     subjects = sorted({name for c in open_ for name in c.relations} | set(stale))
@@ -357,12 +369,7 @@ def unsettled(
 
 def _refuse(conflicts: Sequence[SemanticsConflict], override: Sequence[str]) -> None:
     """Raise every unforced conflict, and every override that settles none."""
-    refusal = unsettled(
-        conflicts,
-        override,
-        subject="the sides",
-        override_name="override_relation_semantics",
-    )
+    refusal = unsettled(conflicts, override, subject="the sides")
     if refusal is not None:
         message, subjects = refusal
         raise MergeCanonicalConflictError(

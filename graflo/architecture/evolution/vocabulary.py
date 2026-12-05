@@ -17,7 +17,8 @@ artifact, a stored revision replays them without this module, and the plan is
 checked against a copy of the manifest before it is returned.
 
 Relation semantics never overwrite what a manifest already declares. A
-disagreement is refused; naming the relation in ``override`` forces it where
+disagreement is refused; naming the relation in a ``semantics-conflict``
+entry of ``accept`` forces it where
 forcing has one meaning (a manifest's other inverse declaration is retracted;
 a relation the vocabulary calls symmetric gets undirected edges). A pair on a
 relation stored undirected cannot be forced.
@@ -33,7 +34,7 @@ from pydantic import Field as PydanticField
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.profile.inverses import InverseReport, audit_inverses
-from graflo.architecture.refusal import OpRefusal, Refusal
+from graflo.architecture.refusal import OpRefusal, Refusal, RefusalKind
 from graflo.architecture.schema.edge import inverse_map
 from graflo.architecture.schema.inverse_realization import (
     FindingsDelta,
@@ -68,8 +69,20 @@ from .ops import (
     RetractEdgeInversesOp,
     SetEdgeDirectedOp,
 )
+from .ops.accept import (
+    AcceptEntry,
+    accepts,
+    check_acceptable,
+    forced,
+    union_accepts,
+)
 
 __all__ = ["VocabularyPlan", "VocabularyRealize", "plan_relation_vocabulary"]
+
+#: The refusal kinds ``plan_relation_vocabulary``'s ``accept`` may name.
+_ACCEPTABLE: frozenset[RefusalKind] = frozenset(
+    {"semantics-conflict", "dangling-entry"}
+)
 
 #: How declared pairs end up stored: a realization strategy, or ``declared`` to
 #: withdraw any stored realization and keep the declaration only.
@@ -132,7 +145,7 @@ def plan_relation_vocabulary(
     side: Side = "left",
     trim: bool = False,
     realize: VocabularyRealize | None = None,
-    override: Sequence[str] = (),
+    accept: Sequence[AcceptEntry] = (),
     reviewed: Collection[str] = (),
 ) -> VocabularyPlan:
     """The primitive ops that bring *manifest* into *vocabulary*; *manifest* is not changed.
@@ -141,16 +154,18 @@ def plan_relation_vocabulary(
         manifest: The manifest to plan against.
         vocabulary: Names and relation semantics; semantics in canonical names.
         side: The side the vocabulary is scoped to, naming entries in reports.
-        trim: Drop entries that match nothing instead of refusing them. A map
-            with ``allow_dangling_entries`` is trimmed either way.
+        trim: Drop entries that match nothing instead of refusing them. An
+            entry the map or *accept* accepts as ``dangling-entry`` is dropped
+            either way.
         realize: After declaring, realize each declared pair of the vocabulary
             (``auto`` / ``native`` / ``materialized``, as
             :func:`~graflo.architecture.evolution.inverse_plan.plan_realize_inverses`),
             or ``declared`` to withdraw a stored realization and keep the
             declaration. A pair's stored side is its key in ``inverses``.
             ``None`` leaves realizations as they are.
-        override: Relations whose conflict with the manifest's declarations
-            is forced in the vocabulary's favour.
+        accept: ``semantics-conflict`` entries, whose relations' conflict
+            with the manifest's declarations is forced in the vocabulary's
+            favour, and ``dangling-entry`` entries.
         reviewed: Ids of inverse findings already reviewed; those are reported
             under ``findings.reviewed``, not ``findings.new``.
 
@@ -158,28 +173,37 @@ def plan_relation_vocabulary(
         MergeCanonicalConflictError: ``dangling-entry`` for entries that match
             nothing, unless trimmed.
         OpRefusal: ``semantics-conflict`` for every disagreement with the
-            manifest that *override* does not force, and every override that
-            settles none; ``unsuppressible-finding`` for a reviewed id of a
+            manifest that *accept* does not force, and every forced relation
+            that settles none; ``unsuppressible-finding`` for a reviewed id of a
             kind that cannot be silenced; any refusal of the ops themselves.
     """
-    try:
-        check_reviewed(reviewed)
-    except ValueError as exc:
-        raise OpRefusal(str(exc), check="unsuppressible-finding") from exc
+    check_acceptable(accept, _ACCEPTABLE, site="plan_relation_vocabulary")
+    check_reviewed(reviewed)
 
     before = audit_inverses(manifest)
     trimmed: tuple[DanglingEntry, ...] = ()
     entries = dangling_entries(vocabulary, manifest, side=side)
     if entries:
-        if not (trim or vocabulary.allow_dangling_entries):
-            raise dangling_refusal(entries, names=SideNames.of(manifest))
+        refused = [
+            entry
+            for entry in entries
+            if not accepts(
+                union_accepts(vocabulary.accept, accept),
+                "dangling-entry",
+                (entry.source,),
+            )
+        ]
+        if refused and not trim:
+            raise dangling_refusal(refused, names=SideNames.of(manifest))
         vocabulary, trimmed = trim_canonical_map(vocabulary, manifest, side=side)
 
     working = manifest.model_copy(deep=True)
     ops = canonical_map_to_ops(_pending_names(vocabulary, manifest))
     apply_manifest_ops_inplace(working, ops)
 
-    declaring = _semantics_ops(working, vocabulary, override)
+    declaring = _semantics_ops(
+        working, vocabulary, forced(accept, "semantics-conflict")
+    )
     apply_manifest_ops_inplace(working, declaring)
     ops += declaring
 
@@ -259,11 +283,7 @@ def _semantics_ops(
     """Ops that declare the vocabulary's semantics on *manifest*, already renamed."""
     if not vocabulary.has_semantics:
         if override:
-            _raise(
-                unsettled(
-                    [], override, subject="the manifest", override_name="override"
-                )
-            )
+            _raise(unsettled([], override, subject="the manifest"))
         return []
     schema = manifest.graph_schema
     assert schema is not None  # a dangling check passed, so the schema has relations
@@ -333,9 +353,7 @@ def _semantics_ops(
         if declared.get(name) != name:
             symmetric.append(name)
 
-    _raise(
-        unsettled(conflicts, override, subject="the manifest", override_name="override")
-    )
+    _raise(unsettled(conflicts, override, subject="the manifest"))
     ops: list[ManifestOp] = []
     if retract:
         ops.append(RetractEdgeInversesOp(relations=sorted(retract)))

@@ -29,7 +29,7 @@ FLAVORS = [
     DBType.FALKORDB,
     DBType.MEMGRAPH,
     DBType.GRAFEO,
-    DBType.GRAFLO_BACKEND,
+    DBType.GRAPH_TABLES,
 ]
 
 LABELS = [

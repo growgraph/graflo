@@ -56,6 +56,11 @@ When you read `has_alumnus` from the database, for example with a connection's
 `alumnus_of` edges from the institution. On most databases that costs
 nothing, so the pair alone is usually all you need.
 
+`graflo plot` draws the edges the schema stores. `has_alumnus` is not among
+them, because the pair stores nothing:
+
+![person to institution named alumnus_of and employed_by, institution to person named employs, and a loop collaborates_with on person](figs/schema.svg)
+
 ### 2. Store the other direction where you need it
 
 Some consumers need the reverse edge to exist in the database. For employment
@@ -114,9 +119,9 @@ employed_by <-> employs: materialized (2/2 mirrored)
     fed in registry: none
 
 repairable (3):
-  - [property_drift] inverse edges ('person', 'institution', 'employed_by') and ('institution', 'person', 'employs') declare different properties: [] vs ['since']
-  - [undirected_not_symmetric] every edge of relation 'collaborates_with' is undirected but the relation is not declared symmetric
-  - [unfed_inverse] resource 'registry' writes 'employed_by' but feeds nothing into its materialized inverse 'employs'; the two relations will disagree
+  - [property-drift] inverse edges ('person', 'institution', 'employed_by') and ('institution', 'person', 'employs') declare different properties: [] vs ['since']
+  - [undirected-not-symmetric] every edge of relation 'collaborates_with' is undirected but the relation is not declared symmetric
+  - [unfed-inverse] resource 'registry' writes 'employed_by' but feeds nothing into its materialized inverse 'employs'; the two relations will disagree
       at registry:2
 ```
 
@@ -124,10 +129,10 @@ The first lines say how each pair is stored (`declared`: nothing is stored;
 `materialized`: both edges are) and how each source feeds the stored inverse.
 Each finding is a fact that one place of the manifest states and another omits:
 
-- `property_drift`: `employs` declares `since`, `employed_by` does not.
-- `undirected_not_symmetric`: every `collaborates_with` edge is undirected, but
+- `property-drift`: `employs` declares `since`, `employed_by` does not.
+- `undirected-not-symmetric`: every `collaborates_with` edge is undirected, but
   the relation is not declared symmetric, that is, its own inverse.
-- `unfed_inverse`: `registry` writes `employed_by` and nothing into `employs`,
+- `unfed-inverse`: `registry` writes `employed_by` and nothing into `employs`,
   at step 2 of its pipeline (steps count from 0).
 
 The other kind of finding is a conflict, where two places disagree, such as

@@ -31,6 +31,7 @@ from graflo.architecture.evolution import (
     RenameVertexPropertiesOp,
     apply_evolution,
 )
+from graflo.architecture.evolution.ops.accept import accept_of
 from graflo.hq.document_caster import DocumentCaster
 from graflo.hq.ingestion_parameters import IngestionParams
 
@@ -220,8 +221,7 @@ class TestEdgeLinks:
                 MergeVerticesOp(
                     sources=["Machine", "Line"],
                     into="Unit",
-                    allow_self_relations=True,
-                    allow_observation_fusion=True,
+                    accept=accept_of("self-relation", "observation-fusion"),
                 )
             ],
         )

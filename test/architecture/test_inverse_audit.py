@@ -150,7 +150,7 @@ class TestUnderReporting:
         report = audit_inverses(manifest)
 
         (finding,) = report.repairable()
-        assert finding.kind == "unfed_inverse"
+        assert finding.kind == "unfed-inverse"
         assert finding.relations == ["employed_by", "employs"]
         assert [str(step) for step in finding.steps] == ["rows:2"]
         assert finding.detail == {"certain": True}
@@ -185,7 +185,7 @@ class TestUnderReporting:
             edges=[FORWARD, INVERSE],
         )
         (finding,) = audit_inverses(manifest).repairable()
-        assert finding.kind == "unfed_inverse"
+        assert finding.kind == "unfed-inverse"
         assert finding.detail == {"certain": False}
 
     def test_a_step_inside_a_nested_pipeline_is_addressed_by_its_path(self) -> None:
@@ -217,7 +217,7 @@ class TestUnderReporting:
         manifest = _manifest(
             {"rows": {"pipeline": [step]}}, edges=[FORWARD, INVERSE, advises]
         )
-        assert "idle_emit_inverse" in _kinds(manifest)
+        assert "idle-emit-inverse" in _kinds(manifest)
 
 
 class TestContradictions:
@@ -228,14 +228,14 @@ class TestContradictions:
             {"rows": {"pipeline": [*VERTICES, FORWARD_STEP, INVERSE_STEP]}},
         )
         (finding,) = audit_inverses(manifest).conflicts()
-        assert finding.kind == "orphan_inverse_step"
+        assert finding.kind == "orphan-inverse-step"
         assert [str(step) for step in finding.steps] == ["rows:3"]
 
     def test_a_pair_touched_by_a_conflict_is_reported_conflicting(self) -> None:
         same_side = {**FORWARD, "relation": "employs"}
         report = audit_inverses(_manifest(edges=[FORWARD, same_side]))
         assert report.pairs[0].state == "conflicting"
-        assert [f.kind for f in report.conflicts()] == ["same_side_pair"]
+        assert [f.kind for f in report.conflicts()] == ["same-side-pair"]
 
 
 class TestNotes:
@@ -246,7 +246,7 @@ class TestNotes:
             edges=[FORWARD, INVERSE],
         )
         (note,) = audit_inverses(manifest).notes()
-        assert note.kind == "double_fed"
+        assert note.kind == "double-fed"
 
 
 class TestTheReport:
@@ -257,7 +257,7 @@ class TestTheReport:
             GraphManifest.from_dict(payload).finish_init()
 
         report = audit_inverses(manifest_for_audit(payload))
-        assert [f.kind for f in report.repairable()] == ["symmetric_on_directed"]
+        assert [f.kind for f in report.repairable()] == ["symmetric-on-directed"]
 
     def test_what_a_change_introduced(self) -> None:
         before = audit_inverses(
@@ -272,7 +272,7 @@ class TestTheReport:
                 edges=[FORWARD, INVERSE],
             )
         )
-        assert [f.kind for f in after.introduced_since(before)] == ["unfed_inverse"]
+        assert [f.kind for f in after.introduced_since(before)] == ["unfed-inverse"]
         assert before.introduced_since(after) == []
 
     def test_the_text_report_groups_findings_by_severity(self) -> None:
@@ -311,7 +311,7 @@ class TestTheProfile:
             _manifest(edges=[FORWARD, same_side]), profile="inverses"
         )
         assert failed.status == "fail"
-        assert [f.detail["kind"] for f in failed.errors()] == ["same_side_pair"]
+        assert [f.detail["kind"] for f in failed.errors()] == ["same-side-pair"]
 
         warned = check_manifest(
             _manifest(

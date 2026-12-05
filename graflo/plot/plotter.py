@@ -1,25 +1,21 @@
-"""Graph visualization utilities for schema and data structures.
+"""Figures of a manifest: its vertex types, relations, fields and resources.
 
-This module provides utilities for visualizing graph database schemas, relationships,
-and data structures using NetworkX and Graphviz. It includes functionality for
-plotting vertex collections, resources, and their relationships.
-
-Key Components:
-    - SchemaPlotter: Main class for schema visualization
-    - AuxNodeType: Enum for different node types in visualizations
-    - Color and shape mappings for different node types
-    - Tree assembly and graph generation utilities
+:class:`ManifestPlotter` draws each figure as a plain :mod:`networkx` graph and
+hands it to :mod:`graflo.plot.render`. Every figure is written to
+``<schema>-v<version>.<figure>[.<part>].<ext>`` (no ``-v<version>`` when the
+schema has none); :data:`FIGURES` names them.
 
 Example:
-    >>> plotter = ManifestPlotter("config.json", "output/")
-    >>> plotter.plot_vc2fields()  # Plot vertex collections and their fields
-    >>> plotter.plot_resources()  # Plot resource relationships
-    >>> plotter.plot_vc2vc()      # Plot vertex collection relationships
+    >>> plotter = ManifestPlotter("manifest.yaml", "figures/")
+    >>> plotter.plot_vertices()   # vertex types, one edge per pair of types
+    >>> plotter.plot_hierarchy()  # vertex types in rings by subclass_of
+    >>> plotter.plot_fields()     # each vertex type and its fields
+    >>> plotter.plot_resources()  # one actor tree per resource
 """
 
 import logging
+import math
 import os
-from collections.abc import Iterable
 from itertools import pairwise, product
 from pathlib import Path
 from typing import Any, overload
@@ -42,103 +38,121 @@ from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge
 from graflo.onto import BaseEnum
 from graflo.plot.dot import DotGraph
-from graflo.plot.render import draw, to_dot
+from graflo.plot.render import ENGINES, draw, to_dot
 
 logger = logging.getLogger(__name__)
 
-#: Fills for vertex groups (``--color-vc-by-level`` or an explicit partition).
-#: None of them is a node-type colour, so a grouped figure never reads as typed.
+# GrowGraph tokens: blue is structure, orange is emphasis, slate is neutral.
+_INK = "#293241"
+_SLATE_600 = "#475569"
+_SLATE_500 = "#64748B"
+_SLATE_400 = "#94A3B8"
+_SLATE_100 = "#F1F5F9"
+_BRAND = "#224777"
+_BRAND_200 = "#C6D3E4"
+_BRAND_50 = "#EDF2F8"
+_ACCENT = "#E67E22"
+_ACCENT_600 = "#C45F28"
+_ACCENT_50 = "#FDF1E6"
+_ACCENT_200 = "#F8D3AE"
+_DATA = "#7B3F8C"
+_DATA_200 = "#E8DAEC"
+_ONTOLOGY = "#008F6B"
+_ONTOLOGY_200 = "#CCE9E1"
+
+#: Fills for vertex groups (``--color-by-level`` or an explicit partition).
+#: None of them is a node fill below, so a grouped figure never reads as typed.
 partition_color_palette = [
     "#FBE3A0",
     "#A8DADC",
     "#F4B6C2",
     "#C9E4A6",
     "#FFC8A2",
-    "#B5C7F2",
     "#E0C3A8",
     "#D6B4E8",
+    "#B8E0D2",
 ]
 
 
 class AuxNodeType(BaseEnum):
-    """Node types for graph visualization.
-
-    This enum defines the different types of nodes that can appear in the
-    visualization graphs, each with specific visual properties.
+    """What a node in a manifest figure stands for.
 
     Attributes:
-        FIELD: Regular field node
-        FIELD_DEFINITION: Field definition node
-        INDEX: Index field node
-        RESOURCE: Resource node
-        TRANSFORM: Transform node
-        VERTEX: Vertex node
-        VERTEX_BLANK: Empty vertex node
+        EXTERNAL_CLASS: A superclass outside the schema, named by its IRI.
+        FIELD: A field that is not part of the identity.
+        FIELD_DEFINITION: An identity field.
+        RESOURCE: A resource.
+        TRANSFORM: A transform.
+        VERTEX: A vertex type.
     """
 
+    EXTERNAL_CLASS = "external_class"
     FIELD = "field"
     FIELD_DEFINITION = "field_definition"
-    INDEX = "index"
     RESOURCE = "resource"
     TRANSFORM = "transform"
     VERTEX = "vertex"
-    VERTEX_BLANK = "vertex_blank"
 
 
-#: Fill colours. Each has one meaning across every figure: green is a vertex
-#: type (and the actor that makes one), blue a resource, red an identity
-#: field, violet any other field, stone a transform, periwinkle an edge actor,
-#: peach a vertex router.
-fillcolor_palette = {
-    "violet": "#DDD0E5",
-    "green": "#BEDFC8",
-    "blue": "#B7D1DF",
-    "red": "#EBA59E",
-    "peach": "#FFE5B4",
-    "stone": "#E4E1D7",
-    "periwinkle": "#C7CEEA",
-}
-
-# Mapping of node types to shapes
-NODE_SHAPE_BY_TYPE = {
-    AuxNodeType.RESOURCE: "box",
-    AuxNodeType.VERTEX_BLANK: "box",
-    AuxNodeType.FIELD_DEFINITION: "trapezium",
-    AuxNodeType.TRANSFORM: "oval",
-    AuxNodeType.VERTEX: "ellipse",
-    AuxNodeType.INDEX: "polygon",
-    AuxNodeType.FIELD: "octagon",
-}
-
-# Mapping of node types to colors
-NODE_COLOR_BY_TYPE = {
-    AuxNodeType.RESOURCE: fillcolor_palette["blue"],
-    AuxNodeType.FIELD_DEFINITION: fillcolor_palette["red"],
-    AuxNodeType.VERTEX_BLANK: "white",
-    AuxNodeType.VERTEX: fillcolor_palette["green"],
-    AuxNodeType.INDEX: "orange",
-    AuxNodeType.TRANSFORM: fillcolor_palette["stone"],
-    AuxNodeType.FIELD: fillcolor_palette["violet"],
+#: Shape, fill and border of each node type; one meaning per colour in every
+#: figure. Vertex types are brand blue, identity fields orange, resources the
+#: data purple, other fields and transforms neutral. An identity field is a
+#: square box and any other field a rounded one, so they differ without colour.
+NODE_STYLE_BY_TYPE: dict[AuxNodeType, dict[str, str]] = {
+    AuxNodeType.VERTEX: {"shape": "ellipse", "fillcolor": _BRAND_200, "color": _BRAND},
+    AuxNodeType.FIELD_DEFINITION: {
+        "shape": "box",
+        "fillcolor": _ACCENT_200,
+        "color": _ACCENT_600,
+    },
+    AuxNodeType.FIELD: {
+        "shape": "box",
+        "style": "filled,rounded",
+        "fillcolor": _BRAND_50,
+        "color": _SLATE_400,
+    },
+    AuxNodeType.RESOURCE: {
+        "shape": "cylinder",
+        "fillcolor": _DATA_200,
+        "color": _DATA,
+    },
+    AuxNodeType.TRANSFORM: {
+        "shape": "parallelogram",
+        "fillcolor": _SLATE_100,
+        "color": _SLATE_500,
+    },
+    AuxNodeType.EXTERNAL_CLASS: {
+        "shape": "ellipse",
+        "style": "filled,dashed",
+        "fillcolor": "white",
+        "color": _SLATE_500,
+        "fontcolor": _SLATE_600,
+    },
 }
 
 #: What each node type is called in a figure's legend.
 NODE_LEGEND_BY_TYPE = {
     AuxNodeType.VERTEX: "vertex type",
-    AuxNodeType.VERTEX_BLANK: "blank vertex",
     AuxNodeType.RESOURCE: "resource",
     AuxNodeType.FIELD_DEFINITION: "identity field",
     AuxNodeType.FIELD: "field",
-    AuxNodeType.INDEX: "index",
     AuxNodeType.TRANSFORM: "transform",
+    AuxNodeType.EXTERNAL_CLASS: "class outside the schema",
 }
 
-# Mapping of actor classes to colors
-map_class2color = {
-    DescendActor: "white",
-    VertexActor: fillcolor_palette["green"],
-    EdgeActor: fillcolor_palette["periwinkle"],
-    TransformActor: fillcolor_palette["stone"],
-    VertexRouterActor: fillcolor_palette["peach"],
+#: Shape, fill and border of each actor in a resource tree. A vertex actor
+#: looks like the vertex type it makes.
+ACTOR_STYLE_BY_CLASS: dict[type, dict[str, str]] = {
+    DescendActor: {"shape": "box", "fillcolor": "white", "color": _SLATE_500},
+    VertexActor: NODE_STYLE_BY_TYPE[AuxNodeType.VERTEX],
+    EdgeActor: {"shape": "cds", "fillcolor": _ONTOLOGY_200, "color": _ONTOLOGY},
+    TransformActor: NODE_STYLE_BY_TYPE[AuxNodeType.TRANSFORM],
+    VertexRouterActor: {
+        "shape": "box",
+        "style": "filled,diagonals",
+        "fillcolor": _ACCENT_50,
+        "color": _ACCENT,
+    },
 }
 
 #: What each actor class is called in a resource figure's legend.
@@ -150,16 +164,42 @@ ACTOR_LEGEND_BY_CLASS = {
     VertexRouterActor: "vertex router",
 }
 
-#: Border of every actor node in a resource figure.
-ACTOR_BORDER = "brown"
-
 # Edge style mapping
 EDGE_STYLE_BY_SOURCE_TYPE = {AuxNodeType.VERTEX: "solid"}
 
-# Backward-compatible aliases.
-map_type2shape = NODE_SHAPE_BY_TYPE
-map_type2color = NODE_COLOR_BY_TYPE
-edge_status = EDGE_STYLE_BY_SOURCE_TYPE
+#: Fields a vertex type may have before the fields figure staggers them.
+FIELDS_IN_A_ROW = 8
+
+#: Vertex types and fields past which the fields figure is drawn one file per
+#: vertex type.
+FIELDS_SPLIT_FROM_NODES = 400
+
+#: Node text size; edge names are set smaller and grey, so they read as
+#: secondary to the nodes they connect.
+NODE_FONTSIZE = "12"
+EDGE_FONTSIZE = "9"
+
+
+def house_style(dot: DotGraph, *, rankdir: str | None = None) -> None:
+    """Apply the look every manifest figure shares, and *rankdir* if given.
+
+    Helvetica is drawn with the shipped Liberation Sans, which has its metrics.
+    """
+    dot.graph_attr.setdefault("fontname", "Helvetica")
+    if rankdir is not None:
+        dot.graph_attr["rankdir"] = rankdir
+    dot.node_attr.update(
+        {"fontname": "Helvetica", "fontsize": NODE_FONTSIZE, "fontcolor": _INK}
+    )
+    dot.edge_attr.update(
+        {
+            "fontname": "Helvetica",
+            "fontsize": EDGE_FONTSIZE,
+            "fontcolor": _SLATE_500,
+            "color": _SLATE_600,
+            "arrowsize": "0.7",
+        }
+    )
 
 
 def add_legend(dot: DotGraph, entries: list[tuple[str, dict[str, str]]]) -> None:
@@ -173,7 +213,7 @@ def add_legend(dot: DotGraph, entries: list[tuple[str, dict[str, str]]]) -> None
     ids = []
     for index, (meaning, attrs) in enumerate(entries):
         node = f"legend__{index}"
-        dot.add_node(node, **attrs, label=meaning, fontsize="10")
+        dot.add_node(node, **{"style": "filled", **attrs}, label=meaning, fontsize="10")
         ids.append(node)
     # Invisible edges stack the samples instead of spreading them along a rank.
     for tail, head in pairwise(ids):
@@ -183,27 +223,97 @@ def add_legend(dot: DotGraph, entries: list[tuple[str, dict[str, str]]]) -> None
         name="cluster_legend",
         label="legend",
         style="dashed",
-        color="grey50",
+        color=_SLATE_400,
+        fontcolor=_SLATE_600,
         fontsize="10",
     )
 
 
 def type_legend(graph: nx.Graph) -> list[tuple[str, dict[str, str]]]:
-    """Legend entries for the node types present in *graph*, in a fixed order."""
+    """Legend entries for the node types present in *graph*, in a fixed order.
+
+    None when only one type is present: a key with one entry tells nothing.
+    """
     present = {props.get("type") for _, props in graph.nodes(data=True)}
+    if len(present & NODE_LEGEND_BY_TYPE.keys()) < 2:
+        return []
     return [
         (
             meaning,
-            {
-                "shape": NODE_SHAPE_BY_TYPE[node_type],
-                "style": "filled",
-                "color": NODE_COLOR_BY_TYPE[node_type],
-                "fillcolor": NODE_COLOR_BY_TYPE[node_type],
-            },
+            dict(NODE_STYLE_BY_TYPE[node_type]),
         )
         for node_type, meaning in NODE_LEGEND_BY_TYPE.items()
         if node_type in present
     ]
+
+
+#: Every figure :class:`ManifestPlotter` draws, by the name its files carry.
+#: ``relations`` is the vertex figure with one edge per relation.
+FIGURES: tuple[str, ...] = (
+    "vertices",
+    "relations",
+    "hierarchy",
+    "fields",
+    "resources",
+    "sources",
+    "sources_detailed",
+)
+
+#: Relation names an aggregated edge lists before ``+k more``.
+RELATIONS_SHOWN = 3
+
+#: Drawn edges from which the vertex figures name edges with ``xlabel``s
+#: rather than ``label``s: dot lays out a ``label`` as a node, which grows the
+#: layout steeply with the number of edges.
+XLABELS_FROM_EDGES = 200
+
+#: Widest an aggregated edge is drawn, in points.
+MAX_PENWIDTH = 3.0
+
+#: The invisible centre of the hierarchy figure when no one type is its root:
+#: every top of the hierarchy hangs from it, so twopi grows one connected tree.
+HIERARCHY_HUB = "hierarchy:hub"
+
+
+def stagger(dot: DotGraph) -> DotGraph:
+    """Make a wide layered figure taller: leaves in up to five rows, chains
+    fanned out, isolated nodes tied three to a column (``unflatten -l 5 -f -c 3``).
+
+    Call it before :func:`add_legend`, which would otherwise have its samples
+    staggered as leaves.
+    """
+    return dot.unflatten(levels=5, fans=True, chain=3)
+
+
+def _edge_id_order(edge_id: EdgeId) -> tuple[str, str, str]:
+    """Sort key of an edge id; a relation of ``None`` sorts first."""
+    source, target, relation = edge_id
+    return (source, target, relation or "")
+
+
+def _relation_edge_attrs(
+    labels: list[str | None], *, label_key: str = "label"
+) -> dict[str, str]:
+    """Attributes of one drawn edge standing for the relations named *labels*.
+
+    Names go in *label_key*; unnamed relations are counted, not listed. An
+    edge for more than one relation is drawn wider, by ``1 + log2(count)`` up to
+    :data:`MAX_PENWIDTH`, so a busy pair does not outweigh the figure.
+    """
+    names = [label for label in labels if label is not None]
+    unnamed = len(labels) - len(names)
+    shown = names[:RELATIONS_SHOWN]
+    hidden = len(names) - len(shown) + unnamed
+    if hidden and shown:
+        shown.append(f"+{hidden} more")
+    elif hidden and len(labels) > 1:
+        shown.append(f"{hidden} relations")
+    attrs: dict[str, str] = {}
+    if shown:
+        attrs[label_key] = "\\n".join(shown)
+    if len(labels) > 1:
+        attrs["penwidth"] = f"{min(MAX_PENWIDTH, 1 + math.log2(len(labels))):.2f}"
+    return attrs
 
 
 _LEVEL_PREFIX = "level_"
@@ -238,8 +348,6 @@ def get_auxnode_id(
     """
     vertex = kwargs.pop("vertex", None)
     resource = kwargs.pop("resource", None)
-    vertex_shortcut = kwargs.pop("vertex_sh", None)
-    resource_shortcut = kwargs.pop("resource_sh", None)
     s = "***"
     if ntype == AuxNodeType.RESOURCE:
         resource_type = kwargs.pop("resource_type")
@@ -256,12 +364,12 @@ def get_auxnode_id(
         field = kwargs.pop("field", None)
         if vfield:
             if label:
-                s = f"({vertex_shortcut[vertex]}){field}"
+                s = f"{field}"
             else:
                 s = f"{ntype}:{vertex}:{field}"
         else:
             if label:
-                s = f"<{resource_shortcut[resource]}>{field}"
+                s = f"{field}"
             else:
                 s = f"{ntype}:{resource}:{field}"
     elif ntype == AuxNodeType.TRANSFORM:
@@ -278,48 +386,9 @@ def get_auxnode_id(
     return s
 
 
-def shortest_unique_prefix_map(strings: Iterable[str]) -> dict[str, str]:
-    """Create a dictionary of string prefixes for shortening labels.
-
-    Args:
-        strings: Strings to process; duplicates are ignored
-
-    Returns:
-        dict: Mapping of each string to its shortest unique prefix
-
-    Example:
-        >>> shortest_unique_prefix_map(["user", "user_profile", "user_settings"])
-        {'user': 'user', 'user_profile': 'user_p', 'user_settings': 'user_s'}
-    """
-    strings = list(set(strings))
-    d = {"": strings}
-    while any(len(v) > 1 for v in d.values()):
-        keys = list(d.keys())
-        for k in keys:
-            item = d.pop(k)
-            if len(item) < 2:
-                d[k] = item
-            else:
-                for s in item:
-                    if s:
-                        if k + s[0] in d:
-                            d[k + s[0]].append(s[1:])
-                        else:
-                            d[k + s[0]] = [s[1:]]
-                    else:
-                        d[k] = [s]
-    r = {}
-    for k, v in d.items():
-        if v:
-            r[k + v[0]] = k
-        else:
-            r[k] = k
-    return r
-
-
-def lto_dict(strings: Iterable[str]) -> dict[str, str]:
-    """Backward-compatible alias for shortest_unique_prefix_map."""
-    return shortest_unique_prefix_map(strings)
+def _actor_node_id(props: dict[str, Any]) -> str:
+    """A resource-tree node id from its level, actor class and label."""
+    return f"{props['level']}:{props['class'].__name__}:{props['label']}"
 
 
 @overload
@@ -328,6 +397,8 @@ def assemble_tree(
     fig_path: None = None,
     output_format: str = "pdf",
     output_dpi: int | None = None,
+    engine: str = "dot",
+    unflatten: bool = False,
 ) -> nx.MultiDiGraph: ...
 
 
@@ -337,6 +408,8 @@ def assemble_tree(
     fig_path: Path | str,
     output_format: str = "pdf",
     output_dpi: int | None = None,
+    engine: str = "dot",
+    unflatten: bool = False,
 ) -> None: ...
 
 
@@ -345,12 +418,18 @@ def assemble_tree(
     fig_path: Path | str | None = None,
     output_format: str = "pdf",
     output_dpi: int | None = None,
+    engine: str = "dot",
+    unflatten: bool = False,
 ) -> nx.MultiDiGraph | None:
     """Assemble a tree visualization from an actor wrapper.
 
     Args:
         aw: Actor wrapper containing the tree structure
         fig_path: Optional path to save the visualization
+        output_format: Format written to *fig_path*.
+        output_dpi: Raster resolution, for ``png``.
+        engine: Layout engine, one of :data:`~graflo.plot.render.ENGINES`.
+        unflatten: :func:`stagger` the tree before drawing it.
 
     Returns:
         nx.MultiDiGraph | None: The assembled graph if fig_path is None
@@ -360,58 +439,85 @@ def assemble_tree(
         >>> assemble_tree(actor_wrapper, "output/tree.pdf")
     """
     _, _, _, edges = aw.fetch_actors(0, [])
-    logger.info(f"{len(edges)}")
-    nodes = {}
+    nodes: dict[str, dict[str, Any]] = {}
     g = nx.MultiDiGraph()
-    for ha, hb, pa, pb in edges:
-        nodes[ha] = pa
-        nodes[hb] = pb
+    pairs = []
+    for _, _, pa, pb in edges:
+        # The actors' own ids hash classes and strings, so they change from one
+        # process to the next; these name the same node the same way every run.
+        a, b = _actor_node_id(pa), _actor_node_id(pb)
+        nodes[a] = dict(pa)
+        nodes[b] = dict(pb)
+        pairs.append((a, b))
 
-    for n, props in nodes.items():
-        nodes[n]["fillcolor"] = map_class2color[props["class"]]
-        nodes[n]["style"] = "filled"
-        nodes[n]["color"] = ACTOR_BORDER
+    for props in nodes.values():
+        props.update({"style": "filled", **ACTOR_STYLE_BY_CLASS[props["class"]]})
 
-    edges = [(ha, hb) for ha, hb, _, _ in edges]
-    g.add_edges_from(edges)
+    g.add_edges_from(pairs)
     g.add_nodes_from(nodes.items())
 
     if fig_path is not None:
         ag = to_dot(g)
+        house_style(ag)
+        if unflatten:
+            ag = stagger(ag)
         present = {props["class"] for props in nodes.values()}
         add_legend(
             ag,
             [
-                (
-                    meaning,
-                    {
-                        "style": "filled",
-                        "fillcolor": map_class2color[cls],
-                        "color": ACTOR_BORDER,
-                    },
-                )
+                (meaning, dict(ACTOR_STYLE_BY_CLASS[cls]))
                 for cls, meaning in ACTOR_LEGEND_BY_CLASS.items()
                 if cls in present
             ],
         )
-        draw(ag, fig_path, output_format=output_format, dpi=output_dpi)
+        draw(ag, fig_path, output_format=output_format, prog=engine, dpi=output_dpi)
         return None
     else:
         return g
 
 
-class ManifestPlotter:
-    """Main class for schema visualization.
+def _iri_local_name(iri: str) -> str:
+    """The part of *iri* after its last ``#`` or ``/``, or *iri* when none is left."""
+    local = iri.rstrip("/#").rsplit("#", 1)[-1].rsplit("/", 1)[-1]
+    return local or iri
 
-    This class provides methods to visualize different aspects of a graph database
-    schema, including vertex collections, resources, and their relationships.
+
+def _hierarchy_anchor(tree: nx.DiGraph, root: str | None) -> tuple[str, list[str]]:
+    """The centre of the hierarchy figure, and the tops tied to it invisibly.
+
+    *tree* has an edge from each subclass to each of its superclasses. A part
+    of it (a weakly connected component) that the centre does not reach gets
+    one tie, to its top with the most subclasses, so the tree twopi grows
+    from the centre spans every node. With no *root*, a single part is centred
+    on that top and several hang from :data:`HIERARCHY_HUB`.
+    """
+
+    def main_top(part: set[str]) -> str:
+        tops = [node for node in part if tree.out_degree(node) == 0] or list(part)
+        return min(tops, key=lambda node: (-len(nx.ancestors(tree, node)), node))
+
+    parts = sorted(
+        (set(part) for part in nx.weakly_connected_components(tree)),
+        key=lambda part: min(part),
+    )
+    if root is None:
+        if len(parts) == 1:
+            return main_top(parts[0]), []
+        return HIERARCHY_HUB, [main_top(part) for part in parts]
+    return root, [main_top(part) for part in parts if root not in part]
+
+
+class ManifestPlotter:
+    """Draws the figures of one manifest into a directory.
 
     Attributes:
-        fig_path: Path to save visualizations
-        config: Schema configuration
-        schema: Schema instance
-        name: Schema name
-        prefix: Prefix for output files
+        fig_path: Directory the figures are written to.
+        config: The manifest document, when it was loaded from a file.
+        schema: The manifest's schema.
+        name: The schema name as a file-name token.
+        engine: Layout engine for every figure but ``hierarchy``, which is
+            always centre-out (``twopi``).
+        unflatten: Whether the layered figures are staggered (:func:`stagger`).
     """
 
     def __init__(
@@ -421,6 +527,8 @@ class ManifestPlotter:
         output_format: str = "pdf",
         output_dpi: int | None = None,
         graph_manifest: GraphManifest | None = None,
+        engine: str = "dot",
+        unflatten: bool = False,
     ):
         """Initialize the schema plotter.
 
@@ -428,8 +536,29 @@ class ManifestPlotter:
             config_filename: Optional path to schema configuration file
             fig_path: Path to save visualizations
             graph_manifest: Optional pre-built graph manifest
+            engine: Layout engine for every figure but ``hierarchy``, one of
+                :data:`~graflo.plot.render.ENGINES`.
+            unflatten: Stagger the leaves of the layered figures (vertices,
+                relations, resources, sources) into rows, so a wide one comes
+                out taller; only ``dot`` ranks, so only with that engine.
+
+        Raises:
+            ValueError: An unknown *engine*, or *unflatten* with an engine
+                other than ``dot``.
         """
+        if engine not in ENGINES:
+            raise ValueError(
+                f"unsupported layout engine {engine!r}; expected one of "
+                f"{', '.join(ENGINES)}"
+            )
+        if unflatten and engine != "dot":
+            raise ValueError(
+                f"unflatten staggers ranks, which only the dot engine draws, "
+                f"not {engine}"
+            )
         self.fig_path = fig_path
+        self.engine = engine
+        self.unflatten = unflatten
         self.output_format = output_format.lower()
         self.output_dpi = output_dpi
 
@@ -451,30 +580,33 @@ class ManifestPlotter:
 
         # A label, not a filename: merged names carry "+" and may carry spaces.
         self.name = Schema._slug_filename_token(self.schema.metadata.name)
-        self.prefix = self.name
         # The one index over the schema's declared adjacency. Built here so
         # every plot reads the same traversal rather than each deriving its
         # own from `vertex_config` / `edge_config`.
         self.schema_graph = SchemaGraph.from_schema(self.schema)
 
-    def _figure_path(self, stem: str) -> str:
-        return os.path.join(self.fig_path, f"{stem}.{self.output_format}")
-
-    def _versioned_stem(self, stem: str) -> str:
+    def _figure_path(self, figure: str, part: str | None = None) -> str:
+        """``<schema>-v<version>.<figure>[.<part>].<ext>`` in :attr:`fig_path`."""
         metadata = getattr(self.schema, "metadata", None)
         version = getattr(metadata, "version", None)
-        if version is None:
-            return stem
-        return f"{stem}-v{version}"
+        stem = self.name if version is None else f"{self.name}-v{version}"
+        stem = f"{stem}.{figure}" if part is None else f"{stem}.{figure}.{part}"
+        return os.path.join(self.fig_path, f"{stem}.{self.output_format}")
 
-    def _draw(self, ag, stem: str, prog: str = "dot") -> None:
+    def _draw(
+        self, ag, figure: str, part: str | None = None, *, prog: str | None = None
+    ) -> None:
         draw(
             ag,
-            self._figure_path(stem),
+            self._figure_path(figure, part),
             output_format=self.output_format,
-            prog=prog,
+            prog=prog or self.engine,
             dpi=self.output_dpi,
         )
+
+    def _layered(self, ag: DotGraph) -> DotGraph:
+        """*ag*, staggered when this plotter unflattens."""
+        return stagger(ag) if self.unflatten else ag
 
     def _discover_edges_from_resources(
         self,
@@ -563,7 +695,6 @@ class ManifestPlotter:
     def _style_nodes(
         graph: nx.MultiDiGraph | nx.DiGraph,
         *,
-        force_labels: bool = False,
         partition_by_vertex: dict[str, str] | None = None,
         partition_color_map: dict[str, str] | None = None,
     ) -> None:
@@ -577,9 +708,8 @@ class ManifestPlotter:
                 )
                 continue
 
-            shape = NODE_SHAPE_BY_TYPE.get(node_type)
-            color = NODE_COLOR_BY_TYPE.get(node_type)
-            if shape is None or color is None:
+            style = NODE_STYLE_BY_TYPE.get(node_type)
+            if style is None:
                 logger.warning(
                     "Skipping node style; unsupported node type %s for node %s",
                     node_type,
@@ -587,14 +717,7 @@ class ManifestPlotter:
                 )
                 continue
 
-            updates: dict[str, object] = {
-                "shape": shape,
-                "color": color,
-                "fillcolor": color,
-                "style": "filled",
-            }
-            if force_labels and "label" in props:
-                updates["forcelabel"] = True
+            updates: dict[str, object] = {"style": "filled", **style}
 
             if (
                 partition_by_vertex
@@ -746,9 +869,7 @@ class ManifestPlotter:
                 (
                     meaning,
                     {
-                        "shape": NODE_SHAPE_BY_TYPE[AuxNodeType.VERTEX],
-                        "style": "filled",
-                        "color": NODE_COLOR_BY_TYPE[AuxNodeType.VERTEX],
+                        **NODE_STYLE_BY_TYPE[AuxNodeType.VERTEX],
                         "fillcolor": partition_color_map[group],
                     },
                 )
@@ -778,23 +899,36 @@ class ManifestPlotter:
             levels[vertex] = component_level[member_map[vertex]]
         return levels
 
-    def plot_vc2fields(self):
-        """Plot vertex collections and their fields.
+    def plot_fields(self) -> None:
+        """Draw each vertex type with its fields, its identity fields boxed.
 
-        Creates a visualization showing the relationship between vertex collections
-        and their fields, including index fields. The visualization is saved as
-        a PDF file.
+        One figure, or one file per vertex type (``fields.<vertex>``) when the
+        schema has more than :data:`FIELDS_SPLIT_FROM_NODES` vertex types and
+        fields together: one such graph is unreadable, and deep enough to
+        exhaust the layout's stack.
         """
+        vconf = self.schema.core_schema.vertex_config
+        vertex_types = sorted(vconf.vertex_set)
+        size = sum(1 + len(vconf.property_names(k)) for k in vertex_types)
+        if size <= FIELDS_SPLIT_FROM_NODES:
+            self._draw(self._fields_dot(vertex_types), "fields")
+            return
+        logger.info(
+            "fields: %d vertex types and fields, drawn as one file per vertex type",
+            size,
+        )
+        for vertex_type in vertex_types:
+            self._draw(self._fields_dot([vertex_type]), "fields", vertex_type)
+
+    def _fields_dot(self, vertex_types: list[str]) -> DotGraph:
+        """The fields figure of *vertex_types*, ready to draw."""
         g = nx.DiGraph()
         nodes = []
         edges = []
         vconf = self.schema.core_schema.vertex_config
-        vertex_prefix_dict = shortest_unique_prefix_map(
-            [v for v in self.schema.core_schema.vertex_config.vertex_set]
-        )
 
-        kwargs: dict[str, Any] = {"vfield": True, "vertex_sh": vertex_prefix_dict}
-        for k in vconf.vertex_set:
+        kwargs: dict[str, Any] = {"vfield": True}
+        for k in vertex_types:
             index_fields = vconf.identity_fields(k)
             fields = vconf.property_names(k)
             kwargs["vertex"] = k
@@ -832,69 +966,62 @@ class ManifestPlotter:
         g.add_nodes_from(nodes)
         g.add_edges_from(edges)
 
-        self._style_nodes(g, force_labels=True)
+        self._style_nodes(g)
         self._style_edges(g)
 
         ag = to_dot(g)
+        house_style(ag)
 
-        for k in vconf.vertex_set:
+        for k in vertex_types:
             level_index = [
                 get_auxnode_id(
                     AuxNodeType.FIELD,
                     vertex=k,
                     field=item,
                     vfield=True,
-                    vertex_sh=vertex_prefix_dict,
                 )
                 for item in vconf.identity_fields(k)
             ]
-            index_subgraph = ag.add_subgraph(level_index, name=f"cluster_{k}:def")
-            index_subgraph.graph_attr["style"] = "filled"
-            index_subgraph.graph_attr["label"] = "definition"
-
-        ag = ag.unflatten(levels=5, fans=True, chain=3)
-        add_legend(ag, type_legend(g))
-        self._draw(ag, self._versioned_stem(f"{self.prefix}_vc2fields"))
-
-    def plot_resources(self):
-        """Plot resource relationships.
-
-        Creates visualizations for each resource in the schema, showing their
-        internal structure and relationships. Each resource is saved as a
-        separate PDF file.
-        """
-        resource_prefix_dict = shortest_unique_prefix_map(
-            [resource.name for resource in self.ingestion_model.resources]
-        )
-        vertex_prefix_dict = shortest_unique_prefix_map(
-            [v for v in self.schema.core_schema.vertex_config.vertex_set]
-        )
-        kwargs = {"vertex_sh": vertex_prefix_dict, "resource_sh": resource_prefix_dict}
-
-        for resource_config in self.ingestion_model.resources:
-            kwargs["resource"] = resource_config.name
-            assemble_tree(
-                ActorWrapper(*resource_config.pipeline),
-                self._figure_path(f"{self.name}.resource-{resource_config.name}"),
-                output_format=self.output_format,
-                output_dpi=self.output_dpi,
+            ag.add_subgraph(
+                level_index,
+                name=f"cluster_{k}:def",
+                label="identity",
+                style="filled",
+                color=_SLATE_100,
+                fontcolor=_SLATE_600,
+                fontsize="10",
             )
 
-    def plot_source2vc(self):
-        """Plot source to vertex collection mappings.
+        # Stagger the fields of a wide vertex type into rows; a few fields
+        # read best side by side.
+        if max(len(vconf.property_names(k)) for k in vertex_types) > FIELDS_IN_A_ROW:
+            ag = stagger(ag)
+        add_legend(ag, type_legend(g))
+        return ag
 
-        Creates a visualization showing the relationship between source resources
-        and vertex collections. The visualization is saved as a PDF file.
-        """
+    def plot_resources(self) -> None:
+        """Draw each resource's actor tree, one file per resource."""
+        for resource_config in self.ingestion_model.resources:
+            assemble_tree(
+                ActorWrapper(*resource_config.pipeline),
+                self._figure_path("resources", resource_config.name),
+                output_format=self.output_format,
+                output_dpi=self.output_dpi,
+                engine=self.engine,
+                unflatten=self.unflatten,
+            )
+
+    def plot_sources(self) -> None:
+        """Draw every resource linked to the vertex types it writes or reads."""
         g = nx.MultiDiGraph()
         for resource in self.ingestion_model.resources:
             self._add_resource_vertex_links(g, resource)
 
-        self._style_nodes(g, force_labels=True)
+        self._style_nodes(g)
         self._style_edges(g)
 
         ag = to_dot(g)
-        ag.graph_attr["rankdir"] = "LR"
+        house_style(ag, rankdir="LR")
         ag.graph_attr["splines"] = "spline"
 
         resource_nodes = [
@@ -911,12 +1038,17 @@ class ManifestPlotter:
             if get_auxnode_id(AuxNodeType.VERTEX, vertex=v) in g.nodes
         ]
         if resource_nodes:
-            ag.add_subgraph(resource_nodes, name="cluster_resources", rank="same")
+            ag.add_subgraph(
+                resource_nodes, name="cluster_resources", rank="same", peripheries="0"
+            )
         if vertex_nodes:
-            ag.add_subgraph(vertex_nodes, name="cluster_vertices", rank="same")
+            ag.add_subgraph(
+                vertex_nodes, name="cluster_vertices", rank="same", peripheries="0"
+            )
+        ag = self._layered(ag)
         add_legend(ag, type_legend(g))
 
-        self._draw(ag, self._versioned_stem(f"{self.prefix}_source2vc"))
+        self._draw(ag, "sources")
 
     def _extract_resource_vertex_reasons(self, resource) -> dict[str, set[str]]:
         """Collect vertex references for a resource with lightweight reason labels."""
@@ -933,76 +1065,49 @@ class ManifestPlotter:
 
         for actor in actors:
             for vertex_name in actor.references_vertices():
-                _add(vertex_name, type(actor).__name__)
+                _add(
+                    vertex_name,
+                    ACTOR_LEGEND_BY_CLASS.get(type(actor), type(actor).__name__),
+                )
 
             if isinstance(actor, VertexRouterActor):
                 for vertex_name in actor.type_map.values():
-                    _add(vertex_name, "VertexRouterActor(type_map)")
+                    _add(vertex_name, "vertex router (type_map)")
                 for vertex_name in actor.vertex_from_map:
-                    _add(vertex_name, "VertexRouterActor(vertex_from_map)")
+                    _add(vertex_name, "vertex router (vertex_from_map)")
                 for vertex_name in actor.config.vertex_types or []:
-                    _add(vertex_name, "VertexRouterActor(vertex_types)")
+                    _add(vertex_name, "vertex router (vertex_types)")
 
         return vertex_reasons
 
-    def plot_source2vc_detailed(self):
-        """Plot per-resource source-to-vertex mappings as dedicated detail pages."""
+    def plot_sources_detailed(self) -> None:
+        """Draw each resource and the vertex types it touches, one file per resource."""
         for resource in self.ingestion_model.resources:
             g = nx.MultiDiGraph()
             self._add_resource_vertex_links(g, resource)
 
-            self._style_nodes(g, force_labels=True)
+            self._style_nodes(g)
             self._style_edges(g)
 
-            ag = to_dot(g)
-            ag.graph_attr["rankdir"] = "LR"
+            ag = self._layered(to_dot(g))
+            house_style(ag, rankdir="LR")
             add_legend(ag, type_legend(g))
-            self._draw(
-                ag,
-                self._versioned_stem(f"{self.name}.resource2vc-{resource.name}"),
-            )
+            self._draw(ag, "sources_detailed", resource.name)
 
-    def plot_vc2vc(
-        self,
-        prune_leaves: bool = False,
-        partition: dict[str, str] | None = None,
-        partition_colors: dict[str, str] | None = None,
-        color_by_partition: bool = False,
-        group_by_partition: bool = False,
-        include_all_vertices: bool = True,
-        group_by_inferred_level: bool = False,
-    ):
-        """Plot vertex collection relationships.
+    def _relation_labels_by_pair(
+        self, figure: str
+    ) -> dict[tuple[str, str], list[str | None]]:
+        """Each ordered pair of vertex types and the names of its relations.
 
-        Creates a visualization showing the relationships between vertex collections.
-        Optionally prunes leaf nodes from the visualization.
-
-        This method discovers edges from both edge_config and resources to ensure
-        all relationships are visualized, including those with dynamic relations.
-
-        Args:
-            prune_leaves: Whether to remove leaf nodes from the visualization
-            partition: Optional vertex->group mapping used for coloring/grouping
-            partition_colors: Optional group->color mapping for partition values
-            color_by_partition: Whether to color nodes using partition values
-            group_by_partition: Whether to add Graphviz clusters for each group
-            include_all_vertices: Whether to include vertices with no known edges
-            group_by_inferred_level: Group by inferred graph level (SCC-aware)
-
-        Example:
-            >>> plotter.plot_vc2vc(prune_leaves=True)
+        Declared edges come from the schema index; a resource pipeline's edge
+        steps supplement them, since an edge that only exists there is not in
+        the schema. Edges naming an unknown vertex type are logged and left out.
         """
-        g = nx.MultiDiGraph()
-        nodes: list[tuple[str, dict[str, object]]] = []
-        rendered_edges: list[tuple] = []
-
         (
             discovered_edges,
             relation_source_by_edge_id,
             relation_from_key_by_edge_id,
         ) = self._discover_edges_from_resources()
-        # Declared edges from the index; discovered ones supplement it, since
-        # an edge that only exists in a resource pipeline is not in the schema.
         configured_edges = {
             edge_id: self.schema_graph.edge(edge_id)
             for edge_id in self.schema_graph.edge_ids
@@ -1017,32 +1122,227 @@ class ManifestPlotter:
         if invalid_edges:
             sampled_invalid = sorted(invalid_edges)[:5]
             logger.error(
-                "plot_vc2vc ignored %s edge(s) with unknown vertices not in vertex_config; sample=%s",
+                "%s figure ignored %s edge(s) with unknown vertices not in vertex_config; sample=%s",
+                figure,
                 len(invalid_edges),
                 sampled_invalid,
             )
 
-        edge_pairs = [(source, target) for (source, target, _relation) in valid_edges]
-        for edge_id, edge in valid_edges.items():
+        labels_by_pair: dict[tuple[str, str], list[str | None]] = {}
+        for edge_id in sorted(valid_edges, key=_edge_id_order):
             label = self._edge_label(
-                edge,
+                valid_edges[edge_id],
                 relation_source_field=relation_source_by_edge_id.get(edge_id),
                 relation_from_key=relation_from_key_by_edge_id.get(edge_id, False),
             )
-            source, target = edge_id[0], edge_id[1]
+            labels_by_pair.setdefault((edge_id[0], edge_id[1]), []).append(label)
+        return labels_by_pair
+
+    @property
+    def has_hierarchy(self) -> bool:
+        """Whether any vertex type declares a ``subclass_of``."""
+        return any(
+            vertex.subclass_of
+            for vertex in self.schema.core_schema.vertex_config.vertices
+        )
+
+    def plot_hierarchy(self, *, root: str | None = None) -> None:
+        """Draw vertex types in rings around a centre, by ``subclass_of``.
+
+        Laid out with ``twopi`` whatever the plotter's engine. Each direct
+        ``subclass_of`` is an edge from the subclass to its superclass with an
+        open arrow; a superclass outside the schema is a dashed node named by
+        its IRI's local name. Relations are drawn in grey across the rings,
+        one edge per ordered pair of types as in :meth:`plot_vertices`, with
+        ``weight=0`` so they do not move a type off its ring.
+
+        The centre is *root*, or, when the hierarchy is one tree, its top with
+        the most subclasses. Otherwise, or for every part of the hierarchy
+        *root* does not reach, the tops hang from an invisible hub
+        (:data:`HIERARCHY_HUB`), so twopi always grows one connected tree;
+        without it a forest lays out as an empty drawing.
+
+        Args:
+            root: The vertex type to put at the centre.
+
+        Raises:
+            ValueError: The schema declares no ``subclass_of``, or *root* is
+                not one of its vertex types.
+        """
+        self._draw(self.hierarchy_dot(root=root), "hierarchy", prog="twopi")
+
+    def hierarchy_dot(self, *, root: str | None = None) -> DotGraph:
+        """The :meth:`plot_hierarchy` figure, ready to lay out with ``twopi``.
+
+        Raises:
+            ValueError: As :meth:`plot_hierarchy`.
+        """
+        if not self.has_hierarchy:
+            raise ValueError(
+                "the schema declares no subclass_of, so there is no hierarchy "
+                "to draw; the vertices figure with engine twopi draws vertex "
+                "types in rings"
+            )
+        vertices = sorted(
+            self.schema.core_schema.vertex_config.vertices, key=lambda v: v.name
+        )
+        names = {vertex.name for vertex in vertices}
+        if root is not None and root not in names:
+            raise ValueError(
+                f"root {root!r} is not a vertex type of this schema; expected "
+                f"one of {', '.join(sorted(names))}"
+            )
+
+        def vertex_id(name: str) -> str:
+            return get_auxnode_id(AuxNodeType.VERTEX, vertex=name)
+
+        def external_id(iri: str) -> str:
+            return f"{AuxNodeType.EXTERNAL_CLASS}:{iri}"
+
+        g = nx.MultiDiGraph()
+        for vertex in vertices:
+            g.add_node(
+                vertex_id(vertex.name), type=AuxNodeType.VERTEX, label=vertex.name
+            )
+        # Subclass to superclass: the tree twopi grows its rings from.
+        tree = nx.DiGraph()
+        tree.add_nodes_from(vertex_id(vertex.name) for vertex in vertices)
+        for vertex in vertices:
+            for parent in vertex.subclass_of:
+                if parent.vertex is not None:
+                    parent_id = vertex_id(parent.vertex)
+                else:
+                    iri = parent.iri or ""
+                    parent_id = external_id(iri)
+                    g.add_node(
+                        parent_id,
+                        type=AuxNodeType.EXTERNAL_CLASS,
+                        label=_iri_local_name(iri),
+                        tooltip=iri,
+                    )
+                tree.add_edge(vertex_id(vertex.name), parent_id)
+                g.add_edge(
+                    vertex_id(vertex.name),
+                    parent_id,
+                    arrowhead="onormal",
+                    arrowsize="1.0",
+                    color=_INK,
+                    penwidth="1.2",
+                )
+        # Relations cross the rings: weight 0 keeps them out of the tree.
+        for (source, target), labels in self._relation_labels_by_pair(
+            "hierarchy"
+        ).items():
+            g.add_edge(
+                vertex_id(source),
+                vertex_id(target),
+                **_relation_edge_attrs(labels),
+                arrowhead="vee",
+                color=_SLATE_400,
+                weight="0",
+            )
+        self._style_nodes(g)
+
+        anchor, ties = _hierarchy_anchor(
+            tree, None if root is None else vertex_id(root)
+        )
+        ag = to_dot(g)
+        house_style(ag)
+        if anchor == HIERARCHY_HUB:
+            ag.add_node(
+                HIERARCHY_HUB, style="invis", label="", width="0.1", height="0.1"
+            )
+        for top in ties:
+            ag.add_edge(anchor, top, style="invis", dir="none")
+        ag.graph_attr["root"] = anchor
+        ag.graph_attr["ranksep"] = "1.2"
+        ag.graph_attr.update(
+            {
+                "label": "open arrow: subclass of; grey: relations",
+                "labelloc": "b",
+                "fontsize": "10",
+                "fontcolor": _SLATE_600,
+            }
+        )
+        add_legend(ag, type_legend(g))
+        return ag
+
+    def plot_vertices(self, **options: Any) -> None:
+        """Draw vertex types with one edge per ordered pair of types.
+
+        The edge is named by the relations it stands for, at most
+        :data:`RELATIONS_SHOWN` of them and then ``+k more``, and drawn wider the
+        more relations it stands for. Edges are read from the schema and from
+        the resources' edge steps, so relations a pipeline derives are drawn
+        too. *options* are those of :meth:`_plot_vertex_graph`.
+        """
+        self._plot_vertex_graph(aggregate=True, figure="vertices", **options)
+
+    def plot_relations(self, **options: Any) -> None:
+        """Draw vertex types with one edge per relation.
+
+        The figure :meth:`plot_vertices` aggregates; on a schema with many
+        relations per pair of types it is large and slow to lay out.
+        *options* are those of :meth:`_plot_vertex_graph`.
+        """
+        self._plot_vertex_graph(aggregate=False, figure="relations", **options)
+
+    def _plot_vertex_graph(
+        self,
+        *,
+        aggregate: bool,
+        figure: str,
+        prune_leaves: bool = False,
+        partition: dict[str, str] | None = None,
+        partition_colors: dict[str, str] | None = None,
+        color_by_partition: bool = False,
+        group_by_partition: bool = False,
+        include_all_vertices: bool = True,
+        group_by_inferred_level: bool = False,
+    ) -> None:
+        """Draw vertex types and the edges between them.
+
+        Args:
+            aggregate: One edge per ordered pair of types instead of per relation.
+            figure: Figure name in the output file name.
+            prune_leaves: Remove types with no outgoing and at most one incoming edge.
+            partition: Vertex type to group, for colouring or clustering.
+            partition_colors: Group to colour; groups without one get a palette colour.
+            color_by_partition: Colour vertex types by group.
+            group_by_partition: Draw each group as a cluster.
+            include_all_vertices: Also draw types that no edge reaches.
+            group_by_inferred_level: Group by inferred level: strongly connected
+                types share one, sources are level 0.
+        """
+        g = nx.MultiDiGraph()
+        nodes: list[tuple[str, dict[str, object]]] = []
+        rendered_edges: list[tuple] = []
+
+        labels_by_pair = self._relation_labels_by_pair(figure)
+        edge_pairs = list(labels_by_pair)
+        groups_by_pair = {
+            pair: [labels] if aggregate else [[label] for label in labels]
+            for pair, labels in labels_by_pair.items()
+        }
+        # A `label` is a node to `dot`, so a figure with many edges names them
+        # with `xlabel`s, placed after layout; a smaller one keeps `label`s,
+        # which dot makes room for.
+        drawn = sum(len(groups) for groups in groups_by_pair.values())
+        label_key = "xlabel" if drawn >= XLABELS_FROM_EDGES else "label"
+        for (source, target), groups in groups_by_pair.items():
             source_id = get_auxnode_id(AuxNodeType.VERTEX, vertex=source)
             target_id = get_auxnode_id(AuxNodeType.VERTEX, vertex=target)
-            if label is None:
-                rendered_edges.append((source_id, target_id))
-            else:
-                rendered_edges.append((source_id, target_id, {"label": label}))
+            for group in groups:
+                rendered_edges.append(
+                    (
+                        source_id,
+                        target_id,
+                        _relation_edge_attrs(group, label_key=label_key),
+                    )
+                )
 
         # Create nodes for vertices involved in edges, optionally including all schema vertices
-        vertices_in_edges = {
-            vertex
-            for (source, target, _relation) in valid_edges
-            for vertex in (source, target)
-        }
+        vertices_in_edges = {vertex for pair in labels_by_pair for vertex in pair}
         all_vertices = (
             set(self.schema_graph.vertex_types)
             if include_all_vertices
@@ -1101,12 +1401,20 @@ class ManifestPlotter:
         self._style_edges(g, source_type_style_map=EDGE_STYLE_BY_SOURCE_TYPE)
 
         ag = to_dot(g)
+        house_style(ag, rankdir="LR")
+        if label_key == "xlabel":
+            # Ranks far enough apart for an edge's names to sit beside it, as
+            # dot makes no room for xlabels; forced, so no name is dropped for
+            # overlapping another.
+            ag.graph_attr.setdefault("ranksep", "1.2")
+            ag.graph_attr["forcelabel"] = "true"
         if group_by_partition and effective_partition:
             self._add_partition_subgraphs(ag, g, effective_partition)
+        ag = self._layered(ag)
         if partition_color_map:
             legend = self._partition_legend(g, effective_partition, partition_color_map)
         else:
             legend = type_legend(g)
         add_legend(ag, legend)
 
-        self._draw(ag, self._versioned_stem(f"{self.prefix}_vc2vc"))
+        self._draw(ag, figure)

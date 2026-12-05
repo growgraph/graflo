@@ -32,7 +32,7 @@ Vocabulary
 - **dangling entry** — a declared entry that matches nothing on any side it
   could apply to (for an inverse pair, neither relation; for a symmetric
   relation, itself — both read in canonical names). A typo, refused, each with a near-miss candidate where
-  another spelling denotes the same concept. ``allow_dangling_entries`` drops
+  another spelling denotes the same concept. ``accept: [dangling-entry]`` drops
   them instead, for a shared vocabulary deliberately broader than the
   manifest it is applied to.
 - **completion** (:class:`Completion`) — a declaration that would settle a
@@ -70,6 +70,7 @@ from .ops import (
     MergeManifestsOp,
     VertexEquivalence,
 )
+from .ops.accept import AcceptEntry, union_accepts
 
 __all__ = [
     "CanonicalMap",
@@ -367,14 +368,7 @@ def compose_canonical_maps(base: CanonicalMap, extension: CanonicalMap) -> Canon
         properties=properties,
         inverses=inverses,
         symmetric=symmetric,
-        allow_merges=base.allow_merges or extension.allow_merges,
-        allow_dangling_entries=(
-            base.allow_dangling_entries or extension.allow_dangling_entries
-        ),
-        allow_self_relations=base.allow_self_relations
-        or extension.allow_self_relations,
-        allow_observation_fusion=base.allow_observation_fusion
-        or extension.allow_observation_fusion,
+        accept=union_accepts(base.accept, extension.accept),
     )
 
 
@@ -437,10 +431,7 @@ def canonicalize_ops(op: CanonicalizeOp) -> list[ManifestOp]:
 
 
 def canonical_map_to_ops(
-    cm: CanonicalMap,
-    *,
-    allow_self_relations: bool = False,
-    allow_observation_fusion: bool = False,
+    cm: CanonicalMap, *, accept: Sequence[AcceptEntry] = ()
 ) -> list[ManifestOp]:
     """Lower a declared map to its single op.
 
@@ -450,7 +441,8 @@ def canonical_map_to_ops(
     first, then classes and relations simultaneously, so no op order can leak
     into the result. A map with no effective entry lowers to no op at all. A
     group of more than one class or relation is a merge and is refused unless
-    ``allow_merges`` is set.
+    the map accepts ``map-merge``. The map's entries that a relabel can raise
+    are carried onto the op, with *accept* added.
 
     Lowers names only. A map carrying relation semantics (``inverses``,
     ``symmetric``) is refused: declaring a relation symmetric also makes its
@@ -473,10 +465,11 @@ def canonical_map_to_ops(
             vertices=dict(cm.vertices),
             properties={cls: dict(attrs) for cls, attrs in cm.properties.items()},
             relations=dict(cm.relations),
-            allow_merges=cm.allow_merges,
-            allow_self_relations=allow_self_relations or cm.allow_self_relations,
-            allow_observation_fusion=allow_observation_fusion
-            or cm.allow_observation_fusion,
+            accept=[
+                entry
+                for entry in union_accepts(cm.accept, accept)
+                if entry.kind in CanonicalizeOp.ACCEPTABLE
+            ],
         )
     )
 
@@ -568,7 +561,7 @@ def dangling_refusal(
     side = entries[0].side
     subjects = tuple(subject(e.side, e.source) for e in entries)
     hint = (
-        "Check the spelling, drop the entries, or set allow_dangling_entries "
+        "Check the spelling, drop the entries, or add `accept: [dangling-entry]` "
         "if the map is deliberately broader than this manifest."
     )
     if len(entries) == 1:
@@ -959,7 +952,7 @@ def trim_canonical_map(
     result is a value to inspect and save, so that a map narrowed to a manifest
     is a change with a diff rather than a silent omission at merge time. A
     map that is deliberately broader than any one manifest is better served by
-    ``allow_dangling_entries``, which keeps the map whole.
+    ``accept: [dangling-entry]``, which keeps the map whole.
 
     Returns:
         The trimmed map and the entries removed, as

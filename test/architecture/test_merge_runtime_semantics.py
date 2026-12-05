@@ -20,6 +20,7 @@ from graflo.architecture.evolution import (
     apply_evolution,
     merge_manifests,
 )
+from graflo.architecture.evolution.ops.accept import accept_of
 from graflo.architecture.schema.core import CoreSchema
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge, EdgeConfig
@@ -220,8 +221,7 @@ class TestMergeGuardsProtectTheEmittedGraph:
                 MergeVerticesOp(
                     sources=["B"],
                     into="A",
-                    allow_self_relations=True,
-                    allow_observation_fusion=True,
+                    accept=accept_of("self-relation", "observation-fusion"),
                 )
             ],
             bump_version=False,
@@ -328,7 +328,7 @@ class TestFusionIsJudgedPerSlot:
                     right="D",
                     into="A",
                     identity=["a_id"],
-                    allow=["observation_fusion"] if allow_fusion else [],
+                    accept=accept_of("observation-fusion") if allow_fusion else [],
                 )
             ],
         )

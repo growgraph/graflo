@@ -11,7 +11,7 @@ from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
-from graflo.connections.graflo_backend import GraFloBackendConfig
+from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.connections.onto import Neo4jConfig
 from graflo.db.conn import ConnectionCapability
 from graflo.db.cypher.delete import (
@@ -31,7 +31,7 @@ from graflo.onto import DBType
 def test_the_backends_that_delete_by_scope() -> None:
     assert set(
         ConnectionManager.flavors_supporting(ConnectionCapability.SCOPED_DELETE)
-    ) == {DBType.NEO4J, DBType.FALKORDB, DBType.GRAFEO}
+    ) == {DBType.NEO4J, DBType.FALKORDB, DBType.GRAFEO, DBType.GRAPH_TABLES}
 
 
 def test_a_backend_without_it_says_so() -> None:
@@ -212,10 +212,15 @@ def test_a_dry_run_removes_nothing(recorded: _Recorder) -> None:
     assert recorded.calls == []
 
 
-def test_the_file_backend_is_refused_before_anything_is_opened(tmp_path) -> None:
+def test_a_target_that_cannot_delete_is_refused_before_anything_is_opened(
+    tmp_path, monkeypatch
+) -> None:
+    from graflo.db.graph_tables.connection import GraphTablesConnection
+
+    monkeypatch.setattr(GraphTablesConnection, "supports_scoped_delete", False)
     with pytest.raises(ValueError, match="deleting the elements of a scope"):
         _writer().delete_scoped(
-            GraFloBackendConfig(output_dir=tmp_path),
+            GraphTablesConfig(root=tmp_path),
             "installation",
             "T1",
             vertices=["account"],

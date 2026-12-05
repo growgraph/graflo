@@ -639,7 +639,7 @@ class TestTypedFindings:
         drifted = {**INVERSE, "identities": [["since"]], "properties": ["since"]}
         edge_config = _schema(edges=[FORWARD, drifted]).core_schema.edge_config
         (finding,) = [
-            f for f in edge_inverse_findings(edge_config) if f.kind == "identity_drift"
+            f for f in edge_inverse_findings(edge_config) if f.kind == "identity-drift"
         ]
         assert finding.severity == "conflict"
         assert finding.relations == ["employed_by", "employs"]
@@ -653,7 +653,7 @@ class TestTypedFindings:
         richer = {**INVERSE, "properties": ["since"]}
         edge_config = _schema(edges=[FORWARD, richer]).core_schema.edge_config
         (finding,) = [
-            f for f in edge_inverse_findings(edge_config) if f.kind == "property_drift"
+            f for f in edge_inverse_findings(edge_config) if f.kind == "property-drift"
         ]
         assert finding.severity == "repairable"
         assert finding.detail["missing"] == {"employed_by": ["since"], "employs": []}
@@ -666,7 +666,7 @@ class TestTypedFindings:
             edges=[FORWARD, richer, bystander]
         ).core_schema.edge_config
         (finding,) = [
-            f for f in edge_inverse_findings(edge_config) if f.kind == "property_drift"
+            f for f in edge_inverse_findings(edge_config) if f.kind == "property-drift"
         ]
         assert finding.severity == "conflict"
 
@@ -677,7 +677,7 @@ class TestTypedFindings:
         (finding,) = [
             f
             for f in edge_inverse_findings(edge_config)
-            if f.kind == "property_type_drift"
+            if f.kind == "property-type-drift"
         ]
         assert finding.severity == "conflict"
         assert finding.detail == {"properties": ["since"]}
@@ -689,7 +689,7 @@ class TestTypedFindings:
         (finding,) = [
             f
             for f in edge_inverse_findings(edge_config)
-            if f.kind == "undirected_not_symmetric"
+            if f.kind == "undirected-not-symmetric"
         ]
         assert finding.severity == "repairable"
         assert finding.relations == ["knows"]
@@ -704,7 +704,7 @@ class TestTypedFindings:
         (finding,) = [
             f
             for f in edge_inverse_findings(edge_config)
-            if f.kind == "symmetric_on_directed"
+            if f.kind == "symmetric-on-directed"
         ]
         assert finding.severity == "repairable"
 
@@ -777,7 +777,7 @@ class TestRealization:
         self,
     ) -> None:
         findings = schema_inverse_findings(_schema(db_profile=_tigergraph()))
-        (note,) = [f for f in findings if f.kind == "reverse_unreadable"]
+        (note,) = [f for f in findings if f.kind == "reverse-unreadable"]
         assert note.severity == "note"
         assert note.detail == {"reverse_traversal_cost": "schema_time_only"}
 
@@ -785,4 +785,4 @@ class TestRealization:
         self,
     ) -> None:
         findings = schema_inverse_findings(_schema(db_profile={"db_flavor": "neo4j"}))
-        assert [f for f in findings if f.kind == "reverse_unreadable"] == []
+        assert [f for f in findings if f.kind == "reverse-unreadable"] == []

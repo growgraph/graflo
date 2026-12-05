@@ -36,7 +36,12 @@ from pydantic import Field as PydanticField
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.graph_types import EdgeId
-from graflo.architecture.refusal import RefusalKind
+from graflo.architecture.refusal import (
+    INVERSE_FINDING_KINDS,
+    InverseFindingKind,
+    OpRefusal,
+    RefusalKind,
+)
 from graflo.architecture.schema.edge import Edge, EdgeConfig, inverse_map
 from graflo.architecture.schema.edge_direction import (
     REVERSE_TRAVERSAL_COST,
@@ -91,28 +96,34 @@ class StepAddress(ConfigBaseModel):
         return f"{self.resource}:{path}{suffix}"
 
 
-#: Finding kinds a reviewer may silence: judgments a modeller can settle (a
-#: heuristic, a deliberate omission, a mirror that does nothing). Every other
-#: kind -- a schema or stored data that disagrees with itself, rows dropped, a
-#: load refusal, and any kind added later -- is reported on every run.
-SUPPRESSIBLE_KINDS: frozenset[str] = frozenset(
-    {
-        "same_side_pair",
-        "property_drift",
-        "partial_endpoint_pairs",
-        "symmetric_on_directed",
-        "undirected_not_symmetric",
-        "reverse_unreadable",
-        "idle_emit_inverse",
-        "double_fed",
-    }
+#: Finding kinds a reviewer may silence: the inverse-finding kinds whose rule
+#: says ``review`` (:data:`~graflo.architecture.refusal.INVERSE_FINDING_KINDS`)
+#: -- judgments a modeller can settle (a heuristic, a deliberate omission, a
+#: mirror that does nothing). Every other kind -- a schema or stored data that
+#: disagrees with itself, rows dropped, a load refusal -- is reported on every run.
+SUPPRESSIBLE_KINDS: frozenset[InverseFindingKind] = frozenset(
+    kind for kind, rule in INVERSE_FINDING_KINDS.items() if "review" in rule.remedies
 )
+
+#: The finding kind each invalid native inverse is reported under.
+NATIVE_FINDING_KINDS: dict[NativeInverseCode, InverseFindingKind] = {
+    "not_tigergraph": "native-not-tigergraph",
+    "no_edge": "native-no-edge",
+    "symmetric": "native-symmetric",
+    "undeclared": "native-undeclared",
+    "both_sides": "native-both-sides",
+    "collides_with_edges": "native-collides-with-edges",
+    "collides_with_vertex": "native-collides-with-vertex",
+    "split_physical_names": "native-split-physical-names",
+}
 
 
 class InverseFinding(ConfigBaseModel):
     """One thing worth knowing about how declared inverses are realized."""
 
-    kind: str = PydanticField(..., description="Stable identifier of the finding.")
+    kind: InverseFindingKind = PydanticField(
+        ..., description="Stable identifier of the finding."
+    )
     severity: FindingSeverity
     relations: list[str] = PydanticField(default_factory=list)
     edges: list[EdgeId] = PydanticField(default_factory=list)
@@ -163,25 +174,43 @@ def check_reviewed(reviewed: Iterable[str]) -> None:
 
     Checked on the ids themselves, so a stale id (its finding gone) is accepted
     and a list that would hide a conflict is refused whether or not that
-    conflict is present right now.
+    conflict is present right now. An id spelled with an underscore kind
+    (``same_side_pair:…``) predates the hyphenated kinds; its digest covers the
+    kind, so it cannot be respelled and is refused with the new spelling named.
 
     Raises:
-        ValueError: naming every id that is malformed or of a kind outside
-            :data:`SUPPRESSIBLE_KINDS`.
+        OpRefusal: ``unsuppressible-finding``, naming every id that is
+            malformed, of a kind outside :data:`SUPPRESSIBLE_KINDS`, or spelled
+            the old way.
     """
-    bad = sorted(
-        {
-            finding_id
-            for finding_id in reviewed
-            if finding_id.partition(":")[0] not in SUPPRESSIBLE_KINDS
-            or not finding_id.partition(":")[2]
-        }
-    )
+    respelled: dict[str, InverseFindingKind] = {
+        kind.replace("-", "_"): kind for kind in INVERSE_FINDING_KINDS
+    }
+    old: list[str] = []
+    bad: list[str] = []
+    for finding_id in sorted(set(reviewed)):
+        kind, _, digest = finding_id.partition(":")
+        if kind in respelled:
+            old.append(f"{finding_id} ({respelled[kind]})")
+        elif kind not in SUPPRESSIBLE_KINDS or not digest:
+            bad.append(finding_id)
+    problems: list[str] = []
+    if old:
+        problems.append(
+            "these ids use a finding kind's old spelling, and the digest covers "
+            f"the kind, so they cannot be carried over: {old}; review again "
+            "against the ids `graflo inverses audit` lists now"
+        )
     if bad:
-        raise ValueError(
-            "reviewed findings: these ids name kinds that cannot be silenced "
-            f"(or are not finding ids): {bad}; suppressible kinds are "
-            f"{sorted(SUPPRESSIBLE_KINDS)}"
+        problems.append(
+            "these ids name kinds that cannot be silenced (or are not finding "
+            f"ids): {bad}; suppressible kinds are {sorted(SUPPRESSIBLE_KINDS)}"
+        )
+    if problems:
+        raise OpRefusal(
+            "reviewed findings: " + "; ".join(problems),
+            check="unsuppressible-finding",
+            subjects=tuple(sorted({*bad, *(i.split(" ")[0] for i in old)})),
         )
 
 
@@ -370,7 +399,7 @@ def edge_inverse_findings(edge_config: EdgeConfig) -> list[InverseFinding]:
         if edge.source != edge.target and same_side in by_id and relation < inverse:
             findings.append(
                 InverseFinding(
-                    kind="same_side_pair",
+                    kind="same-side-pair",
                     severity="conflict",
                     relations=[relation, inverse],
                     edges=[edge.edge_id, same_side],
@@ -389,7 +418,7 @@ def edge_inverse_findings(edge_config: EdgeConfig) -> list[InverseFinding]:
         if retyped:
             findings.append(
                 InverseFinding(
-                    kind="property_type_drift",
+                    kind="property-type-drift",
                     severity="conflict",
                     relations=[relation, inverse],
                     edges=[edge.edge_id, mirror.edge_id],
@@ -407,7 +436,7 @@ def edge_inverse_findings(edge_config: EdgeConfig) -> list[InverseFinding]:
         if _drift_keys(edge) != _drift_keys(mirror):
             findings.append(
                 InverseFinding(
-                    kind="identity_drift",
+                    kind="identity-drift",
                     severity="conflict",
                     relations=[relation, inverse],
                     edges=[edge.edge_id, mirror.edge_id],
@@ -425,7 +454,7 @@ def edge_inverse_findings(edge_config: EdgeConfig) -> list[InverseFinding]:
         assert edge.relation is not None and mirror.relation is not None
         findings.append(
             InverseFinding(
-                kind="property_drift",
+                kind="property-drift",
                 severity="repairable" if exact else "conflict",
                 relations=[edge.relation, mirror.relation],
                 edges=[edge.edge_id, mirror.edge_id],
@@ -453,7 +482,7 @@ def edge_inverse_findings(edge_config: EdgeConfig) -> list[InverseFinding]:
         ):
             findings.append(
                 InverseFinding(
-                    kind="partial_endpoint_pairs",
+                    kind="partial-endpoint-pairs",
                     severity="repairable",
                     relations=[relation, paired[relation]],
                     edges=[edge.edge_id for edge, flag in flags if not flag],
@@ -489,7 +518,7 @@ def _directedness_findings(edge_config: EdgeConfig) -> list[InverseFinding]:
     for relation, edge_ids in mixed.items():
         findings.append(
             InverseFinding(
-                kind="mixed_directed",
+                kind="mixed-directed",
                 severity="conflict",
                 relations=[relation],
                 edges=edge_ids,
@@ -510,7 +539,7 @@ def _directedness_findings(edge_config: EdgeConfig) -> list[InverseFinding]:
         if relation in paired and undirected:
             findings.append(
                 InverseFinding(
-                    kind="paired_on_undirected",
+                    kind="paired-on-undirected",
                     severity="conflict",
                     relations=[relation, paired[relation]],
                     edges=edge_ids,
@@ -524,7 +553,7 @@ def _directedness_findings(edge_config: EdgeConfig) -> list[InverseFinding]:
         elif relation in edge_config.symmetric and not undirected:
             findings.append(
                 InverseFinding(
-                    kind="symmetric_on_directed",
+                    kind="symmetric-on-directed",
                     severity="repairable",
                     relations=[relation],
                     edges=edge_ids,
@@ -537,7 +566,7 @@ def _directedness_findings(edge_config: EdgeConfig) -> list[InverseFinding]:
         elif undirected and relation not in edge_config.symmetric:
             findings.append(
                 InverseFinding(
-                    kind="undirected_not_symmetric",
+                    kind="undirected-not-symmetric",
                     severity="repairable",
                     relations=[relation],
                     edges=edge_ids,
@@ -686,7 +715,7 @@ def schema_inverse_findings(schema: Schema) -> list[InverseFinding]:
         inverse = edge_config.inverse_of(violation.relation)
         findings.append(
             InverseFinding(
-                kind=f"native_{violation.code}",
+                kind=NATIVE_FINDING_KINDS[violation.code],
                 severity="conflict",
                 relations=[
                     violation.relation,
@@ -706,7 +735,7 @@ def schema_inverse_findings(schema: Schema) -> list[InverseFinding]:
                 continue
             findings.append(
                 InverseFinding(
-                    kind="reverse_unreadable",
+                    kind="reverse-unreadable",
                     severity="note",
                     relations=[pair.relation, pair.inverse],
                     message=(

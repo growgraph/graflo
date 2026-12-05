@@ -130,9 +130,9 @@ a sample of its records lets GraFlo propose identities; see
 ## What GraFlo writes
 
 Every target accepts a manifest ingest and can receive a whole graph moved
-from another database. The file backend is a dump, not a database: it keeps a
-graph on disk as chunked, compressed JSON Lines files plus the schema, for
-exports and for moving a graph between databases.
+from another database. Graph tables are a store, not a database to serve a
+graph from: they keep a graph as typed Parquet tables, one version per run, for
+a data lake, for exports and for moving a graph between databases.
 
 | Target | Stores vertex and edge types as | Can be read back whole |
 |---|---|---|
@@ -144,7 +144,7 @@ exports and for moving a graph between databases.
 | NebulaGraph | tags and edge types | no |
 | PostgreSQL | one table per vertex type and one table per edge type | yes |
 | Grafeo | labels and relationship types, in a named graph | yes |
-| GraFlo file backend | chunked files on disk | yes |
+| Graph tables | one Parquet table per vertex type and per edge, in versions | yes |
 
 A target that can be read back whole is a graph source:
 `GraphEngine.export_graph()` returns its graph in memory, and

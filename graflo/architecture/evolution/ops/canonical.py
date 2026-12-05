@@ -2,15 +2,23 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, ClassVar, Literal
 
 from pydantic import Field as PydanticField
 from pydantic import model_validator
 
 from graflo.architecture.base import ConfigBaseModel
+from graflo.architecture.refusal import RefusalKind
 from graflo.architecture.schema.edge import normalize_inverse_table
 
+from .accept import (
+    REMOVED_FLAG_KINDS,
+    AcceptEntry,
+    check_acceptable,
+    refuse_removed_keys,
+)
 from .validation import (
+    refuse_unaccepted_merges,
     validate_rename_map_is_injective,
     validate_vocabulary_is_idempotent,
     validate_vocabulary_map,
@@ -26,7 +34,7 @@ class CanonicalMap(ConfigBaseModel):
     for relation names, and ``properties`` maps, per *source* class name,
     source attribute names to canonical attribute names — including for
     classes whose name does not change. Two sources sharing a target is a
-    merge and must be acknowledged with ``allow_merges``.
+    merge and must be accepted (``accept: [map-merge]``).
 
     It is a **vocabulary**, so it is idempotent: a canonical name is a fixed
     point that no entry maps away from. A chain (``{X: Z, Z: Q}``) or a swap
@@ -76,59 +84,44 @@ class CanonicalMap(ConfigBaseModel):
         default_factory=list,
         description="Canonical relations that are their own inverse.",
     )
-    allow_merges: bool = PydanticField(
-        default=False,
+    accept: list[AcceptEntry] = PydanticField(
+        default_factory=list,
         description=(
-            "Accept a non-injective ``vertices`` / ``relations`` map. Two "
-            "sources sharing a canonical target is a *merge*, not a rename; "
-            "it must be a stated intent because merging fuses entities and "
-            "can create self-relations."
-        ),
-    )
-    allow_dangling_entries: bool = PydanticField(
-        default=False,
-        description=(
-            "Accept entries that name nothing in the manifest the map is "
-            "applied to, dropping and logging each one. A shared vocabulary "
-            "map is legitimately broader than any single manifest. Off by "
-            "default, because a misspelt class has exactly the same shape, "
-            "and dropping it silently narrows the rename to less than the "
-            "author asked for."
-        ),
-    )
-    allow_self_relations: bool = PydanticField(
-        default=False,
-        description=(
-            "Accept a merge this map makes whose sources are connected by an "
-            "edge that becomes a self-relation."
-        ),
-    )
-    allow_observation_fusion: bool = PydanticField(
-        default=False,
-        description=(
-            "Accept a merge this map makes whose sources are produced in one "
-            "accumulator slot, fusing those observations into one node."
+            "Refusals this map accepts. `map-merge`: two sources share a "
+            "canonical target, a merge rather than a rename (subjects: the "
+            "targets). `dangling-entry`: entries naming nothing in the manifest "
+            "are dropped and logged, for a vocabulary broader than any one "
+            "manifest (subjects: the entries' source names). `self-relation` "
+            "and `observation-fusion`: consequences of a merge this map makes "
+            "(subjects: the merged names)."
         ),
     )
 
+    #: The refusal kinds a canonical map's ``accept`` may name.
+    ACCEPTABLE: ClassVar[frozenset[RefusalKind]] = frozenset(
+        {"map-merge", "dangling-entry", "self-relation", "observation-fusion"}
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_removed_flags(cls, data: Any) -> Any:
+        refuse_removed_keys(data, REMOVED_FLAG_KINDS, site="CanonicalMap")
+        return data
+
     @model_validator(mode="after")
     def _validate_maps(self) -> CanonicalMap:
-        if not self.allow_merges:
-            # Identity entries (source == target) are excluded: a lowered
-            # cluster map deliberately carries one for every member, including
-            # the merged name itself, to declare it a member of its own group
-            # -- that self entry must not read as a collision here. The op the
-            # map lowers to counts it, which is where the merge is acknowledged.
-            validate_rename_map_is_injective(
-                {s: t for s, t in self.vertices.items() if s != t},
-                kind="canonical vertex",
-                merge_hint="CanonicalMap(allow_merges=True)",
-            )
-            validate_rename_map_is_injective(
-                {s: t for s, t in self.relations.items() if s != t},
-                kind="canonical relation",
-                merge_hint="CanonicalMap(allow_merges=True)",
-            )
+        check_acceptable(self.accept, self.ACCEPTABLE, site="CanonicalMap")
+        # Identity entries (source == target) are excluded: a lowered cluster
+        # map deliberately carries one for every member, including the merged
+        # name itself, to declare it a member of its own group -- that self
+        # entry must not read as a collision here. The op the map lowers to
+        # counts it, which is where the merge is accepted.
+        refuse_unaccepted_merges(
+            {s: t for s, t in self.vertices.items() if s != t},
+            {s: t for s, t in self.relations.items() if s != t},
+            accept=self.accept,
+            kind="canonical map",
+        )
         validate_vocabulary_is_idempotent(self.vertices, kind="canonical vertex")
         validate_vocabulary_is_idempotent(self.relations, kind="canonical relation")
         for source_class, attr_map in self.properties.items():
@@ -228,39 +221,43 @@ class CanonicalizeOp(ConfigBaseModel):
         default_factory=dict,
         description="Relation map: ``{source_relation: canonical_relation}``.",
     )
-    allow_merges: bool = PydanticField(
-        default=False,
+    accept: list[AcceptEntry] = PydanticField(
+        default_factory=list,
         description=(
-            "Accept a group of more than one class or relation collapsing onto "
-            "one target. A merge fuses entities and can create self-relations, "
-            "so it is acknowledged here rather than inferred from the map."
-        ),
-    )
-    allow_self_relations: bool = PydanticField(
-        default=False,
-        description=(
-            "Accept a merge whose sources are connected by an edge that becomes "
-            "a self-relation once both endpoints land on the same class."
-        ),
-    )
-    allow_observation_fusion: bool = PydanticField(
-        default=False,
-        description=(
-            "Accept a merge whose sources are produced in one accumulator slot "
-            "(the same pipeline level and the same ``role``, or both bare), "
-            "fusing those observations into one node."
+            "Refusals this relabel accepts. `map-merge`: a group of more than "
+            "one class or relation collapses onto one target (subjects: the "
+            "targets). `self-relation`: an edge between two sources becomes an "
+            "edge from the merged class to itself. `observation-fusion`: "
+            "sources produced in one accumulator slot (the same pipeline level "
+            "and `role`, or both bare) fuse into one node. Subjects of the last "
+            "two: the merged names."
         ),
     )
 
+    #: The refusal kinds a relabel's ``accept`` may name.
+    ACCEPTABLE: ClassVar[frozenset[RefusalKind]] = frozenset(
+        {"map-merge", "self-relation", "observation-fusion"}
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_removed_flags(cls, data: Any) -> Any:
+        refuse_removed_keys(
+            data,
+            ("allow_merges", "allow_self_relations", "allow_observation_fusion"),
+            site="canonicalize",
+        )
+        return data
+
     @model_validator(mode="after")
     def _validate_map(self) -> CanonicalizeOp:
+        check_acceptable(self.accept, self.ACCEPTABLE, site="canonicalize")
         validate_vocabulary_map(
             self.vertices,
             self.relations,
             self.properties,
-            allow_merges=self.allow_merges,
+            accept=self.accept,
             kind="canonicalize",
-            merge_hint="set allow_merges=true",
         )
         return self
 

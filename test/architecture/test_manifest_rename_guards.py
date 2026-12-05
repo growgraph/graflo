@@ -19,6 +19,7 @@ from graflo.architecture.evolution import (
     apply_evolution,
 )
 from graflo.architecture.evolution.autogenerate import RenameHints
+from graflo.architecture.evolution.ops.accept import accept_of
 from graflo.architecture.evolution.rewrite import (
     rewrite_entity_names_in_pipeline,
     rewrite_vertex_names_in_step,
@@ -261,7 +262,11 @@ class TestReferencesThatUsedToBeLeftBehind:
     def test_merge_rewrites_vertex_weights(self) -> None:
         out = apply_evolution(
             _manifest(resources=self._resource_with_all_reference_kinds()),
-            [MergeVerticesOp(sources=["a"], into="agent", allow_self_relations=True)],
+            [
+                MergeVerticesOp(
+                    sources=["a"], into="agent", accept=accept_of("self-relation")
+                )
+            ],
             bump_version=False,
         )
         resource = out.ingestion_model.resources[0]

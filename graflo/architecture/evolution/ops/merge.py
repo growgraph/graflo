@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 from pydantic import Field as PydanticField
 from pydantic import model_validator
 
 from graflo.architecture.base import ConfigBaseModel
+from graflo.architecture.refusal import RefusalKind
 
+from .accept import AcceptEntry, check_acceptable, removed_key_hint
 from .canonical import CanonicalMap
 from .equivalence import RelationEquivalence, VertexEquivalence
 from .field_types import MergeFieldTypes
@@ -109,17 +111,19 @@ _REMOVED_MERGE_KEYS: dict[str, str] = {
     "resource_renames": "move it to `renames.right.resources`",
     "allow_merges": (
         "drop it: listing several members in an equivalence is the "
-        "declaration, and a vocabulary acknowledges its own merges"
+        "declaration, and a vocabulary accepts its own merges"
     ),
     "allow_self_relations": (
-        "set `allow: [self_relations]` on the equivalence whose merge it accepts"
+        "write `accept: [self-relation]` on the equivalence whose merge it accepts"
     ),
     "allow_observation_fusion": (
-        "set `allow: [observation_fusion]` on the equivalence whose merge it accepts"
+        "write `accept: [observation-fusion]` on the equivalence whose merge it accepts"
     ),
     "allow_row_fusion": (
-        "set `allow: [observation_fusion]` on the equivalence whose merge it accepts"
+        "write `accept: [observation-fusion]` on the equivalence whose merge it accepts"
     ),
+    "allow_dangling_entries": removed_key_hint("allow_dangling_entries"),
+    "override_relation_semantics": removed_key_hint("override_relation_semantics"),
 }
 
 
@@ -208,15 +212,6 @@ class MergeManifestsOp(ConfigBaseModel):
             "included -- for sources that share type names and ids."
         ),
     )
-    allow_dangling_entries: bool = PydanticField(
-        default=False,
-        description=(
-            "Accept canonical map entries that name nothing on the side they "
-            "are scoped to, dropping and logging each one instead of refusing "
-            "with the list. Set it on a map itself to say the map is broader "
-            "than this merge; set it here to say so for both maps at once."
-        ),
-    )
     canonical_maps: dict[Literal["left", "right", "both"], CanonicalMap] = (
         PydanticField(
             default_factory=dict,
@@ -229,14 +224,19 @@ class MergeManifestsOp(ConfigBaseModel):
             ),
         )
     )
-    override_relation_semantics: list[str] = PydanticField(
+    accept: list[AcceptEntry] = PydanticField(
         default_factory=list,
         description=(
-            "Relations (merged names) whose conflict with the canonical maps' "
-            "relation semantics is forced in the vocabulary's favour: a side's "
-            "other inverse declaration is dropped, and a relation declared "
-            "symmetric gets undirected edges. A conflict forcing cannot settle "
-            "is refused either way, and so is an entry that settles none."
+            "Refusals this merge accepts. `dangling-entry`: canonical map "
+            "entries naming nothing on the side they are scoped to are dropped "
+            "and logged instead of refused, for both maps at once (a map says "
+            "so for itself with its own `accept`). `semantics-conflict`, with "
+            "the relations as subjects (merged names): a conflict with the "
+            "canonical maps' relation semantics is forced in the vocabulary's "
+            "favour -- a side's other inverse declaration is dropped, and a "
+            "relation declared symmetric gets undirected edges. A conflict "
+            "forcing cannot settle is refused either way, and so is a relation "
+            "that settles none."
         ),
     )
     field_types: MergeFieldTypes | None = PydanticField(
@@ -279,3 +279,13 @@ class MergeManifestsOp(ConfigBaseModel):
                 )
             )
         return data
+
+    #: The refusal kinds a merge's own ``accept`` may name.
+    ACCEPTABLE: ClassVar[frozenset[RefusalKind]] = frozenset(
+        {"dangling-entry", "semantics-conflict"}
+    )
+
+    @model_validator(mode="after")
+    def _accepts_what_a_merge_refuses(self) -> MergeManifestsOp:
+        check_acceptable(self.accept, self.ACCEPTABLE, site="merge_manifests")
+        return self
