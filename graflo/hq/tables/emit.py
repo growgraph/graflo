@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel
+from suthing import file_hash
 
 from graflo.architecture.graph_types.identifiers import EdgeId
 from graflo.architecture.schema.document import Schema
@@ -73,7 +74,6 @@ from graflo.hq.bulk.fold import RunCounts as FoldRun
 from graflo.hq.bulk.ledger import ChunkState, Phase, RunLedger
 from graflo.hq.bulk.stage import Stager, has_deletes, staged_runs
 from graflo.hq.tables import catalog
-from graflo.hq.tables.files import file_digest
 from graflo.hq.tables.read import (
     read_table,
     row_fields,
@@ -780,7 +780,7 @@ def _entry(
         ).fetchone()[0]
     )
     return {
-        "files": [TableFile(path=part, rows=rows, sha256=file_digest(path))],
+        "files": [TableFile(path=part, rows=rows, sha256=file_hash(path))],
         "rows": rows,
         "columns": _typed_columns(columns),
     }

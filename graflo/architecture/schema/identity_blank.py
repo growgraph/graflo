@@ -14,10 +14,10 @@ A blank document that carries a value in its identity field keeps it.
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Mapping, Sequence
 from typing import Any
+
+from suthing import stable_hash
 
 from graflo.architecture.graph_types.location import LocationIndex
 from graflo.architecture.graph_types.transform import VertexRep
@@ -56,8 +56,7 @@ def blank_key(
         "path": list(path),
         "neighbours": [list(n) for n in neighbours],
     }
-    text = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
-    return hashlib.sha256(text.encode()).hexdigest()
+    return stable_hash(payload, default=str)
 
 
 def record_neighbours(

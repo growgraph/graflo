@@ -86,7 +86,9 @@ one directory whose names differ only in runs of digits are one candidate:
 alone keeps a regex of its exact name. To read other files, write the
 `FileConnector` yourself, with any `regex`, and `file_type` where the name does
 not show the format; `graflo.data_source.files.list_files(files, connector)`
-lists what it matches.
+lists what it matches. Reading Parquet needs the `parquet` extra; rows arrive in
+batches, in file order, with nulls as `None`, lists as lists and structs as
+dicts.
 
 `Discovery.bindings(conn_proxy, names)` turns a pick into a bindings block:
 one resource per name, read by its connector, wired to `conn_proxy`. Sample it

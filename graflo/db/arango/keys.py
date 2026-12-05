@@ -12,12 +12,13 @@ looking them up, and a resent document lands on the same key.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import re
 from collections.abc import Iterable, Sequence
 from typing import Any
+
+from suthing import text_hash
 
 from graflo.util.typed_values import (
     IdentityKeyError,
@@ -34,11 +35,6 @@ KEY = "_key"
 _KEY_TEXT = re.compile(r"[A-Za-z0-9_\-:.@()+,=;$!*'%]{1,254}")
 
 
-def digest(text: str) -> str:
-    """The SHA-256 hex digest of *text*: 64 characters, all valid in a key."""
-    return hashlib.sha256(text.encode()).hexdigest()
-
-
 def vertex_key(values: Sequence[Any]) -> str | None:
     """The ``_key`` of a vertex whose identity holds *values*, in identity order.
 
@@ -53,7 +49,7 @@ def vertex_key(values: Sequence[Any]) -> str | None:
                 text = str(value)
                 if _KEY_TEXT.fullmatch(text):
                     return text
-        return digest(typed_key(values))
+        return text_hash(typed_key(values))
     except IdentityKeyError:
         return None
 
@@ -78,7 +74,7 @@ def edge_key(
     text = json.dumps(
         [from_id, to_id, relation, members], separators=(",", ":"), ensure_ascii=False
     )
-    return digest(text)
+    return text_hash(text)
 
 
 def vertex_documents(

@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `single_valued_mode` is `single_valued(edge, conn_conf) -> bool`.
 - Content hashes (`CANON_VERSION` `graflo/canon@7`): manifests with vertex weights hash
   differently; run `graflo rehash --base` on histories recorded earlier.
+- A YAML document that states a key twice in one mapping is refused, with the line, instead of
+  keeping the last value; the CLI reports `<file>: duplicate key '<key>' at line L, column C` and
+  exits 2.
 
 ### Added
 
@@ -63,9 +66,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Figures share one palette and font; the vertex figure draws one edge per pair of vertex types,
   and large layouts are bounded (`render.DOT_BOUNDS`). `--output-dpi` defaults to 150.
 - The `bulk` extra needs `duckdb>=1.3`.
+- Each resource's runtime copies only the edges between vertices it can produce, so
+  `finish_init` grows with what each resource touches rather than with resources × schema size.
+- Pipeline steps no longer validate an empty placeholder schema each, and a resource builds its
+  step tree once, so `finish_init` does less work per step.
+- YAML is read and written through libyaml when PyYAML has it (`suthing>=0.7`). Output is the
+  same, except that a long double-quoted string may wrap at other points; it loads the same.
+- Batching, slugs, file and text hashes, table-store text writes, dotted paths and the Memgraph
+  and NebulaGraph retry loops use suthing's helpers; hashes and keys are unchanged. A dotted path
+  also indexes into a tuple, and a NebulaGraph readiness check no longer waits after its last
+  attempt.
 
 ### Fixed
 
+- A Parquet file source ends, yields each row once as a dict, and streams in batches through
+  DuckDB, the new `parquet` extra (also in `all`): nulls are `None`, lists and structs stay lists
+  and dicts. It used to repeat rows, never end, and need an engine no extra installed.
+- The document-error sink appends each batch as one gzip member and removes it again if the write
+  fails, so a failed batch no longer makes the rest of the file unreadable.
+- A bulk or sync run resumes past a ledger line torn by a crash; the torn event counts as not
+  recorded.
 - `Schema.resolve_db_aware` and `GraphEngine` runs no longer change the schema or manifest they
   are given.
 - Batches of one source are written in the order the source yields them, so a repeated element

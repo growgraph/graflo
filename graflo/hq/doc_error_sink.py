@@ -1,8 +1,4 @@
-"""Pluggable sinks for persisting per-document cast failures.
-
-Append-only I/O is required for dead-letter logs. ``suthing.FileHandle.dump`` replaces
-the whole file, so it is not used here.
-"""
+"""Pluggable sinks for persisting per-document cast failures."""
 
 from __future__ import annotations
 
@@ -10,6 +6,8 @@ import asyncio
 import gzip
 from pathlib import Path
 from typing import Protocol, runtime_checkable
+
+from suthing import append_open
 
 from graflo.hq.ingestion_parameters import DocCastFailure, IngestionParams
 
@@ -23,7 +21,12 @@ class DocErrorSink(Protocol):
 
 
 class JsonlGzDocErrorSink:
-    """Append gzip-compressed JSON lines (one member per write batch)."""
+    """Append gzip-compressed JSON lines, one complete member per write batch.
+
+    The file is gzip whatever its suffix. A batch is compressed whole and
+    appended in one write that is undone if it raises, so a failed batch leaves
+    no torn member behind it.
+    """
 
     def __init__(self, path: Path) -> None:
         self._path = path
@@ -32,12 +35,12 @@ class JsonlGzDocErrorSink:
         if not failures:
             return
 
+        lines = "".join(fail.model_dump_json() + "\n" for fail in failures)
+        member = gzip.compress(lines.encode("utf-8"))
+
         def _write_sync() -> None:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            # Each append opens a new gzip member; gzip concatenation is standard for log-style files.
-            with gzip.open(self._path, "ab") as f:
-                for fail in failures:
-                    f.write((fail.model_dump_json() + "\n").encode("utf-8"))
+            with append_open(self._path, mkdir=True) as out:
+                out.write(member)
 
         await asyncio.to_thread(_write_sync)
 

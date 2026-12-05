@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import yaml
 from pydantic import AliasChoices, model_validator
 from pydantic import Field as PydanticField
-from suthing import slugify
+from suthing import slugify, yaml_dumper
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.schema.core import CoreSchema
@@ -211,8 +211,9 @@ class Schema(ConfigBaseModel):
         payload = layout_payload(self, payload)
         target_path.parent.mkdir(parents=True, exist_ok=True)
         target_path.write_text(
-            yaml.safe_dump(
+            yaml.dump(
                 payload,
+                Dumper=yaml_dumper,
                 default_flow_style=False,
                 sort_keys=False,
                 allow_unicode=True,

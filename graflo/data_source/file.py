@@ -122,8 +122,8 @@ class TableFileDataSource(FileDataSource):
 class ParquetFileDataSource(FileDataSource):
     """Data source for Parquet files.
 
-    Parquet files are columnar storage format files that are read using pandas.
-    Each row becomes a dictionary with column names as keys.
+    Read in batches through DuckDB (the ``parquet`` extra); each row becomes a
+    dictionary with column names as keys and plain Python values.
 
     Attributes:
         path: Path to the Parquet file

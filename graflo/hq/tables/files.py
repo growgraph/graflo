@@ -20,7 +20,8 @@ import os
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlsplit
-from uuid import uuid4
+
+from suthing import atomic_write, file_hash
 
 from graflo.connections.sources import FilesConnConfig
 
@@ -103,34 +104,20 @@ class LocalFiles:
 
     def read_text(self, relative: str) -> str | None:
         path = self._path(relative)
-        return path.read_text() if path.is_file() else None
+        return path.read_text(encoding="utf-8") if path.is_file() else None
 
     def write_text(self, relative: str, text: str) -> None:
-        path = self._path(relative)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(f"{path.name}.{uuid4().hex}.tmp")
-        with open(tmp, "w") as out:
-            out.write(text)
-            out.flush()
-            os.fsync(out.fileno())
-        os.replace(tmp, path)
+        atomic_write(self._path(relative), text, mkdir=True, durable=True)
 
     def create_text(self, relative: str, text: str) -> bool:
-        # Written aside, then linked into place: the link is exclusive and
-        # atomic, so no reader sees a partly written file.
-        path = self._path(relative)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(f"{path.name}.{uuid4().hex}.tmp")
-        with open(tmp, "w") as out:
-            out.write(text)
-            out.flush()
-            os.fsync(out.fileno())
+        # Exclusive and atomic: no reader sees a partly written file, and an
+        # existing file is never replaced.
         try:
-            os.link(tmp, path)
+            atomic_write(
+                self._path(relative), text, mkdir=True, durable=True, exclusive=True
+            )
         except FileExistsError:
             return False
-        finally:
-            tmp.unlink()
         return True
 
     def delete(self, relative: str) -> None:
@@ -149,7 +136,7 @@ class LocalFiles:
         return self._path(relative).is_file()
 
     def digest(self, relative: str) -> str:
-        return file_digest(self._path(relative))
+        return file_hash(self._path(relative))
 
     def list_files(self, relative_dir: str) -> list[str]:
         base = self._path(relative_dir)
@@ -332,15 +319,6 @@ class S3Files:
         return f"CREATE OR REPLACE TEMPORARY SECRET graflo_tables ({body})"
 
 
-def file_digest(path: Path) -> str:
-    """The SHA-256 of the local file *path*'s bytes, hex."""
-    digest = hashlib.sha256()
-    with open(path, "rb") as source:
-        while block := source.read(1 << 20):
-            digest.update(block)
-    return digest.hexdigest()
-
-
 def store_files(root: str | Path | FilesConnConfig) -> StoreFiles:
     """The files of the store at *root*: a local directory, an ``s3://`` URL or a files connection.
 
@@ -365,4 +343,4 @@ def _literal(text: str) -> str:
     return "'" + text.replace("'", "''") + "'"
 
 
-__all__ = ["LocalFiles", "S3Files", "StoreFiles", "file_digest", "store_files"]
+__all__ = ["LocalFiles", "S3Files", "StoreFiles", "store_files"]

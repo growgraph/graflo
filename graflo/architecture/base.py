@@ -7,6 +7,7 @@ from typing import Any, Self
 
 import yaml
 from pydantic import BaseModel, ConfigDict
+from suthing import yaml_dumper, yaml_loader
 
 
 class ConfigBaseModel(BaseModel):
@@ -32,14 +33,14 @@ class ConfigBaseModel(BaseModel):
     def from_yaml(cls, path: str) -> Self:
         """Load a single instance from a YAML file."""
         with open(path) as f:
-            data = yaml.safe_load(f)
+            data = yaml.load(f, Loader=yaml_loader)
         return cls.model_validate(data)
 
     @classmethod
     def from_yaml_list(cls, path: str) -> list[Self]:
         """Load a list of instances from a YAML file."""
         with open(path) as f:
-            data = yaml.safe_load(f)
+            data = yaml.load(f, Loader=yaml_loader)
         if not isinstance(data, list):
             raise ValueError(f"Expected list in YAML file, got {type(data)}")
         return [cls.model_validate(item) for item in data]
@@ -63,7 +64,7 @@ class ConfigBaseModel(BaseModel):
             "allow_unicode": True,
             **kwargs,
         }
-        return yaml.safe_dump(self._yaml_payload(), **options)
+        return yaml.dump(self._yaml_payload(), Dumper=yaml_dumper, **options)
 
     def _yaml_payload(self) -> Any:
         """The mapping :meth:`to_yaml_str` writes."""

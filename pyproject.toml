@@ -21,7 +21,7 @@ dependencies = [
   "rdflib>=7.0.0",
   "requests>=2.31.0",
   "strenum>=0.4.15",
-  "suthing>=0.6.1,<0.7",
+  "suthing>=0.7,<0.8",
   "urllib3>=2.0.0",
   "xmltodict>=0.14.2,<0.15"
 ]
@@ -36,7 +36,7 @@ version = "1.30.0"
 
 [project.optional-dependencies]
 all = [
-  "graflo[arango,falkordb,grafeo,kafka,memgraph,nebula,neo4j,postgres,s3,sparql,sql]"
+  "graflo[arango,falkordb,grafeo,kafka,memgraph,nebula,neo4j,parquet,postgres,s3,sparql,sql]"
 ]
 arango = [
   "python-arango>=8.1.2,<9"
@@ -86,6 +86,9 @@ nebula = [
 ]
 neo4j = [
   "neo4j>=5.22.0,<6"
+]
+parquet = [
+  "duckdb>=1.3"
 ]
 plot = [
   "pypdfium2>=5,<6",

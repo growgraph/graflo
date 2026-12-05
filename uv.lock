@@ -626,6 +626,7 @@ dependencies = [
 all = [
     { name = "boto3" },
     { name = "confluent-kafka" },
+    { name = "duckdb" },
     { name = "falkordb" },
     { name = "grafeo" },
     { name = "nebula3-python" },
@@ -701,6 +702,9 @@ nebula = [
 neo4j = [
     { name = "neo4j" },
 ]
+parquet = [
+    { name = "duckdb" },
+]
 plot = [
     { name = "pypdfium2" },
     { name = "svglib" },
@@ -727,12 +731,13 @@ requires-dist = [
     { name = "click", specifier = ">=8.2.0,<9" },
     { name = "confluent-kafka", marker = "extra == 'kafka'", specifier = ">=2.6.0" },
     { name = "duckdb", marker = "extra == 'bulk'", specifier = ">=1.3" },
+    { name = "duckdb", marker = "extra == 'parquet'", specifier = ">=1.3" },
     { name = "falkordb", marker = "extra == 'falkordb'", specifier = ">=1.0.9" },
     { name = "flask", marker = "extra == 'dev'", specifier = ">=3" },
     { name = "flask-cors", marker = "extra == 'dev'", specifier = ">=5" },
     { name = "grafeo", marker = "extra == 'grafeo'", specifier = ">=0.6.3,<0.7" },
     { name = "graflo", extras = ["all", "bulk"], marker = "extra == 'dev'" },
-    { name = "graflo", extras = ["arango", "falkordb", "grafeo", "kafka", "memgraph", "nebula", "neo4j", "postgres", "s3", "sparql", "sql"], marker = "extra == 'all'" },
+    { name = "graflo", extras = ["arango", "falkordb", "grafeo", "kafka", "memgraph", "nebula", "neo4j", "parquet", "postgres", "s3", "sparql", "sql"], marker = "extra == 'all'" },
     { name = "hypothesis", marker = "extra == 'dev'", specifier = ">=6.140.0" },
     { name = "ijson", specifier = ">=3.2.3,<4" },
     { name = "jsonschema", marker = "extra == 'dev'", specifier = ">=4.23.0" },
@@ -768,7 +773,7 @@ requires-dist = [
     { name = "sqlalchemy", marker = "extra == 'postgres'", specifier = ">=2.0.0" },
     { name = "sqlalchemy", marker = "extra == 'sql'", specifier = ">=2.0.0" },
     { name = "strenum", specifier = ">=0.4.15" },
-    { name = "suthing", specifier = ">=0.6.1,<0.7" },
+    { name = "suthing", specifier = ">=0.7,<0.8" },
     { name = "svglib", marker = "extra == 'plot'", specifier = ">=2.2,<3" },
     { name = "ty", marker = "extra == 'dev'", specifier = ">=0.0.1a24" },
     { name = "urllib3", specifier = ">=2.0.0" },
@@ -776,7 +781,7 @@ requires-dist = [
     { name = "xmltodict", specifier = ">=0.14.2,<0.15" },
     { name = "zstandard", marker = "extra == 'bulk'", specifier = ">=0.23" },
 ]
-provides-extras = ["all", "arango", "bulk", "dev", "docs", "falkordb", "grafeo", "kafka", "memgraph", "nebula", "neo4j", "plot", "postgres", "s3", "sparql", "sql"]
+provides-extras = ["all", "arango", "bulk", "dev", "docs", "falkordb", "grafeo", "kafka", "memgraph", "nebula", "neo4j", "parquet", "plot", "postgres", "s3", "sparql", "sql"]
 
 [[package]]
 name = "griffelib"
@@ -2997,7 +3002,7 @@ wheels = [
 
 [[package]]
 name = "suthing"
-version = "0.6.1"
+version = "0.7.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pandas" },
@@ -3005,9 +3010,9 @@ dependencies = [
     { name = "pyyaml" },
     { name = "strenum" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/34/f6/9adffe12d876cb37211d1d05d4484516ab21d85ef937e3220fc9c8f8db50/suthing-0.6.1.tar.gz", hash = "sha256:b20f15bf922a60583905525a84c73888d3ad8686b6a0d629600a3132fe1a4563", size = 21231, upload-time = "2026-09-21T23:58:18.242Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/42/fd/bc236a51dba9bef0572f91d0f4f60f82ac0d829a9cd7c52d5d499e0fce2e/suthing-0.7.0.tar.gz", hash = "sha256:bd8c4e976da05ed6ec3f5355913007ee42ae2bae95327c71712f27db11d9f53d", size = 30539, upload-time = "2026-12-05T14:28:01.808Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/96/88/0df5a43ba110a4f68af512cdcdfe8ee621aa051fdb46ad2dba4f48de2244/suthing-0.6.1-py3-none-any.whl", hash = "sha256:7013e33bb96f14ceafe7444eb4e069079a8c185036c5f4e15d146774a3b90923", size = 26708, upload-time = "2026-09-21T23:58:19.104Z" },
+    { url = "https://files.pythonhosted.org/packages/89/0d/55001f25abe65295f8b0ce3e8492741e86532e42cd3b0dd847118b8dad75/suthing-0.7.0-py3-none-any.whl", hash = "sha256:527d8761112ed4c3671a99bad2e6ac9628c6da369063450c7d4bd1ea831f450e", size = 37711, upload-time = "2026-12-05T14:28:01.009Z" },
 ]
 
 [[package]]

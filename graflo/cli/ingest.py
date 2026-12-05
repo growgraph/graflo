@@ -22,10 +22,10 @@ import pathlib
 from typing import Literal
 
 import click
-from suthing import FileHandle
 
 from graflo.architecture.contract.bindings import Bindings
 from graflo.architecture.contract.manifest import GraphManifest
+from graflo.cli.io import load_document
 from graflo.connections.onto import DBConfig
 from graflo.data_source.factory import DataSourceFactory
 from graflo.data_source.registry import DataSourceRegistry
@@ -190,7 +190,7 @@ def ingest(
     """
     logging.basicConfig(level=logging.INFO)
 
-    manifest = GraphManifest.from_config(FileHandle.load(schema_path))
+    manifest = GraphManifest.from_config(load_document(schema_path))
     manifest.finish_init()
     # Both blocks are needed; say so before the database is touched.
     manifest.require_schema()
@@ -198,7 +198,7 @@ def ingest(
 
     if db_config_path is None:
         raise click.UsageError("--db-config-path is required")
-    conn_conf = DBConfig.from_dict(FileHandle.load(db_config_path))
+    conn_conf = DBConfig.from_dict(load_document(db_config_path))
     if not conn_conf.can_be_target():
         raise click.UsageError(
             f"--db-config-path names a {conn_conf.connection_type.value} "
@@ -206,7 +206,7 @@ def ingest(
         )
 
     if resource_connector_config_path is not None:
-        bindings = Bindings.from_dict(FileHandle.load(resource_connector_config_path))
+        bindings = Bindings.from_dict(load_document(resource_connector_config_path))
     elif manifest.bindings is not None:
         bindings = manifest.bindings
     else:
@@ -251,7 +251,7 @@ def ingest(
 
     registry: DataSourceRegistry | None = None
     if data_source_config_path is not None:
-        data_source_config = FileHandle.load(data_source_config_path)
+        data_source_config = load_document(data_source_config_path)
         registry = DataSourceRegistry()
 
         # Register data sources from config

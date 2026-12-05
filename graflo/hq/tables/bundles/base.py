@@ -16,6 +16,7 @@ from typing import ClassVar, Self
 
 import yaml
 from pydantic import BaseModel
+from suthing import yaml_dumper
 
 from graflo.architecture.schema import Schema
 from graflo.connections.bulk import BulkConfig
@@ -53,7 +54,9 @@ class BundleManifest(BaseModel):
     """What the operator runs, in order."""
 
     def dumps(self) -> str:
-        return yaml.safe_dump(self.model_dump(), sort_keys=False, allow_unicode=True)
+        return yaml.dump(
+            self.model_dump(), Dumper=yaml_dumper, sort_keys=False, allow_unicode=True
+        )
 
 
 def edge_label(stored_id: StoredEdgeId) -> str:

@@ -1,18 +1,19 @@
 """The run ledger: which phases and chunks of a bulk or sync run are done, durably.
 
-One JSON line per event, flushed and synced before the call returns, so after a
-crash the ledger never claims more than happened. A chunk recorded as started
-but not committed may or may not be in the target: it is written again, as a
-replay. A restart forgets every chunk, for a target that lost them.
+One JSON line per event, appended and synced before the call returns, so after a
+crash the ledger never claims more than happened. A line torn by a crash is an
+event that was never recorded: reading skips it with a warning. A chunk recorded
+as started but not committed may or may not be in the target: it is written
+again, as a replay. A restart forgets every chunk, for a target that lost them.
 """
 
 from __future__ import annotations
 
-import json
-import os
 import threading
 from enum import StrEnum
 from pathlib import Path
+
+from suthing import FileHandle, iter_jsonl
 
 LEDGER = "ledger.jsonl"
 
@@ -48,10 +49,7 @@ class RunLedger:
         self._committed: set[str] = set()
         self.mode: str | None = None
         if self.path.exists():
-            for line in self.path.read_text().splitlines():
-                if not line.strip():
-                    continue
-                event = json.loads(line)
+            for event in iter_jsonl(self.path, strict=False, require_object=True):
                 if "mode" in event:
                     self.mode = event["mode"]
                 elif "phase" in event:
@@ -106,10 +104,5 @@ class RunLedger:
         self._phases -= {Phase.EDGES_PREPARED.value, Phase.FINISHED.value}
 
     def _append(self, event: dict[str, str]) -> None:
-        line = json.dumps(event, separators=(",", ":")) + "\n"
         with self._lock:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.path, "a") as out:
-                out.write(line)
-                out.flush()
-                os.fsync(out.fileno())
+            FileHandle.append([event], self.path, mkdir=True, durable=True)

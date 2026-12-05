@@ -66,8 +66,9 @@ engine.ingest(manifest=manifest, target_db_config=conn_conf, ingestion_params=pa
 ```
 
 The file is appended to, never overwritten, so one file can collect the
-failures of several runs. Each append adds a gzip member, which `zcat` and
-`gzip -dc` read as one stream:
+failures of several runs. Each batch of failures is appended as one complete
+gzip member, and a batch whose write fails is removed again, so the file stays
+readable. `zcat` and `gzip -dc` read the members as one stream:
 
 ```bash
 zcat artifacts/cast_failures.jsonl.gz | head

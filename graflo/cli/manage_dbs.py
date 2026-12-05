@@ -24,8 +24,9 @@ import sys
 from datetime import date
 
 import click
-from suthing import FileHandle, Timer
+from suthing import Timer
 
+from graflo.cli.io import load_document
 from graflo.connections.onto import ArangoConfig, DBConfig
 
 logger = logging.getLogger(__name__)
@@ -154,7 +155,7 @@ def manage_dbs(
         uri = db_host if db_host and "://" in db_host else f"http://{db_host}"
         db_conf = ArangoConfig(uri=uri, username=db_user, password=db_password)
     else:
-        conn_conf = FileHandle.load(db_config_path)
+        conn_conf = load_document(db_config_path)
         db_conf_raw = DBConfig.from_dict(conn_conf)
         # Type checker can't infer the specific type, but we know it's ArangoConfig from the config
         if not isinstance(db_conf_raw, ArangoConfig):

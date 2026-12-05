@@ -20,6 +20,7 @@ from pathlib import Path
 import click
 import yaml
 from pydantic import ValidationError
+from suthing import yaml_dumper
 
 from graflo.architecture.contract.json_schema import manifest_json_schema
 from graflo.architecture.contract.manifest import GraphManifest
@@ -42,7 +43,7 @@ def _write(text: str, output: Path | None) -> None:
     output.write_text(text, encoding="utf-8")
 
 
-class _NoAliasDumper(yaml.SafeDumper):
+class _NoAliasDumper(yaml_dumper):  # ty: ignore[unsupported-base]
     """Writes a repeated list in full; a hand-read document needs no anchors."""
 
     def ignore_aliases(self, data: object) -> bool:

@@ -15,6 +15,7 @@ from uuid import uuid4
 
 import yaml
 from pydantic import BaseModel
+from suthing import yaml_loader
 
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.tables.layout import SNAPSHOTS_DIR, TablesLayout
@@ -225,7 +226,7 @@ def _check_schema(store: TablesStore, snapshot_id: str) -> list[Finding]:
     if text is None:
         return [Finding(where=relative, problem="missing")]
     try:
-        Schema.from_dict(yaml.safe_load(text))
+        Schema.from_dict(yaml.load(text, Loader=yaml_loader))
     except Exception as exc:  # any parse or validation error is the finding
         return [Finding(where=relative, problem=f"does not parse: {exc}")]
     return []

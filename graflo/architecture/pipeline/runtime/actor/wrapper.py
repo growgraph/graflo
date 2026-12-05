@@ -53,14 +53,42 @@ if TYPE_CHECKING:
     import networkx as nx
 
 
+def _empty_init_context() -> ActorInitContext:
+    return ActorInitContext(
+        vertex_config=VertexConfig(vertices=[]),
+        edge_config=EdgeConfig(),
+        transforms={},
+        allowed_vertex_names=None,
+        infer_edges=True,
+        infer_edge_only=set(),
+        infer_edge_except=set(),
+    )
+
+
 class ActorWrapper:
     """Wrapper class for managing actor instances."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         config = parse_root_config(*args, **kwargs)
-        w = ActorWrapper.from_config(config)
-        self.actor = w.actor
-        self.init_ctx = w.init_ctx
+        self.actor = ActorWrapper.from_config(config).actor
+
+    @property
+    def init_ctx(self) -> ActorInitContext:
+        """The context of the last ``init_transforms`` / ``finish_init``.
+
+        Before either, an empty one, built on first read: every wrapper of a
+        pipeline would otherwise validate an empty schema that ``finish_init``
+        then discards.
+        """
+        init_ctx = self.__dict__.get("_init_ctx")
+        if init_ctx is None:
+            init_ctx = _empty_init_context()
+            self.__dict__["_init_ctx"] = init_ctx
+        return init_ctx
+
+    @init_ctx.setter
+    def init_ctx(self, init_ctx: ActorInitContext) -> None:
+        self.__dict__["_init_ctx"] = init_ctx
 
     @property
     def vertex_config(self) -> VertexConfig:
@@ -135,15 +163,6 @@ class ActorWrapper:
             )
         wrapper = cls.__new__(cls)
         wrapper.actor = actor
-        wrapper.init_ctx = ActorInitContext(
-            vertex_config=VertexConfig(vertices=[]),
-            edge_config=EdgeConfig(),
-            transforms={},
-            allowed_vertex_names=None,
-            infer_edges=True,
-            infer_edge_only=set(),
-            infer_edge_except=set(),
-        )
         return wrapper
 
     def __call__(
