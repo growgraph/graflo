@@ -18,6 +18,9 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import Literal, get_args
 
+from pydantic import BaseModel
+
+from graflo.architecture.evolution.hashing import schema_hash
 from graflo.architecture.schema import Schema
 from graflo.connections.bulk import BulkConfig
 from graflo.hq.bulk.run import open_staging, write_folded_to
@@ -43,11 +46,58 @@ _WRITERS: dict[str, type[BundleWriter]] = {
 }
 
 
+#: The bundle a staging directory stages, kept to resume it.
+PLAN_FILE = "bundle-plan.json"
+
+
+class BundlePlan(BaseModel):
+    """What a staging directory stages: one version, for one target, under one schema."""
+
+    root: str
+    snapshot_id: str
+    target: str
+    schema_hash: str
+
+
 def _empty(directory: Path, what: str) -> None:
     if directory.exists() and any(directory.iterdir()):
         raise ValueError(
-            f"{what} {directory} holds files; give a new or empty directory"
+            f"{what} {directory} holds files; give a new or empty directory, "
+            "or the staging directory of a stopped bundle to resume it"
         )
+
+
+def _start(out: Path, staging: Path, plan: BundlePlan) -> None:
+    """Begin a bundle in *out*, or resume the one *staging* holds.
+
+    A resumed bundle keeps what was staged and folded, and writes its files
+    again: what the stopped run wrote under *out* is removed first.
+
+    Raises:
+        ValueError: *staging* holds another bundle, or a new bundle's
+            directories hold files.
+    """
+    path = staging / PLAN_FILE
+    if path.exists():
+        kept = BundlePlan.model_validate_json(path.read_text())
+        if kept != plan:
+            raise ValueError(
+                f"staging directory {staging} holds a bundle of version "
+                f"{kept.snapshot_id} for {kept.target} from {kept.root} under "
+                "another schema or of another version; a new bundle needs its "
+                "own directory"
+            )
+        if out.exists():
+            for child in out.iterdir():
+                if staging.resolve().is_relative_to(child.resolve()):
+                    continue
+                if child.is_dir():
+                    shutil.rmtree(child)
+                else:
+                    child.unlink()
+        return
+    _empty(out, "bundle directory")
+    _empty(staging, "staging directory")
 
 
 def write_bundle(
@@ -67,20 +117,22 @@ def write_bundle(
         store: The graph-tables store.
         snapshot_id: The version.
         target: The importer the bundle is for.
-        out: A new or empty directory.
+        out: A new or empty directory, or the one of a stopped bundle.
         schema: Stores the version's tables differently (``load_schema``);
             the version's own schema by default.
         database: The database or graph the bundle creates; the schema's
             namespace for the target by default, as the online load resolves it.
-        staging_dir: A new or empty directory to stage in, kept afterwards;
-            by default one inside *out*, removed once the bundle is written.
+        staging_dir: A new or empty directory to stage in, kept afterwards,
+            or the one of a stopped bundle to resume it; by default one inside
+            *out*, removed once the bundle is written.
         cfg: Chunk size of the staging pass.
 
     Returns:
         What ``bundle.yaml`` holds, written last.
 
     Raises:
-        ValueError: *out* or *staging_dir* holds files, *target* is unknown,
+        ValueError: *out* or *staging_dir* holds files but no stopped bundle
+            of this version, target and schema, *target* is unknown,
             *schema* gives other tables, or a value or name cannot be carried
             by the target's import format.
     """
@@ -88,7 +140,6 @@ def write_bundle(
     if writer_cls is None:
         raise ValueError(f"no bundle for {target!r}; one of {list(TARGETS)}")
     out = Path(out)
-    _empty(out, "bundle directory")
     store.snapshot(snapshot_id)
     flavor = writer_cls.flavor
     chosen = load_schema(store, snapshot_id, flavor, schema)
@@ -97,9 +148,17 @@ def write_bundle(
 
     own_staging = staging_dir is None
     staging = out / ".staging" if staging_dir is None else Path(staging_dir)
-    _empty(staging, "staging directory")
+    plan = BundlePlan(
+        root=str(store.root),
+        snapshot_id=snapshot_id,
+        target=target,
+        schema_hash=schema_hash(chosen),
+    )
+    _start(out, staging, plan)
     out.mkdir(parents=True, exist_ok=True)
     ledger = open_staging(staging, "bundle")
+    # Written once the ledger is: a staging directory holds a run first.
+    (staging / PLAN_FILE).write_text(plan.model_dump_json())
     stage_version(
         chosen,
         store,

@@ -18,7 +18,6 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
-from graflo.architecture.tables.contract import tables_contract
 from graflo.cli.main import graflo as graflo_cli
 from graflo.connections.grafeo import GrafeoConfig
 from graflo.connections.graph_tables import GraphTablesConfig
@@ -125,7 +124,10 @@ def test_a_backend_holding_scalars_as_text_exports_the_types_it_was_loaded_with(
     diff = diff_versions(tables, loaded, exported)
     assert not diff.changed, diff.dumps()
     edge = tables.snapshot(exported).edges["Person__lives_in__City"]
-    assert edge.columns["since"] == "int64" and "since" in edge.inferred
+    assert edge.columns["since"] == "int64"
+    assert (
+        "since" in tables.version_schema(exported).inferred()["Person__lives_in__City"]
+    )
 
 
 def test_relations_from_the_data_export_their_types_from_a_text_backend(
@@ -435,12 +437,12 @@ def test_an_edge_identity_naming_the_relation_exports_the_key_it_was_written_wit
         ArangoConfig(uri="http://localhost:8529", database="shaped"),
         tmp_path / "export",
         page_size=2,
-        schema=TablesStore(store).schema(loaded),
+        schema=TablesStore(store).version_schema(loaded).authored,
     )
 
     tables = TablesStore(store)
     diff = diff_versions(tables, loaded, exported)
     assert not diff.changed, diff.dumps()
-    contract = tables_contract(tables.schema(exported))
+    contract = tables.version_schema(exported).contract
     edge = contract.edge(("Person", "City", "lives_in"))
     assert "relation" not in {c.name for c in edge.columns}

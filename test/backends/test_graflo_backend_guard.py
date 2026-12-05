@@ -8,6 +8,7 @@ open. The same scenario runs live against Neo4j in the access-guard suite.
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 from typing import Any
 
@@ -141,8 +142,17 @@ def _reached(found: GraphContainer) -> set[str]:
     return {doc["key"] for doc in found.vertices.get("Node", [])}
 
 
+def _plain(address: str) -> str:
+    """The one identity value a store addresses a ``Node`` by (its typed key)."""
+    ((_, value),) = json.loads(address)
+    return value
+
+
 def _edges(found: GraphContainer) -> set[tuple[str, str]]:
-    return {(row["source"], row["target"]) for row in found.edges.get(NEXT, [])}
+    return {
+        (_plain(row["source"]), _plain(row["target"]))
+        for row in found.edges.get(NEXT, [])
+    }
 
 
 def test_the_short_path_through_a_hidden_vertex_is_not_taken(conf, diamond):
@@ -272,7 +282,7 @@ def test_a_guarded_walk_raises_when_an_endpoint_read_fails(conf, diamond, monkey
         raise RuntimeError("endpoint read failed")
 
     with ConnectionManager(connection_config=conf) as db:
-        monkeypatch.setattr(GraphTablesConnection, "fetch_docs", broken)
+        monkeypatch.setattr(GraphTablesConnection, "fetch_vertices_at", broken)
         with pytest.raises(RuntimeError, match="endpoint read failed"):
             db.graph_neighbors(
                 "Node", "a", hops=2, schema=diamond, guard=zones_guard({OPEN})
@@ -312,7 +322,8 @@ def test_nodes_refuses_a_filter_on_a_reserved_field(conf, diamond):
         db.nodes("Node", schema=diamond, filters=["==", 2, "access_zones"])
 
 
-def test_nodes_names_properties_logically_on_both_sides(conf):
+def test_a_store_holds_logical_names_whatever_the_profile_renames(conf):
+    """The profile names what a database stores; a store keeps logical names."""
     schema = _schema()
     schema.db_profile.vertex_property_names = {"Node": {"label": "lbl"}}
     schema.finish_init()
@@ -323,10 +334,11 @@ def test_nodes_names_properties_logically_on_both_sides(conf):
     )
 
     with ConnectionManager(connection_config=conf) as db:
-        stored = db.fetch_docs("Node", filters=["==", "x", "lbl"])
+        stored = db.fetch_docs("Node", filters=["==", "x", "label"])
         found = db.nodes("Node", schema=schema, filters=["==", "x", "label"])
 
     assert [doc["key"] for doc in stored] == ["a"]
+    assert "lbl" not in stored[0]
     assert [(doc["key"], doc["label"]) for doc in found] == [("a", "x")]
 
 

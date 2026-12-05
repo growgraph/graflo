@@ -406,6 +406,15 @@ class Connection(abc.ABC):
     def close(self):
         """Close the database connection."""
 
+    def abandon(self) -> None:
+        """Drop what a failed block of work left pending, before the connection closes.
+
+        Called when the block using the connection raised. A no-op unless the
+        backend holds writes until the connection closes, as a graph-tables
+        store does for writes made outside a run: those are then dropped
+        rather than kept.
+        """
+
     def reset_after_use(self) -> None:
         """End whatever a unit of work left open, before the connection is reused.
 
@@ -1260,6 +1269,29 @@ class Connection(abc.ABC):
             if value is not None:
                 return str(value)
         return None
+
+    def fetch_vertices_at(
+        self,
+        class_name: str,
+        identity_fields: Sequence[str],
+        addresses: Sequence[str],
+        **kwargs: Any,
+    ) -> list[dict[str, Any]]:
+        """The documents of *class_name* at *addresses*, as :meth:`vertex_address` gives them.
+
+        The default matches the first identity field, the address of most
+        backends; a backend that composes its address from every identity
+        field overrides both methods.
+        """
+        if not identity_fields or not addresses:
+            return []
+        leaves = [
+            {"field": identity_fields[0], "cmp_operator": "==", "value": address}
+            for address in dict.fromkeys(addresses)
+        ]
+        # One value is a bare leaf: ``FilterExpression`` refuses a one-member OR.
+        filters = leaves[0] if len(leaves) == 1 else {"OR": leaves}
+        return list(self.fetch_docs(class_name, filters=filters, **kwargs) or [])
 
     def graph_neighbors(
         self,

@@ -17,6 +17,7 @@ import pytest
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types import EdgeDirection
 from graflo.architecture.schema import Schema
+from graflo.db.conn import Connection
 from graflo.db.edge_direction_support import (
     UnsupportedEdgeDirectionError,
     assert_direction_supported,
@@ -72,6 +73,7 @@ class _TigerGraphLike:
     """Enforces direction the way the TigerGraph read path does, and records calls."""
 
     flavor = DBType.TIGERGRAPH
+    fetch_vertices_at = Connection.fetch_vertices_at
 
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []

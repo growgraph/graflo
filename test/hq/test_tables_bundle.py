@@ -22,7 +22,7 @@ from click.testing import CliRunner
 
 from graflo.cli.main import graflo as graflo_cli
 from graflo.hq.tables.bundles import TARGETS, BundleTarget, write_bundle
-from graflo.hq.tables.bundles.base import BUNDLE_FILE
+from graflo.hq.tables.bundles.base import BUNDLE_FILE, BundleWriter
 from graflo.hq.tables.bundles.neo4j import Neo4jBundleError, cell, check_name
 from graflo.hq.tables.store import TablesStore
 from test.hq.test_tables_ddl import MANIFEST, ROWS, _emit
@@ -153,6 +153,48 @@ def test_a_given_staging_directory_is_kept(
         store, snapshot_id, "neo4j", tmp_path / "b", staging_dir=tmp_path / "s"
     )
     assert any((tmp_path / "s").iterdir())
+
+
+@pytest.mark.parametrize("target", TARGETS)
+def test_a_stopped_bundle_resumes_to_the_same_files(
+    version: tuple[TablesStore, str],
+    tmp_path: Path,
+    target: BundleTarget,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store, snapshot_id = version
+
+    def stop(self, schema, chunk) -> None:
+        raise RuntimeError("stopped")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(BundleWriter, "bulk_write_edges", stop)
+        with pytest.raises(RuntimeError, match="stopped"):
+            write_bundle(store, snapshot_id, target, tmp_path / "b")
+
+    write_bundle(store, snapshot_id, target, tmp_path / "b")
+    assert (
+        _render(tmp_path / "b", snapshot_id)
+        == (GOLDENS / f"bundle_{target}.txt").read_text()
+    )
+    assert not (tmp_path / "b" / ".staging").exists()
+
+
+def test_a_staging_directory_of_another_bundle_is_refused(
+    version: tuple[TablesStore, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, snapshot_id = version
+
+    def stop(self, schema, chunk) -> None:
+        raise RuntimeError("stopped")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(BundleWriter, "bulk_write_edges", stop)
+        with pytest.raises(RuntimeError, match="stopped"):
+            write_bundle(store, snapshot_id, "neo4j", tmp_path / "b")
+
+    with pytest.raises(ValueError, match="holds a bundle of version"):
+        write_bundle(store, snapshot_id, "arango", tmp_path / "b")
 
 
 def test_a_directory_holding_files_is_refused(

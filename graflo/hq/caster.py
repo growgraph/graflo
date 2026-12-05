@@ -140,6 +140,31 @@ def _run_scope(registry: DataSourceRegistry, resources: list[Any]) -> RunScope:
     return RunScope(resources=sorted(sources), sources=sources)
 
 
+class _CastSource:
+    """A bulk ingestion's cast, as the source of a graph-tables version."""
+
+    def __init__(
+        self,
+        caster: Caster,
+        registry: DataSourceRegistry,
+        ingestion_params: IngestionParams,
+        allowed_resource_names: set[str] | None,
+    ) -> None:
+        self.caster = caster
+        self.registry = registry
+        self.ingestion_params = ingestion_params
+        self.allowed_resource_names = allowed_resource_names
+
+    def stage_into(self, stager: Stager) -> None:
+        self.caster._cast_into(
+            stager,
+            self.registry,
+            None,
+            self.ingestion_params,
+            self.allowed_resource_names,
+        )
+
+
 class Caster:
     """Ingestion orchestrator: cast documents and write graph batches to the database."""
 
@@ -1038,55 +1063,29 @@ class Caster:
         rebuild: bool,
     ) -> str:
         """Stage, fold with the parent version, group, then write a new version; its id."""
-        from graflo.architecture.tables.contract import NEUTRAL_FLAVOR
-        from graflo.hq.bulk.ledger import Phase
-        from graflo.hq.bulk.run import fold_staged, open_staging
-        from graflo.hq.tables.emit import (
-            emit_version,
-            plan_emit,
-            stage_parent,
-            version_schema,
-        )
-        from graflo.hq.tables.lock import writing
         from graflo.hq.tables.store import TablesStore
+        from graflo.hq.tables.writer import VersionWriter
 
-        staging_dir = cast(Path, ingestion_params.staging_dir)
-        store = TablesStore(cast("GraphTablesConfig", conn_conf).root).open()
-        ledger = open_staging(staging_dir, "tables")
-        plan = plan_emit(staging_dir, store, rebuild=rebuild)
-        with writing(store, plan.snapshot_id, plan.parent, rebuild=plan.rebuild):
-            schema = version_schema(self.schema, store, plan)
-            stager = self._stager_for(
-                schema,
-                NEUTRAL_FLAVOR,
-                staging_dir,
-                allowed_resource_names,
-                version=True,
+        in_scope = self._in_scope(allowed_resource_names)
+        with VersionWriter(
+            TablesStore(cast("GraphTablesConfig", conn_conf).root),
+            self.schema,
+            authored=self._authored_schema,
+            staging_dir=cast(Path, ingestion_params.staging_dir),
+            resumable=True,
+            rebuild=rebuild,
+            kind="bulk",
+            scope=_run_scope(registry, in_scope),
+            bulk=conn_conf.bulk,
+            owners=owned_edges(in_scope),
+        ) as writer:
+            writer.fill(
+                _CastSource(self, registry, ingestion_params, allowed_resource_names)
             )
-            self._stage(
-                registry, None, ingestion_params, allowed_resource_names, ledger, stager
+            self._group(
+                writer.staging_dir, writer.fold(), writer.ledger, allowed_resource_names
             )
-            if not ledger.has(Phase.FOLDED):
-                stage_parent(stager, store, plan, staging_dir)
-            counts = fold_staged(staging_dir, ledger, BulkConfig(), dense_ids=False)
-            self._group(staging_dir, counts, ledger, allowed_resource_names)
-            manifest = emit_version(
-                self._authored_schema,
-                staging_dir,
-                ledger,
-                store,
-                plan,
-                counts,
-                _run_scope(registry, self._in_scope(allowed_resource_names)),
-                schema,
-            )
-        logger.info(
-            "Wrote graph-tables version %s (parent %s) to %s",
-            manifest.id,
-            manifest.parent,
-            store.root,
-        )
-        return manifest.id
+            return writer.commit().id
 
     def _stager_for(
         self,
@@ -1121,6 +1120,20 @@ class Caster:
 
         if ledger.has(Phase.STAGED):
             return
+        self._cast_into(
+            stager, registry, conn_conf, ingestion_params, allowed_resource_names
+        )
+        ledger.mark(Phase.STAGED)
+
+    def _cast_into(
+        self,
+        stager: Stager,
+        registry: DataSourceRegistry,
+        conn_conf: DBConfig | None,
+        ingestion_params: IngestionParams,
+        allowed_resource_names: set[str] | None,
+    ) -> None:
+        """Cast every batch into *stager*'s staging directory."""
         self._stager = stager
         try:
             asyncio.run(
@@ -1133,7 +1146,6 @@ class Caster:
             )
         finally:
             self._stager = None
-        ledger.mark(Phase.STAGED)
 
     def _group(
         self,

@@ -1,0 +1,184 @@
+"""A run's view reads the version the run would commit, and reads it by key in SQL."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+from typing import Any
+
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
+
+from graflo.architecture.graph_types import GraphContainer
+from graflo.hq.tables.store import TablesStore
+from graflo.hq.tables.view import VersionView
+from graflo.hq.tables.writer import VersionWriter
+from graflo.util.typed_values import typed_key
+from test.bulk.contract import manifest
+from test.hypothesis_budget import examples
+from test.tables_seed import seed
+
+EDGE = ("Person", "City", "lives_in")
+SCHEMA = manifest().require_schema()
+
+_pid = st.sampled_from(["p1", "p2", "p3", "p4"])
+_cid = st.sampled_from(["c1", "c2", "c3"])
+_person = st.fixed_dictionaries(
+    {"pid": _pid},
+    optional={
+        "name": st.sampled_from(["Ann", "Bo", "Cy"]),
+        "nick": st.sampled_from(["a", "b"]),
+        "tags": st.lists(st.sampled_from(["x", "y", "z"]), max_size=2),
+    },
+)
+_city = st.fixed_dictionaries(
+    {"cid": _cid}, optional={"label": st.sampled_from(["Paris", "Lyon"])}
+)
+_edge = st.tuples(
+    _pid,
+    _cid,
+    st.fixed_dictionaries(
+        {"role": st.sampled_from(["home", "work"])},
+        optional={"since": st.integers(1990, 2030)},
+    ),
+)
+_ops = st.lists(
+    st.one_of(
+        st.tuples(st.just("people"), st.lists(_person, min_size=1, max_size=3)),
+        st.tuples(st.just("cities"), st.lists(_city, min_size=1, max_size=2)),
+        st.tuples(st.just("edges"), st.lists(_edge, min_size=1, max_size=3)),
+        st.tuples(st.just("drop people"), st.lists(_pid, min_size=1, max_size=2)),
+        st.tuples(
+            st.just("drop pairs"),
+            st.lists(st.tuples(_pid, _cid), min_size=1, max_size=2),
+        ),
+        st.tuples(st.just("drop edges"), st.lists(_edge, min_size=1, max_size=2)),
+    ),
+    min_size=1,
+    max_size=5,
+)
+
+PARENT = GraphContainer(
+    vertices={
+        "Person": [
+            {"pid": "p1", "name": "Ann", "tags": ["x"]},
+            {"pid": "p2", "name": "Bo", "nick": "b"},
+            {"pid": "p3", "name": "Cy", "tags": ["y", "z"]},
+        ],
+        "City": [{"cid": "c1", "label": "Paris"}, {"cid": "c2", "label": "Lyon"}],
+    },
+    edges={
+        EDGE: [
+            ({"pid": "p1"}, {"cid": "c1"}, {"role": "home", "since": 2001}),
+            ({"pid": "p1"}, {"cid": "c2"}, {"role": "work", "since": 2010}),
+            ({"pid": "p2"}, {"cid": "c1"}, {"role": "home"}),
+            ({"pid": "p3"}, {"cid": "c2"}, {"role": "home", "since": 1999}),
+        ]
+    },
+)
+
+
+def _apply(writer: VersionWriter, op: tuple[str, Any]) -> None:
+    kind, items = op
+    if kind == "people":
+        writer.stage(GraphContainer(vertices={"Person": [dict(p) for p in items]}))
+    elif kind == "cities":
+        writer.stage(GraphContainer(vertices={"City": [dict(c) for c in items]}))
+    elif kind == "edges":
+        rows = [({"pid": p}, {"cid": c}, dict(props)) for p, c, props in items]
+        writer.stage(GraphContainer(edges={EDGE: rows}))
+    elif kind == "drop people":
+        writer.delete_vertices("Person", [{"pid": p} for p in items])
+    elif kind == "drop pairs":
+        writer.delete_edges(EDGE, [({"pid": p}, {"cid": c}) for p, c in items])
+    else:
+        writer.delete_edge_rows(
+            EDGE, [({"pid": p}, {"cid": c}, dict(props)) for p, c, props in items]
+        )
+
+
+def _graph(view: VersionView) -> dict[str, list[str]]:
+    def text(value: Any) -> str:
+        return json.dumps(value, sort_keys=True, default=str)
+
+    out = {
+        name: sorted(text(doc) for doc in view.vertex_records(name))
+        for name in ("Person", "City")
+    }
+    for edge_id in view.edge_ids():
+        out[str(edge_id)] = sorted(text(r) for r in view.edge_records(edge_id))
+    return {k: v for k, v in out.items() if v}
+
+
+@given(ops=_ops)
+@example(ops=[("drop edges", [("p1", "c1", {"role": "home"})])])
+@example(ops=[("drop pairs", [("p1", "c2")])])
+@example(ops=[("drop people", ["p1"]), ("people", [{"pid": "p1", "name": "Z"}])])
+@example(ops=[("edges", [("p4", "c3", {"role": "home"})])])
+@example(ops=[("people", [{"pid": "p1", "tags": ["z"]}]), ("cities", [{"cid": "c3"}])])
+@settings(max_examples=examples(40), deadline=None)
+def test_after_every_write_a_runs_view_is_the_version_it_would_commit(
+    tmp_path_factory: Any, ops: list[tuple[str, Any]]
+) -> None:
+    base = tmp_path_factory.mktemp("view")
+    pristine = base / "pristine"
+    seed(pristine, SCHEMA, PARENT)
+    shutil.copytree(pristine, base / "store")
+    writer = VersionWriter(
+        TablesStore(base / "store"), SCHEMA, staging_dir=base / "runs"
+    )
+    try:
+        for step, op in enumerate(ops):
+            _apply(writer, op)
+            seen = _graph(writer.view())
+
+            copy = base / f"copy-{step}"
+            shutil.copytree(pristine, copy)
+            replay = VersionWriter(
+                TablesStore(copy), SCHEMA, staging_dir=base / "replay"
+            )
+            for earlier in ops[: step + 1]:
+                _apply(replay, earlier)
+            committed = replay.commit()
+            expected = _graph(VersionView(TablesStore(copy), committed.id, None))
+
+            assert seen == expected, (step, op)
+    finally:
+        writer.abort()
+
+
+def test_a_read_after_a_write_folds_only_the_touched_parent_rows(
+    tmp_path: Path,
+) -> None:
+    store_path = tmp_path / "store"
+    seed(store_path, SCHEMA, PARENT)
+    writer = VersionWriter(
+        TablesStore(store_path), SCHEMA, staging_dir=tmp_path / "runs"
+    )
+    try:
+        writer.stage(GraphContainer(vertices={"Person": [{"pid": "p1", "nick": "a"}]}))
+        view = writer.view()
+
+        # Only p1's parent row was folded; the others are read from the version.
+        assert writer.plan.parent_rows == 1
+        person = {d["pid"]: d for d in view.vertex_records("Person")}
+        assert person["p1"] == {"pid": "p1", "name": "Ann", "nick": "a", "tags": ["x"]}
+        assert sorted(person) == ["p1", "p2", "p3"]
+    finally:
+        writer.abort()
+
+
+def test_vertices_and_edges_are_read_by_address(tmp_path: Path) -> None:
+    store_path = tmp_path / "store"
+    version = seed(store_path, SCHEMA, PARENT)
+    view = VersionView(TablesStore(store_path), version, None)
+    p1 = typed_key(["p1"])
+
+    assert [d["name"] for d in view.vertex_records("Person", keys=[p1])] == ["Ann"]
+    from_p1 = sorted(t["cid"] for _, t, _ in view.edge_records(EDGE, sources=[p1]))
+    assert from_p1 == ["c1", "c2"]
+    into_c2 = sorted(
+        s["pid"] for s, _, _ in view.edge_records(EDGE, targets=[typed_key(["c2"])])
+    )
+    assert into_c2 == ["p1", "p3"]

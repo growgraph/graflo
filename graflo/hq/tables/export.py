@@ -36,19 +36,14 @@ from graflo.architecture.graph_types import GraphContainer
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.tables.contract import (
-    NEUTRAL_FLAVOR,
     TablesContract,
     is_reserved,
     tables_contract,
 )
 from graflo.architecture.tables.layout import edge_table_name, vertex_table_name
 from graflo.architecture.tables.manifest import RunScope, SnapshotManifest
-from graflo.connections.bulk import BulkConfig
 from graflo.connections.onto import DBConfig
-from graflo.hq.bulk.ledger import Phase
-from graflo.hq.bulk.run import fold_staged, open_staging
 from graflo.hq.bulk.stage import Stager
-from graflo.hq.tables.emit import emit_version, plan_emit, same_tables, version_schema
 from graflo.hq.tables.store import TablesStore, target_identity
 from graflo.hq.write_prepare import (
     WriteContext,
@@ -226,8 +221,8 @@ def export_schema(
     The version is the one the store's watermark for *source* names. When
     *source* leaves its database unnamed, the one watermark that matches it
     otherwise names it, and *source* takes that name. The version's schema is
-    taken as authored (:meth:`~graflo.hq.tables.store.TablesStore.authored_schema`),
-    so the export infers what the version inferred.
+    taken as authored (its ``schema.yaml``), so the export infers what the
+    version inferred.
 
     Raises:
         ValueError: No *schema* is given and no single watermark matches *source*.
@@ -253,26 +248,59 @@ def export_schema(
             f"{identity.db_type} database {identity.target_id()}; give the schema "
             "it was written under"
         )
-    return store.authored_schema(mark.snapshot)
+    return store.version_schema(mark.snapshot).authored
 
 
-def _held_types(schema: Schema, store: TablesStore, source: DBConfig) -> Schema | None:
-    """*schema* with the types of the version *source* holds pinned, to stage under.
+def _held_version(schema: Schema, store: TablesStore, source: DBConfig) -> str | None:
+    """The version *source* holds, when *schema* gives its tables: the types to stage under.
 
     A backend may return a typed value as text (PostgreSQL stores every scalar
     as ``TEXT``); staging under the held version's types coerces it back, as
-    an emit stages under its parent's, and the fields stay recorded as
-    inferred. None when the store records no version for *source*, or
-    *schema* gives other tables than that version: the rows' types are then
-    inferred from what the database returns.
+    an emit stages under its parent's, and the fields stay inferred. None
+    when the store records no version for *source*, or *schema* gives other
+    tables than that version: the rows' types are then inferred from what the
+    database returns.
     """
     mark = store.watermark(target_identity(source))
     if mark is None:
         return None
     try:
-        return same_tables(schema, store, mark.snapshot)
+        store.version_schema(mark.snapshot).read_with(schema)
     except ValueError:
         return None
+    return mark.snapshot
+
+
+class _DatabaseSource:
+    """A database, read page by page, as the source of a version."""
+
+    def __init__(self, schema: Schema, source: DBConfig, page_size: int) -> None:
+        self.schema = schema
+        self.source = source
+        self.page_size = page_size
+
+    def stage_into(self, stager: Stager) -> None:
+        """Stage every page; refuse fields the schema does not declare once all are read.
+
+        Raises:
+            UndeclaredFieldsError: The database holds undeclared fields.
+        """
+        from graflo.db.conn import ConnectionCapability
+        from graflo.db.manager import ConnectionManager
+
+        read_schema = self.schema.model_copy(deep=True)
+        read_schema.db_profile.db_flavor = self.source.connection_type
+        read_schema.finish_init()
+        reader = DatabaseReader(read_schema, self.source.connection_type)
+        db = ConnectionManager.open_read_connection(
+            self.source, require=ConnectionCapability.GRAPH_EXPORT
+        )
+        try:
+            for batch, gc in enumerate(reader.containers(db, self.page_size)):
+                stager.stage(gc, (0, 0, batch, 0), copy_reserved=True)
+        finally:
+            db.close()
+        reader.check()
 
 
 def export_version(
@@ -294,52 +322,22 @@ def export_version(
             the data, or the staging directory holds another run.
         UndeclaredFieldsError: The database holds undeclared fields.
     """
-    from graflo.db.conn import ConnectionCapability
-    from graflo.db.manager import ConnectionManager
-    from graflo.hq.tables.lock import writing
+    from graflo.hq.tables.writer import VersionWriter
 
-    staging_dir = Path(staging_dir)
-    ledger = open_staging(staging_dir, "export")
-    plan = plan_emit(staging_dir, store, rebuild=True)
-    with writing(store, plan.snapshot_id, plan.parent, rebuild=plan.rebuild):
-        staged_schema = _held_types(schema, store, source) or version_schema(
-            schema, store, plan
-        )
-        if not ledger.has(Phase.STAGED):
-            read_schema = schema.model_copy(deep=True)
-            read_schema.db_profile.db_flavor = source.connection_type
-            read_schema.finish_init()
-            reader = DatabaseReader(read_schema, source.connection_type)
-            stager = Stager(
-                staged_schema,
-                WriteContext.for_flavor(staged_schema, NEUTRAL_FLAVOR),
-                staging_dir,
-                version=True,
-            )
-            db = ConnectionManager.open_read_connection(
-                source, require=ConnectionCapability.GRAPH_EXPORT
-            )
-            try:
-                for batch, gc in enumerate(reader.containers(db, page_size)):
-                    stager.stage(gc, (0, 0, batch, 0), copy_reserved=True)
-            finally:
-                db.close()
-            reader.check()
-            ledger.mark(Phase.STAGED)
-        counts = fold_staged(staging_dir, ledger, BulkConfig(), dense_ids=False)
-        identity = target_identity(source)
-        manifest = emit_version(
-            schema,
-            staging_dir,
-            ledger,
-            store,
-            plan,
-            counts,
-            RunScope(sources={"database": [identity.target_id()]}),
-            staged_schema,
-            kind="export",
-        )
-    store.record_holds(identity, manifest.id, "export")
+    identity = target_identity(source)
+    with VersionWriter(
+        store,
+        schema,
+        staging_dir=Path(staging_dir),
+        resumable=True,
+        rebuild=True,
+        kind="export",
+        scope=RunScope(sources={"database": [identity.target_id()]}),
+        types_from=_held_version(schema, store, source),
+    ) as writer:
+        writer.fill(_DatabaseSource(schema, source, page_size))
+        manifest = writer.commit()
+    store.record_holds(identity, manifest.id, "export", schema)
     logger.info(
         "Exported %s %s to graph-tables version %s",
         identity.db_type,

@@ -58,11 +58,10 @@ class TableEntry(ConfigBaseModel):
     files: list[TableFile] = PydanticField(default_factory=list)
     rows: int = PydanticField(..., ge=0)
     columns: dict[str, ColumnType] = PydanticField(
-        ..., description="Column name to type, in table order."
-    )
-    inferred: list[str] = PydanticField(
-        default_factory=list,
-        description="Columns of untyped fields whose type was inferred.",
+        ...,
+        description="Column name to type, in table order: the only record of the "
+        "version's types. A column whose field ``schema.yaml`` leaves untyped "
+        "was inferred.",
     )
 
     @model_validator(mode="after")
@@ -72,9 +71,6 @@ class TableEntry(ConfigBaseModel):
                 f"table rows {self.rows} differ from its files' rows "
                 f"{sum(f.rows for f in self.files)}"
             )
-        unknown = sorted(set(self.inferred) - set(self.columns))
-        if unknown:
-            raise ValueError(f"inferred columns {unknown} are not table columns")
         return self
 
 
@@ -223,6 +219,13 @@ class TargetWatermark(ConfigBaseModel):
         ),
     )
     loaded_at: datetime
+    profile: str = PydanticField(
+        ...,
+        description=(
+            "Digest of the database profile the target was written under: the "
+            "names it stores elements by. An apply under another profile is refused."
+        ),
+    )
 
     @field_validator("snapshot")
     @classmethod

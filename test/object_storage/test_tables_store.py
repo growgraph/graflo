@@ -59,7 +59,7 @@ def test_the_service_lets_one_run_at_a_time_hold_the_lock(
     root: FilesConnConfig,
 ) -> None:
     """The lock is a conditional create: the service must refuse the second one."""
-    store = TablesStore(root).open()
+    store = TablesStore(root).open(create=True)
     acquire(store, "run-a")
     try:
         with pytest.raises(StoreLockedError, match="run-a"):

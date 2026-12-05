@@ -31,7 +31,7 @@ from graflo.architecture.tables import (
     tables_contract,
 )
 from graflo.architecture.tables.contract import NEUTRAL_FLAVOR
-from graflo.architecture.tables.layout import check_snapshot_id
+from graflo.architecture.tables.layout import check_snapshot_id, edge_table_name
 from graflo.architecture.tables.manifest import load_store_manifest
 from graflo.architecture.tables.types import duckdb_type, field_type, stored_value
 from graflo.hq.bulk.encode import read_rows
@@ -183,6 +183,27 @@ def test_paths_are_relative_to_the_root_and_names_are_encoded() -> None:
         TablesLayout.target_file("../x")
 
 
+_NAMES = st.text(alphabet="ab_", min_size=1, max_size=5)
+_EDGE_IDS = st.tuples(_NAMES, _NAMES, st.none() | _NAMES)
+
+
+@settings(max_examples=examples(300))
+@given(st.lists(_EDGE_IDS, min_size=2, max_size=6, unique=True))
+def test_distinct_edges_get_distinct_table_names_and_directories(
+    edge_ids: list[tuple[str, str, str | None]],
+) -> None:
+    sid = "20261202T101500Z-3f9a"
+    assert len({edge_table_name(e) for e in edge_ids}) == len(edge_ids)
+    assert len({TablesLayout.edge_dir(sid, e) for e in edge_ids}) == len(edge_ids)
+
+
+def test_an_edge_whose_names_hold_a_double_underscore_takes_the_json_form() -> None:
+    assert edge_table_name(("Work", "Work", "cites")) == "Work__cites__Work"
+    collided = edge_table_name(("A__b", "D", "c")), edge_table_name(("A", "D", "b__c"))
+    assert collided[0] != collided[1]
+    assert edge_table_name(("A", "D", "b__c")).startswith("[")
+
+
 def test_an_object_storage_root_is_kept_as_a_url(tmp_path: pathlib.Path) -> None:
     assert TablesLayout("s3://bucket/graph/").path("store.yaml") == (
         "s3://bucket/graph/store.yaml"
@@ -226,7 +247,6 @@ def _snapshot(**overrides) -> dict:
                 ],
                 "rows": 3,
                 "columns": {"id": "string", "year": "int64", "_key": "string"},
-                "inferred": ["year"],
             }
         },
         "edges": {
@@ -279,19 +299,6 @@ def test_store_manifest_holds_the_format_only() -> None:
         (
             {"vertices": {"V": {"identity": "natural", "rows": 1, "columns": {}}}},
             "rows",
-        ),
-        (
-            {
-                "vertices": {
-                    "V": {
-                        "identity": "natural",
-                        "rows": 0,
-                        "columns": {},
-                        "inferred": ["x"],
-                    }
-                }
-            },
-            "inferred",
         ),
         (
             {

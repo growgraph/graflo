@@ -224,6 +224,8 @@ class ConnectionManager:
             exc_value: Exception value if an exception occurred
             exc_traceback: Exception traceback if an exception occurred
         """
+        if exc_type is not None and self.conn is not None:
+            self.conn.abandon()
         self.close()
 
 

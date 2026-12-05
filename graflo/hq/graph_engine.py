@@ -1008,7 +1008,12 @@ class GraphEngine:
             ValueError: The store holds no such version; *schema* gives other
                 tables; or the mode's options do not fit.
         """
-        from graflo.hq.tables.load import load_bulk, load_schema, load_upsert
+        from graflo.hq.tables.load import (
+            holds_a_graph,
+            load_bulk,
+            load_schema,
+            load_upsert,
+        )
         from graflo.hq.tables.store import TablesStore, target_identity
 
         if mode == "bulk" and staging_dir is None:
@@ -1034,9 +1039,22 @@ class GraphEngine:
                 Path(staging_dir),
                 recreate=recreate_schema,
             )
+            store.record_holds(target_identity(target_db_config), found, mode, chosen)
+            return found
+        target = target_identity(target_db_config)
+        held_a_graph = holds_a_graph(chosen, target_db_config)
+        load_upsert(chosen, store, found, target_db_config, batch_size=batch_size)
+        if held_a_graph:
+            # The target now holds the version and what it held before: no
+            # version of the store, so an apply has nothing to start from.
+            store.forget_holds(target)
+            logger.warning(
+                "%s held a graph before this load, so the store records no "
+                "version for it; export it to a version before applying to it",
+                target.target_id(),
+            )
         else:
-            load_upsert(chosen, store, found, target_db_config, batch_size=batch_size)
-        store.record_holds(target_identity(target_db_config), found, mode)
+            store.record_holds(target, found, mode, chosen)
         return found
 
     def apply_version(
@@ -1143,7 +1161,7 @@ class GraphEngine:
         from graflo.hq.tables.export import export_schema, export_version
         from graflo.hq.tables.store import TablesStore
 
-        store = TablesStore(root).open()
+        store = TablesStore(root).open(create=True)
         chosen = export_schema(store, source_db_config, schema)
         _ensure_graph_target_namespace(chosen, source_db_config, graph_target_namespace)
         manifest = export_version(

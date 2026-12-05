@@ -5,7 +5,8 @@ and commits, so a version's parent is exactly the version the run read. The
 lock is created exclusively (an exclusive create locally, a conditional put on
 ``s3://``), so of two runs exactly one holds it.
 
-A run releases the lock when it finishes or fails; resumed, it takes the lock
+A run (:class:`~graflo.hq.tables.writer.VersionWriter`) releases the lock
+when it finishes or fails; a bulk run or an export, resumed, takes the lock
 again and refuses if another version was committed meanwhile. The lock of a
 process that died holding it is cleared with ``graflo tables unlock ROOT --run ID``.
 """
@@ -14,8 +15,6 @@ from __future__ import annotations
 
 import os
 import socket
-from collections.abc import Generator
-from contextlib import contextmanager
 from datetime import UTC, datetime
 
 import yaml
@@ -43,8 +42,9 @@ class StoreLockedError(RuntimeError):
         super().__init__(
             f"graph-tables store {root} is locked by run {holder.run} "
             f"(host {holder.host}, pid {holder.pid}, since "
-            f"{holder.started_at.isoformat()}); resume or finish that run, or "
-            f"clear a stale lock with `graflo tables unlock {root} --run {holder.run}`"
+            f"{holder.started_at.isoformat()}); wait for that run, resume it from "
+            "its staging directory (a bulk run or an export), or clear the lock of "
+            f"a run that died with `graflo tables unlock {root} --run {holder.run}`"
         )
         self.holder = holder
 
@@ -99,6 +99,22 @@ def transfer(store: TablesStore, run: str, to: str) -> None:
     )
 
 
+def moved_on(
+    latest: str | None, run: str, parent: str | None, *, rebuild: bool
+) -> bool:
+    """Whether a version other than *run*'s parent was committed since *run* was planned.
+
+    A run on a parent needs the parent to be the latest version; a rebuild
+    has no parent, but its id must still sort after the latest, or readers
+    would never see it. A run that committed finds its own version the latest.
+    """
+    if latest == run:
+        return False
+    if rebuild:
+        return latest is not None and latest > run
+    return latest != parent
+
+
 def release(store: TablesStore, run: str) -> None:
     """Release *store*'s lock if *run* holds it."""
     held = holder(store)
@@ -123,43 +139,14 @@ def unlock(store: TablesStore, run: str) -> StoreLock:
     return held
 
 
-@contextmanager
-def writing(
-    store: TablesStore, run: str, parent: str | None, *, rebuild: bool
-) -> Generator[None]:
-    """Hold *store*'s lock while *run* writes the version *run* on *parent*.
-
-    The lock is released when the block ends, however it ends. A run resumed
-    after it committed finds its own version the latest.
-
-    Raises:
-        StoreLockedError: Another run holds the lock.
-        ValueError: A version was committed on the store after *run* chose
-            *parent* (a rebuild has none to keep); the run must start again.
-    """
-    acquire(store, run)
-    latest = store.latest()
-    if not rebuild and latest not in (parent, run):
-        release(store, run)
-        raise ValueError(
-            f"graph-tables store {store.root} moved on since run {run} chose its "
-            f"parent {parent} (the latest version is now {latest}); start the run "
-            "again with a new staging directory"
-        )
-    try:
-        yield
-    finally:
-        release(store, run)
-
-
 __all__ = [
     "LOCK_FILE",
     "StoreLock",
     "StoreLockedError",
     "acquire",
     "holder",
+    "moved_on",
     "release",
     "transfer",
     "unlock",
-    "writing",
 ]

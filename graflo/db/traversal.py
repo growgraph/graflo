@@ -453,10 +453,16 @@ def _resolve_anchor_id(
     mapping of declared properties is matched and the first hit addressed.
     ``Connection.graph_neighbors`` only ever passes the former.
     """
+    identity_fields = list(schema.core_schema.vertex_config[anchor_type].identity)
     if not isinstance(anchor_key, dict):
+        if len(identity_fields) == 1:
+            # A bare value is the one identity value: addressed as a backend
+            # addresses a document holding it.
+            return conn.vertex_address(
+                {identity_fields[0]: anchor_key}, identity_fields
+            )
         return str(anchor_key)
     check_anchor_fields(schema, db_aware, anchor_type, anchor_key)
-    identity_fields = list(schema.core_schema.vertex_config[anchor_type].identity)
     if identity_fields and set(anchor_key) == set(identity_fields):
         return conn.vertex_address(anchor_key, identity_fields)
     storage = db_aware.vertex_config.vertex_dbname(anchor_type)
@@ -605,18 +611,6 @@ def _first_present(doc: dict[str, Any], keys: tuple[str, ...]) -> str | None:
     return None
 
 
-def _match_any(field: str, values: list[str]) -> dict[str, Any]:
-    """Filter matching *field* against any of *values*.
-
-    A composite with a single dependency is rejected by ``FilterExpression``
-    (only ``NOT`` is unary), so the one-value case has to render as a bare leaf.
-    """
-    leaves = [
-        {"field": field, "cmp_operator": "==", "value": value} for value in values
-    ]
-    return leaves[0] if len(leaves) == 1 else {"OR": leaves}
-
-
 def _row_marker(
     properties: dict[str, Any], source: str | None, target: str | None
 ) -> str:
@@ -653,11 +647,9 @@ def _hydrate_far_endpoints(
     identity_fields = db_aware.vertex_config.identity_fields(far_type)
     if not identity_fields:
         return []
-    key_field = identity_fields[0]
-    filters = _match_any(key_field, list(dict.fromkeys(ids)))
     timed = (deadline or Deadline(None)).kwargs()
     try:
-        return list(conn.fetch_docs(storage, filters=filters, **timed) or [])
+        return conn.fetch_vertices_at(storage, identity_fields, ids, **timed)
     except QueryTimeoutError:
         raise
     except Exception:

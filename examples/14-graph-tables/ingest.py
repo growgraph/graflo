@@ -25,7 +25,7 @@ manifest.finish_init()
 store = GraphTablesConfig(root=Path("artifacts/graph"))
 
 engine = GraphEngine(target_db_flavor=store.connection_type)
-if TablesStore(store.root).open().latest() is None:
+if TablesStore(store.root).latest() is None:
     engine.define_schema(manifest=manifest, target_db_config=store)
 engine.ingest(manifest=manifest, target_db_config=store)
 print(f"Wrote version {TablesStore(store.root).latest()} of {store.root}")

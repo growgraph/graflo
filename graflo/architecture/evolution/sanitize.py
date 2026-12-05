@@ -280,7 +280,8 @@ def with_physical_names(
     profile is copied, and the returned schema **shares** ``metadata`` and
     ``core_schema`` with *schema* -- treat it as read-only. When the flavor has
     no naming rules and *schema* already targets it, *schema* itself is
-    returned.
+    returned. A graph-tables store stores logical names, so for it the
+    profile is a neutral one that names nothing.
 
     Args:
         schema: The authored schema; not mutated.
@@ -290,6 +291,12 @@ def with_physical_names(
     from graflo.db.util import load_reserved_words
 
     flavor = db_flavor if db_flavor is not None else schema.db_profile.db_flavor
+    if flavor == DBType.GRAPH_TABLES:
+        # A store holds logical names: its profile names nothing.
+        neutral = DatabaseProfile(
+            db_flavor=flavor, target_namespace=schema.db_profile.target_namespace
+        )
+        return schema.model_copy(update={"db_profile": neutral})
     words = (
         {word.upper() for word in reserved_words}
         if reserved_words is not None
@@ -414,6 +421,13 @@ def physical_schema(schema: Schema, db_flavor: DBType | None = None) -> Schema:
     """*schema* as *db_flavor* stores it: names filled in, then materialized.
 
     What DDL and any backend call that takes a whole schema should receive.
-    Never mutates *schema*.
+    Never mutates *schema*. For a graph-tables store it is *schema* with only
+    the flavor set: the store records the schema as authored, profile
+    included, for the databases its versions are loaded into.
     """
+    flavor = db_flavor if db_flavor is not None else schema.db_profile.db_flavor
+    if flavor == DBType.GRAPH_TABLES:
+        profile = schema.db_profile.model_copy(deep=True)
+        profile.db_flavor = flavor
+        return schema.model_copy(update={"db_profile": profile})
     return materialize_physical_schema(with_physical_names(schema, db_flavor))

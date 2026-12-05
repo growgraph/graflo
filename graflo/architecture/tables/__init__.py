@@ -36,6 +36,7 @@ from graflo.architecture.tables.types import (
     column_type,
     infer_column_type,
 )
+from graflo.architecture.tables.version import VersionSchema
 
 __all__ = [
     "FORMAT",
@@ -55,6 +56,7 @@ __all__ = [
     "TargetIdentity",
     "TargetWatermark",
     "VersionDiff",
+    "VersionSchema",
     "VertexTable",
     "VertexTableContract",
     "column_type",

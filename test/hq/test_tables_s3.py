@@ -138,21 +138,21 @@ def test_emit_load_apply_export_and_diff_run_over_an_s3_root(
 def test_a_run_stopped_before_its_snapshot_yaml_leaves_no_version(
     tmp_path: Path, root: FilesConnConfig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    write_text = S3Files.write_text
+    create_text = S3Files.create_text
 
-    def _stop(self: S3Files, relative: str, text: str) -> None:
+    def _stop(self: S3Files, relative: str, text: str) -> bool:
         if relative.endswith("/snapshot.yaml"):
             raise RuntimeError("connection lost")
-        write_text(self, relative, text)
+        return create_text(self, relative, text)
 
-    monkeypatch.setattr(S3Files, "write_text", _stop)
+    monkeypatch.setattr(S3Files, "create_text", _stop)
     with pytest.raises(RuntimeError, match="connection lost"):
         emit_version(root, tmp_path / "emit")
     store = TablesStore(root)
     assert store.versions() == []
     assert any(p.endswith(".parquet") for p in store.files.list_files("snapshots"))
 
-    monkeypatch.setattr(S3Files, "write_text", write_text)
+    monkeypatch.setattr(S3Files, "create_text", create_text)
     version = emit_version(root, tmp_path / "emit")
     assert store.versions() == [version]
 

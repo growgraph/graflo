@@ -13,7 +13,7 @@ edge's identity fields and other declared properties, then ``_key`` and
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from typing import Any, Literal
 
 import suthing
@@ -250,8 +250,9 @@ def pin_types(
         vertices: Per vertex type, field name to inferred column type.
         edges: Per declared edge id, field name to inferred column type.
         strict: Refuse a named type or field that is not declared, or a field
-            that already has a type. Without it those are skipped, for a
-            schema that :func:`contract_differences` then compares.
+            that already has a type. Without it those are skipped: a
+            version's column types pinned onto a schema that already types
+            some fields.
 
     Raises:
         ValueError: With *strict*: a named field is not declared, or already
@@ -274,36 +275,6 @@ def pin_types(
     return pinned
 
 
-def unpin_types(
-    schema: Schema,
-    vertices: Mapping[str, Iterable[str]],
-    edges: Mapping[EdgeId, Iterable[str]],
-) -> Schema:
-    """A copy of *schema* with the named fields untyped again: :func:`pin_types` undone.
-
-    Names that are not declared fields (endpoint columns) are skipped.
-    """
-    unpinned = schema.model_copy(deep=True)
-    core = unpinned.core_schema
-    for vertex_name, names in vertices.items():
-        if vertex_name in core.vertex_config.vertex_set:
-            vertex = core.vertex_config._get_vertex_by_name(vertex_name)
-            _unpin(vertex.properties, set(names))
-    for edge_id, names in edges.items():
-        edge = core.edge_config.declared(edge_id)
-        if edge is not None:
-            _unpin(edge.properties, set(names))
-    return unpinned
-
-
-def _unpin(fields: list[Field], names: set[str]) -> None:
-    for i, field in enumerate(fields):
-        if field.name in names:
-            fields[i] = Field.model_validate(
-                {**field.model_dump(), "type": None, "item_type": None}
-            )
-
-
 def contract_differences(found: TablesContract, expected: TablesContract) -> list[str]:
     """How the tables *found* describes differ from *expected*; empty when the same.
 
@@ -324,35 +295,6 @@ def contract_differences(found: TablesContract, expected: TablesContract) -> lis
                 for d in _table_differences(mine[name], theirs[name])
             ]
     return out
-
-
-def typed_like(untyped: TablesContract, typed: TablesContract) -> TablesContract:
-    """*untyped* with each column it leaves untyped given *typed*'s type for it.
-
-    A version's column has no type only when the version holds no value in
-    it, so any type a later run gives the column agrees with it.
-    """
-
-    def fill(table: Any, other: Any) -> Any:
-        if other is None:
-            return table
-        types = {c.name: c.type for c in other.columns}
-        columns = [
-            c.model_copy(update={"type": types.get(c.name)})
-            if c.type is None and types.get(c.name) is not None
-            else c
-            for c in table.columns
-        ]
-        return table.model_copy(update={"columns": columns})
-
-    return untyped.model_copy(
-        update={
-            "vertices": {
-                n: fill(t, typed.vertices.get(n)) for n, t in untyped.vertices.items()
-            },
-            "edges": {n: fill(t, typed.edges.get(n)) for n, t in untyped.edges.items()},
-        }
-    )
 
 
 # -- helpers -----------------------------------------------------------------

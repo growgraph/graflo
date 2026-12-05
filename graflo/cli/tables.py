@@ -393,7 +393,10 @@ def ddl(
     "--staging-dir",
     type=click.Path(path_type=pathlib.Path),
     default=None,
-    help="A new or empty directory to stage in, kept; one inside --out by default.",
+    help=(
+        "A new directory to stage in, kept, or the one of a stopped bundle to "
+        "resume it; one inside --out by default."
+    ),
 )
 def bundle(
     root: str,

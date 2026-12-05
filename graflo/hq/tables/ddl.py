@@ -106,7 +106,7 @@ def version_ddl(
     if dialect not in DIALECTS:
         raise ValueError(f"unknown dialect {dialect!r}; one of {', '.join(DIALECTS)}")
     snapshot = store.snapshot(snapshot_id)
-    schema = store.schema(snapshot_id)
+    schema = store.version_schema(snapshot_id).pinned()
     root = (location or str(store.root)).rstrip("/")
     name = graph or schema.metadata.name
     elements = _elements(snapshot, tables_contract(schema))

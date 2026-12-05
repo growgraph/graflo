@@ -1,0 +1,252 @@
+"""The runs open on graph-tables stores in this process: one per store, shared.
+
+A store's run is shared by every connection to the store in the process: a
+writer opens a connection per batch, and the batches make one version. A run
+begun with :meth:`RunRegistry.begin` is explicit; a nested begin joins it, and
+the outermost end finishes it. Writes made outside one open an *implicit*
+run owned by the connection that made the first; it commits when that
+connection closes, and is dropped instead after a block that raised
+(:meth:`RunRegistry.abandon`).
+"""
+
+from __future__ import annotations
+
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+
+from graflo.architecture.schema.document import Schema
+from graflo.architecture.tables.contract import tables_contract
+from graflo.architecture.tables.manifest import RunScope
+from graflo.connections.bulk import BulkConfig
+from graflo.hq.tables.store import TablesStore
+from graflo.hq.tables.writer import VersionWriter
+
+
+@dataclass
+class _Active:
+    """The open run of one store."""
+
+    writer: VersionWriter
+    depth: int = 1
+    failed: bool = False
+    owner: int | None = None
+    """The connection that began it implicitly, which commits it on close."""
+    bulk: bool = False
+    """A bulk load's run, which a stopped load leaves behind."""
+
+
+class RunRegistry:
+    """The open run of each store, by store root."""
+
+    def __init__(self) -> None:
+        self._runs: dict[str, _Active] = {}
+        self._lock = threading.Lock()
+
+    def current(self, root: str) -> VersionWriter | None:
+        """The run open on the store at *root*, if any."""
+        with self._lock:
+            active = self._runs.get(root)
+        return None if active is None else active.writer
+
+    def begin(
+        self,
+        store: TablesStore,
+        schema: Schema,
+        *,
+        rebuild: bool = False,
+        scope: RunScope | None = None,
+        staging_dir: Path | None = None,
+        bulk: BulkConfig | None = None,
+        bulk_load: bool = False,
+    ) -> None:
+        """Begin an explicit run on *store*, or join the one open.
+
+        Raises:
+            ValueError: The open run cannot be joined (:func:`_check_joins`).
+        """
+        with self._lock:
+            active = self._runs.get(store.root)
+            if active is not None:
+                _check_joins(active.writer, schema, rebuild=rebuild, scope=scope)
+                active.depth += 1
+                return
+            writer = VersionWriter(
+                store,
+                schema,
+                rebuild=rebuild,
+                staging_dir=staging_dir,
+                scope=scope,
+                bulk=bulk,
+            )
+            self._runs[store.root] = _Active(writer=writer, bulk=bulk_load)
+
+    def end(self, root: str, *, commit: bool) -> str | None:
+        """End one level of the run on *root*; the outermost commits it or drops it.
+
+        The version committed, if any. A run any level of which failed is dropped.
+        """
+        with self._lock:
+            active = self._runs.get(root)
+            if active is None:
+                return None
+            active.depth -= 1
+            active.failed |= not commit
+            if active.depth > 0:
+                return None
+            del self._runs[root]
+        return _finish(active)
+
+    def checkpoint(self, root: str) -> str | None:
+        """Commit the open run's writes so far and go on; the version committed."""
+        writer = self.current(root)
+        return None if writer is None else writer.checkpoint().id
+
+    def writer(
+        self,
+        store: TablesStore,
+        owner: int,
+        *,
+        staging_dir: Path | None = None,
+        bulk: BulkConfig | None = None,
+    ) -> VersionWriter:
+        """The run open on *store*; one implicit run of *owner*'s when none is.
+
+        Raises:
+            ValueError: The store holds no version, so no schema to write under.
+        """
+        with self._lock:
+            active = self._runs.get(store.root)
+            if active is not None:
+                return active.writer
+            latest = store.latest()
+            if latest is None:
+                raise ValueError(
+                    f"graph-tables store {store.root} holds no version: define "
+                    "the schema first (init_db or define_schema)"
+                )
+            writer = VersionWriter(
+                store,
+                store.version_schema(latest).authored,
+                staging_dir=staging_dir,
+                bulk=bulk,
+            )
+            self._runs[store.root] = _Active(writer=writer, owner=owner)
+            return writer
+
+    def abandon(self, root: str) -> None:
+        """Mark the implicit run on *root* failed: it is dropped, not committed.
+
+        An explicit run is ended by its holder, which drops it on an error.
+        """
+        with self._lock:
+            active = self._runs.get(root)
+            if active is not None and active.owner is not None:
+                active.failed = True
+
+    def close(self, root: str, owner: int) -> None:
+        """End the implicit run on *root* if *owner* began it."""
+        with self._lock:
+            active = self._runs.get(root)
+            if active is None or active.owner != owner:
+                return
+            del self._runs[root]
+        _finish(active)
+
+    def end_implicit(self, root: str) -> None:
+        """End the implicit run on *root*, as its own version, before a schema change.
+
+        On a database, writes made before a recreate or a clear are applied
+        and then wiped; the store's history keeps the same order.
+
+        Raises:
+            ValueError: An explicit run is open: a schema change in its middle
+                would leave its version inconsistent.
+        """
+        with self._lock:
+            active = self._runs.get(root)
+            if active is None:
+                return
+            if active.owner is None:
+                raise ValueError(
+                    f"a run is open on graph-tables store {root}; define, clear "
+                    "or recreate the schema before begin_run or after end_run"
+                )
+            del self._runs[root]
+        _finish(active)
+
+    def drop_stopped_load(self, root: str) -> None:
+        """Drop the run a stopped bulk load left open on *root*, before a load begins.
+
+        A run does not outlive its process, so a resumed load writes every
+        chunk again, in a new run.
+
+        Raises:
+            ValueError: Another run, not a stopped load's, is open on the store.
+        """
+        with self._lock:
+            active = self._runs.get(root)
+            if active is None:
+                return
+            if not active.bulk:
+                raise ValueError(
+                    f"a run is open on graph-tables store {root}; a bulk load "
+                    "into it starts when that run ends"
+                )
+            del self._runs[root]
+        active.writer.abort()
+
+    def commit_empty(
+        self, store: TablesStore, schema: Schema, *, staging_dir: Path | None = None
+    ) -> str:
+        """Commit a version holding no rows under *schema*, on no parent."""
+        self.end_implicit(store.root)
+        writer = VersionWriter(store, schema, rebuild=True, staging_dir=staging_dir)
+        return writer.commit().id
+
+
+def _finish(active: _Active) -> str | None:
+    if active.failed:
+        active.writer.abort()
+        return None
+    return active.writer.commit().id
+
+
+def _check_joins(
+    writer: VersionWriter, schema: Schema, *, rebuild: bool, scope: RunScope | None
+) -> None:
+    """Refuse a ``begin`` that cannot join *writer*, the run open on the store.
+
+    A nested run writes into the open one, so it must ask for nothing the
+    open run does not give: the same tables, no rebuild of its own, and the
+    same scope (a scope is taken when the open run has none).
+
+    Raises:
+        ValueError: The nested run asks for other tables, a rebuild or another scope.
+    """
+    if rebuild and not writer.plan.rebuild:
+        raise ValueError(
+            "a run is open on the store; a rebuild cannot join it, as its version "
+            "keeps a parent"
+        )
+    if tables_contract(schema.model_copy(deep=True)) != tables_contract(
+        writer.authored.model_copy(deep=True)
+    ):
+        raise ValueError(
+            "a run is open on the store under another schema; a run joining it "
+            "must write the same tables"
+        )
+    if scope is not None:
+        if writer.scope is None:
+            writer.scope = scope
+        elif writer.scope != scope:
+            raise ValueError(
+                "a run is open on the store with another scope; a run joining it "
+                "must have the same scope"
+            )
+
+
+#: The runs of this process.
+RUNS = RunRegistry()
+
+__all__ = ["RUNS", "RunRegistry"]

@@ -197,9 +197,13 @@ class DBWriter:
                 self._close_quietly(manager)
 
     @staticmethod
-    def _close_quietly(manager: Any) -> None:
+    def _close_quietly(manager: Any, error: BaseException | None = None) -> None:
+        """Close *manager*; after *error*, as a block that raised it would."""
         try:
-            manager.__exit__(None, None, None)
+            if error is None:
+                manager.__exit__(None, None, None)
+            else:
+                manager.__exit__(type(error), error, error.__traceback__)
         except Exception:
             logger.warning("Could not close a database connection", exc_info=True)
 
@@ -227,8 +231,8 @@ class DBWriter:
             yield db
             if isinstance(db, Connection):
                 db.reset_after_use()
-        except BaseException:
-            self._close_quietly(manager)
+        except BaseException as error:
+            self._close_quietly(manager, error)
             raise
         with self._pools_lock:
             # A writer closed while this work ran has dropped the pool.

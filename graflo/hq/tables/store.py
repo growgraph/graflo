@@ -34,6 +34,8 @@ from graflo.architecture.tables.manifest import (
     TargetWatermark,
     load_store_manifest,
 )
+from graflo.architecture.tables.version import VersionSchema
+from graflo.onto import DBType
 
 if TYPE_CHECKING:
     from graflo.connections.onto import DBConfig
@@ -91,8 +93,11 @@ class TablesStore:
         """Make the finished file *local* the store's *relative*."""
         self.files.publish(local, relative)
 
-    def open(self, *, create: bool = True) -> TablesStore:
+    def open(self, *, create: bool = False) -> TablesStore:
         """Check the store's format; with *create*, make the store if the root holds none.
+
+        Only a path that writes a version creates a store; a read of a root
+        that holds none is refused, so a mistyped root is never made a store.
 
         Raises:
             FileNotFoundError: Without *create*, the root holds no store.
@@ -147,38 +152,19 @@ class TablesStore:
             raise FileNotFoundError(f"no version {snapshot_id!r} in {self.root}")
         return SnapshotManifest.loads(text)
 
-    def schema(self, snapshot_id: str) -> Schema:
-        """The schema a version's tables were written under, inferred types pinned."""
+    def version_schema(self, snapshot_id: str) -> VersionSchema:
+        """The schema of a committed version: its ``schema.yaml`` and its column types.
+
+        Raises:
+            FileNotFoundError: No such version is committed, or it has no schema.
+        """
+        snapshot = self.snapshot(snapshot_id)
         text = self.files.read_text(self.layout.schema_file(snapshot_id))
         if text is None:
             raise FileNotFoundError(
                 f"no schema of version {snapshot_id!r} in {self.root}"
             )
-        return Schema.from_dict(yaml.safe_load(text))
-
-    def authored_schema(self, snapshot_id: str) -> Schema:
-        """A version's schema as authored: the types its runs inferred untyped again.
-
-        A run that writes under it infers them anew and records them as
-        inferred, as the version does; :meth:`schema` declares them instead.
-        """
-        from graflo.architecture.tables.contract import tables_contract, unpin_types
-
-        snapshot = self.snapshot(snapshot_id)
-        schema = self.schema(snapshot_id)
-        contract = tables_contract(schema)
-        return unpin_types(
-            schema,
-            {
-                contract.vertices[name].vertex: t.inferred
-                for name, t in snapshot.vertices.items()
-                if name in contract.vertices
-            },
-            {
-                (t.source, t.target, t.relation): t.inferred
-                for t in snapshot.edges.values()
-            },
-        )
+        return VersionSchema(Schema.from_dict(yaml.safe_load(text)), snapshot)
 
     def watermarks(self) -> list[TargetWatermark]:
         """Every target the store records a version for."""
@@ -200,16 +186,26 @@ class TablesStore:
         target: TargetIdentity,
         snapshot_id: str,
         mode: Literal["bulk", "upsert", "apply", "export"],
+        schema: Schema,
     ) -> TargetWatermark:
-        """Record that *target* holds version *snapshot_id*, written in *mode* or exported from it."""
+        """Record that *target* holds version *snapshot_id*, written in *mode* or exported from it.
+
+        *schema* is the schema the target was written or read under; the
+        digest of its profile (:func:`profile_digest`) is recorded too.
+        """
         mark = TargetWatermark(
             target=target,
             snapshot=snapshot_id,
             mode=mode,
             loaded_at=datetime.now(UTC).replace(microsecond=0),
+            profile=profile_digest(schema, DBType(target.db_type)),
         )
         self.write_text(self.layout.target_file(target.target_id()), mark.dumps())
         return mark
+
+    def forget_holds(self, target: TargetIdentity) -> None:
+        """Record nothing for *target*: what it holds is no version of the store."""
+        self.files.delete(self.layout.target_file(target.target_id()))
 
     def write_text(self, relative: str, text: str) -> None:
         """Write *text* to *relative* atomically: whole or not at all."""
@@ -256,6 +252,20 @@ def _without_credentials(uri: str | None) -> str | None:
     if parts.port is not None:
         netloc = f"{netloc}:{parts.port}"
     return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
+
+
+def profile_digest(schema: Schema, flavor: DBType) -> str:
+    """Digest of *schema*'s database profile for *flavor*: how a target stores its elements.
+
+    Two schemas with one digest write a target under the same names, whatever
+    types their versions pinned.
+    """
+    from graflo.architecture.evolution.canonicalize import canonical_payload
+    from graflo.architecture.evolution.hashing import stable_hash
+
+    profile = schema.db_profile.model_copy(deep=True)
+    profile.db_flavor = flavor
+    return stable_hash(canonical_payload(profile))
 
 
 def graflo_version() -> str:

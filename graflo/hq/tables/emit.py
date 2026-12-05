@@ -7,8 +7,9 @@ parent's rows of every table the run touches, and of the endpoint vertex types
 of the edges it touches, are staged as the earliest rows. Tables the run does
 not touch keep the parent's file entries.
 
-After the fold, untyped fields get the type their values agree on, pinned in
-the version's ``schema.yaml``; each folded table is projected into typed
+After the fold, untyped fields get the type their values agree on, recorded
+as their columns' types in ``snapshot.yaml`` (``schema.yaml`` keeps the schema
+as authored); each folded table is projected into typed
 columns with ``_key`` and ``_hash`` and copied to Parquet by DuckDB. The
 version is committed by writing ``snapshot.yaml`` last. Every step resumes: the
 plan (id, parent, inferred types) is kept in the staging directory, and each
@@ -39,11 +40,9 @@ from graflo.architecture.tables.contract import (
     EdgeTableContract,
     TablesContract,
     VertexTableContract,
-    contract_differences,
     pin_types,
     row_hash,
     tables_contract,
-    typed_like,
     version_schema_hash,
 )
 from graflo.architecture.tables.layout import (
@@ -65,9 +64,11 @@ from graflo.architecture.tables.types import (
     canonical_value,
     duckdb_type,
 )
+from graflo.architecture.tables.version import VersionSchema
 from graflo.hq.bulk import _deps
 from graflo.hq.bulk.encode import dumps, encode, read_rows, typed_key, write_rows
 from graflo.hq.bulk.fold import FoldCounts, folded_path
+from graflo.hq.bulk.fold import RunCounts as FoldRun
 from graflo.hq.bulk.ledger import ChunkState, Phase, RunLedger
 from graflo.hq.bulk.stage import Stager, has_deletes, staged_runs
 from graflo.hq.tables.read import (
@@ -164,140 +165,48 @@ def _save_plan(staging_dir: Path, plan: EmitPlan) -> None:
     tmp.replace(path)
 
 
-def version_schema(schema: Schema, store: TablesStore, plan: EmitPlan) -> Schema:
-    """*schema* with the types its parent inferred pinned, ready to stage under.
+def run_schema(schema: Schema, store: TablesStore, plan: EmitPlan) -> Schema:
+    """*schema* with its parent's column types pinned, ready to stage under.
 
-    The parent's tables must be the ones *schema* gives (:func:`same_tables`);
-    a change to how a database stores them (the ``db_profile``) does not count.
+    The parent's tables must be the ones *schema* gives
+    (:meth:`~graflo.architecture.tables.version.VersionSchema.read_with`); a
+    change to how a database stores them (the ``db_profile``) does not count.
 
     Raises:
         ValueError: *schema* gives other tables than the parent's, so the run
             needs ``--rebuild``.
     """
     if plan.parent is None:
-        pinned = schema.model_copy(deep=True)
-        pinned.finish_init()
-        return pinned
+        return VersionSchema(schema).pinned()
     try:
-        return same_tables(schema, store, plan.parent)
+        return store.version_schema(plan.parent).read_with(schema).pinned()
     except ValueError as exc:
-        raise _schema_differs(plan.parent, str(exc)) from None
-
-
-def same_tables(schema: Schema, store: TablesStore, snapshot_id: str) -> Schema:
-    """*schema* with the types version *snapshot_id* inferred pinned, its tables checked.
-
-    The version's column types are pinned onto fields *schema* leaves untyped;
-    then *schema*'s tables (:func:`tables_contract`) must equal the version's.
-
-    Raises:
-        ValueError: The tables differ, listing how.
-    """
-    pins = parent_pins(store.snapshot(snapshot_id), schema)
-    pinned = pin_types(schema, pins.vertices, pins.edge_map(), strict=False)
-    pinned.finish_init()
-    found = tables_contract(pinned.model_copy(deep=True))
-    expected = typed_like(tables_contract(store.schema(snapshot_id)), found)
-    differences = contract_differences(found, expected)
-    if differences:
-        raise ValueError("; ".join(differences))
-    return pinned
-
-
-def version_differences(store: TablesStore, a: str, b: str) -> list[str]:
-    """How versions *a* and *b* give other tables; empty when they give the same.
-
-    A field one version leaves untyped takes the type the other holds it
-    under, as a run pins its parent's types (:func:`same_tables`): a version
-    whose rows never set a field has no type for it, and that is no
-    difference.
-    """
-
-    def pinned(own: str, other: str) -> TablesContract:
-        schema = store.schema(own)
-        pins = parent_pins(store.snapshot(other), schema)
-        out = pin_types(schema, pins.vertices, pins.edge_map(), strict=False)
-        out.finish_init()
-        return tables_contract(out)
-
-    return contract_differences(pinned(b, a), pinned(a, b))
-
-
-def declared_schema(
-    base: Schema,
-    vertices: Mapping[str, VertexTable],
-    edges: Mapping[str, EdgeTable],
-) -> Schema:
-    """A version's ``schema.yaml``: *base* as authored, the tables' inferred types pinned.
-
-    The flavor is set to the neutral one.
-    """
-    pins = table_pins(vertices, edges, base)
-    written = pin_types(base, pins.vertices, pins.edge_map(), strict=False)
-    written.db_profile.db_flavor = NEUTRAL_FLAVOR
-    return written
-
-
-def _schema_differs(parent: str, why: str) -> ValueError:
-    return ValueError(
-        f"the schema is not the one parent version {parent} was written under "
-        f"({why}); give --rebuild to write a version with no parent"
-    )
-
-
-def parent_pins(parent: SnapshotManifest, schema: Schema) -> Pins:
-    """The types of *parent*'s columns, as fields of *schema* to pin.
-
-    Every type counts, declared or inferred: a field a run leaves untyped
-    takes the type the store holds it under. Fields *schema* types keep theirs.
-    """
-    return table_pins(parent.vertices, parent.edges, schema, inferred_only=False)
-
-
-def table_pins(
-    tables: Mapping[str, VertexTable],
-    edge_tables: Mapping[str, EdgeTable],
-    schema: Schema,
-    *,
-    inferred_only: bool = True,
-) -> Pins:
-    """The types these tables inferred (all their types, without *inferred_only*).
-
-    As fields of *schema* to pin.
-    """
-
-    def named(table: VertexTable | EdgeTable) -> list[str]:
-        return list(table.inferred) if inferred_only else list(table.columns)
-
-    vertices: dict[str, dict[str, str]] = {}
-    for name, table in tables.items():
-        types = {c: table.columns[c] for c in named(table)}
-        if types:
-            vertices[name] = types
-    edges: dict[EdgeId, dict[str, str]] = {}
-    ec = schema.core_schema.edge_config
-    for table in edge_tables.values():
-        declared = ec.declared((table.source, table.target, table.relation))
-        if declared is None:
-            continue
-        types = {
-            c: table.columns[c]
-            for c in named(table)
-            if not c.startswith((SOURCE_PREFIX, TARGET_PREFIX))
-        }
-        if types:
-            edges.setdefault(declared.edge_id, {}).update(types)
-    return Pins(
-        vertices=vertices,
-        edges=[(edge_id, types) for edge_id, types in edges.items()],
-    )
+        raise ValueError(
+            f"the schema is not the one parent version {plan.parent} was written "
+            f"under ({exc}); give --rebuild to write a version with no parent"
+        ) from None
 
 
 # -- the parent's rows ----------------------------------------------------------
 
 
+class TouchedKeys(BaseModel):
+    """The parent rows a fold of some staged rows needs, by ``_key``.
+
+    Per vertex type: the keys staged or deleted, and the endpoint and owner
+    keys of the staged edges. Per concrete edge: the keys staged or deleted.
+    """
+
+    vertices: dict[str, set[str]] = {}
+    edges: dict[tuple[str, str, str | None], set[str]] = {}
+
+
 def stage_parent(
-    stager: Stager, store: TablesStore, plan: EmitPlan, staging_dir: Path
+    stager: Stager,
+    store: TablesStore,
+    plan: EmitPlan,
+    staging_dir: Path,
+    keys: TouchedKeys | None = None,
 ) -> None:
     """Stage the parent's rows of every table the run touches; count them in *plan*.
 
@@ -306,6 +215,10 @@ def stage_parent(
     the edges of deleted vertices), and the endpoint vertex types of those
     edges, so the fold finds every endpoint. Rewritten on every call, so a
     resumed run stages the same rows.
+
+    With *keys*, only the parent rows they name: the fold then gives the
+    touched rows alone, as a read during a run needs them. The edges of
+    deleted vertices and of deleted pairs are left to the reader.
     """
     if plan.parent is None:
         plan.parent_rows = 0
@@ -313,21 +226,25 @@ def stage_parent(
         return
     parent = store.snapshot(plan.parent)
     contract = tables_contract(stager.schema)
-    staged = list(staged_runs(staging_dir))
-    runs = [run for _, run in staged]
-    edge_ids = {run.edge_id for run in runs if run.kind == "edge" and run.edge_id}
-    deleting = {
-        str(run.name)
-        for slot, run in staged
-        if run.kind == "vertex" and has_deletes(staging_dir, slot)
-    }
-    edge_ids |= {
-        (e.source, e.target, e.relation)
-        for e in parent.edges.values()
-        if e.source in deleting or e.target in deleting
-    }
-    vertices = {str(run.name) for run in runs if run.kind == "vertex"}
-    vertices |= {v for s, t, _ in edge_ids for v in (s, t)}
+    if keys is not None:
+        vertices = set(keys.vertices)
+        edge_ids: set[EdgeId] = set(keys.edges)
+    else:
+        staged = list(staged_runs(staging_dir))
+        runs = [run for _, run in staged]
+        edge_ids = {run.edge_id for run in runs if run.kind == "edge" and run.edge_id}
+        deleting = {
+            str(run.name)
+            for slot, run in staged
+            if run.kind == "vertex" and has_deletes(staging_dir, slot)
+        }
+        edge_ids |= {
+            (e.source, e.target, e.relation)
+            for e in parent.edges.values()
+            if e.source in deleting or e.target in deleting
+        }
+        vertices = {str(run.name) for run in runs if run.kind == "vertex"}
+        vertices |= {v for s, t, _ in edge_ids for v in (s, t)}
     con = store.connect()
     count = 0
     try:
@@ -335,7 +252,13 @@ def stage_parent(
             entry = parent.vertices.get(vertex_table_name(name))
             if entry is None or not entry.files:
                 continue
-            rows = _parent_vertex_rows(con, store, entry.files, entry.columns)
+            rows = _parent_vertex_rows(
+                con,
+                store,
+                entry.files,
+                entry.columns,
+                None if keys is None else keys.vertices[name],
+            )
             count += stager.write_run(stager.vertex_run(name), PARENT_FILE, rows)
         for edge_entry in parent.edges.values():
             edge_id = (edge_entry.source, edge_entry.target, edge_entry.relation)
@@ -346,7 +269,14 @@ def stage_parent(
                 continue
             table = contract.edge(edge_id)
             rows = _parent_edge_rows(
-                con, store, edge_entry.files, edge_entry.columns, table, stager, edge
+                con,
+                store,
+                edge_entry.files,
+                edge_entry.columns,
+                table,
+                stager,
+                edge,
+                None if keys is None else keys.edges[edge_id],
             )
             count += stager.write_run(stager.edge_run(edge, edge_id), PARENT_FILE, rows)
     finally:
@@ -356,9 +286,13 @@ def stage_parent(
 
 
 def _parent_vertex_rows(
-    con: Any, store: TablesStore, files: list[TableFile], columns: Mapping[str, str]
+    con: Any,
+    store: TablesStore,
+    files: list[TableFile],
+    columns: Mapping[str, str],
+    keys: set[str] | None,
 ) -> Iterator[bytes]:
-    for position, row in enumerate(read_table(con, store, files, columns)):
+    for position, row in enumerate(read_table(con, store, files, columns, keys)):
         yield dumps(
             {
                 "seq": [*PARENT_SEQ, position],
@@ -376,8 +310,9 @@ def _parent_edge_rows(
     table: EdgeTableContract,
     stager: Stager,
     edge: Any,
+    keys: set[str] | None,
 ) -> Iterator[bytes]:
-    for position, row in enumerate(read_table(con, store, files, columns)):
+    for position, row in enumerate(read_table(con, store, files, columns, keys)):
         source = {f: row[SOURCE_PREFIX + f] for f in table.source_identity}
         target = {f: row[TARGET_PREFIX + f] for f in table.target_identity}
         doc = row_fields(row)
@@ -504,29 +439,47 @@ def write_tables(
                 continue
             ledger.started(chunk)
             if run.type.kind == "vertex":
-                name = str(run.type.name)
-                vertex = contract.vertices[vertex_table_name(name)]
-                part = TablesLayout.vertex_part(plan.snapshot_id, name, 0)
-                rows = (
-                    _vertex_row(vertex, row) for row in _folded(staging_dir, run.slot)
-                )
-                order = [KEY]
-                columns = _typed_columns(vertex.columns)
-                label = f"vertex {name!r}"
+                part = TablesLayout.vertex_part(plan.snapshot_id, str(run.type.name), 0)
             else:
                 assert run.type.edge_id is not None
-                edge = contract.edge(run.type.edge_id)
-                part = TablesLayout.edge_part(plan.snapshot_id, edge.edge_id, 0)
-                rows = (_edge_row(edge, row) for row in _folded(staging_dir, run.slot))
-                order = [c.name for c in edge.columns if c.role == "source"] + [KEY]
-                columns = _typed_columns(edge.columns)
-                label = f"edge {edge.edge_id}"
+                part = TablesLayout.edge_part(plan.snapshot_id, run.type.edge_id, 0)
             local = store.staged_path(part, staging_dir)
-            _write_table(con, staging_dir, run.slot, local, columns, rows, order, label)
+            write_run_table(con, staging_dir, run, contract, local)
             store.publish(local, part)
             ledger.committed(chunk)
     finally:
         con.close()
+
+
+def write_run_table(
+    con: Any,
+    staging_dir: Path,
+    run: FoldRun,
+    contract: TablesContract,
+    path: Path,
+) -> dict[str, str]:
+    """Write the folded rows of *run* as the typed Parquet table *path*; its columns.
+
+    Raises:
+        ValueError: A row carries a field the schema does not declare, or two
+            rows share a ``_key``.
+    """
+    if run.type.kind == "vertex":
+        name = str(run.type.name)
+        vertex = contract.vertices[vertex_table_name(name)]
+        rows = (_vertex_row(vertex, row) for row in _folded(staging_dir, run.slot))
+        order = [KEY]
+        columns = _typed_columns(vertex.columns)
+        label = f"vertex {name!r}"
+    else:
+        assert run.type.edge_id is not None
+        edge = contract.edge(run.type.edge_id)
+        rows = (_edge_row(edge, row) for row in _folded(staging_dir, run.slot))
+        order = [c.name for c in edge.columns if c.role == "source"] + [KEY]
+        columns = _typed_columns(edge.columns)
+        label = f"edge {edge.edge_id}"
+    _write_table(con, staging_dir, run.slot, path, columns, rows, order, label)
+    return columns
 
 
 def _typed_columns(columns: list[Column]) -> dict[str, str]:
@@ -681,13 +634,11 @@ def commit_version(
     left at :meth:`~graflo.hq.tables.store.TablesStore.staged_path`.
 
     Args:
-        base: The run's schema as authored, never resolved for a database: it
-            tells inferred columns, and with its types pinned it is the
-            version's ``schema.yaml``.
+        base: The run's schema as authored, never resolved for a database: the
+            version's ``schema.yaml``, under the neutral flavor.
         schema: The schema the tables were written under, every type pinned.
     """
     contract = tables_contract(schema)
-    base_contract = tables_contract(base)
     parent = store.snapshot(plan.parent) if plan.parent else None
     vertices: dict[str, VertexTable] = dict(parent.vertices) if parent else {}
     edges: dict[str, EdgeTable] = dict(parent.edges) if parent else {}
@@ -706,7 +657,6 @@ def commit_version(
                         store.staged_path(part, staging_dir),
                         part,
                         table.columns,
-                        base_contract.vertices[name].columns,
                     ),
                 )
             else:
@@ -722,14 +672,14 @@ def commit_version(
                         store.staged_path(part, staging_dir),
                         part,
                         edge.columns,
-                        base_contract.edge(edge.edge_id).columns,
                     ),
                 )
     finally:
         con.close()
     vertices = dict(sorted(vertices.items()))
     edges = dict(sorted(edges.items()))
-    written = declared_schema(base, vertices, edges)
+    written = base.model_copy(deep=True)
+    written.db_profile.db_flavor = NEUTRAL_FLAVOR
     manifest = SnapshotManifest(
         id=plan.snapshot_id,
         parent=plan.parent,
@@ -745,9 +695,42 @@ def commit_version(
             rejected=sum(r.rejected for r in counts.runs),
         ),
     )
+    _fence(store, plan)
     store.write_text(TablesLayout.schema_file(plan.snapshot_id), written.to_yaml_str())
-    store.write_text(TablesLayout.snapshot_file(plan.snapshot_id), manifest.dumps())
+    if not store.files.create_text(
+        TablesLayout.snapshot_file(plan.snapshot_id), manifest.dumps()
+    ):
+        raise ValueError(f"version {plan.snapshot_id} is already committed")
     return manifest
+
+
+def _fence(store: TablesStore, plan: EmitPlan) -> None:
+    """Refuse to commit unless the run still holds the lock and its parent is the latest.
+
+    Checked at the commit, not only when the run started: a lock cleared by
+    ``graflo tables unlock`` while its run was alive, or a version committed
+    since a rebuild was planned, would otherwise fork the history or commit a
+    version no reader sees.
+
+    Raises:
+        ValueError: The run lost the lock, or the store moved on.
+    """
+    from graflo.hq.tables.lock import holder, moved_on
+
+    held = holder(store)
+    if held is None or held.run != plan.snapshot_id:
+        raise ValueError(
+            f"run {plan.snapshot_id} no longer holds the lock of graph-tables store "
+            f"{store.root} ({'none is held' if held is None else f'run {held.run} holds it'}); "
+            "its version is not committed"
+        )
+    latest = store.latest()
+    if moved_on(latest, plan.snapshot_id, plan.parent, rebuild=plan.rebuild):
+        raise ValueError(
+            f"graph-tables store {store.root} moved on since run {plan.snapshot_id} "
+            f"chose its parent {plan.parent} (the latest version is now {latest}); "
+            "its version is not committed"
+        )
 
 
 def _entry(
@@ -755,20 +738,16 @@ def _entry(
     path: Path,
     part: str,
     columns: list[Column],
-    base_columns: list[Column],
 ) -> dict[str, Any]:
     rows = int(
         con.execute(
             f"SELECT count(*) FROM read_parquet({sql_literal(str(path))})"
         ).fetchone()[0]
     )
-    typed = _typed_columns(columns)
-    untyped = {c.name for c in base_columns if c.type is None}
     return {
         "files": [TableFile(path=part, rows=rows, sha256=_sha256(path))],
         "rows": rows,
-        "columns": typed,
-        "inferred": [c for c in typed if c in untyped],
+        "columns": _typed_columns(columns),
     }
 
 
@@ -801,7 +780,11 @@ def emit_version(
     *kind* names the run, a bulk ingestion or a database export. A finished
     run returns the version it committed.
     """
-    if ledger.has(Phase.TABLED):
+    if ledger.has(Phase.TABLED) or store.files.read_text(
+        TablesLayout.snapshot_file(plan.snapshot_id)
+    ):
+        # Committed already: a run resumed after its commit.
+        ledger.mark(Phase.TABLED)
         return store.snapshot(plan.snapshot_id)
     if plan.inferred is None:
         pins, pinned = infer_types(schema, staging_dir, counts)
@@ -821,14 +804,13 @@ def emit_version(
 __all__ = [
     "EmitPlan",
     "Pins",
+    "TouchedKeys",
     "commit_version",
-    "declared_schema",
     "emit_version",
     "infer_types",
-    "parent_pins",
     "plan_emit",
-    "same_tables",
+    "run_schema",
     "stage_parent",
-    "version_schema",
+    "write_run_table",
     "write_tables",
 ]

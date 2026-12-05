@@ -16,9 +16,10 @@ database-specific value is derived there as it is for a cast:
 Reserved fields are written as the version holds them, never stamped anew: a
 version is GraFlo's own output, stamped when each run was emitted.
 
-The schema is the version's ``schema.yaml``, or a given one whose tables equal
-the version's (:func:`~graflo.hq.tables.emit.same_tables`), which may store
-them differently. Either is initialized for the target's flavor.
+The schema is the version's own, or a given one whose tables equal the
+version's (:meth:`~graflo.architecture.tables.version.VersionSchema.read_with`),
+which may store them differently. Either takes the version's column types and
+is initialized for the target's flavor.
 """
 
 from __future__ import annotations
@@ -41,7 +42,6 @@ from graflo.hq.bulk.run import (
     write_folded,
 )
 from graflo.hq.bulk.stage import Stager
-from graflo.hq.tables.emit import same_tables
 from graflo.hq.tables.read import iter_version
 from graflo.hq.tables.store import TablesStore
 from graflo.hq.write_prepare import WriteContext
@@ -71,25 +71,22 @@ def load_schema(
 ) -> Schema:
     """The schema a load of version *snapshot_id* writes under, for *flavor*.
 
-    The version's own ``schema.yaml`` when *schema* is None; otherwise
-    *schema*, with the types the version inferred pinned, once its tables are
-    checked equal to the version's.
+    The version's own schema when *schema* is None; otherwise *schema*, once
+    its tables are checked equal to the version's. Either has the version's
+    column types pinned.
 
     Raises:
         ValueError: *schema* gives other tables than the version holds.
     """
-    if schema is None:
-        chosen = store.schema(snapshot_id)
-    else:
+    version = store.version_schema(snapshot_id)
+    if schema is not None:
         try:
-            chosen = same_tables(schema, store, snapshot_id)
+            version = version.read_with(schema)
         except ValueError as exc:
             raise ValueError(
                 f"the schema does not give the tables of version {snapshot_id}: {exc}"
             ) from None
-    chosen.db_profile.db_flavor = flavor
-    chosen.finish_init()
-    return chosen
+    return version.pinned(flavor)
 
 
 def load_bulk(
@@ -197,6 +194,24 @@ def load_upsert(
             writer.close()
 
 
+def holds_a_graph(schema: Schema, conn_conf: DBConfig) -> bool:
+    """Whether *conn_conf* holds a vertex of one of *schema*'s types.
+
+    An upsert load into such a target leaves it holding the version and what
+    it held before, which is no version of the store.
+    """
+    from graflo.db.manager import ConnectionManager
+
+    vc = WriteContext.for_flavor(
+        schema, conn_conf.connection_type
+    ).db_aware.vertex_config
+    with ConnectionManager(connection_config=conn_conf) as db:
+        return any(
+            db.fetch_docs(vc.vertex_dbname(vertex), limit=1)
+            for vertex in schema.core_schema.vertex_config.vertex_set
+        )
+
+
 def _check_plan(staging_dir: Path, store: TablesStore, snapshot_id: str) -> None:
     """Keep the version this load writes; refuse a resume that names another."""
     path = staging_dir / PLAN_FILE
@@ -243,4 +258,11 @@ def _check_kept(
         )
 
 
-__all__ = ["LoadPlan", "load_bulk", "load_schema", "load_upsert", "stage_version"]
+__all__ = [
+    "LoadPlan",
+    "holds_a_graph",
+    "load_bulk",
+    "load_schema",
+    "load_upsert",
+    "stage_version",
+]

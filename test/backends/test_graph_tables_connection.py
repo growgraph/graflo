@@ -138,6 +138,83 @@ class TestRuns:
         assert store.versions() == before
         assert _ids(conf) == set()
 
+    def test_writes_outside_a_run_are_dropped_when_their_block_raises(
+        self, conf: GraphTablesConfig
+    ) -> None:
+        store = TablesStore(conf.root)
+        before = store.versions()
+        with (
+            pytest.raises(RuntimeError, match="boom"),
+            ConnectionManager(connection_config=conf) as db,
+        ):
+            db.upsert_docs_batch([{"id": "1"}], "person", ["id"])
+            raise RuntimeError("boom")
+
+        assert store.versions() == before
+        with ConnectionManager(connection_config=conf) as db:
+            db.upsert_docs_batch([{"id": "2"}], "person", ["id"])
+        assert _ids(conf) == {"2"}
+
+    def test_a_bulk_load_does_not_start_while_another_run_is_open(
+        self, conf: GraphTablesConfig
+    ) -> None:
+        from graflo.connections.bulk import BulkConfig
+
+        with write_run(conf, _schema()) as db:
+            db.upsert_docs_batch([{"id": "1"}], "person", ["id"])
+            with (
+                ConnectionManager(connection_config=conf) as other,
+                pytest.raises(ValueError, match="a run is open"),
+            ):
+                other.bulk_begin(_schema(), BulkConfig())
+        assert _ids(conf) == {"1"}
+
+    def test_a_run_joining_an_open_one_asks_for_nothing_it_does_not_give(
+        self, conf: GraphTablesConfig
+    ) -> None:
+        other = _schema()
+        other.core_schema.vertex_config.vertices[0].properties.append(
+            Field(name="extra")
+        )
+        other.finish_init()
+        with write_run(conf, _schema()) as db:
+            db.upsert_docs_batch([{"id": "1"}], "person", ["id"])
+            with (
+                pytest.raises(ValueError, match="a rebuild cannot join"),
+                write_run(conf, _schema(), rebuild=True),
+            ):
+                pass
+            with (
+                pytest.raises(ValueError, match="under another schema"),
+                write_run(conf, other),
+            ):
+                pass
+        assert _ids(conf) == {"1"}
+
+    @pytest.mark.parametrize("end", ["commit", "checkpoint"])
+    def test_a_run_whose_version_cannot_be_written_frees_the_store(
+        self, conf: GraphTablesConfig, end: str
+    ) -> None:
+        """An untyped field holding an int and a string has no column type."""
+        store = TablesStore(conf.root)
+        before = store.versions()
+        with (
+            pytest.raises(Exception, match="share no column type"),
+            write_run(conf, _schema()) as db,
+        ):
+            db.upsert_docs_batch(
+                [{"id": "1", "name": 1}, {"id": "2", "name": "x"}], "person", ["id"]
+            )
+            if end == "checkpoint":
+                db.checkpoint_run()
+
+        assert store.versions() == before
+        assert not (Path(store.root) / "runs" / "lock.yaml").exists()
+        assert list((Path(store.root) / "runs").iterdir()) == []
+        with write_run(conf, _schema()) as db:
+            db.upsert_docs_batch([{"id": "3", "name": "y"}], "person", ["id"])
+        assert _ids(conf) == {"3"}
+
     def test_a_checkpoint_writes_a_version_and_the_run_goes_on(
         self, conf: GraphTablesConfig
     ) -> None:
@@ -399,14 +476,63 @@ class TestReads:
         self, people: GraphTablesConfig
     ) -> None:
         with ConnectionManager(connection_config=people) as conn:
+            one = conn.vertex_address({"id": "1"}, ["id"])
             rows = conn.fetch_edges(
                 "person",
-                "1",
+                one,
                 edge_type="knows",
                 filters={"field": "since", "cmp_operator": ">", "value": 2015},
             )
+            two = conn.vertex_address({"id": "2"}, ["id"])
 
-        assert [row["_to_key"] for row in rows] == ["2"]
+        assert [row["_to_key"] for row in rows] == [two]
+
+    def test_a_walk_from_a_bare_identity_value_follows_the_edges(
+        self, people: GraphTablesConfig
+    ) -> None:
+        with ConnectionManager(connection_config=people) as conn:
+            reached = conn.graph_neighbors("person", "1", schema=_schema())
+
+        assert sorted(doc["id"] for doc in reached.vertices["person"]) == ["2", "3"]
+
+
+def test_a_walk_addresses_a_vertex_by_its_whole_identity(tmp_path: Path) -> None:
+    """``(1, 2)`` shares its first identity value with ``(1, 1)`` and no edge."""
+    schema = Schema(
+        metadata=GraphMetadata(name="grid"),
+        core_schema=CoreSchema(
+            vertex_config=VertexConfig(
+                vertices=[
+                    Vertex(
+                        name="cell",
+                        properties=[Field(name="a"), Field(name="b")],
+                        identity=["a", "b"],
+                    )
+                ]
+            ),
+            edge_config=EdgeConfig(
+                edges=[Edge(source="cell", target="cell", relation="next")]
+            ),
+        ),
+    )
+    schema.finish_init()
+    seed(
+        tmp_path,
+        schema,
+        GraphContainer(
+            vertices={"cell": [{"a": 1, "b": 1}, {"a": 1, "b": 2}, {"a": 2, "b": 9}]},
+            edges={
+                ("cell", "cell", "next"): [({"a": 1, "b": 1}, {"a": 2, "b": 9}, {})]
+            },
+        ),
+    )
+    conf = GraphTablesConfig(root=tmp_path)
+    with ConnectionManager(connection_config=conf) as conn:
+        lone = conn.graph_neighbors("cell", {"a": 1, "b": 2}, schema=schema)
+        linked = conn.graph_neighbors("cell", {"a": 1, "b": 1}, schema=schema)
+
+    assert not lone.vertices.get("cell") and not lone.edges
+    assert linked.vertices["cell"] == [{"a": 2, "b": 9}]
 
     def test_schema_drift_reads_the_version_schema_and_is_not_sampled(
         self, people: GraphTablesConfig
@@ -581,7 +707,7 @@ class TestNamespace:
             conn.apply_target_schema(_schema(), recreate=False, create_namespace=False)
 
     def test_a_store_made_beforehand_takes_the_schema(self, tmp_path: Path) -> None:
-        store = TablesStore(tmp_path / "made").open()
+        store = TablesStore(tmp_path / "made").open(create=True)
         conn = GraphTablesConnection(GraphTablesConfig(root=tmp_path / "made"))
         conn.ensure_target_namespace(_schema(), create=False)
         conn.apply_target_schema(_schema(), recreate=False, create_namespace=False)
@@ -593,3 +719,65 @@ class TestNamespace:
         conn.init_db(_schema(), create_namespace=True)
         with pytest.raises(SchemaExistsError):
             conn.apply_target_schema(_schema(), recreate=False)
+
+
+def test_a_profile_that_renames_is_kept_but_the_store_holds_logical_names(
+    tmp_path: Path,
+) -> None:
+    """The profile names what a database stores; a store keeps it for loads."""
+    import asyncio
+
+    from graflo.hq.container_write import write_container
+
+    schema = _schema()
+    schema.db_profile.vertex_storage_names = {"person": "people"}
+    schema.db_profile.vertex_property_names = {"person": {"name": "full_name"}}
+    schema.finish_init()
+    conf = GraphTablesConfig(root=tmp_path / "store")
+
+    asyncio.run(
+        write_container(
+            schema,
+            GraphContainer(vertices={"person": [{"id": "a", "name": "A"}]}),
+            conf,
+        )
+    )
+
+    store = TablesStore(conf.root)
+    latest = store.latest()
+    assert latest is not None
+    assert list(store.snapshot(latest).vertices["person"].columns) == [
+        "id",
+        "name",
+        "_key",
+        "_hash",
+    ]
+    kept = store.version_schema(latest).authored.db_profile
+    assert kept.vertex_property_names == {"person": {"name": "full_name"}}
+    assert kept.vertex_storage_names == {"person": "people"}
+
+
+def test_a_run_folds_with_the_store_s_bulk_settings(
+    conf: GraphTablesConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from graflo.connections.bulk import BulkConfig
+    from graflo.hq.tables import writer as tables_run
+
+    seen: list[dict] = []
+    fold = tables_run.fold
+
+    def recording(staging_dir, **kwargs):
+        seen.append(kwargs)
+        return fold(staging_dir, **kwargs)
+
+    monkeypatch.setattr(tables_run, "fold", recording)
+    tuned = conf.model_copy(
+        update={"bulk": BulkConfig(memory_limit="512MB", fold_threads=1)}
+    )
+    with write_run(tuned, _schema()) as db:
+        db.upsert_docs_batch([{"id": "1"}], "person", ["id"])
+        assert [d["id"] for d in db.fetch_docs("person")] == ["1"]
+
+    assert seen and all(
+        (kw["memory_limit"], kw["threads"]) == ("512MB", 1) for kw in seen
+    )

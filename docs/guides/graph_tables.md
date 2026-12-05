@@ -74,22 +74,25 @@ them, such as an index, does not.
   runs/lock.yaml         # held while a run writes
   snapshots/20261202T101500Z-3f9a/
     snapshot.yaml        # written last: a version without it does not exist
-    schema.yaml          # the schema the tables were written under
+    schema.yaml          # the schema the tables were written under, as authored
     vertices/Person/part-00000.parquet
     edges/Person__lives_in__City/part-00000.parquet
 ```
 
 `snapshot.yaml` lists each table's files, row count and column types, the
-parent version, and what the run covered.
+parent version, and what the run covered. Its column types are the version's
+only record of types: a field `schema.yaml` leaves untyped has its inferred
+type there.
 
 ## Can two runs write at once?
 
 No. A run holds `runs/lock.yaml` while it writes, and another run into the
 same store is refused, naming the run, host and process that hold it. A run
-whose parent is no longer the latest version when it takes the lock is
-refused too; run it again to write on the new latest. A store written by a
-stopped process stays locked; once that process is gone, clear the lock with
-the run id the refusal names:
+whose parent is no longer the latest version is refused too, when it takes
+the lock and again when it commits; run it again to write on the new latest.
+A run that fails releases the lock. A store written by a process that died
+stays locked; once that process is gone, clear the lock with the run id the
+refusal names:
 
 ```bash
 uv run graflo tables unlock /data/graph --run 20261202T101500Z-3f9a
@@ -118,7 +121,7 @@ GraphEngine().load_version(
 )
 ```
 
-The load writes under the version's own `schema.yaml`. To store the tables
+The load writes under the version's own schema, with its column types. To store the tables
 differently in this database (other indexes or stored names), pass a manifest
 with `--schema-path` (`schema=`); its schema must describe the same tables,
 or the load is refused. Stamped (reserved) fields are written as the version
@@ -127,7 +130,10 @@ load leaves the target's value for it; apply (below) clears it.
 
 When a load completes, the store records which version the database holds in
 `targets/<target-id>.yaml`, naming the database by its connection without
-credentials.
+credentials, with the database profile it was written under. An upsert load
+into a database that already held a graph records no version: the database
+then holds the version and its earlier graph together. A load or an apply
+reads an existing store and never creates one at a mistyped root.
 
 ## How do I bring a database up to a newer version?
 
@@ -144,9 +150,12 @@ then records the new version as held. An interrupted apply is safe to run
 again.
 
 The target must support deleting vertices and edges, and both versions must
-give the same tables. If the database was written outside GraFlo's loads and
-applies, name the version it holds with `--assume-holds ID`; `--from ID`
-instead checks that the store's record agrees.
+give the same tables. The apply's schema must have the database profile the
+database was loaded with, or it would write other names. If the database was
+written outside GraFlo's loads and applies, name the version it holds with
+`--assume-holds ID`; `--from ID` instead checks that the store's record
+agrees. A database written outside them is not detected: export it to a new
+version to bring the store back in step.
 
 From Python:
 
@@ -267,6 +276,8 @@ database and the steps to run, and is written last.
   (the unit separator, `\x1f`).
 - `--staging-dir` stages elsewhere than inside `--out`; `--schema-path` stores
   the tables differently, as for `load`.
+- A stopped bundle resumes from its staging directory: run the same command
+  again. What was staged is kept, and the bundle's files are written again.
 
 ## How do I keep the store on object storage?
 
@@ -317,8 +328,8 @@ every write path stores it (see [supported field types](../concepts/architecture
 `"12"` for an `INT` becomes `12`, a blank string is null, and a record whose
 value does not fit is refused whole, into the document-error sink. `FLOAT` and
 `DOUBLE` are both stored as `double`. An untyped field takes the
-type its values agree on, which `schema.yaml` then declares for every later
-version; values that agree on no type stop the run, naming the field.
+type its values agree on, which its column in `snapshot.yaml` then records for
+every later version; values that agree on no type stop the run, naming the field.
 
 ## What can it not hold?
 
@@ -330,5 +341,8 @@ version mints none, so that two runs over the same input give the same
 version; a record whose assigned vertex has no UUID is refused whole and goes
 to the document-error sink.
 
-The store has no index and no query language; every read scans the tables it
-reads.
+The store has no index and no query language. Reads run in DuckDB: a vertex
+is looked up by its identity, an edge by an endpoint's, and a filter runs in
+SQL unless one of its values does not fit its field's type, when it is matched
+row by row. A read during a run sees the run's writes, at a cost that grows
+with what the run wrote rather than with the store.

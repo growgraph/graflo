@@ -11,7 +11,7 @@ element's whole state, and null means the field is not set.
 from __future__ import annotations
 
 import datetime as dt
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from typing import Any
 
 from graflo.architecture.graph_types.container import GraphContainer
@@ -30,14 +30,22 @@ _EPOCH = dt.datetime(1970, 1, 1, tzinfo=dt.UTC)
 
 
 def read_table(
-    con: Any, store: TablesStore, files: list[TableFile], columns: Mapping[str, str]
+    con: Any,
+    store: TablesStore,
+    files: list[TableFile],
+    columns: Mapping[str, str],
+    keys: Collection[str] | None = None,
 ) -> Iterator[dict[str, Any]]:
-    """The rows of a table's Parquet *files*, values as the column types define them."""
-    yield from query_rows(
-        con,
-        f"SELECT {typed_select(columns)} FROM {parquet_source(store, files)}",
-        columns,
-    )
+    """The rows of a table's Parquet *files*, values as the column types define them.
+
+    With *keys*, only the rows whose ``_key`` is one of them.
+    """
+    sql = f"SELECT {typed_select(columns)} FROM {parquet_source(store, files)}"
+    params: list[Any] = []
+    if keys is not None:
+        sql += f" WHERE {sql_ident(KEY)} IN (SELECT unnest(?::VARCHAR[]))"
+        params.append(sorted(keys))
+    yield from query_rows(con, sql, columns, params=params)
 
 
 def parquet_source(store: TablesStore, files: list[TableFile]) -> str:
@@ -67,12 +75,17 @@ def typed_select(columns: Mapping[str, str], alias: str | None = None) -> str:
 
 
 def query_rows(
-    con: Any, sql: str, columns: Mapping[str, str], extra: tuple[str, ...] = ()
+    con: Any,
+    sql: str,
+    columns: Mapping[str, str],
+    extra: tuple[str, ...] = (),
+    *,
+    params: list[Any] | None = None,
 ) -> Iterator[dict[str, Any]]:
     """The rows of *sql*, which selects *columns* by :func:`typed_select`, then *extra*.
 
     Values come back as the column types define them; *extra* columns as
-    DuckDB gives them.
+    DuckDB gives them. *params* bind the query's ``?`` placeholders.
     """
     names = [*columns, *extra]
     timestamps = [
@@ -80,7 +93,7 @@ def query_rows(
         for name in columns
         if parse_column_type(columns[name])[0].value == "timestamp"
     ]
-    cursor = con.execute(sql)
+    cursor = con.execute(sql, params or [])
     while batch := cursor.fetchmany(_FETCH):
         for values in batch:
             row = dict(zip(names, values, strict=True))

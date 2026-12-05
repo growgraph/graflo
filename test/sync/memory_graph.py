@@ -41,6 +41,9 @@ class MemoryGraph:
     def close(self) -> None:
         pass
 
+    def abandon(self) -> None:
+        """A database writes as it goes: a failed block leaves nothing pending."""
+
     # A database writes as it goes: a run of writes needs nothing.
     def begin_run(
         self, schema: Any, *, rebuild: bool = False, scope: Any = None

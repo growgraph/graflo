@@ -23,7 +23,6 @@ from graflo.architecture.tables.contract import (
     KEY,
     NEUTRAL_FLAVOR,
     row_hash,
-    tables_contract,
 )
 from graflo.architecture.tables.types import ColumnTypeConflict
 from graflo.connections.grafeo import GrafeoConfig
@@ -146,7 +145,7 @@ def test_keys_and_hashes_read_back_as_the_contract_defines_them(tmp_path: Path) 
     store = tmp_path / "store"
     version = _emit(store, tmp_path / "staging")
     snapshot = TablesStore(store).snapshot(version)
-    contract = tables_contract(TablesStore(store).schema(version))
+    contract = TablesStore(store).version_schema(version).contract
 
     for name, entry in snapshot.vertices.items():
         for row in _table(store, version, "vertices", name):
@@ -162,21 +161,24 @@ def test_keys_and_hashes_read_back_as_the_contract_defines_them(tmp_path: Path) 
         assert [r["_src_pid"] for r in rows] == sorted(r["_src_pid"] for r in rows)
 
 
-def test_untyped_fields_are_inferred_and_pinned_in_the_version_schema(
+def test_untyped_fields_are_inferred_into_the_columns_and_the_schema_stays_authored(
     tmp_path: Path,
 ) -> None:
     store = tmp_path / "store"
     version = _emit(store, tmp_path / "staging")
     snapshot = TablesStore(store).snapshot(version)
+    held = TablesStore(store).version_schema(version)
 
     edge = snapshot.edges[EDGE]
     assert edge.columns["since"] == "int64"
-    assert "since" in edge.inferred and "role" in edge.inferred
+    inferred = held.inferred()
+    assert "since" in inferred[EDGE] and "role" in inferred[EDGE]
     assert snapshot.vertices["Person"].columns["tags"] == "list<string>"
-    assert "tags" not in snapshot.vertices["Person"].inferred
-    pinned = TablesStore(store).schema(version)
-    (declared,) = pinned.core_schema.edge_config.edges
-    assert {f.name: f.type for f in declared.properties}["since"] == "INT"
+    assert "tags" not in inferred.get("Person", [])
+    (authored,) = held.authored.core_schema.edge_config.edges
+    assert {f.name: f.type for f in authored.properties}["since"] is None
+    (pinned,) = held.pinned().core_schema.edge_config.edges
+    assert {f.name: f.type for f in pinned.properties}["since"] == "INT"
 
 
 # -- versions ----------------------------------------------------------------------

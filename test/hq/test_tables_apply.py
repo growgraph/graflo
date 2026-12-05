@@ -350,3 +350,37 @@ def test_the_cli_diffs_and_applies(
     assert applied.exit_code == 0, applied.output
     mark = TablesStore(store).watermark(target_identity(conf))
     assert mark is not None and mark.snapshot == b
+
+
+# -- watermarks -------------------------------------------------------------------
+
+
+def test_an_upsert_load_over_a_graph_records_no_version(
+    versions: tuple[Path, str, str],
+) -> None:
+    """The target then holds A and B together, which no version of the store is."""
+    store, a, b = versions
+    conf = _loaded(store, a, "over")
+    tables = TablesStore(store)
+    held = tables.watermark(target_identity(conf))
+    assert held is not None and held.snapshot == a
+
+    GraphEngine().load_version(store, conf, b, batch_size=2)
+
+    assert tables.watermark(target_identity(conf)) is None
+    with pytest.raises(ValueError, match="records no version"):
+        GraphEngine().apply_version(store, conf, b)
+
+
+def test_an_apply_under_another_profile_than_the_load_is_refused(
+    versions: tuple[Path, str, str],
+) -> None:
+    """The target stores the names the load's profile gave."""
+    store, a, b = versions
+    conf = _loaded(store, a, "profile")
+    renamed = manifest().require_schema().model_copy(deep=True)
+    renamed.db_profile.vertex_storage_names = {"Person": "people"}
+    renamed.finish_init()
+
+    with pytest.raises(ValueError, match="another database profile"):
+        GraphEngine().apply_version(store, conf, b, schema=renamed)

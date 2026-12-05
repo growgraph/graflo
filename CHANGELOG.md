@@ -132,23 +132,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   run that does not end. A write's `union_fields` join `merge: union` members; a union field
   it leaves out (a relabel) replaces them. Untyped fields take the type their values agree on,
   pinned for later versions; a field a run leaves untyped takes the type the store holds it
-  under. A version run mints no assigned UUID: a record whose assigned vertex has none is
-  refused. Needs the `bulk` extra.
+  under. A version's `schema.yaml` is the schema as authored, and its column types are recorded
+  only in `snapshot.yaml`; `TablesStore.version_schema(id)` (`VersionSchema`) reads both.
+  Reads run in DuckDB: vertices and edge endpoints are looked up by address, filters run in SQL
+  when they render faithfully, and a read during a run folds only the keys the run touched. A version run mints no assigned UUID: a record whose assigned vertex has none is
+  refused. A store holds logical names whatever the database profile renames, and keeps the
+  profile for the databases its versions are loaded into. Writes outside a run commit when
+  their connection closes cleanly and are dropped after an error. A walk addresses a vertex by
+  its whole typed identity. Needs the `bulk` extra.
 - One run writes a store at a time: it holds `runs/lock.yaml` (an exclusive create, a conditional
-  put on `s3://`), and `graflo tables unlock ROOT --run ID` clears a stale lock.
+  put on `s3://`), and `graflo tables unlock ROOT --run ID` clears a stale lock. A run that fails
+  releases it, and a commit is refused when its run no longer holds the lock or another version
+  was committed since the run was planned.
 - `Connection.begin_run` / `checkpoint_run` / `end_run` and `write_run(conn_conf, schema)` hold a
   run of writes across connections; on a database they do nothing.
+- `Connection.abandon()` drops what a failed block left pending, before the connection closes;
+  `ConnectionManager` calls it when its block raises. `Connection.fetch_vertices_at()` reads the
+  vertices at the addresses `vertex_address` gives; a walk reads its far vertices through it.
 - **Loading a graph-tables version:** `graflo tables load ROOT [ID] --target-path conn.yaml`
   (`GraphEngine.load_version`) upserts a version into a database, or with `--bulk --staging-dir`
   loads an empty one through its bulk writer, resumably. Reserved fields keep the version's
   values; `--schema-path` stores the same tables differently. The store records the version
-  each database holds in `targets/<target-id>.yaml`.
+  each database holds, and the database profile it was written under, in
+  `targets/<target-id>.yaml`; an upsert load into a database that held a graph records none.
+  A load or an apply never creates a store.
 - **Diffing and applying graph-tables versions:** `graflo tables diff ROOT A [B] [--out DIR]`
   counts the rows inserted, updated and deleted per table (`--out` writes them as Parquet).
   `graflo tables apply ROOT [ID] --target-path conn.yaml` (`GraphEngine.apply_version`) brings a
   database from the version the store records it holds to another, writing only what changed:
   a field the new version clears is cleared, and `merge: union` lists are written whole.
-  `--from` / `--assume-holds` name the version held.
+  `--from` / `--assume-holds` name the version held; an apply under another database profile
+  than the database was loaded with is refused.
 - **Mounting a graph-tables version as a property graph:** `graflo tables ddl ROOT [ID]
   --dialect duckpgq|bigquery` prints SQL/PGQ statements: views over the Parquet files (DuckDB
   with DuckPGQ) or external tables in Cloud Storage (BigQuery, `--location gs://… --dataset`),
@@ -157,7 +171,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   neo4j|arango|tigergraph --out DIR` writes the graph a bulk load writes as files for
   `neo4j-admin database import full` (typed CSV), `arangoimport` (JSON Lines) or TigerGraph
   loading jobs, with the scripts that create the schema and indexes and `bundle.yaml` listing
-  the steps.
+  the steps. A stopped bundle resumes from its staging directory.
 - **Exporting a database to a graph-tables version:** `graflo tables export ROOT --source-path
   conn.yaml --staging-dir DIR` (`GraphEngine.export_version`) reads a database page by page and
   writes it as a new version that diffs against emitted ones; the store records that the

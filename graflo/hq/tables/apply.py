@@ -28,9 +28,9 @@ from graflo.architecture.graph_types.identifiers import EdgeId
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.tables.manifest import TargetIdentity, VersionDiff
 from graflo.hq.tables.diff import CLEARED, TableJoin, table_joins
-from graflo.hq.tables.emit import version_differences
 from graflo.hq.tables.read import endpoints, row_fields
-from graflo.hq.tables.store import TablesStore, target_identity
+from graflo.hq.tables.store import TablesStore, profile_digest, target_identity
+from graflo.onto import DBType
 
 if TYPE_CHECKING:
     from graflo.connections.onto import DBConfig
@@ -43,16 +43,20 @@ def held_version(
     base: str | None = None,
     *,
     assume_holds: bool = False,
+    schema: Schema | None = None,
 ) -> str:
     """The version *target* holds, which an apply starts from.
 
     The store's watermark for *target* names it. *base*, if given, must be
     that version; with *assume_holds*, *base* is taken as held whatever the
     watermark says, for a target written outside GraFlo's loads and applies.
+    *schema*, the one the apply writes under, must have the profile the
+    target was written under, or the apply would write other names.
 
     Raises:
         ValueError: No watermark names a version and *assume_holds* is not
-            given, or the watermark names another version than *base*.
+            given; the watermark names another version than *base*; or the
+            target was written under another profile than *schema*'s.
         FileNotFoundError: The store holds no such version.
     """
     if assume_holds:
@@ -72,6 +76,15 @@ def held_version(
             f"the target holds version {mark.snapshot} by the store's record, "
             f"not {base}; apply from {mark.snapshot}, or name {base} as assumed "
             "if the target was written outside the store's loads"
+        )
+    if schema is not None and mark.profile != profile_digest(
+        schema, DBType(target.db_type)
+    ):
+        raise ValueError(
+            f"the target was written under another database profile than this "
+            f"apply's schema, so the apply would write other names; apply with "
+            f"the schema version {mark.snapshot} was loaded with, or load the "
+            "version again"
         )
     store.snapshot(mark.snapshot)
     return mark.snapshot
@@ -98,9 +111,9 @@ def apply_to_target(
         ValueError: As :func:`held_version` and :func:`apply_diff`.
     """
     target = target_identity(conn_conf)
-    a = held_version(store, target, base, assume_holds=assume_holds)
+    a = held_version(store, target, base, assume_holds=assume_holds, schema=schema)
     diff = apply_diff(schema, store, a, b, conn_conf, batch_size=batch_size)
-    store.record_holds(target, b, "apply")
+    store.record_holds(target, b, "apply", schema)
     return diff
 
 
@@ -124,7 +137,7 @@ def apply_diff(
     from graflo.db.conn import ConnectionCapability
     from graflo.db.manager import ConnectionManager, write_run
 
-    differences = version_differences(store, a, b)
+    differences = store.version_schema(b).differences(store.version_schema(a))
     if differences:
         raise ValueError(
             f"versions {a} and {b} give other tables, so a database defined "

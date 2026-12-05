@@ -35,6 +35,9 @@ PART_SUFFIX = ".parquet"
 
 _EDGE_DELIM = "__"
 _SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9_]+$")
+#: A name that may stand between edge delimiters: words joined by single
+#: underscores, so ``source__relation__target`` reads back one way only.
+_DELIMITABLE_RE = re.compile(r"^[A-Za-z0-9]+(?:_[A-Za-z0-9]+)*$")
 
 #: A snapshot id: UTC time to the second, then a random suffix. Ids sort by time.
 SNAPSHOT_ID_RE = re.compile(r"^\d{8}T\d{6}Z-[0-9a-f]{4}$")
@@ -66,14 +69,15 @@ def vertex_table_name(vertex: str) -> str:
 def edge_table_name(edge_id: EdgeId) -> str:
     """The key of an edge table in ``snapshot.yaml``: ``source__relation__target``.
 
-    Names that are not plain identifiers fall back to the JSON form of the
-    edge id.
+    A name with a double underscore, or one starting or ending with an
+    underscore, would make two edges one key; such edges, and names that are
+    not identifiers, take the JSON form of the edge id.
     """
     source, target, relation = edge_id
     if (
-        _SAFE_NAME_RE.fullmatch(source)
-        and _SAFE_NAME_RE.fullmatch(target)
-        and (relation is None or _SAFE_NAME_RE.fullmatch(relation))
+        _DELIMITABLE_RE.fullmatch(source)
+        and _DELIMITABLE_RE.fullmatch(target)
+        and (relation is None or _DELIMITABLE_RE.fullmatch(relation))
     ):
         return f"{source}{_EDGE_DELIM}{relation or ''}{_EDGE_DELIM}{target}"
     return serialize_edge_key(edge_id)

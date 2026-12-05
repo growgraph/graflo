@@ -103,16 +103,21 @@ class LocalFiles:
         os.replace(tmp, path)
 
     def create_text(self, relative: str, text: str) -> bool:
+        # Written aside, then linked into place: the link is exclusive and
+        # atomic, so no reader sees a partly written file.
         path = self._path(relative)
         path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
-        except FileExistsError:
-            return False
-        with os.fdopen(fd, "w") as out:
+        tmp = path.with_name(f"{path.name}.{uuid4().hex}.tmp")
+        with open(tmp, "w") as out:
             out.write(text)
             out.flush()
             os.fsync(out.fileno())
+        try:
+            os.link(tmp, path)
+        except FileExistsError:
+            return False
+        finally:
+            tmp.unlink()
         return True
 
     def delete(self, relative: str) -> None:

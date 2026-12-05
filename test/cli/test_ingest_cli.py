@@ -10,8 +10,8 @@ import yaml
 from click.testing import CliRunner, Result
 
 from graflo.cli.main import graflo
-from graflo.hq.tables.run import TablesView
 from graflo.hq.tables.store import TablesStore
+from graflo.hq.tables.view import VersionView
 
 
 @dataclass(frozen=True)
@@ -38,7 +38,7 @@ class Project:
 
     def person_ids(self) -> set[str]:
         store = TablesStore(self.output_dir)
-        view = TablesView(store, store.latest(), None)
+        view = VersionView(store, store.latest(), None)
         return {str(doc["id"]) for doc in view.vertex_records("person")}
 
 

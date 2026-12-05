@@ -100,7 +100,9 @@ def test_a_version_schema_holds_no_index_a_flavor_generated(tmp_path: Path) -> N
 
     store = tmp_path / "store"
     version = emit_version(store, tmp_path / "emit")
-    assert TablesStore(store).schema(version).db_profile.edge_specs == []
+    assert (
+        TablesStore(store).version_schema(version).authored.db_profile.edge_specs == []
+    )
 
     schema = load_schema(TablesStore(store), version, DBType.ARANGO)
     resolved = schema.resolve_db_aware(DBType.ARANGO).db_profile
@@ -177,7 +179,11 @@ def test_a_profile_change_needs_no_rebuild_to_emit(tmp_path: Path) -> None:
     second = TablesStore(store).latest()
     assert second is not None and second != first
     assert TablesStore(store).snapshot(second).parent == first
-    assert TablesStore(store).schema(second).db_profile.vertex_indexes["Person"]
+    assert (
+        TablesStore(store)
+        .version_schema(second)
+        .authored.db_profile.vertex_indexes["Person"]
+    )
 
 
 # -- the watermark and the staging directory --------------------------------------------
@@ -238,7 +244,7 @@ def test_mode_options_are_checked(tmp_path: Path) -> None:
         GraphEngine().load_version(store, conf, mode="bulk")
     with pytest.raises(ValueError, match="for a bulk load"):
         GraphEngine().load_version(store, conf, staging_dir=tmp_path / "s")
-    with pytest.raises(ValueError, match="holds no version"):
+    with pytest.raises(FileNotFoundError, match="holds no graph-tables store"):
         GraphEngine().load_version(tmp_path / "empty", conf)
 
 
@@ -362,3 +368,19 @@ def test_the_cli_loads_a_version(tmp_path: Path) -> None:
         ["tables", "load", str(store), "--target-path", str(conn), "--recreate"],
     )
     assert result.exit_code != 0 and "--bulk" in result.output
+
+
+@pytest.mark.parametrize("operation", ["load", "apply"])
+def test_a_read_of_a_root_that_holds_no_store_leaves_it_empty(
+    tmp_path: Path, operation: str
+) -> None:
+    root = tmp_path / "mistyped"
+    root.mkdir()
+    engine = GraphEngine()
+    target = GraphTablesConfig(root=tmp_path / "db")
+    with pytest.raises(FileNotFoundError, match="holds no graph-tables store"):
+        if operation == "load":
+            engine.load_version(root, target, mode="upsert")
+        else:
+            engine.apply_version(root, target)
+    assert list(root.iterdir()) == []

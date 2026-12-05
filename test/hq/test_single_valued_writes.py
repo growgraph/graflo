@@ -139,9 +139,15 @@ def test_a_newer_target_replaces_the_stored_one(file_target) -> None:
 
     assert _stored(conn_conf, RUNS) == [("U1", "R2")]
     with ConnectionManager(connection_config=conn_conf) as conn:
-        walked = conn.fetch_edges("Unit", "U1", edge_type="runs", to_type="Release")
+        walked = conn.fetch_edges(
+            "Unit",
+            conn.vertex_address({"serial": "U1"}, ["serial"]),
+            edge_type="runs",
+            to_type="Release",
+        )
+        r2 = conn.vertex_address({"release_id": "R2"}, ["release_id"])
         exported = conn.export_graph_container(_schema())
-    assert [row["_to_key"] for row in walked] == ["R2"]
+    assert [row["_to_key"] for row in walked] == [r2]
     assert [(s["serial"], t["release_id"]) for s, t, *_ in exported.edges[RUNS]] == [
         ("U1", "R2")
     ]
@@ -501,6 +507,10 @@ def test_the_direction_read_is_unchanged(file_target) -> None:
     _write(writer, conn_conf, {RUNS: [("U1", "R1", {})]})
     with ConnectionManager(connection_config=conn_conf) as conn:
         rows = conn.fetch_edges(
-            "Release", "R1", edge_type="runs", direction=EdgeDirection.IN
+            "Release",
+            conn.vertex_address({"release_id": "R1"}, ["release_id"]),
+            edge_type="runs",
+            direction=EdgeDirection.IN,
         )
-    assert [row["_from_key"] for row in rows] == ["U1"]
+        u1 = conn.vertex_address({"serial": "U1"}, ["serial"])
+    assert [row["_from_key"] for row in rows] == [u1]

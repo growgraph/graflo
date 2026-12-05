@@ -85,9 +85,13 @@ class BundleWriter(abc.ABC):
         recreate: bool = False,
         resume: bool = False,
     ) -> BulkPlan:
-        """One chunk at a time, so files are written in the load's order."""
+        """One chunk at a time, so files are written in the load's order.
+
+        A resumed bundle writes every chunk again: the files of the stopped
+        run were removed before it began.
+        """
         self.begin(schema)
-        return BulkPlan(max_parallel=1)
+        return BulkPlan(max_parallel=1, restart=resume)
 
     def bulk_write_vertices(self, schema: Schema, chunk: BulkVertexChunk) -> None:
         name = chunk.class_name
