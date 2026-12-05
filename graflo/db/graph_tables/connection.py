@@ -159,6 +159,7 @@ class GraphTablesConnection(Connection):
             scope=scope,
             staging_dir=self.config.staging_dir,
             bulk=self.config.bulk,
+            lease_seconds=self.config.lease_seconds,
         )
 
     def end_run(self, *, commit: bool) -> str | None:
@@ -174,6 +175,7 @@ class GraphTablesConnection(Connection):
             id(self),
             staging_dir=self.config.staging_dir,
             bulk=self.config.bulk,
+            lease_seconds=self.config.lease_seconds,
         )
 
     def abandon(self) -> None:
@@ -224,7 +226,10 @@ class GraphTablesConnection(Connection):
     def _commit_empty(self, schema: Schema) -> str:
         """Commit a version holding no rows under *schema*, on no parent."""
         return _runs().commit_empty(
-            self._open_store(), schema, staging_dir=self.config.staging_dir
+            self._open_store(),
+            schema,
+            staging_dir=self.config.staging_dir,
+            lease_seconds=self.config.lease_seconds,
         )
 
     # -- the store as a database ------------------------------------------------
@@ -436,6 +441,7 @@ class GraphTablesConnection(Connection):
             schema,
             staging_dir=self.config.staging_dir,
             bulk=self.config.bulk,
+            lease_seconds=self.config.lease_seconds,
             bulk_load=True,
         )
         return BulkPlan(max_parallel=1, restart=resume)

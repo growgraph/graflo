@@ -1,7 +1,8 @@
-"""Show the versions of a graph-tables store, and query the latest with plain DuckDB.
+"""Show the versions of a graph-tables store, and query the head with plain DuckDB.
 
-GraFlo lists the versions; the tables themselves are read with DuckDB alone,
-from the file paths ``snapshot.yaml`` names, as any Parquet reader could. Run
+GraFlo lists the versions; the head is then found, and its tables read, with
+YAML and DuckDB alone: the last catalog entry names the head, and its
+``snapshot.yaml`` names the Parquet files, as any reader could find them. Run
 it from this directory, after ``ingest.py`` or ``export.py``:
 
     uv run python inspect_tables.py
@@ -14,7 +15,7 @@ import click
 import duckdb
 import yaml
 
-from graflo.hq.tables.store import TablesStore
+from graflo.hq import GraphEngine
 
 
 @click.command()
@@ -24,22 +25,19 @@ from graflo.hq.tables.store import TablesStore
     default="artifacts/graph",
 )
 def main(root: Path) -> None:
-    """Print each version of the store at ROOT, then the latest one's tables."""
-    store = TablesStore(root)
+    """Print each version of the store at ROOT, then the head's tables."""
     click.echo(f"{root}: versions, oldest first")
-    for version in store.versions():
-        snapshot = store.snapshot(version)
-        rows = sum(
-            t.rows for t in [*snapshot.vertices.values(), *snapshot.edges.values()]
-        )
-        click.echo(f"  {version}  parent {snapshot.parent}  {rows} rows")
+    for info in GraphEngine().tables(root).versions():
+        rows = info.vertices + info.edges
+        click.echo(f"  {info.id}  parent {info.parent}  {rows} rows")
 
-    latest = store.latest()
-    if latest is None:
+    # From here on, no GraFlo: the last catalog entry names the head, and the
+    # head's snapshot.yaml names each table's Parquet files.
+    entry = yaml.safe_load(max((root / "catalog").glob("*.yaml")).read_text())
+    if entry["head"] is None:
         return
-    # From here on, no GraFlo: snapshot.yaml names each table's Parquet files.
     snapshot = yaml.safe_load(
-        (root / "snapshots" / latest / "snapshot.yaml").read_text()
+        (root / "snapshots" / entry["head"] / "snapshot.yaml").read_text()
     )
     con = duckdb.connect()
     for kind, label in (("vertices", "vertex"), ("edges", "edge")):

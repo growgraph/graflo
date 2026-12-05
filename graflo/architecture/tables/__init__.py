@@ -20,6 +20,7 @@ from graflo.architecture.tables.contract import (
 from graflo.architecture.tables.layout import TablesLayout, new_snapshot_id
 from graflo.architecture.tables.manifest import (
     FORMAT,
+    CatalogEntry,
     EdgeTable,
     SnapshotManifest,
     StoreManifest,
@@ -41,6 +42,7 @@ from graflo.architecture.tables.version import VersionSchema
 __all__ = [
     "FORMAT",
     "NEUTRAL_FLAVOR",
+    "CatalogEntry",
     "Column",
     "ColumnTypeConflict",
     "EdgeTable",

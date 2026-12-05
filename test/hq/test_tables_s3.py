@@ -109,19 +109,19 @@ def test_emit_load_apply_export_and_diff_run_over_an_s3_root(
     engine = GraphEngine()
     a = emit_version(root, tmp_path / "emit-a")
     conf = _grafeo("rt")
-    engine.load_version(root, conf, a, mode="bulk", staging_dir=tmp_path / "load")
+    engine.tables(root).load(conf, a, mode="bulk", staging_dir=tmp_path / "load")
     # B is A plus another run: its parent's tables are read back from the bucket.
     b = emit_version(root, tmp_path / "emit-b", rows=ROWS_B)
     store = TablesStore(root)
     assert store.versions() == [a, b]
     assert store.snapshot(b).parent == a
 
-    engine.apply_version(root, conf, b)
+    engine.tables(root).apply(conf, b)
     fresh = _grafeo("fresh")
-    engine.load_version(root, fresh, b, mode="bulk", staging_dir=tmp_path / "fresh")
+    engine.tables(root).load(fresh, b, mode="bulk", staging_dir=tmp_path / "fresh")
     assert export(conf) == export(fresh)
 
-    exported = engine.export_version(root, conf, tmp_path / "export", page_size=2)
+    exported = engine.tables(root).export(conf, tmp_path / "export", page_size=2)
     diff = diff_versions(store, b, exported)
     assert not diff.changed, diff.dumps()
 
@@ -135,13 +135,15 @@ def test_emit_load_apply_export_and_diff_run_over_an_s3_root(
         assert KEY_ID.encode() not in content and SECRET.encode() not in content
 
 
-def test_a_run_stopped_before_its_snapshot_yaml_leaves_no_version(
+def test_a_run_stopped_before_its_catalog_entry_leaves_no_version(
     tmp_path: Path, root: FilesConnConfig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     create_text = S3Files.create_text
 
     def _stop(self: S3Files, relative: str, text: str) -> bool:
-        if relative.endswith("/snapshot.yaml"):
+        if relative.startswith("catalog/") and not relative.endswith(
+            "00000000000000000000.yaml"
+        ):
             raise RuntimeError("connection lost")
         return create_text(self, relative, text)
 

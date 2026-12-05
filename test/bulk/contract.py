@@ -331,14 +331,14 @@ def assert_version_loads_equal_bulk(
     engine = GraphEngine()
 
     bulk_conf = fresh_target("load-bulk")
-    engine.load_version(
-        store, bulk_conf, version, mode="bulk", staging_dir=work / "load"
+    engine.tables(store).load(
+        bulk_conf, version, mode="bulk", staging_dir=work / "load"
     )
     assert without_nulls(export(bulk_conf)) == direct
 
     upsert_conf = fresh_target("load-upsert")
     engine.define_schema(manifest(), upsert_conf)
-    engine.load_version(store, upsert_conf, version, batch_size=batch_size)
+    engine.tables(store).load(upsert_conf, version, batch_size=batch_size)
     assert without_nulls(export(upsert_conf)) == direct
     return direct
 
@@ -371,23 +371,23 @@ def assert_apply_equals_load(
     for label, version in (("load-a", a), ("load-b", b)):
         conf = fresh_target(label)
         engine.define_schema(manifest(), conf)
-        engine.load_version(store, conf, version, batch_size=batch_size)
+        engine.tables(store).load(conf, version, batch_size=batch_size)
         loaded[version] = without_nulls(export(conf))
     assert loaded[a] != loaded[b]
 
     conf = fresh_target("apply")
     engine.define_schema(manifest(), conf)
-    engine.load_version(store, conf, a, batch_size=batch_size)
-    diff = engine.apply_version(store, conf, b, batch_size=batch_size)
+    engine.tables(store).load(conf, a, batch_size=batch_size)
+    diff = engine.tables(store).apply(conf, b, batch_size=batch_size)
     assert (diff.a, diff.b) == (a, b) and diff.changed
     assert without_nulls(export(conf)) == loaded[b]
 
-    engine.apply_version(
-        store, conf, b, base=a, assume_holds=True, batch_size=batch_size
+    engine.tables(store).apply(
+        conf, b, base=a, assume_holds=True, batch_size=batch_size
     )
     assert without_nulls(export(conf)) == loaded[b]
 
-    engine.apply_version(store, conf, a, batch_size=batch_size)
+    engine.tables(store).apply(conf, a, batch_size=batch_size)
     assert without_nulls(export(conf)) == loaded[a]
 
 
@@ -450,8 +450,8 @@ def assert_bundle_equals_load(
         store_path, work / "emit", batch_size=batch_size, rows=ROWS_TEXT
     )
     load_conf = fresh_target("load")
-    GraphEngine().load_version(
-        store_path, load_conf, version, mode="bulk", staging_dir=work / "load"
+    GraphEngine().tables(store_path).load(
+        load_conf, version, mode="bulk", staging_dir=work / "load"
     )
     loaded = export(load_conf)
     imported_conf = import_bundle(TablesStore(store_path), version, work / "bundle")
@@ -474,10 +474,10 @@ def assert_export_diffs_empty(
     version = emit_version(store_path, work / "emit", batch_size=batch_size)
     conf = fresh_target("export")
     engine = GraphEngine()
-    engine.load_version(
-        store_path, conf, version, mode="bulk", staging_dir=work / "load"
+    engine.tables(store_path).load(
+        conf, version, mode="bulk", staging_dir=work / "load"
     )
-    exported = engine.export_version(store_path, conf, work / "export", page_size=2)
+    exported = engine.tables(store_path).export(conf, work / "export", page_size=2)
     store = TablesStore(store_path)
     diff = diff_versions(store, version, exported)
     assert not diff.changed, diff.dumps()
@@ -509,10 +509,10 @@ def assert_data_relation_export_diffs_empty(
     )
     conf = fresh_target("data_relation")
     engine = GraphEngine()
-    engine.load_version(
-        store_path, conf, version, mode="bulk", staging_dir=work / "load"
+    engine.tables(store_path).load(
+        conf, version, mode="bulk", staging_dir=work / "load"
     )
-    exported = engine.export_version(store_path, conf, work / "export", page_size=2)
+    exported = engine.tables(store_path).export(conf, work / "export", page_size=2)
     diff = diff_versions(store, version, exported)
     assert not diff.changed, diff.dumps()
 
@@ -593,8 +593,8 @@ def assert_typed_paths_agree(
         config=typed,
     )
     loaded_conf = fresh_target("typed_version")
-    GraphEngine().load_version(
-        work / "store", loaded_conf, version, mode="bulk", staging_dir=work / "load"
+    GraphEngine().tables(work / "store").load(
+        loaded_conf, version, mode="bulk", staging_dir=work / "load"
     )
     assert without_nulls(export(loaded_conf, typed)) == without_nulls(upserted)
     persons = [json.loads(doc) for doc in upserted["Person"]]

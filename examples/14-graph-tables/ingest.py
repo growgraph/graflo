@@ -16,7 +16,6 @@ from suthing import FileHandle
 from graflo import GraphManifest
 from graflo.connections import GraphTablesConfig
 from graflo.hq import GraphEngine
-from graflo.hq.tables.store import TablesStore
 
 manifest = GraphManifest.from_config(FileHandle.load("manifest.yaml"))
 manifest.finish_init()
@@ -25,7 +24,8 @@ manifest.finish_init()
 store = GraphTablesConfig(root=Path("artifacts/graph"))
 
 engine = GraphEngine(target_db_flavor=store.connection_type)
-if TablesStore(store.root).latest() is None:
+tables = engine.tables(store.root)
+if not tables.exists() or tables.head() is None:
     engine.define_schema(manifest=manifest, target_db_config=store)
 engine.ingest(manifest=manifest, target_db_config=store)
-print(f"Wrote version {TablesStore(store.root).latest()} of {store.root}")
+print(f"Wrote version {tables.head()} of {store.root}")

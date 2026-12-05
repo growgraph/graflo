@@ -233,6 +233,7 @@ def _snapshot(**overrides) -> dict:
         "vertices": {
             "Work": {
                 "identity": "natural",
+                "key": ["id"],
                 "files": [
                     {
                         "path": f"snapshots/{sid}/vertices/Work/part-00000.parquet",
@@ -254,6 +255,9 @@ def _snapshot(**overrides) -> dict:
                 "source": "Work",
                 "target": "Work",
                 "relation": "cites",
+                "source_key": ["_src_id"],
+                "target_key": ["_dst_id"],
+                "key": ["_src_id", "_dst_id"],
                 "rows": 0,
                 "columns": {"_src_id": "string", "_dst_id": "string"},
             }
@@ -291,7 +295,15 @@ def test_store_manifest_holds_the_format_only() -> None:
         (
             {
                 "edges": {
-                    "wrong": {"source": "A", "target": "B", "rows": 0, "columns": {}}
+                    "wrong": {
+                        "source": "A",
+                        "target": "B",
+                        "source_key": ["_src_id"],
+                        "target_key": ["_dst_id"],
+                        "key": ["_src_id", "_dst_id"],
+                        "rows": 0,
+                        "columns": {},
+                    }
                 }
             },
             "named",
@@ -336,26 +348,29 @@ def test_an_inconsistent_snapshot_manifest_is_refused(
 
 
 def _example_schemas() -> list[pathlib.Path]:
+    """The shipped manifests that hold a schema; a bindings-only one has no tables."""
     return sorted(
         p
         for p in EXAMPLES_DIR.rglob("manifest*.yaml")
         if not p.name.startswith("generated-")
+        and GraphManifest.from_config(yaml.safe_load(p.read_text())).graph_schema
+        is not None
     )
 
 
 @pytest.mark.parametrize("path", _example_schemas(), ids=lambda p: p.parent.name)
 def test_the_contract_derives_for_every_shipped_manifest(path: pathlib.Path) -> None:
-    manifest = GraphManifest.from_config(yaml.safe_load(path.read_text()))
-    if manifest.graph_schema is None:
-        pytest.skip("no schema")
+    schema = GraphManifest.from_config(
+        yaml.safe_load(path.read_text())
+    ).require_schema()
     # Deriving the contract changes nothing in the schema (no generated index).
-    manifest.graph_schema.db_profile.db_flavor = NEUTRAL_FLAVOR
-    before = manifest.graph_schema.to_dict()
+    schema.db_profile.db_flavor = NEUTRAL_FLAVOR
+    before = schema.to_dict()
     try:
-        contract = tables_contract(manifest.graph_schema)
+        contract = tables_contract(schema)
     except ReservedFieldError:
         return
-    assert manifest.graph_schema.to_dict() == before
+    assert schema.to_dict() == before
     for table in [*contract.vertices.values(), *contract.edges.values()]:
         names = [c.name for c in table.columns]
         assert len(names) == len(set(names))
@@ -636,3 +651,18 @@ def test_a_value_is_stored_as_its_column_holds_it(
 def test_a_value_that_does_not_fit_is_refused(field: Field, value: Any) -> None:
     with pytest.raises(ValueError):
         stored_value(value, field)
+
+
+def test_a_field_a_later_graflo_adds_is_ignored_on_reading() -> None:
+    data = _snapshot()
+    data["added_later"] = {"anything": 1}
+    data["vertices"]["Work"]["added_later"] = True
+
+    assert SnapshotManifest.model_validate(data) == SnapshotManifest.model_validate(
+        _snapshot()
+    )
+
+
+def test_a_newer_format_is_refused_naming_it() -> None:
+    with pytest.raises(ValueError, match="graflo-tables/2, which this GraFlo does not"):
+        SnapshotManifest.model_validate(_snapshot(format="graflo-tables/2"))

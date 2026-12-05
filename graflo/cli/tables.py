@@ -1,10 +1,16 @@
 """``graflo tables``: work with a graph-tables store.
 
-``load`` writes a version into a database: by upsert by default, or with
-``--bulk`` into an empty target through its bulk writer. ``diff`` counts what
-changed between two versions. ``apply`` brings a database from the version it
-holds to another, writing only what changed. ``ddl`` prints the SQL/PGQ
-statements that mount a version as a property graph in DuckDB or BigQuery.
+``list`` shows the live versions; ``drop`` removes versions from the catalog,
+``gc`` deletes the files no live version references, and ``verify`` checks
+the store. ``load`` writes a version into a database: by upsert by default,
+or with ``--bulk`` into an empty target through its bulk writer. ``diff``
+counts what changed between two versions. ``apply`` brings a database from
+the version it holds to another, writing only what changed. ``export`` writes
+what a database holds as a version. ``ddl`` prints the SQL/PGQ statements
+that mount a version as a property graph in DuckDB or BigQuery; ``bundle``
+writes a version as files a database's importer reads.
+
+Every command goes through :class:`~graflo.hq.tables.api.GraphTables`.
 
 ROOT is a local directory or an ``s3://bucket/prefix`` URL; ``--storage-path``
 names the endpoint and credentials of an ``s3://`` root, which otherwise come
@@ -27,7 +33,11 @@ from graflo.connections.onto import DBConfig
 
 if TYPE_CHECKING:
     from graflo.connections.sources import FilesConnConfig
-    from graflo.hq.tables.store import TablesStore
+    from graflo.hq.tables.api import GraphTables
+    from graflo.hq.tables.bundles import BundleTarget
+
+#: What a store operation raises for a refusal the user can act on.
+_REFUSED = (ValueError, FileNotFoundError)
 
 
 def _store_argument(command: Callable[..., Any]) -> Callable[..., Any]:
@@ -47,6 +57,130 @@ def _store_argument(command: Callable[..., Any]) -> Callable[..., Any]:
 @click.group()
 def tables() -> None:
     """Graph tables: the graph kept as versioned Parquet tables."""
+
+
+@tables.command(name="list")
+@_store_argument
+def list_versions(root: str, storage_path: pathlib.Path | None) -> None:
+    """List the live versions of the store ROOT, oldest first; * marks the head.
+
+    Example:
+        graflo tables list /data/graph
+    """
+    try:
+        found = _tables(root, storage_path).versions()
+    except _REFUSED as exc:
+        raise click.ClickException(str(exc)) from exc
+    for info in found:
+        held = f"  held by {', '.join(info.targets)}" if info.targets else ""
+        click.echo(
+            f"{'*' if info.head else ' '} {info.id}  {info.kind:<6}  "
+            f"parent {info.parent or '-':<21}  {info.vertices} vertices, "
+            f"{info.edges} edges{held}"
+        )
+
+
+@tables.command()
+@_store_argument
+@click.argument("snapshot_ids", nargs=-1)
+@click.option(
+    "--keep",
+    type=click.IntRange(min=1),
+    default=None,
+    help=(
+        "Drop every version but the newest N instead of naming them; a version "
+        "a target holds is kept."
+    ),
+)
+@click.option(
+    "--forget-targets",
+    is_flag=True,
+    help="Drop a named version a target holds, and forget what the target holds.",
+)
+def drop(
+    root: str,
+    snapshot_ids: tuple[str, ...],
+    keep: int | None,
+    forget_targets: bool,
+    storage_path: pathlib.Path | None,
+) -> None:
+    """Drop versions SNAPSHOT_IDS of the store ROOT from its catalog.
+
+    No file is deleted: a later version may reference a dropped one's tables.
+    `graflo tables gc` deletes the files no live version references. The head
+    is never dropped.
+
+    Example:
+        graflo tables drop /data/graph --keep 5
+    """
+    if bool(snapshot_ids) == (keep is not None):
+        raise click.UsageError("name the versions to drop, or give --keep")
+    try:
+        result = _tables(root, storage_path).drop(
+            list(snapshot_ids) or None, keep=keep, forget_targets=forget_targets
+        )
+    except _REFUSED as exc:
+        raise click.ClickException(str(exc)) from exc
+    for snapshot_id in result.dropped:
+        click.echo(f"dropped {snapshot_id}")
+    for snapshot_id, targets in result.kept_for_targets.items():
+        click.echo(f"kept {snapshot_id}: held by {', '.join(targets)}")
+    for target in result.forgotten_targets:
+        click.echo(f"forgot what target {target} holds")
+
+
+@tables.command()
+@_store_argument
+@click.option(
+    "--dry-run", is_flag=True, help="List the files that would go; delete none."
+)
+def gc(root: str, dry_run: bool, storage_path: pathlib.Path | None) -> None:
+    """Delete the files under ROOT that no live version references.
+
+    Takes the store's lease, so it waits for no run: one that holds the store
+    makes it refuse. A stopped run whose files it deletes writes them again
+    when it resumes.
+
+    Example:
+        graflo tables gc /data/graph --dry-run
+    """
+    from graflo.hq.tables.api import StoreLockedError
+
+    try:
+        result = _tables(root, storage_path).gc(dry_run=dry_run)
+    except (*_REFUSED, StoreLockedError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    for path in result.deleted:
+        click.echo(f"{'would delete' if dry_run else 'deleted'} {path}")
+    click.echo(
+        f"{len(result.deleted)} files {'unreferenced' if dry_run else 'deleted'}, "
+        f"{result.live_files} referenced by live versions"
+    )
+
+
+@tables.command()
+@_store_argument
+@click.option(
+    "--digests",
+    is_flag=True,
+    help="Also hash every part and compare with snapshot.yaml; reads the whole store.",
+)
+def verify(root: str, digests: bool, storage_path: pathlib.Path | None) -> None:
+    """Check the store ROOT; exit 1 listing what is wrong.
+
+    Checks the catalog, every live version's snapshot.yaml and schema.yaml,
+    each part's row count and column types from its Parquet footer, and that
+    every watermark names a live version.
+
+    Example:
+        graflo tables verify /data/graph --digests
+    """
+    findings = _tables(root, storage_path).verify(digests=digests)
+    for finding in findings:
+        click.echo(str(finding))
+    if findings:
+        raise click.exceptions.Exit(1)
+    click.echo("ok")
 
 
 @tables.command()
@@ -106,8 +240,6 @@ def load(
         graflo tables load /data/graph --target-path neo4j.yaml \\
             --bulk --staging-dir /data/staging/load-1
     """
-    from graflo.hq.graph_engine import GraphEngine
-
     logging.basicConfig(level=logging.INFO)
     if not bulk and (staging_dir is not None or recreate):
         raise click.UsageError("--staging-dir and --recreate need --bulk")
@@ -116,8 +248,7 @@ def load(
     conn_conf = _target(target_path)
     schema = _schema(schema_path)
     try:
-        loaded = GraphEngine().load_version(
-            store_root(root, storage_path),
+        loaded = _tables(root, storage_path).load(
             conn_conf,
             snapshot_id,
             schema=schema,
@@ -126,7 +257,7 @@ def load(
             batch_size=batch_size,
             recreate_schema=recreate,
         )
-    except ValueError as exc:
+    except _REFUSED as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(f"loaded version {loaded}")
 
@@ -172,19 +303,16 @@ def export(
         graflo tables export /data/graph --source-path neo4j.yaml \\
             --staging-dir /data/staging/export-1
     """
-    from graflo.hq.graph_engine import GraphEngine
-
     logging.basicConfig(level=logging.INFO)
     conn_conf = DBConfig.from_dict(FileHandle.load(source_path))
     try:
-        exported = GraphEngine().export_version(
-            store_root(root, storage_path),
+        exported = _tables(root, storage_path).export(
             conn_conf,
             staging_dir,
             schema=_schema(schema_path),
             page_size=page_size,
         )
-    except ValueError as exc:
+    except _REFUSED as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(f"exported version {exported}")
 
@@ -216,15 +344,9 @@ def diff(
     Example:
         graflo tables diff /data/graph 20261201T101500Z-3f9a --out /tmp/changes
     """
-    from graflo.hq.tables.diff import diff_versions
-
-    store = _existing_store(root, storage_path)
-    found = b or store.latest()
-    if found is None:
-        raise click.ClickException(f"the store {store.root} holds no version")
     try:
-        result = diff_versions(store, a, found, out=out)
-    except (ValueError, FileNotFoundError) as exc:
+        result = _tables(root, storage_path).diff(a, b, out=out)
+    except _REFUSED as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(result.dumps(), nl=False)
 
@@ -281,15 +403,12 @@ def apply(
     Example:
         graflo tables apply /data/graph --target-path neo4j.yaml
     """
-    from graflo.hq.graph_engine import GraphEngine
-
     logging.basicConfig(level=logging.INFO)
     if base is not None and assume_holds is not None:
         raise click.UsageError("--from and --assume-holds are exclusive")
     conn_conf = _target(target_path)
     try:
-        result = GraphEngine().apply_version(
-            store_root(root, storage_path),
+        result = _tables(root, storage_path).apply(
             conn_conf,
             snapshot_id,
             base=assume_holds or base,
@@ -297,7 +416,7 @@ def apply(
             schema=_schema(schema_path),
             batch_size=batch_size,
         )
-    except (ValueError, FileNotFoundError) as exc:
+    except _REFUSED as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(result.dumps(), nl=False)
     click.echo(f"applied version {result.a} -> {result.b}")
@@ -310,7 +429,7 @@ def apply(
     "--dialect",
     type=click.Choice(["duckpgq", "bigquery"]),
     required=True,
-    help="duckpgq: views over the Parquet files; bigquery: external tables.",
+    help="duckpgq: DuckDB tables read from the Parquet files; bigquery: external tables.",
 )
 @click.option(
     "--location",
@@ -340,22 +459,15 @@ def ddl(
     Example:
         graflo tables ddl /data/graph --dialect duckpgq | duckdb graph.db
     """
-    from graflo.hq.tables.ddl import version_ddl
-
-    store = _existing_store(root, storage_path)
-    found = snapshot_id or store.latest()
-    if found is None:
-        raise click.ClickException(f"the store {store.root} holds no version")
     try:
-        text = version_ddl(
-            store,
-            found,
-            "bigquery" if dialect == "bigquery" else "duckpgq",
+        text = _tables(root, storage_path).ddl(
+            snapshot_id,
+            dialect="bigquery" if dialect == "bigquery" else "duckpgq",
             location=location,
             graph=graph,
             dataset=dataset,
         )
-    except (ValueError, FileNotFoundError) as exc:
+    except _REFUSED as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(text, nl=False)
 
@@ -416,23 +528,18 @@ def bundle(
     Example:
         graflo tables bundle /data/graph --target neo4j --out /data/bundle-neo4j
     """
-    from graflo.hq.tables.bundles import BundleTarget, write_bundle
-
-    store = _existing_store(root, storage_path)
-    found = snapshot_id or store.latest()
-    if found is None:
-        raise click.ClickException(f"the store {store.root} holds no version")
+    store = _tables(root, storage_path)
     try:
-        manifest = write_bundle(
-            store,
-            found,
+        found = store.snapshot(snapshot_id).id
+        manifest = store.bundle(
             cast("BundleTarget", target),
             out,
+            found,
             schema=_schema(schema_path),
             database=database,
             staging_dir=staging_dir,
         )
-    except (ValueError, FileNotFoundError) as exc:
+    except _REFUSED as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(f"Wrote a {target} bundle of version {found} to {out}; then run:")
     for step in manifest.steps:
@@ -445,27 +552,25 @@ def bundle(
     "--run",
     "run",
     required=True,
-    help="The run holding the lock, as the refusal names it.",
+    help="The run holding the lease, as the refusal names it.",
 )
 def unlock(root: str, run: str, storage_path: pathlib.Path | None) -> None:
-    """Clear the lock of a run that died holding it.
+    """Clear the lease of a run that died holding it.
 
-    A run holds the store's lock while it writes a version and releases it
-    when it ends; a process killed mid-run leaves it behind, and the next run
-    is refused naming it. Clear it only when that run is no longer running.
+    A run holds the store's lease while it writes a version, renews it while
+    it works and releases it when it ends; the lease of a process killed
+    mid-run expires by itself. Clear it sooner only when that run is no
+    longer running.
 
     Example:
         graflo tables unlock /data/graph --run 20261204T101500Z-3f9a
     """
-    from graflo.hq.tables.lock import unlock as clear
-
-    store = _existing_store(root, storage_path)
     try:
-        cleared = clear(store, run)
-    except ValueError as exc:
+        cleared = _tables(root, storage_path).unlock(run)
+    except _REFUSED as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(
-        f"cleared the lock of run {cleared.run} (host {cleared.host}, pid {cleared.pid})"
+        f"cleared the lease of run {cleared.run} (host {cleared.host}, pid {cleared.pid})"
     )
 
 
@@ -506,10 +611,10 @@ def store_root(root: str, storage_path: pathlib.Path | None) -> str | FilesConnC
     return conf
 
 
-def _existing_store(root: str, storage_path: pathlib.Path | None) -> TablesStore:
-    from graflo.hq.tables.store import TablesStore
+def _tables(root: str, storage_path: pathlib.Path | None) -> GraphTables:
+    from graflo.hq.graph_engine import GraphEngine
 
     try:
-        return TablesStore(store_root(root, storage_path)).open(create=False)
-    except (ValueError, FileNotFoundError) as exc:
+        return GraphEngine().tables(store_root(root, storage_path))
+    except _REFUSED as exc:
         raise click.ClickException(str(exc)) from exc

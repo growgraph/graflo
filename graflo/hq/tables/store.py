@@ -1,9 +1,9 @@
 """A graph-tables store: its versions, read and committed, and its watermarks.
 
 The root is a local directory or an ``s3://bucket/prefix``
-(:mod:`graflo.hq.tables.files`). A version exists once its ``snapshot.yaml``
-does; that file is written last, whole (renamed into place on disk, one
-upload on object storage). The latest version is the greatest id. A
+(:mod:`graflo.hq.tables.files`). Which versions exist, and which is the
+head, the latest entry of the catalog says (:mod:`graflo.hq.tables.catalog`);
+a version's ``snapshot.yaml`` is read only once an entry lists it. A
 watermark records which version a database holds after a completed load,
 apply or export, named by a digest of the database's identity.
 """
@@ -20,14 +20,13 @@ import yaml
 
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.tables.layout import (
-    SNAPSHOT_FILE,
-    SNAPSHOT_ID_RE,
-    SNAPSHOTS_DIR,
+    CATALOG_DIR,
     STORE_FILE,
     TARGETS_DIR,
     TablesLayout,
 )
 from graflo.architecture.tables.manifest import (
+    CatalogEntry,
     SnapshotManifest,
     StoreManifest,
     TargetIdentity,
@@ -59,6 +58,7 @@ class TablesStore:
         self.files = store_files(root)
         self.layout = TablesLayout(self.files.root)
         self.root: str = self.files.root
+        self._catalog: CatalogEntry | None = None
 
     @property
     def remote(self) -> bool:
@@ -106,6 +106,7 @@ class TablesStore:
         text = self.files.read_text(STORE_FILE)
         if text is not None:
             load_store_manifest(text)
+            self.catalog()
             return self
         if self.files.read_text(_OLD_FORM_INDEX) is not None:
             raise ValueError(
@@ -120,32 +121,84 @@ class TablesStore:
             )
         if not create:
             raise FileNotFoundError(f"{self.root} holds no graph-tables store")
+        from graflo.hq.tables.catalog import entry
+
+        self.files.create_text(
+            self.layout.catalog_file(0), entry(None, "create", [], []).dumps()
+        )
         self.write_text(STORE_FILE, StoreManifest().to_yaml_str())
         return self
 
-    def versions(self) -> list[str]:
-        """Ids of every committed version, oldest first."""
-        found = []
-        for path in self.files.list_files(SNAPSHOTS_DIR):
-            parts = path.split("/")
-            if (
-                len(parts) == 3
-                and parts[2] == SNAPSHOT_FILE
-                and SNAPSHOT_ID_RE.fullmatch(parts[1])
-            ):
-                found.append(parts[1])
-        return sorted(found)
+    def catalog(self) -> CatalogEntry:
+        """The latest entry of the store's catalog.
 
-    def latest(self) -> str | None:
-        """The id of the latest committed version, if any."""
-        found = self.versions()
-        return found[-1] if found else None
-
-    def snapshot(self, snapshot_id: str) -> SnapshotManifest:
-        """The ``snapshot.yaml`` of a committed version.
+        Entries are created in sequence and never deleted, so entry *n*
+        existing means every entry below it does. The latest is found by
+        probing: steps that double from the last entry this store read, then
+        a bisection, never a listing. Once read, a store probes only for the
+        entry after the one it holds, so reading an unchanged head costs one
+        existence check.
 
         Raises:
-            FileNotFoundError: No such version is committed.
+            ValueError: The store has no catalog.
+        """
+        known = self._catalog
+        low = known.seq if known is not None else 0
+        if known is None and not self._has_entry(0):
+            raise ValueError(
+                f"graph-tables store {self.root} has no catalog ({CATALOG_DIR}/), "
+                "which this GraFlo needs to know its versions; write the graph "
+                "into a new store"
+            )
+        step = 1
+        while self._has_entry(low + step):
+            low += step
+            step *= 2
+        high = low + step  # absent
+        while high - low > 1:
+            middle = (low + high) // 2
+            if self._has_entry(middle):
+                low = middle
+            else:
+                high = middle
+        if known is not None and known.seq == low:
+            return known
+        path = self.layout.catalog_file(low)
+        text = self.files.read_text(path)
+        if text is None:
+            raise ValueError(f"catalog entry {path} of {self.root} vanished")
+        found = CatalogEntry.loads(text)
+        if found.seq != low:
+            raise ValueError(f"catalog entry {path} says it is entry {found.seq}")
+        self._catalog = found
+        return found
+
+    def _has_entry(self, seq: int) -> bool:
+        return self.files.exists(self.layout.catalog_file(seq))
+
+    def versions(self) -> list[str]:
+        """Ids of every live version, in the order they were committed."""
+        return list(self.catalog().versions)
+
+    def latest(self) -> str | None:
+        """The id of the head, the latest committed version, if any."""
+        return self.catalog().head
+
+    def snapshot(self, snapshot_id: str) -> SnapshotManifest:
+        """The ``snapshot.yaml`` of a live version.
+
+        Raises:
+            FileNotFoundError: No such version is live.
+        """
+        if snapshot_id not in self.catalog().versions:
+            raise FileNotFoundError(f"no version {snapshot_id!r} in {self.root}")
+        return self.read_snapshot(snapshot_id)
+
+    def read_snapshot(self, snapshot_id: str) -> SnapshotManifest:
+        """The ``snapshot.yaml`` under *snapshot_id*, live or not.
+
+        Raises:
+            FileNotFoundError: There is no such file.
         """
         text = self.files.read_text(self.layout.snapshot_file(snapshot_id))
         if text is None:

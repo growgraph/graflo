@@ -72,16 +72,16 @@ def test_an_interrupted_bulk_load_resumes_to_the_same_graph(
 
     monkeypatch.setattr(GraphTablesConnection, "bulk_write_edges", _fail)
     with pytest.raises(RuntimeError, match="connection lost"):
-        GraphEngine().load_version(
-            store, conf, mode="bulk", staging_dir=tmp_path / "load"
+        GraphEngine().tables(store).load(
+            conf, mode="bulk", staging_dir=tmp_path / "load"
         )
     assert TablesStore(store).watermark(target_identity(conf)) is None
     monkeypatch.setattr(GraphTablesConnection, "bulk_write_edges", real)
-    GraphEngine().load_version(store, conf, mode="bulk", staging_dir=tmp_path / "load")
+    GraphEngine().tables(store).load(conf, mode="bulk", staging_dir=tmp_path / "load")
 
     whole = GraphTablesConfig(root=tmp_path / "whole")
-    GraphEngine().load_version(
-        store, whole, version, mode="bulk", staging_dir=tmp_path / "load2"
+    GraphEngine().tables(store).load(
+        whole, version, mode="bulk", staging_dir=tmp_path / "load2"
     )
     assert without_nulls(export(conf)) == without_nulls(export(whole))
 
@@ -126,8 +126,7 @@ def test_a_schema_that_stores_the_same_tables_differently_is_accepted(
         "vertex_indexes": {"Person": [{"fields": ["name"]}]}
     }
     conf = GraphTablesConfig(root=tmp_path / "db")
-    GraphEngine().load_version(
-        store,
+    GraphEngine().tables(store).load(
         conf,
         version,
         schema=_schema(config),
@@ -145,8 +144,7 @@ def test_a_schema_that_gives_other_tables_is_refused(tmp_path: Path) -> None:
     person["properties"].append({"name": "age", "type": "INT"})
     conf = GraphTablesConfig(root=tmp_path / "db")
     with pytest.raises(ValueError, match="column 'age' is new"):
-        GraphEngine().load_version(
-            store,
+        GraphEngine().tables(store).load(
             conf,
             version,
             schema=_schema(config),
@@ -193,7 +191,7 @@ def test_a_completed_load_records_the_version_the_target_holds(tmp_path: Path) -
     store = tmp_path / "store"
     version = emit_version(store, tmp_path / "emit")
     conf = GraphTablesConfig(root=tmp_path / "db")
-    GraphEngine().load_version(store, conf, mode="bulk", staging_dir=tmp_path / "load")
+    GraphEngine().tables(store).load(conf, mode="bulk", staging_dir=tmp_path / "load")
 
     mark = TablesStore(store).watermark(target_identity(conf))
     assert mark is not None
@@ -223,12 +221,11 @@ def test_a_staging_directory_loads_one_version(tmp_path: Path) -> None:
     first = emit_version(store, tmp_path / "emit1")
     second = emit_version(store, tmp_path / "emit2")
     conf = GraphTablesConfig(root=tmp_path / "db")
-    GraphEngine().load_version(
-        store, conf, first, mode="bulk", staging_dir=tmp_path / "load"
+    GraphEngine().tables(store).load(
+        conf, first, mode="bulk", staging_dir=tmp_path / "load"
     )
     with pytest.raises(ValueError, match="needs its own directory"):
-        GraphEngine().load_version(
-            store,
+        GraphEngine().tables(store).load(
             GraphTablesConfig(root=tmp_path / "db2"),
             second,
             mode="bulk",
@@ -241,11 +238,11 @@ def test_mode_options_are_checked(tmp_path: Path) -> None:
     emit_version(store, tmp_path / "emit")
     conf = GraphTablesConfig(root=tmp_path / "db")
     with pytest.raises(ValueError, match="staging directory"):
-        GraphEngine().load_version(store, conf, mode="bulk")
+        GraphEngine().tables(store).load(conf, mode="bulk")
     with pytest.raises(ValueError, match="for a bulk load"):
-        GraphEngine().load_version(store, conf, staging_dir=tmp_path / "s")
+        GraphEngine().tables(store).load(conf, staging_dir=tmp_path / "s")
     with pytest.raises(FileNotFoundError, match="holds no graph-tables store"):
-        GraphEngine().load_version(tmp_path / "empty", conf)
+        GraphEngine().tables(tmp_path / "empty").load(conf)
 
 
 # -- reserved fields ------------------------------------------------------------
@@ -323,10 +320,10 @@ def test_reserved_fields_are_loaded_as_the_version_holds_them(
     engine = GraphEngine()
     if mode == "upsert":
         engine.define_schema(manifest, conf)
-        engine.load_version(tmp_path / "store", conf)
+        engine.tables(tmp_path / "store").load(conf)
     else:
-        engine.load_version(
-            tmp_path / "store", conf, mode="bulk", staging_dir=tmp_path / "load"
+        engine.tables(tmp_path / "store").load(
+            conf, mode="bulk", staging_dir=tmp_path / "load"
         )
     with ConnectionManager(connection_config=conf) as db:
         messages = {d["id"]: d["access_zones"] for d in db.fetch_all_docs("Message")}
@@ -380,7 +377,7 @@ def test_a_read_of_a_root_that_holds_no_store_leaves_it_empty(
     target = GraphTablesConfig(root=tmp_path / "db")
     with pytest.raises(FileNotFoundError, match="holds no graph-tables store"):
         if operation == "load":
-            engine.load_version(root, target, mode="upsert")
+            engine.tables(root).load(target, mode="upsert")
         else:
-            engine.apply_version(root, target)
+            engine.tables(root).apply(target)
     assert list(root.iterdir()) == []

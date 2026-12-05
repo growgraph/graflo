@@ -5,234 +5,101 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.30.0]
 
-### Changed
+### Breaking
 
-- **Breaking: the JSON Lines file backend is removed:** `GraFloBackendConfig`,
-  `DBType.GRAFLO_BACKEND`, `graflo.architecture.backend` and `GraFloIndex`. Write to graph tables
-  instead; a directory the file backend wrote (with `INDEX.json`) is refused as a store.
-- **Breaking:** `supports_single_valued_fold` and `ConnectionCapability.SINGLE_VALUED_FOLD` are
-  removed, and `single_valued_mode` is `single_valued(edge, conn_conf) -> bool`: a `merge:
-  replace` edge needs a target that reads and deletes stored targets. A relabel of a `merge:
-  union` field needs `supports_union_replace` (Neo4j, FalkorDB, Grafeo, graph tables).
-- Example 14 is `examples/14-graph-tables`; examples 15–17 write graph tables.
-- **Breaking: declared field types are enforced on every write path.** Upsert, bulk, sync,
-  graph-tables versions and `write_container` store a typed value in one form: numbers parsed from
-  text, strings stripped, a blank value null, a UUID as lower-case text, a `DATETIME` as an aware
-  UTC datetime (a partial date such as `2020` no longer fits). A record whose value does not fit
-  is refused whole into the document-error sink (`FieldValueError`, naming the field); a
-  `write_container` call is refused before writing. Identities therefore key on the stored form
-  (`" a "` and `"a"` are one vertex), and a `DATETIME` written before as text is now written in
-  the target's datetime form: reload, or rewrite those fields, where a database mixes the two.
-- Graph tables store `FLOAT` fields as `double`, as `DOUBLE`; no value is rounded to single
-  precision. A null or blank member of a typed list is stored as a null member instead of
-  refusing the row.
-- **Breaking: PostgreSQL keeps an edge whose relation is read from the data in one table**,
-  `<source>_<target>_relates_edges`, with a `relation` column in its key; writes of such edges
-  failed before. A table defined by an earlier release lacks the column: recreate the schema.
-- **Breaking: blank vertices get a deterministic key.** A `blank: true` vertex is keyed at the cast
-  by a digest of its type, its fields, its location in the record and the keys of the record's
-  other vertices, instead of a random UUID at write time. The same input no longer duplicates
-  blank vertices on re-ingest; two records with the same keyed vertices and blank fields give
-  one vertex. Blank vertices already stored under random ids are not matched: clear those types,
-  or rebuild, before re-ingesting. A blank document written without a cast (a container built
-  by hand) is keyed by its own fields.
-- Edges to blank vertices are built by the cast, like any other edge. The writer no longer pairs
-  blank documents with their batch's other documents, and resources with blank vertices are no
-  longer written one batch at a time. Bulk, sync and graph-tables runs accept blank vertices.
-- The world-model profile warns on a blank vertex instead of failing it.
-- The `bulk` extra needs `duckdb>=1.3`.
-- **Breaking:** one `accept` list replaces every acknowledgement and override key: an
-  equivalence's `allow`, `CanonicalMap.allow_merges` / `allow_dangling_entries` /
-  `allow_self_relations` / `allow_observation_fusion`, the same flags on `canonicalize` and
-  `merge_vertices`, and `MergeManifestsOp.allow_dangling_entries` /
-  `override_relation_semantics`. An entry names a refusal kind (`map-merge`, `dangling-entry`,
-  `self-relation`, `observation-fusion`, `semantics-conflict`), optionally its `subjects` and a
-  `reason`; `plan_relation_vocabulary(override=)` is `accept=`. An authored document with an old
-  key is refused naming the entry to write; recorded commits and merge recipes are translated
-  on load (`graflo rehash` realigns the ids of commits whose ops carried one).
-- **Breaking:** inverse-finding kinds are spelled with hyphens (`same-side-pair`, `unfed-inverse`,
-  `native-no-edge`, …), so every finding id changes. A reviewed id in the old spelling is refused
-  (`unsuppressible-finding`), naming the new kind; review those findings again under the ids
-  `graflo inverses audit` prints. `SUPPRESSIBLE_KINDS` is derived from the kinds' rules.
-- A name both sides of a merge hold is refused as `exact-collision`, no longer
-  `name-collision`, which stays the kind of a rename landing on a taken name.
-- **Breaking:** `plot_manifest` is now `graflo plot MANIFEST -o DIR`, with no alias. Figures and
-  methods are renamed: `vc2vc` → `vertices` (`plot_vertices`), `vc2fields` → `fields`
-  (`plot_fields`), `source2vc` → `sources` (`plot_sources`), `source2vc_detailed` →
-  `sources_detailed` (`plot_sources_detailed`). Options: `--prune-leaves` (a flag),
-  `--group-by-level`, `--color-by-level`, `--include-isolated/--edges-only`. Every file is named
-  `<schema>-v<version>.<figure>[.<part>].<ext>`. `ManifestPlotter.prefix`, `lto_dict`,
-  `map_type2shape`, `map_type2color` and `edge_status` are removed.
-- Manifest figures share one look: a palette keyed by meaning (vertex types blue, identity fields
-  orange square boxes, other fields rounded boxes, resources purple cylinders), Helvetica drawn
-  with Liberation Sans, smaller grey edge names, and the vertex figures left to right. The
-  identity box in `fields` is labelled *identity*. `fields` is drawn one file per vertex type
-  (`fields.<vertex>`) above 400 vertex types and fields. `sources` names links by the legend's
-  actor names. `AuxNodeType.INDEX` and `VERTEX_BLANK`, `NODE_SHAPE_BY_TYPE`, `NODE_COLOR_BY_TYPE`,
-  `fillcolor_palette`, `map_class2color`, `ACTOR_BORDER` and `shortest_unique_prefix_map` are
-  replaced by `NODE_STYLE_BY_TYPE` and `ACTOR_STYLE_BY_CLASS`.
-- The vertex figure (`plot_vertices`) draws one edge per ordered pair of vertex types, named by up to
-  three of its relations (then `+k more`) and wider the more it stands for, up to 3 pt. From 200
-  drawn edges on, relation names are `xlabel`s, so a schema with many relations lays out in seconds
-  instead of minutes. A figure with one kind of node draws no legend.
-- `dot` layouts of 300 or more edges bound their network-simplex and crossing passes
-  (`render.DOT_BOUNDS`); `--output-dpi` defaults to 150 instead of 300.
-- The `sfdp`, `neato` and `twopi` layouts keep a margin round each node (`sep=+12`), so edges
-  are routed around nodes instead of through them; past 100 nodes
-  (`render.SPLINES_UP_TO_NODES`) edges are drawn straight, as routing them grows slow.
-- `render_type_sheet` lists a vertex's key fields first (identity, then secondary identities), then
-  its other properties by name, and an edge's properties by name, whatever order they are declared
-  in. Prompts built on the sheet change once; cached model replies keyed on them need recording
-  again.
-
-### Fixed
-
-- `Schema.resolve_db_aware` never changes the schema: the indexes a flavor compiles from edge
-  `identities` live on the returned view only. Before, resolving for the profile's own flavor
-  wrote them into `db_profile`, so a schema saved or hashed afterwards carried them as declared.
-- Batches of one data source write in the order the source yields them, whatever order their
-  casts finish in, so an element repeated across batches keeps its later row's values, as a bulk
-  run does. Before, overlapping batches (`max_in_flight_batches > 1`, the default) could leave
-  the earlier row's values: on PostgreSQL, TigerGraph and Nebula whenever two writes overlapped,
-  and on any backend when a later batch finished casting first.
-- A `GraphEngine` run (`define_schema`, `create_target_namespace`, `ingest`) never changes the
-  manifest it is given: the target's flavor, the edges a run registers and the ingestion runtimes
-  live on the run's own copies. Before, the manifest's `db_profile.db_flavor` was left set to the
-  last target, and runs sharing a manifest could cast with each other's runtimes.
-- A Neo4j, FalkorDB, Grafeo or Memgraph target refuses edge rows whose relation field is null
-  with `UnnamedRelationError`, naming the edge, before a bulk load writes anything; the write
-  failed on an empty relationship type.
-- ArangoDB's `fetch_all_edges` returns only edges of the relation asked for; edges of several
-  relations sharing a collection were returned for each of them.
-- The schema declares every edge field a vertex weight writes (`metric@name`, a `map` target,
-  `<vertex>.<field>`), typed like the vertex field; a clash with the edge's own declaration is
-  refused. A manifest is normalized when it is built. **Content hashes** (`CANON_VERSION`
-  `graflo/canon@7`): manifests with vertex weights hash differently; re-run
-  **`graflo rehash --base`** on histories recorded before this release.
-- The fields and resource figures are the same bytes from one run to the next: they no longer
-  follow set iteration or actor hashes, which change with the hash seed.
-- `remove_edges`, `remove_vertices` and `project_manifest` drop a link resource, with its connector,
-  once every edge it wrote is removed and an entity resource writes each class it still writes; an
-  enumerated connector loses the values whose relation was removed.
-- `plan_withdraw_realization` (and `plan_switch_realization`) no longer drops a resource's own step
-  that writes the inverse: the inverse is folded into the relation kept, reversed, so its rows are
-  written as that relation. A writer no op can keep (a relation from the data, a self-loop) is
-  skipped with a reason.
+- The JSON Lines file backend is removed (`GraFloBackendConfig`, `DBType.GRAFLO_BACKEND`,
+  `graflo.architecture.backend`, `GraFloIndex`); write to graph tables instead.
+- Declared field types are enforced on every write path: a value is stored in one typed form
+  (numbers parsed, strings stripped, blanks null, `DATETIME` as aware UTC), and a record that does
+  not fit is refused into the document-error sink (`FieldValueError`).
+- Blank vertices are keyed at the cast by a digest of their record, not a random UUID, so
+  re-ingesting no longer duplicates them; clear or rebuild blank types stored earlier.
+- PostgreSQL keeps an edge whose relation is read from the data in one table,
+  `<source>_<target>_relates_edges`, keyed with `relation`; recreate schemas defined earlier.
+- One `accept` list replaces every acknowledgement and override key (`allow`, `allow_merges`,
+  `allow_dangling_entries`, `allow_self_relations`, `allow_observation_fusion`,
+  `override_relation_semantics`; `plan_relation_vocabulary(override=)` is `accept=`). An old key
+  in an authored document is refused; recorded commits and merge recipes are translated on load.
+- Inverse-finding kinds are hyphenated (`same-side-pair`, `unfed-inverse`, …), so finding ids
+  change: review again under the ids `graflo inverses audit` prints.
+- `plot_manifest` is `graflo plot MANIFEST -o DIR`. Figures are renamed (`vc2vc` → `vertices`,
+  `vc2fields` → `fields`, `source2vc` → `sources`, `source2vc_detailed` → `sources_detailed`) and
+  files are named `<schema>-v<version>.<figure>[.<part>].<ext>`.
+- `supports_single_valued_fold` and `ConnectionCapability.SINGLE_VALUED_FOLD` are removed;
+  `single_valued_mode` is `single_valued(edge, conn_conf) -> bool`.
+- Content hashes (`CANON_VERSION` `graflo/canon@7`): manifests with vertex weights hash
+  differently; run `graflo rehash --base` on histories recorded earlier.
 
 ### Added
 
-- **Graph tables:** a store of typed Parquet tables, one per vertex type and per edge, is a target
-  database: `GraphTablesConfig(root=…)` (`db_type: graph_tables`). Every run into it (an upsert,
-  bulk or sync ingestion, a delete, `migrate_graph`, `write_container`) writes one version, merged
-  onto the latest; reads see the latest version with the open run's writes over it. A failed run
-  writes nothing. `--rebuild` writes a version with no parent, needed only when the schema gives
-  other tables. `--commit-every-batches` / `--commit-every-seconds` also write a version during a
-  run that does not end. A write's `union_fields` join `merge: union` members; a union field
-  it leaves out (a relabel) replaces them. Untyped fields take the type their values agree on,
-  pinned for later versions; a field a run leaves untyped takes the type the store holds it
-  under. A version's `schema.yaml` is the schema as authored, and its column types are recorded
-  only in `snapshot.yaml`; `TablesStore.version_schema(id)` (`VersionSchema`) reads both.
-  Reads run in DuckDB: vertices and edge endpoints are looked up by address, filters run in SQL
-  when they render faithfully, and a read during a run folds only the keys the run touched. A version run mints no assigned UUID: a record whose assigned vertex has none is
-  refused. A store holds logical names whatever the database profile renames, and keeps the
-  profile for the databases its versions are loaded into. Writes outside a run commit when
-  their connection closes cleanly and are dropped after an error. A walk addresses a vertex by
-  its whole typed identity. Needs the `bulk` extra.
-- One run writes a store at a time: it holds `runs/lock.yaml` (an exclusive create, a conditional
-  put on `s3://`), and `graflo tables unlock ROOT --run ID` clears a stale lock. A run that fails
-  releases it, and a commit is refused when its run no longer holds the lock or another version
-  was committed since the run was planned.
-- `Connection.begin_run` / `checkpoint_run` / `end_run` and `write_run(conn_conf, schema)` hold a
-  run of writes across connections; on a database they do nothing.
-- `Connection.abandon()` drops what a failed block left pending, before the connection closes;
-  `ConnectionManager` calls it when its block raises. `Connection.fetch_vertices_at()` reads the
-  vertices at the addresses `vertex_address` gives; a walk reads its far vertices through it.
-- **Loading a graph-tables version:** `graflo tables load ROOT [ID] --target-path conn.yaml`
-  (`GraphEngine.load_version`) upserts a version into a database, or with `--bulk --staging-dir`
-  loads an empty one through its bulk writer, resumably. Reserved fields keep the version's
-  values; `--schema-path` stores the same tables differently. The store records the version
-  each database holds, and the database profile it was written under, in
-  `targets/<target-id>.yaml`; an upsert load into a database that held a graph records none.
-  A load or an apply never creates a store.
-- **Diffing and applying graph-tables versions:** `graflo tables diff ROOT A [B] [--out DIR]`
-  counts the rows inserted, updated and deleted per table (`--out` writes them as Parquet).
-  `graflo tables apply ROOT [ID] --target-path conn.yaml` (`GraphEngine.apply_version`) brings a
-  database from the version the store records it holds to another, writing only what changed:
-  a field the new version clears is cleared, and `merge: union` lists are written whole.
-  `--from` / `--assume-holds` name the version held; an apply under another database profile
-  than the database was loaded with is refused.
-- **Mounting a graph-tables version as a property graph:** `graflo tables ddl ROOT [ID]
-  --dialect duckpgq|bigquery` prints SQL/PGQ statements: views over the Parquet files (DuckDB
-  with DuckPGQ) or external tables in Cloud Storage (BigQuery, `--location gs://… --dataset`),
-  then `CREATE PROPERTY GRAPH` with labels from type and relation names.
-- **Import bundles from a graph-tables version:** `graflo tables bundle ROOT [ID] --target
-  neo4j|arango|tigergraph --out DIR` writes the graph a bulk load writes as files for
-  `neo4j-admin database import full` (typed CSV), `arangoimport` (JSON Lines) or TigerGraph
-  loading jobs, with the scripts that create the schema and indexes and `bundle.yaml` listing
-  the steps. A stopped bundle resumes from its staging directory.
-- **Exporting a database to a graph-tables version:** `graflo tables export ROOT --source-path
-  conn.yaml --staging-dir DIR` (`GraphEngine.export_version`) reads a database page by page and
-  writes it as a new version that diffs against emitted ones; the store records that the
-  database holds it. A field the schema does not declare refuses the export. Rows are typed
-  as the version the database holds, so a backend that stores scalars as text (PostgreSQL)
-  exports them with their types.
-- **Graph-tables stores on object storage:** every store root (`GraphTablesConfig`, `graflo tables
-  …`, `GraphEngine` version methods) may be `s3://bucket/prefix`, with credentials from boto3's
-  standard chain or a files connection (`--storage-path`, a `FilesConnConfig` root). Needs the
-  `s3` extra; DuckDB reads the Parquet in place through `httpfs`.
-- `graflo tables export` reads an edge whose relation is read from the data as a table per
-  relation the database holds, as emit writes them. `Connection.edge_relations` lists the
-  relations stored between two vertex types (Neo4j, FalkorDB, Grafeo, ArangoDB, PostgreSQL, graph
-  tables).
-- `Connection.iter_docs` / `iter_edges` read a vertex type or an edge in pages: streamed on
-  Neo4j and ArangoDB, a server-side cursor on PostgreSQL, keyset pages on FalkorDB and Grafeo.
-- `write_folded_to` runs the bulk write through any writer of the bulk protocol;
-  `stage_version` stages and folds a version as a bulk load does.
-- `DBWriter.delete_edges` takes a relation read from the data; `DBWriter.delete_vertices`
-  derives a key the target computes (a digest, ArangoDB's `_key`) as a write does.
-- `Stager.stage(..., copy_reserved=True)` stages reserved values as carried, as
-  `DBWriter`'s copy does.
-- The docs page *Refusal kinds* is generated from the rules: every refusal and inverse-finding
-  kind, its remedies, and where an `accept` entry may name it.
-- `ManifestPlotter.plot_relations` (`graflo plot --only relations`): the vertex figure with one
-  edge per relation. `graflo.plot.FIGURES` names every figure.
-- Every refusal and inverse-finding kind has a `RefusalRule` (`REFUSAL_KINDS`, `INVERSE_FINDING_KINDS`
-  in `graflo.architecture.refusal`): its layer and its remedies (`fix`, `declare`, `acknowledge`,
-  `force`, `review`, `policy`), read with `remedies_of(kind)` and `kinds_with(remedy)`. A canonical
-  map that merges names without `allow_merges` is refused as `map-merge`.
-- Layout engine choice: `ManifestPlotter(engine=…)`, `draw(prog=…)` and `graflo plot --engine`
-  take `dot`, `sfdp`, `neato` or `twopi`. A graph `dot` would lay out slowly is logged with a
-  warning naming `sfdp`.
-- The `hierarchy` figure (`ManifestPlotter.plot_hierarchy`, `graflo plot --only hierarchy`):
-  vertex types in rings by `subclass_of`, laid out with `twopi`, superclasses outside the schema
-  dashed, relations in grey across the rings. `--root` chooses the centre; a hierarchy of several
-  trees hangs from an empty one. Drawn by default when the schema declares `subclass_of`.
-- `--output-format html` (and `draw` to a `.html` path): one self-contained page with the SVG,
-  zoom, pan and fit, that loads nothing from the network.
-- A `pdf` or `png` figure ten times longer one way than the other is logged with a warning naming
-  `svg`, `html` and `--unflatten`. `graflo plot --unflatten` (`ManifestPlotter(unflatten=True)`)
-  stacks the leaves of the layered figures in rows; `dot` engine only.
-- `plan_relation_vocabulary(manifest, vocabulary, trim=, realize=, override=, reviewed=)` and
-  `graflo vocabulary apply`: the primitive ops that bring a manifest into a vocabulary (renames,
-  then inverse and symmetric declarations, then optionally realization), checked on a copy.
-- `CanonicalMap.inverses` and `CanonicalMap.symmetric` declare relation semantics in canonical
-  names. On a merge's `canonical_maps` they are declared on the merged manifest; a disagreement
-  with a side is refused (`semantics-conflict`), and `MergeManifestsOp.override_relation_semantics`
-  forces the ones forcing can settle. Two sides that pair a relation differently are now refused
-  with that kind instead of a bare `ValueError`. `canonical_map_to_ops` refuses a map with semantics.
-- Inverse findings have a stable id (`InverseFinding.id`, `<kind>:<digest>`). `apply_evolution`
-  logs it and takes `reviewed=` to silence settled findings; `inverse_advisory_delta` returns them
-  typed (`new`, `reviewed`, `resolved`); `graflo inverses audit --reviewed FILE`. Findings that mean
-  the schema or its data disagree with itself cannot be silenced.
-- `DBWriter.relabel(conn_conf, container, stamp)`: a trusted write that sets the reserved fields
-  of stored vertices and edges, whatever their merge mode, so a `union` label can shrink. Absent
-  elements are skipped, never created.
-- `graflo.link.restamp.restamp_derived(schema, conn_conf, records)`: before records are written
-  under new stamps, brings what they reach in line: an element derived from records
-  (`wasDerivedFrom`, `Assertion`s included) holds the union of its sources' values, a stated
-  relation the union of its assertions', and a record's provenance edges the record's own.
+- **Graph tables** (`bulk` extra): a target that writes one typed Parquet table per vertex type
+  and per edge, as versions of a store (`GraphTablesConfig(root=…)`, local or `s3://`). Each run
+  commits one version on the head; a failed run writes nothing.
+- `GraphEngine.tables(root)` (`GraphTables`) and `graflo tables`: `list`, `diff`, `load`,
+  `apply`, `export`, `ddl` (DuckPGQ, BigQuery), `bundle` (neo4j-admin, arangoimport, TigerGraph),
+  `drop`, `gc`, `verify` and `unlock`.
+- A run holds the store's lease, renewed while it works (`GraphTablesConfig.lease_seconds`);
+  `--commit-every-batches` / `--commit-every-seconds` commit during a run that does not end.
+- `Connection.begin_run` / `checkpoint_run` / `end_run`, `abandon`, `fetch_vertices_at`,
+  `iter_docs` / `iter_edges` (paged reads) and `edge_relations`.
+- `write_folded_to`, `stage_version` and `Stager.stage(..., copy_reserved=True)`.
+- `DBWriter.delete_edges` takes a relation read from the data; `delete_vertices` derives keys the
+  target computes.
+- `RefusalRule` for every refusal and inverse-finding kind (`graflo.architecture.refusal`), and a
+  generated *Refusal kinds* docs page.
+- `graflo plot`: `--only relations`, `--only hierarchy` (by `subclass_of`), `--engine
+  dot|sfdp|neato|twopi`, `--output-format html` and `--unflatten`; `graflo.plot.FIGURES`.
+
+### Changed
+
+- Examples 14–17 write graph tables; example 14 is `examples/14-graph-tables`.
+- Edges to blank vertices are built by the cast; bulk and sync runs accept blank vertices.
+- The world-model profile warns on a blank vertex instead of failing it.
+- Relabelling a `merge: union` field needs `supports_union_replace` (Neo4j, FalkorDB, Grafeo,
+  graph tables).
+- A name both sides of a merge hold is refused as `exact-collision`.
+- Figures share one palette and font; the vertex figure draws one edge per pair of vertex types,
+  and large layouts are bounded (`render.DOT_BOUNDS`). `--output-dpi` defaults to 150.
+- The `bulk` extra needs `duckdb>=1.3`.
+
+### Fixed
+
+- `Schema.resolve_db_aware` and `GraphEngine` runs no longer change the schema or manifest they
+  are given.
+- Batches of one source are written in the order the source yields them, so a repeated element
+  keeps its later values.
+- Neo4j, FalkorDB, Grafeo and Memgraph refuse an edge row with a null relation
+  (`UnnamedRelationError`) before writing.
+- ArangoDB's `fetch_all_edges` returns only edges of the relation asked for.
+- The schema declares the edge fields a vertex weight writes.
+- Figures are byte-identical from one run to the next.
+- `remove_edges`, `remove_vertices` and `project_manifest` drop a link resource once all its edges
+  are removed.
+
+## [1.29.1]
+
+### Changed
+
+- `render_type_sheet` lists key fields first, then the other properties by name; prompts built on
+  it change once.
+
+### Fixed
+
+- `plan_withdraw_realization` and `plan_switch_realization` keep a resource's own step that writes
+  the inverse, folded into the kept relation, reversed.
+
+### Added
+
+- `plan_relation_vocabulary` and `graflo vocabulary apply`: the ops that bring a manifest into a
+  vocabulary.
+- `CanonicalMap.inverses` and `CanonicalMap.symmetric`; a disagreement in a merge is refused as
+  `semantics-conflict`.
+- Stable inverse-finding ids (`InverseFinding.id`), `apply_evolution(reviewed=)` and `graflo
+  inverses audit --reviewed FILE`.
+- `DBWriter.relabel`: sets the reserved fields of stored elements, so a `union` label can shrink.
+- `graflo.link.restamp.restamp_derived`: brings derived elements in line with re-stamped records.
 
 ## [1.29.0]
 

@@ -48,7 +48,8 @@ first run defines the schema, which writes an empty version.
 store = GraphTablesConfig(root=Path("artifacts/graph"))
 
 engine = GraphEngine(target_db_flavor=store.connection_type)
-if TablesStore(store.root).latest() is None:
+tables = engine.tables(store.root)
+if not tables.exists() or tables.head() is None:
     engine.define_schema(manifest=manifest, target_db_config=store)
 engine.ingest(manifest=manifest, target_db_config=store)
 ```
@@ -67,8 +68,10 @@ to read, load example 01 into Neo4j first; its README shows the two lines to
 change.
 
 ```python
-version = GraphEngine().export_version(
-    Path("artifacts/neo4j"), source, staging, schema=manifest.require_schema()
+version = (
+    GraphEngine()
+    .tables(Path("artifacts/neo4j"))
+    .export(source, staging, schema=manifest.require_schema())
 )
 ```
 
@@ -79,12 +82,12 @@ uv run python inspect_tables.py artifacts/neo4j
 
 ### 3. Load a version into a database
 
-[`migrate.py`](migrate.py) loads a store's latest version into ArangoDB,
+[`migrate.py`](migrate.py) loads a store's head, its latest version, into ArangoDB,
 replacing the graph that is there:
 
 ```python
-GraphEngine().load_version(
-    root, target, mode="bulk", staging_dir=staging, recreate_schema=True
+GraphEngine().tables(root).load(
+    target, mode="bulk", staging_dir=staging, recreate_schema=True
 )
 ```
 
@@ -101,11 +104,12 @@ schema was defined with, then one per run.
 ```text
 artifacts/graph/
 ├── store.yaml
+├── catalog/                            one entry per commit: the live versions
 └── snapshots/
     ├── 20261204T124952Z-5160/          the schema, no rows
     ├── 20261204T124953Z-ce90/          the first run
     └── 20261204T124954Z-d63f/          the second run
-        ├── snapshot.yaml               files, rows and column types per table
+        ├── snapshot.yaml               files, rows, keys and column types per table
         ├── schema.yaml
         ├── vertices/person/part-00000.parquet
         ├── vertices/department/part-00000.parquet
@@ -113,7 +117,8 @@ artifacts/graph/
 ```
 
 [`inspect_tables.py`](inspect_tables.py) lists the versions, then reads the
-latest one with DuckDB alone, from the paths `snapshot.yaml` names:
+head with YAML and DuckDB alone: the last catalog entry names the head, and
+its `snapshot.yaml` names the Parquet files:
 
 ```bash
 uv run python inspect_tables.py
@@ -155,6 +160,8 @@ After `migrate.py`, ArangoDB holds three `person` vertices, three
   that.
 - `graflo tables ddl` prints the SQL/PGQ statements that mount a version as a
   property graph in DuckDB or BigQuery.
+- `graflo tables list`, `drop`, `gc` and `verify` show the versions, drop
+  old ones, delete the files no version uses, and check the store.
 - The store can live on `s3://`.
 
 ## What to read next

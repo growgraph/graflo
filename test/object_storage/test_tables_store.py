@@ -44,11 +44,11 @@ def test_a_version_round_trips_through_the_s3_service(
     version = emit_version(root, tmp_path / "emit")
     target = GraphTablesConfig(root=tmp_path / "db")
     engine = GraphEngine()
-    engine.load_version(
-        root, target, version, mode="bulk", staging_dir=tmp_path / "load"
+    engine.tables(root).load(
+        target, version, mode="bulk", staging_dir=tmp_path / "load"
     )
 
-    exported = engine.export_version(root, target, tmp_path / "export", page_size=2)
+    exported = engine.tables(root).export(target, tmp_path / "export", page_size=2)
 
     store = TablesStore(root)
     assert store.versions() == [version, exported]
@@ -69,3 +69,18 @@ def test_the_service_lets_one_run_at_a_time_hold_the_lock(
     finally:
         release(store, "run-a")
     assert holder(store) is None
+
+
+def test_drop_gc_and_verify_on_the_s3_service(
+    tmp_path: Path, root: FilesConnConfig
+) -> None:
+    first = emit_version(root, tmp_path / "first")
+    second = emit_version(root, tmp_path / "second")
+    tables = GraphEngine().tables(root)
+
+    tables.drop([first])
+    deleted = tables.gc().deleted
+
+    assert f"snapshots/{first}/snapshot.yaml" in deleted
+    assert [v.id for v in tables.versions()] == [second]
+    assert tables.verify(digests=True) == []

@@ -48,8 +48,8 @@ def _loaded(tmp_path: Path, conf: DBConfig) -> tuple[Path, str]:
     """A store with version A of the contract input, A bulk-loaded into *conf*."""
     store = tmp_path / "store"
     version = emit_version(store, tmp_path / "emit")
-    GraphEngine().load_version(
-        store, conf, version, mode="bulk", staging_dir=tmp_path / "load"
+    GraphEngine().tables(store).load(
+        conf, version, mode="bulk", staging_dir=tmp_path / "load"
     )
     return store, version
 
@@ -67,8 +67,8 @@ def test_an_exported_version_diffs_empty_against_the_loaded_one(
     conf = target(tmp_path)
     store, loaded = _loaded(tmp_path, conf)
 
-    exported = GraphEngine().export_version(
-        store, conf, tmp_path / "export", page_size=2
+    exported = (
+        GraphEngine().tables(store).export(conf, tmp_path / "export", page_size=2)
     )
 
     tables = TablesStore(store)
@@ -116,8 +116,8 @@ def test_a_backend_holding_scalars_as_text_exports_the_types_it_was_loaded_with(
     conf = _grafeo("text")
     store, loaded = _loaded(tmp_path, conf)
 
-    exported = GraphEngine().export_version(
-        store, conf, tmp_path / "export", page_size=2
+    exported = (
+        GraphEngine().tables(store).export(conf, tmp_path / "export", page_size=2)
     )
 
     tables = TablesStore(store)
@@ -164,11 +164,11 @@ def test_the_schema_defaults_to_the_one_of_the_version_the_database_holds(
     other = _grafeo("unknown")
 
     with pytest.raises(ValueError, match="no single version"):
-        GraphEngine().export_version(store, other, tmp_path / "unknown")
+        GraphEngine().tables(store).export(other, tmp_path / "unknown")
 
     schema = manifest().require_schema()
-    exported = GraphEngine().export_version(
-        store, other, tmp_path / "given", schema=schema
+    exported = (
+        GraphEngine().tables(store).export(other, tmp_path / "given", schema=schema)
     )
     assert TablesStore(store).snapshot(exported).vertices == {}
 
@@ -182,7 +182,7 @@ def test_a_field_the_schema_does_not_declare_refuses_the_export(
         db.execute("MATCH (p:Person) SET p.shoe_size = 42")
 
     with pytest.raises(UndeclaredFieldsError, match=r"Person: \['shoe_size'\]"):
-        GraphEngine().export_version(store, conf, tmp_path / "export")
+        GraphEngine().tables(store).export(conf, tmp_path / "export")
     assert TablesStore(store).latest() == loaded
 
 
@@ -219,12 +219,12 @@ def test_a_null_relation_exports_where_the_database_stores_it(
     )
     assert "Person____City" in TablesStore(store).snapshot(version).edges
     conf = GraphTablesConfig(root=tmp_path / "db")
-    GraphEngine().load_version(
-        store, conf, version, mode="bulk", staging_dir=tmp_path / "load"
+    GraphEngine().tables(store).load(
+        conf, version, mode="bulk", staging_dir=tmp_path / "load"
     )
 
-    exported = GraphEngine().export_version(
-        store, conf, tmp_path / "export", page_size=2
+    exported = (
+        GraphEngine().tables(store).export(conf, tmp_path / "export", page_size=2)
     )
 
     assert not diff_versions(TablesStore(store), version, exported).changed
@@ -240,8 +240,8 @@ def test_a_cypher_target_refuses_rows_with_no_relation_before_writing(
     conf = _grafeo("null")
 
     with pytest.raises(UnnamedRelationError, match="Person -> City: 1 rows"):
-        GraphEngine().load_version(
-            store, conf, version, mode="bulk", staging_dir=tmp_path / "load"
+        GraphEngine().tables(store).load(
+            conf, version, mode="bulk", staging_dir=tmp_path / "load"
         )
     with ConnectionManager(connection_config=conf) as db:
         assert db.fetch_all_docs("Person") == []
@@ -288,8 +288,7 @@ def test_a_declared_relation_stored_under_another_name_is_left_to_its_edge(
         store, tmp_path / "emit", rows=ROWS_KIND, config=DATA_RELATION_MANIFEST
     )
     conf = _grafeo("renamed")
-    GraphEngine().load_version(
-        store,
+    GraphEngine().tables(store).load(
         conf,
         version,
         schema=schema,
@@ -303,8 +302,10 @@ def test_a_declared_relation_stored_under_another_name_is_left_to_its_edge(
             "works_in",
         ]
 
-    exported = GraphEngine().export_version(
-        store, conf, tmp_path / "export", schema=schema, page_size=2
+    exported = (
+        GraphEngine()
+        .tables(store)
+        .export(conf, tmp_path / "export", schema=schema, page_size=2)
     )
 
     assert not diff_versions(TablesStore(store), version, exported).changed
@@ -316,14 +317,14 @@ def test_an_exported_database_is_brought_up_to_date_with_no_named_base(
     conf = _grafeo("apply")
     store, _ = _loaded(tmp_path, conf)
     engine = GraphEngine()
-    engine.export_version(store, conf, tmp_path / "export")
+    engine.tables(store).export(conf, tmp_path / "export")
     b = emit_version(store, tmp_path / "emit-b", rows=ROWS_B, rebuild=True)
 
-    engine.apply_version(store, conf, b)
+    engine.tables(store).apply(conf, b)
 
     fresh = _grafeo("b")
     engine.define_schema(manifest(), fresh)
-    engine.load_version(store, fresh, b)
+    engine.tables(store).load(fresh, b)
     assert export(conf) == export(fresh)
 
 
@@ -369,12 +370,12 @@ def test_export_memory_does_not_grow_with_the_graph(tmp_path: Path) -> None:
         store = work / "store"
         version = emit_version(store, work / "emit", rows=rows, batch_size=1000)
         conf = _grafeo(f"mem{n}")
-        GraphEngine().load_version(
-            store, conf, version, mode="bulk", staging_dir=work / "load"
+        GraphEngine().tables(store).load(
+            conf, version, mode="bulk", staging_dir=work / "load"
         )
         tracemalloc.start()
         try:
-            GraphEngine().export_version(store, conf, work / "export", page_size=500)
+            GraphEngine().tables(store).export(conf, work / "export", page_size=500)
             return tracemalloc.get_traced_memory()[1]
         finally:
             tracemalloc.stop()
@@ -432,12 +433,15 @@ def test_an_edge_identity_naming_the_relation_exports_the_key_it_was_written_wit
         return _ArangoShaped(open_read(loaded_into, require=require))
 
     monkeypatch.setattr(ConnectionManager, "open_read_connection", arango_shaped)
-    exported = GraphEngine().export_version(
-        store,
-        ArangoConfig(uri="http://localhost:8529", database="shaped"),
-        tmp_path / "export",
-        page_size=2,
-        schema=TablesStore(store).version_schema(loaded).authored,
+    exported = (
+        GraphEngine()
+        .tables(store)
+        .export(
+            ArangoConfig(uri="http://localhost:8529", database="shaped"),
+            tmp_path / "export",
+            page_size=2,
+            schema=TablesStore(store).version_schema(loaded).authored,
+        )
     )
 
     tables = TablesStore(store)

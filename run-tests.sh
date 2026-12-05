@@ -29,7 +29,9 @@ fi
 
 # Default suites (safe-ish parallelism: backend-level only)
 suites=()
-pytest_opts=()
+# -rs lists every skip with its reason: a suite whose service is down, or whose
+# marker was not enabled, skips rather than fails.
+pytest_opts=(-rs)
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -117,6 +119,10 @@ reap() {
     wait "$pid" || status=$?
     if [ "$status" -eq 0 ]; then
       echo "✅ ${name} passed (log: ${log_file})"
+      skipped=$(grep '^SKIPPED' "$log_file" || true)
+      if [ -n "$skipped" ]; then
+        echo "${skipped}" | sed 's/^/    /'
+      fi
     else
       # 124 is GNU timeout's "the command was still running". Worth calling out
       # separately: a timeout means a hang to investigate, not a failed assertion.

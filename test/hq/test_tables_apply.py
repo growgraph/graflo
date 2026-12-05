@@ -65,7 +65,7 @@ def _loaded(store: Path, version: str, label: str = "target") -> GrafeoConfig:
     conf = _grafeo(label)
     engine = GraphEngine()
     engine.define_schema(manifest(), conf)
-    engine.load_version(store, conf, version, batch_size=2)
+    engine.tables(store).load(conf, version, batch_size=2)
     return conf
 
 
@@ -219,7 +219,7 @@ def test_apply_writes_upserts_then_edge_deletes_then_vertex_deletes(
     monkeypatch.setattr(DBWriter, "_write_trusted_copy", record_write)
     monkeypatch.setattr(DBWriter, "delete_edges", record_edges)
     monkeypatch.setattr(DBWriter, "delete_vertices", record_vertices)
-    GraphEngine().apply_version(store, conf, b, batch_size=1)
+    GraphEngine().tables(store).apply(conf, b, batch_size=1)
     # B keeps no edge between the pairs whose edges go, so nothing is written
     # again after the edge deletes.
     phases = [c for i, c in enumerate(calls) if i == 0 or c != calls[i - 1]]
@@ -238,7 +238,7 @@ def test_an_edge_beside_a_deleted_parallel_one_is_kept(
     """Deleting an edge removes its pair's other edges; apply writes them again."""
     store, a, b = versions
     conf = _loaded(store, b)
-    GraphEngine().apply_version(store, conf, a)
+    GraphEngine().tables(store).apply(conf, a)
     edges = [json.loads(e) for e in export(conf)[str(("Person", "City", "lives_in"))]]
     assert [["p1"], ["c1"], {"role": "home", "since": 2020}] in edges
     assert not any(e[2]["role"] == "work" and e[1] == ["c1"] for e in edges)
@@ -252,7 +252,7 @@ def test_apply_clears_a_field_and_writes_a_union_list_whole(
     conf = _loaded(store, a)
     people = {json.loads(p)["pid"]: json.loads(p) for p in export(conf)["Person"]}
     assert people["p2"]["nick"] == "b" and len(people["p1"]["tags"]) == 2
-    GraphEngine().apply_version(store, conf, b)
+    GraphEngine().tables(store).apply(conf, b)
     graph = without_nulls(export(conf))
     people = {json.loads(p)["pid"]: json.loads(p) for p in graph["Person"]}
     assert "nick" not in people["p2"]
@@ -262,7 +262,7 @@ def test_apply_clears_a_field_and_writes_a_union_list_whole(
 def test_apply_records_the_version_the_target_then_holds(tmp_path: Path) -> None:
     store, a, b = _versions(tmp_path)
     conf = _loaded(store, a)
-    GraphEngine().apply_version(store, conf, b)
+    GraphEngine().tables(store).apply(conf, b)
     mark = TablesStore(store).watermark(target_identity(conf))
     assert mark is not None and (mark.snapshot, mark.mode) == (b, "apply")
 
@@ -275,7 +275,7 @@ def test_an_apply_with_no_recorded_version_is_refused(
     conf = _grafeo("unrecorded")
     GraphEngine().define_schema(manifest(), conf)
     with pytest.raises(ValueError, match="records no version"):
-        GraphEngine().apply_version(store, conf, b)
+        GraphEngine().tables(store).apply(conf, b)
 
 
 def test_an_apply_from_another_version_names_both(
@@ -285,7 +285,7 @@ def test_an_apply_from_another_version_names_both(
     store, a, b = versions
     conf = _loaded(store, a)
     with pytest.raises(ValueError) as refused:
-        GraphEngine().apply_version(store, conf, a, base=b)
+        GraphEngine().tables(store).apply(conf, a, base=b)
     assert a in str(refused.value) and b in str(refused.value)
 
 
@@ -298,10 +298,10 @@ def test_a_target_that_cannot_delete_is_refused(
 
     store, a, b = versions
     conf = GraphTablesConfig(root=tmp_path / "db")
-    GraphEngine().load_version(store, conf, a, mode="bulk", staging_dir=tmp_path / "s")
+    GraphEngine().tables(store).load(conf, a, mode="bulk", staging_dir=tmp_path / "s")
     monkeypatch.setattr(GraphTablesConnection, "supports_instance_delete", False)
     with pytest.raises(ValueError, match="delet"):
-        GraphEngine().apply_version(store, conf, b)
+        GraphEngine().tables(store).apply(conf, b)
 
 
 def test_versions_that_give_other_tables_are_refused(tmp_path: Path) -> None:
@@ -319,7 +319,7 @@ def test_versions_that_give_other_tables_are_refused(tmp_path: Path) -> None:
     assert c is not None and c != a
     conf = _loaded(store, a)
     with pytest.raises(ValueError, match="other tables"):
-        GraphEngine().apply_version(store, conf, c)
+        GraphEngine().tables(store).apply(conf, c)
 
 
 # -- the CLI ----------------------------------------------------------------------
@@ -365,11 +365,11 @@ def test_an_upsert_load_over_a_graph_records_no_version(
     held = tables.watermark(target_identity(conf))
     assert held is not None and held.snapshot == a
 
-    GraphEngine().load_version(store, conf, b, batch_size=2)
+    GraphEngine().tables(store).load(conf, b, batch_size=2)
 
     assert tables.watermark(target_identity(conf)) is None
     with pytest.raises(ValueError, match="records no version"):
-        GraphEngine().apply_version(store, conf, b)
+        GraphEngine().tables(store).apply(conf, b)
 
 
 def test_an_apply_under_another_profile_than_the_load_is_refused(
@@ -383,4 +383,4 @@ def test_an_apply_under_another_profile_than_the_load_is_refused(
     renamed.finish_init()
 
     with pytest.raises(ValueError, match="another database profile"):
-        GraphEngine().apply_version(store, conf, b, schema=renamed)
+        GraphEngine().tables(store).apply(conf, b, schema=renamed)

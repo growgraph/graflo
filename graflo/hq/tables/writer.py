@@ -1,18 +1,19 @@
 """Write one version of a graph-tables store: every write path's one pipeline.
 
-A writer plans a version on the store's latest (none for a rebuild), takes the
-store's lock, pins its parent's column types onto the schema, stages what it
-is given, and commits: the parent's rows of every touched table are staged as
+A writer plans a version on the store's head (none for a rebuild), takes the
+store's lease (:class:`~graflo.hq.tables.lock.Lease`, renewed while the run
+works), pins its parent's column types onto the schema, stages what it is
+given, and commits: the parent's rows of every touched table are staged as
 the earliest rows, the staging is folded by the upsert rules, typed, written as
-Parquet and committed by ``snapshot.yaml``. Tables it did not touch are the
-parent's.
+Parquet and committed by a catalog entry, which refuses the version if the
+head moved on. Tables it did not touch are the parent's.
 
 What fills a writer is pluggable: a bulk ingestion's cast, a database export,
 or a connection's writes and deletes, staged one call at a time.
 
 A *resumable* writer works in the staging directory it is given and keeps it:
 opened again on it after a stop, it resumes the plan kept there and refills
-nothing its ledger records as staged. A failure releases the lock and keeps
+nothing its ledger records as staged. A failure releases the lease and keeps
 the staging. Any other writer stages in a directory of its own, one per
 segment (up to a :meth:`~VersionWriter.checkpoint`, or the end), and drops it
 when the segment ends however it ends.
@@ -41,8 +42,9 @@ from graflo.hq.bulk.fold import FoldCounts, fold
 from graflo.hq.bulk.ledger import Phase
 from graflo.hq.bulk.run import fold_staged, open_staging
 from graflo.hq.bulk.stage import Stager
+from graflo.hq.tables.catalog import moved_on
 from graflo.hq.tables.emit import emit_version, infer_types, plan_emit, stage_parent
-from graflo.hq.tables.lock import acquire, moved_on, release, transfer
+from graflo.hq.tables.lock import LEASE_SECONDS, Lease
 from graflo.hq.tables.store import TablesStore
 from graflo.hq.tables.view import VersionView, touched_keys, write_delta
 from graflo.hq.write_prepare import WriteContext
@@ -83,9 +85,11 @@ class VersionWriter:
             when it is not the parent (an export of a database that a version
             was loaded into); its tables must be the ones *schema* gives.
         owners: How each owned edge is owned, for the stager.
+        lease_seconds: The term of the run's lease on the store, renewed
+            every third of it while the run is open.
 
     Raises:
-        StoreLockedError: Another run holds the store's lock.
+        StoreLockedError: Another run holds the store's lease.
         ValueError: The store moved on since a resumed run chose its parent;
             or *schema* gives other tables than the parent's, so the run needs
             *rebuild*.
@@ -105,6 +109,7 @@ class VersionWriter:
         bulk: BulkConfig | None = None,
         types_from: str | None = None,
         owners: Mapping[EdgeId, OwnedEdge] | None = None,
+        lease_seconds: float = LEASE_SECONDS,
     ) -> None:
         if resumable and staging_dir is None:
             raise ValueError("a resumable writer needs its staging directory")
@@ -130,14 +135,14 @@ class VersionWriter:
         self._view: VersionView | None = None
         self.closed = False
         self._open_segment(rebuild=rebuild)
-        acquire(self.store, self.id)
+        self.lease = Lease(self.store, self.id, lease_seconds=lease_seconds)
         try:
-            latest = self.store.latest()
-            if moved_on(latest, self.id, self.plan.parent, rebuild=rebuild):
+            current = self.store.catalog()
+            if moved_on(current, self.id, self.plan.planned_on):
                 raise ValueError(
                     f"graph-tables store {self.store.root} moved on since run "
-                    f"{self.id} chose its parent {self.plan.parent} (the latest "
-                    f"version is now {latest}); start the run again"
+                    f"{self.id} was planned on {self.plan.planned_on} (the head "
+                    f"is now {current.head}); start the run again"
                     + (" with a new staging directory" if resumable else "")
                 )
             self._pin_schema()
@@ -330,7 +335,7 @@ class VersionWriter:
     def checkpoint(self, scope: RunScope | None = None) -> SnapshotManifest:
         """Commit what the run staged so far and go on, on the version committed.
 
-        The lock passes to the run's next segment with no gap, so no other run
+        The lease passes to the run's next segment with no gap, so no other run
         writes in between. A checkpoint that fails ends the run.
 
         Raises:
@@ -348,7 +353,7 @@ class VersionWriter:
                 manifest = self._write_version(scope)
                 shutil.rmtree(self.staging_dir, ignore_errors=True)
                 self._open_segment(rebuild=False)
-                transfer(self.store, committed, self.id)
+                self.lease.transfer(self.id)
                 self._pin_schema()
             except BaseException:
                 self._close(also=committed)
@@ -381,11 +386,10 @@ class VersionWriter:
         self.abort()
 
     def _close(self, *, also: str | None = None) -> None:
-        """Release the lock, held under the run's id or *also*; drop a segment's staging."""
+        """Release the lease, held under the run's id or *also*; drop a segment's staging."""
         self.closed = True
         self._view = None
-        for run in {self.id, also or self.id}:
-            release(self.store, run)
+        self.lease.release(*([also] if also else []))
         if not self.resumable:
             shutil.rmtree(self.staging_dir, ignore_errors=True)
 

@@ -11,15 +11,16 @@ After the fold, untyped fields get the type their values agree on, recorded
 as their columns' types in ``snapshot.yaml`` (``schema.yaml`` keeps the schema
 as authored); each folded table is projected into typed
 columns with ``_key`` and ``_hash`` and copied to Parquet by DuckDB. The
-version is committed by writing ``snapshot.yaml`` last. Every step resumes: the
-plan (id, parent, inferred types) is kept in the staging directory, and each
-table is recorded in the run ledger once written.
+version is committed by a catalog entry naming it, after its ``snapshot.yaml``
+is written. Every step resumes: the plan (id, parent, inferred types) is kept
+in the staging directory, and each table is recorded in the run ledger once
+written; a recorded table the store no longer holds (a garbage collection
+ran while the run was stopped) is written again.
 """
 
 from __future__ import annotations
 
 import datetime as dt
-import hashlib
 import json
 import math
 from collections.abc import Iterator, Mapping
@@ -71,6 +72,8 @@ from graflo.hq.bulk.fold import FoldCounts, folded_path
 from graflo.hq.bulk.fold import RunCounts as FoldRun
 from graflo.hq.bulk.ledger import ChunkState, Phase, RunLedger
 from graflo.hq.bulk.stage import Stager, has_deletes, staged_runs
+from graflo.hq.tables import catalog
+from graflo.hq.tables.files import file_digest
 from graflo.hq.tables.read import (
     read_table,
     row_fields,
@@ -104,9 +107,14 @@ class EmitPlan(BaseModel):
     snapshot_id: str
     parent: str | None
     rebuild: bool
+    planned_on: str | None
+    """The store's head when the run was planned; the commit needs it still the head."""
     created_at: dt.datetime
     parent_rows: int | None = None
     """Rows of the parent staged into the fold; set once they are."""
+    shared: list[str] = []
+    """Vertex types staged only as endpoints of touched edges: the fold gives
+    their parent's rows unchanged, so the version keeps the parent's table."""
     inferred: Pins | None = None
     """The types this run inferred; set once inference is done."""
 
@@ -117,7 +125,7 @@ class EmitPlan(BaseModel):
 def plan_emit(staging_dir: Path, store: TablesStore, *, rebuild: bool) -> EmitPlan:
     """The plan of the run in *staging_dir*: new, or the one a stopped run kept.
 
-    The parent is the store's latest version, none with *rebuild*.
+    The parent is the store's head, none with *rebuild*.
 
     Raises:
         ValueError: The staging directory holds a run for another store, or
@@ -137,21 +145,21 @@ def plan_emit(staging_dir: Path, store: TablesStore, *, rebuild: bool) -> EmitPl
                 f"{'with' if plan.rebuild else 'without'} --rebuild"
             )
         return plan
-    parent = None if rebuild else store.latest()
+    head = store.latest()
     now = dt.datetime.now(dt.UTC).replace(microsecond=0)
-    latest = store.latest()
-    if latest is not None:
-        # Ids sort by their second first: a version is never older than one
-        # already committed, even when both start within the same second.
-        committed = dt.datetime.strptime(latest[:16], "%Y%m%dT%H%M%SZ").replace(
+    if head is not None:
+        # Ids sort by their second first: a version is never older than the
+        # one it is planned on, even when both start within the same second.
+        committed = dt.datetime.strptime(head[:16], "%Y%m%dT%H%M%SZ").replace(
             tzinfo=dt.UTC
         )
         now = max(now, committed + dt.timedelta(seconds=1))
     plan = EmitPlan(
         root=str(store.root),
         snapshot_id=new_snapshot_id(now),
-        parent=parent,
+        parent=None if rebuild else head,
         rebuild=rebuild,
+        planned_on=head,
         created_at=now,
     )
     _save_plan(staging_dir, plan)
@@ -212,9 +220,11 @@ def stage_parent(
 
     Touched: every staged vertex type and concrete edge, every edge of the
     parent incident to a vertex type with staged deletes (so the fold drops
-    the edges of deleted vertices), and the endpoint vertex types of those
-    edges, so the fold finds every endpoint. Rewritten on every call, so a
-    resumed run stages the same rows.
+    the edges of deleted vertices), and the endpoint and owner vertex types of
+    those edges, so the fold finds every endpoint and owner. Endpoint types the
+    run staged nothing of are recorded in ``plan.shared``: the version keeps
+    their parent's tables. Rewritten on every call, so a resumed run stages the
+    same rows.
 
     With *keys*, only the parent rows they name: the fold then gives the
     touched rows alone, as a read during a run needs them. The edges of
@@ -244,7 +254,12 @@ def stage_parent(
             if e.source in deleting or e.target in deleting
         }
         vertices = {str(run.name) for run in runs if run.kind == "vertex"}
-        vertices |= {v for s, t, _ in edge_ids for v in (s, t)}
+        endpoints = {v for s, t, _ in edge_ids for v in (s, t)}
+        # An owner's folded rows are reworked after the fold (its sync hash),
+        # so its table is written, never shared.
+        owners = {str(run.owner) for run in runs if run.kind == "edge" and run.owner}
+        plan.shared = sorted(endpoints - vertices - owners)
+        vertices |= endpoints | owners
     con = store.connect()
     count = 0
     try:
@@ -419,8 +434,8 @@ def write_tables(
 ) -> None:
     """Write every folded table of the run as Parquet into the version's directory.
 
-    A table already recorded in *ledger* is skipped; one started but not
-    recorded is written again.
+    A table already recorded in *ledger* is skipped unless the store lost its
+    file; one started but not recorded is written again.
 
     Raises:
         ValueError: A row carries a field the schema does not declare, or two
@@ -435,20 +450,27 @@ def write_tables(
         )
         for run in counts.runs:
             chunk = f"table:{run.slot}"
-            if ledger.chunk(chunk) is ChunkState.COMMITTED:
+            if _shared(run, plan):
                 continue
-            ledger.started(chunk)
             if run.type.kind == "vertex":
                 part = TablesLayout.vertex_part(plan.snapshot_id, str(run.type.name), 0)
             else:
                 assert run.type.edge_id is not None
                 part = TablesLayout.edge_part(plan.snapshot_id, run.type.edge_id, 0)
+            if ledger.chunk(chunk) is ChunkState.COMMITTED and store.files.exists(part):
+                continue
+            ledger.started(chunk)
             local = store.staged_path(part, staging_dir)
             write_run_table(con, staging_dir, run, contract, local)
             store.publish(local, part)
             ledger.committed(chunk)
     finally:
         con.close()
+
+
+def _shared(run: FoldRun, plan: EmitPlan) -> bool:
+    """Whether *run* folded a vertex table the version keeps from its parent."""
+    return run.type.kind == "vertex" and str(run.type.name) in plan.shared
 
 
 def write_run_table(
@@ -626,9 +648,10 @@ def commit_version(
     scope: RunScope,
     staging_dir: Path,
     *,
+    checked_at: int,
     kind: Literal["bulk", "export", "upsert"] = "bulk",
 ) -> SnapshotManifest:
-    """Write ``schema.yaml``, then ``snapshot.yaml``: the version exists from then on.
+    """Write ``schema.yaml`` and ``snapshot.yaml``, then commit the version to the catalog.
 
     Each part's rows and digest are read from the copy :func:`write_tables`
     left at :meth:`~graflo.hq.tables.store.TablesStore.staged_path`.
@@ -637,6 +660,13 @@ def commit_version(
         base: The run's schema as authored, never resolved for a database: the
             version's ``schema.yaml``, under the neutral flavor.
         schema: The schema the tables were written under, every type pinned.
+        checked_at: The catalog entry after which :func:`write_tables` found
+            every part of the run in the store.
+
+    Raises:
+        ValueError: The run no longer holds the lease.
+        MovedOnError: The head moved on, or a garbage collection ran since
+            *checked_at*.
     """
     contract = tables_contract(schema)
     parent = store.snapshot(plan.parent) if plan.parent else None
@@ -646,12 +676,15 @@ def commit_version(
     con = duckdb.connect()
     try:
         for run in counts.runs:
+            if _shared(run, plan):
+                continue
             if run.type.kind == "vertex":
                 name = vertex_table_name(str(run.type.name))
                 table = contract.vertices[name]
                 part = TablesLayout.vertex_part(plan.snapshot_id, table.vertex, 0)
                 vertices[name] = VertexTable(
                     identity=table.identity_mode,
+                    key=list(table.identity),
                     **_entry(
                         con,
                         store.staged_path(part, staging_dir),
@@ -663,10 +696,15 @@ def commit_version(
                 assert run.type.edge_id is not None
                 edge = contract.edge(run.type.edge_id)
                 part = TablesLayout.edge_part(plan.snapshot_id, edge.edge_id, 0)
+                source_key = [SOURCE_PREFIX + f for f in edge.source_identity]
+                target_key = [TARGET_PREFIX + f for f in edge.target_identity]
                 edges[edge.name] = EdgeTable(
                     source=edge.source,
                     target=edge.target,
                     relation=edge.relation,
+                    source_key=source_key,
+                    target_key=target_key,
+                    key=[*source_key, *target_key, *edge.identity],
                     **_entry(
                         con,
                         store.staged_path(part, staging_dir),
@@ -695,41 +733,38 @@ def commit_version(
             rejected=sum(r.rejected for r in counts.runs),
         ),
     )
-    _fence(store, plan)
+    _check_lease(store, plan)
     store.write_text(TablesLayout.schema_file(plan.snapshot_id), written.to_yaml_str())
-    if not store.files.create_text(
-        TablesLayout.snapshot_file(plan.snapshot_id), manifest.dumps()
-    ):
-        raise ValueError(f"version {plan.snapshot_id} is already committed")
+    store.write_text(TablesLayout.snapshot_file(plan.snapshot_id), manifest.dumps())
+    catalog.commit(
+        store, plan.snapshot_id, planned_on=plan.planned_on, checked_at=checked_at
+    )
     return manifest
 
 
-def _fence(store: TablesStore, plan: EmitPlan) -> None:
-    """Refuse to commit unless the run still holds the lock and its parent is the latest.
+def _check_lease(store: TablesStore, plan: EmitPlan) -> None:
+    """Refuse to commit unless the run still holds an unexpired lease.
 
-    Checked at the commit, not only when the run started: a lock cleared by
-    ``graflo tables unlock`` while its run was alive, or a version committed
-    since a rebuild was planned, would otherwise fork the history or commit a
-    version no reader sees.
+    A lease taken over or cleared by ``graflo tables unlock`` while its run was
+    alive means another run, or a garbage collection, may be at work.
 
     Raises:
-        ValueError: The run lost the lock, or the store moved on.
+        ValueError: The run lost its lease.
     """
-    from graflo.hq.tables.lock import holder, moved_on
+    from graflo.hq.tables.lock import holder
 
     held = holder(store)
-    if held is None or held.run != plan.snapshot_id:
-        raise ValueError(
-            f"run {plan.snapshot_id} no longer holds the lock of graph-tables store "
-            f"{store.root} ({'none is held' if held is None else f'run {held.run} holds it'}); "
-            "its version is not committed"
+    if held is None or held.run != plan.snapshot_id or held.expired():
+        state = (
+            "none is held"
+            if held is None
+            else f"run {held.run} holds it"
+            if held.run != plan.snapshot_id
+            else "it expired"
         )
-    latest = store.latest()
-    if moved_on(latest, plan.snapshot_id, plan.parent, rebuild=plan.rebuild):
         raise ValueError(
-            f"graph-tables store {store.root} moved on since run {plan.snapshot_id} "
-            f"chose its parent {plan.parent} (the latest version is now {latest}); "
-            "its version is not committed"
+            f"run {plan.snapshot_id} no longer holds the lease of graph-tables store "
+            f"{store.root} ({state}); its version is not committed"
         )
 
 
@@ -745,18 +780,10 @@ def _entry(
         ).fetchone()[0]
     )
     return {
-        "files": [TableFile(path=part, rows=rows, sha256=_sha256(path))],
+        "files": [TableFile(path=part, rows=rows, sha256=file_digest(path))],
         "rows": rows,
         "columns": _typed_columns(columns),
     }
-
-
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as source:
-        while block := source.read(1 << 20):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 # -- the run ----------------------------------------------------------------------
@@ -780,9 +807,8 @@ def emit_version(
     *kind* names the run, a bulk ingestion or a database export. A finished
     run returns the version it committed.
     """
-    if ledger.has(Phase.TABLED) or store.files.read_text(
-        TablesLayout.snapshot_file(plan.snapshot_id)
-    ):
+    current = store.catalog()
+    if plan.snapshot_id in current.versions:
         # Committed already: a run resumed after its commit.
         ledger.mark(Phase.TABLED)
         return store.snapshot(plan.snapshot_id)
@@ -795,7 +821,15 @@ def emit_version(
         pinned.finish_init()
     write_tables(pinned, staging_dir, ledger, store, plan, counts)
     manifest = commit_version(
-        base, pinned, store, plan, counts, scope, staging_dir, kind=kind
+        base,
+        pinned,
+        store,
+        plan,
+        counts,
+        scope,
+        staging_dir,
+        checked_at=current.seq,
+        kind=kind,
     )
     ledger.mark(Phase.TABLED)
     return manifest

@@ -2,8 +2,8 @@
 
 Point an ingestion at a graph-tables store as its target. GraFlo writes the
 graph as a new **version** of the store: one Parquet table per vertex type and
-one per edge, plus a `snapshot.yaml` that names them. Any engine that reads
-Parquet can query the tables without GraFlo.
+one per edge, plus a `snapshot.yaml` that names them and their key columns.
+Any engine that reads Parquet can query the tables without GraFlo.
 
 It needs the `bulk` extra:
 
@@ -38,11 +38,11 @@ GraphEngine().define_and_ingest(
 ```
 
 Defining the schema writes an empty version; each ingestion after it writes
-one version on the latest. Both modes write the same version:
+one version on the head, the latest version. Both modes write the same version:
 
 - **Upsert** (the default) stages each batch as it is cast. Reads made during
-  the run, such as lookups of stored vertices, see the latest version with the
-  run's own writes over it. A write that names a `merge: union` field in its
+  the run, such as lookups of stored vertices, see the head with the run's own
+  writes over it. A write that names a `merge: union` field in its
   `union_fields` joins its members to what the store holds; one that leaves it
   out, such as a relabel, replaces them.
 - **Bulk** (`--bulk --staging-dir DIR`, `mode="bulk"`) casts first and folds
@@ -62,41 +62,84 @@ edges go with it.
 
 A version is the whole graph: its parent plus the run, merged as an upsert
 merges them (the latest value per field wins, `merge: union` fields
-accumulate). Tables the run does not touch keep the parent's files.
-`--rebuild` (`rebuild=True`) writes a version with no parent, holding this run
-alone. A run whose schema gives other tables than the latest version's
+accumulate). Tables the run does not touch keep the parent's files, and so
+do the vertex tables a run read only to find the endpoints of the edges it
+wrote. `--rebuild` (`rebuild=True`) writes a version with no parent, holding
+this run alone. A run whose schema gives other tables than the head's
 (another field, type or identity) needs it; a change to how a database stores
 them, such as an index, does not.
 
 ```
 /data/graph/
   store.yaml
-  runs/lock.yaml         # held while a run writes
+  catalog/00000000000000000003.yaml   # the live versions and the head
+  runs/lock.yaml                      # the lease of the run writing
   snapshots/20261202T101500Z-3f9a/
-    snapshot.yaml        # written last: a version without it does not exist
+    snapshot.yaml        # tables, files, rows, key columns and column types
     schema.yaml          # the schema the tables were written under, as authored
     vertices/Person/part-00000.parquet
     edges/Person__lives_in__City/part-00000.parquet
 ```
 
-`snapshot.yaml` lists each table's files, row count and column types, the
-parent version, and what the run covered. Its column types are the version's
-only record of types: a field `schema.yaml` leaves untyped has its inferred
-type there.
+A version exists once a catalog entry lists it. Every change to the store's
+versions (a commit, a drop, a garbage collection) adds the next entry, which
+lists the live versions in the order they were committed; the last is the
+head. A `snapshot.yaml` no entry lists was left by a run that never committed.
+
+`snapshot.yaml` lists each table's files, row count and column types, its key
+columns, the parent version, and what the run covered. A vertex table's `key`
+names its identity columns; an edge table's `source_key` and `target_key`
+name the columns that hold its endpoints' keys, in the order of their
+tables' `key`, and its `key` adds the edge's own identity fields. Its column
+types are the version's only record of types: a field `schema.yaml` leaves
+untyped has its inferred type there.
+
+A GraFlo reads a store whose files carry fields it does not know, as a later
+GraFlo of the same format (`graflo-tables/1`) may add, and refuses another
+format, naming it.
 
 ## Can two runs write at once?
 
-No. A run holds `runs/lock.yaml` while it writes, and another run into the
-same store is refused, naming the run, host and process that hold it. A run
-whose parent is no longer the latest version is refused too, when it takes
-the lock and again when it commits; run it again to write on the new latest.
-A run that fails releases the lock. A store written by a process that died
-stays locked; once that process is gone, clear the lock with the run id the
-refusal names:
+No. A run holds a lease on the store, `runs/lock.yaml`, while it writes, and
+another run into the same store is refused, naming the run, host and process
+that hold it and when the lease ends. The run renews its lease every third of
+its term (`lease_seconds` of the connection, five minutes by default), so the
+lease of a process that died ends by itself and the next run takes the store.
+
+A run commits by adding a catalog entry, which is refused if the head is no
+longer the version the run was planned on: run it again to write on the new
+head. A run that lost its lease is refused too. A run that fails releases the
+lease. To free a store sooner than the lease ends, once the process holding it
+is gone, clear it with the run id the refusal names:
 
 ```bash
 uv run graflo tables unlock /data/graph --run 20261202T101500Z-3f9a
 ```
+
+## How do I list, drop and clean up versions?
+
+```bash
+uv run graflo tables list /data/graph            # live versions; * marks the head
+uv run graflo tables drop /data/graph --keep 5   # or name the versions to drop
+uv run graflo tables gc /data/graph              # --dry-run lists first
+uv run graflo tables verify /data/graph          # --digests also hashes every part
+```
+
+- `drop` removes versions from the catalog and deletes no file, since a later
+  version may use a dropped one's tables. It never drops the head. A version
+  a database holds (its watermark names it) is refused unless you give
+  `--forget-targets`, which forgets what that database holds; `--keep N`
+  keeps such versions besides the newest N.
+- `gc` deletes the files under `snapshots/` that no live version uses. It
+  takes the store's lease, so it is refused while a run writes. A stopped run
+  whose files it deleted writes them again when it resumes.
+- `verify` checks the catalog, every live version's `snapshot.yaml` and
+  `schema.yaml`, each part's row count and column types from its Parquet
+  footer, and that every watermark names a live version. It exits 1, listing
+  what is wrong. `--digests` hashes every part as well, which reads the whole
+  store.
+
+Nothing expires by itself: versions go only when you drop them.
 
 A store written by an earlier GraFlo as a directory of JSON Lines chunks
 (with an `INDEX.json`) is refused; ingest the source again into a new store.
@@ -111,14 +154,13 @@ uv run graflo tables load /data/graph --target-path neo4j.yaml \
 `--bulk` loads an empty target through its bulk writer, which defines the
 schema; giving the same staging directory again resumes a stopped load.
 Without `--bulk` the rows are upserted into a target whose schema is already
-defined. The latest version is loaded unless you name one after the root.
+defined. The head is loaded unless you name a version after the root.
 
-From Python:
+From Python, every command has a method on `GraphEngine().tables(root)`:
 
 ```python
-GraphEngine().load_version(
-    "/data/graph", neo4j_config, mode="bulk", staging_dir="/data/staging/load-1"
-)
+tables = GraphEngine().tables("/data/graph")
+tables.load(neo4j_config, mode="bulk", staging_dir="/data/staging/load-1")
 ```
 
 The load writes under the version's own schema, with its column types. To store the tables
@@ -142,7 +184,7 @@ uv run graflo tables apply /data/graph --target-path neo4j.yaml
 ```
 
 Apply writes only what changed between the version the store records the
-database holds and the one you name (the latest by default): it upserts the
+database holds and the one you name (the head by default): it upserts the
 inserted and updated rows as the new version holds them, then deletes the
 edges and vertices the new version lacks. A field the new version clears is
 cleared in the database, and a `merge: union` list is written whole. The store
@@ -160,7 +202,7 @@ version to bring the store back in step.
 From Python:
 
 ```python
-GraphEngine().apply_version("/data/graph", neo4j_config)
+GraphEngine().tables("/data/graph").apply(neo4j_config)
 ```
 
 To keep a database in step with a store, ingest into the store, then apply
@@ -212,15 +254,20 @@ property graph. For DuckDB with the DuckPGQ extension:
 uv run graflo tables ddl /data/graph --dialect duckpgq > mount.sql
 ```
 
-`mount.sql` creates one view per table over its Parquet files, then
-`CREATE PROPERTY GRAPH`. Load the extension first (`INSTALL duckpgq FROM
-community; LOAD duckpgq;`), run the file, and query:
+`mount.sql` creates one DuckDB table per table from its Parquet files, then
+`CREATE PROPERTY GRAPH`. DuckPGQ builds a graph over tables, not views, so the
+rows are copied into DuckDB: for a large version, run the file into a database
+file (`duckdb graph.db < mount.sql`). Load the extension first (`INSTALL
+duckpgq FROM community; LOAD duckpgq;`), run the file, and query:
 
 ```sql
 FROM GRAPH_TABLE (mygraph
-  MATCH (p:Person)-[e:lives_in]->(c:City)
+  MATCH (p:Person)-[e:Person__lives_in__City]->(c:City)
   COLUMNS (p.name, c.label));
 ```
+
+DuckPGQ requires every label to be unique, so an edge's label there is its
+table name.
 
 For BigQuery, copy the store to Cloud Storage and name the dataset:
 
@@ -230,16 +277,17 @@ uv run graflo tables ddl /data/graph --dialect bigquery \
 ```
 
 It creates one external table per table over the copied files, then the
-graph. In both dialects:
+graph. An edge's label there is its relation (its table name when it has
+none), so edge tables of one relation share a label. They list the same
+properties, with a typed null where a table lacks one, and a label whose
+tables give one property two types is refused.
+
+In both dialects:
 
 - the graph is named after the schema unless you give `--graph`;
-- a vertex type's label is its name, and an edge's label is its relation (its
-  table name when it has none);
+- a vertex type's label is its name;
 - properties are the declared fields, while `_key`, `_hash` and the endpoint
   columns stay plain columns;
-- tables that share a label list the same properties, with a typed null where
-  a table lacks one, and a label whose tables give one property two types is
-  refused;
 - a type the schema declares but no run wrote is mounted as an empty table.
 
 `--location` also points DuckDB at a copied store.
@@ -309,8 +357,9 @@ uv run graflo tables load s3://lake/graph --target-path neo4j.yaml \
   which it downloads on first use; on a host without network access, install
   it beforehand (`INSTALL httpfs`).
 - A run writes each Parquet file in its staging directory, uploads it whole
-  and keeps the local copy; `snapshot.yaml` is uploaded last and commits the
-  version.
+  and keeps the local copy; a catalog entry, created by a conditional put,
+  commits the version. The store needs an S3 service that honours
+  `If-None-Match` on a put.
 - Staging directories, `diff --out` and `bundle --out` stay local
   directories. An upsert run into an `s3://` store stages in a temporary
   directory unless the connection names a `staging_dir`.

@@ -7,7 +7,9 @@ to the root: a version may reference its parent's files.
 ::
 
     <root>/store.yaml
-    <root>/snapshots/<id>/snapshot.yaml      written last; commits the version
+    <root>/catalog/<seq>.yaml                the live versions; an entry per change
+    <root>/runs/lock.yaml                    the writer's lease
+    <root>/snapshots/<id>/snapshot.yaml      live once a catalog entry names it
     <root>/snapshots/<id>/schema.yaml
     <root>/snapshots/<id>/vertices/<Vertex>/part-00000.parquet
     <root>/snapshots/<id>/edges/<source>__<relation>__<target>/part-00000.parquet
@@ -25,6 +27,7 @@ from pathlib import Path
 from graflo.architecture.graph_types.identifiers import EdgeId, serialize_edge_key
 
 STORE_FILE = "store.yaml"
+CATALOG_DIR = "catalog"
 SNAPSHOT_FILE = "snapshot.yaml"
 SCHEMA_FILE = "schema.yaml"
 SNAPSHOTS_DIR = "snapshots"
@@ -148,6 +151,12 @@ class TablesLayout:
     @classmethod
     def edge_part(cls, snapshot_id: str, edge_id: EdgeId, part: int) -> str:
         return f"{cls.edge_dir(snapshot_id, edge_id)}/{part_name(part)}"
+
+    @staticmethod
+    def catalog_file(seq: int) -> str:
+        if seq < 0:
+            raise ValueError(f"catalog entry {seq} is negative")
+        return f"{CATALOG_DIR}/{seq:020d}.yaml"
 
     @staticmethod
     def target_file(target_id: str) -> str:

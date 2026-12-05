@@ -187,7 +187,7 @@ def test_a_declared_table_no_run_wrote_is_mounted_empty(tmp_path: Path) -> None:
     del snapshot.edges["Person__knows__Person"]
     store.write_text(store.layout.snapshot_file(snapshot_id), snapshot.dumps())
     text = version_ddl(store, snapshot_id, "duckpgq")
-    assert 'LABEL "knows"' in text
+    assert 'LABEL "Person__knows__Person"' in text
     con = duckdb.connect()
     _mount(con, text)
     (rows,) = con.execute(
@@ -216,7 +216,7 @@ def test_duckpgq_answers_a_one_hop_query_per_label(version) -> None:
     snapshot = store.snapshot(snapshot_id)
     for name, table in snapshot.edges.items():
         query = (
-            f"FROM GRAPH_TABLE (travel MATCH (a:{table.source})-[e:{table.relation}]->"
+            f"FROM GRAPH_TABLE (travel MATCH (a:{table.source})-[e:{name}]->"
             f"(b:{table.target}) COLUMNS (a.{_first_identity(table.source)}))"
         )
         (rows,) = con.execute(f"SELECT count(*) FROM ({query})").fetchone() or (None,)
@@ -246,6 +246,21 @@ def test_a_label_giving_one_property_two_types_is_refused(tmp_path: Path) -> Non
     steps[-1]["edge"]["properties"] = ["gate", "since"]
     store, snapshot_id = _emit(tmp_path, config)
     with pytest.raises(ValueError, match=r"label 'located_in': property 'since'"):
+        version_ddl(store, snapshot_id, "bigquery", location="gs://b/g", dataset="ds")
+    # DuckPGQ labels each edge table by its own name, so no label is shared.
+    assert 'LABEL "Flight__located_in__City"' in version_ddl(
+        store, snapshot_id, "duckpgq"
+    )
+
+
+def test_duckpgq_refuses_tables_whose_names_differ_only_in_case(
+    tmp_path: Path,
+) -> None:
+    config = copy.deepcopy(MANIFEST)
+    vertices = config["schema"]["core_schema"]["vertex_config"]["vertices"]
+    vertices.append({"name": "city", "properties": ["cid"], "identity": ["cid"]})
+    store, snapshot_id = _emit(tmp_path, config)
+    with pytest.raises(ValueError, match="'City' and 'city' differ only in case"):
         version_ddl(store, snapshot_id, "duckpgq")
 
 

@@ -44,6 +44,7 @@ from graflo.architecture.tables.layout import edge_table_name, vertex_table_name
 from graflo.architecture.tables.manifest import RunScope, SnapshotManifest
 from graflo.connections.onto import DBConfig
 from graflo.hq.bulk.stage import Stager
+from graflo.hq.tables.lock import LEASE_SECONDS
 from graflo.hq.tables.store import TablesStore, target_identity
 from graflo.hq.write_prepare import (
     WriteContext,
@@ -310,6 +311,7 @@ def export_version(
     staging_dir: Path,
     *,
     page_size: int = 10_000,
+    lease_seconds: float = LEASE_SECONDS,
 ) -> SnapshotManifest:
     """Write what database *source* holds as a new version; record that it holds it.
 
@@ -334,6 +336,7 @@ def export_version(
         kind="export",
         scope=RunScope(sources={"database": [identity.target_id()]}),
         types_from=_held_version(schema, store, source),
+        lease_seconds=lease_seconds,
     ) as writer:
         writer.fill(_DatabaseSource(schema, source, page_size))
         manifest = writer.commit()

@@ -29,9 +29,8 @@ from graflo import GraphEngine
 from graflo.connections import Neo4jConfig
 
 engine = GraphEngine()
-version = engine.export_version(
-    "artifacts/plant-graph", Neo4jConfig.from_env(), "artifacts/staging/export-1"
-)
+tables = engine.tables("artifacts/plant-graph")
+version = tables.export(Neo4jConfig.from_env(), "artifacts/staging/export-1")
 ```
 
 This reads the schema and then each type a page at a time, and writes them as
@@ -52,10 +51,7 @@ Use it when you want to inspect or transform the graph in code.
 ### 2. Look at what was written
 
 ```python
-from graflo.hq.tables.store import TablesStore
-
-store = TablesStore("artifacts/plant-graph")
-store.versions()  # oldest first; the last is the latest
+tables.versions()  # oldest first; the last is the head
 ```
 
 A version is a set of Parquet files named by its `snapshot.yaml`, so any
@@ -86,14 +82,12 @@ has](graph_tables.md#which-columns-does-a-table-have).
 ```python
 from graflo.connections import ArangoConfig, PostgresConfig
 
-engine.load_version(
-    "artifacts/plant-graph",
+tables.load(
     ArangoConfig.from_env(),
     mode="bulk",
     staging_dir="artifacts/staging/load-arango",
 )
-engine.load_version(
-    "artifacts/plant-graph",
+tables.load(
     PostgresConfig.from_env(),
     mode="bulk",
     staging_dir="artifacts/staging/load-postgres",
@@ -138,6 +132,7 @@ After step 1 or step 4 the store looks like this:
 ```text
 artifacts/plant-graph/
 ├── store.yaml
+├── catalog/                  the live versions and the head
 ├── targets/                  which version each database holds
 └── snapshots/
     └── 20261202T101500Z-3f9a/

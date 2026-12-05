@@ -1,14 +1,15 @@
-"""One writer at a time: the lock of a graph-tables store.
+"""One writer at a time: the lease of a graph-tables store.
 
 A run holds ``runs/lock.yaml`` while it writes a version; a second run is
-refused naming the holder, and a run whose parent is no longer the latest
-version starts again. The lock is taken by an exclusive create, locally and
-on ``s3://`` (a conditional put).
+refused naming the holder, a run whose parent is no longer the head starts
+again, and a lease that expired is taken over. The lock is taken by an
+exclusive create, locally and on ``s3://`` (a conditional put).
 """
 
 from __future__ import annotations
 
-import json
+import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,8 @@ from click.testing import CliRunner
 from graflo.cli.main import graflo as graflo_cli
 from graflo.connections.sources import FilesConnConfig
 from graflo.hq.tables.lock import (
+    LOCK_FILE,
+    Lease,
     StoreLockedError,
     acquire,
     holder,
@@ -159,15 +162,12 @@ def test_the_lock_is_exclusive_on_object_storage(root: FilesConnConfig) -> None:
 def test_a_rebuild_planned_before_a_newer_version_starts_again(
     tmp_path: Path,
 ) -> None:
-    """Its id would sort below the latest, so no reader would ever see it."""
+    """It was planned on a head that is no longer the head."""
     store_path = tmp_path / "store"
     emit_version(store_path, tmp_path / "first")
     store = TablesStore(store_path)
     _stopped(store, tmp_path / "rebuild", rebuild=True)
-    # Planned in an earlier second than the version committed since.
-    plan = tmp_path / "rebuild" / "tables.json"
-    kept = json.loads(plan.read_text())
-    plan.write_text(json.dumps({**kept, "snapshot_id": "20000101T000000Z-0000"}))
+    emit_version(store_path, tmp_path / "meanwhile")
 
     with pytest.raises(ValueError, match="moved on"):
         VersionWriter(
@@ -192,9 +192,72 @@ def test_a_run_whose_lock_was_cleared_does_not_commit(tmp_path: Path) -> None:
     unlock(store, run.id)
     acquire(store, "next-run")
 
-    with pytest.raises(ValueError, match="no longer holds the lock"):
+    with pytest.raises(ValueError, match="no longer holds the lease"):
         run.commit()
 
     assert store.versions() == before
+    held = holder(store)
+    assert held is not None and held.run == "next-run"
+
+
+def _expire(store: TablesStore) -> None:
+    held = holder(store)
+    assert held is not None
+    past = datetime.now(UTC) - timedelta(seconds=1)
+    store.files.write_text(
+        LOCK_FILE, held.model_copy(update={"expires_at": past}).dumps()
+    )
+
+
+def test_an_expired_lease_is_taken_over(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    acquire(store, "dead-run", lease_seconds=60)
+    _expire(store)
+
+    taken = acquire(store, "next-run")
+
+    assert taken.run == "next-run" and not taken.expired()
+    assert holder(store) == taken
+
+
+def test_a_run_whose_lease_expired_and_was_taken_does_not_commit(
+    tmp_path: Path,
+) -> None:
+    store_path = tmp_path / "store"
+    emit_version(store_path, tmp_path / "first")
+    store = TablesStore(store_path)
+    before = store.versions()
+    run = VersionWriter(store, manifest().require_schema(), lease_seconds=3600)
+    _expire(store)
+    acquire(store, "next-run")
+
+    with pytest.raises(ValueError, match="no longer holds the lease"):
+        run.commit()
+
+    assert store.versions() == before
+
+
+def test_a_live_run_renews_its_lease(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    with Lease(store, "busy-run", lease_seconds=0.6) as lease:
+        first = holder(store)
+        assert first is not None
+        time.sleep(1.0)  # past the first term: renewed twice by now
+        renewed = holder(store)
+        assert renewed is not None and renewed.expires_at > first.expires_at
+        assert lease.held()
+    assert holder(store) is None
+
+
+def test_a_lease_taken_over_is_known_lost(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    lease = Lease(store, "slow-run", lease_seconds=0.6)
+    try:
+        unlock(store, "slow-run")
+        acquire(store, "next-run")
+        time.sleep(0.5)  # a beat finds another run holding it
+        assert lease.lost and not lease.held()
+    finally:
+        lease.release()
     held = holder(store)
     assert held is not None and held.run == "next-run"

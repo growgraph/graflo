@@ -1,7 +1,9 @@
-"""The ``store.yaml``, ``snapshot.yaml`` and watermark models of a graph-tables store.
+"""The ``store.yaml``, catalog, ``snapshot.yaml`` and watermark models of a graph-tables store.
 
-A version (snapshot) holds the whole graph: one table per vertex type and one
-per edge. Its ``snapshot.yaml`` names every table's files, row counts and
+The catalog (``catalog/<seq>.yaml``) says which versions exist: each change
+to the store's versions (a commit, a drop, a garbage collection) creates the
+next entry, which lists every live version and the head. A version (snapshot)
+holds the whole graph: one table per vertex type and one per edge. Its ``snapshot.yaml`` names every table's files, row counts and
 column types; a table the run did not touch keeps its parent's file entries,
 so the paths are relative to the store root, not to the version. A watermark
 (``targets/<target-id>.yaml``) records which version a database holds. A
@@ -12,12 +14,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import UTC, datetime
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
 import yaml
+from pydantic import AfterValidator, ConfigDict, field_validator, model_validator
 from pydantic import Field as PydanticField
-from pydantic import field_validator, model_validator
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.schema.vertex import IdentityMode
@@ -28,16 +31,112 @@ from graflo.architecture.tables.layout import (
 from graflo.architecture.tables.types import ColumnType
 
 FORMAT = "graflo-tables/1"
-FormatId = Literal["graflo-tables/1"]
+_FORMAT_RE = re.compile(r"^graflo-tables/(\d+)$")
 
 
-class StoreManifest(ConfigBaseModel):
+def _check_format(value: str) -> str:
+    """*value*, a format this GraFlo reads: ``graflo-tables/1``.
+
+    Raises:
+        ValueError: A newer major version, named, or not a graph-tables format.
+    """
+    match = _FORMAT_RE.fullmatch(value)
+    if match is None:
+        raise ValueError(f"{value!r} is not a graph-tables format")
+    if value != FORMAT:
+        raise ValueError(
+            f"written in format {value}, which this GraFlo does not read (it "
+            f"reads {FORMAT}); use a GraFlo that reads {value}"
+        )
+    return value
+
+
+FormatId = Annotated[str, AfterValidator(_check_format)]
+
+
+class StoredModel(ConfigBaseModel):
+    """A model of a file in the store.
+
+    Fields a later GraFlo adds within a format version are ignored on reading,
+    so an older GraFlo reads the store; a new major version is refused.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+
+class StoreManifest(StoredModel):
     """``store.yaml``: the store's format, nothing that must be kept in step."""
 
     format: FormatId = FORMAT
 
 
-class TableFile(ConfigBaseModel):
+CatalogChange = Literal["create", "commit", "drop", "gc"]
+
+
+class CatalogEntry(StoredModel):
+    """``catalog/<seq>.yaml``: the store's live versions after one change.
+
+    Entries are created exclusively, in sequence, so of two changes made on
+    the same entry exactly one lands; the other re-reads and decides again.
+    """
+
+    format: FormatId = FORMAT
+    seq: int = PydanticField(..., ge=0, description="The entry's place in sequence.")
+    change: CatalogChange
+    subject: list[str] = PydanticField(
+        default_factory=list,
+        description="The versions the change committed or dropped.",
+    )
+    versions: list[str] = PydanticField(
+        default_factory=list,
+        description="Every live version, in the order they were committed.",
+    )
+    head: str | None = PydanticField(
+        default=None,
+        description="The latest version: the last of ``versions``, none when empty.",
+    )
+    last_gc: int | None = PydanticField(
+        default=None,
+        description="The ``seq`` of the latest garbage collection, if any.",
+    )
+    at: datetime
+
+    @field_validator("versions", "subject")
+    @classmethod
+    def _ids(cls, value: list[str]) -> list[str]:
+        for snapshot_id in value:
+            check_snapshot_id(snapshot_id)
+        if len(set(value)) != len(value):
+            raise ValueError("a version is listed twice")
+        return value
+
+    @field_validator("at")
+    @classmethod
+    def _utc(cls, value: datetime) -> datetime:
+        if value.tzinfo is None:
+            raise ValueError("at must carry a time zone")
+        return value.astimezone(UTC)
+
+    @model_validator(mode="after")
+    def _head(self) -> Self:
+        expected = self.versions[-1] if self.versions else None
+        if self.head != expected:
+            raise ValueError(
+                f"head {self.head!r} must be the last live version {expected!r}"
+            )
+        if self.last_gc is not None and self.last_gc > self.seq:
+            raise ValueError(f"last_gc {self.last_gc} is after the entry {self.seq}")
+        return self
+
+    def dumps(self) -> str:
+        return self.to_yaml_str()
+
+    @classmethod
+    def loads(cls, text: str) -> CatalogEntry:
+        return cls.model_validate(yaml.safe_load(text))
+
+
+class TableFile(StoredModel):
     """One Parquet part of a table."""
 
     path: str = PydanticField(..., description="Path relative to the store root.")
@@ -52,7 +151,7 @@ class TableFile(ConfigBaseModel):
         return path
 
 
-class TableEntry(ConfigBaseModel):
+class TableEntry(StoredModel):
     """A table's files, rows and column types."""
 
     files: list[TableFile] = PydanticField(default_factory=list)
@@ -80,17 +179,47 @@ class VertexTable(TableEntry):
     identity: IdentityMode = PydanticField(
         ..., description="The vertex type's identity mode."
     )
+    key: list[str] = PydanticField(
+        ...,
+        description="The columns that identify a vertex, in identity order; "
+        "``_key`` is their typed key.",
+    )
 
 
 class EdgeTable(TableEntry):
-    """One concrete edge's table."""
+    """One concrete edge's table.
+
+    ``source_key`` references the source vertex table's ``key`` column for
+    column, ``target_key`` the target's, as SQL/PGQ's ``SOURCE KEY …
+    REFERENCES`` reads them.
+    """
 
     source: str
     target: str
     relation: str | None = None
+    source_key: list[str] = PydanticField(
+        ..., description="The columns holding the source vertex's key."
+    )
+    target_key: list[str] = PydanticField(
+        ..., description="The columns holding the target vertex's key."
+    )
+    key: list[str] = PydanticField(
+        ...,
+        description="The columns that identify an edge: both endpoints' keys, "
+        "then the edge's own identity fields, which key parallel edges.",
+    )
+
+    @model_validator(mode="after")
+    def _endpoints_in_key(self) -> Self:
+        if self.key[: len(self.source_key) + len(self.target_key)] != [
+            *self.source_key,
+            *self.target_key,
+        ]:
+            raise ValueError("an edge table's key must start with its endpoints' keys")
+        return self
 
 
-class RunScope(ConfigBaseModel):
+class RunScope(StoredModel):
     """What a run covered."""
 
     resources: list[str] = PydanticField(default_factory=list)
@@ -100,14 +229,14 @@ class RunScope(ConfigBaseModel):
     )
 
 
-class RunInfo(ConfigBaseModel):
+class RunInfo(StoredModel):
     """The run that produced a version."""
 
     kind: Literal["bulk", "export", "upsert"]
     scope: RunScope = PydanticField(default_factory=RunScope)
 
 
-class RunCounts(ConfigBaseModel):
+class RunCounts(StoredModel):
     """The fold's rows for the run: staged, after the fold, rejected."""
 
     staged: int = PydanticField(..., ge=0)
@@ -115,7 +244,7 @@ class RunCounts(ConfigBaseModel):
     rejected: int = PydanticField(..., ge=0)
 
 
-class SnapshotManifest(ConfigBaseModel):
+class SnapshotManifest(StoredModel):
     """``snapshot.yaml``: one version of the graph, written last to commit it."""
 
     format: FormatId = FORMAT
@@ -177,7 +306,7 @@ class SnapshotManifest(ConfigBaseModel):
         return [file for table in tables for file in table.files]
 
 
-class TargetIdentity(ConfigBaseModel):
+class TargetIdentity(StoredModel):
     """A database a version is loaded into, named without credentials."""
 
     db_type: str
@@ -205,7 +334,7 @@ class TargetIdentity(ConfigBaseModel):
         return hashlib.sha256(payload.encode()).hexdigest()[:16]
 
 
-class TargetWatermark(ConfigBaseModel):
+class TargetWatermark(StoredModel):
     """``targets/<target-id>.yaml``: the version a database holds after a load or an export."""
 
     format: FormatId = FORMAT
@@ -247,7 +376,7 @@ class TargetWatermark(ConfigBaseModel):
         return cls.model_validate(yaml.safe_load(text))
 
 
-class TableChanges(ConfigBaseModel):
+class TableChanges(StoredModel):
     """What changed in one table between two versions, by ``_key`` and ``_hash``."""
 
     inserted: int = PydanticField(default=0, ge=0)
@@ -263,7 +392,7 @@ class TableChanges(ConfigBaseModel):
         return self.inserted + self.updated + self.deleted
 
 
-class VersionDiff(ConfigBaseModel):
+class VersionDiff(StoredModel):
     """``diff.yaml``: what changed from version *a* to version *b*, per table."""
 
     format: FormatId = FORMAT

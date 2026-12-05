@@ -27,8 +27,10 @@ def main(root: Path) -> None:
     """Replace the graph in ArangoDB with the latest version stored in ROOT."""
     target = ArangoConfig.from_docker_env()
     with tempfile.TemporaryDirectory() as staging:
-        version = GraphEngine().load_version(
-            root, target, mode="bulk", staging_dir=staging, recreate_schema=True
+        version = (
+            GraphEngine()
+            .tables(root)
+            .load(target, mode="bulk", staging_dir=staging, recreate_schema=True)
         )
     click.echo(f"Loaded version {version} of {root} into ArangoDB")
 

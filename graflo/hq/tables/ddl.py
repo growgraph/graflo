@@ -3,19 +3,23 @@
 The statements let an engine query a version as a graph with no GraFlo
 installed (ISO/IEC 9075-16:2023, as DuckPGQ and BigQuery implement it):
 
-- **duckpgq**: one view per table over its Parquet files (``read_parquet``),
-  then the graph. The DuckPGQ extension must be loaded first.
+- **duckpgq**: one DuckDB table per table, read from its Parquet files
+  (``read_parquet``), then the graph. DuckPGQ builds a graph over tables
+  only, not views, so the rows are copied into the DuckDB database. The
+  DuckPGQ extension must be loaded first.
 - **bigquery**: one external table per table over its Parquet files in Cloud
   Storage, then the graph, in one dataset.
 
 Each vertex type is a vertex table keyed by its identity columns, labelled by
 its name. Each edge is an edge table whose ``_src_<f>`` and ``_dst_<f>``
-columns reference its endpoints' identity columns, labelled by its relation,
-or by its table name when it has none. Properties are the declared fields;
-``_key``, ``_hash`` and the endpoint columns stay columns of the tables.
-Tables sharing a label expose the same properties, as BigQuery requires: a
-property one of them lacks is a typed null there. File paths are the store's
-relative paths under *location*, so a copied store mounts where it now lives.
+columns reference its endpoints' identity columns. In BigQuery an edge table
+is labelled by its relation, or by its table name when it has none, and tables
+sharing a label expose the same properties: a property one of them lacks is a
+typed null there. DuckPGQ requires every label to be unique, so there an edge
+table is labelled by its table name (``Person__knows__Person``). Properties
+are the declared fields; ``_key``, ``_hash`` and the endpoint columns stay
+columns of the tables. File paths are the store's relative paths under
+*location*, so a copied store mounts where it now lives.
 """
 
 from __future__ import annotations
@@ -32,7 +36,12 @@ from graflo.architecture.tables.contract import (
     TablesContract,
     tables_contract,
 )
-from graflo.architecture.tables.manifest import SnapshotManifest, TableEntry
+from graflo.architecture.tables.manifest import (
+    EdgeTable,
+    SnapshotManifest,
+    TableEntry,
+    VertexTable,
+)
 from graflo.architecture.tables.types import bigquery_type, duckdb_type
 from graflo.hq.tables.store import TablesStore
 
@@ -99,9 +108,10 @@ def version_ddl(
         dataset: BigQuery only: the dataset the tables and the graph go in.
 
     Raises:
-        ValueError: An unknown dialect; BigQuery without a dataset or a
-            ``gs://`` location; a column name BigQuery reserves; or tables
-            sharing a label that give one property two types.
+        ValueError: An unknown dialect; for DuckPGQ, two tables whose names
+            differ only in case; for BigQuery, no dataset or no ``gs://``
+            location, a column name it reserves, or tables sharing a label
+            that give one property two types.
     """
     if dialect not in DIALECTS:
         raise ValueError(f"unknown dialect {dialect!r}; one of {', '.join(DIALECTS)}")
@@ -110,9 +120,10 @@ def version_ddl(
     root = (location or str(store.root)).rstrip("/")
     name = graph or schema.metadata.name
     elements = _elements(snapshot, tables_contract(schema))
-    _pad_shared_labels(elements)
     if dialect == "duckpgq":
+        _label_by_table(elements)
         return _duckpgq(elements, root, name)
+    _pad_shared_labels(elements)
     if dataset is None:
         raise ValueError("BigQuery needs the dataset its tables and graph go in")
     if not root.startswith("gs://"):
@@ -141,7 +152,7 @@ def _elements(snapshot: SnapshotManifest, contract: TablesContract) -> list[_Ele
                 table=name,
                 entry=entry,
                 label=table.vertex,
-                key=list(table.identity),
+                key=entry.key if isinstance(entry, VertexTable) else table.identity,
                 properties=_properties(table.columns, entry),
             )
         )
@@ -155,20 +166,44 @@ def _elements(snapshot: SnapshotManifest, contract: TablesContract) -> list[_Ele
         if name not in snapshot.edges
     ]
     for name, entry, table in edge_tables:
-        source = [SOURCE_PREFIX + f for f in table.source_identity]
-        target = [TARGET_PREFIX + f for f in table.target_identity]
+        # A written table names its keys; a declared one no run wrote takes
+        # them from the contract.
+        if isinstance(entry, EdgeTable):
+            source, target, key = entry.source_key, entry.target_key, entry.key
+        else:
+            source = [SOURCE_PREFIX + f for f in table.source_identity]
+            target = [TARGET_PREFIX + f for f in table.target_identity]
+            key = [*source, *target, *table.identity]
         elements.append(
             _Element(
                 table=name,
                 entry=entry,
                 label=table.relation or name,
-                key=[*source, *target, *table.identity],
+                key=list(key),
                 properties=_properties(table.columns, entry),
-                source=_Endpoint(table.source, source, list(table.source_identity)),
-                target=_Endpoint(table.target, target, list(table.target_identity)),
+                source=_Endpoint(
+                    table.source,
+                    list(source),
+                    _referenced(vertex_entries, contract, table.source),
+                ),
+                target=_Endpoint(
+                    table.target,
+                    list(target),
+                    _referenced(vertex_entries, contract, table.target),
+                ),
             )
         )
     return elements
+
+
+def _referenced(
+    vertex_entries: dict[str, TableEntry], contract: TablesContract, vertex: str
+) -> list[str]:
+    """The key columns of the vertex table an edge's endpoint references."""
+    entry = vertex_entries.get(vertex)
+    if isinstance(entry, VertexTable):
+        return list(entry.key)
+    return list(contract.vertices[vertex].identity)
 
 
 def _properties(columns: list[Column], entry: TableEntry) -> list[str]:
@@ -184,6 +219,25 @@ def _empty(columns: list[Column]) -> TableEntry:
     return TableEntry(
         rows=0, columns={c.name: c.type for c in columns if c.type is not None}
     )
+
+
+def _label_by_table(elements: list[_Element]) -> None:
+    """Label every element by its table name, unique as DuckPGQ requires.
+
+    DuckPGQ compares labels, like DuckDB names, without case.
+
+    Raises:
+        ValueError: Two table names differ only in case.
+    """
+    seen: dict[str, str] = {}
+    for element in elements:
+        other = seen.setdefault(element.table.casefold(), element.table)
+        if other != element.table:
+            raise ValueError(
+                f"tables {other!r} and {element.table!r} differ only in case; "
+                "DuckDB names and DuckPGQ labels ignore case"
+            )
+        element.label = element.table
 
 
 def _pad_shared_labels(elements: list[_Element]) -> None:
@@ -225,7 +279,7 @@ def _duckpgq(elements: list[_Element], root: str, graph: str) -> str:
     ]
     for element in elements:
         lines.append(
-            f"CREATE OR REPLACE VIEW {q(element.table)} AS "
+            f"CREATE OR REPLACE TABLE {q(element.table)} AS "
             + _duckdb_source(element.entry, root, q)
             + ";"
         )

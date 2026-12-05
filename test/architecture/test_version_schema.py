@@ -72,7 +72,12 @@ def _snapshot(schema: Schema, types: dict[str, dict[str, str]]) -> SnapshotManif
             "schema_hash": "0" * 64,
             "run": {"kind": "bulk"},
             "vertices": {
-                n: {"identity": t.identity_mode, "rows": 0, "columns": columns(n, t)}
+                n: {
+                    "identity": t.identity_mode,
+                    "key": t.identity,
+                    "rows": 0,
+                    "columns": columns(n, t),
+                }
                 for n, t in contract.vertices.items()
             },
             "edges": {
@@ -80,6 +85,13 @@ def _snapshot(schema: Schema, types: dict[str, dict[str, str]]) -> SnapshotManif
                     "source": t.source,
                     "target": t.target,
                     "relation": t.relation,
+                    "source_key": [f"_src_{f}" for f in t.source_identity],
+                    "target_key": [f"_dst_{f}" for f in t.target_identity],
+                    "key": [
+                        *(f"_src_{f}" for f in t.source_identity),
+                        *(f"_dst_{f}" for f in t.target_identity),
+                        *t.identity,
+                    ],
                     "rows": 0,
                     "columns": columns(n, t),
                 }

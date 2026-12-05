@@ -15,6 +15,7 @@ connection; they are never written to the store.
 
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 from typing import Any, Protocol
@@ -52,6 +53,18 @@ class StoreFiles(Protocol):
 
     def delete(self, relative: str) -> None:
         """Remove *relative*; nothing when there is no such file."""
+        ...
+
+    def exists(self, relative: str) -> bool:
+        """Whether the file *relative* exists."""
+        ...
+
+    def digest(self, relative: str) -> str:
+        """The SHA-256 of *relative*'s bytes, hex.
+
+        Raises:
+            FileNotFoundError: There is no such file.
+        """
         ...
 
     def list_files(self, relative_dir: str) -> list[str]:
@@ -121,7 +134,22 @@ class LocalFiles:
         return True
 
     def delete(self, relative: str) -> None:
-        self._path(relative).unlink(missing_ok=True)
+        path = self._path(relative)
+        path.unlink(missing_ok=True)
+        # Directories left empty go too, up to the root.
+        parent = path.parent
+        while parent != self.directory and self.directory in parent.parents:
+            try:
+                parent.rmdir()
+            except OSError:
+                break
+            parent = parent.parent
+
+    def exists(self, relative: str) -> bool:
+        return self._path(relative).is_file()
+
+    def digest(self, relative: str) -> str:
+        return file_digest(self._path(relative))
 
     def list_files(self, relative_dir: str) -> list[str]:
         base = self._path(relative_dir)
@@ -215,6 +243,27 @@ class S3Files:
     def delete(self, relative: str) -> None:
         self._client.delete_object(Bucket=self.bucket, Key=self._key(relative))
 
+    def exists(self, relative: str) -> bool:
+        try:
+            self._client.head_object(Bucket=self.bucket, Key=self._key(relative))
+        except self._client.exceptions.ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") in ("404", "NoSuchKey"):
+                return False
+            raise
+        return True
+
+    def digest(self, relative: str) -> str:
+        try:
+            response = self._client.get_object(
+                Bucket=self.bucket, Key=self._key(relative)
+            )
+        except self._client.exceptions.NoSuchKey:
+            raise FileNotFoundError(f"{self.url(relative)} does not exist") from None
+        digest = hashlib.sha256()
+        for block in response["Body"].iter_chunks(1 << 20):
+            digest.update(block)
+        return digest.hexdigest()
+
     def _keys(self, prefix: str, *, limit: int | None = None) -> list[str]:
         paginator = self._client.get_paginator("list_objects_v2")
         options: dict[str, Any] = {"Bucket": self.bucket, "Prefix": prefix}
@@ -283,6 +332,15 @@ class S3Files:
         return f"CREATE OR REPLACE TEMPORARY SECRET graflo_tables ({body})"
 
 
+def file_digest(path: Path) -> str:
+    """The SHA-256 of the local file *path*'s bytes, hex."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as source:
+        while block := source.read(1 << 20):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def store_files(root: str | Path | FilesConnConfig) -> StoreFiles:
     """The files of the store at *root*: a local directory, an ``s3://`` URL or a files connection.
 
@@ -307,4 +365,4 @@ def _literal(text: str) -> str:
     return "'" + text.replace("'", "''") + "'"
 
 
-__all__ = ["LocalFiles", "S3Files", "StoreFiles", "store_files"]
+__all__ = ["LocalFiles", "S3Files", "StoreFiles", "file_digest", "store_files"]

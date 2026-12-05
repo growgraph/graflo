@@ -464,15 +464,24 @@ def test_a_weighted_edge_writes_its_weight_column(
 # -- the neutral flavor ---------------------------------------------------------------
 
 
+def _example_manifests_with_a_schema() -> list[Path]:
+    """The shipped manifests that hold a schema; a bindings-only one has none to stage."""
+    return sorted(
+        p
+        for p in EXAMPLES.glob("*/manifest*.yaml")
+        if GraphManifest.from_config(yaml.safe_load(p.read_text())).graph_schema
+        is not None
+    )
+
+
 @pytest.mark.parametrize(
-    "path", sorted(EXAMPLES.glob("*/manifest*.yaml")), ids=lambda p: p.parent.name
+    "path", _example_manifests_with_a_schema(), ids=lambda p: p.parent.name
 )
 def test_the_neutral_flavor_keeps_every_logical_name(path: Path) -> None:
     """A version is database-neutral: staging under its flavor renames nothing."""
-    manifest = GraphManifest.from_config(yaml.safe_load(path.read_text()))
-    if manifest.graph_schema is None:
-        pytest.skip("no schema")
-    schema = manifest.require_schema()
+    schema = GraphManifest.from_config(
+        yaml.safe_load(path.read_text())
+    ).require_schema()
     schema.db_profile.db_flavor = NEUTRAL_FLAVOR
     schema.finish_init()
     ctx = WriteContext.for_flavor(schema, NEUTRAL_FLAVOR)

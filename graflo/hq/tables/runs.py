@@ -19,6 +19,7 @@ from graflo.architecture.schema.document import Schema
 from graflo.architecture.tables.contract import tables_contract
 from graflo.architecture.tables.manifest import RunScope
 from graflo.connections.bulk import BulkConfig
+from graflo.hq.tables.lock import LEASE_SECONDS
 from graflo.hq.tables.store import TablesStore
 from graflo.hq.tables.writer import VersionWriter
 
@@ -59,6 +60,7 @@ class RunRegistry:
         staging_dir: Path | None = None,
         bulk: BulkConfig | None = None,
         bulk_load: bool = False,
+        lease_seconds: float = LEASE_SECONDS,
     ) -> None:
         """Begin an explicit run on *store*, or join the one open.
 
@@ -78,6 +80,7 @@ class RunRegistry:
                 staging_dir=staging_dir,
                 scope=scope,
                 bulk=bulk,
+                lease_seconds=lease_seconds,
             )
             self._runs[store.root] = _Active(writer=writer, bulk=bulk_load)
 
@@ -109,6 +112,7 @@ class RunRegistry:
         *,
         staging_dir: Path | None = None,
         bulk: BulkConfig | None = None,
+        lease_seconds: float = LEASE_SECONDS,
     ) -> VersionWriter:
         """The run open on *store*; one implicit run of *owner*'s when none is.
 
@@ -119,7 +123,10 @@ class RunRegistry:
             active = self._runs.get(store.root)
             if active is not None:
                 return active.writer
-            latest = store.latest()
+            try:
+                latest = store.open().latest()
+            except FileNotFoundError:
+                latest = None
             if latest is None:
                 raise ValueError(
                     f"graph-tables store {store.root} holds no version: define "
@@ -130,6 +137,7 @@ class RunRegistry:
                 store.version_schema(latest).authored,
                 staging_dir=staging_dir,
                 bulk=bulk,
+                lease_seconds=lease_seconds,
             )
             self._runs[store.root] = _Active(writer=writer, owner=owner)
             return writer
@@ -197,11 +205,22 @@ class RunRegistry:
         active.writer.abort()
 
     def commit_empty(
-        self, store: TablesStore, schema: Schema, *, staging_dir: Path | None = None
+        self,
+        store: TablesStore,
+        schema: Schema,
+        *,
+        staging_dir: Path | None = None,
+        lease_seconds: float = LEASE_SECONDS,
     ) -> str:
         """Commit a version holding no rows under *schema*, on no parent."""
         self.end_implicit(store.root)
-        writer = VersionWriter(store, schema, rebuild=True, staging_dir=staging_dir)
+        writer = VersionWriter(
+            store,
+            schema,
+            rebuild=True,
+            staging_dir=staging_dir,
+            lease_seconds=lease_seconds,
+        )
         return writer.commit().id
 
 

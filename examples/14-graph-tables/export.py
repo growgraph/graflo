@@ -21,10 +21,13 @@ manifest.finish_init()
 source = Neo4jConfig.from_docker_env()
 
 with tempfile.TemporaryDirectory() as staging:
-    version = GraphEngine().export_version(
-        Path("artifacts/neo4j"),
-        source,
-        staging,
-        schema=manifest.require_schema(),
+    version = (
+        GraphEngine()
+        .tables(Path("artifacts/neo4j"))
+        .export(
+            source,
+            staging,
+            schema=manifest.require_schema(),
+        )
     )
 print(f"Wrote version {version} of artifacts/neo4j")

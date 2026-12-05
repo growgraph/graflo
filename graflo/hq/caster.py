@@ -1078,6 +1078,7 @@ class Caster:
             scope=_run_scope(registry, in_scope),
             bulk=conn_conf.bulk,
             owners=owned_edges(in_scope),
+            lease_seconds=cast("GraphTablesConfig", conn_conf).lease_seconds,
         ) as writer:
             writer.fill(
                 _CastSource(self, registry, ingestion_params, allowed_resource_names)

@@ -41,6 +41,16 @@ class GraphTablesConfig(DBConfig):
         ),
     )
 
+    lease_seconds: float = Field(
+        default=300.0,
+        gt=0,
+        description=(
+            "The term of a run's lease on the store. A run renews it every "
+            "third of the term; a run that stops renewing loses it, and "
+            "another run may then take the store."
+        ),
+    )
+
     def _get_default_port(self) -> int:
         return 0
 
