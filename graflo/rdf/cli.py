@@ -6,24 +6,29 @@ import pathlib
 
 import click
 import yaml
+from suthing import yaml_dumper
 
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.contract.provenance import stamp_gstl
 from graflo.architecture.evolution.layout import layout_payload
+from graflo.cli.io import load_document
 from graflo.rdf.deserializer import ManifestRdfDeserializer
 from graflo.rdf.serializer import ManifestRdfSerializer
 
 
 def _load_manifest(path: pathlib.Path) -> GraphManifest:
-    with path.open(encoding="utf-8") as handle:
-        data = yaml.safe_load(handle)
+    data = load_document(path)
     return GraphManifest.from_dict(data)
 
 
 def _manifest_yaml(manifest: GraphManifest) -> str:
     payload = layout_payload(manifest, manifest.to_minimal_canonical_dict())
-    return yaml.safe_dump(
-        payload, default_flow_style=False, sort_keys=False, allow_unicode=True
+    return yaml.dump(
+        payload,
+        Dumper=yaml_dumper,
+        default_flow_style=False,
+        sort_keys=False,
+        allow_unicode=True,
     )
 
 

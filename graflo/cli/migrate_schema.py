@@ -7,8 +7,8 @@ import logging
 from pathlib import Path
 
 import click
-from suthing import FileHandle
 
+from graflo.cli.io import load_document
 from graflo.connections.onto import DBConfig
 from graflo.migrate.diff import SchemaDiff
 from graflo.migrate.executor import MigrationExecutor
@@ -142,7 +142,7 @@ def apply_cmd(
         to_schema_path=to_schema_path,
         allow_high_risk=allow_high_risk,
     )
-    conn_conf = DBConfig.from_dict(FileHandle.load(db_config_path))
+    conn_conf = DBConfig.from_dict(load_document(db_config_path))
     executor = MigrationExecutor(
         allow_high_risk=allow_high_risk,
         store=FileMigrationStore(store_path),

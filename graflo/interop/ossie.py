@@ -33,7 +33,7 @@ from typing import Any
 import yaml
 from pydantic import BaseModel
 from pydantic import Field as PydanticField
-from suthing import slugify
+from suthing import slugify, yaml_dumper
 
 from graflo.architecture.contract.bindings.connectors import TableConnector
 from graflo.architecture.contract.ingestion.emits import may_emit
@@ -94,7 +94,7 @@ class OssieExport(BaseModel):
         return out
 
 
-class _NoAliasDumper(yaml.SafeDumper):
+class _NoAliasDumper(yaml_dumper):  # ty: ignore[unsupported-base]
     """Writes a repeated object mapping out in full: Ossie readers need no anchors."""
 
     def ignore_aliases(self, data: Any) -> bool:

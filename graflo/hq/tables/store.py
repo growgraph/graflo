@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit, urlunsplit
 
 import yaml
+from suthing import yaml_loader
 
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.tables.layout import (
@@ -217,7 +218,9 @@ class TablesStore:
             raise FileNotFoundError(
                 f"no schema of version {snapshot_id!r} in {self.root}"
             )
-        return VersionSchema(Schema.from_dict(yaml.safe_load(text)), snapshot)
+        return VersionSchema(
+            Schema.from_dict(yaml.load(text, Loader=yaml_loader)), snapshot
+        )
 
     def watermarks(self) -> list[TargetWatermark]:
         """Every target the store records a version for."""

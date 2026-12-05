@@ -27,6 +27,7 @@ from typing import Self
 
 import yaml
 from pydantic import Field as PydanticField
+from suthing import yaml_dumper, yaml_loader
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.hq.tables.store import TablesStore
@@ -51,7 +52,9 @@ class StoreLock(ConfigBaseModel):
         return self.expires_at <= (now or datetime.now(UTC))
 
     def dumps(self) -> str:
-        return yaml.safe_dump(self.model_dump(mode="json"), sort_keys=False)
+        return yaml.dump(
+            self.model_dump(mode="json"), Dumper=yaml_dumper, sort_keys=False
+        )
 
 
 class StoreLockedError(RuntimeError):
@@ -73,7 +76,7 @@ def holder(store: TablesStore) -> StoreLock | None:
     text = store.files.read_text(LOCK_FILE)
     if text is None:
         return None
-    return StoreLock.model_validate(yaml.safe_load(text))
+    return StoreLock.model_validate(yaml.load(text, Loader=yaml_loader))
 
 
 def holds(store: TablesStore, run: str) -> bool:

@@ -12,8 +12,6 @@ diff (``diff.yaml``) counts what changed between two versions, table by table.
 
 from __future__ import annotations
 
-import hashlib
-import json
 import re
 from datetime import UTC, datetime
 from typing import Annotated, Literal, Self
@@ -21,6 +19,7 @@ from typing import Annotated, Literal, Self
 import yaml
 from pydantic import AfterValidator, ConfigDict, field_validator, model_validator
 from pydantic import Field as PydanticField
+from suthing import stable_hash, yaml_loader
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.schema.vertex import IdentityMode
@@ -133,7 +132,7 @@ class CatalogEntry(StoredModel):
 
     @classmethod
     def loads(cls, text: str) -> CatalogEntry:
-        return cls.model_validate(yaml.safe_load(text))
+        return cls.model_validate(yaml.load(text, Loader=yaml_loader))
 
 
 class TableFile(StoredModel):
@@ -298,7 +297,7 @@ class SnapshotManifest(StoredModel):
 
     @classmethod
     def loads(cls, text: str) -> SnapshotManifest:
-        return cls.model_validate(yaml.safe_load(text))
+        return cls.model_validate(yaml.load(text, Loader=yaml_loader))
 
     def files(self) -> list[TableFile]:
         """Every file the version references, its parent's included."""
@@ -328,10 +327,7 @@ class TargetIdentity(StoredModel):
 
     def target_id(self) -> str:
         """The name of this target's watermark file: a digest of its identity."""
-        payload = json.dumps(
-            self.model_dump(exclude_none=True), sort_keys=True, separators=(",", ":")
-        )
-        return hashlib.sha256(payload.encode()).hexdigest()[:16]
+        return stable_hash(self.model_dump(exclude_none=True), length=16)
 
 
 class TargetWatermark(StoredModel):
@@ -373,7 +369,7 @@ class TargetWatermark(StoredModel):
 
     @classmethod
     def loads(cls, text: str) -> TargetWatermark:
-        return cls.model_validate(yaml.safe_load(text))
+        return cls.model_validate(yaml.load(text, Loader=yaml_loader))
 
 
 class TableChanges(StoredModel):
@@ -417,8 +413,8 @@ class VersionDiff(StoredModel):
 
     @classmethod
     def loads(cls, text: str) -> VersionDiff:
-        return cls.model_validate(yaml.safe_load(text))
+        return cls.model_validate(yaml.load(text, Loader=yaml_loader))
 
 
 def load_store_manifest(text: str) -> StoreManifest:
-    return StoreManifest.model_validate(yaml.safe_load(text))
+    return StoreManifest.model_validate(yaml.load(text, Loader=yaml_loader))

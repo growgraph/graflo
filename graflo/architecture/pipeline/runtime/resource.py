@@ -82,6 +82,29 @@ def filter_vertex_config_for_resource(
     )
 
 
+def edge_config_for_resource(
+    edge_config: EdgeConfig, vertex_names: set[str]
+) -> EdgeConfig:
+    """A private copy of the edges between *vertex_names*, for one runtime.
+
+    Steps merge into their runtime's copy while initialising (and steps naming
+    edges per document, while casting), so each runtime needs its own. An edge
+    with an endpoint outside *vertex_names* is never read by a resource that
+    produces only those vertices, so it is not copied: a runtime costs what
+    its resource touches, not the whole schema. The inverse and symmetric
+    tables are kept whole, since a relation-less template edge takes its
+    relation from the data. With no vertex names every edge is copied.
+    """
+    edges = (
+        [edge_config.edge_for(eid) for eid in edge_config.ids_between(vertex_names)]
+        if vertex_names
+        else edge_config.edges
+    )
+    payload = edge_config.to_dict(skip_defaults=False, exclude={"edges"})
+    payload["edges"] = [edge.to_dict(skip_defaults=False) for edge in edges]
+    return EdgeConfig.model_validate(payload)
+
+
 class ResourceRuntime:
     """Fully initialized resource executor for document casting."""
 
@@ -105,6 +128,8 @@ class ResourceRuntime:
         self._mint_assigned = mint_assigned
         self._type_casters = resolve_type_casters(config.types)
         self._root = ActorWrapper(*config.pipeline)
+        # Read before finish_init changes any actor: as a fresh tree would give.
+        self._pipeline_edge_ids = self._edge_ids_of(self._root)
         self._executor = ActorExecutor(self._root)
 
         runtime_vertex_config, local_edge_config = self._filter_vertex_edge_configs(
@@ -252,7 +277,11 @@ class ResourceRuntime:
         pair too, so that pair is collected with it: these ids keep inference off
         what the pipeline already writes.
         """
-        root = ActorWrapper(*pipeline)
+        return ResourceRuntime._edge_ids_of(ActorWrapper(*pipeline))
+
+    @staticmethod
+    def _edge_ids_of(root: ActorWrapper) -> set[EdgeId]:
+        """:meth:`edge_ids_from_pipeline` of a tree not yet initialised."""
         edge_actors = [a for a in root.collect_actors() if isinstance(a, EdgeActor)]
         edge_ids: set[EdgeId] = set()
         for ea in edge_actors:
@@ -273,14 +302,15 @@ class ResourceRuntime:
         # Scoped by what the pipeline can produce, not by the names it states:
         # a router with a table entry or two would otherwise be cut down to
         # those classes and skip every other record it routes.
+        producible = self._producible_vertex_names(vertex_config)
         runtime_vertex_config = filter_vertex_config_for_resource(
             vertex_config,
-            resource_vertex_names=self._producible_vertex_names(vertex_config),
+            resource_vertex_names=producible,
             allowed_vertex_names=allowed_vertex_names,
         )
-        local_edge_config = EdgeConfig.model_validate(
-            edge_config.to_dict(skip_defaults=False)
-        )
+        # Edges by the producible set, before allowed_vertex_names narrows it:
+        # a step naming an excluded endpoint still merges into its declared edge.
+        local_edge_config = edge_config_for_resource(edge_config, producible)
         return runtime_vertex_config, local_edge_config
 
     def _validate_vertex_references(
@@ -310,7 +340,7 @@ class ResourceRuntime:
         for spec in self.config.infer_edge_except:
             referenced_vertices.add(spec.source)
             referenced_vertices.add(spec.target)
-        for source, target, _ in self.edge_ids_from_pipeline(self.config.pipeline):
+        for source, target, _ in self._pipeline_edge_ids:
             referenced_vertices.add(source)
             referenced_vertices.add(target)
 
@@ -341,7 +371,7 @@ class ResourceRuntime:
     def _build_infer_except(self) -> set[EdgeId]:
         infer_edge_except = {spec.edge_id for spec in self.config.infer_edge_except}
         if not self.config.infer_edge_only:
-            infer_edge_except |= self.edge_ids_from_pipeline(self.config.pipeline)
+            infer_edge_except |= self._pipeline_edge_ids
         return infer_edge_except
 
     def _build_init_context(

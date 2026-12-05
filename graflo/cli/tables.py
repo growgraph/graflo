@@ -25,10 +25,10 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, cast
 
 import click
-from suthing import FileHandle
 
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.schema.document import Schema
+from graflo.cli.io import load_document
 from graflo.connections.onto import DBConfig
 
 if TYPE_CHECKING:
@@ -304,7 +304,7 @@ def export(
             --staging-dir /data/staging/export-1
     """
     logging.basicConfig(level=logging.INFO)
-    conn_conf = DBConfig.from_dict(FileHandle.load(source_path))
+    conn_conf = DBConfig.from_dict(load_document(source_path))
     try:
         exported = _tables(root, storage_path).export(
             conn_conf,
@@ -575,7 +575,7 @@ def unlock(root: str, run: str, storage_path: pathlib.Path | None) -> None:
 
 
 def _target(path: pathlib.Path) -> DBConfig:
-    conn_conf = DBConfig.from_dict(FileHandle.load(path))
+    conn_conf = DBConfig.from_dict(load_document(path))
     if not conn_conf.can_be_target():
         raise click.UsageError(
             f"--target-path names a {conn_conf.connection_type.value} connection, "
@@ -587,7 +587,7 @@ def _target(path: pathlib.Path) -> DBConfig:
 def _schema(path: pathlib.Path | None) -> Schema | None:
     if path is None:
         return None
-    manifest = GraphManifest.from_config(FileHandle.load(path))
+    manifest = GraphManifest.from_config(load_document(path))
     manifest.finish_init()
     return manifest.require_schema()
 
@@ -598,7 +598,7 @@ def store_root(root: str, storage_path: pathlib.Path | None) -> str | FilesConnC
         return root
     from graflo.connections.sources import FilesConnConfig
 
-    settings = dict(FileHandle.load(storage_path) or {})
+    settings = dict(load_document(storage_path) or {})
     named = settings.pop("root", None)
     if named is not None and str(named).rstrip("/") != root.rstrip("/"):
         raise click.UsageError(f"--storage-path names the root {named}, not {root}")

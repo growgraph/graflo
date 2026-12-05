@@ -8,12 +8,13 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import time
 from collections.abc import Sequence
 from datetime import date, datetime
 from datetime import time as dt_time
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
+
+from suthing import retry
 
 from graflo.architecture.schema.vertex import Field, FieldType, is_list_field_type
 from graflo.db.field_type_support import (
@@ -290,20 +291,17 @@ def wait_for_schema_propagation(
     statements may fail until propagation completes (typically within two
     heartbeat cycles, ~20 s for default settings).
     """
-    for attempt in range(max_retries):
-        try:
-            adapter.execute(check_statement)
-            return
-        except Exception:
-            if attempt == max_retries - 1:
-                raise
-            logger.debug(
-                "Schema not yet propagated (attempt %d/%d), retrying in %.1fs …",
-                attempt + 1,
-                max_retries,
-                interval,
-            )
-            time.sleep(interval)
+    retry(
+        lambda: adapter.execute(check_statement),
+        attempts=max_retries,
+        delay=lambda _attempt, _error: interval,
+        on_retry=lambda attempt, _error, seconds: logger.debug(
+            "Schema not yet propagated (attempt %d/%d), retrying in %.1fs …",
+            attempt,
+            max_retries,
+            seconds,
+        ),
+    )
 
 
 def wait_for_space_ready(

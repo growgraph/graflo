@@ -17,7 +17,7 @@ from typing import Annotated, Any
 
 from pydantic import Field as PydanticField
 from pydantic import TypeAdapter
-from suthing import FileHandle
+from suthing import FileHandle, yaml_dumper, yaml_loader
 
 from .ops import (
     AddEdgeIndexesOp,
@@ -208,7 +208,7 @@ def ops_from_yaml(source: str | Any) -> list[Any]:
     if isinstance(source, str) and ("\n" in source or source.lstrip().startswith("-")):
         import yaml
 
-        payload = yaml.safe_load(source)
+        payload = yaml.load(source, Loader=yaml_loader)
     else:
         payload = FileHandle.load(source)
     if isinstance(payload, dict):
@@ -225,7 +225,9 @@ def ops_to_yaml_str(ops: list[Any]) -> str:
     """Serialize ops to a YAML list."""
     import yaml
 
-    return yaml.safe_dump(ops_to_dicts(ops), sort_keys=False, default_flow_style=False)
+    return yaml.dump(
+        ops_to_dicts(ops), Dumper=yaml_dumper, sort_keys=False, default_flow_style=False
+    )
 
 
 def is_revision_op(op: ManifestOp) -> bool:

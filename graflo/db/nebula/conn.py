@@ -11,6 +11,8 @@ import time
 from collections.abc import Sequence
 from typing import Any, ClassVar
 
+from suthing import retry
+
 from graflo.architecture.graph_types import EdgeDirection, Index
 from graflo.architecture.schema import Schema
 from graflo.architecture.schema.edge import Edge
@@ -86,6 +88,13 @@ logger = logging.getLogger(__name__)
 
 _SCHEMA_WAIT_INTERVAL = 1.0
 _SCHEMA_WAIT_RETRIES = 30
+
+
+def _schema_wait(_attempt: int, _error: BaseException) -> float:
+    """The wait between checks while a schema change propagates."""
+    return _SCHEMA_WAIT_INTERVAL
+
+
 #: How long a job that ends FAILED or STOPPED is submitted again. storaged
 #: learns a new index only at its next metad heartbeat (``heartbeat_interval_secs``,
 #: 10 s by default), and a rebuild submitted before then fails with
@@ -284,47 +293,41 @@ class NebulaConnection(Connection):
         ``DESCRIBE TAG`` succeeds immediately, but DML like ``FETCH PROP`` or
         ``UPSERT VERTEX`` fails until the storage cache is warm.
         """
-        check = f'FETCH PROP ON `{tag_name}` "__dml_check__" YIELD properties(vertex)'
-        for attempt in range(_SCHEMA_WAIT_RETRIES):
-            try:
-                self._adapter.execute(check)
-                logger.debug(
-                    "DML ready for tag '%s' after %d attempt(s)", tag_name, attempt + 1
-                )
-                return
-            except Exception:
-                if attempt == _SCHEMA_WAIT_RETRIES - 1:
-                    logger.warning(
-                        "DML readiness check for tag '%s' did not succeed "
-                        "after %d attempts",
-                        tag_name,
-                        _SCHEMA_WAIT_RETRIES,
-                    )
-                time.sleep(_SCHEMA_WAIT_INTERVAL)
+        self._wait_until_dml(
+            f'FETCH PROP ON `{tag_name}` "__dml_check__" YIELD properties(vertex)',
+            f"tag '{tag_name}'",
+        )
 
     def _wait_for_edge_dml_ready(self, edge_type: str) -> None:
         """Wait until DML operations are possible on an edge type."""
-        check = (
-            f'FETCH PROP ON `{edge_type}` "__src__"->"__dst__" YIELD properties(edge)'
+        self._wait_until_dml(
+            f'FETCH PROP ON `{edge_type}` "__src__"->"__dst__" YIELD properties(edge)',
+            f"edge '{edge_type}'",
         )
-        for attempt in range(_SCHEMA_WAIT_RETRIES):
-            try:
-                self._adapter.execute(check)
-                logger.debug(
-                    "DML ready for edge '%s' after %d attempt(s)",
-                    edge_type,
-                    attempt + 1,
-                )
-                return
-            except Exception:
-                if attempt == _SCHEMA_WAIT_RETRIES - 1:
-                    logger.warning(
-                        "DML readiness check for edge '%s' did not succeed "
-                        "after %d attempts",
-                        edge_type,
-                        _SCHEMA_WAIT_RETRIES,
-                    )
-                time.sleep(_SCHEMA_WAIT_INTERVAL)
+
+    def _wait_until_dml(self, check: str, what: str) -> None:
+        """Run *check* until it succeeds; after the last attempt, warn and go on."""
+        failed = 0
+
+        def note(attempt: int, _error: BaseException, _seconds: float) -> None:
+            nonlocal failed
+            failed = attempt
+
+        try:
+            retry(
+                lambda: self._adapter.execute(check),
+                attempts=_SCHEMA_WAIT_RETRIES,
+                delay=_schema_wait,
+                on_retry=note,
+            )
+        except Exception:
+            logger.warning(
+                "DML readiness check for %s did not succeed after %d attempts",
+                what,
+                _SCHEMA_WAIT_RETRIES,
+            )
+            return
+        logger.debug("DML ready for %s after %d attempt(s)", what, failed + 1)
 
     def _render_filter(self, filters: Any, doc_name: str) -> str:
         if self.config.is_v3:
@@ -825,15 +828,11 @@ class NebulaConnection(Connection):
 
     def _submit_job(self, statement: str) -> int:
         """Submit a job; retried while a new index has not yet reached graphd."""
-        for attempt in range(_SCHEMA_WAIT_RETRIES):
-            try:
-                rows = self._execute(statement).rows_as_dicts()
-                return int(rows[0]["New Job Id"])
-            except Exception:
-                if attempt == _SCHEMA_WAIT_RETRIES - 1:
-                    raise
-                time.sleep(_SCHEMA_WAIT_INTERVAL)
-        raise AssertionError("unreachable")
+        return retry(
+            lambda: int(self._execute(statement).rows_as_dicts()[0]["New Job Id"]),
+            attempts=_SCHEMA_WAIT_RETRIES,
+            delay=_schema_wait,
+        )
 
     def _await_job(self, job_id: int) -> str:
         """Poll ``SHOW JOB`` until the job ends; return its status."""

@@ -17,10 +17,10 @@ from pathlib import Path
 
 import click
 import yaml
-from suthing import atomic_write
+from suthing import atomic_write, yaml_dumper, yaml_loader
 
 from graflo.architecture.evolution.layout import format_manifest
-from graflo.cli.io import SetupError, exits_2_on_error
+from graflo.cli.io import SetupError, duplicate_key, exits_2_on_error
 
 #: ``--check`` found a file not in written order.
 EXIT_UNFORMATTED = 1
@@ -34,13 +34,14 @@ def format_text(text: str) -> str:
     Raises:
         ValueError: the document is not a manifest.
     """
-    raw = yaml.safe_load(text)
+    raw = yaml.load(text, Loader=yaml_loader)
     if not isinstance(raw, dict):
         raise ValueError(
             f"expected a mapping at the top level, got {type(raw).__name__}"
         )
-    return yaml.safe_dump(
+    return yaml.dump(
         format_manifest(raw),
+        Dumper=yaml_dumper,
         default_flow_style=False,
         sort_keys=False,
         allow_unicode=True,
@@ -98,7 +99,8 @@ def fmt(paths: tuple[Path, ...], check: bool, to_stdout: bool) -> None:
                 click.echo(f"warning: {path}: printed unchanged: {exc}", err=True)
                 click.echo(text, nl=False)
                 return
-            raise SetupError(f"{path}: not a manifest: {exc}") from exc
+            problem = duplicate_key(exc) or exc
+            raise SetupError(f"{path}: not a manifest: {problem}") from exc
 
         if to_stdout:
             click.echo(formatted, nl=False)

@@ -541,3 +541,26 @@ def test_inferred_edge_direction_does_not_depend_on_step_order():
     )
 
     assert cites == [("w0", "w1"), ("w0", "w2")]
+
+
+def test_a_wrapper_has_its_own_empty_context_until_finish_init():
+    from graflo.architecture.pipeline.runtime.actor.wrapper import ActorWrapper
+
+    one = ActorWrapper({"vertex": "a"})
+    other = ActorWrapper({"vertex": "a"})
+    assert one.init_ctx is one.init_ctx
+    assert one.init_ctx is not other.init_ctx
+    assert one.vertex_config.vertex_set == set()
+    assert dict(one.edge_config.items()) == {}
+
+
+def test_a_runtime_reads_its_pipeline_edges_as_a_fresh_tree_gives_them():
+    pipeline: list[dict[str, Any]] = [
+        {"vertex": "work", "from": {"id": "id"}},
+        {"edge": {"from": "work", "to": "work"}},
+    ]
+    runtime = _work_runtime(pipeline)
+    assert runtime._pipeline_edge_ids == ResourceRuntime.edge_ids_from_pipeline(
+        runtime.config.pipeline
+    )
+    assert runtime._pipeline_edge_ids == {("work", "work", None)}

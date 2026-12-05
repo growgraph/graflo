@@ -32,6 +32,7 @@ from typing import Any
 
 import click
 import yaml
+from suthing import yaml_dumper
 
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution.alignment import AlignmentConflictError
@@ -427,7 +428,9 @@ def merge(
         if exc.completion is not None:
             click.echo("completion:", err=True)
             click.echo(
-                yaml.safe_dump(exc.completion.to_dict(), sort_keys=False).rstrip(),
+                yaml.dump(
+                    exc.completion.to_dict(), Dumper=yaml_dumper, sort_keys=False
+                ).rstrip(),
                 err=True,
             )
         _echo_naming(left_manifest, right_manifest, op, err=True)
@@ -750,7 +753,9 @@ def _write_suggestion(
     suggested = suggest_merge_op(left, right, op)
     result = build_naming(suggested, left=left, right=right)
     text = "# Suggested by `graflo merge --suggest`: review before use.\n"
-    text += yaml.safe_dump(suggested.to_dict(skip_defaults=True), sort_keys=False)
+    text += yaml.dump(
+        suggested.to_dict(skip_defaults=True), Dumper=yaml_dumper, sort_keys=False
+    )
     near = [f for f in result.findings if f.kind == "near-collision"]
     if near:
         text += (

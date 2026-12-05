@@ -15,6 +15,7 @@ from typing import Any, ParamSpec, TypeVar
 
 import click
 from suthing import FileHandle
+from yaml.constructor import ConstructorError
 
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.contract.provenance import stamp_gstl
@@ -51,14 +52,42 @@ def exits_2_on_error(fn: Callable[_P, _R]) -> Callable[_P, _R]:
         except (click.ClickException, click.exceptions.Exit, click.Abort):
             raise
         except Exception as exc:
-            raise SetupError(f"{type(exc).__name__}: {exc}") from exc
+            message = duplicate_key(exc) or f"{type(exc).__name__}: {exc}"
+            raise SetupError(message) from exc
 
     return wrapped
 
 
+def duplicate_key(exc: BaseException) -> str | None:
+    """``duplicate key 'k' at line L, column C`` when *exc* is a YAML mapping
+    that states a key twice, else ``None``."""
+    if not isinstance(exc, ConstructorError) or exc.problem_mark is None:
+        return None
+    problem = exc.problem or ""
+    if not problem.startswith("found duplicate key"):
+        return None
+    mark = exc.problem_mark
+    return (
+        f"{problem.removeprefix('found ')} at line {mark.line + 1}, "
+        f"column {mark.column + 1}"
+    )
+
+
+def load_document(path: str | Path) -> Any:
+    """``FileHandle.load(path)``; a YAML key stated twice is a :class:`SetupError`
+    naming the file and line instead of a parser traceback."""
+    try:
+        return FileHandle.load(path)
+    except ConstructorError as exc:
+        message = duplicate_key(exc)
+        if message is None:
+            raise
+        raise SetupError(f"{path}: {message}") from exc
+
+
 def load_manifest(path: str | Path) -> GraphManifest:
     """Read and fully initialise the manifest at *path*."""
-    manifest = GraphManifest.from_config(FileHandle.load(path))
+    manifest = GraphManifest.from_config(load_document(path))
     manifest.finish_init()
     return manifest
 
@@ -67,7 +96,7 @@ def load_hints(path: str | Path | None) -> RenameHints:
     """Rename hints from a YAML file; none when *path* is ``None``."""
     if path is None:
         return RenameHints()
-    return RenameHints.model_validate(FileHandle.load(path))
+    return RenameHints.model_validate(load_document(path))
 
 
 def load_mapping(path: str | Path) -> dict[str, Any]:
@@ -77,7 +106,7 @@ def load_mapping(path: str | Path) -> dict[str, Any]:
         click.ClickException: the document is a list or a scalar. Pydantic's
             own error for that names a model the user never wrote.
     """
-    data = FileHandle.load(path)
+    data = load_document(path)
     if not isinstance(data, dict):
         raise click.ClickException(
             f"{path}: expected a mapping at the top level, got {type(data).__name__}"

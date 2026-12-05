@@ -23,6 +23,8 @@ from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from typing import TYPE_CHECKING, Any
 
+from suthing import batched
+
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.graph_types.identifiers import EdgeId
 from graflo.architecture.schema.document import Schema
@@ -219,7 +221,7 @@ def _upserts(
             continue
         rows = join.upserts(con)
         if kind == "vertex":
-            for batch in _batched((_doc(r) for r in rows), batch_size):
+            for batch in batched((_doc(r) for r in rows), batch_size):
                 yield GraphContainer(vertices={join.name: batch})
         else:
             yield from _edge_batches(join.edge_id, rows, batch_size, _doc)
@@ -233,7 +235,7 @@ def _edge_batches(
             source, target = endpoints(row)
             yield source, target, doc(row)
 
-    for batch in _batched(triples(), batch_size):
+    for batch in batched(triples(), batch_size):
         yield GraphContainer(edges={edge_id: batch})
 
 
@@ -271,7 +273,7 @@ def _delete_edges(
             continue
         for join in deleting:
             pairs = (endpoints(row) for row in join.deletes(con))
-            for batch in _batched(pairs, batch_size):
+            for batch in batched(pairs, batch_size):
                 writer.delete_edges(conn_conf, join.edge_id, batch)
         survivors = (
             gc
@@ -301,19 +303,8 @@ def _delete_vertices(
         if join.kind != "vertex" or not diff.vertices[join.name].deleted:
             continue
         docs = (row_fields(row) for row in join.deletes(con))
-        for batch in _batched(docs, batch_size):
+        for batch in batched(docs, batch_size):
             writer.delete_vertices(conn_conf, join.name, batch)
-
-
-def _batched(items: Iterable[Any], size: int) -> Iterator[list[Any]]:
-    batch: list[Any] = []
-    for item in items:
-        batch.append(item)
-        if len(batch) == size:
-            yield batch
-            batch = []
-    if batch:
-        yield batch
 
 
 __all__ = ["apply_diff", "apply_to_target", "held_version"]

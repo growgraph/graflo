@@ -80,11 +80,11 @@ from __future__ import annotations
 
 import logging
 import math
-import random
-import time
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import urlparse
+
+from suthing import backoff, retry
 
 from graflo.architecture.graph_types import EdgeDirection, GraphContainer, Index
 from graflo.architecture.schema import Schema
@@ -143,6 +143,15 @@ else:
     mgclient = lazy_module("mgclient", "memgraph")
 
 logger = logging.getLogger(__name__)
+
+
+#: Wait between attempts of a write a conflict aborted: jittered, doubling, capped.
+_CONFLICT_WAIT = backoff()
+
+
+def _is_conflict(error: BaseException) -> bool:
+    """Whether *error* is a transaction aborted by a write conflict."""
+    return isinstance(error, _database_error()) and "conflict" in str(error).lower()
 
 
 def _database_error() -> type[Exception]:
@@ -925,16 +934,12 @@ class MemgraphConnection(Connection):
         Each call is its own transaction (autocommit), so an aborted one wrote
         nothing and running it again cannot duplicate a row.
         """
-        for attempt in range(self.BULK_ATTEMPTS):
-            try:
-                self.execute(query, rows=rows)
-                return
-            except _database_error() as error:
-                if "conflict" not in str(error).lower() or (
-                    attempt == self.BULK_ATTEMPTS - 1
-                ):
-                    raise
-                time.sleep(min(2.0, 0.05 * 2**attempt) * (0.5 + random.random()))
+        retry(
+            lambda: self.execute(query, rows=rows),
+            attempts=self.BULK_ATTEMPTS,
+            should_retry=_is_conflict,
+            delay=_CONFLICT_WAIT,
+        )
 
     def _records(self, query: str) -> list[dict[str, Any]]:
         result = self.execute(query)

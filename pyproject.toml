@@ -21,7 +21,7 @@ dependencies = [
   "rdflib>=7.0.0",
   "requests>=2.31.0",
   "strenum>=0.4.15",
-  "suthing>=0.6.1,<0.7",
+  "suthing>=0.7,<0.8",
   "urllib3>=2.0.0",
   "xmltodict>=0.14.2,<0.15"
 ]

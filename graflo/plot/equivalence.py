@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import networkx as nx
+from suthing import slugify
 
 from graflo.architecture.evolution.preview import (
     MergeFinding,
@@ -575,10 +576,6 @@ def select_targets(preview: MergePreview, patterns: Sequence[str]) -> list[str]:
     return [c.id for c in clusters if c.id in chosen]
 
 
-def _slug(stem: str) -> str:
-    return re.sub(r"[^A-Za-z0-9._-]+", "_", stem).strip("_") or "equivalence"
-
-
 def plot_equivalence(
     preview: MergePreview,
     target: str | int,
@@ -615,7 +612,9 @@ def plot_equivalence(
     out = Path(directory)
     focused = preview.focus(target)
     cluster = _cluster(focused)
-    stem = stem or _slug(f"{cluster.kind}-{cluster.into or cluster.id}")
+    stem = stem or slugify(
+        f"{cluster.kind}-{cluster.into or cluster.id}", sep="_", fallback="equivalence"
+    )
     written: dict[View, Path] = {}
     for view in views:
         graph = build_equivalence_view(preview, target, view)
@@ -667,7 +666,14 @@ def plot_equivalences(
         held.update(finding_positions(preview, cluster.id))
     for target in select_targets(preview, select):
         cluster = next(c for c in preview.clusters if c.id == target)
-        stem, n = _slug(f"{cluster.kind}-{cluster.into or cluster.id}"), 2
+        stem, n = (
+            slugify(
+                f"{cluster.kind}-{cluster.into or cluster.id}",
+                sep="_",
+                fallback="equivalence",
+            ),
+            2,
+        )
         unique = stem
         while unique.lower() in taken:
             unique, n = f"{stem}-{n}", n + 1
