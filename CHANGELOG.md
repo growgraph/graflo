@@ -79,6 +79,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A Parquet file source ends, yields each row once as a dict, and streams in batches through
+  DuckDB, the new `parquet` extra (also in `all`): nulls are `None`, lists and structs stay lists
+  and dicts. It used to repeat rows, never end, and need an engine no extra installed.
 - The document-error sink appends each batch as one gzip member and removes it again if the write
   fails, so a failed batch no longer makes the rest of the file unreadable.
 - A bulk or sync run resumes past a ledger line torn by a crash; the torn event counts as not

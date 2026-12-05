@@ -626,6 +626,7 @@ dependencies = [
 all = [
     { name = "boto3" },
     { name = "confluent-kafka" },
+    { name = "duckdb" },
     { name = "falkordb" },
     { name = "grafeo" },
     { name = "nebula3-python" },
@@ -701,6 +702,9 @@ nebula = [
 neo4j = [
     { name = "neo4j" },
 ]
+parquet = [
+    { name = "duckdb" },
+]
 plot = [
     { name = "pypdfium2" },
     { name = "svglib" },
@@ -727,12 +731,13 @@ requires-dist = [
     { name = "click", specifier = ">=8.2.0,<9" },
     { name = "confluent-kafka", marker = "extra == 'kafka'", specifier = ">=2.6.0" },
     { name = "duckdb", marker = "extra == 'bulk'", specifier = ">=1.3" },
+    { name = "duckdb", marker = "extra == 'parquet'", specifier = ">=1.3" },
     { name = "falkordb", marker = "extra == 'falkordb'", specifier = ">=1.0.9" },
     { name = "flask", marker = "extra == 'dev'", specifier = ">=3" },
     { name = "flask-cors", marker = "extra == 'dev'", specifier = ">=5" },
     { name = "grafeo", marker = "extra == 'grafeo'", specifier = ">=0.6.3,<0.7" },
     { name = "graflo", extras = ["all", "bulk"], marker = "extra == 'dev'" },
-    { name = "graflo", extras = ["arango", "falkordb", "grafeo", "kafka", "memgraph", "nebula", "neo4j", "postgres", "s3", "sparql", "sql"], marker = "extra == 'all'" },
+    { name = "graflo", extras = ["arango", "falkordb", "grafeo", "kafka", "memgraph", "nebula", "neo4j", "parquet", "postgres", "s3", "sparql", "sql"], marker = "extra == 'all'" },
     { name = "hypothesis", marker = "extra == 'dev'", specifier = ">=6.140.0" },
     { name = "ijson", specifier = ">=3.2.3,<4" },
     { name = "jsonschema", marker = "extra == 'dev'", specifier = ">=4.23.0" },
@@ -776,7 +781,7 @@ requires-dist = [
     { name = "xmltodict", specifier = ">=0.14.2,<0.15" },
     { name = "zstandard", marker = "extra == 'bulk'", specifier = ">=0.23" },
 ]
-provides-extras = ["all", "arango", "bulk", "dev", "docs", "falkordb", "grafeo", "kafka", "memgraph", "nebula", "neo4j", "plot", "postgres", "s3", "sparql", "sql"]
+provides-extras = ["all", "arango", "bulk", "dev", "docs", "falkordb", "grafeo", "kafka", "memgraph", "nebula", "neo4j", "parquet", "plot", "postgres", "s3", "sparql", "sql"]
 
 [[package]]
 name = "griffelib"

@@ -44,6 +44,7 @@ import xmltodict
 
 from graflo.architecture.graph_types import EncodingType
 from graflo.onto import BaseEnum
+from graflo.util.extras import require
 
 AbstractChunkerType = TypeVar("AbstractChunkerType", bound="AbstractChunker")
 
@@ -384,54 +385,68 @@ class TrivialChunker(AbstractChunker):
         return batch
 
 
-class ParquetChunker(FileChunker):
-    """Chunker for Parquet files.
+class ParquetChunker(AbstractChunker):
+    """Rows of a Parquet file, streamed in batches as plain Python dicts.
 
-    This class extends FileChunker to handle Parquet files (columnar storage format).
-    It reads Parquet files in batches using pandas, converting each batch to dictionaries.
+    Read through DuckDB (the ``parquet`` extra) on a one-thread connection, so
+    memory follows the batch rather than the file and rows come in file order.
+    Values are plain Python: ``None`` for a null, a list for a list, a dict for
+    a struct, with each column's own type kept.
 
     Args:
-        filename: Path to the Parquet file
-        **kwargs: Additional arguments for FileChunker
+        filename: Path to the Parquet file.
+        batch_size: Rows per batch.
+        limit: Most rows to read; ``None`` for all.
+        encoding: Accepted for symmetry with text files and ignored: Parquet
+            is binary.
     """
 
-    def __init__(self, filename: Path, **kwargs: Any) -> None:
-        super().__init__(filename=filename, **kwargs)
-        self.df: pd.DataFrame | None = None
-        self.columns: list[str] | None = None
+    def __init__(
+        self,
+        filename: Path,
+        batch_size: int = 10,
+        limit: int | None = None,
+        encoding: EncodingType | None = None,
+    ) -> None:
+        super().__init__(batch_size=batch_size, limit=limit)
+        self.filename = filename
+        self._connection: Any = None
+        self._result: Any = None
+        self._columns: list[str] = []
 
-    def _prepare_iteration(self):
-        """Prepare for iteration by loading the Parquet file."""
+    def _prepare_iteration(self) -> None:
         super()._prepare_iteration()
-        try:
-            self.df = pd.read_parquet(self.filename)
-            self.columns = self.df.columns.tolist()
-        except ImportError:
-            raise ImportError(
-                "Reading Parquet files requires 'pyarrow' or 'fastparquet'. "
-                "Install with: pip install pyarrow"
-            )
-        except Exception as e:
-            logger.error(f"Failed to read Parquet file '{self.filename}': {e}")
-            raise
+        duckdb = require("duckdb", "parquet", feature="Reading a Parquet source")
+        self._connection = duckdb.connect(config={"threads": 1})
+        self._result = self._connection.execute(
+            "SELECT * FROM read_parquet(?)", [str(self.filename)]
+        )
+        self._columns = [column[0] for column in self._result.description]
 
-    def _next_item(self):
-        """Get the next batch of rows as dictionaries.
-
-        Returns:
-            list[dict]: Next batch of rows as dictionaries
-        """
-        if self.df is None or self.columns is None:
+    def _next_item(self) -> list[dict[str, Any]]:
+        size = self.batch_size
+        if self.limit is not None:
+            size = min(size, self.limit - self.cnt)
+        if self._result is None or size <= 0:
+            self._close()
             return []
+        rows = self._result.fetchmany(size)
+        if len(rows) < size:
+            self._close()
+        return [dict(zip(self._columns, row)) for row in rows]
 
-        cid = self.cnt
-        end_idx = min(cid + self.batch_size, len(self.df))
-        if cid >= end_idx:
-            return []
-
-        pre_batch = self.df.iloc[cid:end_idx].values.tolist()
-        batch = [{k: v for k, v in zip(self.columns, item)} for item in pre_batch]
+    def __next__(self) -> list[dict[str, Any]]:
+        batch = self._next_item()
+        if not batch:
+            raise StopIteration
+        self.cnt += len(batch)
         return batch
+
+    def _close(self) -> None:
+        if self._connection is not None:
+            self._connection.close()
+        self._connection = None
+        self._result = None
 
 
 class ChunkerDataFrame(AbstractChunker):

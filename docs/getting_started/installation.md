@@ -55,6 +55,7 @@ connecting raises an error naming the extra to install.
 | `kafka` | Kafka topics as a source |
 | `s3` | S3-compatible object storage |
 | `sparql` | SPARQL endpoints as a source |
+| `parquet` | Parquet files as a source (DuckDB) |
 | `all` | Every extra above |
 
 ## Optional tooling
