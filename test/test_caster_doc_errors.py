@@ -50,6 +50,7 @@ class _FakeResource:
     """Callable resource that fails documents containing ``_fail``."""
 
     name = "fake_resource"
+    keeps_linear = False
 
     @property
     def vertex_config(self) -> VertexConfig:

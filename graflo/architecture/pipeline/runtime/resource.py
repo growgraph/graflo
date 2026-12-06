@@ -199,6 +199,12 @@ class ResourceRuntime:
         return self.config.name
 
     @property
+    def keeps_linear(self) -> bool:
+        """Whether a write of this resource reads each document's entities
+        (``GraphContainer.linear``): only an ``extra_weights`` rule does."""
+        return any(entry.vertex_weights for entry in self.config.extra_weights)
+
+    @property
     def vertex_config(self) -> VertexConfig:
         return self._vertex_config
 

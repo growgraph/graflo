@@ -16,6 +16,7 @@ import datetime as dt
 import re
 from collections.abc import Iterable
 from enum import StrEnum
+from functools import cache
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -77,6 +78,7 @@ class ColumnTypeConflict(ValueError):
     """An untyped field whose values agree on no column type."""
 
 
+@cache
 def parse_column_type(text: str) -> tuple[ScalarType, bool]:
     """``(scalar, is_list)`` of a column type's text.
 
@@ -109,11 +111,16 @@ def column_type(field: Field) -> str | None:
 
     A LIST field always names its ``item_type``; the schema refuses one without.
     """
-    type_val = field_type_value(field.type)
+    return _column_type(field_type_value(field.type), field_type_value(field.item_type))
+
+
+@cache
+def _column_type(type_val: str | None, item_val: str | None) -> str | None:
+    """:func:`column_type` by the field's type values, worked out once per pair."""
     if type_val is None:
         return None
     if type_val == FieldType.LIST.value:
-        return list_of(_FROM_FIELD[FieldType(field_type_value(field.item_type))])
+        return list_of(_FROM_FIELD[FieldType(item_val)])
     return _FROM_FIELD[FieldType(type_val)].value
 
 

@@ -154,6 +154,7 @@ def cast_chunk(
         entities_list,
         attached=attached_list,
         attached_by=runtime.attached_selectors,
+        linear=runtime.keeps_linear,
     )
     filter_graph_container_by_vertices_inplace(
         gc,

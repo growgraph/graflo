@@ -111,20 +111,29 @@ def compute_funnel_identity(
     return None
 
 
-def compute_vertex_identity(doc: Mapping[str, Any], vertex: Vertex) -> str | None:
+def compute_vertex_identity(
+    doc: Mapping[str, Any],
+    vertex: Vertex,
+    *,
+    normalizers: dict[str, str] | None = None,
+) -> str | None:
     """Synthetic identity for *doc* under *vertex*'s digest policy.
 
     Returns ``None`` when the vertex has no digest policy, when no funnel branch
     fires, or when every flat source field is empty — the last case would
     otherwise digest ``{field: None}`` and fold every empty document onto one
     shared key.
+
+    *normalizers*: :func:`digest_normalizers` of *vertex*, which a caller
+    keying many documents of one vertex passes once.
     """
     if vertex.identity_funnel is not None:
         return compute_funnel_identity(doc, vertex.identity_funnel)
     source_fields = vertex.hash_identity_properties
     if not source_fields:
         return None
-    normalizers = _derived_normalizers(vertex, source_fields)
+    if normalizers is None:
+        normalizers = _derived_normalizers(vertex, source_fields)
     if normalizers:
         doc = complete_derived(vertex, doc)
     if all(_identity_value_is_empty(doc.get(field)) for field in source_fields):
@@ -134,8 +143,17 @@ def compute_vertex_identity(doc: Mapping[str, Any], vertex: Vertex) -> str | Non
     return compute_hash_identity(dict(doc), source_fields)
 
 
+def digest_normalizers(vertex: Vertex) -> dict[str, str]:
+    """The normalizer behind each derived field *vertex*'s flat digest reads."""
+    return _derived_normalizers(vertex, vertex.hash_identity_properties)
+
+
 def ensure_digest_identity_on_doc(
-    doc: dict[str, Any], vertex: Vertex, *, field: str
+    doc: dict[str, Any],
+    vertex: Vertex,
+    *,
+    field: str,
+    normalizers: dict[str, str] | None = None,
 ) -> None:
     """Fill an empty *field* on *doc* with its digest identity, in place.
 
@@ -147,7 +165,7 @@ def ensure_digest_identity_on_doc(
     derive_fields(vertex, doc)
     if not _identity_value_is_empty(doc.get(field)):
         return
-    generated = compute_vertex_identity(doc, vertex)
+    generated = compute_vertex_identity(doc, vertex, normalizers=normalizers)
     if generated is not None:
         doc[field] = generated
 
@@ -168,6 +186,7 @@ def ensure_digest_identities_in_acc_vertex(
         vertex = vertex_config._get_vertex_by_name(vname)
         identity_fields = vertex_config.identity_fields(vname)
         preferred = identity_fields[0] if identity_fields else "id"
+        normalizers = digest_normalizers(vertex)
         for reps in by_loc.values():
             for rep in reps:
                 if isinstance(rep, VertexRep) and rep.find is not None:
@@ -176,7 +195,9 @@ def ensure_digest_identities_in_acc_vertex(
                     continue
                 doc = rep.vertex if hasattr(rep, "vertex") else rep
                 if isinstance(doc, dict):
-                    ensure_digest_identity_on_doc(doc, vertex, field=preferred)
+                    ensure_digest_identity_on_doc(
+                        doc, vertex, field=preferred, normalizers=normalizers
+                    )
 
 
 def ensure_digest_identities_on_docs(
@@ -186,5 +207,8 @@ def ensure_digest_identities_on_docs(
     preferred_field: str,
 ) -> None:
     """Idempotent digest-identity ensure for a flat doc list (writer safety net)."""
+    normalizers = digest_normalizers(vertex)
     for doc in data:
-        ensure_digest_identity_on_doc(doc, vertex, field=preferred_field)
+        ensure_digest_identity_on_doc(
+            doc, vertex, field=preferred_field, normalizers=normalizers
+        )

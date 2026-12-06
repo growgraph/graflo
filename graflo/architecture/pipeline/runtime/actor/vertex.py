@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from graflo.architecture.contract.ingestion.steps import VertexActorConfig
 from graflo.architecture.graph_types import (
@@ -100,6 +100,17 @@ def find_fields(
         raise ValueError(f"{step}: find {selector!r}: {exc}") from exc
 
 
+class _StepShape(NamedTuple):
+    """A vertex step's schema-derived constants, computed once in ``finish_init``."""
+
+    vertex_keys: tuple[str, ...]
+    key_fields: tuple[str, ...]
+    buffer_vertex_keys: tuple[str, ...]
+    source_keys: frozenset[str]
+    minted_identity: tuple[str, ...]
+    filters: tuple[Any, ...]
+
+
 class VertexActor(VertexProducingActor):
     """Actor for processing vertex data."""
 
@@ -117,6 +128,7 @@ class VertexActor(VertexProducingActor):
         self.vertex_config: VertexConfig
         self.allowed_vertex_names: set[VertexName] | None = None
         self._key_fields: list[str] | None = None
+        self._shape: _StepShape | None = None
 
     @classmethod
     def from_config(cls, config: VertexActorConfig) -> VertexActor:
@@ -142,6 +154,7 @@ class VertexActor(VertexProducingActor):
         if init_ctx.strict_references and self.from_doc:
             refuse_undeclared_mapping(self.vertex_config, self.name, self.from_doc)
         self._key_fields = None
+        self._shape = None
         if self.vertex_config.has_vertex(self.name):
             self._key_fields = (
                 self.vertex_config.identity_fields(self.name)
@@ -166,6 +179,24 @@ class VertexActor(VertexProducingActor):
                     f"vertex step {self.name!r}: identity_optional needs a key the "
                     "record carries; this vertex's identity is minted"
                 )
+            self._shape = self._step_shape()
+
+    def _step_shape(self) -> _StepShape:
+        """What this step reads per record that depends only on the schema."""
+        vertex_keys = tuple(self.vertex_config.property_names(self.name))
+        from_doc = self.from_doc or {}
+        return _StepShape(
+            vertex_keys=vertex_keys,
+            key_fields=tuple(self._resolve_key_fields()),
+            buffer_vertex_keys=tuple(k for k in vertex_keys if k not in from_doc),
+            source_keys=frozenset(from_doc.values()),
+            minted_identity=(
+                tuple(self.vertex_config.identity_fields(self.name))
+                if self.vertex_config.is_hash_identity(self.name)
+                else ()
+            ),
+            filters=tuple(self.vertex_config.filters(self.name)),
+        )
 
     def _resolve_key_fields(self) -> list[str]:
         """The fields this step's documents are keyed by.
@@ -181,9 +212,10 @@ class VertexActor(VertexProducingActor):
         return self.vertex_config.match_fields(self.name, self.find)
 
     def _filter_and_aggregate_vertex_docs(
-        self, docs: list[dict[str, Any]], doc: dict[str, Any]
+        self, docs: list[dict[str, Any]], filters: Sequence[Any]
     ) -> list[dict[str, Any]]:
-        filters = self.vertex_config.filters(self.name)
+        if not filters:
+            return docs
         return [
             _doc for _doc in docs if all(cfilter.matches(_doc) for cfilter in filters)
         ]
@@ -236,9 +268,9 @@ class VertexActor(VertexProducingActor):
         self,
         ctx: ExtractionContext,
         lindex: LocationIndex,
-        doc: dict[str, Any],
         vertex_keys: tuple[str, ...],
         index_keys: tuple[str, ...],
+        filters: Sequence[Any],
     ) -> list[dict[str, Any]]:
         payloads = ctx.transform_buffer[lindex]
         extracted_docs = [
@@ -257,7 +289,7 @@ class VertexActor(VertexProducingActor):
             )
             and not (isinstance(item, dict) and not item)
         ]
-        return self._filter_and_aggregate_vertex_docs(extracted_docs, doc)
+        return self._filter_and_aggregate_vertex_docs(extracted_docs, filters)
 
     def __call__(
         self, ctx: ExtractionContext, lindex: LocationIndex, *nargs: Any, **kwargs: Any
@@ -265,7 +297,8 @@ class VertexActor(VertexProducingActor):
         doc: dict[str, Any] = kwargs.get("doc", {})
         buffer_items: list[Any] = list(ctx.transform_buffer.get(lindex, []))
         effective_doc = merge_observation_with_transform_buffer(doc, buffer_items)
-        ctx.obs_buffer[lindex] = dict(effective_doc)
+        # Already a fresh dict, and only read from here on.
+        ctx.obs_buffer[lindex] = effective_doc
 
         # Early-exit for disallowed vertex types.
         # This must happen before any ctx.acc_vertex[...] access.
@@ -279,8 +312,8 @@ class VertexActor(VertexProducingActor):
         ):
             return ctx
 
-        vertex_keys_list = self.vertex_config.property_names(self.name)
-        vertex_keys: tuple[str, ...] = tuple(vertex_keys_list)
+        shape = self._shape or self._step_shape()
+        vertex_keys = shape.vertex_keys
 
         # When a role is set the vertex is stored at a named sub-slot so that
         # multiple vertices of the same type in one observation (e.g. buyer/seller)
@@ -289,9 +322,9 @@ class VertexActor(VertexProducingActor):
         effective_lindex = lindex.extend((self.role, 0)) if self.role else lindex
 
         agg = []
-        key_fields = self._resolve_key_fields()
+        key_fields = shape.key_fields
         if self.from_doc:
-            source_keys = set(self.from_doc.values())
+            source_keys = shape.source_keys
             consumed_from_buffer = False
             for item in ctx.transform_buffer[lindex]:
                 if isinstance(item, TransformPayload) and source_keys.issubset(
@@ -325,13 +358,9 @@ class VertexActor(VertexProducingActor):
                 }
                 if any(v is not None for v in projected.values()):
                     agg.extend(explode_identity_lists(projected, key_fields))
-            buffer_vertex_keys = tuple(k for k in vertex_keys if k not in self.from_doc)
-        else:
-            buffer_vertex_keys = vertex_keys
-
         agg.extend(
             self._process_transformed_items(
-                ctx, lindex, effective_doc, buffer_vertex_keys, tuple(key_fields)
+                ctx, lindex, shape.buffer_vertex_keys, key_fields, shape.filters
             )
         )
 
@@ -346,17 +375,16 @@ class VertexActor(VertexProducingActor):
             if passthrough_doc:
                 agg.append(passthrough_doc)
 
-        if self.vertex_config.is_hash_identity(self.name):
+        if shape.minted_identity:
             # A digest vertex's key is synthetic: a value the record carries
             # under that name (a source `id` column, a mapping, a positional
             # transform output) would key the document instead of the digest.
             # A `find` document gets no digest; it carries no primary key either.
-            identity_fields = self.vertex_config.identity_fields(self.name)
             for vertex_doc in agg:
-                for field in identity_fields:
+                for field in shape.minted_identity:
                     vertex_doc.pop(field, None)
 
-        merged = fuse_doc_basis(agg, index_keys=tuple(key_fields))
+        merged = fuse_doc_basis(agg, index_keys=key_fields)
         if self.identity_optional and key_fields:
             # Same emptiness rule as the caster's identity filter: None or "".
             merged = [
@@ -368,12 +396,6 @@ class VertexActor(VertexProducingActor):
                 vertex=m, lookup_only=self.lookup_only, find=self.find
             )
             ctx.acc_vertex[self.name][effective_lindex].append(vertex_rep)
-            ctx.record_vertex_observation(
-                vertex_name=self.name,
-                location=effective_lindex,
-                vertex=vertex_rep.vertex,
-                ctx={},
-            )
         return ctx
 
     def references_vertices(self) -> set[VertexName]:

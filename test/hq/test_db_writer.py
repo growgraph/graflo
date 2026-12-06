@@ -590,6 +590,38 @@ def test_extra_weights_reach_the_edges_of_the_document_they_belong_to(monkeypatc
     assert grades == {"p1": "B", "p2": None, "p3": None, "p4": "A"}
 
 
+def test_the_cast_keeps_each_documents_entities_only_for_extra_weights():
+    """``linear`` is read by ``extra_weights`` alone, so a resource without the
+    rule casts without it, and a worker sends none back."""
+    from graflo.hq.document_caster import DocumentCaster
+    from graflo.hq.ingestion_parameters import IngestionParams
+
+    schema = _employment_schema()
+    weighted = _employment_model(schema)
+    plain = _employment_model(schema)
+    plain.resources[0].extra_weights = []
+    plain.finish_init(schema.core_schema)
+    rows = [
+        {"person": "p1", "org": "o1", "contract": "c1"},
+        {"person": "p2", "org": "o2"},
+    ]
+
+    def cast(model: IngestionModel) -> GraphContainer:
+        result = asyncio.run(
+            DocumentCaster(model).cast_batch(
+                rows, resource_name="employments", params=IngestionParams()
+            )
+        )
+        return result.graph
+
+    assert weighted.fetch_resource("employments").keeps_linear
+    assert len(cast(weighted).linear) == 2
+    assert not plain.fetch_resource("employments").keeps_linear
+    unweighted = cast(plain)
+    assert unweighted.linear == []
+    assert unweighted.edges[("person", "org", "works_at")]
+
+
 def test_an_edge_the_schema_does_not_declare_is_reported_once(caplog):
     schema = _employment_schema()
     writer = DBWriter(schema=schema, ingestion_model=_employment_model(schema))

@@ -10,7 +10,7 @@ from pydantic import ConfigDict, Field
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.graph_types.edge_derivation import EdgeDerivation
 from graflo.architecture.graph_types.identifiers import GraphEntity
-from graflo.architecture.graph_types.location import LocationIndex, ProvenancePath
+from graflo.architecture.graph_types.location import LocationIndex
 from graflo.architecture.graph_types.transform import TransformPayload
 
 
@@ -42,38 +42,12 @@ def _default_dict_observations() -> dict[LocationIndex, dict[str, Any]]:
     return {}
 
 
-def _default_vertex_observations() -> list[VertexObservation]:
-    return []
-
-
-def _default_transform_observations() -> list[TransformObservation]:
-    return []
-
-
 def _default_edge_intents() -> list[EdgeIntent]:
     return []
 
 
 def _default_transform_failures() -> list[TransformCastFailure]:
     return []
-
-
-class VertexObservation(ConfigBaseModel):
-    """Typed vertex observation emitted during extraction."""
-
-    vertex_name: str
-    location: LocationIndex
-    vertex: dict[str, Any]
-    ctx: dict[str, Any]
-    provenance: ProvenancePath
-
-
-class TransformObservation(ConfigBaseModel):
-    """Typed transform observation emitted during extraction."""
-
-    location: LocationIndex
-    payload: TransformPayload
-    provenance: ProvenancePath
 
 
 class TransformCastFailure(ConfigBaseModel):
@@ -92,7 +66,6 @@ class EdgeIntent(ConfigBaseModel):
 
     edge: Any
     location: LocationIndex | None = None
-    provenance: ProvenancePath | None = None
     derivation: EdgeDerivation | None = None
 
 
@@ -106,8 +79,6 @@ class ExtractionContext(ConfigBaseModel):
         transformed: Every named transform output per location, never consumed
             (dict[LocationIndex, dict]): a vertex step that takes a field does not
             hide it from a later step's explicit ``from``
-        vertex_observations: Explicit extracted vertex observations
-        transform_observations: Explicit extracted transform observations
         edge_intents: Explicit edge intents for assembly phase
     """
 
@@ -117,40 +88,15 @@ class ExtractionContext(ConfigBaseModel):
     transform_buffer: Any = Field(default_factory=_default_dict_transforms)
     obs_buffer: Any = Field(default_factory=_default_dict_observations)
     transformed: Any = Field(default_factory=_default_dict_observations)
-    vertex_observations: list[VertexObservation] = Field(
-        default_factory=_default_vertex_observations
-    )
-    transform_observations: list[TransformObservation] = Field(
-        default_factory=_default_transform_observations
-    )
     edge_intents: list[EdgeIntent] = Field(default_factory=_default_edge_intents)
     transform_failures: list[TransformCastFailure] = Field(
         default_factory=_default_transform_failures
     )
 
-    def record_vertex_observation(
-        self, *, vertex_name: str, location: LocationIndex, vertex: dict, ctx: dict
-    ) -> None:
-        self.vertex_observations.append(
-            VertexObservation(
-                vertex_name=vertex_name,
-                location=location,
-                vertex=vertex,
-                ctx=ctx,
-                provenance=ProvenancePath.from_lindex(location),
-            )
-        )
-
-    def record_transform_observation(
+    def record_transformed(
         self, *, location: LocationIndex, payload: TransformPayload
     ) -> None:
-        self.transform_observations.append(
-            TransformObservation(
-                location=location,
-                payload=payload,
-                provenance=ProvenancePath.from_lindex(location),
-            )
-        )
+        """Keep the named outputs of a transform at *location* in ``transformed``."""
         outputs = {k: v for k, v in payload.named.items() if v is not None}
         if outputs:
             self.transformed.setdefault(location, {}).update(outputs)
@@ -163,12 +109,7 @@ class ExtractionContext(ConfigBaseModel):
         derivation: EdgeDerivation | None = None,
     ) -> None:
         self.edge_intents.append(
-            EdgeIntent(
-                edge=edge,
-                location=location,
-                provenance=ProvenancePath.from_lindex(location),
-                derivation=derivation,
-            )
+            EdgeIntent(edge=edge, location=location, derivation=derivation)
         )
 
     def record_transform_failure(

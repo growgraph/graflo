@@ -28,13 +28,37 @@ from graflo.architecture.schema.edge import (
 from graflo.architecture.schema.vertex import VertexConfig
 from graflo.onto import PRIMARY_IDENTITY_SELECTOR, DBType
 
-from .actor.edge_render import render_edge, render_weights
+from .actor.edge_render import (
+    EndpointLocations,
+    observations_by_path,
+    render_edge,
+    render_weights,
+)
 
 logger = logging.getLogger(__name__)
 
 #: ``(source, target, relation)`` triples already reported as unmirrorable, so a
 #: step that cannot mirror says so once rather than once per document.
 _reported_unmirrored: set[EdgeId] = set()
+
+#: Per class, the match fields of its last fuse and the endpoints it gave.
+Fused = dict[str, tuple[tuple[str, ...], EndpointLocations]]
+
+
+class RecordViews:
+    """What edge assembly computes once per record and every edge intent reads.
+
+    The fused endpoints per class, the observations by location path, and the
+    match fields per edge and step. Each would otherwise be rebuilt per intent,
+    and an edge step inside a list emits one intent per item.
+    """
+
+    __slots__ = ("fused", "match_fields", "obs_by_path")
+
+    def __init__(self, ctx: AssemblyContext) -> None:
+        self.fused: Fused = {}
+        self.obs_by_path = observations_by_path(ctx.obs_buffer)
+        self.match_fields: dict[tuple[EdgeId, int], tuple[list[str], list[str]]] = {}
 
 
 def mirrored_edge_id(
@@ -91,6 +115,7 @@ def _fuse_vertices_for_edge(
     *,
     source_fields: list[str],
     target_fields: list[str],
+    fused: Fused | None = None,
 ) -> dict[str, dict[LocationIndex, list[VertexRep]]]:
     """Merge endpoint observations on the fields they will be matched on.
 
@@ -101,6 +126,11 @@ def _fuse_vertices_for_edge(
     When both endpoints are the same vertex type the bucket is shared, so it is
     merged once on the union of both field-sets — conservative, and it never
     produces the keyless collapse.
+
+    A class is fused when its match fields change, not once per edge: with
+    *fused*, a class whose last fuse used the same fields is not fused again,
+    since a fuse is idempotent and nothing else changes ``ctx.acc_vertex``
+    while edges are assembled.
 
     Returns:
         The endpoints edges are rendered from, per class and location. Reps
@@ -117,42 +147,35 @@ def _fuse_vertices_for_edge(
     endpoints: dict[str, dict[LocationIndex, list[VertexRep]]] = {}
     for vname, fields in bases:
         index_keys = tuple(fields)
-        by_location: dict[LocationIndex, list[VertexRep]] = {}
+        last = fused.get(vname) if fused is not None else None
+        if last is not None and last[0] == index_keys:
+            endpoints[vname] = last[1]
+            continue
+        by_location = EndpointLocations()
         for lindex, vlist in ctx.acc_vertex[vname].items():
-            fused = fuse_doc_basis(vlist, index_keys)
-            ctx.acc_vertex[vname][lindex] = fused
-            if len({(rep.lookup_only, rep.find) for rep in fused}) > 1:
-                fused = [
+            merged = fuse_doc_basis(vlist, index_keys)
+            ctx.acc_vertex[vname][lindex] = merged
+            if len({(rep.lookup_only, rep.find) for rep in merged}) > 1:
+                merged = [
                     VertexRep(vertex=doc)
                     for doc in fuse_doc_basis(
-                        [dict(rep.vertex) for rep in fused], index_keys
+                        [dict(rep.vertex) for rep in merged], index_keys
                     )
                 ]
-            by_location[lindex] = fused
+            by_location[lindex] = merged
         endpoints[vname] = by_location
+        if fused is not None:
+            fused[vname] = (index_keys, by_location)
     return endpoints
 
 
-def _emit_edge_documents(
-    *,
-    ctx: AssemblyContext,
+def _match_fields(
     vertex_config: VertexConfig,
     edge: Any,
-    lindex: LocationIndex | None,
-    relation_input_field: str | None = None,
-    derivation: EdgeDerivation | None = None,
-    edge_derivation: EdgeDerivationRegistry | None = None,
-    edge_config: EdgeConfig | None = None,
-    inverse_pairs: Mapping[str, str] | None = None,
-) -> set[tuple[str, str]]:
-    """Render one edge intent into ``ctx.acc_global``; the ``(source, target)`` pairs written.
-
-    A step that sets ``emit_inverse`` also writes the declared inverse of each
-    relation it resolved (see :func:`mirrored_edge_id`). The mirror is taken
-    after weights are rendered, so it carries exactly what the forward edge
-    carries, and after the relation is resolved, so it does not matter whether
-    the relation was fixed, read from a field, mapped, or taken from a key.
-    """
+    derivation: EdgeDerivation | None,
+    edge_derivation: EdgeDerivationRegistry | None,
+) -> tuple[list[str], list[str]]:
+    """The fields the source and target of *edge* are matched on, for one step."""
     source_selector = (
         selector_for(derivation.source_match, edge.source)
         if derivation is not None
@@ -176,8 +199,41 @@ def _emit_edge_documents(
             source_selector = registered.source
         if target_selector in (None, PRIMARY_IDENTITY_SELECTOR):
             target_selector = registered.target
-    source_fields = vertex_config.match_fields(edge.source, source_selector)
-    target_fields = vertex_config.match_fields(edge.target, target_selector)
+    return (
+        vertex_config.match_fields(edge.source, source_selector),
+        vertex_config.match_fields(edge.target, target_selector),
+    )
+
+
+def _emit_edge_documents(
+    *,
+    ctx: AssemblyContext,
+    vertex_config: VertexConfig,
+    edge: Any,
+    lindex: LocationIndex | None,
+    relation_input_field: str | None = None,
+    derivation: EdgeDerivation | None = None,
+    edge_derivation: EdgeDerivationRegistry | None = None,
+    edge_config: EdgeConfig | None = None,
+    inverse_pairs: Mapping[str, str] | None = None,
+    views: RecordViews | None = None,
+) -> set[tuple[str, str]]:
+    """Render one edge intent into ``ctx.acc_global``; the ``(source, target)`` pairs written.
+
+    A step that sets ``emit_inverse`` also writes the declared inverse of each
+    relation it resolved (see :func:`mirrored_edge_id`). The mirror is taken
+    after weights are rendered, so it carries exactly what the forward edge
+    carries, and after the relation is resolved, so it does not matter whether
+    the relation was fixed, read from a field, mapped, or taken from a key.
+    """
+    # A step's derivation lives as long as the runtime, so its id keys it here.
+    key = (edge.edge_id, id(derivation))
+    cached = views.match_fields.get(key) if views is not None else None
+    if cached is None:
+        cached = _match_fields(vertex_config, edge, derivation, edge_derivation)
+        if views is not None:
+            views.match_fields[key] = cached
+    source_fields, target_fields = cached
     endpoints = _fuse_vertices_for_edge(
         ctx,
         vertex_config,
@@ -185,6 +241,7 @@ def _emit_edge_documents(
         edge.target,
         source_fields=source_fields,
         target_fields=target_fields,
+        fused=views.fused if views is not None else None,
     )
     edges = render_edge(
         edge=edge,
@@ -196,6 +253,7 @@ def _emit_edge_documents(
         derivation=derivation,
         source_match_fields=source_fields,
         target_match_fields=target_fields,
+        obs_by_path=views.obs_by_path if views is not None else None,
     )
     vertex_rules: list = []
     if edge_derivation is not None:
@@ -310,6 +368,7 @@ def assemble_edges(
     # intent as the documented per-resource auto-exclusion, applied at
     # (source, target) granularity.
     explicit_pairs: set[tuple[str, str]] = set()
+    views = RecordViews(ctx)
 
     for intent in ctx.edge_intents:
         edge = intent.edge
@@ -328,6 +387,7 @@ def assemble_edges(
             edge_derivation=edge_derivation,
             edge_config=edge_config,
             inverse_pairs=inverse_pairs,
+            views=views,
         )
     ctx.extraction.edge_intents = []
 
@@ -368,4 +428,5 @@ def assemble_edges(
             relation_input_field=relation_input,
             derivation=None,
             edge_derivation=edge_derivation,
+            views=views,
         )

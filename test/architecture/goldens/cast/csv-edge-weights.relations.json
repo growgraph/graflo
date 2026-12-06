@@ -1,0 +1,210 @@
+[
+    {
+        "attached": {},
+        "entities": {
+            "company": [
+                {
+                    "name": "Microsoft"
+                },
+                {
+                    "name": "OpenAI"
+                }
+            ],
+            "company|company|invests_in": [
+                [
+                    {
+                        "name": "Microsoft"
+                    },
+                    {
+                        "name": "OpenAI"
+                    },
+                    {
+                        "date": "2023-01-23"
+                    }
+                ]
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "company": [
+                {
+                    "name": "Microsoft"
+                },
+                {
+                    "name": "OpenAI"
+                }
+            ],
+            "company|company|partners_with": [
+                [
+                    {
+                        "name": "Microsoft"
+                    },
+                    {
+                        "name": "OpenAI"
+                    },
+                    {
+                        "date": "2023-03-15"
+                    }
+                ]
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "company": [
+                {
+                    "name": "Amazon"
+                },
+                {
+                    "name": "Whole Foods"
+                }
+            ],
+            "company|company|acquires": [
+                [
+                    {
+                        "name": "Amazon"
+                    },
+                    {
+                        "name": "Whole Foods"
+                    },
+                    {
+                        "date": "2017-08-28"
+                    }
+                ]
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "company": [
+                {
+                    "name": "Amazon"
+                },
+                {
+                    "name": "Whole Foods"
+                }
+            ],
+            "company|company|integrates_with": [
+                [
+                    {
+                        "name": "Amazon"
+                    },
+                    {
+                        "name": "Whole Foods"
+                    },
+                    {
+                        "date": "2018-02-14"
+                    }
+                ]
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "company": [
+                {
+                    "name": "Tesla"
+                },
+                {
+                    "name": "Panasonic"
+                }
+            ],
+            "company|company|partners_with": [
+                [
+                    {
+                        "name": "Tesla"
+                    },
+                    {
+                        "name": "Panasonic"
+                    },
+                    {
+                        "date": "2014-07-31"
+                    }
+                ]
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "company": [
+                {
+                    "name": "Tesla"
+                },
+                {
+                    "name": "Panasonic"
+                }
+            ],
+            "company|company|supplies_to": [
+                [
+                    {
+                        "name": "Tesla"
+                    },
+                    {
+                        "name": "Panasonic"
+                    },
+                    {
+                        "date": "2016-06-10"
+                    }
+                ]
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "company": [
+                {
+                    "name": "Google"
+                },
+                {
+                    "name": "Apple"
+                }
+            ],
+            "company|company|competes_with": [
+                [
+                    {
+                        "name": "Google"
+                    },
+                    {
+                        "name": "Apple"
+                    },
+                    {
+                        "date": "2007-06-29"
+                    }
+                ]
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "company": [
+                {
+                    "name": "Google"
+                },
+                {
+                    "name": "Apple"
+                }
+            ],
+            "company|company|collaborates_with": [
+                [
+                    {
+                        "name": "Google"
+                    },
+                    {
+                        "name": "Apple"
+                    },
+                    {
+                        "date": "2021-04-28"
+                    }
+                ]
+            ]
+        }
+    }
+]

@@ -1,0 +1,2302 @@
+[
+    {
+        "attached": {},
+        "entities": {
+            "agency": [
+                {
+                    "aname": "RBCDOMIN"
+                }
+            ],
+            "analyst": [
+                {
+                    "initial": "J",
+                    "last_name": "ARFSTROM"
+                }
+            ],
+            "analyst|agency|None": [
+                [
+                    {
+                        "initial": "J",
+                        "last_name": "ARFSTROM"
+                    },
+                    {
+                        "aname": "RBCDOMIN"
+                    },
+                    {
+                        "datetime_announce": "2014-03-10T0:20:00Z",
+                        "datetime_review": "2016-01-26T9:35:52Z"
+                    }
+                ]
+            ],
+            "analyst|publication|None": [
+                [
+                    {
+                        "initial": "J",
+                        "last_name": "ARFSTROM"
+                    },
+                    {
+                        "_key": "93290be58dfa6f47f671f295185ab59134c118a300276806f3492e1e40c447c3"
+                    },
+                    {}
+                ]
+            ],
+            "publication": [
+                {
+                    "_key": "93290be58dfa6f47f671f295185ab59134c118a300276806f3492e1e40c447c3",
+                    "datetime_announce": "2014-03-10T0:20:00Z",
+                    "datetime_review": "2016-01-26T9:35:52Z"
+                }
+            ],
+            "publication|recommendation|None": [
+                [
+                    {
+                        "_key": "93290be58dfa6f47f671f295185ab59134c118a300276806f3492e1e40c447c3"
+                    },
+                    {
+                        "erec": "2",
+                        "etext": "OUTPERFORM",
+                        "irec": 2,
+                        "itext": "BUY"
+                    },
+                    {}
+                ]
+            ],
+            "publication|ticker|None": [
+                [
+                    {
+                        "_key": "93290be58dfa6f47f671f295185ab59134c118a300276806f3492e1e40c447c3"
+                    },
+                    {
+                        "cname": "TALMER BANCORP",
+                        "cusip": "87482X10",
+                        "oftic": "TLMR"
+                    },
+                    {}
+                ]
+            ],
+            "recommendation": [
+                {
+                    "erec": "2",
+                    "etext": "OUTPERFORM",
+                    "irec": 2,
+                    "itext": "BUY"
+                }
+            ],
+            "ticker": [
+                {
+                    "cname": "TALMER BANCORP",
+                    "cusip": "87482X10",
+                    "oftic": "TLMR"
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "agency": [
+                {
+                    "aname": "JPMORGAN"
+                }
+            ],
+            "analyst": [
+                {
+                    "initial": "S",
+                    "last_name": "ALEXOPOULOS"
+                }
+            ],
+            "analyst|agency|None": [
+                [
+                    {
+                        "initial": "S",
+                        "last_name": "ALEXOPOULOS"
+                    },
+                    {
+                        "aname": "JPMORGAN"
+                    },
+                    {
+                        "datetime_announce": "2014-03-10T0:25:00Z",
+                        "datetime_review": "2016-01-26T10:09:34Z"
+                    }
+                ]
+            ],
+            "analyst|publication|None": [
+                [
+                    {
+                        "initial": "S",
+                        "last_name": "ALEXOPOULOS"
+                    },
+                    {
+                        "_key": "0dce0ddd52f510da624dcd88f81693618ba988ab9cae14d7775d96bb27ccef68"
+                    },
+                    {}
+                ]
+            ],
+            "publication": [
+                {
+                    "_key": "0dce0ddd52f510da624dcd88f81693618ba988ab9cae14d7775d96bb27ccef68",
+                    "datetime_announce": "2014-03-10T0:25:00Z",
+                    "datetime_review": "2016-01-26T10:09:34Z"
+                }
+            ],
+            "publication|recommendation|None": [
+                [
+                    {
+                        "_key": "0dce0ddd52f510da624dcd88f81693618ba988ab9cae14d7775d96bb27ccef68"
+                    },
+                    {
+                        "erec": NaN,
+                        "etext": "OVERWEIGHT",
+                        "irec": 2,
+                        "itext": "BUY"
+                    },
+                    {}
+                ]
+            ],
+            "publication|ticker|None": [
+                [
+                    {
+                        "_key": "0dce0ddd52f510da624dcd88f81693618ba988ab9cae14d7775d96bb27ccef68"
+                    },
+                    {
+                        "cname": "TALMER BANCORP",
+                        "cusip": "87482X10",
+                        "oftic": "TLMR"
+                    },
+                    {}
+                ]
+            ],
+            "recommendation": [
+                {
+                    "erec": NaN,
+                    "etext": "OVERWEIGHT",
+                    "irec": 2,
+                    "itext": "BUY"
+                }
+            ],
+            "ticker": [
+                {
+                    "cname": "TALMER BANCORP",
+                    "cusip": "87482X10",
+                    "oftic": "TLMR"
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "agency": [
+                {
+                    "aname": "KEEFE"
+                }
+            ],
+            "analyst": [
+                {
+                    "initial": "C",
+                    "last_name": "MCGRATTY"
+                }
+            ],
+            "analyst|agency|None": [
+                [
+                    {
+                        "initial": "C",
+                        "last_name": "MCGRATTY"
+                    },
+                    {
+                        "aname": "KEEFE"
+                    },
+                    {
+                        "datetime_announce": "2014-03-09T17:05:00Z",
+                        "datetime_review": "2015-07-30T7:25:58Z"
+                    }
+                ]
+            ],
+            "analyst|publication|None": [
+                [
+                    {
+                        "initial": "C",
+                        "last_name": "MCGRATTY"
+                    },
+                    {
+                        "_key": "9e09575af3cd1821fb8998de36a34edeb1fe052985b7241ab140b1f366fa48e3"
+                    },
+                    {}
+                ]
+            ],
+            "publication": [
+                {
+                    "_key": "9e09575af3cd1821fb8998de36a34edeb1fe052985b7241ab140b1f366fa48e3",
+                    "datetime_announce": "2014-03-09T17:05:00Z",
+                    "datetime_review": "2015-07-30T7:25:58Z"
+                }
+            ],
+            "publication|recommendation|None": [
+                [
+                    {
+                        "_key": "9e09575af3cd1821fb8998de36a34edeb1fe052985b7241ab140b1f366fa48e3"
+                    },
+                    {
+                        "erec": "2",
+                        "etext": "OUTPERFORM",
+                        "irec": 2,
+                        "itext": "BUY"
+                    },
+                    {}
+                ]
+            ],
+            "publication|ticker|None": [
+                [
+                    {
+                        "_key": "9e09575af3cd1821fb8998de36a34edeb1fe052985b7241ab140b1f366fa48e3"
+                    },
+                    {
+                        "cname": "TALMER BANCORP",
+                        "cusip": "87482X10",
+                        "oftic": "TLMR"
+                    },
+                    {}
+                ]
+            ],
+            "recommendation": [
+                {
+                    "erec": "2",
+                    "etext": "OUTPERFORM",
+                    "irec": 2,
+                    "itext": "BUY"
+                }
+            ],
+            "ticker": [
+                {
+                    "cname": "TALMER BANCORP",
+                    "cusip": "87482X10",
+                    "oftic": "TLMR"
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "agency": [
+                {
+                    "aname": "RAYMOND"
+                }
+            ],
+            "analyst": [
+                {
+                    "initial": "D",
+                    "last_name": "LONG"
+                }
+            ],
+            "analyst|agency|None": [
+                [
+                    {
+                        "initial": "D",
+                        "last_name": "LONG"
+                    },
+                    {
+                        "aname": "RAYMOND"
+                    },
+                    {
+                        "datetime_announce": "2014-03-10T6:48:00Z",
+                        "datetime_review": "2016-01-19T8:06:44Z"
+                    }
+                ]
+            ],
+            "analyst|publication|None": [
+                [
+                    {
+                        "initial": "D",
+                        "last_name": "LONG"
+                    },
+                    {
+                        "_key": "20c0854abe38f52e520feb6a2b35131db4cfb2820de7079cb26b1c753364fdbe"
+                    },
+                    {}
+                ]
+            ],
+            "publication": [
+                {
+                    "_key": "20c0854abe38f52e520feb6a2b35131db4cfb2820de7079cb26b1c753364fdbe",
+                    "datetime_announce": "2014-03-10T6:48:00Z",
+                    "datetime_review": "2016-01-19T8:06:44Z"
+                }
+            ],
+            "publication|recommendation|None": [
+                [
+                    {
+                        "_key": "20c0854abe38f52e520feb6a2b35131db4cfb2820de7079cb26b1c753364fdbe"
+                    },
+                    {
+                        "erec": "1",
+                        "etext": "STRONG BUY",
+                        "irec": 1,
+                        "itext": "STRONG BUY"
+                    },
+                    {}
+                ]
+            ],
+            "publication|ticker|None": [
+                [
+                    {
+                        "_key": "20c0854abe38f52e520feb6a2b35131db4cfb2820de7079cb26b1c753364fdbe"
+                    },
+                    {
+                        "cname": "TALMER BANCORP",
+                        "cusip": "87482X10",
+                        "oftic": "TLMR"
+                    },
+                    {}
+                ]
+            ],
+            "recommendation": [
+                {
+                    "erec": "1",
+                    "etext": "STRONG BUY",
+                    "irec": 1,
+                    "itext": "STRONG BUY"
+                }
+            ],
+            "ticker": [
+                {
+                    "cname": "TALMER BANCORP",
+                    "cusip": "87482X10",
+                    "oftic": "TLMR"
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "agency": [
+                {
+                    "aname": "STERNE"
+                }
+            ],
+            "analyst": [
+                {
+                    "initial": "P",
+                    "last_name": "GREEN"
+                }
+            ],
+            "analyst|agency|None": [
+                [
+                    {
+                        "initial": "P",
+                        "last_name": "GREEN"
+                    },
+                    {
+                        "aname": "STERNE"
+                    },
+                    {
+                        "datetime_announce": "2014-03-10T7:45:00Z",
+                        "datetime_review": "2014-11-07T12:20:17Z"
+                    }
+                ]
+            ],
+            "analyst|publication|None": [
+                [
+                    {
+                        "initial": "P",
+                        "last_name": "GREEN"
+                    },
+                    {
+                        "_key": "1ec240a56674129ea7399704671b5b8ada2b0d98acdc75bccec0525db3a5297b"
+                    },
+                    {}
+                ]
+            ],
+            "publication": [
+                {
+                    "_key": "1ec240a56674129ea7399704671b5b8ada2b0d98acdc75bccec0525db3a5297b",
+                    "datetime_announce": "2014-03-10T7:45:00Z",
+                    "datetime_review": "2014-11-07T12:20:17Z"
+                }
+            ],
+            "publication|recommendation|None": [
+                [
+                    {
+                        "_key": "1ec240a56674129ea7399704671b5b8ada2b0d98acdc75bccec0525db3a5297b"
+                    },
+                    {
+                        "erec": "2",
+                        "etext": "NEUTRAL",
+                        "irec": 3,
+                        "itext": "HOLD"
+                    },
+                    {}
+                ]
+            ],
+            "publication|ticker|None": [
+                [
+                    {
+                        "_key": "1ec240a56674129ea7399704671b5b8ada2b0d98acdc75bccec0525db3a5297b"
+                    },
+                    {
+                        "cname": "TALMER BANCORP",
+                        "cusip": "87482X10",
+                        "oftic": "TLMR"
+                    },
+                    {}
+                ]
+            ],
+            "recommendation": [
+                {
+                    "erec": "2",
+                    "etext": "NEUTRAL",
+                    "irec": 3,
+                    "itext": "HOLD"
+                }
+            ],
+            "ticker": [
+                {
+                    "cname": "TALMER BANCORP",
+                    "cusip": "87482X10",
+                    "oftic": "TLMR"
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "agency": [
+                {
+                    "aname": "FIG"
+                }
+            ],
+            "analyst": [
+                {
+                    "initial": "J",
+                    "last_name": "RODIS"
+                }
+            ],
+            "analyst|agency|None": [
+                [
+                    {
+                        "initial": "J",
+                        "last_name": "RODIS"
+                    },
+                    {
+                        "aname": "FIG"
+                    },
+                    {
+                        "datetime_announce": "2014-12-03T7:36:00Z",
+                        "datetime_review": "2015-02-18T14:40:30Z"
+                    }
+                ]
+            ],
+            "analyst|publication|None": [
+                [
+                    {
+                        "initial": "J",
+                        "last_name": "RODIS"
+                    },
+                    {
+                        "_key": "c7519331a34556f7c6b73bc5c67be06f9531587746933ce3a7ea0d080bb30e11"
+                    },
+                    {}
+                ]
+            ],
+            "publication": [
+                {
+                    "_key": "c7519331a34556f7c6b73bc5c67be06f9531587746933ce3a7ea0d080bb30e11",
+                    "datetime_announce": "2014-12-03T7:36:00Z",
+                    "datetime_review": "2015-02-18T14:40:30Z"
+                }
+            ],
+            "publication|recommendation|None": [
+                [
+                    {
+                        "_key": "c7519331a34556f7c6b73bc5c67be06f9531587746933ce3a7ea0d080bb30e11"
+                    },
+                    {
+                        "erec": NaN,
+                        "etext": "OUTPERFORM",
+                        "irec": 1,
+                        "itext": "STRONG BUY"
+                    },
+                    {}
+                ]
+            ],
+            "publication|ticker|None": [
+                [
+                    {
+                        "_key": "c7519331a34556f7c6b73bc5c67be06f9531587746933ce3a7ea0d080bb30e11"
+                    },
+                    {
+                        "cname": "TALMER BANCORP",
+                        "cusip": "87482X10",
+                        "oftic": "TLMR"
+                    },
+                    {}
+                ]
+            ],
+            "recommendation": [
+                {
+                    "erec": NaN,
+                    "etext": "OUTPERFORM",
+                    "irec": 1,
+                    "itext": "STRONG BUY"
+                }
+            ],
+            "ticker": [
+                {
+                    "cname": "TALMER BANCORP",
+                    "cusip": "87482X10",
+                    "oftic": "TLMR"
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "agency": [
+                {
+                    "aname": "FIG"
+                }
+            ],
+            "analyst": [
+                {
+                    "initial": "J",
+                    "last_name": "RODIS"
+                }
+            ],
+            "analyst|agency|None": [
+                [
+                    {
+                        "initial": "J",
+                        "last_name": "RODIS"
+                    },
+                    {
+                        "aname": "FIG"
+                    },
+                    {
+                        "datetime_announce": "2015-04-30T14:03:00Z",
+                        "datetime_review": "2015-12-29T14:04:42Z"
+                    }
+                ]
+            ],
+            "analyst|publication|None": [
+                [
+                    {
+                        "initial": "J",
+                        "last_name": "RODIS"
+                    },
+                    {
+                        "_key": "a62c0a1228d66f6f16bd8fe02f33c2774842c44d7522548e69e6c5e0f1b25592"
+                    },
+                    {}
+                ]
+            ],
+            "publication": [
+                {
+                    "_key": "a62c0a1228d66f6f16bd8fe02f33c2774842c44d7522548e69e6c5e0f1b25592",
+                    "datetime_announce": "2015-04-30T14:03:00Z",
+                    "datetime_review": "2015-12-29T14:04:42Z"
+                }
+            ],
+            "publication|recommendation|None": [
+                [
+                    {
+                        "_key": "a62c0a1228d66f6f16bd8fe02f33c2774842c44d7522548e69e6c5e0f1b25592"
+                    },
+                    {
+                        "erec": NaN,
+                        "etext": "MARKET PERFORM",
+                        "irec": 3,
+                        "itext": "HOLD"
+                    },
+                    {}
+                ]
+            ],
+            "publication|ticker|None": [
+                [
+                    {
+                        "_key": "a62c0a1228d66f6f16bd8fe02f33c2774842c44d7522548e69e6c5e0f1b25592"
+                    },
+                    {
+                        "cname": "TALMER BANCORP",
+                        "cusip": "87482X10",
+                        "oftic": "TLMR"
+                    },
+                    {}
+                ]
+            ],
+            "recommendation": [
+                {
+                    "erec": NaN,
+                    "etext": "MARKET PERFORM",
+                    "irec": 3,
+                    "itext": "HOLD"
+                }
+            ],
+            "ticker": [
+                {
+                    "cname": "TALMER BANCORP",
+                    "cusip": "87482X10",
+                    "oftic": "TLMR"
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "agency": [
+                {
+                    "aname": "KEEFE"
+                }
+            ],
+            "analyst": [
+                {
+                    "initial": "C",
+                    "last_name": "MCGRATTY"
+                }
+            ],
+            "analyst|agency|None": [
+                [
+                    {
+                        "initial": "C",
+                        "last_name": "MCGRATTY"
+                    },
+                    {
+                        "aname": "KEEFE"
+                    },
+                    {
+                        "datetime_announce": "2015-07-30T16:40:00Z",
+                        "datetime_review": "2016-01-26T10:18:25Z"
+                    }
+                ]
+            ],
+            "analyst|publication|None": [
+                [
+                    {
+                        "initial": "C",
+                        "last_name": "MCGRATTY"
+                    },
+                    {
+                        "_key": "766df1b410207b4d8da0695a78418c03955b86aad45b5750399fd45275ba2dcd"
+                    },
+                    {}
+                ]
+            ],
+            "publication": [
+                {
+                    "_key": "766df1b410207b4d8da0695a78418c03955b86aad45b5750399fd45275ba2dcd",
+                    "datetime_announce": "2015-07-30T16:40:00Z",
+                    "datetime_review": "2016-01-26T10:18:25Z"
+                }
+            ],
+            "publication|recommendation|None": [
+                [
+                    {
+                        "_key": "766df1b410207b4d8da0695a78418c03955b86aad45b5750399fd45275ba2dcd"
+                    },
+                    {
+                        "erec": "3",
+                        "etext": "MARKET PERFORM",
+                        "irec": 3,
+                        "itext": "HOLD"
+                    },
+                    {}
+                ]
+            ],
+            "publication|ticker|None": [
+                [
+                    {
+                        "_key": "766df1b410207b4d8da0695a78418c03955b86aad45b5750399fd45275ba2dcd"
+                    },
+                    {
+                        "cname": "TALMER BANCORP",
+                        "cusip": "87482X10",
+                        "oftic": "TLMR"
+                    },
+                    {}
+                ]
+            ],
+            "recommendation": [
+                {
+                    "erec": "3",
+                    "etext": "MARKET PERFORM",
+                    "irec": 3,
+                    "itext": "HOLD"
+                }
+            ],
+            "ticker": [
+                {
+                    "cname": "TALMER BANCORP",
+                    "cusip": "87482X10",
+                    "oftic": "TLMR"
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "agency": [
+                {
+                    "aname": "STEPHENS"
+                }
+            ],
+            "analyst": [
+                {
+                    "initial": "T",
+                    "last_name": "MCEVOY"
+                }
+            ],
+            "analyst|agency|None": [
+                [
+                    {
+                        "initial": "T",
+                        "last_name": "MCEVOY"
+                    },
+                    {
+                        "aname": "STEPHENS"
+                    },
+                    {
+                        "datetime_announce": "2015-08-04T8:00:00Z",
+                        "datetime_review": "2016-05-03T8:19:53Z"
+                    }
+                ]
+            ],
+            "analyst|publication|None": [
+                [
+                    {
+                        "initial": "T",
+                        "last_name": "MCEVOY"
+                    },
+                    {
+                        "_key": "325d150ab132702181966b202408300371578aa376fa2012f87a76b52d648332"
+                    },
+                    {}
+                ]
+            ],
+            "publication": [
+                {
+                    "_key": "325d150ab132702181966b202408300371578aa376fa2012f87a76b52d648332",
+                    "datetime_announce": "2015-08-04T8:00:00Z",
+                    "datetime_review": "2016-05-03T8:19:53Z"
+                }
+            ],
+            "publication|recommendation|None": [
+                [
+                    {
+                        "_key": "325d150ab132702181966b202408300371578aa376fa2012f87a76b52d648332"
+                    },
+                    {
+                        "erec": "3",
+                        "etext": "3 EQUAL-WEIGHT",
+                        "irec": 3,
+                        "itext": "HOLD"
+                    },
+                    {}
+                ]
+            ],
+            "publication|ticker|None": [
+                [
+                    {
+                        "_key": "325d150ab132702181966b202408300371578aa376fa2012f87a76b52d648332"
+                    },
+                    {
+                        "cname": "TALMER BANCORP",
+                        "cusip": "87482X10",
+                        "oftic": "TLMR"
+                    },
+                    {}
+                ]
+            ],
+            "recommendation": [
+                {
+                    "erec": "3",
+                    "etext": "3 EQUAL-WEIGHT",
+                    "irec": 3,
+                    "itext": "HOLD"
+                }
+            ],
+            "ticker": [
+                {
+                    "cname": "TALMER BANCORP",
+                    "cusip": "87482X10",
+                    "oftic": "TLMR"
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "agency": [
+                {
+                    "aname": "RBCDOMIN"
+                }
+            ],
+            "analyst": [
+                {
+                    "initial": "J",
+                    "last_name": "ARFSTROM"
+                }
+            ],
+            "analyst|agency|None": [
+                [
+                    {
+                        "initial": "J",
+                        "last_name": "ARFSTROM"
+                    },
+                    {
+                        "aname": "RBCDOMIN"
+                    },
+                    {
+                        "datetime_announce": "2016-01-26T21:44:00Z",
+                        "datetime_review": "2016-04-28T10:48:13Z"
+                    }
+                ]
+            ],
+            "analyst|publication|None": [
+                [
+                    {
+                        "initial": "J",
+                        "last_name": "ARFSTROM"
+                    },
+                    {
+                        "_key": "b5834e1ced8342f11486167a39e60905e3a52901ad6b2c480c577c191f1351b8"
+                    },
+                    {}
+                ]
+            ],
+            "publication": [
+                {
+                    "_key": "b5834e1ced8342f11486167a39e60905e3a52901ad6b2c480c577c191f1351b8",
+                    "datetime_announce": "2016-01-26T21:44:00Z",
+                    "datetime_review": "2016-04-28T10:48:13Z"
+                }
+            ],
+            "publication|recommendation|None": [
+                [
+                    {
+                        "_key": "b5834e1ced8342f11486167a39e60905e3a52901ad6b2c480c577c191f1351b8"
+                    },
+                    {
+                        "erec": "3",
+                        "etext": "SECTOR PERFORM",
+                        "irec": 3,
+                        "itext": "HOLD"
+                    },
+                    {}
+                ]
+            ],
+            "publication|ticker|None": [
+                [
+                    {
+                        "_key": "b5834e1ced8342f11486167a39e60905e3a52901ad6b2c480c577c191f1351b8"
+                    },
+                    {
+                        "cname": "TALMER BANCORP",
+                        "cusip": "87482X10",
+                        "oftic": "TLMR"
+                    },
+                    {}
+                ]
+            ],
+            "recommendation": [
+                {
+                    "erec": "3",
+                    "etext": "SECTOR PERFORM",
+                    "irec": 3,
+                    "itext": "HOLD"
+                }
+            ],
+            "ticker": [
+                {
+                    "cname": "TALMER BANCORP",
+                    "cusip": "87482X10",
+                    "oftic": "TLMR"
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "agency": [
+                {
+                    "aname": "KEEFE"
+                }
+            ],
+            "analyst": [
+                {
+                    "initial": "C",
+                    "last_name": "MCGRATTY"
+                }
+            ],
+            "analyst|agency|None": [
+                [
+                    {
+                        "initial": "C",
+                        "last_name": "MCGRATTY"
+                    },
+                    {
+                        "aname": "KEEFE"
+                    },
+                    {
+                        "datetime_announce": "2016-01-27T5:07:00Z",
+                        "datetime_review": "2016-07-27T22:26:07Z"
+                    }
+                ]
+            ],
+            "analyst|publication|None": [
+                [
+                    {
+                        "initial": "C",
+                        "last_name": "MCGRATTY"
+                    },
+                    {
+                        "_key": "4f6212fc66212d36c00e168dbc18f4e0aafdddd2c6a9f4286e6d480190a49d52"
+                    },
+                    {}
+                ]
+            ],
+            "publication": [
+                {
+                    "_key": "4f6212fc66212d36c00e168dbc18f4e0aafdddd2c6a9f4286e6d480190a49d52",
+                    "datetime_announce": "2016-01-27T5:07:00Z",
+                    "datetime_review": "2016-07-27T22:26:07Z"
+                }
+            ],
+            "publication|recommendation|None": [
+                [
+                    {
+                        "_key": "4f6212fc66212d36c00e168dbc18f4e0aafdddd2c6a9f4286e6d480190a49d52"
+                    },
+                    {
+                        "erec": "2",
+                        "etext": "OUTPERFORM",
+                        "irec": 2,
+                        "itext": "BUY"
+                    },
+                    {}
+                ]
+            ],
+            "publication|ticker|None": [
+                [
+                    {
+                        "_key": "4f6212fc66212d36c00e168dbc18f4e0aafdddd2c6a9f4286e6d480190a49d52"
+                    },
+                    {
+                        "cname": "TALMER BANCORP",
+                        "cusip": "87482X10",
+                        "oftic": "TLMR"
+                    },
+                    {}
+                ]
+            ],
+            "recommendation": [
+                {
+                    "erec": "2",
+                    "etext": "OUTPERFORM",
+                    "irec": 2,
+                    "itext": "BUY"
+                }
+            ],
+            "ticker": [
+                {
+                    "cname": "TALMER BANCORP",
+                    "cusip": "87482X10",
+                    "oftic": "TLMR"
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "agency": [
+                {
+                    "aname": "RAYMOND"
+                }
+            ],
+            "analyst": [
+                {
+                    "initial": "D",
+                    "last_name": "LONG"
+                }
+            ],
+            "analyst|agency|None": [
+                [
+                    {
+                        "initial": "D",
+                        "last_name": "LONG"
+                    },
+                    {
+                        "aname": "RAYMOND"
+                    },
+                    {
+                        "datetime_announce": "2016-01-27T4:10:00Z",
+                        "datetime_review": "2016-03-02T9:02:37Z"
+                    }
+                ]
+            ],
+            "analyst|publication|None": [
+                [
+                    {
+                        "initial": "D",
+                        "last_name": "LONG"
+                    },
+                    {
+                        "_key": "1c6137986ffc5c172b1895002547826d5ecbe6e8b9e2ccd3def1ffb84fc2d3c2"
+                    },
+                    {}
+                ]
+            ],
+            "publication": [
+                {
+                    "_key": "1c6137986ffc5c172b1895002547826d5ecbe6e8b9e2ccd3def1ffb84fc2d3c2",
+                    "datetime_announce": "2016-01-27T4:10:00Z",
+                    "datetime_review": "2016-03-02T9:02:37Z"
+                }
+            ],
+            "publication|recommendation|None": [
+                [
+                    {
+                        "_key": "1c6137986ffc5c172b1895002547826d5ecbe6e8b9e2ccd3def1ffb84fc2d3c2"
+                    },
+                    {
+                        "erec": "3",
+                        "etext": "MARKET PERFORM",
+                        "irec": 3,
+                        "itext": "HOLD"
+                    },
+                    {}
+                ]
+            ],
+            "publication|ticker|None": [
+                [
+                    {
+                        "_key": "1c6137986ffc5c172b1895002547826d5ecbe6e8b9e2ccd3def1ffb84fc2d3c2"
+                    },
+                    {
+                        "cname": "TALMER BANCORP",
+                        "cusip": "87482X10",
+                        "oftic": "TLMR"
+                    },
+                    {}
+                ]
+            ],
+            "recommendation": [
+                {
+                    "erec": "3",
+                    "etext": "MARKET PERFORM",
+                    "irec": 3,
+                    "itext": "HOLD"
+                }
+            ],
+            "ticker": [
+                {
+                    "cname": "TALMER BANCORP",
+                    "cusip": "87482X10",
+                    "oftic": "TLMR"
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "agency": [
+                {
+                    "aname": "RAYMOND"
+                }
+            ],
+            "analyst": [
+                {
+                    "initial": "D",
+                    "last_name": "LONG"
+                }
+            ],
+            "analyst|agency|None": [
+                [
+                    {
+                        "initial": "D",
+                        "last_name": "LONG"
+                    },
+                    {
+                        "aname": "RAYMOND"
+                    },
+                    {
+                        "datetime_announce": "2016-03-02T16:47:00Z",
+                        "datetime_review": "2016-07-28T7:51:12Z"
+                    }
+                ]
+            ],
+            "analyst|publication|None": [
+                [
+                    {
+                        "initial": "D",
+                        "last_name": "LONG"
+                    },
+                    {
+                        "_key": "6727fc5d333b28a0e3ea397a1f3c9d7b07b5042f8b994a583ccd2e0df90f0b61"
+                    },
+                    {}
+                ]
+            ],
+            "publication": [
+                {
+                    "_key": "6727fc5d333b28a0e3ea397a1f3c9d7b07b5042f8b994a583ccd2e0df90f0b61",
+                    "datetime_announce": "2016-03-02T16:47:00Z",
+                    "datetime_review": "2016-07-28T7:51:12Z"
+                }
+            ],
+            "publication|recommendation|None": [
+                [
+                    {
+                        "_key": "6727fc5d333b28a0e3ea397a1f3c9d7b07b5042f8b994a583ccd2e0df90f0b61"
+                    },
+                    {
+                        "erec": "1",
+                        "etext": "STRONG BUY",
+                        "irec": 1,
+                        "itext": "STRONG BUY"
+                    },
+                    {}
+                ]
+            ],
+            "publication|ticker|None": [
+                [
+                    {
+                        "_key": "6727fc5d333b28a0e3ea397a1f3c9d7b07b5042f8b994a583ccd2e0df90f0b61"
+                    },
+                    {
+                        "cname": "TALMER BANCORP",
+                        "cusip": "87482X10",
+                        "oftic": "TLMR"
+                    },
+                    {}
+                ]
+            ],
+            "recommendation": [
+                {
+                    "erec": "1",
+                    "etext": "STRONG BUY",
+                    "irec": 1,
+                    "itext": "STRONG BUY"
+                }
+            ],
+            "ticker": [
+                {
+                    "cname": "TALMER BANCORP",
+                    "cusip": "87482X10",
+                    "oftic": "TLMR"
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "agency": [
+                {
+                    "aname": "STEPHENS"
+                }
+            ],
+            "analyst": [
+                {
+                    "initial": "T",
+                    "last_name": "MCEVOY"
+                }
+            ],
+            "analyst|agency|None": [
+                [
+                    {
+                        "initial": "T",
+                        "last_name": "MCEVOY"
+                    },
+                    {
+                        "aname": "STEPHENS"
+                    },
+                    {
+                        "datetime_announce": "2016-09-02T8:01:00Z",
+                        "datetime_review": "2016-09-02T15:45:05Z"
+                    }
+                ]
+            ],
+            "analyst|publication|None": [
+                [
+                    {
+                        "initial": "T",
+                        "last_name": "MCEVOY"
+                    },
+                    {
+                        "_key": "2cbc3961109568e5dec499aadba3fa5b09a22aed3feb19c22640658b82e4ab41"
+                    },
+                    {}
+                ]
+            ],
+            "publication": [
+                {
+                    "_key": "2cbc3961109568e5dec499aadba3fa5b09a22aed3feb19c22640658b82e4ab41",
+                    "datetime_announce": "2016-09-02T8:01:00Z",
+                    "datetime_review": "2016-09-02T15:45:05Z"
+                }
+            ],
+            "publication|recommendation|None": [
+                [
+                    {
+                        "_key": "2cbc3961109568e5dec499aadba3fa5b09a22aed3feb19c22640658b82e4ab41"
+                    },
+                    {
+                        "erec": "3",
+                        "etext": "3 EQUAL-WEIGHT",
+                        "irec": 3,
+                        "itext": "HOLD"
+                    },
+                    {}
+                ]
+            ],
+            "publication|ticker|None": [
+                [
+                    {
+                        "_key": "2cbc3961109568e5dec499aadba3fa5b09a22aed3feb19c22640658b82e4ab41"
+                    },
+                    {
+                        "cname": "TALMER BANCORP",
+                        "cusip": "87482X10",
+                        "oftic": "TLMR"
+                    },
+                    {}
+                ]
+            ],
+            "recommendation": [
+                {
+                    "erec": "3",
+                    "etext": "3 EQUAL-WEIGHT",
+                    "irec": 3,
+                    "itext": "HOLD"
+                }
+            ],
+            "ticker": [
+                {
+                    "cname": "TALMER BANCORP",
+                    "cusip": "87482X10",
+                    "oftic": "TLMR"
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "agency": [
+                {
+                    "aname": "RBCDOMIN"
+                }
+            ],
+            "analyst": [
+                {
+                    "initial": "S",
+                    "last_name": "HANOLD"
+                }
+            ],
+            "analyst|agency|None": [
+                [
+                    {
+                        "initial": "S",
+                        "last_name": "HANOLD"
+                    },
+                    {
+                        "aname": "RBCDOMIN"
+                    },
+                    {
+                        "datetime_announce": "2014-02-26T0:16:00Z",
+                        "datetime_review": "2017-05-24T18:05:43Z"
+                    }
+                ]
+            ],
+            "analyst|publication|None": [
+                [
+                    {
+                        "initial": "S",
+                        "last_name": "HANOLD"
+                    },
+                    {
+                        "_key": "53cbec764a7673b6af21e0a1b57aa0bdb357083981f21ae373920880340fab98"
+                    },
+                    {}
+                ]
+            ],
+            "publication": [
+                {
+                    "_key": "53cbec764a7673b6af21e0a1b57aa0bdb357083981f21ae373920880340fab98",
+                    "datetime_announce": "2014-02-26T0:16:00Z",
+                    "datetime_review": "2017-05-24T18:05:43Z"
+                }
+            ],
+            "publication|recommendation|None": [
+                [
+                    {
+                        "_key": "53cbec764a7673b6af21e0a1b57aa0bdb357083981f21ae373920880340fab98"
+                    },
+                    {
+                        "erec": "2",
+                        "etext": "OUTPERFORM",
+                        "irec": 2,
+                        "itext": "BUY"
+                    },
+                    {}
+                ]
+            ],
+            "publication|ticker|None": [
+                [
+                    {
+                        "_key": "53cbec764a7673b6af21e0a1b57aa0bdb357083981f21ae373920880340fab98"
+                    },
+                    {
+                        "cname": "EP ENERGY",
+                        "cusip": "26878510",
+                        "oftic": "EPE"
+                    },
+                    {}
+                ]
+            ],
+            "recommendation": [
+                {
+                    "erec": "2",
+                    "etext": "OUTPERFORM",
+                    "irec": 2,
+                    "itext": "BUY"
+                }
+            ],
+            "ticker": [
+                {
+                    "cname": "EP ENERGY",
+                    "cusip": "26878510",
+                    "oftic": "EPE"
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "agency": [
+                {
+                    "aname": "FBOSTON"
+                }
+            ],
+            "analyst": [
+                {
+                    "initial": "A",
+                    "last_name": "JAYARAM"
+                }
+            ],
+            "analyst|agency|None": [
+                [
+                    {
+                        "initial": "A",
+                        "last_name": "JAYARAM"
+                    },
+                    {
+                        "aname": "FBOSTON"
+                    },
+                    {
+                        "datetime_announce": "2014-02-26T6:36:00Z",
+                        "datetime_review": "2016-03-08T3:03:44Z"
+                    }
+                ]
+            ],
+            "analyst|publication|None": [
+                [
+                    {
+                        "initial": "A",
+                        "last_name": "JAYARAM"
+                    },
+                    {
+                        "_key": "d72b340278b2b2071632c41800a19afc758227489a055bbb5e54b162607aae2c"
+                    },
+                    {}
+                ]
+            ],
+            "publication": [
+                {
+                    "_key": "d72b340278b2b2071632c41800a19afc758227489a055bbb5e54b162607aae2c",
+                    "datetime_announce": "2014-02-26T6:36:00Z",
+                    "datetime_review": "2016-03-08T3:03:44Z"
+                }
+            ],
+            "publication|recommendation|None": [
+                [
+                    {
+                        "_key": "d72b340278b2b2071632c41800a19afc758227489a055bbb5e54b162607aae2c"
+                    },
+                    {
+                        "erec": "10",
+                        "etext": "OUTPERFORM",
+                        "irec": 2,
+                        "itext": "BUY"
+                    },
+                    {}
+                ]
+            ],
+            "publication|ticker|None": [
+                [
+                    {
+                        "_key": "d72b340278b2b2071632c41800a19afc758227489a055bbb5e54b162607aae2c"
+                    },
+                    {
+                        "cname": "EP ENERGY",
+                        "cusip": "26878510",
+                        "oftic": "EPE"
+                    },
+                    {}
+                ]
+            ],
+            "recommendation": [
+                {
+                    "erec": "10",
+                    "etext": "OUTPERFORM",
+                    "irec": 2,
+                    "itext": "BUY"
+                }
+            ],
+            "ticker": [
+                {
+                    "cname": "EP ENERGY",
+                    "cusip": "26878510",
+                    "oftic": "EPE"
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "agency": [
+                {
+                    "aname": "GOLDMAN"
+                }
+            ],
+            "analyst": [
+                {
+                    "initial": "C",
+                    "last_name": "SINGER,"
+                }
+            ],
+            "analyst|agency|None": [
+                [
+                    {
+                        "initial": "C",
+                        "last_name": "SINGER,"
+                    },
+                    {
+                        "aname": "GOLDMAN"
+                    },
+                    {
+                        "datetime_announce": "2014-02-26T3:30:00Z",
+                        "datetime_review": "2014-09-08T18:28:16Z"
+                    }
+                ]
+            ],
+            "analyst|publication|None": [
+                [
+                    {
+                        "initial": "C",
+                        "last_name": "SINGER,"
+                    },
+                    {
+                        "_key": "626b826b6d9167345b8020cf3a8dc03e51a7a161894b4977a3b0cb13d20feca0"
+                    },
+                    {}
+                ]
+            ],
+            "publication": [
+                {
+                    "_key": "626b826b6d9167345b8020cf3a8dc03e51a7a161894b4977a3b0cb13d20feca0",
+                    "datetime_announce": "2014-02-26T3:30:00Z",
+                    "datetime_review": "2014-09-08T18:28:16Z"
+                }
+            ],
+            "publication|recommendation|None": [
+                [
+                    {
+                        "_key": "626b826b6d9167345b8020cf3a8dc03e51a7a161894b4977a3b0cb13d20feca0"
+                    },
+                    {
+                        "erec": NaN,
+                        "etext": "BUY/ATTRACTIVE",
+                        "irec": 2,
+                        "itext": "BUY"
+                    },
+                    {}
+                ]
+            ],
+            "publication|ticker|None": [
+                [
+                    {
+                        "_key": "626b826b6d9167345b8020cf3a8dc03e51a7a161894b4977a3b0cb13d20feca0"
+                    },
+                    {
+                        "cname": "EP ENERGY",
+                        "cusip": "26878510",
+                        "oftic": "EPE"
+                    },
+                    {}
+                ]
+            ],
+            "recommendation": [
+                {
+                    "erec": NaN,
+                    "etext": "BUY/ATTRACTIVE",
+                    "irec": 2,
+                    "itext": "BUY"
+                }
+            ],
+            "ticker": [
+                {
+                    "cname": "EP ENERGY",
+                    "cusip": "26878510",
+                    "oftic": "EPE"
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "agency": [
+                {
+                    "aname": "MERRILL"
+                }
+            ],
+            "analyst": [
+                {
+                    "initial": "J",
+                    "last_name": "SMITH"
+                }
+            ],
+            "analyst|agency|None": [
+                [
+                    {
+                        "initial": "J",
+                        "last_name": "SMITH"
+                    },
+                    {
+                        "aname": "MERRILL"
+                    },
+                    {
+                        "datetime_announce": "2014-02-26T0:07:00Z",
+                        "datetime_review": "2016-03-21T16:34:32Z"
+                    }
+                ]
+            ],
+            "analyst|publication|None": [
+                [
+                    {
+                        "initial": "J",
+                        "last_name": "SMITH"
+                    },
+                    {
+                        "_key": "f6bc5503ca4a7989e6c0f653d1dfc50e444e9176eba156d9977e1333a5589ad5"
+                    },
+                    {}
+                ]
+            ],
+            "publication": [
+                {
+                    "_key": "f6bc5503ca4a7989e6c0f653d1dfc50e444e9176eba156d9977e1333a5589ad5",
+                    "datetime_announce": "2014-02-26T0:07:00Z",
+                    "datetime_review": "2016-03-21T16:34:32Z"
+                }
+            ],
+            "publication|recommendation|None": [
+                [
+                    {
+                        "_key": "f6bc5503ca4a7989e6c0f653d1dfc50e444e9176eba156d9977e1333a5589ad5"
+                    },
+                    {
+                        "erec": "2",
+                        "etext": "NEUTRAL",
+                        "irec": 3,
+                        "itext": "HOLD"
+                    },
+                    {}
+                ]
+            ],
+            "publication|ticker|None": [
+                [
+                    {
+                        "_key": "f6bc5503ca4a7989e6c0f653d1dfc50e444e9176eba156d9977e1333a5589ad5"
+                    },
+                    {
+                        "cname": "EP ENERGY",
+                        "cusip": "26878510",
+                        "oftic": "EPE"
+                    },
+                    {}
+                ]
+            ],
+            "recommendation": [
+                {
+                    "erec": "2",
+                    "etext": "NEUTRAL",
+                    "irec": 3,
+                    "itext": "HOLD"
+                }
+            ],
+            "ticker": [
+                {
+                    "cname": "EP ENERGY",
+                    "cusip": "26878510",
+                    "oftic": "EPE"
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "agency": [
+                {
+                    "aname": "SMITH"
+                }
+            ],
+            "analyst": [
+                {
+                    "initial": "J",
+                    "last_name": "NELSON"
+                }
+            ],
+            "analyst|agency|None": [
+                [
+                    {
+                        "initial": "J",
+                        "last_name": "NELSON"
+                    },
+                    {
+                        "aname": "SMITH"
+                    },
+                    {
+                        "datetime_announce": "2014-02-26T0:00:00Z",
+                        "datetime_review": "2015-01-06T19:33:56Z"
+                    }
+                ]
+            ],
+            "analyst|publication|None": [
+                [
+                    {
+                        "initial": "J",
+                        "last_name": "NELSON"
+                    },
+                    {
+                        "_key": "b3d2ef0209e76c066650efe32dc3156b4f1deede23bb1a8e433c5a5077384008"
+                    },
+                    {}
+                ]
+            ],
+            "publication": [
+                {
+                    "_key": "b3d2ef0209e76c066650efe32dc3156b4f1deede23bb1a8e433c5a5077384008",
+                    "datetime_announce": "2014-02-26T0:00:00Z",
+                    "datetime_review": "2015-01-06T19:33:56Z"
+                }
+            ],
+            "publication|recommendation|None": [
+                [
+                    {
+                        "_key": "b3d2ef0209e76c066650efe32dc3156b4f1deede23bb1a8e433c5a5077384008"
+                    },
+                    {
+                        "erec": "1",
+                        "etext": "BUY (1)",
+                        "irec": 1,
+                        "itext": "STRONG BUY"
+                    },
+                    {}
+                ]
+            ],
+            "publication|ticker|None": [
+                [
+                    {
+                        "_key": "b3d2ef0209e76c066650efe32dc3156b4f1deede23bb1a8e433c5a5077384008"
+                    },
+                    {
+                        "cname": "EP ENERGY",
+                        "cusip": "26878510",
+                        "oftic": "EPE"
+                    },
+                    {}
+                ]
+            ],
+            "recommendation": [
+                {
+                    "erec": "1",
+                    "etext": "BUY (1)",
+                    "irec": 1,
+                    "itext": "STRONG BUY"
+                }
+            ],
+            "ticker": [
+                {
+                    "cname": "EP ENERGY",
+                    "cusip": "26878510",
+                    "oftic": "EPE"
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "agency": [
+                {
+                    "aname": "WHEAT"
+                }
+            ],
+            "analyst": [
+                {
+                    "initial": "G",
+                    "last_name": "DOUTHAT"
+                }
+            ],
+            "analyst|agency|None": [
+                [
+                    {
+                        "initial": "G",
+                        "last_name": "DOUTHAT"
+                    },
+                    {
+                        "aname": "WHEAT"
+                    },
+                    {
+                        "datetime_announce": "2014-02-26T7:02:00Z",
+                        "datetime_review": "2014-11-24T3:29:44Z"
+                    }
+                ]
+            ],
+            "analyst|publication|None": [
+                [
+                    {
+                        "initial": "G",
+                        "last_name": "DOUTHAT"
+                    },
+                    {
+                        "_key": "777240165d48f76fff29ea29c6d34089882c9d792e0b30ced055732cffaf7813"
+                    },
+                    {}
+                ]
+            ],
+            "publication": [
+                {
+                    "_key": "777240165d48f76fff29ea29c6d34089882c9d792e0b30ced055732cffaf7813",
+                    "datetime_announce": "2014-02-26T7:02:00Z",
+                    "datetime_review": "2014-11-24T3:29:44Z"
+                }
+            ],
+            "publication|recommendation|None": [
+                [
+                    {
+                        "_key": "777240165d48f76fff29ea29c6d34089882c9d792e0b30ced055732cffaf7813"
+                    },
+                    {
+                        "erec": NaN,
+                        "etext": "1 OUTPERFORM",
+                        "irec": 1,
+                        "itext": "STRONG BUY"
+                    },
+                    {}
+                ]
+            ],
+            "publication|ticker|None": [
+                [
+                    {
+                        "_key": "777240165d48f76fff29ea29c6d34089882c9d792e0b30ced055732cffaf7813"
+                    },
+                    {
+                        "cname": "EP ENERGY",
+                        "cusip": "26878510",
+                        "oftic": "EPE"
+                    },
+                    {}
+                ]
+            ],
+            "recommendation": [
+                {
+                    "erec": NaN,
+                    "etext": "1 OUTPERFORM",
+                    "irec": 1,
+                    "itext": "STRONG BUY"
+                }
+            ],
+            "ticker": [
+                {
+                    "cname": "EP ENERGY",
+                    "cusip": "26878510",
+                    "oftic": "EPE"
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "agency": [
+                {
+                    "aname": "GKM"
+                }
+            ],
+            "analyst": [
+                {
+                    "initial": "P",
+                    "last_name": "JUNGWIRTH"
+                }
+            ],
+            "analyst|agency|None": [
+                [
+                    {
+                        "initial": "P",
+                        "last_name": "JUNGWIRTH"
+                    },
+                    {
+                        "aname": "GKM"
+                    },
+                    {
+                        "datetime_announce": "2014-02-26T5:37:00Z",
+                        "datetime_review": "2014-02-28T5:37:00Z"
+                    }
+                ]
+            ],
+            "analyst|publication|None": [
+                [
+                    {
+                        "initial": "P",
+                        "last_name": "JUNGWIRTH"
+                    },
+                    {
+                        "_key": "4ccd75068481c6e6a8ec8aa2f70add5b884ff19ea0c0f35496aca469c5729b98"
+                    },
+                    {}
+                ]
+            ],
+            "publication": [
+                {
+                    "_key": "4ccd75068481c6e6a8ec8aa2f70add5b884ff19ea0c0f35496aca469c5729b98",
+                    "datetime_announce": "2014-02-26T5:37:00Z",
+                    "datetime_review": "2014-02-28T5:37:00Z"
+                }
+            ],
+            "publication|recommendation|None": [
+                [
+                    {
+                        "_key": "4ccd75068481c6e6a8ec8aa2f70add5b884ff19ea0c0f35496aca469c5729b98"
+                    },
+                    {
+                        "erec": "3",
+                        "etext": "MARKET PERFORM",
+                        "irec": 3,
+                        "itext": "HOLD"
+                    },
+                    {}
+                ]
+            ],
+            "publication|ticker|None": [
+                [
+                    {
+                        "_key": "4ccd75068481c6e6a8ec8aa2f70add5b884ff19ea0c0f35496aca469c5729b98"
+                    },
+                    {
+                        "cname": "EP ENERGY",
+                        "cusip": "26878510",
+                        "oftic": "EPE"
+                    },
+                    {}
+                ]
+            ],
+            "recommendation": [
+                {
+                    "erec": "3",
+                    "etext": "MARKET PERFORM",
+                    "irec": 3,
+                    "itext": "HOLD"
+                }
+            ],
+            "ticker": [
+                {
+                    "cname": "EP ENERGY",
+                    "cusip": "26878510",
+                    "oftic": "EPE"
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "agency": [
+                {
+                    "aname": "SCOAST"
+                }
+            ],
+            "analyst": [
+                {
+                    "initial": "P",
+                    "last_name": "JOHNSTON"
+                }
+            ],
+            "analyst|agency|None": [
+                [
+                    {
+                        "initial": "P",
+                        "last_name": "JOHNSTON"
+                    },
+                    {
+                        "aname": "SCOAST"
+                    },
+                    {
+                        "datetime_announce": "2014-02-26T8:32:00Z",
+                        "datetime_review": "2016-02-23T11:31:05Z"
+                    }
+                ]
+            ],
+            "analyst|publication|None": [
+                [
+                    {
+                        "initial": "P",
+                        "last_name": "JOHNSTON"
+                    },
+                    {
+                        "_key": "e1f3ad97985242aa952368f4de1d2dc5257a34953645a7b7689dcf2f381c94ff"
+                    },
+                    {}
+                ]
+            ],
+            "publication": [
+                {
+                    "_key": "e1f3ad97985242aa952368f4de1d2dc5257a34953645a7b7689dcf2f381c94ff",
+                    "datetime_announce": "2014-02-26T8:32:00Z",
+                    "datetime_review": "2016-02-23T11:31:05Z"
+                }
+            ],
+            "publication|recommendation|None": [
+                [
+                    {
+                        "_key": "e1f3ad97985242aa952368f4de1d2dc5257a34953645a7b7689dcf2f381c94ff"
+                    },
+                    {
+                        "erec": "2",
+                        "etext": "EQUALWEIGHT",
+                        "irec": 3,
+                        "itext": "HOLD"
+                    },
+                    {}
+                ]
+            ],
+            "publication|ticker|None": [
+                [
+                    {
+                        "_key": "e1f3ad97985242aa952368f4de1d2dc5257a34953645a7b7689dcf2f381c94ff"
+                    },
+                    {
+                        "cname": "EP ENERGY",
+                        "cusip": "26878510",
+                        "oftic": "EPE"
+                    },
+                    {}
+                ]
+            ],
+            "recommendation": [
+                {
+                    "erec": "2",
+                    "etext": "EQUALWEIGHT",
+                    "irec": 3,
+                    "itext": "HOLD"
+                }
+            ],
+            "ticker": [
+                {
+                    "cname": "EP ENERGY",
+                    "cusip": "26878510",
+                    "oftic": "EPE"
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "agency": [
+                {
+                    "aname": "DILLREAD"
+                }
+            ],
+            "analyst": [
+                {
+                    "initial": "W",
+                    "last_name": "FEATHERSTON"
+                }
+            ],
+            "analyst|agency|None": [
+                [
+                    {
+                        "initial": "W",
+                        "last_name": "FEATHERSTON"
+                    },
+                    {
+                        "aname": "DILLREAD"
+                    },
+                    {
+                        "datetime_announce": "2014-02-28T4:15:00Z",
+                        "datetime_review": "2016-02-06T1:36:09Z"
+                    }
+                ]
+            ],
+            "analyst|publication|None": [
+                [
+                    {
+                        "initial": "W",
+                        "last_name": "FEATHERSTON"
+                    },
+                    {
+                        "_key": "2b213721c2b1d3767c51e8c3112d27d5b915e8c84940436fb4c4531548a18e49"
+                    },
+                    {}
+                ]
+            ],
+            "publication": [
+                {
+                    "_key": "2b213721c2b1d3767c51e8c3112d27d5b915e8c84940436fb4c4531548a18e49",
+                    "datetime_announce": "2014-02-28T4:15:00Z",
+                    "datetime_review": "2016-02-06T1:36:09Z"
+                }
+            ],
+            "publication|recommendation|None": [
+                [
+                    {
+                        "_key": "2b213721c2b1d3767c51e8c3112d27d5b915e8c84940436fb4c4531548a18e49"
+                    },
+                    {
+                        "erec": NaN,
+                        "etext": "BUY",
+                        "irec": 2,
+                        "itext": "BUY"
+                    },
+                    {}
+                ]
+            ],
+            "publication|ticker|None": [
+                [
+                    {
+                        "_key": "2b213721c2b1d3767c51e8c3112d27d5b915e8c84940436fb4c4531548a18e49"
+                    },
+                    {
+                        "cname": "EP ENERGY",
+                        "cusip": "26878510",
+                        "oftic": "EPE"
+                    },
+                    {}
+                ]
+            ],
+            "recommendation": [
+                {
+                    "erec": NaN,
+                    "etext": "BUY",
+                    "irec": 2,
+                    "itext": "BUY"
+                }
+            ],
+            "ticker": [
+                {
+                    "cname": "EP ENERGY",
+                    "cusip": "26878510",
+                    "oftic": "EPE"
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "agency": [
+                {
+                    "aname": "ROBINSON"
+                }
+            ],
+            "analyst": [
+                {
+                    "initial": "N",
+                    "last_name": "DINGMANN"
+                }
+            ],
+            "analyst|agency|None": [
+                [
+                    {
+                        "initial": "N",
+                        "last_name": "DINGMANN"
+                    },
+                    {
+                        "aname": "ROBINSON"
+                    },
+                    {
+                        "datetime_announce": "2014-02-26T7:21:00Z",
+                        "datetime_review": "2015-04-30T21:19:17Z"
+                    }
+                ]
+            ],
+            "analyst|publication|None": [
+                [
+                    {
+                        "initial": "N",
+                        "last_name": "DINGMANN"
+                    },
+                    {
+                        "_key": "d720165bb210f3ccad8ccc592d70ddfd20c287168ba0cb1ff3865ff9c55e8edc"
+                    },
+                    {}
+                ]
+            ],
+            "publication": [
+                {
+                    "_key": "d720165bb210f3ccad8ccc592d70ddfd20c287168ba0cb1ff3865ff9c55e8edc",
+                    "datetime_announce": "2014-02-26T7:21:00Z",
+                    "datetime_review": "2015-04-30T21:19:17Z"
+                }
+            ],
+            "publication|recommendation|None": [
+                [
+                    {
+                        "_key": "d720165bb210f3ccad8ccc592d70ddfd20c287168ba0cb1ff3865ff9c55e8edc"
+                    },
+                    {
+                        "erec": "2",
+                        "etext": "NEUTRAL",
+                        "irec": 3,
+                        "itext": "HOLD"
+                    },
+                    {}
+                ]
+            ],
+            "publication|ticker|None": [
+                [
+                    {
+                        "_key": "d720165bb210f3ccad8ccc592d70ddfd20c287168ba0cb1ff3865ff9c55e8edc"
+                    },
+                    {
+                        "cname": "EP ENERGY",
+                        "cusip": "26878510",
+                        "oftic": "EPE"
+                    },
+                    {}
+                ]
+            ],
+            "recommendation": [
+                {
+                    "erec": "2",
+                    "etext": "NEUTRAL",
+                    "irec": 3,
+                    "itext": "HOLD"
+                }
+            ],
+            "ticker": [
+                {
+                    "cname": "EP ENERGY",
+                    "cusip": "26878510",
+                    "oftic": "EPE"
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "agency": [
+                {
+                    "aname": "MORGAN"
+                }
+            ],
+            "analyst": [
+                {
+                    "initial": "E",
+                    "last_name": "CALIO"
+                }
+            ],
+            "analyst|agency|None": [
+                [
+                    {
+                        "initial": "E",
+                        "last_name": "CALIO"
+                    },
+                    {
+                        "aname": "MORGAN"
+                    },
+                    {
+                        "datetime_announce": "2014-02-28T19:22:00Z",
+                        "datetime_review": "2015-12-21T20:15:35Z"
+                    }
+                ]
+            ],
+            "analyst|publication|None": [
+                [
+                    {
+                        "initial": "E",
+                        "last_name": "CALIO"
+                    },
+                    {
+                        "_key": "5490d37d04196c1e214bce2f0ceb0b8acbc25c8de0dda948919d90b4e3e0bdff"
+                    },
+                    {}
+                ]
+            ],
+            "publication": [
+                {
+                    "_key": "5490d37d04196c1e214bce2f0ceb0b8acbc25c8de0dda948919d90b4e3e0bdff",
+                    "datetime_announce": "2014-02-28T19:22:00Z",
+                    "datetime_review": "2015-12-21T20:15:35Z"
+                }
+            ],
+            "publication|recommendation|None": [
+                [
+                    {
+                        "_key": "5490d37d04196c1e214bce2f0ceb0b8acbc25c8de0dda948919d90b4e3e0bdff"
+                    },
+                    {
+                        "erec": "5",
+                        "etext": "EQUALWT/ATTRACTIVE",
+                        "irec": 3,
+                        "itext": "HOLD"
+                    },
+                    {}
+                ]
+            ],
+            "publication|ticker|None": [
+                [
+                    {
+                        "_key": "5490d37d04196c1e214bce2f0ceb0b8acbc25c8de0dda948919d90b4e3e0bdff"
+                    },
+                    {
+                        "cname": "EP ENERGY",
+                        "cusip": "26878510",
+                        "oftic": "EPE"
+                    },
+                    {}
+                ]
+            ],
+            "recommendation": [
+                {
+                    "erec": "5",
+                    "etext": "EQUALWT/ATTRACTIVE",
+                    "irec": 3,
+                    "itext": "HOLD"
+                }
+            ],
+            "ticker": [
+                {
+                    "cname": "EP ENERGY",
+                    "cusip": "26878510",
+                    "oftic": "EPE"
+                }
+            ]
+        }
+    }
+]

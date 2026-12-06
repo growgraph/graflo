@@ -62,13 +62,3 @@ class LocationIndex(ConfigBaseModel):
 
     def __getitem__(self, item: int | slice):
         return self.path[item]
-
-
-class ProvenancePath(ConfigBaseModel):
-    """Explicit provenance path for extracted observations."""
-
-    path: tuple[str | int | None, ...] = Field(default_factory=tuple)
-
-    @classmethod
-    def from_lindex(cls, lindex: LocationIndex) -> ProvenancePath:
-        return cls(path=lindex.path)

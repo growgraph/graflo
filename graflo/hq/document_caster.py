@@ -576,6 +576,7 @@ class DocumentCaster:
             [r.entities for r in done],
             attached=[r.attached for r in done],
             attached_by=runtime.attached_selectors,
+            linear=runtime.keeps_linear,
         )
         filter_graph_container_by_vertices_inplace(
             graph, allowed_vertex_names=vertex_filter

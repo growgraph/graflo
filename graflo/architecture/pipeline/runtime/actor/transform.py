@@ -95,7 +95,14 @@ class TransformActor(Actor):
     def _missing_declared_keys(self, observation: Any) -> frozenset[str]:
         if not self._declared_input_keys or not isinstance(observation, dict):
             return frozenset()
-        return self._declared_input_keys - self._observation_keys(observation)
+        # Look up the few declared keys rather than set up the whole row's;
+        # only a row with a non-string key needs its keys as text.
+        missing = frozenset(
+            k for k in self._declared_input_keys if k not in observation
+        )
+        if missing and not all(isinstance(k, str) for k in observation):
+            return self._declared_input_keys - self._observation_keys(observation)
+        return missing
 
     def _rename_removed_keys(self, observation: Any) -> frozenset[str]:
         if self._rename_map is None or not isinstance(observation, dict):
@@ -182,7 +189,7 @@ class TransformActor(Actor):
             if nulled_fields:
                 payload = TransformPayload(named={k: None for k in nulled_fields})
                 ctx.transform_buffer[lindex].append(payload)
-                ctx.record_transform_observation(location=lindex, payload=payload)
+                ctx.record_transformed(location=lindex, payload=payload)
             ctx.record_transform_failure(
                 location=lindex,
                 transform_label=self._transform_label(),
@@ -201,7 +208,7 @@ class TransformActor(Actor):
         else:
             _update_doc = self._format_transform_result(transform_result)
         ctx.transform_buffer[lindex].append(_update_doc)
-        ctx.record_transform_observation(location=lindex, payload=_update_doc)
+        ctx.record_transformed(location=lindex, payload=_update_doc)
         return ctx
 
     def references_vertices(self) -> set[str]:

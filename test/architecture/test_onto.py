@@ -14,23 +14,13 @@ from graflo.architecture.schema.vertex import VertexConfig
 def test_extraction_context_record_helpers():
     ctx = ExtractionContext()
     lindex = LocationIndex(path=(1,))
-    payload = TransformPayload.from_result({"id": "a"})
+    payload = TransformPayload.from_result({"id": "a", "none": None})
 
-    ctx.record_transform_observation(location=lindex, payload=payload)
-    ctx.record_vertex_observation(
-        vertex_name="author",
-        location=lindex,
-        vertex={"id": "a"},
-        ctx={"full_name": "A"},
-    )
+    ctx.record_transformed(location=lindex, payload=payload)
     ctx.record_edge_intent(edge=Edge(source="author", target="paper"), location=lindex)
 
-    assert len(ctx.transform_observations) == 1
-    assert len(ctx.vertex_observations) == 1
-    assert len(ctx.edge_intents) == 1
-    assert ctx.transform_observations[0].provenance.path == (1,)
-    assert ctx.vertex_observations[0].provenance.path == (1,)
-    assert ctx.edge_intents[0].provenance is not None
+    assert ctx.transformed == {lindex: {"id": "a"}}
+    assert [intent.location for intent in ctx.edge_intents] == [lindex]
 
 
 def test_assembly_context_from_extraction_shares_vertex_accumulator():

@@ -28,6 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A connector's `time_filter.interval` is an ISO 8601 duration or `<number><unit>` terms
   (`7D`, `2h`, `90min`); other pandas `Timedelta` spellings, and an interval that is not
   positive, are refused.
+- `ExtractionContext.vertex_observations` and `transform_observations`, `EdgeIntent.provenance`,
+  and the classes `VertexObservation`, `TransformObservation` and `ProvenancePath` are removed;
+  nothing read them. `record_transform_observation` is now `record_transformed`.
+- `GraphContainer.linear` is empty unless the resource has an `extra_weights` rule, the one
+  reader of it.
 
 ### Changed
 
@@ -38,6 +43,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   default) per statement; a larger batch becomes consecutive statements.
 - `pandas-stubs` moves from the runtime dependencies to the `dev` extra, and `strenum` is no
   longer a dependency (enums use the standard library's `StrEnum`).
+- The cast leaves no reference cycles behind.
+- Endpoints are fused once per vertex type and match fields per record, not once per edge, and
+  an edge step inside a list reads only its own item's locations, so a record casts in time
+  linear in its items.
+- A fuse of one document returns it uncopied, and the cast computes once what depends only on
+  the resource and schema: a vertex step's keys and filters, the match fields of an edge step,
+  a column type, a digest's normalizers.
 
 ### Fixed
 

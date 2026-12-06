@@ -26,7 +26,9 @@ import time
 import unicodedata
 from collections import defaultdict
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime
+from datetime import time as time_of_day
+from decimal import Decimal
 from functools import lru_cache
 from typing import Any, TypeVar
 
@@ -382,12 +384,38 @@ def parse_multi_item(s: str, mapper: dict, direct: list) -> defaultdict[str, lis
     return r
 
 
+def _hashable(obj: Any) -> Any:
+    """A hashable value equal for equal structures: dicts by sorted items,
+    sequences as tuples, dates and decimals by text, every NaN as one marker.
+
+    At module level, not inside :func:`pick_unique_dict`: a recursive closure
+    is a reference cycle, left for the cyclic collector on every call.
+    """
+    if isinstance(obj, dict):
+        return tuple(sorted((k, _hashable(v)) for k, v in obj.items()))
+    if isinstance(obj, (list, tuple)):
+        return tuple(_hashable(item) for item in obj)
+    if isinstance(obj, (datetime, date, time_of_day)):
+        return ("__datetime__", obj.isoformat())
+    if isinstance(obj, Decimal):
+        # The text keeps the precision.
+        return ("__decimal__", str(obj))
+    if isinstance(obj, set):
+        return tuple(sorted(_hashable(item) for item in obj))
+    if isinstance(obj, float) and math.isnan(obj):
+        # NaN != NaN, so two NaN-carrying docs would compare equal only by the
+        # identity of the np.nan singleton, which a pickle round trip (worker
+        # processes) breaks. A marker makes dedup follow value semantics.
+        return ("__nan__",)
+    return obj
+
+
 def pick_unique_dict(docs: list[T]) -> list[T]:
     """Remove duplicate structures from a list by content hash.
 
-    Uses a hash-based approach that handles nested dicts, lists/tuples,
-    datetime objects, and Decimal types. Preserves original objects and
-    insertion order. Works for vertex dicts and edge triples alike.
+    Handles nested dicts, lists/tuples, datetime objects, and Decimal types.
+    Preserves original objects and insertion order. Works for vertex dicts and
+    edge triples alike.
 
     Args:
         docs: List of structures to deduplicate.
@@ -400,54 +428,9 @@ def pick_unique_dict(docs: list[T]) -> list[T]:
         >>> pick_unique_dict(docs)
         [{"a": 1}, {"b": 2}]
     """
-    from datetime import date, datetime, time
-    from decimal import Decimal
-
-    def make_hashable(obj):
-        """Convert an object to a hashable representation.
-
-        Handles nested structures, datetime objects, and Decimal types.
-
-        Args:
-            obj: Object to make hashable
-
-        Returns:
-            Hashable representation of the object
-        """
-        if isinstance(obj, dict):
-            # Sort items by key for consistent hashing
-            return tuple(sorted((k, make_hashable(v)) for k, v in obj.items()))
-        elif isinstance(obj, (list, tuple)):
-            return tuple(make_hashable(item) for item in obj)
-        elif isinstance(obj, (datetime, date, time)):
-            # Convert to ISO format string for hashing
-            return ("__datetime__", obj.isoformat())
-        elif isinstance(obj, Decimal):
-            # Convert to string representation to preserve precision
-            return ("__decimal__", str(obj))
-        elif isinstance(obj, set):
-            # Convert set to sorted tuple for consistent hashing
-            return tuple(sorted(make_hashable(item) for item in obj))
-        elif isinstance(obj, float) and math.isnan(obj):
-            # NaN != NaN, so two NaN-carrying docs would never compare equal —
-            # except by accident of object identity (the np.nan singleton),
-            # which a pickle round-trip (worker processes) silently breaks.
-            # Normalize to a marker so dedup follows value semantics.
-            return ("__nan__",)
-        else:
-            # Primitive types (int, float, str, bool, None) are already hashable
-            return obj
-
-    # Use a dict to preserve insertion order and original objects
-    seen: dict = {}
+    seen: dict[Any, T] = {}
     for doc in docs:
-        # Create hashable representation
-        hashable_repr = make_hashable(doc)
-        # Use hashable representation as key, original doc as value
-        if hashable_repr not in seen:
-            seen[hashable_repr] = doc
-
-    # Return list of unique documents (preserving original objects)
+        seen.setdefault(_hashable(doc), doc)
     return list(seen.values())
 
 

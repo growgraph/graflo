@@ -66,6 +66,9 @@ def fuse_doc_basis(
     """
     if not docs:
         return docs
+    if len(docs) == 1 and not union_fields:
+        # One document fuses with nothing: returned as it is, not copied.
+        return docs[:]
     if isinstance(docs[0], VertexRep):
         groups: dict[tuple[bool, str | None], list[VertexRep]] = {}
         for rep in docs:
