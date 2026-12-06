@@ -9,7 +9,6 @@ from typing import Any, cast
 
 import pytest
 
-from graflo.db.tigergraph import data_ops
 from graflo.db.tigergraph.conn import TigerGraphConnection
 from graflo.db.tigergraph.data_ops import TigerGraphWriteError, stored_attributes
 from graflo.db.tigergraph.loading_job import LoadColumn, encode_value
@@ -145,7 +144,7 @@ def _conn(monkeypatch: pytest.MonkeyPatch, reply: _FakeResponse) -> tuple[Any, l
         posts.append({"url": url, **kwargs})
         return reply
 
-    monkeypatch.setattr(data_ops.requests, "post", post)
+    monkeypatch.setattr(conn._http, "post", post)
     stub._gsql_calls = gsql
     return conn, posts
 

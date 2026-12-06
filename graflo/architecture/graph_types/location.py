@@ -2,63 +2,75 @@
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Iterable
+from typing import Any, Self
 
-from pydantic import ConfigDict, Field, model_validator
+PathStep = str | int | None
 
-from graflo.architecture.base import ConfigBaseModel
+_new_tuple = tuple.__new__
 
 
-class LocationIndex(ConfigBaseModel):
-    """Immutable location index for nested graph traversal."""
+class LocationIndex(tuple[PathStep, ...]):
+    """Immutable location of an actor's input in a nested document.
 
-    model_config = ConfigDict(frozen=True)
+    A plain tuple of path steps: hashed and compared as a tuple (a location
+    equals the tuple of its path), since it keys every per-document buffer of
+    the cast. Ordered by depth only.
+    """
 
-    path: tuple[str | int | None, ...] = Field(default_factory=tuple)
+    __slots__ = ()
 
-    @model_validator(mode="before")
-    @classmethod
-    def accept_tuple(cls, data: Any) -> Any:
-        """Accept a single tuple as positional path (e.g. LocationIndex((0,)))."""
-        if isinstance(data, tuple):
-            return {"path": data}
-        return data
+    def __new__(cls, path: Iterable[PathStep] = ()) -> Self:
+        return _new_tuple(cls, path)
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        """Allow LocationIndex((0,)) or LocationIndex(path=(0,))."""
-        if args and len(args) == 1 and isinstance(args[0], tuple) and not kwargs:
-            kwargs = {"path": args[0]}
-        super().__init__(**kwargs)
+    @property
+    def path(self) -> tuple[PathStep, ...]:
+        """The path steps, outermost first."""
+        return self
 
-    def extend(self, extension: tuple[str | int | None, ...]) -> LocationIndex:
-        return LocationIndex(path=(*self.path, *extension))
+    def extend(self, extension: tuple[PathStep, ...]) -> LocationIndex:
+        return _new_tuple(LocationIndex, (*self, *extension))
 
     def parent(self) -> LocationIndex | None:
-        if not self.path:
+        if not self:
             return None
-        return LocationIndex(path=self.path[:-1])
+        return _new_tuple(LocationIndex, self[:-1])
 
     def depth(self) -> int:
-        return len(self.path)
+        return len(self)
 
     def filter(self, lindex_list: list[LocationIndex]) -> list[LocationIndex]:
-        return [
-            t
-            for t in lindex_list
-            if t.depth() >= self.depth() and t.path[: self.depth()] == self.path
-        ]
+        """The locations of *lindex_list* at or under this one."""
+        depth = len(self)
+        return [t for t in lindex_list if t[:depth] == self]
 
-    def __lt__(self, other: LocationIndex) -> bool:
-        return len(self.path) < len(other.path)
+    def __lt__(self, other: tuple[Any, ...]) -> bool:
+        return len(self) < len(other)
 
-    def __contains__(self, item: object) -> bool:
-        return item in self.path
+    def __gt__(self, other: tuple[Any, ...]) -> bool:
+        return len(self) > len(other)
 
-    def __len__(self) -> int:
-        return len(self.path)
+    def __le__(self, other: tuple[Any, ...]) -> bool:
+        return len(self) <= len(other)
 
-    def __iter__(self):
-        return iter(self.path)
+    def __ge__(self, other: tuple[Any, ...]) -> bool:
+        return len(self) >= len(other)
 
-    def __getitem__(self, item: int | slice):
-        return self.path[item]
+    def __repr__(self) -> str:
+        return f"LocationIndex({tuple.__repr__(self)})"
+
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source: Any, handler: Any) -> Any:
+        """Validated from a sequence of path steps, serialized as a list."""
+        from pydantic_core import core_schema
+
+        step = core_schema.nullable_schema(
+            core_schema.union_schema(
+                [core_schema.str_schema(), core_schema.int_schema()]
+            )
+        )
+        return core_schema.no_info_after_validator_function(
+            cls,
+            core_schema.tuple_schema([step], variadic_item_index=0),
+            serialization=core_schema.plain_serializer_function_ser_schema(list),
+        )

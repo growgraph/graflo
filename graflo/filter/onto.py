@@ -653,7 +653,9 @@ class FilterExpression(ConfigBaseModel):
             stored = self._dotted(doc_name, "gsql")
             if not members:
                 return "false"
-            tests = " OR ".join(f"{stored}.contains({int(v)})" for v in members)
+            # ``member IN list``, not ``list.contains(member)``: interpreted
+            # queries, which every guarded read runs as, refuse ``contains``.
+            tests = " OR ".join(f"{int(v)} IN {stored}" for v in members)
             return f"({tests})"
         if self.cmp_operator == ComparisonOperator.IS_NULL:
             return f"{self._dotted(doc_name, 'gsql')} IS NULL"

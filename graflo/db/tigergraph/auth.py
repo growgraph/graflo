@@ -167,7 +167,7 @@ class TigerGraphAuth:
                 # Remove None values from payload
                 clean_payload = {k: v for k, v in payload.items() if v is not None}
 
-                response = requests.post(
+                response = self._conn._http.post(
                     url,
                     headers=headers,
                     json=clean_payload,  # Use json parameter instead of data
@@ -191,7 +191,7 @@ class TigerGraphAuth:
                         f":{self._conn.config.gs_port}",
                     )
                     try:
-                        response = requests.post(
+                        response = self._conn._http.post(
                             fallback_url,
                             headers=headers,
                             json=clean_payload,
@@ -292,7 +292,7 @@ class TigerGraphAuth:
                 try:
                     clean_payload = {k: v for k, v in payload.items() if v is not None}
 
-                    response = requests.post(
+                    response = self._conn._http.post(
                         url,
                         headers=headers,
                         json=clean_payload,

@@ -11,7 +11,10 @@ import contextlib
 import logging
 import re
 from collections.abc import Sequence
+from http.cookiejar import DefaultCookiePolicy
 from typing import Any
+
+import requests
 
 from graflo.architecture.graph_types import EdgeDirection, GraphContainer, Index
 from graflo.architecture.schema import Schema
@@ -207,6 +210,20 @@ class TigerGraphConnection(Connection):
     @_auth.setter
     def _auth(self, value: TigerGraphAuth) -> None:
         object.__setattr__(self, "_auth_impl", value)
+
+    @property
+    def _http(self) -> requests.Session:
+        """The HTTP session every request of this connection goes through.
+
+        Its TCP and TLS connections are kept alive and reused; it keeps no
+        cookie, so each request carries only what its caller sets.
+        """
+        session = getattr(self, "_http_impl", None)
+        if session is None:
+            session = requests.Session()
+            session.cookies.set_policy(DefaultCookiePolicy(allowed_domains=[]))
+            object.__setattr__(self, "_http_impl", session)
+        return session
 
     @property
     def _rest(self) -> TigerGraphRestClient:
@@ -440,7 +457,10 @@ class TigerGraphConnection(Connection):
         raise TypeError(f"Unsupported query type: {type(query)}")
 
     def close(self):
-        pass
+        session = getattr(self, "_http_impl", None)
+        if session is not None:
+            object.__setattr__(self, "_http_impl", None)
+            session.close()
 
     # Every schema change drops the attribute types the writers read from the
     # server, so a write after it reads them again.

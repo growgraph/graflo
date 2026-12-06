@@ -248,14 +248,25 @@ class Caster:
                 )
 
     async def cast_normal_resource(
-        self, data, resource_name: str | None = None
+        self,
+        data,
+        resource_name: str | None = None,
+        *,
+        stage_as: tuple[int, int, int] | None = None,
     ) -> CastBatchResult:
-        """Cast data into a graph container using a resource."""
+        """Cast data into a graph container using a resource.
+
+        In a staging run, *stage_as* lets worker processes stage the batch as
+        that ``(resource, source, batch)`` themselves; the result is then
+        ``staged``.
+        """
         result = await self._document_caster.cast_batch(
             data,
             resource_name,
             params=self.ingestion_params,
             allowed_vertex_names=self._allowed_vertex_names,
+            stager=self._stager if stage_as is not None else None,
+            batch_seq=stage_as,
         )
         await self._persist_doc_failures(result.failures)
         return result
@@ -282,16 +293,22 @@ class Caster:
                 batch, resource_name, conn_conf, batch_seq=batch_seq, turn=turn
             )
             return
-        result = await self.cast_normal_resource(batch, resource_name=resource_name)
+        result = await self.cast_normal_resource(
+            batch,
+            resource_name=resource_name,
+            stage_as=batch_seq if self._stager is not None else None,
+        )
         self._warn_failures(result.failures)
         gc = result.graph
         async with turn or nullcontext():
             if conn_conf is None and self._stager is None:
                 return
-            if gc.is_empty():
-                _log_nothing_cast(resource_name)
-            else:
-                await self._emit(gc, conn_conf, resource_name, batch_seq=batch_seq)
+            # A batch the cast workers staged is on disk already.
+            if not result.staged:
+                if gc.is_empty():
+                    _log_nothing_cast(resource_name)
+                else:
+                    await self._emit(gc, conn_conf, resource_name, batch_seq=batch_seq)
             await self._checkpoint()
 
     async def _checkpoint(self) -> None:

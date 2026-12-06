@@ -18,8 +18,9 @@ sends it another way. Values are converted by
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Mapping, Sequence
-from typing import Any
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from functools import cache, cached_property, partial
+from typing import Any, cast
 
 from pydantic import BaseModel, ConfigDict
 
@@ -35,7 +36,7 @@ from graflo.db.tigergraph.schema_ddl import SchemaDdlBuilder
 from graflo.db.tigergraph.values import (
     ColumnKind,
     column_kind,
-    stored_value,
+    converter,
     value_text,
 )
 from graflo.onto import DBType
@@ -69,6 +70,11 @@ class LoadColumn(BaseModel):
     def kind(self) -> ColumnKind:
         return column_kind(self.gsql_type)
 
+    @cached_property
+    def encode(self) -> Callable[[Any], str | None]:
+        """:func:`encode_value` for this column, chosen once by its type."""
+        return column_encoder(self.gsql_type)
+
 
 class VertexLoad(BaseModel):
     """The file of one vertex type: its attributes, primary id first."""
@@ -78,6 +84,11 @@ class VertexLoad(BaseModel):
     file_var: str
     vertex_type: str
     columns: tuple[LoadColumn, ...]
+
+    @cached_property
+    def encoders(self) -> tuple[tuple[str, Callable[[Any], str | None]], ...]:
+        """``(attribute, encoder)`` per column, in file order."""
+        return tuple((c.name, c.encode) for c in self.columns)
 
 
 class EdgeLoad(BaseModel):
@@ -91,6 +102,11 @@ class EdgeLoad(BaseModel):
     target_type: str
     stored_id: StoredEdgeId
     columns: tuple[LoadColumn, ...]
+
+    @cached_property
+    def encoders(self) -> tuple[tuple[str, Callable[[Any], str | None]], ...]:
+        """``(attribute, encoder)`` per attribute column, in file order."""
+        return tuple((c.name, c.encode) for c in self.columns)
 
 
 class LoadingJob(BaseModel):
@@ -275,32 +291,46 @@ def encode_value(value: Any, column: LoadColumn) -> str | None:
         TypeError: The value cannot be held by the column's type.
         ValueError: A number is not finite.
     """
+    return column.encode(value)
+
+
+def _encode_list(convert: Callable[[Any], Any], value: Any) -> str | None:
     if value is None:
         return ""
-    stored = stored_value(value, column.gsql_type)
-    if column.kind == "list":
-        items = [value_text(item) for item in stored]
-        # SPLIT drops an empty item and splits on every separator byte.
-        if any(item == "" or LIST_SEP in item for item in items):
-            return None
-        text = LIST_SEP.join(items)
-    else:
-        text = value_text(stored)
+    items = [value_text(item) for item in convert(value)]
+    # SPLIT drops an empty item and splits on every separator byte.
+    if any(item == "" or LIST_SEP in item for item in items):
+        return None
+    text = LIST_SEP.join(items)
     return text if readable(text) else None
 
 
-def _line(fields: Sequence[str | None]) -> bytes | None:
-    if any(field is None for field in fields):
+def _encode(convert: Callable[[Any], Any], value: Any) -> str | None:
+    if value is None:
+        return ""
+    text = value_text(convert(value))
+    return text if readable(text) else None
+
+
+@cache
+def column_encoder(gsql_type: str) -> Callable[[Any], str | None]:
+    """:func:`encode_value` for a column of *gsql_type*."""
+    encode = _encode_list if column_kind(gsql_type) == "list" else _encode
+    return partial(encode, converter(gsql_type))
+
+
+def _line(fields: list[str | None]) -> bytes | None:
+    if None in fields:
         return None
-    return (SEP.join(f for f in fields if f is not None) + EOL).encode("utf-8")
+    return (SEP.join(cast(list[str], fields)) + EOL).encode("utf-8")
 
 
 def vertex_line(load: VertexLoad, doc: Mapping[str, Any]) -> bytes | None:
     """One vertex row, or ``None`` when a value cannot be fed verbatim."""
-    return _line([encode_value(doc.get(c.name), c) for c in load.columns])
+    return _line([encode(doc.get(name)) for name, encode in load.encoders])
 
 
-_ID_COLUMN = LoadColumn(name="id", gsql_type="STRING")
+_encode_id = column_encoder("STRING")
 
 
 def edge_line(
@@ -317,13 +347,17 @@ def edge_line(
         ValueError: An endpoint has no identity value.
     """
     source, target, props = row
-    ids: list[str | None] = []
+    fields: list[str | None] = []
     for doc, keys in ((source, match_keys_source), (target, match_keys_target)):
-        vid = extract_id(dict(doc), list(keys))
+        vid = extract_id(
+            doc if isinstance(doc, dict) else dict(doc),
+            keys if isinstance(keys, list | tuple) else list(keys),
+        )
         if vid is None:
             raise ValueError(f"edge endpoint {dict(doc)!r} has no value for {keys}")
-        ids.append(encode_value(vid, _ID_COLUMN))
-    return _line([*ids, *(encode_value(props.get(c.name), c) for c in load.columns)])
+        fields.append(_encode_id(vid))
+    fields.extend(encode(props.get(name)) for name, encode in load.encoders)
+    return _line(fields)
 
 
 def split_body(

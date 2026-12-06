@@ -6,6 +6,7 @@ is run without the union.
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import subprocess
@@ -61,7 +62,10 @@ def fresh_graphs(
     made: list[TigergraphConfig] = []
 
     def fresh(label: str) -> TigergraphConfig:
-        name = f"{TEST_GRAPH_PREFIX}bulk_{label}_{uuid.uuid4().hex[:8]}"
+        # A TigerGraph graph name takes no hyphen; the contract's labels may.
+        name = (
+            f"{TEST_GRAPH_PREFIX}bulk_{label.replace('-', '_')}_{uuid.uuid4().hex[:8]}"
+        )
         conf = config_for("tigergraph", space=name)
         if not conf.password:
             conf.password = os.environ.get("GSQL_PASSWORD", "tigergraph")
@@ -240,8 +244,17 @@ def test_a_bulk_load_refuses_a_graph_that_holds_a_schema(
 
 
 def test_a_loaded_version_holds_the_graph_a_bulk_load_holds(
-    fresh_graphs: Callable[[str], TigergraphConfig], tmp_path: Path
+    fresh_graphs: Callable[[str], TigergraphConfig], tmp_path: Path, monkeypatch
 ) -> None:
+    """With ``since`` typed: a load pins the type the version infers for it.
+
+    Untyped, the direct load stores ``since`` as STRING and the version's
+    load as INT, so the two graphs could not hold equal values.
+    """
+    typed = copy.deepcopy(contract.MANIFEST)
+    (edge,) = typed["schema"]["core_schema"]["edge_config"]["edges"]
+    edge["properties"] = ["role", {"name": "since", "type": "INT"}]
+    monkeypatch.setattr(contract, "MANIFEST", typed)
     assert_version_loads_equal_bulk(fresh_graphs, tmp_path / "version")
 
 
@@ -260,6 +273,22 @@ def test_an_imported_bundle_holds_the_graph_a_bulk_load_holds(
     covers both paths of the bundle.
     """
     container = docker_env("tigergraph")["CONTAINER_NAME"]
+    # gsql is on the PATH of tigergraph's interactive shell only (its .bashrc).
+    gsql = subprocess.run(
+        [
+            "docker",
+            "exec",
+            "-u",
+            "tigergraph",
+            container,
+            "bash",
+            "-ic",
+            "command -v gsql",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()[-1]
 
     def import_bundle(store: TablesStore, version: str, out: Path) -> TigergraphConfig:
         conf = fresh_graphs("bundle")
@@ -279,7 +308,7 @@ def test_an_imported_bundle_holds_the_graph_a_bulk_load_holds(
             subprocess.run(
                 [
                     "docker", "exec", "-u", "tigergraph",
-                    "-e", f"GSQL=gsql -u {conf.username or 'tigergraph'} -p {conf.password}",
+                    "-e", f"GSQL={gsql} -u {conf.username or 'tigergraph'} -p {conf.password}",
                     "-e", "RESTPP_URL=http://localhost:9000",
                     "-e", f"RESTPP_TOKEN={token or ''}",
                     container, "bash", "-lc", f"{dest}/load.sh",

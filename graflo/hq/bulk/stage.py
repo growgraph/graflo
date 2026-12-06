@@ -144,6 +144,33 @@ class Stager:
         self.version = version
         self._known: set[str] = set()
 
+    def spec(self) -> dict[str, Any]:
+        """This stager as plain data, for :meth:`from_spec` in another process."""
+        return {
+            "schema": self.schema.to_dict(skip_defaults=False),
+            "flavor": self.ctx.flavor.value,
+            "staging_dir": str(self.root),
+            "owners": [
+                [list(edge_id), list(owned)] for edge_id, owned in self.owners.items()
+            ],
+            "version": self.version,
+        }
+
+    @classmethod
+    def from_spec(cls, spec: Mapping[str, Any]) -> Stager:
+        """The stager :meth:`spec` describes, writing into the same directory."""
+        from graflo.onto import DBType
+
+        schema = Schema.from_dict(spec["schema"])
+        schema.finish_init()
+        return cls(
+            schema,
+            WriteContext.for_flavor(schema, DBType(spec["flavor"])),
+            Path(spec["staging_dir"]),
+            {tuple(edge_id): OwnedEdge(*owned) for edge_id, owned in spec["owners"]},
+            version=spec["version"],
+        )
+
     def stage(
         self,
         gc: GraphContainer,

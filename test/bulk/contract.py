@@ -417,10 +417,11 @@ def assert_bulk_equals_upsert(
 
 
 #: :data:`ROWS` with a name holding quotes and a newline: an importer reads it
-#: only as a quoted multiline field, or not at all (TigerGraph's loader).
+#: only as a quoted multiline field, or not at all (TigerGraph's loader). It is
+#: on ``p3``'s last row, so the version keeps it.
 ROWS_TEXT: list[dict[str, Any]] = [
-    {**ROWS[0], "name": 'Ann "A"\nSmith'},
-    *ROWS[1:],
+    *ROWS[:-1],
+    {**ROWS[-1], "name": 'Cy "C"\nDee'},
 ]
 
 

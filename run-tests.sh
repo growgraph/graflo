@@ -7,6 +7,8 @@ set -euo pipefail
 #   ./run-tests.sh tigergraphs arangos
 #   ./run-tests.sh --run-performance
 #   ./run-tests.sh --run-tigergraph --run-nebula tigergraphs nebulas
+#   ./run-tests.sh --only-tigergraph
+#   ./run-tests.sh --only-tigergraph -- -k "loaded_version or imported_bundle"
 
 ROOT="test/db"
 LOG_DIR="${TMPDIR:-/tmp}/graflo-test-logs-$$"
@@ -32,6 +34,24 @@ suites=()
 # -rs lists every skip with its reason: a suite whose service is down, or whose
 # marker was not enabled, skips rather than fails.
 pytest_opts=(-rs)
+# Set by --only-<backend>: those suites alone, without the non-db tests and the
+# cross-backend suites.
+only=0
+
+# The suite directory of the backend that --only-<backend> names.
+suite_of() {
+  case "$1" in
+    memgraph|memgraphs) echo memgraphs ;;
+    postgres) echo postgres ;;
+    tigergraph|tigergraphs) echo tigergraphs ;;
+    arango|arangos) echo arangos ;;
+    falkordb|falkordbs) echo falkordbs ;;
+    neo4j|neo4js) echo neo4js ;;
+    nebula|nebulas) echo nebulas ;;
+    grafeo|grafeos) echo grafeos ;;
+    *) return 1 ;;
+  esac
+}
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -39,15 +59,40 @@ while [ "$#" -gt 0 ]; do
       pytest_opts+=("$1")
       shift
       ;;
+    --only-*)
+      if ! suite=$(suite_of "${1#--only-}"); then
+        echo "Unknown backend in $1; see --help" >&2
+        exit 2
+      fi
+      suites+=("$suite")
+      only=1
+      # A backend whose live tests sit behind a marker would otherwise skip them all.
+      case "$suite" in
+        tigergraphs) pytest_opts+=(--run-tigergraph) ;;
+        nebulas) pytest_opts+=(--run-nebula) ;;
+      esac
+      shift
+      ;;
+    --)
+      shift
+      pytest_opts+=("$@")
+      break
+      ;;
     -h|--help)
       cat <<'EOF'
 Usage:
-  ./run-tests.sh [OPTIONS] [DB_SUITES...]
+  ./run-tests.sh [OPTIONS] [DB_SUITES...] [-- PYTEST_ARGS...]
 
 DB_SUITES:
   memgraphs postgres tigergraphs arangos falkordbs neo4js nebulas grafeos
+  Named suites run together with the non-db tests and the cross-backend suites.
 
 OPTIONS:
+  --only-<backend>   Run this backend's suite alone: no non-db tests, no
+                     cross-backend suites. Repeatable. <backend> is one of
+                     memgraph postgres tigergraph arango falkordb neo4j nebula
+                     grafeo. --only-tigergraph and --only-nebula also turn on
+                     --run-tigergraph and --run-nebula.
   --run-performance  Include tests marked performance
   --run-nebula       Include tests marked nebula
   --run-kafka        Include tests marked kafka
@@ -56,6 +101,7 @@ OPTIONS:
                      seconds)
   --reset            Enable reset fixture behavior
   -h, --help         Show this help
+  -- PYTEST_ARGS     Passed to every pytest run, e.g. -- -k "bundle or version"
 
 ENVIRONMENT:
   SUITE_TIMEOUT      Seconds before a suite is interrupted (default 1800)
@@ -73,6 +119,10 @@ done
 if [ "${#suites[@]}" -eq 0 ]; then
   suites=(memgraphs postgres tigergraphs arangos falkordbs neo4js nebulas grafeos)
 fi
+
+# Each job runs through `bash -lc`, so every option is quoted once here: a
+# passed-through argument with spaces (-k "a or b") stays one argument.
+opts=$(printf '%q ' "${pytest_opts[@]}")
 
 pids=()
 names=()
@@ -98,14 +148,14 @@ for s in "${suites[@]}"; do
     echo "Skipping unknown suite: $s" >&2
     continue
   fi
-  run_suite "db-${s}" "uv run pytest \"$path\" ${pytest_opts[*]}"
+  run_suite "db-${s}" "uv run pytest $(printf '%q' "$path") ${opts}"
 done
 
 # Run all non-db tests as a separate job, across every core (pytest-xdist is a
 # dev dependency). It is CPU-bound while the db suites mostly wait on their
 # containers; OTHER_WORKERS caps its workers when the two contend.
-if [ -d "test" ]; then
-  run_suite "other-tests" "uv run pytest test --ignore=test/db -n ${OTHER_WORKERS:-auto} --dist=loadgroup ${pytest_opts[*]}"
+if [ "$only" -eq 0 ] && [ -d "test" ]; then
+  run_suite "other-tests" "uv run pytest test --ignore=test/db -n ${OTHER_WORKERS:-auto} --dist=loadgroup ${opts}"
 fi
 
 fail=0
@@ -157,8 +207,8 @@ reap
 # deletes whatever the per-backend suite just ingested. The two jobs were
 # racing for one database, and the loser reported a data bug.
 cross_backend_files=$(printf '%s ' "${ROOT}"/test_*.py)
-if [ -n "${cross_backend_files// /}" ]; then
-  run_suite "db-cross-backend" "uv run pytest ${cross_backend_files} ${pytest_opts[*]}"
+if [ "$only" -eq 0 ] && [ -n "${cross_backend_files// /}" ]; then
+  run_suite "db-cross-backend" "uv run pytest ${cross_backend_files} ${opts}"
   reap
 fi
 

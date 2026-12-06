@@ -80,6 +80,8 @@ class CastBatchResult(BaseModel):
 
     graph: GraphContainer
     failures: list[DocCastFailure] = Field(default_factory=list)
+    staged: bool = False
+    """The cast workers staged the batch themselves; ``graph`` is then empty."""
 
 
 class IngestionParams(BaseModel):

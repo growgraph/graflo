@@ -19,6 +19,7 @@ from graflo.architecture.graph_types import (
     context_dict_from_transform_buffer_item,
 )
 from graflo.architecture.graph_types.edge_derivation import EdgeDerivation
+from graflo.architecture.graph_types.location import PathStep
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.vertex import VertexConfig
 from graflo.architecture.util import project_dict
@@ -214,10 +215,10 @@ def _compute_location_groups(
         and source_path_spec[source_branch_idx] == target_path_spec[target_branch_idx]
     ):
         branch_size = source_path_spec[source_branch_idx]
-        source_by_branch: dict[int, list[LocationIndex]] = {
+        source_by_branch: dict[PathStep, list[LocationIndex]] = {
             i: [] for i in range(branch_size)
         }
-        target_by_branch: dict[int, list[LocationIndex]] = {
+        target_by_branch: dict[PathStep, list[LocationIndex]] = {
             i: [] for i in range(branch_size)
         }
         for loc in source_locs:

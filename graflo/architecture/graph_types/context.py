@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import dataclass
 from typing import Any
 
 from pydantic import ConfigDict, Field
@@ -61,8 +62,10 @@ class TransformCastFailure(ConfigBaseModel):
     nulled_fields: tuple[str, ...] = Field(default_factory=tuple)
 
 
-class EdgeIntent(ConfigBaseModel):
-    """Typed edge assembly request emitted during extraction."""
+@dataclass(slots=True)
+class EdgeIntent:
+    """Typed edge assembly request emitted during extraction (a plain value, as
+    :class:`~graflo.architecture.graph_types.transform.VertexRep`)."""
 
     edge: Any
     location: LocationIndex | None = None

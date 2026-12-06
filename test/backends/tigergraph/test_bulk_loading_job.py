@@ -15,7 +15,6 @@ import pytest
 from graflo.architecture.evolution.sanitize import physical_schema
 from graflo.architecture.schema import Schema
 from graflo.db.bulk import BulkVertexChunk
-from graflo.db.tigergraph import rest_client
 from graflo.db.tigergraph.conn import TigerGraphConnection
 from graflo.db.tigergraph.gsql_parsers import split_ddl_terms
 from graflo.db.tigergraph.loading_job import (
@@ -463,7 +462,7 @@ def test_a_vertex_chunk_is_posted_to_its_file_and_rejected_lines_raise(
         posts.append({"url": url, **kwargs})
         return _FakeResponse(reply["payload"])
 
-    monkeypatch.setattr(rest_client.requests, "post", post)
+    monkeypatch.setattr(conn._http, "post", post)
     chunk = BulkVertexChunk(
         chunk_id="v:0",
         class_name="Person",
@@ -514,7 +513,7 @@ def test_a_row_the_loader_cannot_read_is_upserted_as_a_new_vertex(
             return _FakeResponse(_response(validLine=1, validObject=1))
         return _FakeResponse({"error": False, "results": [{"accepted_vertices": 1}]})
 
-    monkeypatch.setattr(rest_client.requests, "post", post)
+    monkeypatch.setattr(conn._http, "post", post)
     chunk = BulkVertexChunk(
         chunk_id="v:0",
         class_name="Person",
@@ -538,3 +537,89 @@ def test_vertex_and_edge_loads_are_typed_models() -> None:
     job = loading_job(_schema(), "g")
     assert all(isinstance(v, VertexLoad) for v in job.vertices)
     assert all(isinstance(e, EdgeLoad) for e in job.edges)
+
+
+#: Every column kind, in one file layout.
+_ALL_KINDS = VertexLoad(
+    file_var="v_all",
+    vertex_type="All",
+    columns=tuple(
+        LoadColumn(name=name, gsql_type=gsql_type)
+        for name, gsql_type in [
+            ("s", "STRING"),
+            ("n", "INT"),
+            ("u", "UINT"),
+            ("f", "DOUBLE"),
+            ("b", "BOOL"),
+            ("t", "DATETIME"),
+            ("l", "LIST<STRING>"),
+            ("ln", "SET<INT>"),
+            ("lf", "LIST<DOUBLE>"),
+            ("o", "FIXED_BINARY"),
+        ]
+    ),
+)
+
+
+def _mixed_rows() -> list[dict[str, Any]]:
+    """Rows over :data:`_ALL_KINDS`: plain, null, absent, and some no loader can read."""
+    values: dict[str, list[Any]] = {
+        "s": [
+            "x",
+            3,
+            2.5,
+            True,
+            Decimal("1.10"),
+            UUID(int=7),
+            dt.time(1, 2),
+            "a\nb",
+            f"p{SEP}q",
+            None,
+        ],
+        "n": [0, -3, 2**40, None],
+        "u": [1, 9, None],
+        "f": [0.1, 1e300, -2, Decimal("3.5"), None],
+        "b": [True, False, None],
+        "t": [
+            dt.date(2020, 1, 2),
+            dt.datetime(2020, 1, 2, 3, 4, 5, tzinfo=dt.UTC),
+            "2020-01-02",
+            None,
+        ],
+        "l": [["a", "b"], ["a", None], [], ["a^b"], [""], None],
+        "ln": [[1, 2], {3}, None],
+        "lf": [[0.5, Decimal("1.5")], None],
+        "o": ["raw", 5, None],
+    }
+    rows = []
+    for i in range(60):
+        row = {k: v[i % len(v)] for k, v in values.items() if (i + len(k)) % 7}
+        rows.append(row)
+    return rows
+
+
+def test_the_bytes_of_a_mixed_chunk_are_pinned() -> None:
+    """Any change to row encoding that moves a byte of a load fails here."""
+    import hashlib
+
+    job = loading_job(_schema(), "g")
+    edge = job.edge(("Seat", "member_of", "Company"))
+    lines = [vertex_line(_ALL_KINDS, row) for row in _mixed_rows()]
+    lines += [
+        edge_line(
+            edge,
+            (
+                {"hall": f"H{i}", "num": i},
+                {"cid": f"c{i}", "_key": None},
+                {"since": i, "role": ["r", None][i % 2]},
+            ),
+            ["hall", "num"],
+            ["cid"],
+        )
+        for i in range(10)
+    ]
+    blob = b"".join(b"<none>\n" if line is None else line for line in lines)
+    assert sum(line is None for line in lines) > 0
+    assert hashlib.sha256(blob).hexdigest() == (
+        "2462e9fc1d5929722daf7881766e07fdb7a8e58ff4ebdbc39243c3a88965aa82"
+    )

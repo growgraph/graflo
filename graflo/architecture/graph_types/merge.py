@@ -13,6 +13,7 @@ Key Functions:
 """
 
 from collections.abc import Collection
+from dataclasses import replace
 from typing import Any, cast, overload
 
 from graflo.architecture.graph_types.transform import VertexRep
@@ -173,10 +174,8 @@ def _copy_doc(
     if is_vertexrep:
         if not isinstance(doc, VertexRep):
             raise TypeError(f"expected VertexRep, got {type(doc).__name__}")
-        # Copy via the model so observation-level flags (lookup_only) are
-        # carried over rather than silently reset to their defaults.
-        vertex = _union_first(doc.vertex.copy(), union_fields)
-        return doc.model_copy(update={"vertex": vertex})
+        # A copy keeps the observation's tags (lookup_only, find).
+        return replace(doc, vertex=_union_first(doc.vertex.copy(), union_fields))
     else:
         if not isinstance(doc, dict):
             raise TypeError(f"expected dict, got {type(doc).__name__}")
@@ -248,7 +247,7 @@ def _fuse_group(
             first = pending_non_ids[0]
             if not isinstance(first, VertexRep):
                 raise TypeError(f"expected VertexRep, got {type(first).__name__}")
-            merged_doc = first.model_copy(update={"vertex": {}})
+            merged_doc = replace(first, vertex={})
         else:
             merged_doc = {}
         for pending in pending_non_ids:

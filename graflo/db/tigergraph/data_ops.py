@@ -53,6 +53,29 @@ class TigerGraphWriteError(RuntimeError):
     """The server refused a write, or the request to it failed."""
 
 
+#: The comparisons a REST++ ``filter`` reads.
+_REST_COMPARISONS = frozenset(
+    {
+        ComparisonOperator.EQ,
+        ComparisonOperator.NEQ,
+        ComparisonOperator.GT,
+        ComparisonOperator.GE,
+        ComparisonOperator.LT,
+        ComparisonOperator.LE,
+    }
+)
+
+
+def _rest_expressible(expression: FilterExpression) -> bool:
+    """Whether *expression* is one plain comparison of a field, as REST++ reads it."""
+    return (
+        expression.kind == "leaf"
+        and expression.field is not None
+        and expression.unary_op is None
+        and expression.cmp_operator in _REST_COMPARISONS
+    )
+
+
 def tigergraph_vertex_endpoint(graph: str, vertex_type: str, vertex_id: str) -> str:
     """REST++ path of one vertex."""
     return f"/graph/{graph}/vertices/{vertex_type}/{quote(str(vertex_id), safe='')}"
@@ -358,7 +381,7 @@ class TigerGraphDataOps:
                 "Content-Type": "application/json",
                 **self._conn._get_auth_headers(use_basic_auth=use_basic_auth),
             }
-            return requests.post(
+            return self._conn._http.post(
                 url,
                 headers=headers,
                 params=params,
@@ -620,9 +643,10 @@ class TigerGraphDataOps:
         """
         if filters is not None:
             expression = parse_filter_expression(filters)
-            if expression.uses(ComparisonOperator.ANY_IN):
-                # REST++ compares one attribute with one value; a list overlap
-                # (a read guard) is written in GSQL instead.
+            if not _rest_expressible(expression):
+                # REST++ answers a filter it cannot read (``&&``, ``||``, ``!``)
+                # with no rows rather than an error, so only one plain
+                # comparison goes there; the rest is written in GSQL.
                 return self._fetch_docs_interpreted(
                     class_name, expression, limit, return_keys, unset_keys
                 )
@@ -826,7 +850,8 @@ class TigerGraphDataOps:
             edge_type: Optional edge type to filter by
             to_type: Optional target vertex type to filter by (not used in REST API)
             to_id: Optional target vertex ID to filter by (not used in REST API)
-            filters: Additional query filters (not supported by REST API)
+            filters: A filter on the edge rows, in stored names; REST++ reads
+                none, so it is applied to the rows it returns
             limit: Maximum number of edges to return (not supported by REST API)
             return_keys: Keys to return (projection)
             unset_keys: Keys to exclude (projection)
@@ -989,6 +1014,11 @@ class TigerGraphDataOps:
                 # Fallback for unexpected types
                 result: list[dict[str, Any]] = []
                 logger.debug(f"Unexpected edges type: {type(edges)}")
+
+            # REST++ reads no edge filter: applied here, before the limit.
+            if filters is not None:
+                expression = parse_filter_expression(filters)
+                result = [row for row in result if expression.matches(row)]
 
             # Apply limit if specified (client-side since REST API doesn't support it)
             if limit is not None and limit > 0:

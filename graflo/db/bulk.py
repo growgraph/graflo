@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, SkipValidation
 
 #: ``(source class, relation name, target class)`` as the target stores them.
 StoredEdgeId = tuple[str, str | None, str]
@@ -35,19 +35,26 @@ class BulkPlan(BaseModel):
 
 
 class BulkVertexChunk(BaseModel):
-    """Folded vertices of one type."""
+    """Folded vertices of one type.
+
+    ``rows`` and ``dense`` are taken as given, not validated or copied: they
+    come from the fold and the projection, and are built once per element.
+    """
 
     chunk_id: str
     class_name: str
     match_keys: list[str]
-    rows: list[dict[str, Any]]
-    dense: list[int] | None = None
+    rows: SkipValidation[list[dict[str, Any]]]
+    dense: SkipValidation[list[int] | None] = None
     """The rows' dense ids, when the writer declares ``bulk_dense_ids``."""
     replay: bool = False
 
 
 class BulkEdgeChunk(BaseModel):
-    """Folded edges of one concrete relation, endpoints keyed on their identity."""
+    """Folded edges of one concrete relation, endpoints keyed on their identity.
+
+    ``rows`` and ``dense`` are taken as given, as in :class:`BulkVertexChunk`.
+    """
 
     chunk_id: str
     source_class: str
@@ -58,8 +65,8 @@ class BulkEdgeChunk(BaseModel):
     collection_name: str | None
     merge_properties: list[str] = []
     """Edge properties that, with the endpoints, tell parallel edges apart."""
-    rows: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]
-    dense: list[tuple[int, int]] | None = None
+    rows: SkipValidation[list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]]
+    dense: SkipValidation[list[tuple[int, int]] | None] = None
     """``(source, target)`` dense ids, when the writer declares ``bulk_dense_ids``."""
     replay: bool = False
 

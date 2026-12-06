@@ -197,7 +197,7 @@ class TigerGraphRestClient:
                 "Content-Type": "text/plain",
                 **self._conn._get_auth_headers(use_basic_auth=use_basic_auth),
             }
-            return requests.post(
+            return self._conn._http.post(
                 url,
                 headers=headers,
                 params=params,
@@ -274,7 +274,7 @@ class TigerGraphRestClient:
 
         try:
             if method.upper() == "GET":
-                response = requests.get(
+                response = self._conn._http.get(
                     url,
                     headers=headers,
                     params=params,
@@ -282,7 +282,7 @@ class TigerGraphRestClient:
                     verify=self._conn.ssl_verify,
                 )
             elif method.upper() == "POST":
-                response = requests.post(
+                response = self._conn._http.post(
                     url,
                     headers=headers,
                     data=json.dumps(data, default=_json_serializer) if data else None,
@@ -291,7 +291,7 @@ class TigerGraphRestClient:
                     verify=self._conn.ssl_verify,
                 )
             elif method.upper() == "DELETE":
-                response = requests.delete(
+                response = self._conn._http.delete(
                     url,
                     headers=headers,
                     params=params,
@@ -337,7 +337,7 @@ class TigerGraphRestClient:
                 headers["Authorization"] = f"Basic {encoded_credentials}"
                 try:
                     if method.upper() == "GET":
-                        response = requests.get(
+                        response = self._conn._http.get(
                             url,
                             headers=headers,
                             params=params,
@@ -345,7 +345,7 @@ class TigerGraphRestClient:
                             verify=self._conn.ssl_verify,
                         )
                     elif method.upper() == "POST":
-                        response = requests.post(
+                        response = self._conn._http.post(
                             url,
                             headers=headers,
                             data=json.dumps(data, default=_json_serializer)
@@ -356,7 +356,7 @@ class TigerGraphRestClient:
                             verify=self._conn.ssl_verify,
                         )
                     elif method.upper() == "DELETE":
-                        response = requests.delete(
+                        response = self._conn._http.delete(
                             url,
                             headers=headers,
                             params=params,

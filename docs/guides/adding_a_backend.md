@@ -191,7 +191,8 @@ suites.
    config parsing) go in `test/backends/<name>/` instead, where CI runs them.
 4. Add `docker/<name>/` with a compose file, add the name to the
    `DATABASES` list in `docker/start-all.sh`, `docker/stop-all.sh` and
-   `docker/cleanup-all.sh`, and add the suite to `run-tests.sh`.
+   `docker/cleanup-all.sh`, and add the suite to `run-tests.sh` (the default
+   `suites` list, and `suite_of`, which `--only-<name>` reads).
 
 ### 5. Document it
 
@@ -204,7 +205,7 @@ promises; an undocumented one will be reported as a bug.
 
 ## What you should see
 
-`./run-tests.sh <name>s` passes against the running database, and the
+`./run-tests.sh --only-<name>` passes against the running database, and the
 cross-backend suites under `test/db/` run with the new flavor among their
 parameters. `ConnectionManager.flavors_supporting(...)` lists the flavor for
 every capability flag you set.

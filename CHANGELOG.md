@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nothing read them. `record_transform_observation` is now `record_transformed`.
 - `GraphContainer.linear` is empty unless the resource has an `extra_weights` rule, the one
   reader of it.
+- `LocationIndex` is a tuple of its path steps (it equals that tuple), and `VertexRep`,
+  `TransformPayload` and `EdgeIntent` are slotted dataclasses, not pydantic models.
 
 ### Changed
 
@@ -44,17 +46,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `pandas-stubs` moves from the runtime dependencies to the `dev` extra, and `strenum` is no
   longer a dependency (enums use the standard library's `StrEnum`).
 - The cast leaves no reference cycles behind.
+- A bulk or sync run, or a bulk run into graph tables, whose batches are cast in worker processes
+  stages them in those processes, so staging uses every cast process instead of the parent
+  alone; `CastBatchResult.staged` marks such a batch.
 - Endpoints are fused once per vertex type and match fields per record, not once per edge, and
   an edge step inside a list reads only its own item's locations, so a record casts in time
   linear in its items.
 - A fuse of one document returns it uncopied, and the cast computes once what depends only on
   the resource and schema: a vertex step's keys and filters, the match fields of an edge step,
   a column type, a digest's normalizers.
+- The cast builds no pydantic model per element.
+- `BulkVertexChunk` and `BulkEdgeChunk` take `rows` and `dense` as given, without validating
+  or copying them; a TigerGraph loading job chooses each column's encoder once.
+- A TigerGraph connection sends its requests through one HTTP session, so they reuse kept-alive
+  connections instead of opening one each; `close()` closes it.
+- `run-tests.sh --only-<backend>` runs that backend's suite alone (its marker on), and arguments after
+  `--` go to pytest.
 
 ### Fixed
 
 - A vertex renamed or added in place no longer leaves a schema that validates but does not reload.
 - Neo4j `fetch_edges` with `return_keys` returns those keys instead of failing on every row.
+- TigerGraph read guards run: `ANY_IN` is written as `member IN list`, which interpreted queries accept.
+- TigerGraph `fetch_docs` sends a filter REST++ cannot read (`AND`, `OR`, `NOT`, `IN`) as GSQL instead
+  of returning no rows, so a walk finds its endpoints; `fetch_edges` applies its `filters`.
+- A refused TigerGraph GSQL query or statement reports the server's message.
 
 ## [1.30.0]
 

@@ -201,7 +201,7 @@ class TestTheCaster:
         caster = _caster()
         seen = _spy_on_writes(caster, monkeypatch)
 
-        async def _cast(data, resource_name=None) -> CastBatchResult:
+        async def _cast(data, resource_name=None, *, stage_as=None) -> CastBatchResult:
             return CastBatchResult(graph=_records_casting_to_nothing(2), failures=[])
 
         monkeypatch.setattr(caster, "cast_normal_resource", _cast)

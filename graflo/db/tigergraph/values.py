@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+from collections.abc import Callable
 from decimal import Decimal
+from functools import cache, partial
 from typing import Any, Literal
 from uuid import UUID
 
@@ -19,6 +21,7 @@ ColumnKind = Literal["string", "number", "bool", "datetime", "list", "other"]
 _NUMBER_TYPES = ("INT", "UINT", "FLOAT", "DOUBLE")
 
 
+@cache
 def column_kind(gsql_type: str) -> ColumnKind:
     """The kind of a GSQL attribute type, as the writers treat it."""
     token = gsql_type.strip().upper()
@@ -106,19 +109,32 @@ def stored_value(value: Any, gsql_type: str) -> Any:
     """
     if value is None:
         return None
+    return converter(gsql_type)(value)
+
+
+def _same(value: Any) -> Any:
+    return value
+
+
+def _list(gsql_type: str, convert_item: Callable[[Any], Any], value: Any) -> list[Any]:
+    if not isinstance(value, list | tuple | set | frozenset):
+        raise TypeError(f"a {gsql_type} attribute takes a list; got {value!r}")
+    return [convert_item(v) for v in value if v is not None]
+
+
+@cache
+def converter(gsql_type: str) -> Callable[[Any], Any]:
+    """:func:`stored_value` for *gsql_type*, chosen once; it takes a non-null value."""
     kind = column_kind(gsql_type)
     if kind == "list":
-        if not isinstance(value, list | tuple | set | frozenset):
-            raise TypeError(f"a {gsql_type} attribute takes a list; got {value!r}")
-        items = item_type(gsql_type)
-        return [stored_value(v, items) for v in value if v is not None]
+        return partial(_list, gsql_type, converter(item_type(gsql_type)))
     if kind == "string":
-        return _text(value)
+        return _text
     if kind == "datetime":
-        return _datetime(value)
+        return _datetime
     if kind == "number":
-        return _number(value)
-    return value
+        return _number
+    return _same
 
 
 def value_text(value: Any) -> str:

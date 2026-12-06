@@ -209,7 +209,7 @@ def _check(name: str, cast: list[Any]) -> None:
     # Keys sorted: the key order of a document follows set iteration, which
     # varies with the hash seed, and nothing downstream reads it. List order
     # is kept.
-    text = json.dumps(cast, indent=1, sort_keys=True) + "\n"
+    text = json.dumps(cast, indent=4, sort_keys=True) + "\n"
     if WRITE_GOLDENS:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
