@@ -16,6 +16,8 @@ from graflo.architecture.evolution import (
     RenameVertexPropertiesOp,
     SanitizeOp,
     apply_evolution,
+)
+from graflo.architecture.evolution.apply import (
     apply_rename_vertex_properties,
     apply_sanitize,
 )

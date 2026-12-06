@@ -370,8 +370,7 @@ def test_get_properties_with_defaults_none():
     assert props[1].type is None  # Preserved
 
 
-def test_vertex_config_remove_vertices():
-    """Test VertexConfig.remove_vertices removes vertices and blank_vertices property."""
+def test_without_vertices_is_a_new_config_without_them():
     v1 = Vertex.from_dict({"name": "a", "properties": ["id"]})
     v2 = Vertex.from_dict({"name": "b", "properties": ["id"], "blank": True})
     v3 = Vertex.from_dict({"name": "c", "properties": ["id"]})
@@ -379,11 +378,11 @@ def test_vertex_config_remove_vertices():
         vertices=[v1, v2, v3],
         identity_from_all_properties=True,
     )
+    kept = config.without_vertices({"b", "c"})
+    assert kept.vertex_set == {"a"}
+    assert kept.vertices[0].name == "a"
+    assert kept.blank_vertices == []
     assert config.vertex_set == {"a", "b", "c"}
-    config.remove_vertices({"b", "c"})
-    assert config.vertex_set == {"a"}
-    assert config.vertices[0].name == "a"
-    assert config.blank_vertices == []
 
 
 def test_vertex_config_identity_fallback_when_flag_enabled():

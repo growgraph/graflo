@@ -5,6 +5,45 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Breaking
+
+- `VertexConfig.vertices` and `EdgeConfig.edges` are tuples, and `Vertex.name`, `Edge.source`,
+  `Edge.target` and `Edge.relation` are frozen: change membership with `with_vertices`,
+  `without_vertices`, `with_edges` or a reassignment, and rename or retarget by building a new
+  element. Dumps still hold lists.
+- `VertexConfig.remove_vertices`, `update_vertex`, `__setitem__` and `numeric_fields_list` are
+  removed.
+- One `EdgeRef` (`graflo.architecture.schema.edge`) replaces the two; its `edge_id` is a property.
+- `graflo.Resource` and `graflo.GraphModel` are removed from the root package; `graflo` now
+  exports `ResourceConfig`, `Field`, `EdgeInverse` and `GraphContainer`.
+- `Connection.insert_return_batch` is removed. `execute`, `fetch_present_documents` and
+  `keep_absent_documents` are no longer abstract: the presence reads default to filtered
+  `fetch_docs` reads, and `execute` raises where a store has no query language.
+- The per-op `apply_*` functions are no longer exported from `graflo.architecture.evolution`;
+  apply ops with `apply_evolution`. The package now also exports `preview_merge`, `plan_lift`,
+  `SetBindingsOp`, `SetDbProfileOp` and the rest of `graflo.architecture.evolution.ops`.
+
+- A connector's `time_filter.interval` is an ISO 8601 duration or `<number><unit>` terms
+  (`7D`, `2h`, `90min`); other pandas `Timedelta` spellings, and an interval that is not
+  positive, are refused.
+
+### Changed
+
+- Loading a manifest no longer imports pandas.
+- ArangoDB vertex and edge writes pass their documents as a bind variable instead of in the
+  query text.
+- A write sends at most `Connection.elements_per_statement` vertices or edges (10,000 by
+  default) per statement; a larger batch becomes consecutive statements.
+- `pandas-stubs` moves from the runtime dependencies to the `dev` extra, and `strenum` is no
+  longer a dependency (enums use the standard library's `StrEnum`).
+
+### Fixed
+
+- A vertex renamed or added in place no longer leaves a schema that validates but does not reload.
+- Neo4j `fetch_edges` with `return_keys` returns those keys instead of failing on every row.
+
 ## [1.30.0]
 
 ### Breaking

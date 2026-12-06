@@ -16,8 +16,8 @@ from graflo.architecture.evolution import (
     RenameVerticesOp,
     SanitizeOp,
     apply_evolution,
-    apply_sanitize,
 )
+from graflo.architecture.evolution.apply import apply_sanitize
 from graflo.architecture.evolution.sanitize import (
     materialize_physical_schema,
     physical_schema,

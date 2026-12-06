@@ -120,7 +120,7 @@ class ConfigBaseModel(BaseModel):
             other_val = getattr(other, name)
             if other_val is None:
                 continue
-            if isinstance(other_val, list):
+            if isinstance(other_val, list | tuple):
                 setattr(self, name, current + deepcopy(other_val))
             elif isinstance(other_val, set):
                 setattr(self, name, current | deepcopy(other_val))

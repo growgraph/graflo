@@ -12,6 +12,7 @@ from pydantic import Field as PydanticField
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.graph_types import EdgeId, EdgePhysicalKey, Index
+from graflo.architecture.schema.edge import EdgeRef
 from graflo.architecture.schema.inverse_realization import (
     native_inverse_violations,
 )
@@ -34,21 +35,6 @@ def _refuse_physical_collisions(
             f"Physical property names on {owner} collide: {duplicated}. Two logical "
             "properties cannot share one stored attribute."
         )
-
-
-class EdgeRef(ConfigBaseModel):
-    """Reference to a logical edge identity."""
-
-    source: VertexName = PydanticField(..., description="Edge source vertex name.")
-    target: VertexName = PydanticField(..., description="Edge target vertex name.")
-    relation: str | None = PydanticField(
-        default=None,
-        description="Logical relation for edge identity (source, target, relation).",
-    )
-
-    @property
-    def edge_id(self) -> EdgeId:
-        return (self.source, self.target, self.relation)
 
 
 class EdgePhysicalSpec(EdgeRef):

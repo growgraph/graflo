@@ -32,14 +32,16 @@ source or a config subclass, not a new backend.
 
 ### 2. Implement `Connection`
 
-`graflo.db.conn.Connection` declares 19 abstract methods, in four groups:
+`graflo.db.conn.Connection` declares 15 abstract methods, in four groups:
 
 | Group | Methods |
 |---|---|
-| Lifecycle | `create_database`, `delete_database`, `execute`, `close` |
+| Lifecycle | `create_database`, `delete_database`, `close` |
 | Schema | `define_schema`, `delete_graph_structure`, `ensure_target_namespace`, `apply_target_schema`, `define_vertex_indexes`, `define_edge_indexes` |
-| Write | `clear_data`, `upsert_docs_batch`, `insert_edges_batch`, `insert_return_batch` |
-| Read | `fetch_docs`, `fetch_edges`, `fetch_present_documents`, `aggregate`, `keep_absent_documents` |
+| Write | `clear_data`, `upsert_docs_batch`, `insert_edges_batch` |
+| Read | `fetch_docs`, `fetch_edges`, `_aggregate` |
+
+Every backend implements all of them; none may raise `NotImplementedError`.
 
 `apply_target_schema` with `recreate=False` must raise `SchemaExistsError`
 when the target already holds a graph: that is what protects a populated
@@ -48,7 +50,10 @@ every backend in the test registry (step 4).
 
 Other methods have a default that you override for a capability or for speed:
 
-- `resolve_vertices` works through `fetch_docs`.
+- `resolve_vertices`, `fetch_present_documents` and `keep_absent_documents`
+  work through `fetch_docs`.
+- `execute`, which runs a query in the store's own language, raises
+  `NotImplementedError`; implement it if the store has one.
 - `_graph_neighbors` walks the graph breadth-first through
   `graflo/db/traversal.py`. Override it, not the public `graph_neighbors`,
   which translates between logical and stored property names around it.
@@ -70,9 +75,7 @@ Other methods have a default that you override for a capability or for speed:
 
 If your store speaks Cypher, reuse `graflo/db/cypher/`: escaping,
 relationship merge, direction handling, traversal queries, delete statements
-and a shared sampling introspection. On any store,
-`graflo.db.resolve.present_documents` and `absent_documents` implement
-`fetch_present_documents` and `keep_absent_documents` over `fetch_docs`.
+and a shared sampling introspection.
 
 #### Values in queries
 
@@ -137,11 +140,12 @@ recovered schema.
 | 5 | `graflo/connections/onto.py`: a `DBConfig` subclass with `from_docker_env` | The config, and the test wiring |
 | 6 | `graflo/connections/onto.py`: `TARGET_DATABASES` | `ConnectionManager` refuses to open a flavor that is not listed as a target |
 | 7 | `graflo/connections/mapping.py`: `DB_TYPE_MAPPING` | Flavor to config class, used by `DBConfig.from_dict` |
-| 8 | `graflo/db/manager.py`: `ConnectionManager.target_conn_mapping` | Flavor to connection class |
-| 9 | `graflo/db/__init__.py`: `_EXPORTS` and `__all__` | The public `graflo.db` package |
-| 10 | `graflo/db/util.py`: `_RESERVED_WORD_SOURCES` | Only if the store rejects reserved words as identifiers instead of quoting them |
-| 11 | `graflo/migrate/emitters/` and `MigrationExecutor` in `graflo/migrate/executor.py` | Optional: a schema migration emitter; pair it with `supports_schema_ddl = True` |
-| 12 | `graflo/filter/onto.py` | Only if you add an `ExpressionFlavor`: filters must render in it |
+| 8 | `graflo/connections/kinds.py`: the `DatabaseConnection` union | A stored connection of the new flavor parses back to its config class |
+| 9 | `graflo/db/manager.py`: `ConnectionManager.target_conn_mapping` | Flavor to connection class |
+| 10 | `graflo/db/__init__.py`: `_EXPORTS` and `__all__` | The public `graflo.db` package |
+| 11 | `graflo/db/util.py`: `_RESERVED_WORD_SOURCES` | Only if the store rejects reserved words as identifiers instead of quoting them |
+| 12 | `graflo/migrate/emitters/` and `MigrationExecutor` in `graflo/migrate/executor.py` | Optional: a schema migration emitter; pair it with `supports_schema_ddl = True` |
+| 13 | `graflo/filter/onto.py` | Only if you add an `ExpressionFlavor`: filters must render in it |
 
 #### Addressing a vertex
 

@@ -127,7 +127,6 @@ from graflo.db.graph_introspection import (
     GraphSchemaInferencer,
     strip_internal_properties,
 )
-from graflo.db.resolve import absent_documents, present_documents
 from graflo.filter.onto import (
     BoundParams,
     FilterExpression,
@@ -1582,19 +1581,6 @@ class MemgraphConnection(Connection):
         """
         assert_schema_supported(self.flavor, schema)
 
-    def insert_return_batch(
-        self, docs: list[dict[str, Any]], class_name: str
-    ) -> list[dict[str, Any]] | str:
-        """Not supported: nodes are written with :meth:`upsert_docs_batch`.
-
-        Raises:
-            NotImplementedError: Always.
-        """
-        raise NotImplementedError(
-            f"insert_return_batch is not supported by {type(self).__name__}; "
-            "write nodes with upsert_docs_batch and read them back with fetch_docs"
-        )
-
     def delete_vertices(
         self,
         class_name: str,
@@ -1658,37 +1644,4 @@ class MemgraphConnection(Connection):
             match_keys_source,
             match_keys_target,
             chunk_size,
-        )
-
-    def fetch_present_documents(
-        self,
-        batch: list[dict[str, Any]],
-        class_name: str,
-        match_keys: list[str] | tuple[str, ...],
-        keep_keys: list[str] | tuple[str, ...] | None = None,
-        flatten: bool = False,
-        filters: list[Any] | dict[str, Any] | None = None,
-    ) -> list[dict[str, Any]] | dict[int, list[dict[str, Any]]]:
-        """Stored nodes matching *batch*, by batch position; see :func:`present_documents`.
-
-        With *flatten*, a list of the matches in batch order.
-        """
-        present = present_documents(
-            self, batch, class_name, match_keys, keep_keys=keep_keys, filters=filters
-        )
-        if flatten:
-            return [present[position][0] for position in sorted(present)]
-        return present
-
-    def keep_absent_documents(
-        self,
-        batch: list[dict[str, Any]],
-        class_name: str,
-        match_keys: list[str] | tuple[str, ...],
-        keep_keys: list[str] | tuple[str, ...] | None = None,
-        filters: list[Any] | dict[str, Any] | None = None,
-    ) -> list[dict[str, Any]]:
-        """The documents of *batch* with no stored node; see :func:`absent_documents`."""
-        return absent_documents(
-            self, batch, class_name, match_keys, keep_keys=keep_keys, filters=filters
         )

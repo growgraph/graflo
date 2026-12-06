@@ -386,9 +386,9 @@ def apply_replace_identity(manifest: GraphManifest, op: ReplaceIdentityOp) -> No
     if not replacements:
         return
 
-    vertex_config.vertices = [
+    vertex_config.vertices = tuple(
         replacements.get(vertex.name, vertex) for vertex in vertex_config.vertices
-    ]
+    )
 
     for vertex_name, old_identity in retired_indexes.items():
         _drop_old_identity_indexes(manifest, vertex_name, old_identity)
@@ -524,9 +524,9 @@ def apply_add_secondary_identities(
     if not replacements:
         return
 
-    vertex_config.vertices = [
+    vertex_config.vertices = tuple(
         replacements.get(vertex.name, vertex) for vertex in vertex_config.vertices
-    ]
+    )
     schema.finish_init()
 
 
@@ -612,9 +612,9 @@ def apply_remove_secondary_identities(
     if not replacements:
         return
 
-    vertex_config.vertices = [
+    vertex_config.vertices = tuple(
         replacements.get(vertex.name, vertex) for vertex in vertex_config.vertices
-    ]
+    )
 
     # Derived indexes are only ever added by finish_init, never withdrawn.
     for vertex_name, field_sets in removed_field_sets.items():

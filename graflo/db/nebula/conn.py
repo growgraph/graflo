@@ -1055,13 +1055,6 @@ class NebulaConnection(Connection):
         for i in range(0, len(upserts), _UPSERTS_PER_REQUEST):
             self._execute("; ".join(upserts[i : i + _UPSERTS_PER_REQUEST]))
 
-    def insert_return_batch(
-        self, docs: list[dict[str, Any]], class_name: str
-    ) -> list[dict[str, Any]] | str:
-        raise NotImplementedError(
-            "insert_return_batch is not implemented for NebulaGraph"
-        )
-
     def delete_vertices(
         self,
         class_name: str,

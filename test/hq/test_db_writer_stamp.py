@@ -394,8 +394,10 @@ def test_a_name_reserved_on_one_type_and_readable_on_another_is_refused() -> Non
 @pytest.mark.parametrize("key", [ZONES, f"Ticket@{ZONES}"])
 def test_an_edge_attribute_copying_a_reserved_field_is_refused(key) -> None:
     schema = _schema()
-    schema.core_schema.edge_config.edges.append(
-        Edge(source="Note", target="Product", relation="mentions")
+    edge_config = schema.core_schema.edge_config
+    edge_config.edges = (
+        *edge_config.edges,
+        Edge(source="Note", target="Product", relation="mentions"),
     )
     schema.finish_init()
     gc = GraphContainer(

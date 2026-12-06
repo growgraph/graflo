@@ -69,10 +69,12 @@ from graflo.connections.bulk import BulkConfig
 from graflo.db.bulk import BulkCounts, BulkEdgeChunk, BulkPlan, BulkVertexChunk
 from graflo.db.resolve import (
     DEFAULT_RESOLVE_CHUNK_SIZE,
+    absent_documents,
     bucket_by_key,
     build_match_filter,
     distinct_keys,
     index_matches_by_doc,
+    present_documents,
 )
 from graflo.db.sync import SyncEdgeType, SyncOwnerChunk, SyncWritten
 from graflo.filter.onto import FilterExpression, conjoin, parse_filter_expression
@@ -350,6 +352,9 @@ class Connection(abc.ABC):
     #: An upsert replaces a ``merge: union`` field the call leaves out of
     #: ``union_fields``, so a union field can shrink (a relabel).
     supports_union_replace: ClassVar[bool] = False
+    #: Most vertices or edges a writer sends in one statement; a larger write
+    #: is sent as consecutive statements. Lower it where the store has a limit.
+    elements_per_statement: ClassVar[int] = 10_000
 
     def __init__(self):
         """Initialize the connection."""
@@ -390,9 +395,10 @@ class Connection(abc.ABC):
             name: Name of the database to delete
         """
 
-    @abc.abstractmethod
     def execute(self, query: str | Any, **kwargs: Any) -> Any:
         """Execute a database query.
+
+        Optional: a store without a query language (graph tables) raises.
 
         Args:
             query: Query to execute
@@ -401,6 +407,7 @@ class Connection(abc.ABC):
         Returns:
             Query result (database-specific)
         """
+        raise NotImplementedError(f"{type(self).__name__} runs no ad-hoc queries")
 
     @abc.abstractmethod
     def close(self):
@@ -707,22 +714,6 @@ class Connection(abc.ABC):
         """
 
     @abc.abstractmethod
-    def insert_return_batch(
-        self, docs: list[dict[str, Any]], class_name: str
-    ) -> list[dict[str, Any]] | str:
-        """Insert documents and return the inserted documents.
-
-        Args:
-            docs: Documents to insert
-            class_name: Name of the vertex type (or collection/label in database-specific terms)
-
-        Returns:
-            list | str: Inserted documents, or a query string (database-specific behavior).
-                Most implementations return a list of inserted documents. ArangoDB returns
-                an AQL query string for deferred execution.
-        """
-
-    @abc.abstractmethod
     def fetch_docs(
         self,
         class_name: str,
@@ -814,7 +805,6 @@ class Connection(abc.ABC):
             QueryTimeoutError: The database stopped the read at *timeout_s*.
         """
 
-    @abc.abstractmethod
     def fetch_present_documents(
         self,
         batch: list[dict[str, Any]],
@@ -825,6 +815,10 @@ class Connection(abc.ABC):
         filters: list[Any] | dict[str, Any] | None = None,
     ) -> list[dict[str, Any]] | dict[int, list[dict[str, Any]]]:
         """Fetch documents that exist in the database.
+
+        By default one filtered :meth:`fetch_docs` per chunk of distinct keys
+        (:func:`~graflo.db.resolve.present_documents`); a backend overrides it
+        where it has a native form.
 
         Args:
             batch: Batch of documents to check
@@ -839,6 +833,12 @@ class Connection(abc.ABC):
             list | dict: Documents that exist in the database. Returns a list if
                 flatten=True, otherwise returns a dict mapping batch indices to documents.
         """
+        present = present_documents(
+            self, batch, class_name, match_keys, keep_keys=keep_keys, filters=filters
+        )
+        if flatten:
+            return [present[position][0] for position in sorted(present)]
+        return present
 
     def resolve_vertices(
         self,
@@ -1189,7 +1189,6 @@ class Connection(abc.ABC):
         )
         return [keys.logical_vertex_doc(vertex_type, doc) for doc in docs or []]
 
-    @abc.abstractmethod
     def keep_absent_documents(
         self,
         batch: list[dict[str, Any]],
@@ -1199,6 +1198,9 @@ class Connection(abc.ABC):
         filters: list[Any] | dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         """Keep documents that don't exist in the database.
+
+        By default the complement of :meth:`fetch_present_documents`'s reads
+        (:func:`~graflo.db.resolve.absent_documents`).
 
         Args:
             batch: Batch of documents to check
@@ -1210,6 +1212,9 @@ class Connection(abc.ABC):
         Returns:
             list: Documents that don't exist in the database
         """
+        return absent_documents(
+            self, batch, class_name, match_keys, keep_keys=keep_keys, filters=filters
+        )
 
     @abc.abstractmethod
     def define_vertex_indexes(

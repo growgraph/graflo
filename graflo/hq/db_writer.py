@@ -30,7 +30,7 @@ from graflo.architecture.schema.vertex import field_type_value, is_list_field_ty
 from graflo.connections.onto import DBConfig
 from graflo.db.conn import Connection, ConnectionCapability
 from graflo.db.guard import check_guard_coverage
-from graflo.db.manager import ConnectionManager
+from graflo.db.manager import ConnectionManager, elements_per_statement
 from graflo.db.resolve import KeyTuple, key_tuple
 from graflo.hq.endpoint_resolve import (
     AttachStats,
@@ -61,6 +61,19 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
+
+
+def statements(rows: Sequence[_T], conn_conf: DBConfig) -> Iterator[Sequence[_T]]:
+    """*rows* in consecutive slices, each at most one statement's elements.
+
+    One batch of source records can yield far more elements than one statement
+    should carry (``Connection.elements_per_statement``); each slice is written
+    as its own statement. Nothing when *rows* is empty.
+    """
+    size = elements_per_statement(conn_conf)
+    for start in range(0, len(rows), size):
+        yield rows[start : start + size]
+
 
 # Backends whose upsert primitive is atomic per key under concurrency:
 # Postgres INSERT .. ON CONFLICT and the keyed REST/NGQL upserts of TigerGraph
@@ -586,9 +599,9 @@ class DBWriter:
                     d for d in stored.docs if _text_key(d, stored.match_keys) in found
                 ]
                 stats.skipped[vcol] = len(stored.docs) - len(kept)
-                if kept:
+                for chunk in statements(kept, conn_conf):
                     db.upsert_docs_batch(
-                        kept,
+                        chunk,
                         stored.class_name,
                         stored.match_keys,
                         update_keys="doc",
@@ -647,15 +660,16 @@ class DBWriter:
                 stats.skipped[key] = len(stored_edges.docs) - len(kept_rows)
                 if kept_rows:
                     replaced = stored_edges.model_copy(update={"union_fields": ()})
-                    db.insert_edges_batch(
-                        docs_edges=kept_rows,
-                        source_class=stored_edges.source_class,
-                        target_class=stored_edges.target_class,
-                        relation_name=stored_edges.relation_name,
-                        match_keys_source=stored_edges.match_keys_source,
-                        match_keys_target=stored_edges.match_keys_target,
-                        **self._edge_kwargs(replaced, conn_conf),
-                    )
+                    for chunk in statements(kept_rows, conn_conf):
+                        db.insert_edges_batch(
+                            docs_edges=chunk,
+                            source_class=stored_edges.source_class,
+                            target_class=stored_edges.target_class,
+                            relation_name=stored_edges.relation_name,
+                            match_keys_source=stored_edges.match_keys_source,
+                            match_keys_target=stored_edges.match_keys_target,
+                            **self._edge_kwargs(replaced, conn_conf),
+                        )
                 stats.edges[key] = len(kept_rows)
         return stats
 
@@ -760,15 +774,16 @@ class DBWriter:
         if batch.union_fields:
             ConnectionManager.require(conn_conf, ConnectionCapability.UNION_MERGE)
             union_kw["union_fields"] = batch.union_fields
-        db.upsert_docs_batch(
-            batch.docs,
-            batch.class_name,
-            batch.match_keys,
-            update_keys="doc",
-            filter_uniques=True,
-            dry=self.dry,
-            **union_kw,
-        )
+        for docs in statements(batch.docs, conn_conf):
+            db.upsert_docs_batch(
+                docs,
+                batch.class_name,
+                batch.match_keys,
+                update_keys="doc",
+                filter_uniques=True,
+                dry=self.dry,
+                **union_kw,
+            )
 
     # ------------------------------------------------------------------
     # Attached records
@@ -1214,9 +1229,9 @@ class DBWriter:
                             docs, conflicts = self._keep_single_valued(
                                 db, edge, stored, ctx
                             )
-                        if docs:
+                        for chunk in statements(docs, conn_conf):
                             db.insert_edges_batch(
-                                docs_edges=docs,
+                                docs_edges=chunk,
                                 source_class=stored.source_class,
                                 target_class=stored.target_class,
                                 relation_name=stored.relation_name,

@@ -1420,13 +1420,6 @@ class PostgresTargetWriteMixin:
         self.conn.commit()
         return found
 
-    def insert_return_batch(
-        self, docs: list[dict[str, Any]], class_name: str
-    ) -> list[dict[str, Any]] | str:
-        raise NotImplementedError(
-            "insert_return_batch is not implemented for PostgreSQL"
-        )
-
     def fetch_docs(
         self,
         class_name: str,

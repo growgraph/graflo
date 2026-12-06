@@ -1044,7 +1044,7 @@ def _superclass_reads(
 def _superproperty_reads(
     child: EdgeId, parents: Iterable[SuperProperty], base: GraphManifest | None
 ) -> set[Slot]:
-    local = [p.edge.edge_id() for p in parents if p.edge is not None]
+    local = [p.edge.edge_id for p in parents if p.edge is not None]
     if not local:
         return set()
     hierarchy = _hierarchy(base)

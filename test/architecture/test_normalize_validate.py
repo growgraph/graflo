@@ -137,9 +137,8 @@ def _colliding_physical_names(m: GraphManifest) -> None:
 
 
 def _undeclared_edge_endpoint(m: GraphManifest) -> None:
-    m.require_schema().core_schema.edge_config.edges.append(
-        Edge(source="a", target="nowhere")
-    )
+    edge_config = m.require_schema().core_schema.edge_config
+    edge_config.edges = (*edge_config.edges, Edge(source="a", target="nowhere"))
 
 
 def _nothing(m: GraphManifest) -> None:

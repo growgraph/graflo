@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from pathlib import Path
 
 DRIVERS = (
     "SPARQLWrapper",
@@ -47,6 +48,20 @@ def test_importing_every_backend_and_source_loads_no_driver() -> None:
         "for c in ConnectionCapability:\n"
         "    ConnectionManager.flavors_supporting(c)\n"
         f"print(sorted(d for d in {DRIVERS!r} if d in sys.modules))\n"
+    )
+    assert _run(code) == "[]"
+
+
+def test_loading_a_manifest_loads_no_dataframe_or_graph_library() -> None:
+    manifest = str(
+        Path(__file__).parents[2] / "examples/01-csv-two-resources/manifest.yaml"
+    )
+    code = (
+        "import sys, yaml\n"
+        "from graflo.architecture.contract.manifest import GraphManifest\n"
+        f"GraphManifest.from_config(yaml.safe_load(open({manifest!r})))\n"
+        "heavy = ('pandas', 'numpy', 'rdflib', 'networkx')\n"
+        "print(sorted(m for m in heavy if m in sys.modules))\n"
     )
     assert _run(code) == "[]"
 

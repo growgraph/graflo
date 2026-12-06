@@ -255,7 +255,7 @@ The runtime object that turns each connection proxy into a real connection confi
 
 ### target backend
 
-The database the graph is written to, chosen when you run ingestion by the connection config you pass. Nine are supported: ArangoDB, Neo4j, TigerGraph, FalkorDB, Memgraph, NebulaGraph, PostgreSQL, Grafeo and graph tables, listed in the `DBType` enum. See [Concepts overview](index.md).
+The database the graph is written to, chosen when you run ingestion by the connection config you pass. Nine are supported: ArangoDB, Neo4j, TigerGraph, FalkorDB, Memgraph, NebulaGraph, PostgreSQL, Grafeo and graph tables, the `DBType` members in `TARGET_DATABASES`. See [Concepts overview](index.md).
 
 ### graph tables
 
@@ -365,7 +365,7 @@ The conformance profile named `world-model`, version 0.1, with six assertions: `
 
 ### aspect
 
-A vocabulary that every domain needs and none owns, added to a manifest by a lift and grounded in a standard: `provenance` and `state` today. `graflo lift --aspect NAME` picks one; by default both are lifted. See [Aspects](schema/aspects.md).
+A vocabulary that every domain needs and none owns, added to a manifest by a lift: `provenance`, `state`, `access` and `sync`. `graflo lift --aspect NAME` picks one; by default `provenance` and `state` are lifted, and `access` and `sync` only when named. See [Aspects](schema/aspects.md).
 
 ### provenance aspect
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Sequence
 from functools import reduce
 
 from graflo.architecture.graph_types import EdgeId
@@ -426,7 +427,9 @@ def merge_edge_pair(a: Edge, b: Edge, *, retype_remedy: str | None = None) -> Ed
     )
 
 
-def redirect_and_merge_edges(edges: list[Edge], mapping: dict[str, str]) -> list[Edge]:
+def redirect_and_merge_edges(
+    edges: Sequence[Edge], mapping: dict[str, str]
+) -> list[Edge]:
     """Apply vertex *mapping* to endpoints, then merge duplicate edge identities."""
 
     def _map_endpoint(n: str) -> str:
@@ -454,7 +457,7 @@ def redirect_and_merge_edges(edges: list[Edge], mapping: dict[str, str]) -> list
 
 
 def remap_relation_and_merge_edges(
-    edges: list[Edge], relation_map: dict[str, str]
+    edges: Sequence[Edge], relation_map: dict[str, str]
 ) -> list[Edge]:
     """Remap edge relation names and merge duplicate edge identities."""
     if not relation_map:

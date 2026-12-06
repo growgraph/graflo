@@ -10,7 +10,6 @@ from pydantic import Field as PydanticField
 from pydantic import PrivateAttr, model_validator
 
 from graflo.architecture.base import ConfigBaseModel
-from graflo.architecture.graph_types.edge_derivation import EdgeDerivationRegistry
 from graflo.onto import (
     DEFAULT_ENDPOINT_AMBIGUITY,
     DBType,
@@ -66,9 +65,6 @@ class IngestionModel(ConfigBaseModel):
     _resources: dict[str, ResourceConfig] = PrivateAttr()
     _runtimes: dict[str, ResourceRuntime] = PrivateAttr(default_factory=dict)
     _transforms: dict[str, ProtoTransform] = PrivateAttr(default_factory=dict)
-    _combined_edge_derivation: EdgeDerivationRegistry = PrivateAttr(
-        default_factory=EdgeDerivationRegistry
-    )
 
     @model_validator(mode="after")
     def _init_model(self) -> IngestionModel:

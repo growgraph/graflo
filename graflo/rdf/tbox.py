@@ -221,7 +221,7 @@ def schema_to_owl(schema: Schema, base_iri: str | None = None) -> Graph:
             graph.add((prop, RDFS.subPropertyOf, parent))
         for parent_ref in edge.subproperty_of:
             if parent_ref.edge is not None:
-                parent_edge = edge_config.edge_for(parent_ref.edge.edge_id())
+                parent_edge = edge_config.edge_for(parent_ref.edge.edge_id)
                 target = mint.edge(parent_edge)
             else:
                 target = str(parent_ref.iri)

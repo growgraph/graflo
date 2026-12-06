@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any, cast
 
 from graflo.db.arango.conn import ArangoConnection
@@ -10,10 +9,12 @@ from graflo.db.arango.conn import ArangoConnection
 
 class _Capture:
     def __init__(self) -> None:
-        self.queries: list[str] = []
+        self.queries: list[tuple[str, dict[str, Any]]] = []
 
-    def execute(self, query: str, **kwargs: Any) -> None:
-        self.queries.append(query)
+    def execute(
+        self, query: str, bind_vars: dict[str, Any] | None = None, **kwargs: Any
+    ) -> None:
+        self.queries.append((query, bind_vars or {}))
 
 
 def _write(rows: list[Any], **kwargs: Any) -> tuple[str, list[dict[str, Any]]]:
@@ -26,9 +27,9 @@ def _write(rows: list[Any], **kwargs: Any) -> tuple[str, list[dict[str, Any]]]:
         filter_uniques=False,
         **kwargs,
     )
-    (query,) = fake.queries
-    docs = json.loads(query.split("FOR doc IN ", 1)[1].split(" INSERT", 1)[0])
-    return query, docs
+    ((query, bind_vars),) = fake.queries
+    assert "FOR doc IN @docs" in query
+    return query, bind_vars["docs"]
 
 
 ROW = [{"_key": "1"}, {"_key": "2"}, {"since": 2020}]

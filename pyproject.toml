@@ -14,18 +14,16 @@ dependencies = [
   "click>=8.2.0,<9",
   "ijson>=3.2.3,<4",
   "networkx~=3.3",
-  "pandas-stubs==2.3.0.250703",
   "pandas>=2.0.3,<4",
   "pydantic-settings>=2.12.0",
   "pydantic>=2.12.5",
   "rdflib>=7.0.0",
   "requests>=2.31.0",
-  "strenum>=0.4.15",
   "suthing>=0.7,<0.8",
   "urllib3>=2.0.0",
   "xmltodict>=0.14.2,<0.15"
 ]
-description = "Manifest-driven Graph Schema & Transformation Language (GSTL): declare a labeled property graph with explicit identities, typed properties and semantic grounding; evolve it with an invertible op algebra, content-addressed commits and three-way merge; ingest from CSV/JSON/Parquet/SQL/RDF/SPARQL/API/Kafka; and project to ArangoDB, Neo4j, TigerGraph, FalkorDB, Memgraph, NebulaGraph, Grafeo, PostgreSQL or a chunked file backend."
+description = "Manifest-driven Graph Schema & Transformation Language (GSTL): declare a labeled property graph with explicit identities, typed properties and semantic grounding; evolve it with typed operations, most of them invertible, content-addressed commits and three-way merge; ingest from CSV/JSON/Parquet/SQL/RDF/SPARQL/API/Kafka; and project to ArangoDB, Neo4j, TigerGraph, FalkorDB, Memgraph, NebulaGraph, Grafeo, PostgreSQL or versioned Parquet graph tables."
 # PEP 639 SPDX expression; no `License ::` classifier (the two must not disagree).
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
@@ -52,6 +50,7 @@ dev = [
   "hypothesis>=6.140.0",
   "jsonschema>=4.23.0",
   "moto[s3]>=5.1",
+  "pandas-stubs>=2.3.0.250703,<4",
   "pre-commit>=4.2.0",
   "pytest-timeout>=2.4.0",
   "pytest-xdist>=3.8.0",

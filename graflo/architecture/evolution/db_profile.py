@@ -13,8 +13,8 @@ from graflo.architecture.schema.database_features import (
     DefaultPropertyValues,
     EdgePhysicalSpec,
     EdgePropertyDefaults,
-    EdgeRef,
 )
+from graflo.architecture.schema.edge import EdgeRef
 
 from .refusal_subjects import edge_subject, prop_subject
 

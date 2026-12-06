@@ -164,7 +164,7 @@ class ManifestRdfSerializer:
         for edge in schema.core_schema.edge_config.edges:
             for parent in edge.subproperty_of:
                 target = (
-                    edge_uri_by_id[parent.edge.edge_id()]
+                    edge_uri_by_id[parent.edge.edge_id]
                     if parent.edge is not None
                     else URIRef(str(parent.iri))
                 )

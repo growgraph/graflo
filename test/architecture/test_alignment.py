@@ -639,8 +639,9 @@ class TestLevelResolution:
             as_actor_step(step) for step in [{"vertex": "Person"}]
         ]
         vertex_config = _vertex_config(manifest)
-        vertex_config.vertices.append(
-            vertex_config["Company"].model_copy(update={"name": "Person"})
+        vertex_config.vertices = (
+            *vertex_config.vertices,
+            vertex_config["Company"].model_copy(update={"name": "Person"}),
         )
         manifest.finish_init()
 

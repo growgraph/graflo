@@ -105,10 +105,11 @@ class GraphEngine:
     and data ingestion, providing a unified interface for working with graph databases.
 
     The typical workflow is:
-    1. infer_schema() - Infer schema from source database (if possible)
-    2. create_bindings() - Create bindings mapping resources to data sources (if possible)
+    1. infer_manifest() - Infer a manifest from a PostgreSQL source (or
+       infer_schema_from_rdf() / infer_schema_from_graph() for other sources)
+    2. create_bindings() - Create bindings mapping resources to data sources
     3. create_target_namespace() / define_schema() - Ensure namespace (optional) and define schema
-    4. ingest() - Ingest data into the target database
+    4. ingest() - Ingest data into the target database (define_and_ingest() does 3 and 4)
 
     Attributes:
         target_db_flavor: Target database flavor for schema sanitization

@@ -86,6 +86,8 @@ If the embedded viewer is blank in an IDE browser preview, use **Open full scree
 
 - `gf:GraphManifest`, `gf:Schema`, `gf:CoreSchema`, `gf:GraphMetadata`, `gf:DatabaseProfile`
 - `gf:VertexConfig`, `gf:EdgeConfig`, `gf:Vertex`, `gf:Edge`, `gf:Field`, `gf:Identity`
+- `gf:SecondaryIdentity`, `gf:IdentityFunnel` and its ordered `gf:IdentityBranch` nodes, and `gf:FieldMatch`, how a stated field value is compared with a stored one
+- `gf:Index` and `gf:EdgePhysicalSpec`, the physical parts of `gf:DatabaseProfile`
 - `gf:FieldType` individuals (`gf:INT`, `gf:STRING`, …)
 
 **Ingestion block**
@@ -96,7 +98,7 @@ If the embedded viewer is blank in an IDE browser preview, use **Open full scree
 
 **Bindings block**
 
-- `gf:Bindings`, and `gf:BoundConnector` with one subclass per connector model: `gf:FileConnector`, `gf:TableConnector`, `gf:SparqlConnector`, `gf:APIConnector`, `gf:KafkaConnector`
+- `gf:Bindings`, and `gf:BoundConnector` with one subclass per connector model: `gf:FileConnector`, `gf:TableConnector`, `gf:SparqlConnector`, `gf:APIConnector`, `gf:KafkaConnector`, `gf:PushConnector`
 - `gf:ResourceConnectorBinding`, `gf:ConnectorConnectionBinding`
 
 **Semantic grounding** (optional)
@@ -197,7 +199,7 @@ came from. `gf:edgeExtension` carries, as JSON, the edge attributes OWL has no
 construct for: properties, identities, `directed`, `type` and `by`. See
 [Exporting without GraFlo](../../guides/exporting_without_graflo.md).
 
-**Enumerations** (named individuals): `gf:DBType` (ArangoDB, Neo4j, …), transform target/strategy, key-selection mode, edge duplicate policy, bound source kind.
+**Enumerations** (named individuals): `gf:DBType` (ArangoDB, Neo4j, …), `gf:TransformTarget`, `gf:TransformStrategy`, `gf:KeySelectionMode`, edge duplicate policy, `gf:BoundSourceKind`.
 
 **PROV-O hooks**: `gf:GraphManifest` ⊑ `prov:Entity`, `gf:ProtoTransform` ⊑ `prov:Activity` (subclasses such as `gf:Transform` inherit this; for lineage tooling).
 

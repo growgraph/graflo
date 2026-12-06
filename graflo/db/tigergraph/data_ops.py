@@ -556,16 +556,6 @@ class TigerGraphDataOps:
                 result,
             )
 
-    def insert_return_batch(
-        self, docs: list[dict[str, Any]], class_name: str
-    ) -> list[dict[str, Any]] | str:
-        """
-        TigerGraph doesn't have INSERT...RETURN semantics like ArangoDB.
-        """
-        raise NotImplementedError(
-            "insert_return_batch not supported in TigerGraph - use upsert_docs_batch instead"
-        )
-
     def _render_rest_filter(
         self,
         filters: list | dict | FilterExpression | None,

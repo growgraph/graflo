@@ -202,16 +202,21 @@ def _arango_edge_uniq_weight_keys(
     return keys
 
 
-def arango_upsert_edges_query(collection: str, docs_json: str) -> str:
-    """AQL writing edge documents that carry their ``_key``.
+def arango_upsert_edges_query(collection: str) -> str:
+    """AQL writing the edge documents bound as ``@docs``, each carrying its ``_key``.
 
     A new edge is inserted; a stored one takes the document's attributes, as
     ``UPDATE`` would. Keyed on ``_key``, the write is atomic per edge.
     """
     return (
-        f"FOR doc IN {docs_json} INSERT doc INTO {collection} "
+        f"FOR doc IN @docs INSERT doc INTO {collection} "
         'OPTIONS {overwriteMode: "update"}'
     )
+
+
+def _bindable(docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """*docs* as JSON values, converted as :func:`json_serializer` converts them."""
+    return json.loads(json.dumps(docs, default=json_serializer))
 
 
 def _arango_edge_anchor_clause(
@@ -1109,7 +1114,6 @@ class ArangoConnection(Connection):
         if filter_uniques:
             docs = pick_unique_dict(docs)
         docs = vertex_documents(docs, match_keys, strict=False)
-        docs_json = json.dumps(docs, default=json_serializer)
         if not match_keys:
             upsert_clause = ""
             update_clause = ""
@@ -1128,13 +1132,13 @@ class ArangoConnection(Connection):
 
         options = "OPTIONS {ignoreErrors: true}"
 
-        q_update = f"""FOR doc in {docs_json}
+        q_update = f"""FOR doc IN @docs
                             {upsert_clause}
                             INSERT doc
                             {update_clause}
                                 IN {class_name} {options}"""
         if not dry:
-            self.execute(q_update)
+            self.execute(q_update, bind_vars={"docs": _bindable(docs)})
 
     def insert_edges_batch(
         self,
@@ -1197,9 +1201,8 @@ class ArangoConnection(Connection):
         if not docs or opts.dry:
             return
         self.execute(
-            arango_upsert_edges_query(
-                collection_name, json.dumps(docs, default=json_serializer)
-            )
+            arango_upsert_edges_query(collection_name),
+            bind_vars={"docs": _bindable(docs)},
         )
 
     # -- bulk load ---------------------------------------------------------------
@@ -1315,28 +1318,6 @@ class ArangoConnection(Connection):
                     f"{response.error_message or response.body}"
                 )
             check_import(response.body, sent=sent, replay=replay, collection=collection)
-
-    def insert_return_batch(self, docs: list[dict[str, Any]], class_name: str) -> str:
-        """Insert documents and return the AQL query string.
-
-        Note: ArangoDB-specific behavior - returns query string instead of executing.
-        This allows for deferred execution and is used by caster.py and tests.
-
-        Args:
-            docs: Documents to insert
-            class_name: Collection to insert into
-
-        Returns:
-            str: AQL query string for the operation (can be executed with execute())
-        """
-        docs_str = json.dumps(docs, default=json_serializer)
-        query0 = f"""FOR doc in {docs_str}
-              INSERT doc
-              INTO {class_name}
-              LET inserted = NEW
-              RETURN {{_key: inserted._key}}
-        """
-        return query0
 
     def _edge_collection_names(self) -> list[str]:
         """Every non-system edge collection of the database."""

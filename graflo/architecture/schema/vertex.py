@@ -21,12 +21,14 @@ import ast
 import json
 import logging
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any, Literal, TypeAlias
 
 from pydantic import (
     ConfigDict,
     PrivateAttr,
+    SerializerFunctionWrapHandler,
+    field_serializer,
     field_validator,
     model_validator,
 )
@@ -872,8 +874,10 @@ class Vertex(ConfigBaseModel):
     # about vanished on the next round-trip with no diagnostic at all.
     model_config = ConfigDict(extra="forbid")
 
+    # Frozen: `VertexConfig` indexes vertices by name, so a rename is a new vertex.
     name: str = PydanticField(
         ...,
+        frozen=True,
         description="Name of the vertex type (e.g. user, post, company).",
     )
     properties: list[Field] = PydanticField(
@@ -1323,7 +1327,10 @@ class VertexConfig(ConfigBaseModel):
     # See Vertex: silently dropping unknown keys hides authoring mistakes.
     model_config = ConfigDict(extra="forbid")
 
-    vertices: list[Vertex] = PydanticField(
+    # A tuple, so the name index below cannot fall behind it: a change of
+    # membership is a new config (`with_vertices`, `without_vertices`) or a
+    # reassignment, both of which rebuild the index.
+    vertices: tuple[Vertex, ...] = PydanticField(
         ...,
         description="List of vertex type definitions (name, properties, identity, filters).",
     )
@@ -1339,9 +1346,13 @@ class VertexConfig(ConfigBaseModel):
         ),
     )
     _vertices_map: dict[VertexName, Vertex] | None = PrivateAttr(default=None)
-    _vertex_numeric_fields_map: dict[VertexName, object] | None = PrivateAttr(
-        default=None
-    )
+
+    @field_serializer("vertices", mode="wrap")
+    def _dump_vertices_as_list(
+        self, value: tuple[Vertex, ...], handler: SerializerFunctionWrapHandler
+    ) -> list[Any]:
+        # The tuple guards the index; a dump stays the list it always was.
+        return list(handler(value))
 
     @model_validator(mode="after")
     def build_vertices_map(self) -> VertexConfig:
@@ -1361,7 +1372,6 @@ class VertexConfig(ConfigBaseModel):
             "_vertices_map",
             {item.name: item for item in self.vertices},
         )
-        object.__setattr__(self, "_vertex_numeric_fields_map", {})
         self.normalize()
         self.validate()
         return self
@@ -1583,30 +1593,6 @@ class VertexConfig(ConfigBaseModel):
         vertex = self._get_vertex_by_name(vertex_name)
         return vertex.property_names
 
-    def numeric_fields_list(self, vertex_name: VertexName) -> Any:
-        """Get list of numeric fields for a vertex.
-
-        Args:
-            vertex_name: Name of the vertex
-
-        Returns:
-            tuple: Tuple of numeric field names
-
-        Raises:
-            ValueError: If vertex is not defined in config
-        """
-        if vertex_name in self.vertex_set:
-            nmap = self._vertex_numeric_fields_map
-            if nmap is not None and vertex_name in nmap:
-                return nmap[vertex_name]
-            else:
-                return ()
-        else:
-            raise ValueError(
-                " Accessing vertex numeric fields: vertex"
-                f" {vertex_name} was not defined in config"
-            )
-
     def filters(self, vertex_name: VertexName) -> list[FilterExpression]:
         """Get filter clauses for a vertex.
 
@@ -1622,28 +1608,17 @@ class VertexConfig(ConfigBaseModel):
         else:
             return []
 
-    def remove_vertices(self, names: set[str]) -> None:
-        """Remove vertices by name.
+    def with_vertices(self, vertices: Sequence[Vertex]) -> VertexConfig:
+        """A config over *vertices* that keeps this one's other settings."""
+        return VertexConfig(
+            vertices=tuple(vertices),
+            force_types=dict(self.force_types),
+            identity_from_all_properties=self.identity_from_all_properties,
+        )
 
-        Removes vertices from the configuration. Mutates the instance in place.
-
-        Args:
-            names: Set of vertex names to remove
-        """
-        if not names:
-            return
-        self.vertices[:] = [v for v in self.vertices if v.name not in names]
-        m = self._get_vertices_map()
-        for n in names:
-            m.pop(n, None)
-
-    def update_vertex(self, v: Vertex):
-        """Update vertex configuration.
-
-        Args:
-            v: Vertex configuration to update
-        """
-        self._get_vertices_map()[v.name] = v
+    def without_vertices(self, names: Collection[str]) -> VertexConfig:
+        """A config without the vertices named in *names*."""
+        return self.with_vertices([v for v in self.vertices if v.name not in names])
 
     def __getitem__(self, key: str) -> Vertex:
         """Get vertex configuration by name.
@@ -1662,15 +1637,6 @@ class VertexConfig(ConfigBaseModel):
             return m[key]
         else:
             raise KeyError(f"Vertex {key} absent")
-
-    def __setitem__(self, key: str, value: Vertex):
-        """Set vertex configuration by name.
-
-        Args:
-            key: Vertex name
-            value: Vertex configuration
-        """
-        self._get_vertices_map()[key] = value
 
     def finish_init(self) -> None:
         """Normalize, then validate."""

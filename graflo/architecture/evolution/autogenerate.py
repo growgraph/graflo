@@ -620,7 +620,7 @@ def _parent_withdrawal_ops(
 def _renamed_parents(edge: Edge, hints: RenameHints) -> list[SuperProperty]:
     """*edge*'s parents, a local parent under the id the hints rename it to."""
     return [
-        SuperProperty(edge=EdgeRef.of(_renamed_edge_id(p.edge.edge_id(), hints)))
+        SuperProperty(edge=EdgeRef.of(_renamed_edge_id(p.edge.edge_id, hints)))
         if p.edge is not None
         else p
         for p in edge.subproperty_of

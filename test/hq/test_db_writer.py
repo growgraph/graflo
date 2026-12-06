@@ -38,9 +38,6 @@ class _FakeDB:
     def upsert_docs_batch(self, docs, class_name, match_keys, **kwargs):
         self.upsert_calls.append((docs, class_name, list(match_keys)))
 
-    def insert_return_batch(self, docs, class_name):
-        raise AssertionError("insert_return_batch must not be used for blank vertices")
-
 
 class _FakeConnectionManager:
     db = _FakeDB()
@@ -1250,6 +1247,51 @@ def test_owner_docs_sharing_an_identity_reach_the_backend_as_one_doc(monkeypatch
 
     [(docs, _, _)] = _RecordingConnectionManager.db.upsert_calls
     assert docs == [{"id": "x", "a": 1, "b": 2}, {"id": "y", "a": 5}]
+
+
+def test_statements_slice_rows_to_the_backend_bound(monkeypatch):
+    from graflo.db.neo4j.conn import Neo4jConnection
+    from graflo.hq.db_writer import statements
+
+    monkeypatch.setattr(Neo4jConnection, "elements_per_statement", 2)
+    conn_conf = Neo4jConfig(uri="bolt://localhost:7687", username="u", password="p")
+    assert list(statements([1, 2, 3, 4, 5], conn_conf)) == [[1, 2], [3, 4], [5]]
+    assert list(statements([], conn_conf)) == []
+
+
+def test_a_large_vertex_batch_is_written_in_bounded_statements(monkeypatch):
+    from graflo.db.neo4j.conn import Neo4jConnection
+
+    monkeypatch.setattr(Neo4jConnection, "elements_per_statement", 2)
+    vertex_config = VertexConfig(
+        vertices=[Vertex(name="item", properties=[Field(name="id")], identity=["id"])],
+    )
+    schema = Schema(
+        metadata=GraphMetadata(name="test"),
+        core_schema=CoreSchema(vertex_config=vertex_config, edge_config=EdgeConfig()),
+        db_profile=DatabaseProfile(db_flavor=DBType.NEO4J),
+    )
+    writer = DBWriter(
+        schema=schema,
+        ingestion_model=_build_ingestion_model(schema),
+        dry=False,
+        max_concurrent=1,
+    )
+    gc = GraphContainer(
+        vertices={"item": [{"id": str(i)} for i in range(5)]}, edges={}, linear=[]
+    )
+
+    class _RecordingConnectionManager(_FakeConnectionManager):
+        db = _FakeDB()
+
+    monkeypatch.setattr(
+        "graflo.hq.db_writer.ConnectionManager", _RecordingConnectionManager
+    )
+    conn_conf = Neo4jConfig(uri="bolt://localhost:7687", username="u", password="p")
+    asyncio.run(writer._push_vertices(gc, conn_conf))
+
+    sizes = [len(docs) for docs, _, _ in _RecordingConnectionManager.db.upsert_calls]
+    assert sizes == [2, 2, 1]
 
 
 def test_a_resource_less_write_keeps_only_its_explicit_edges(tmp_path):

@@ -247,9 +247,6 @@ class GraphTablesConnection(Connection):
         if root.exists():
             shutil.rmtree(root)
 
-    def execute(self, query: str | Any, **kwargs: Any) -> Any:
-        raise NotImplementedError("a graph-tables store takes no ad-hoc queries")
-
     def define_schema(self, schema: Schema) -> None:
         self.apply_target_schema(schema, recreate=True)
 
@@ -349,12 +346,6 @@ class GraphTablesConnection(Connection):
             GraphContainer(edges={edge_id: rows}),
             unioned={edge_id: tuple(kwargs.get("union_fields") or ())},
         )
-
-    def insert_return_batch(
-        self, docs: list[dict[str, Any]], class_name: str
-    ) -> list[dict[str, Any]]:
-        self.upsert_docs_batch(docs, class_name, match_keys=[])
-        return docs
 
     def delete_vertices(
         self,

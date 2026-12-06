@@ -372,7 +372,12 @@ def _canonicalize_value(
         return _canonicalize_node(value, node, walk)
 
     if isinstance(node, list):
-        items = value if isinstance(value, list) and len(value) == len(node) else None
+        # A list or tuple field dumps as a list; its live value is either.
+        items = (
+            value
+            if isinstance(value, (list, tuple)) and len(value) == len(node)
+            else None
+        )
         node = [
             _canonicalize_value(
                 items[index] if items is not None else None,

@@ -94,7 +94,6 @@ from graflo.db.graph_introspection import (
     strip_internal_properties,
 )
 from graflo.db.neo4j.schema_rules import schema_rule_statements
-from graflo.db.resolve import absent_documents, present_documents
 from graflo.db.sync import SyncEdgeType, SyncOwnerChunk, SyncWritten
 from graflo.filter.onto import (
     BoundParams,
@@ -984,19 +983,6 @@ class Neo4jConnection(Connection):
                     ).consume()
                 )
 
-    def insert_return_batch(
-        self, docs: list[dict[str, Any]], class_name: str
-    ) -> list[dict[str, Any]] | str:
-        """Not supported: nodes are written with :meth:`upsert_docs_batch`.
-
-        Raises:
-            NotImplementedError: Always.
-        """
-        raise NotImplementedError(
-            f"insert_return_batch is not supported by {type(self).__name__}; "
-            "write nodes with upsert_docs_batch and read them back with fetch_docs"
-        )
-
     def fetch_docs(
         self,
         class_name: str,
@@ -1121,12 +1107,10 @@ class Neo4jConnection(Connection):
 
         where_clause = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
 
-        # Build return clause
+        # A map projection keeps one row shape, ``r``, with or without return_keys.
         if return_keys is not None:
-            return_clause = ", ".join(
-                [f"r.{k} as {k}" for k in map(cypher_name, return_keys)]
-            )
-            return_clause = f"RETURN {return_clause}"
+            keys = ", ".join(f".{k}" for k in map(cypher_name, return_keys))
+            return_clause = f"RETURN r{{{keys}}} AS r"
         else:
             return_clause = "RETURN r"
 
@@ -1242,26 +1226,6 @@ class Neo4jConnection(Connection):
             value,
         )
 
-    def fetch_present_documents(
-        self,
-        batch: list[dict[str, Any]],
-        class_name: str,
-        match_keys: list[str] | tuple[str, ...],
-        keep_keys: list[str] | tuple[str, ...] | None = None,
-        flatten: bool = False,
-        filters: list[Any] | dict[str, Any] | None = None,
-    ) -> list[dict[str, Any]] | dict[int, list[dict[str, Any]]]:
-        """Stored nodes matching *batch*, by batch position; see :func:`present_documents`.
-
-        With *flatten*, a list of the matches in batch order.
-        """
-        present = present_documents(
-            self, batch, class_name, match_keys, keep_keys=keep_keys, filters=filters
-        )
-        if flatten:
-            return [present[position][0] for position in sorted(present)]
-        return present
-
     def _aggregate(
         self,
         class_name: str,
@@ -1309,19 +1273,6 @@ class Neo4jConnection(Connection):
             function,
             [(row.get(KEY), row[VALUE]) for row in rows],
             grouped=discriminant is not None,
-        )
-
-    def keep_absent_documents(
-        self,
-        batch: list[dict[str, Any]],
-        class_name: str,
-        match_keys: list[str] | tuple[str, ...],
-        keep_keys: list[str] | tuple[str, ...] | None = None,
-        filters: list[Any] | dict[str, Any] | None = None,
-    ) -> list[dict[str, Any]]:
-        """The documents of *batch* with no stored node; see :func:`absent_documents`."""
-        return absent_documents(
-            self, batch, class_name, match_keys, keep_keys=keep_keys, filters=filters
         )
 
     def introspect_graph_schema(

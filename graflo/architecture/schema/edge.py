@@ -30,7 +30,7 @@ Example:
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Collection, Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import (
@@ -38,6 +38,8 @@ from pydantic import (
 )
 from pydantic import (
     PrivateAttr,
+    SerializerFunctionWrapHandler,
+    field_serializer,
     field_validator,
     model_validator,
 )
@@ -94,6 +96,7 @@ class EdgeRef(ConfigBaseModel):
         default=None, description="Relation name; None for a relation-less edge."
     )
 
+    @property
     def edge_id(self) -> EdgeId:
         return self.source, self.target, self.relation
 
@@ -148,16 +151,21 @@ class Edge(ConfigBaseModel):
        side until it is.
     """
 
+    # Frozen: together they are the edge id `EdgeConfig` indexes edges by, so
+    # a retargeted or renamed edge is a new edge.
     source: VertexName = PydanticField(
         ...,
+        frozen=True,
         description="Source vertex type name (e.g. user, company).",
     )
     target: VertexName = PydanticField(
         ...,
+        frozen=True,
         description="Target vertex type name (e.g. post, company).",
     )
     relation: str | None = PydanticField(
         default=None,
+        frozen=True,
         description="Relation/edge type name (e.g. Neo4j relationship type). For ArangoDB used as weight.",
     )
     description: str | None = PydanticField(
@@ -588,8 +596,11 @@ class EdgeConfig(ConfigBaseModel):
         symmetric: Declared symmetric relations (each its own inverse)
     """
 
-    edges: list[Edge] = PydanticField(
-        default_factory=list,
+    # A tuple, so the indexes below cannot fall behind it: a change of
+    # membership is a new config (`with_edges`), a reassignment, or
+    # `update_edges`, each of which updates the indexes with it.
+    edges: tuple[Edge, ...] = PydanticField(
+        default_factory=tuple,
         description="List of edge definitions (source, target, identities, properties, relation, etc.).",
     )
     inverses: list[EdgeInverse] = PydanticField(
@@ -612,6 +623,13 @@ class EdgeConfig(ConfigBaseModel):
     # Per source vertex, (declaration rank, edge id); entries are replaced, not
     # appended to, so a reader on another thread sees a whole tuple.
     _edges_by_source: dict[str, tuple[tuple[int, EdgeId], ...]] = PrivateAttr()
+
+    @field_serializer("edges", mode="wrap")
+    def _dump_edges_as_list(
+        self, value: tuple[Edge, ...], handler: SerializerFunctionWrapHandler
+    ) -> list[Any]:
+        # The tuple guards the indexes; a dump stays the list it always was.
+        return list(handler(value))
 
     @model_validator(mode="after")
     def _normalize_inverse_table(self) -> EdgeConfig:
@@ -636,7 +654,7 @@ class EdgeConfig(ConfigBaseModel):
         """Whether ``relation`` is declared its own inverse."""
         return relation is not None and relation in self.symmetric
 
-    def with_edges(self, edges: list[Edge]) -> EdgeConfig:
+    def with_edges(self, edges: Sequence[Edge]) -> EdgeConfig:
         """A config over ``edges`` that keeps the declared inverses.
 
         Pairs whose two relations both vanished, and symmetric relations that
@@ -651,7 +669,7 @@ class EdgeConfig(ConfigBaseModel):
             if pair.relation in relations or pair.inverse in relations
         ]
         symmetric = [name for name in self.symmetric if name in relations]
-        return EdgeConfig(edges=edges, inverses=inverses, symmetric=symmetric)
+        return EdgeConfig(edges=tuple(edges), inverses=inverses, symmetric=symmetric)
 
     def validate_inverses(self) -> None:
         """Check the declared inverses against the declared edges.
@@ -871,7 +889,11 @@ class EdgeConfig(ConfigBaseModel):
         edge: Edge,
         vertex_config: VertexConfig,
     ):
-        """Update edge configuration.
+        """Merge *edge* into the declared edge of its id, or register it as a new one.
+
+        The one in-place change of membership, for a runtime's own copy of the
+        config: a step registers the edges it writes, including relations first
+        read from the data. The edge tuple and both indexes change together.
 
         Args:
             edge: Edge configuration to update
@@ -883,7 +905,7 @@ class EdgeConfig(ConfigBaseModel):
         else:
             rank = len(self._edges_map)
             self._edges_map[edge_key] = edge
-            self.edges.append(edge)
+            object.__setattr__(self, "edges", (*self.edges, edge))
             source = edge_key[0]
             self._edges_by_source[source] = (
                 *self._edges_by_source.get(source, ()),

@@ -510,9 +510,6 @@ class TigerGraphConnection(Connection):
     def insert_edges_batch(self, *args, **kwargs):
         return self._data.insert_edges_batch(*args, **kwargs)
 
-    def insert_return_batch(self, docs, class_name):
-        return self._data.insert_return_batch(docs, class_name)
-
     def fetch_docs(self, *args, timeout_s: float | None = None, **kwargs):
         return self._data.fetch_docs(*args, **kwargs)
 

@@ -13,7 +13,7 @@ shipped with the repository.
     ```bash
     git clone https://github.com/growgraph/graflo.git
     cd graflo
-    uv sync
+    uv sync --extra arango
     ```
 
 - A running ArangoDB. The repository ships a container for it; how to start it

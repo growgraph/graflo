@@ -351,10 +351,10 @@ def materialize_physical_schema(schema: Schema) -> Schema:
     }
 
     vertex_config = view.core_schema.vertex_config
-    vertex_config.vertices = [
+    vertex_config.vertices = tuple(
         relabel_vertex_fields(vertex, vertex_maps.get(vertex.name, {}))
         for vertex in vertex_config.vertices
-    ]
+    )
     for edge in view.core_schema.edge_config.edges:
         names = edge_maps.get(edge.edge_id)
         if not names:

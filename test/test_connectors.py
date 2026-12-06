@@ -1,4 +1,5 @@
 import pathlib
+from datetime import timedelta
 
 import pytest
 from pydantic import ValidationError
@@ -12,6 +13,7 @@ from graflo.architecture.contract.bindings import (
     ResourceConnectorBinding,
     TableConnector,
 )
+from graflo.architecture.contract.bindings.column_time_filter import parse_interval
 
 
 def _tc(d: dict[str, object]) -> TableConnector:
@@ -546,8 +548,41 @@ def test_table_connector_time_filter_pandas_interval_hours() -> None:
 
 
 def test_column_time_filter_invalid_interval() -> None:
-    with pytest.raises(ValueError, match="Invalid pandas timedelta"):
+    with pytest.raises(ValueError, match="is not an ISO 8601 duration"):
         ColumnTimeFilter(column="ts", start="2020-01-01", interval="not_a_timedelta")
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("30D", timedelta(days=30)),
+        ("2h", timedelta(hours=2)),
+        ("2H", timedelta(hours=2)),
+        ("90min", timedelta(minutes=90)),
+        ("1.5h", timedelta(minutes=90)),
+        ("1 day 12 hours", timedelta(days=1, hours=12)),
+        ("500ms", timedelta(milliseconds=500)),
+        ("P2W", timedelta(weeks=2)),
+        ("P1DT12H", timedelta(days=1, hours=12)),
+        ("PT90M", timedelta(minutes=90)),
+    ],
+)
+def test_an_interval_parses_to_its_duration(raw: str, expected: timedelta) -> None:
+    assert parse_interval(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "raw", ["P", "PT", "P1DT", "P1M", "P1Y", "7", "D", "7 fortnights", "1d x"]
+)
+def test_an_interval_outside_the_grammar_is_refused(raw: str) -> None:
+    with pytest.raises(ValueError, match="is not an ISO 8601 duration"):
+        parse_interval(raw)
+
+
+@pytest.mark.parametrize("raw", ["0D", "PT0S"])
+def test_an_empty_interval_is_refused(raw: str) -> None:
+    with pytest.raises(ValueError, match="must be a positive duration"):
+        parse_interval(raw)
 
 
 def test_api_connector_basic() -> None:

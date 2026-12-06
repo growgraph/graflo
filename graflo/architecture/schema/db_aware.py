@@ -344,7 +344,7 @@ class EdgeConfigDBAware:
         return False
 
     @property
-    def edges(self) -> list[Edge]:
+    def edges(self) -> tuple[Edge, ...]:
         return self.logical.edges
 
     def __iter__(self) -> Iterator[Edge]:

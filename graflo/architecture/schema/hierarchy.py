@@ -108,7 +108,7 @@ class Hierarchy:
         self._edge_iris: dict[EdgeId, list[str]] = {}
         for edge in edges:
             self._edge_parents[edge.edge_id] = [
-                p.edge.edge_id() for p in edge.subproperty_of if p.edge is not None
+                p.edge.edge_id for p in edge.subproperty_of if p.edge is not None
             ]
             self._edge_iris[edge.edge_id] = [
                 p.iri for p in edge.subproperty_of if p.iri is not None
@@ -250,7 +250,7 @@ def check_hierarchy(vertex_config: VertexConfig, edge_config: EdgeConfig) -> Non
         for ref in edge.subproperty_of:
             if ref.edge is None:
                 continue
-            parent_id = ref.edge.edge_id()
+            parent_id = ref.edge.edge_id
             if parent_id == edge.edge_id:
                 raise ValueError(f"edge {edge.edge_id} is a subproperty of itself")
             if parent_id not in edges:
@@ -456,7 +456,7 @@ def _own_superproperties(
     """*parents* once each, without one naming edge *edge_id* itself."""
     out: list[SuperProperty] = []
     for parent in parents:
-        if parent.edge is not None and parent.edge.edge_id() == edge_id:
+        if parent.edge is not None and parent.edge.edge_id == edge_id:
             continue
         if parent not in out:
             out.append(parent)
@@ -517,7 +517,7 @@ def rewrite_edge_refs(
         refs = _own_superproperties(
             edge.edge_id,
             (
-                SuperProperty(edge=EdgeRef.of(new_edge_id(p.edge.edge_id())))
+                SuperProperty(edge=EdgeRef.of(new_edge_id(p.edge.edge_id)))
                 if p.edge is not None
                 else p
                 for p in edge.subproperty_of
@@ -600,7 +600,7 @@ def spliced_superproperties(
     """
     by_id = {e.edge_id: e for e in edges}
     parents = {
-        edge_id: [p.edge.edge_id() for p in e.subproperty_of if p.edge is not None]
+        edge_id: [p.edge.edge_id for p in e.subproperty_of if p.edge is not None]
         for edge_id, e in by_id.items()
     }
     iris = {

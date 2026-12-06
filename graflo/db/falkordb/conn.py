@@ -94,7 +94,6 @@ from graflo.db.graph_introspection import (
     GraphSchemaInferencer,
     strip_internal_properties,
 )
-from graflo.db.resolve import absent_documents, present_documents
 from graflo.db.sync import SyncEdgeType, SyncOwnerChunk, SyncWritten
 from graflo.db.util import serialize_value
 from graflo.filter.onto import (
@@ -1167,19 +1166,6 @@ class FalkordbConnection(Connection):
             if not dry:
                 self._execute_sanitized(q, data=group)
 
-    def insert_return_batch(
-        self, docs: list[dict[str, Any]], class_name: str
-    ) -> list[dict[str, Any]] | str:
-        """Not supported: nodes are written with :meth:`upsert_docs_batch`.
-
-        Raises:
-            NotImplementedError: Always.
-        """
-        raise NotImplementedError(
-            f"insert_return_batch is not supported by {type(self).__name__}; "
-            "write nodes with upsert_docs_batch and read them back with fetch_docs"
-        )
-
     def fetch_docs(
         self,
         class_name: str,
@@ -1622,26 +1608,6 @@ class FalkordbConnection(Connection):
             value,
         )
 
-    def fetch_present_documents(
-        self,
-        batch: list[dict[str, Any]],
-        class_name: str,
-        match_keys: list[str] | tuple[str, ...],
-        keep_keys: list[str] | tuple[str, ...] | None = None,
-        flatten: bool = False,
-        filters: list[Any] | dict[str, Any] | None = None,
-    ) -> list[dict[str, Any]] | dict[int, list[dict[str, Any]]]:
-        """Stored nodes matching *batch*, by batch position; see :func:`present_documents`.
-
-        With *flatten*, a list of the matches in batch order.
-        """
-        present = present_documents(
-            self, batch, class_name, match_keys, keep_keys=keep_keys, filters=filters
-        )
-        if flatten:
-            return [present[position][0] for position in sorted(present)]
-        return present
-
     def introspect_graph_schema(
         self,
         schema_name: str | None = None,
@@ -1703,16 +1669,3 @@ class FalkordbConnection(Connection):
             (row[0], row[1]) if key else (None, row[0]) for row in result.result_set
         ]
         return aggregation_result(function, pairs, grouped=key is not None)
-
-    def keep_absent_documents(
-        self,
-        batch: list[dict[str, Any]],
-        class_name: str,
-        match_keys: list[str] | tuple[str, ...],
-        keep_keys: list[str] | tuple[str, ...] | None = None,
-        filters: list[Any] | dict[str, Any] | None = None,
-    ) -> list[dict[str, Any]]:
-        """The documents of *batch* with no stored node; see :func:`absent_documents`."""
-        return absent_documents(
-            self, batch, class_name, match_keys, keep_keys=keep_keys, filters=filters
-        )

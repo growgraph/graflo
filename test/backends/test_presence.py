@@ -99,9 +99,3 @@ def test_every_cypher_backend_keeps_the_absent_ones(connection) -> None:
     assert connection.keep_absent_documents(
         stored, BATCH, "t", ["id"], keep_keys=["id"]
     ) == [{"id": 3}, {"id": None}]
-
-
-@pytest.mark.parametrize("connection", CYPHER_CONNECTIONS)
-def test_insert_return_batch_says_it_is_not_supported(connection) -> None:
-    with pytest.raises(NotImplementedError, match="upsert_docs_batch"):
-        connection.insert_return_batch(_Stored([]), [{"id": 1}], "t")

@@ -12,6 +12,7 @@ import logging
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types import EdgeId
 from graflo.architecture.refusal import OpRefusal
+from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.hierarchy import rewrite_edge_refs
 
 from .ops import AddEdgesOp, AddVerticesOp, RetargetEdgesOp
@@ -43,10 +44,10 @@ def apply_add_vertices(manifest: GraphManifest, op: AddVerticesOp) -> None:
             subjects=names(collisions),
         )
 
-    vertex_config.vertices = [
+    vertex_config.vertices = (
         *vertex_config.vertices,
         *(vertex.model_copy(deep=True) for vertex in op.vertices),
-    ]
+    )
     schema.finish_init()
 
 
@@ -93,10 +94,10 @@ def apply_add_edges(manifest: GraphManifest, op: AddEdgesOp) -> None:
             subjects=names(unknown),
         )
 
-    edge_config.edges = [
+    edge_config.edges = (
         *edge_config.edges,
         *(edge.model_copy(deep=True) for edge in op.edges),
-    ]
+    )
     schema.finish_init()
 
 
@@ -160,6 +161,7 @@ def apply_retarget_edges(manifest: GraphManifest, op: RetargetEdgesOp) -> None:
         )
 
     mapping: dict[EdgeId, tuple[str, str]] = {}
+    retargeted: dict[EdgeId, Edge] = {}
     for entry in op.edges:
         edge = by_edge_id[entry.edge_id()]
         new_source, new_target, _ = entry.retargeted_edge_id()
@@ -170,23 +172,23 @@ def apply_retarget_edges(manifest: GraphManifest, op: RetargetEdgesOp) -> None:
                 spec.source = new_source
                 spec.target = new_target
 
-        edge.source = new_source
-        edge.target = new_target
+        # An edge's endpoints are its id, so a retargeted edge is a new edge.
+        retargeted[entry.edge_id()] = edge.model_copy(
+            update={"source": new_source, "target": new_target}
+        )
         logger.debug(
             "retarget_edges: %s -> %s", entry.edge_id(), entry.retargeted_edge_id()
         )
 
-    # ``EdgeConfig._edges_map`` is a private index keyed on EdgeId and rebuilt by a
-    # model validator. Mutating an edge's endpoints in place leaves it keyed on the
-    # pre-retarget id, which the Schema-level spec check then reads as a dangling
-    # reference. Reassigning the list re-runs the validator and rebuilds the index.
     # A superproperty names its edge by id, so it follows the retarget too.
     try:
-        edge_config.edges = rewrite_edge_refs(
-            edge_config.edges,
-            edge_map={
-                entry.edge_id(): entry.retargeted_edge_id() for entry in op.edges
-            },
+        edge_config.edges = tuple(
+            rewrite_edge_refs(
+                [retargeted.get(e.edge_id, e) for e in edge_config.edges],
+                edge_map={
+                    entry.edge_id(): entry.retargeted_edge_id() for entry in op.edges
+                },
+            )
         )
         schema.db_profile = _revalidated_profile(schema)
         schema.finish_init()

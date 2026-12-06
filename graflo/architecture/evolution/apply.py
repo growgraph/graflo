@@ -381,8 +381,8 @@ def apply_remove_vertices(manifest: GraphManifest, op: RemoveVerticesOp) -> None
     }
     edge_parents = spliced_superproperties(core.edge_config.edges, cascaded)
 
-    core.vertex_config.remove_vertices(removed)
-    for vertex in core.vertex_config.vertices:
+    vertex_config = core.vertex_config.without_vertices(removed)
+    for vertex in vertex_config.vertices:
         if vertex.name in parents:
             vertex.subclass_of = parents[vertex.name]
     filtered_edges = [
@@ -395,7 +395,7 @@ def apply_remove_vertices(manifest: GraphManifest, op: RemoveVerticesOp) -> None
             edge.subproperty_of = edge_parents[edge.edge_id]
     retain_native_inverses(schema.db_profile, _relations_of(filtered_edges))
     schema.core_schema = CoreSchema(
-        vertex_config=core.vertex_config,
+        vertex_config=vertex_config,
         edge_config=core.edge_config.with_edges(filtered_edges),
     )
 
@@ -404,7 +404,7 @@ def apply_remove_vertices(manifest: GraphManifest, op: RemoveVerticesOp) -> None
 
     if manifest.ingestion_model is not None:
         resources_before = {r.name for r in manifest.ingestion_model.resources}
-        surviving_vertices = set(core.vertex_config.vertex_set)
+        surviving_vertices = set(vertex_config.vertex_set)
         dead = prune_sources_for_removed(
             manifest,
             removed_vertices=removed,
@@ -1281,10 +1281,10 @@ def _rename_fields_in_schema(
     if not renames:
         return
     vertex_config = schema.core_schema.vertex_config
-    vertex_config.vertices = [
+    vertex_config.vertices = tuple(
         relabel_vertex_fields(vertex, renames.get(vertex.name) or {})
         for vertex in vertex_config.vertices
-    ]
+    )
 
 
 def _rebuild_ingestion_with_pipeline_rewrite(
@@ -2912,7 +2912,7 @@ def apply_evolution(
 ) -> GraphManifest:
     """Return a deep copy of *manifest* with *ops* applied and optionally re-initialized.
 
-    Compare before/after contract identity with :func:`graflo.migrate.io.manifest_hash`
+    Compare before/after contract identity with :func:`~graflo.architecture.evolution.hashing.manifest_hash`
     (stable hash over schema, ingestion_model, and bindings blocks).
 
     Inverse findings the ops raise are logged with their ids; those whose id is
