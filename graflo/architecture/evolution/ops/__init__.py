@@ -122,7 +122,6 @@ from .vertices import (
 )
 
 __all__ = [
-    "INGESTION_REWRITING_OPS",
     "AddEdgeIndexesOp",
     "AddEdgePropertiesOp",
     "AddEdgesOp",
@@ -275,46 +274,30 @@ ManifestOp = Annotated[
 ]
 
 
-# Ops whose effect extends past `schema` into `ingestion_model`. Applying one to a
-# manifest that carries no ingestion block silently drops that half of the work, which
-# matters when schema and resources are stored as separate registry artifacts: the
-# schema gains renamed vertices while the resources keep pointing at the old names.
-# Every op in the vocabulary is classified — see
-# ``test_evolution_codec.py::test_every_op_is_classified_for_ingestion_reach``.
-INGESTION_REWRITING_OPS: frozenset[str] = frozenset(
-    {
-        "add_inverse_edges",
-        "add_resource_transforms",
-        "add_resources",
-        "canonicalize",
-        "remove_resources",
-        "replace_resources",
-        "ensure_extracted_fields",
-        "merge_edges",
-        "merge_vertices",
-        "project_manifest",
-        "remove_edge_properties",
-        "remove_edges",
-        "remove_vertex_properties",
-        "remove_vertices",
-        "rename_edge_properties",
-        "rename_relations",
-        "rename_resources",
-        "reorder_resources",
-        "rename_vertex_properties",
-        "rename_vertices",
-        "replace_identity",
-        "retarget_edges",
-        "sanitize",
-        "set_inverse_emission",
-    }
-)
+def __getattr__(name: str) -> Any:
+    """``INGESTION_REWRITING_OPS``: the op kinds whose effect extends past
+    ``schema`` into ``ingestion_model``, from their laws.
+
+    Applying one to a manifest that carries no ingestion block silently drops
+    that half of the work, which matters when schema and resources are stored
+    as separate registry artifacts: the schema gains renamed vertices while the
+    resources keep pointing at the old names. Each op's laws classify it.
+    Resolved on first use, so importing an op loads none of the laws.
+    """
+    if name == "INGESTION_REWRITING_OPS":
+        from ..laws import op_laws
+
+        return frozenset(
+            laws.kind for laws in op_laws().values() if laws.rewrites_ingestion
+        )
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def ops_reaching_ingestion(ops: Sequence[Any]) -> list[str]:
     """Names of *ops* whose effect extends into ``ingestion_model``, in order."""
+    rewriting = __getattr__("INGESTION_REWRITING_OPS")
     return [
         name
         for name in (getattr(op, "op", None) for op in ops)
-        if isinstance(name, str) and name in INGESTION_REWRITING_OPS
+        if isinstance(name, str) and name in rewriting
     ]

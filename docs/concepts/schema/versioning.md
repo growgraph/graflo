@@ -339,9 +339,10 @@ type. An op both sides made is agreement, not a dependency. The conflict is
 reported at the written slot with both ops attached, and is resolved like any
 other. `ops_independent(a, b, base)` is the test the merge and its tests share.
 
-Each op's apply function, writes, reads and inverse are joined in one record,
-`op_laws()` in `graflo.architecture.evolution.op_laws`, and the laws are tested
-against every record. One of them is write soundness: applied to a manifest, an op
+Each op registers its apply function, writes, reads, inverse and split shape
+once, in one record (`graflo.architecture.evolution.laws`); applying, the
+footprints, inversion and the merge all read it, and the laws are tested
+against every record. [Op laws](op_laws.md) lists the records. One of them is write soundness: applied to a manifest, an op
 changes no slot its writes against that manifest do not cover, except slots
 whose content names one it writes (`slot_projection.changes_outside`): an edge
 names its types, a resource what its pipeline names, the bindings the resources

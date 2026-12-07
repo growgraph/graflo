@@ -13,6 +13,7 @@ from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.vertex import Field, FieldType, Vertex, VertexConfig
 from graflo.connections.graph_tables import GraphTablesConfig
+from graflo.connections.kinds import Role, roles
 from graflo.data_source.factory import DataSourceFactory
 from graflo.data_source.registry import DataSourceRegistry
 from graflo.db.conn import NamespaceNotFoundError, SchemaExistsError
@@ -73,7 +74,7 @@ def test_a_store_is_a_target_and_never_a_source() -> None:
     conf = GraphTablesConfig(root=Path("store"))
 
     assert conf.connection_type == DBType.GRAPH_TABLES
-    assert conf.can_be_target() and not conf.can_be_source()
+    assert roles(conf) == {Role.TARGET}
     assert DBType.GRAPH_TABLES in ConnectionManager.graph_export_flavors()
 
 

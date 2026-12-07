@@ -56,6 +56,7 @@ plugins:
         -   docs/_build/gen_pages.py
         -   docs/_build/gen_examples.py
         -   docs/_build/gen_refusals.py
+        -   docs/_build/gen_op_laws.py
 -   literate-nav
 -   table-reader: []
 -   mkdocstrings:
@@ -98,6 +99,7 @@ nav:
         -   Manifest evolution: concepts/schema/manifest_evolution.md
         -   Merging manifests: concepts/schema/merging_manifests.md
         -   Refusal kinds: concepts/schema/refusal_kinds.md
+        -   Op laws: concepts/schema/op_laws.md
         -   Version control: concepts/schema/versioning.md
         -   Live schema drift: concepts/schema/live_drift.md
         -   Aspects: concepts/schema/aspects.md

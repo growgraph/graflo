@@ -68,7 +68,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import suthing
 from pydantic import Field as PydanticField
@@ -102,6 +102,9 @@ from .footprint import (
 from .hashing import manifest_hash
 from .ops import ManifestOp
 
+if TYPE_CHECKING:
+    from .laws import SplitShape
+
 logger = logging.getLogger(__name__)
 
 
@@ -111,54 +114,17 @@ class MergeError(RuntimeError):
 
 # ── one op per slot ─────────────────────────────────────────────────────────
 
-#: How an op divides into one op per slot: each payload field to split, and how.
-#: ``items`` splits a list per element, ``keys`` a mapping per key, ``entries`` a
-#: mapping per key *and* per element (or inner key) under it, ``relation`` a
-#: list of edges per relation. An op kind absent here is never split: an inverse
-#: table, a whole block. A resource is one piece, its pipeline never split.
-_SPLITS: dict[type, tuple[tuple[str, str], ...]] = {
-    ops.AddVerticesOp: (("vertices", "items"),),
-    ops.RemoveVerticesOp: (("names", "items"),),
-    ops.RenameVerticesOp: (("renames", "keys"),),
-    ops.AddVertexPropertiesOp: (("additions", "entries"),),
-    ops.RemoveVertexPropertiesOp: (("removals", "entries"),),
-    ops.RenameVertexPropertiesOp: (("renames", "entries"),),
-    ops.ChangeFieldTypesOp: (
-        ("vertices", "entries"),
-        ("edges", "entries"),
-        ("per_edge", "items"),
-    ),
-    ops.ReplaceIdentityOp: (("replacements", "keys"),),
-    ops.AddSecondaryIdentitiesOp: (("additions", "keys"),),
-    ops.RemoveSecondaryIdentitiesOp: (("removals", "keys"),),
-    ops.AddVertexIndexesOp: (("indexes", "keys"),),
-    ops.RemoveVertexIndexesOp: (("indexes", "keys"),),
-    ops.SetVertexSemanticsOp: (("semantics", "keys"),),
-    ops.SetVertexDescriptionsOp: (("descriptions", "keys"),),
-    ops.SetVertexSubclassOfOp: (("subclass_of", "keys"),),
-    ops.SetFieldSemanticsOp: (("targets", "items"),),
-    ops.AddEdgesOp: (("edges", "items"),),
-    ops.RemoveEdgesOp: (("relations", "items"), ("edges", "items")),
-    ops.ReplaceEdgeIdentitiesOp: (("edges", "items"),),
-    ops.AddEdgeIndexesOp: (("edges", "items"),),
-    ops.RemoveEdgeIndexesOp: (("edges", "items"),),
-    # Every edge of a relation agrees on `directed`: one piece per relation.
-    ops.SetEdgeDirectedOp: (("edges", "relation"),),
-    ops.SetEdgeSemanticsOp: (("edges", "items"),),
-    ops.SetEdgeDescriptionsOp: (("edges", "items"),),
-    ops.SetEdgeSubpropertyOfOp: (("edges", "items"),),
-    ops.RenameRelationsOp: (("renames", "keys"),),
-    ops.AddEdgePropertiesOp: (("additions", "keys"), ("per_edge", "items")),
-    ops.RemoveEdgePropertiesOp: (("removals", "keys"), ("per_edge", "items")),
-    ops.RenameEdgePropertiesOp: (("renames", "keys"), ("per_edge", "items")),
-    ops.AddResourcesOp: (("resources", "items"),),
-    ops.ReplaceResourcesOp: (("resources", "items"),),
-    ops.RemoveResourcesOp: (("names", "items"),),
-    ops.RenameResourcesOp: (("renames", "keys"),),
-    ops.AddResourceTransformsOp: (("additions", "keys"),),
-    ops.EnsureExtractedFieldsOp: (("additions", "keys"),),
-    ops.SetInverseEmissionOp: (("steps", "keys"),),
-}
+
+def _split_shape(op: Any) -> SplitShape | None:
+    """How *op* divides into one op per slot (its laws' ``split``), or ``None``.
+
+    An op kind with no shape is never split: an inverse table, a whole block. A
+    resource is one piece, its pipeline never split.
+    """
+    from .laws import find_laws
+
+    laws = find_laws(op)
+    return None if laws is None else laws.split
 
 
 def _rename_chains(op: ManifestOp) -> bool:
@@ -193,7 +159,7 @@ def split_by_slot(op: ManifestOp) -> list[ManifestOp]:
     a conflict holds only the part at its slot, and deciding it decides nothing
     else.
     """
-    shape = _SPLITS.get(type(op))
+    shape = _split_shape(op)
     if shape is None or _rename_chains(op):
         return [op]
     from .codec import op_from_dict
@@ -1125,20 +1091,17 @@ def take_right(
     )
 
 
-#: Ops that move a thing to a new name: whatever was applied to the old name
-#: before them travels with it.
-_RENAMING_OPS: tuple[type, ...] = (
-    ops.RenameVerticesOp,
-    ops.RenameVertexPropertiesOp,
-    ops.RenameRelationsOp,
-    ops.RenameEdgePropertiesOp,
-    ops.RenameResourcesOp,
-    ops.CanonicalizeOp,
-)
+def _is_renaming(op: Any) -> bool:
+    """Whether *op* moves a thing to a new name, so what was applied to the old
+    name before it travels with it (its laws' ``renames``)."""
+    from .laws import find_laws
+
+    laws = find_laws(op)
+    return laws is not None and laws.renames
 
 
 def _renames(side_ops: list[Any]) -> bool:
-    return any(isinstance(op, _RENAMING_OPS) for op in side_ops)
+    return any(_is_renaming(op) for op in side_ops)
 
 
 def keep_both(

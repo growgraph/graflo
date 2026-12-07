@@ -29,6 +29,7 @@ import click
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.schema.document import Schema
 from graflo.cli.io import load_document
+from graflo.connections.abilities import ConnectionAbility
 from graflo.connections.onto import DBConfig
 
 if TYPE_CHECKING:
@@ -576,10 +577,10 @@ def unlock(root: str, run: str, storage_path: pathlib.Path | None) -> None:
 
 def _target(path: pathlib.Path) -> DBConfig:
     conn_conf = DBConfig.from_dict(load_document(path))
-    if not conn_conf.can_be_target():
+    if ConnectionAbility.WRITE_GRAPH not in conn_conf.abilities:
         raise click.UsageError(
             f"--target-path names a {conn_conf.connection_type.value} connection, "
-            "which cannot be a target."
+            "which cannot be a target: it does not declare write_graph."
         )
     return conn_conf
 

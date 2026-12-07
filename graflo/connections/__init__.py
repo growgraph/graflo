@@ -2,13 +2,15 @@
 
 This package is the single home for *how to reach things*:
 
-- :mod:`graflo.connections.onto` — target-DB config models (``DBConfig`` and
+- :mod:`graflo.connections.onto` — database config models (``DBConfig`` and
   per-backend subclasses). Pure pydantic; importable without any DB driver.
 - :mod:`graflo.connections.graph_tables` — config for a graph-tables store as a database.
 - :mod:`graflo.connections.mapping` — ``DBType`` → config-class mapping.
 - :mod:`graflo.connections.sources` — runtime *source* connection models
   (REST API, Kafka, files on a local disk or S3) and ``ConnConfig``, the union
   a ``conn_proxy`` label resolves to.
+- :mod:`graflo.connections.abilities` — ``ConnectionAbility``: what a connection
+  can be used for (records or a graph, read or written), declared on each config.
 - :mod:`graflo.connections.kinds` — every connection as one union discriminated
   by ``kind``, ``parse_connection`` and the roles each kind plays.
 - :mod:`graflo.connections.env` — the ``conn_proxy`` → ``{PREFIX}<FIELD>``
@@ -27,8 +29,9 @@ from __future__ import annotations
 from typing import Any
 
 _EXPORTS: dict[str, str] = {
-    # onto — target DB configs
-    "TARGET_DATABASES": "graflo.connections.onto",
+    # abilities — what a connection can be used for
+    "ConnectionAbility": "graflo.connections.abilities",
+    # onto — database configs
     "ArangoConfig": "graflo.connections.onto",
     "DBConfig": "graflo.connections.onto",
     "FalkordbConfig": "graflo.connections.onto",
@@ -55,6 +58,8 @@ _EXPORTS: dict[str, str] = {
     "connection_kind": "graflo.connections.kinds",
     "parse_connection": "graflo.connections.kinds",
     "roles": "graflo.connections.kinds",
+    "abilities": "graflo.connections.kinds",
+    "flavors_with": "graflo.connections.kinds",
     # sources — runtime source connection models
     "ApiAuth": "graflo.connections.sources",
     "ConnConfig": "graflo.connections.sources",
@@ -77,12 +82,12 @@ _EXPORTS: dict[str, str] = {
 __all__ = [
     "CONNECTION_ADAPTER",
     "DB_TYPE_MAPPING",
-    "TARGET_DATABASES",
     "AnyConnection",
     "ApiAuth",
     "ArangoConfig",
     "ConnConfig",
     "Connection",
+    "ConnectionAbility",
     "ConnectionKind",
     "ConnectionProvider",
     "DBConfig",
@@ -105,8 +110,10 @@ __all__ = [
     "SparqlAuth",
     "SparqlEndpointConfig",
     "TigergraphConfig",
+    "abilities",
     "connection_kind",
     "connector_config",
+    "flavors_with",
     "get_config_class",
     "parse_connection",
     "proxy_env_prefix",

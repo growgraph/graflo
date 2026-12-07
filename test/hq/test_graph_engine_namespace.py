@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from graflo.connections.abilities import ConnectionAbility
 from graflo.hq.graph_engine import GraphEngine
 from graflo.onto import DBType
 
@@ -28,7 +29,7 @@ def test_define_schema_default_calls_ensure_and_apply(mock_cm: MagicMock) -> Non
     manifest.require_schema.return_value = schema
     target_config = MagicMock()
     target_config.connection_type = DBType.TIGERGRAPH
-    target_config.can_be_target.return_value = True
+    target_config.abilities = frozenset({ConnectionAbility.WRITE_GRAPH})
 
     engine.define_schema(manifest, target_config)
 
@@ -51,7 +52,7 @@ def test_define_schema_no_create_namespace(mock_cm: MagicMock) -> None:
     manifest.require_schema.return_value = schema
     target_config = MagicMock()
     target_config.connection_type = DBType.TIGERGRAPH
-    target_config.can_be_target.return_value = True
+    target_config.abilities = frozenset({ConnectionAbility.WRITE_GRAPH})
 
     engine.define_schema(manifest, target_config, create_namespace=False)
 
@@ -70,7 +71,7 @@ def test_create_target_namespace_only_ensure(mock_cm: MagicMock) -> None:
     manifest.require_schema.return_value = schema
     target_config = MagicMock()
     target_config.connection_type = DBType.TIGERGRAPH
-    target_config.can_be_target.return_value = True
+    target_config.abilities = frozenset({ConnectionAbility.WRITE_GRAPH})
 
     engine.create_target_namespace(manifest, target_config)
 

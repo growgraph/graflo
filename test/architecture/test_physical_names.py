@@ -17,7 +17,7 @@ from graflo.architecture.evolution import (
     SanitizeOp,
     apply_evolution,
 )
-from graflo.architecture.evolution.apply import apply_sanitize
+from graflo.architecture.evolution.laws.manifest import apply_sanitize
 from graflo.architecture.evolution.sanitize import (
     materialize_physical_schema,
     physical_schema,

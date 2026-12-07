@@ -17,10 +17,8 @@ from graflo.architecture.evolution import (
     SanitizeOp,
     apply_evolution,
 )
-from graflo.architecture.evolution.apply import (
-    apply_rename_vertex_properties,
-    apply_sanitize,
-)
+from graflo.architecture.evolution.laws.manifest import apply_sanitize
+from graflo.architecture.evolution.laws.vertices import apply_rename_vertex_properties
 from graflo.architecture.graph_types import Index
 from graflo.architecture.schema.core import CoreSchema
 from graflo.architecture.schema.document import Schema

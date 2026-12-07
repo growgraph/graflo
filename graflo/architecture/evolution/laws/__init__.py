@@ -1,0 +1,200 @@
+"""The laws of every evolution op, and the registry the runtime dispatches on.
+
+Each op family has a module here, mirroring :mod:`..ops`: it holds how its ops
+apply, what they write and read, how they are undone, and how a merge splits
+them, and registers one :class:`OpLaws` per op with :func:`register`. Applying,
+footprints, inversion and the three-way merge read the record through
+:func:`laws_for`; the tables other modules export (``WRITES``, ``READS``,
+``INVERTERS``, ``IRREVERSIBLE``, ``INGESTION_REWRITING_OPS``) are derived from
+it. The registry is checked against the op vocabulary when this package is
+imported: an op with no record, or a record for no op, fails the import.
+
+Adding an op: its model in ``ops/<family>.py``, its laws and one
+:func:`register` call in ``laws/<family>.py``.
+"""
+
+from __future__ import annotations
+
+import typing
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from pydantic import BaseModel
+
+from .. import ops
+
+if TYPE_CHECKING:
+    from graflo.architecture.contract.manifest import GraphManifest
+
+    from ..footprint import RelationAliases, Slot
+
+#: How an op divides into one op per slot: each payload field to split, and how.
+#: ``items`` splits a list per element, ``keys`` a mapping per key, ``entries`` a
+#: mapping per key *and* per element (or inner key) under it, ``relation`` a
+#: list of edges per relation.
+SplitShape = tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True)
+class OpLaws:
+    """What one op type does, as the runtime and the laws see it.
+
+    Attributes:
+        kind: The op's ``op`` literal.
+        apply: Applies the op to a manifest in place; refuses with
+            :class:`~graflo.architecture.refusal.OpRefusal`.
+        writes: The slots the op changes, given the base it applies to, or
+            ``None`` for what the op names alone (:func:`..footprint.op_slots`).
+        reads: The slots the op needs and does not change, given the base it
+            applies to (:func:`..footprint.op_reads`).
+        invert: Builds the op undoing it from the pre-state, or ``None`` when
+            this pre-state admits none; ``None`` for an irreversible op.
+        irreversible: Why the op cannot be undone; ``None`` for a reversible op.
+            Exactly one of *invert* and *irreversible* is set.
+        irreversible_when: For a reversible op, why this instance cannot be
+            undone, or ``None`` when it can.
+        split: How a merge divides the op into one op per slot; ``None`` for
+            an op that is never split.
+        rewrites_ingestion: Whether the op's effect extends past ``schema``
+            into ``ingestion_model``.
+        renames: Whether the op moves a thing to a new name, so what was
+            applied to the old name travels with it.
+        summary: One line naming what the op acts on, for a plan's text;
+            ``None`` to describe it by its payload.
+    """
+
+    kind: str
+    apply: Callable[[GraphManifest, Any], None]
+    writes: Callable[[Any, GraphManifest | None], set[Slot]]
+    reads: Callable[[Any, GraphManifest | None, RelationAliases | None], set[Slot]]
+    invert: Callable[[Any, GraphManifest], Any] | None
+    irreversible: str | None
+    irreversible_when: Callable[[Any], str | None] | None = None
+    split: SplitShape | None = None
+    rewrites_ingestion: bool = False
+    renames: bool = False
+    summary: Callable[[Any], str] | None = None
+
+    def __post_init__(self) -> None:
+        if (self.invert is None) == (self.irreversible is None):
+            raise ValueError(
+                f"{self.kind}: an op is either invertible or irreversible, not "
+                "both or neither"
+            )
+        if self.irreversible_when is not None and self.invert is None:
+            raise ValueError(
+                f"{self.kind}: only an invertible op can be irreversible per instance"
+            )
+
+
+def op_models() -> tuple[type[BaseModel], ...]:
+    """Every op model in the vocabulary (the members of ``ManifestOp``)."""
+    return typing.get_args(typing.get_args(ops.ManifestOp)[0])
+
+
+def op_kind(model: type[BaseModel]) -> str:
+    """The ``op`` literal of an op model."""
+    return model.model_fields["op"].default
+
+
+_REGISTRY: dict[type, OpLaws] = {}
+
+
+def register(
+    model: type[BaseModel],
+    *,
+    apply: Callable[[GraphManifest, Any], None],
+    writes: Callable[[Any, GraphManifest | None], set[Slot]],
+    reads: Callable[[Any, GraphManifest | None, RelationAliases | None], set[Slot]],
+    invert: Callable[[Any, GraphManifest], Any] | None = None,
+    irreversible: str | None = None,
+    irreversible_when: Callable[[Any], str | None] | None = None,
+    split: SplitShape | None = None,
+    rewrites_ingestion: bool = False,
+    renames: bool = False,
+    summary: Callable[[Any], str] | None = None,
+) -> None:
+    """Record the laws of *model*; each op model is registered exactly once.
+
+    Raises:
+        TypeError: *model* is already registered.
+    """
+    if model in _REGISTRY:
+        raise TypeError(f"laws for {model.__name__} registered twice")
+    _REGISTRY[model] = OpLaws(
+        kind=op_kind(model),
+        apply=apply,
+        writes=writes,
+        reads=reads,
+        invert=invert,
+        irreversible=irreversible,
+        irreversible_when=irreversible_when,
+        split=split,
+        rewrites_ingestion=rewrites_ingestion,
+        renames=renames,
+        summary=summary,
+    )
+
+
+def op_laws() -> dict[type, OpLaws]:
+    """One :class:`OpLaws` per op model, keyed on the model."""
+    return dict(_REGISTRY)
+
+
+def laws_for(op: Any) -> OpLaws:
+    """The :class:`OpLaws` of *op*'s type.
+
+    Raises:
+        TypeError: for an object that is not an op of the vocabulary.
+    """
+    laws = _REGISTRY.get(type(op))
+    if laws is None:
+        raise TypeError(f"not an evolution op: {type(op)!r}")
+    return laws
+
+
+def find_laws(op: Any) -> OpLaws | None:
+    """The :class:`OpLaws` of *op*'s type, or ``None`` for a non-op."""
+    return _REGISTRY.get(type(op))
+
+
+def _check_total() -> None:
+    """Refuse a registry that misses an op of the vocabulary or names another."""
+    models = set(op_models())
+    missing = sorted(m.__name__ for m in models - set(_REGISTRY))
+    extra = sorted(m.__name__ for m in set(_REGISTRY) - models)
+    if missing or extra:
+        raise LookupError(
+            f"op laws do not match the vocabulary: no laws for {missing}, "
+            f"laws for no op {extra}"
+        )
+
+
+# The families register on import; the order is irrelevant.
+from . import (  # noqa: F401 - imported for their registrations
+    canonical,
+    edges,
+    field_types,
+    identities,
+    indexes,
+    inverses,
+    manifest,
+    merge,
+    resources,
+    semantics,
+    vertices,
+)
+
+_check_total()
+
+__all__ = [
+    "OpLaws",
+    "SplitShape",
+    "find_laws",
+    "laws_for",
+    "op_kind",
+    "op_laws",
+    "op_models",
+    "register",
+]

@@ -15,7 +15,10 @@ from graflo.architecture.schema.edge_direction import (
     ReverseTraversalCost,
 )
 from graflo.architecture.schema.vertex import Field, FieldType
-from graflo.connections.onto import TARGET_DATABASES
+from graflo.connections.abilities import ConnectionAbility
+from graflo.connections.kinds import flavors_with
+
+TARGET_DATABASES = flavors_with(ConnectionAbility.WRITE_GRAPH)
 from graflo.db.conn import ConnectionCapability
 from graflo.db.field_type_support import (
     UnsupportedFieldTypeError,

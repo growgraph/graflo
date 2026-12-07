@@ -9,15 +9,37 @@ you can sample and ingest.
 
 ## The kinds
 
-| `kind` | Class | Read from | Written to | Discovery lists |
-|---|---|---|---|---|
-| `database` | `DBConfig` subclass, by `db_type` | `postgres`, `sparql`, `graphdb` | `postgres` and the graph databases | tables (`TableConnector`), or classes with instances (`SparqlConnector`) |
-| `api` | `RestApiConnConfig` | yes | no | nothing: endpoints come from the models that bind them |
-| `stream` | `KafkaConnConfig` | yes | no | topics (`KafkaConnector`), internal `__` topics left out |
-| `files` | `FilesConnConfig` | yes | no | files whose extension says how to read them, a numbered run as one (`FileConnector`) |
+| `kind` | Class | Discovery lists |
+|---|---|---|
+| `database` | `DBConfig` subclass, by `db_type` | tables (`TableConnector`), or classes with instances (`SparqlConnector`) |
+| `api` | `RestApiConnConfig` | nothing: endpoints come from the models that bind them |
+| `stream` | `KafkaConnConfig` | topics (`KafkaConnector`), internal `__` topics left out |
+| `files` | `FilesConnConfig` | files whose extension says how to read them, a numbered run as one (`FileConnector`) |
 
-`roles(conn)` returns `source`, `target` or both. A graph database is only
-written to; discovery refuses it.
+## What a connection can be used for
+
+A connection can be used for four things, on two axes: records or a graph, read
+or written. Each config class declares which, as `abilities`
+(`ConnectionAbility`), so the answer needs no driver and contacts nothing:
+
+| Connection | Read records | Write records | Read a graph | Write a graph |
+|---|---|---|---|---|
+| `files` | yes | yes | | |
+| `api`, `stream` | yes | | | |
+| `postgres` | yes | | yes | yes |
+| `sparql`, `graphdb` | yes | | | |
+| `neo4j`, `arango`, `falkordb`, `grafeo`, `graph_tables` | | | yes | yes |
+| `memgraph`, `tigergraph`, `nebula` | | | | yes |
+
+- *Read records*: a connector reads its rows or documents, which a resource casts.
+- *Write records*: graflo writes files to it; a graph-tables store keeps its tables there.
+- *Read a graph*: the whole graph it holds is read back under a schema (export, migration).
+- *Write a graph*: ingestion writes a graph to it.
+
+`abilities(conn)` returns the declaration, and `flavors_with(ability)` the
+database flavours that declare one. `roles(conn)` is the short form: `source`
+reads records, `target` writes a graph. Discovery needs *read records*, so it
+refuses a graph database.
 
 A files connection's `root` is an absolute local directory or
 `s3://<bucket>[/<prefix>]`. An S3 root also takes `endpoint_url` and `region`

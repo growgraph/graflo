@@ -35,9 +35,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reader of it.
 - `LocationIndex` is a tuple of its path steps (it equals that tuple), and `VertexRep`,
   `TransformPayload` and `EdgeIntent` are slotted dataclasses, not pydantic models.
+- Each evolution op's apply, footprint and inverse functions live in
+  `graflo.architecture.evolution.laws.<family>`; the modules `evolution.semantics` and
+  `evolution.structure` are removed. `apply_evolution`, `op_slots`, `op_reads` and `invert_op` keep
+  their paths, as do `IRREVERSIBLE`, `INVERTERS`, `WRITES`, `READS` and `INGESTION_REWRITING_OPS`.
+- `SOURCE_DATABASES`, `TARGET_DATABASES`, `DBConfig.can_be_source()` and `can_be_target()` are
+  removed: ask a config's `abilities`, `flavors_with(ability)` or `roles(conn)` instead.
+
+### Added
+
+- Each connection config declares what it can be used for, as `abilities`
+  (`ConnectionAbility`: read records, write records, read a graph, write a graph); `roles()` is
+  derived from it, and a files connection is declared writable.
 
 ### Changed
 
+- Each evolution op registers its laws once (`graflo.architecture.evolution.laws`), and applying,
+  footprints, inversion and the three-way merge read them; the docs gain a generated op laws page.
 - Loading a manifest no longer imports pandas.
 - ArangoDB vertex and edge writes pass their documents as a bind variable instead of in the
   query text.

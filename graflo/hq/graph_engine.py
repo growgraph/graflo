@@ -20,6 +20,7 @@ from graflo.architecture.graph_types import GraphContainer
 from graflo.architecture.onto_sample import DEFAULT_MAX_DOCS, SourceSample
 from graflo.architecture.onto_sql import SchemaIntrospectionResult
 from graflo.architecture.schema import GraFloOutput, Schema
+from graflo.connections.abilities import ConnectionAbility
 from graflo.connections.onto import DBConfig, PostgresConfig, SparqlEndpointConfig
 from graflo.connections.provider import (
     ConnectionProvider,
@@ -81,7 +82,7 @@ def ensure_graph_target_namespace(
     target_db_config: DBConfig,
     graph_target_namespace: str | None,
 ) -> None:
-    if not target_db_config.can_be_target():
+    if ConnectionAbility.WRITE_GRAPH not in target_db_config.abilities:
         return
     if not _graph_target_namespace_unset(target_db_config):
         return

@@ -36,9 +36,6 @@ from .apply import (
     _bump_schema_version,
     _revalidate_db_profile,
     apply_manifest_ops_inplace,
-    apply_rename_relations,
-    apply_rename_resources,
-    apply_rename_vertices,
     name_referenced_positional_secondaries,
 )
 from .canonical import (
@@ -122,6 +119,14 @@ __all__ = [
 ]
 
 logger = logging.getLogger(__name__)
+
+
+def _apply_op(manifest: GraphManifest, op: Any) -> None:
+    """Apply *op* to *manifest* in place, by its laws, with no refusal wrapping."""
+    from .laws import laws_for
+
+    laws_for(op).apply(manifest, op)
+
 
 _RIGHT_PREFIX = "r_"
 
@@ -225,7 +230,7 @@ def _apply_resource_renames(
     """Apply one side's ``renames.resources``."""
     effective = {old: new for old, new in renames.items() if old != new}
     if effective and manifest.ingestion_model is not None:
-        apply_rename_resources(manifest, RenameResourcesOp(renames=effective))
+        _apply_op(manifest, RenameResourcesOp(renames=effective))
 
 
 def _apply_right_resource_policy(
@@ -246,7 +251,7 @@ def _apply_right_resource_policy(
         kind="resource",
     )
     if collisions:
-        apply_rename_resources(right, RenameResourcesOp(renames=collisions))
+        _apply_op(right, RenameResourcesOp(renames=collisions))
 
 
 def _resolve_schema_collisions(
@@ -398,7 +403,7 @@ def _apply_right_schema_collision_policy(
         equivalence_hint="VertexEquivalence",
     )
     if v_renames:
-        apply_rename_vertices(right, RenameVerticesOp(renames=v_renames))
+        _apply_op(right, RenameVerticesOp(renames=v_renames))
 
     r_renames = _resolve_schema_collisions(
         left_names={
@@ -419,7 +424,7 @@ def _apply_right_schema_collision_policy(
         equivalence_hint="RelationEquivalence",
     )
     if r_renames:
-        apply_rename_relations(right, RenameRelationsOp(renames=r_renames))
+        _apply_op(right, RenameRelationsOp(renames=r_renames))
 
 
 def _member_identity_fields(

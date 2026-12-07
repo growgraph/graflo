@@ -41,7 +41,7 @@ from graflo.architecture.evolution import (
     RenameVerticesOp,
     apply_evolution,
 )
-from graflo.architecture.evolution.ingestion import _widen_router_projection
+from graflo.architecture.evolution.laws.resources import _widen_router_projection
 from graflo.architecture.evolution.ops.accept import accept_of
 from graflo.architecture.evolution.rewrite import (
     close_routers_in_pipeline,

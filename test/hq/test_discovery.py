@@ -351,7 +351,7 @@ def test_an_api_connection_lists_nothing_by_itself() -> None:
 
 
 def test_a_graph_target_is_not_discovered() -> None:
-    with pytest.raises(ValueError, match="written to, not read from"):
+    with pytest.raises(ValueError, match="does not declare read_records"):
         discover(Neo4jConfig(uri="bolt://h:7687"))
 
 

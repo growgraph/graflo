@@ -7,7 +7,10 @@ from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.metadata import GraphMetadata
 from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
-from graflo.connections.onto import TARGET_DATABASES
+from graflo.connections.abilities import ConnectionAbility
+from graflo.connections.kinds import flavors_with
+
+TARGET_DATABASES = flavors_with(ConnectionAbility.WRITE_GRAPH)
 from graflo.db.edge_direction_support import (
     ReverseTraversalCost,
     check_schema_edge_directions,

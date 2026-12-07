@@ -191,6 +191,7 @@ what does GraFlo do on each one?
 | [Merging manifests](schema/merging_manifests.md) | How do I combine two manifests that model the same things under different names? |
 | [Version control](schema/versioning.md) | How do I commit, go back to and three-way merge versions of a manifest? |
 | [Refusal kinds](schema/refusal_kinds.md) | Which refusals and inverse findings can GraFlo raise, and which can an `accept` entry acknowledge? |
+| [Op laws](schema/op_laws.md) | Which evolution ops can be undone, what does each write and read, and which reach the ingestion block? |
 | [Live schema drift](schema/live_drift.md) | How do I find what a database holds that its schema does not declare? |
 | [Aspects](schema/aspects.md) | How do I make a schema record where a fact came from, who reported it and how it changed over time? |
 | [Conformance profiles](schema/world_model_profile.md) | What must a manifest declare to pass the `world-model` profile, and how do I waive a rule? |

@@ -4,12 +4,13 @@ import os
 import re
 import warnings
 from pathlib import Path
-from typing import Any, Literal, Self, TypeVar, cast
+from typing import Any, ClassVar, Literal, Self, TypeVar, cast
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from graflo.connections.abilities import ConnectionAbility
 from graflo.connections.bulk import BulkConfig
 from graflo.connections.env import docker_env, proxy_env_prefix
 from graflo.onto import DBType
@@ -21,31 +22,13 @@ logger = logging.getLogger(__name__)
 # Type variable for DBConfig subclasses
 T = TypeVar("T", bound="DBConfig")
 
-#: Databases a connector reads rows from: tables (``TableConnector``) and
-#: SPARQL classes (``SparqlConnector``). A graph target that can describe its own
-#: schema declares ``ConnectionCapability.SCHEMA_INTROSPECTION`` instead.
-SOURCE_DATABASES: set[DBType] = {
-    DBType.POSTGRES,
-    DBType.SPARQL,
-    DBType.GRAPHDB,
-}
-
-# Databases that can be used as targets (OUTPUT)
-TARGET_DATABASES: set[DBType] = {
-    DBType.ARANGO,
-    DBType.NEO4J,
-    DBType.TIGERGRAPH,
-    DBType.FALKORDB,
-    DBType.MEMGRAPH,
-    DBType.NEBULA,
-    DBType.GRAFEO,
-    DBType.GRAPH_TABLES,
-    DBType.POSTGRES,
-}
-
 
 class DBConfig(BaseSettings, abc.ABC):
     """Abstract base class for all database connection configurations using Pydantic BaseSettings."""
+
+    #: What a connection of this class can be used for; every concrete class
+    #: declares its own (:class:`~graflo.connections.abilities.ConnectionAbility`).
+    abilities: ClassVar[frozenset[ConnectionAbility]] = frozenset()
 
     uri: str | None = Field(default=None, description="Backend URI")
     username: str | None = Field(default=None, description="Authentication username")
@@ -351,14 +334,6 @@ class DBConfig(BaseSettings, abc.ABC):
         """The database flavour (:attr:`db_type`)."""
         return self.db_type
 
-    def can_be_source(self) -> bool:
-        """Whether a connector reads rows from this database (:data:`SOURCE_DATABASES`)."""
-        return self.db_type in SOURCE_DATABASES
-
-    def can_be_target(self) -> bool:
-        """Whether a graph is written to this database (:data:`TARGET_DATABASES`)."""
-        return self.db_type in TARGET_DATABASES
-
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "DBConfig":
         """Create a connection config from a dictionary."""
@@ -540,6 +515,9 @@ class ArangoConfig(DBConfig):
     )
 
     db_type: Literal[DBType.ARANGO] = DBType.ARANGO  # ty: ignore[incompatible-mutable-override]
+    abilities: ClassVar[frozenset[ConnectionAbility]] = frozenset(
+        {ConnectionAbility.READ_GRAPH, ConnectionAbility.WRITE_GRAPH}
+    )
 
     def _get_default_port(self) -> int:
         """Get default ArangoDB port."""
@@ -613,6 +591,9 @@ class Neo4jConfig(DBConfig):
     )
 
     db_type: Literal[DBType.NEO4J] = DBType.NEO4J  # ty: ignore[incompatible-mutable-override]
+    abilities: ClassVar[frozenset[ConnectionAbility]] = frozenset(
+        {ConnectionAbility.READ_GRAPH, ConnectionAbility.WRITE_GRAPH}
+    )
 
     bolt_port: int | None = Field(default=None, description="Neo4j bolt protocol port")
 
@@ -716,6 +697,9 @@ class TigergraphConfig(DBConfig):
     )
 
     db_type: Literal[DBType.TIGERGRAPH] = DBType.TIGERGRAPH  # ty: ignore[incompatible-mutable-override]
+    abilities: ClassVar[frozenset[ConnectionAbility]] = frozenset(
+        {ConnectionAbility.WRITE_GRAPH}
+    )
 
     gs_port: int | None = Field(
         default=None, description="TigerGraph GSQL port (standard: 14240 for TG 4+)"
@@ -861,6 +845,9 @@ class FalkordbConfig(DBConfig):
     )
 
     db_type: Literal[DBType.FALKORDB] = DBType.FALKORDB  # ty: ignore[incompatible-mutable-override]
+    abilities: ClassVar[frozenset[ConnectionAbility]] = frozenset(
+        {ConnectionAbility.READ_GRAPH, ConnectionAbility.WRITE_GRAPH}
+    )
 
     def _get_default_port(self) -> int:
         """Get default FalkorDB/Redis port."""
@@ -928,6 +915,9 @@ class MemgraphConfig(DBConfig):
     )
 
     db_type: Literal[DBType.MEMGRAPH] = DBType.MEMGRAPH  # ty: ignore[incompatible-mutable-override]
+    abilities: ClassVar[frozenset[ConnectionAbility]] = frozenset(
+        {ConnectionAbility.WRITE_GRAPH}
+    )
 
     def _get_default_port(self) -> int:
         """Get default Memgraph Bolt port."""
@@ -1010,6 +1000,9 @@ class NebulaConfig(DBConfig):
     )
 
     db_type: Literal[DBType.NEBULA] = DBType.NEBULA  # ty: ignore[incompatible-mutable-override]
+    abilities: ClassVar[frozenset[ConnectionAbility]] = frozenset(
+        {ConnectionAbility.WRITE_GRAPH}
+    )
 
     version: str = Field(
         default="3",
@@ -1152,6 +1145,13 @@ class PostgresConfig(DBConfig):
     )
 
     db_type: Literal[DBType.POSTGRES] = DBType.POSTGRES  # ty: ignore[incompatible-mutable-override]
+    abilities: ClassVar[frozenset[ConnectionAbility]] = frozenset(
+        {
+            ConnectionAbility.READ_RECORDS,
+            ConnectionAbility.READ_GRAPH,
+            ConnectionAbility.WRITE_GRAPH,
+        }
+    )
 
     def _get_default_port(self) -> int:
         """Get default PostgreSQL port."""
@@ -1308,6 +1308,9 @@ class SparqlEndpointConfig(DBConfig):
     )
 
     db_type: Literal[DBType.SPARQL] = DBType.SPARQL  # ty: ignore[incompatible-mutable-override]
+    abilities: ClassVar[frozenset[ConnectionAbility]] = frozenset(
+        {ConnectionAbility.READ_RECORDS}
+    )
 
     dataset: str | None = Field(
         default=None,
@@ -1430,6 +1433,9 @@ class GraphDBConfig(SparqlEndpointConfig):
     )
 
     db_type: Literal[DBType.GRAPHDB] = DBType.GRAPHDB  # ty: ignore[incompatible-attribute-override]
+    abilities: ClassVar[frozenset[ConnectionAbility]] = frozenset(
+        {ConnectionAbility.READ_RECORDS}
+    )
 
     def _get_default_port(self) -> int:
         """Default GraphDB HTTP port."""

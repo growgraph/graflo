@@ -32,8 +32,12 @@ HANDLER_MODULES = [
     "physical.py",
     "project.py",
     "rewrite.py",
-    "semantics.py",
-    "structure.py",
+    # Each op family's laws: its apply functions and the helpers they share.
+    *sorted(
+        f"laws/{path.name}"
+        for path in (EVOLUTION / "laws").glob("*.py")
+        if path.name != "__init__.py"
+    ),
 ]
 
 #: ``(module, function, exception)`` raises that are not refusals of user input.
@@ -50,7 +54,7 @@ ALLOWED = {
 
 #: ``(module, function)`` whose ``check=`` is a ``RefusalKind`` computed elsewhere.
 COMPUTED_CHECK = {
-    ("ingestion.py", "apply_set_inverse_emission"),
+    ("inverses.py", "apply_set_inverse_emission"),
 }
 
 

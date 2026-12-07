@@ -22,7 +22,7 @@ from graflo.architecture.evolution.rewrite import pipeline_mentions_any_vertex
             "from graflo.architecture.evolution.rewrite import pipeline_mentions_any_vertex"
         ),
         (
-            "from graflo.architecture.evolution.ingestion import "
+            "from graflo.architecture.evolution.laws.resources import "
             "apply_add_resource_transforms; "
             "from graflo.architecture.evolution import identity_to_ops"
         ),

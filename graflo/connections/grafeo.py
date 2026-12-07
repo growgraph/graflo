@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import Field
 from pydantic_settings import SettingsConfigDict
 
+from graflo.connections.abilities import ConnectionAbility
 from graflo.connections.onto import DBConfig
 from graflo.onto import DBType
 
@@ -30,6 +31,9 @@ class GrafeoConfig(DBConfig):
     )
 
     db_type: Literal[DBType.GRAFEO] = DBType.GRAFEO  # ty: ignore[incompatible-mutable-override]
+    abilities: ClassVar[frozenset[ConnectionAbility]] = frozenset(
+        {ConnectionAbility.READ_GRAPH, ConnectionAbility.WRITE_GRAPH}
+    )
 
     path: Path | None = Field(
         default=None,

@@ -189,6 +189,8 @@ _LAZY_MODULES: dict[str, tuple[str, ...]] = {
     ),
     "preview": ("preview_merge",),
     "aspects": ("plan_lift",),
+    # Derived from the op laws, so resolved on first use, not with the models.
+    "ops": ("INGESTION_REWRITING_OPS",),
 }
 
 _LAZY: dict[str, str] = {}
