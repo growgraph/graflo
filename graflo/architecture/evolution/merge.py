@@ -1345,6 +1345,18 @@ def _merge_db_profiles(
         vs[k] = v
     data["vertex_storage_names"] = vs
 
+    vpn = {k: dict(v) for k, v in left.vertex_property_names.items()}
+    for vertex, names in right.vertex_property_names.items():
+        folded = vpn.setdefault(vertex, {})
+        for logical, physical in names.items():
+            if folded.get(logical, physical) != physical:
+                raise ValueError(
+                    "merge_manifests: conflicting vertex_property_names for "
+                    f"{vertex!r}.{logical!r}: {folded[logical]!r} vs {physical!r}"
+                )
+            folded[logical] = physical
+    data["vertex_property_names"] = vpn
+
     vi = {k: list(v) for k, v in (left.vertex_indexes or {}).items()}
     for k, indexes in (right.vertex_indexes or {}).items():
         merged_indexes = vi.setdefault(k, [])

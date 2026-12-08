@@ -12,6 +12,7 @@ from graflo.architecture.refusal import OpRefusal
 from .. import ops
 from ..apply import _revalidate_db_profile, prune_bindings_for_resources
 from ..footprint import (
+    INGESTION,
     NAMESPACES,
     PROFILE,
     SPEC,
@@ -183,10 +184,12 @@ def _set_bindings_reads(
     base: GraphManifest | None,
     aliases: RelationAliases | None,
 ) -> set[Slot]:
-    # A binding is refused unless the resource it wires exists.
+    # A binding is refused unless the resource it wires exists, and that is
+    # checked only once an ingestion block exists: creating one is a write here.
     if op.bindings is None:
         return set()
-    return {resource_slot(name) for name in wired_resources(op.bindings)}
+    wired = {resource_slot(name) for name in wired_resources(op.bindings)}
+    return (wired | {INGESTION}) if wired else set()
 
 
 def _profile_names(profile: Any) -> set[Slot]:

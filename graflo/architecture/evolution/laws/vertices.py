@@ -31,6 +31,7 @@ from ..apply import (
     relabel_vertex_fields,
 )
 from ..db_profile import (
+    apply_field_removal_to_db_profile,
     apply_field_rename_to_db_profile,
     apply_vertex_merge_to_db_profile,
     apply_vertex_removal_to_db_profile,
@@ -486,17 +487,7 @@ def apply_remove_vertex_properties(
             field for field in vertex.properties if field.name not in remove_fields
         ]
 
-    for vertex_name, indexes in list(schema.db_profile.vertex_indexes.items()):
-        remove_fields = removals.get(vertex_name, set())
-        if not remove_fields:
-            continue
-        updated_indexes = []
-        for index in indexes:
-            fields = [field for field in index.fields if field not in remove_fields]
-            if fields:
-                updated_indexes.append(index.model_copy(update={"fields": fields}))
-        schema.db_profile.vertex_indexes[vertex_name] = updated_indexes
-    # Edge indexes name edge attributes, never an endpoint's properties.
+    apply_field_removal_to_db_profile(schema.db_profile, removals)
 
     schema.db_profile = _revalidate_db_profile(schema.db_profile)
     schema.finish_init()

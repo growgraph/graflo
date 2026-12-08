@@ -267,16 +267,29 @@ def _project_profile(out: _Projection, manifest: GraphManifest) -> None:
             | {(*fields, f) for index in spec.indexes for f in index.fields}
             | {(*fields, f) for f in spec.property_names},
         )
+    # The rest names what each entry belongs to: a stored vertex name its
+    # vertex, a stored property name or a default its field, an edge default
+    # its edge and endpoints. Naming the owner too lets its removal drop an
+    # entry left empty.
+    names: set[Slot] = {vertex_slot(vertex) for vertex in profile.vertex_storage_names}
+    for vertex, renames in profile.vertex_property_names.items():
+        names |= {vertex_slot(vertex)} | {field_slot(vertex, f) for f in renames}
+    defaults = profile.default_property_values
+    if defaults is not None:
+        for vertex, values in defaults.vertices.items():
+            names |= {vertex_slot(vertex)} | {field_slot(vertex, f) for f in values}
+        for entry in defaults.edges:
+            edge = (entry.source, entry.target, entry.relation)
+            names |= {
+                edge_slot(*edge),
+                vertex_slot(entry.source),
+                vertex_slot(entry.target),
+            }
+            names |= {(*edge_field_slot(*edge), f) for f in entry.values}
     out.put(
         PROFILE,
         _without(_dump(profile), "native_inverses", "vertex_indexes", "edge_specs"),
-        {
-            vertex_slot(vertex)
-            for vertex in [
-                *profile.vertex_storage_names,
-                *profile.vertex_property_names,
-            ]
-        },
+        names,
     )
 
 

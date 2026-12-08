@@ -323,6 +323,43 @@ def test_removing_a_property_drops_its_stored_name():
     }
 
 
+def test_removing_a_property_drops_its_default():
+    manifest = GraphManifest.from_dict(
+        {
+            "schema": {
+                "metadata": {"name": "t"},
+                "graph": {
+                    "vertex_config": {
+                        "vertices": [
+                            {
+                                "name": "person",
+                                "properties": ["id", "email"],
+                                "identity": ["id"],
+                            }
+                        ]
+                    },
+                    "edge_config": {"edges": []},
+                },
+                "db_profile": {
+                    "default_property_values": {
+                        "vertices": {"person": {"email": "none", "id": "0"}}
+                    }
+                },
+            }
+        }
+    )
+
+    out = apply_evolution(
+        manifest,
+        [RemoveVertexPropertiesOp(removals={"person": ["email"]})],
+        bump_version=False,
+    )
+
+    defaults = out.require_schema().db_profile.default_property_values
+    assert defaults is not None
+    assert defaults.vertices == {"person": {"id": "0"}}
+
+
 def test_two_properties_cannot_share_a_stored_name():
     profile = DatabaseProfile(
         db_flavor=DBType.TIGERGRAPH,

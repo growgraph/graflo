@@ -298,17 +298,30 @@ def _profiles(
     native: list[str],
     flavor: str | None = None,
 ) -> dict[str, Any]:
-    """A database profile: a flavor, and sometimes indexes and native inverses."""
+    """A database profile: a flavor, and sometimes indexes, stored property
+    names, defaults and native inverses."""
     flavor = flavor or draw(st.sampled_from(FLAVOR_POOL))
     profile: dict[str, Any] = {"db_flavor": flavor}
     indexable = [(v, f) for v, names in fields.items() for f in names if f != "id"]
     if indexable and draw(st.booleans()):
         vertex, field = draw(st.sampled_from(indexable))
         profile["vertex_indexes"] = {vertex: [{"fields": [field]}]}
+    if indexable and draw(st.booleans()):
+        vertex, field = draw(st.sampled_from(indexable))
+        profile["vertex_property_names"] = {vertex: {field: f"{field}_attr"}}
+    defaults: dict[str, Any] = {}
+    if indexable and draw(st.booleans()):
+        vertex, field = draw(st.sampled_from(indexable))
+        defaults["vertices"] = {vertex: {field: "x"}}
     weighted = [(e, f) for e, names in edge_fields.items() for f in names]
     if weighted and draw(st.booleans()):
         edge, field = draw(st.sampled_from(weighted))
         profile["edge_specs"] = [{**_selector(edge), "indexes": [{"fields": [field]}]}]
+    if weighted and draw(st.booleans()):
+        edge, field = draw(st.sampled_from(weighted))
+        defaults["edges"] = [{**_selector(edge), "values": {field: "x"}}]
+    if defaults:
+        profile["default_property_values"] = defaults
     if flavor == "tigergraph" and native and draw(st.booleans()):
         profile["native_inverses"] = [draw(st.sampled_from(native))]
     return profile
@@ -1913,6 +1926,30 @@ INDEX_ON_A_REMOVED_FIELD = (
     op_from_dict({"op": "remove_vertex_indexes", "indexes": {"person": [["since"]]}}),
 )
 
+#: A re-keying, and an index added on the key it retires: the re-keying drops
+#: the old key's indexes, so it conflicts with an index added beside it.
+INDEX_BESIDE_A_REKEYING = (
+    GraphManifest.from_dict(_doc(vertices=[_type("person")])),
+    op_from_dict(
+        {
+            "op": "replace_identity",
+            "replacements": {
+                "person": {
+                    "to": {"mode": "assigned"},
+                    "retire": "demote",
+                    "endpoints": "follow_new",
+                }
+            },
+        }
+    ),
+    op_from_dict(
+        {
+            "op": "add_vertex_indexes",
+            "indexes": {"person": [{"fields": ["id"], "unique": False}]},
+        }
+    ),
+)
+
 #: A property removal, and the withdrawal of a key on it: the property cannot go
 #: while the key names it.
 KEY_ON_A_REMOVED_FIELD = (
@@ -2299,6 +2336,7 @@ def test_merge_does_not_depend_on_which_side_is_left(scope, data) -> None:
         ("two cascades into one pipeline", TWO_CASCADES_INTO_ONE_PIPELINE),
         ("index on a removed field", INDEX_ON_A_REMOVED_FIELD),
         ("key on a removed field", KEY_ON_A_REMOVED_FIELD),
+        ("index beside a re-keying", INDEX_BESIDE_A_REKEYING),
     ),
 )
 def test_pinned_merge_does_not_depend_on_which_side_is_left(case) -> None:
@@ -3369,6 +3407,18 @@ def test_a_union_does_not_depend_on_which_side_is_left(
     _union_ignores_side_order(
         data.draw(two_manifests_and_a_union(scope, name_conflict))
     )
+
+
+def test_a_pinned_union_keeps_the_stored_names_of_either_side() -> None:
+    """A stored property name on the right side survives as one on the left does."""
+    left = GraphManifest.from_dict(_doc(vertices=[_type("company", "name")]))
+    right = GraphManifest.from_dict(
+        _doc(
+            vertices=[_type("person", "name")],
+            db_profile={"vertex_property_names": {"person": {"name": "name_attr"}}},
+        )
+    )
+    _union_ignores_side_order((left, right, MergeManifestsOp()))
 
 
 # ── three-way merges associate ─────────────────────────────────────────────

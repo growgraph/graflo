@@ -220,7 +220,8 @@ REGRESSIONS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
         {"op": "add_inverse_edges", "relations": ["knows"]},
     ),
     # The edge has an attribute of the same name, indexed: an edge index names
-    # edge attributes, so removing the vertex's property leaves it alone.
+    # edge attributes, so removing the vertex's property leaves it alone. The
+    # property's stored name and default go with it, under its own slot.
     "remove_vertex_properties": (
         _pinned(
             [_v("person", "email")],
@@ -228,6 +229,10 @@ REGRESSIONS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
             db_profile={
                 "vertex_indexes": {"person": [{"fields": ["email"]}]},
                 "edge_specs": [{**KNOWS, "indexes": [{"fields": ["email"]}]}],
+                "vertex_property_names": {"person": {"email": "email_attr"}},
+                "default_property_values": {
+                    "vertices": {"person": {"email": "none@example.org"}}
+                },
             },
         ),
         {"op": "remove_vertex_properties", "removals": {"person": ["email"]}},

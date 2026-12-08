@@ -104,6 +104,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A three-way merge raises `FootprintError` when an op changes a resource or the bindings outside its declared footprint, instead of returning an order-dependent result.
 - Removing a vertex index or a secondary identity depends on the fields it is on, so it conflicts with removing one of those fields on the other side instead of merging in an order-dependent way.
 - Removing a vertex property no longer drops edge-index fields of the same name on the edges of that vertex: an edge index names edge attributes only.
+- Removing a vertex property also drops its default value, so a property added later under that name does not inherit it.
+- `merge_manifests` keeps the stored property names (`vertex_property_names`) of both sides; it used to keep only the left side's, so the result depended on side order. Two sides naming one property differently are refused.
+- Re-keying a vertex (`replace_identity`) conflicts in a three-way merge with an index or a lookup key added on the other side, instead of merging in an order-dependent way.
+- `set_bindings` reads the ingestion block, since whether it is refused depends on that block existing: a three-way merge now reports it against an op that changes the block, such as a transform registry edit.
+- Retracting a declared inverse (`retract_edge_inverses`) reads the edges of both relations in the pair, so a three-way merge reports it against a change that removes those edges and lapses the declaration.
 
 ## [1.30.0]
 

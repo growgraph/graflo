@@ -285,6 +285,10 @@ def _reads_suffice(manifest: GraphManifest, op: ManifestOp, other: ManifestOp) -
     before, moved = slot_contents(manifest), slot_contents(elsewhere)
     if _under(writes, before) != _under(writes, moved):
         return False
+    # The frame holds for one footprint: a resource that reads what the op
+    # writes grows its cascade, and the op is judged on that footprint instead.
+    if op_slots(op, elsewhere) != writes or op_reads(op, elsewhere) != reads:
+        return False
 
     here, there = _apply(manifest, [op]), _apply(elsewhere, [op])
 
@@ -344,6 +348,57 @@ def test_a_pinned_op_depends_only_on_what_it_reads(case) -> None:
     )
 
     assert checked, "the pinned case does not meet the law's premise"
+
+
+def test_bindings_read_the_block_their_check_needs() -> None:
+    """Bindings are checked against resources only once an ingestion block
+    exists, so the op setting them is refused or not depending on that block:
+    it reads what creating the block writes."""
+    manifest = GraphManifest.from_dict(_doc(vertices=[_type("person")]))
+    create = _op(
+        {
+            "op": "add_resources",
+            "resources": [{"name": "feed", "pipeline": [{"vertex": "person"}]}],
+        }
+    )
+    wire = _op(
+        {
+            "op": "set_bindings",
+            "bindings": {
+                "connectors": [
+                    {"name": "files", "resource_name": "intake", "regex": "intake.*"}
+                ],
+                "resource_connector": [{"resource": "intake", "connector": "files"}],
+            },
+        }
+    )
+
+    assert any(
+        depends_on(read, write)
+        for read in op_reads(wire, manifest)
+        for write in op_slots(create, manifest)
+    )
+
+
+def test_a_retraction_reads_the_pair_it_retracts() -> None:
+    """An inverse declaration lapses with the edges of its pair, and retracting
+    a lapsed one is refused: the retraction reads what removing those edges
+    writes, even when the retracted relation has no edges of its own."""
+    manifest = GraphManifest.from_dict(
+        _doc(
+            vertices=[_type("person"), _type("company")],
+            edges=[_edge("person", "person", "knows")],
+            inverses=[{"relation": "known_by", "inverse": "knows"}],
+        )
+    )
+    retract = _op({"op": "retract_edge_inverses", "relations": ["known_by"]})
+    remove = _op({"op": "remove_vertices", "names": ["person"]})
+
+    assert any(
+        depends_on(read, write)
+        for read in op_reads(retract, manifest)
+        for write in op_slots(remove, manifest)
+    )
 
 
 # ── an op does not rely on what an independent op spills into its writes ───

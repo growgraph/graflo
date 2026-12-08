@@ -174,6 +174,10 @@ def _replace_identity_reads(
     reads: set[Slot] = set()
     for vertex, replacement in op.replacements.items():
         reads |= _key_field_reads(vertex, _identity_target_fields(replacement.to))
+        # Whether it drops a lookup key or an index depends on which exist, so
+        # one added beside it meets it here.
+        slot = vertex_slot(vertex)
+        reads |= {(*slot, "secondary"), (*slot, "index")}
     return reads
 
 

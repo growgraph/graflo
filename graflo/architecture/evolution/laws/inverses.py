@@ -306,9 +306,14 @@ def _retract_edge_inverses_reads(
     base: GraphManifest | None,
     aliases: RelationAliases | None,
 ) -> set[Slot]:
+    # A declaration lapses with the edges of its pair, and retracting a lapsed
+    # one is refused: it reads the edges and endpoints of both relations.
     reads: set[Slot] = set()
     for relation in op.relations:
-        reads |= _relation_endpoints(base, relation, aliases)
+        inverse = _declared_inverse(base, relation)
+        for name in {relation} if inverse is None else {relation, inverse}:
+            reads |= _relation_endpoints(base, name, aliases)
+            reads |= _relation_members(name, aliases)
     return reads
 
 

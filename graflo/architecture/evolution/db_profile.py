@@ -327,6 +327,53 @@ def apply_field_rename_to_db_profile(
     object.__setattr__(dpv, "vertices", new_dpv_vertices)
 
 
+def apply_field_removal_to_db_profile(
+    profile: DatabaseProfile,
+    removals: dict[str, set[str]],
+) -> None:
+    """Drop what *profile* holds for removed vertex fields.
+
+    ``removals`` maps each vertex name to the fields removed from it. Index
+    fields, stored names and defaults go; an index left with no field goes too.
+    Edge specs are left alone, as in :func:`apply_field_rename_to_db_profile`.
+    """
+    if not removals:
+        return
+
+    for vertex_name, indexes in list(profile.vertex_indexes.items()):
+        removed = removals.get(vertex_name, set())
+        if not removed:
+            continue
+        kept: list[Index] = []
+        for index in indexes:
+            fields = [field for field in index.fields if field not in removed]
+            if fields:
+                kept.append(index.model_copy(update={"fields": fields}))
+        profile.vertex_indexes[vertex_name] = kept
+
+    profile.vertex_property_names = {
+        vertex_name: {
+            logical: physical
+            for logical, physical in names.items()
+            if logical not in removals.get(vertex_name, set())
+        }
+        for vertex_name, names in profile.vertex_property_names.items()
+    }
+
+    dpv = profile.default_property_values
+    if dpv is None:
+        return
+    vertices = {
+        vertex_name: {
+            name: value
+            for name, value in props.items()
+            if name not in removals.get(vertex_name, set())
+        }
+        for vertex_name, props in dpv.vertices.items()
+    }
+    object.__setattr__(dpv, "vertices", vertices)
+
+
 def apply_relation_rename_to_db_profile(
     profile: DatabaseProfile, relation_renames: dict[str, str]
 ) -> None:
