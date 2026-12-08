@@ -561,15 +561,6 @@ def _edge_selector_reads(
 # ── reads: edges, addressed by relation name ────────────────────────────────
 
 
-@_reads_profile
-def _profile_part_reads(
-    op: ops.RemoveVertexIndexesOp | ops.RemoveSecondaryIdentitiesOp,
-    base: GraphManifest | None,
-    aliases: RelationAliases | None,
-) -> set[Slot]:
-    return set()
-
-
 #: The name spaces of a schema: every vertex, relation and relation-less edge.
 #: A read of one depends on every name beneath it (:func:`depends_on`).
 NAMESPACES: tuple[Slot, ...] = (("vertex",), ("relation",), ("edge",))

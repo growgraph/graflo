@@ -219,10 +219,16 @@ REGRESSIONS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
         _pinned([PERSON], [KNOWS], inverses=KNOWS_PAIR),
         {"op": "add_inverse_edges", "relations": ["knows"]},
     ),
+    # The edge has an attribute of the same name, indexed: an edge index names
+    # edge attributes, so removing the vertex's property leaves it alone.
     "remove_vertex_properties": (
         _pinned(
             [_v("person", "email")],
-            db_profile={"vertex_indexes": {"person": [{"fields": ["email"]}]}},
+            [{**KNOWS, "properties": ["email"]}],
+            db_profile={
+                "vertex_indexes": {"person": [{"fields": ["email"]}]},
+                "edge_specs": [{**KNOWS, "indexes": [{"fields": ["email"]}]}],
+            },
         ),
         {"op": "remove_vertex_properties", "removals": {"person": ["email"]}},
     ),

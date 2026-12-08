@@ -28,6 +28,7 @@ from graflo.architecture.evolution.footprint import (
     depends_on,
     op_reads,
     op_slots,
+    ops_independent,
 )
 from graflo.architecture.evolution.hashing import manifest_hash
 from graflo.architecture.evolution.inverse import invert_op
@@ -343,6 +344,136 @@ def test_a_pinned_op_depends_only_on_what_it_reads(case) -> None:
     )
 
     assert checked, "the pinned case does not meet the law's premise"
+
+
+# ── an op does not rely on what an independent op spills into its writes ───
+
+
+def _spill_is_guarded(
+    manifest: GraphManifest, op: ManifestOp, other: ManifestOp
+) -> bool:
+    """*op* ignores what an independent *other* changed in its writes; ``False`` if no case.
+
+    *other* writes nothing under *op*'s writes but can still change content
+    there that names a slot it writes: removing a type drops a relation field's
+    entry for the edge it removes. That is the case the read-frame law skips.
+    An op that relied on such content would read the slot it names, so the two
+    would not be independent (guarded spill). So *op* is refused in both
+    manifests or in neither, and within its writes it commutes with *other*.
+    """
+    if not ops_independent(op, other, manifest):
+        return False
+    writes = op_slots(op, manifest)
+    elsewhere = _apply(manifest, [other])
+    if elsewhere is None:
+        return False
+    if _under(writes, slot_contents(manifest)) == _under(
+        writes, slot_contents(elsewhere)
+    ):
+        return False
+
+    here, there = _apply(manifest, [op]), _apply(elsewhere, [op])
+
+    assert (here is None) == (there is None), (
+        f"{op.op} is refused in one manifest only, after {other.op} changed "
+        "what it writes"
+    )
+    if here is not None and there is not None:
+        then_other = _apply(here, [other])
+        assert then_other is not None, f"{other.op} is refused after {op.op} only"
+        assert _under(writes, slot_contents(there)) == _under(
+            writes, slot_contents(then_other)
+        ), f"{op.op} relies on what {other.op} changed in its writes"
+    return True
+
+
+#: A property added to one edge of a relation, beside a type removal that drops
+#: another edge of it, which has a property of that name and another type: the
+#: relation's field entry for the dropped edge changes, and the op ignores it.
+PROPERTY_BESIDE_A_DROPPED_EDGE_OF_ITS_RELATION = (
+    _doc(
+        vertices=[_type("person", "note"), _type("company", "note")],
+        edges=[
+            _edge("person", "person", "knows"),
+            _edge(
+                "company",
+                "person",
+                "knows",
+                properties=[{"name": "note", "type": "INT"}],
+            ),
+        ],
+    ),
+    {
+        "op": "add_edge_properties",
+        "per_edge": [
+            {
+                **_edge("person", "person", "knows"),
+                "properties": [{"name": "note", "type": "STRING"}],
+            }
+        ],
+    },
+    {"op": "remove_vertices", "names": ["company"]},
+)
+#: An index added beside a field removal that drops another index of the type.
+INDEX_BESIDE_A_REMOVED_FIELD = (
+    _doc(
+        vertices=[_type("person", "since", "email")],
+        db_profile={"vertex_indexes": {"person": [{"fields": ["since"]}]}},
+    ),
+    {"op": "add_vertex_indexes", "indexes": {"person": [{"fields": ["email"]}]}},
+    {"op": "remove_vertex_properties", "removals": {"person": ["since"]}},
+)
+#: A type's parents set beside the removal of its old parent, which drops it
+#: from the parents the op replaces.
+PARENTS_BESIDE_A_REMOVED_PARENT = (
+    _doc(
+        vertices=[
+            _type("company"),
+            _type("agent"),
+            _type("person", subclass_of=[{"vertex": "company"}]),
+        ]
+    ),
+    {"op": "set_vertex_subclass_of", "subclass_of": {"person": [{"vertex": "agent"}]}},
+    {"op": "remove_vertices", "names": ["company"]},
+)
+
+
+@pytest.mark.parametrize("scope", MERGE_SCOPES)
+@LAWS
+@given(data=st.data())
+def test_an_op_ignores_what_an_independent_op_spills_into_its_writes(
+    scope, data
+) -> None:
+    """A change spilled into an op's writes by an op it is independent of is
+    one the op does not rely on."""
+    manifest, a, b = data.draw(_two_ops(scope))
+    spilled = sum(
+        _spill_is_guarded(manifest, op, other) for op, other in ((a, b), (b, a))
+    )
+    if currently_in_test_context():
+        event(f"orders with spill={spilled}")
+
+
+@pytest.mark.parametrize(
+    "case",
+    _cases(
+        (
+            "property beside a dropped edge of its relation",
+            PROPERTY_BESIDE_A_DROPPED_EDGE_OF_ITS_RELATION,
+        ),
+        ("index beside a removed field", INDEX_BESIDE_A_REMOVED_FIELD),
+        ("parents beside a removed parent", PARENTS_BESIDE_A_REMOVED_PARENT),
+    ),
+)
+def test_a_pinned_op_ignores_what_an_independent_op_spills_into_its_writes(
+    case,
+) -> None:
+    manifest, payload, other = case
+    spilled = _spill_is_guarded(
+        GraphManifest.from_dict(manifest), _op(payload), _op(other)
+    )
+
+    assert spilled, "the pinned case does not meet the law's premise"
 
 
 # ── a split op's pieces ─────────────────────────────────────────────────────

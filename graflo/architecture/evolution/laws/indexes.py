@@ -14,7 +14,6 @@ from ..footprint import (
     RelationAliases,
     Slot,
     _edge_triple_writes,
-    _profile_part_reads,
     _reads_profile,
     field_slot,
     relation_slot,
@@ -39,6 +38,22 @@ def _vertex_indexes_writes(
     base: GraphManifest | None,
 ) -> set[Slot]:
     return {(*vertex_slot(vertex), "index") for vertex in op.indexes}
+
+
+@_reads_profile
+@_reads_profile
+def _remove_vertex_indexes_reads(
+    op: ops.RemoveVertexIndexesOp,
+    base: GraphManifest | None,
+    aliases: RelationAliases | None,
+) -> set[Slot]:
+    """The fields each index is on: removing one of them rewrites the index."""
+    return {
+        field_slot(vertex, field)
+        for vertex, indexes in op.indexes.items()
+        for fields in indexes
+        for field in fields
+    }
 
 
 @_reads_profile
@@ -409,7 +424,7 @@ register(
     ops.RemoveVertexIndexesOp,
     apply=apply_remove_vertex_indexes,
     writes=_vertex_indexes_writes,
-    reads=_profile_part_reads,
+    reads=_remove_vertex_indexes_reads,
     invert=_invert_remove_vertex_indexes,
     split=(("indexes", "keys"),),
 )

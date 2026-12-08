@@ -16,7 +16,6 @@ from ..footprint import (
     RelationAliases,
     Slot,
     _edge_triple_writes,
-    _profile_part_reads,
     _reads_profile,
     field_slot,
     relation_slot,
@@ -94,6 +93,37 @@ def _remove_secondary_identities_writes(
         for vertex in op.removals
         for part in ("secondary", "index")
     }
+
+
+@_reads_profile
+def _remove_secondary_identities_reads(
+    op: ops.RemoveSecondaryIdentitiesOp,
+    base: GraphManifest | None,
+    aliases: RelationAliases | None,
+) -> set[Slot]:
+    """The fields of each key withdrawn: a property a key names cannot be removed.
+
+    A key addressed by name is resolved against *base*.
+    """
+    vertices = _vertices(base) if base is not None else {}
+    reads: set[Slot] = set()
+    for name, selectors in op.removals.items():
+        vertex = vertices.get(name)
+        for selector in selectors:
+            if isinstance(selector, list):
+                fields = set(selector)
+            elif vertex is None:
+                continue
+            else:
+                count = len(vertex.secondary_identities)
+                fields = {
+                    field
+                    for entry in vertex.secondary_identities
+                    if _matches_selector(entry, selector, count)
+                    for field in entry.fields
+                }
+            reads |= {field_slot(name, field) for field in fields}
+    return reads
 
 
 _ENDPOINT_TOKENS = frozenset({"source", "target", "relation"})
@@ -924,7 +954,7 @@ register(
     ops.RemoveSecondaryIdentitiesOp,
     apply=apply_remove_secondary_identities,
     writes=_remove_secondary_identities_writes,
-    reads=_profile_part_reads,
+    reads=_remove_secondary_identities_reads,
     invert=_invert_remove_secondary_identities,
     split=(("removals", "keys"),),
 )

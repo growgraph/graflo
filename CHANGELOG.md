@@ -102,6 +102,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Removing a type or an edge declares the resources and bindings its source pruning may drop, so it conflicts with a bindings edit for a resource it reaches.
 - An edge step that takes its relation from the data depends on every relation: any relation change conflicts with adding or editing its resource.
 - A three-way merge raises `FootprintError` when an op changes a resource or the bindings outside its declared footprint, instead of returning an order-dependent result.
+- Removing a vertex index or a secondary identity depends on the fields it is on, so it conflicts with removing one of those fields on the other side instead of merging in an order-dependent way.
+- Removing a vertex property no longer drops edge-index fields of the same name on the edges of that vertex: an edge index names edge attributes only.
 
 ## [1.30.0]
 

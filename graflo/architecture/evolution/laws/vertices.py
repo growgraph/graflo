@@ -496,20 +496,7 @@ def apply_remove_vertex_properties(
             if fields:
                 updated_indexes.append(index.model_copy(update={"fields": fields}))
         schema.db_profile.vertex_indexes[vertex_name] = updated_indexes
-
-    for edge_spec in schema.db_profile.edge_specs:
-        updated_indexes = []
-        for index in edge_spec.indexes:
-            fields = list(index.fields)
-            source_removals = removals.get(edge_spec.source, set())
-            target_removals = removals.get(edge_spec.target, set())
-            if source_removals:
-                fields = [field for field in fields if field not in source_removals]
-            if target_removals:
-                fields = [field for field in fields if field not in target_removals]
-            if fields:
-                updated_indexes.append(index.model_copy(update={"fields": fields}))
-        edge_spec.indexes = updated_indexes
+    # Edge indexes name edge attributes, never an endpoint's properties.
 
     schema.db_profile = _revalidate_db_profile(schema.db_profile)
     schema.finish_init()

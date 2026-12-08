@@ -28,7 +28,7 @@ import json
 import re
 import tempfile
 from collections.abc import Collection
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 import pytest
 from hypothesis import HealthCheck, Phase, assume, event, given, settings
@@ -50,6 +50,7 @@ from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import footprint
 from graflo.architecture.evolution.apply import apply_evolution
 from graflo.architecture.evolution.autogenerate import (
+    RenameHints,
     diff_manifests,
     diff_manifests_verified,
 )
@@ -64,7 +65,15 @@ from graflo.architecture.evolution.commit import (
     build_revert_commit,
     build_root_commit,
 )
-from graflo.architecture.evolution.footprint import op_reads, op_slots, ops_independent
+from graflo.architecture.evolution.footprint import (
+    Slot,
+    covers,
+    depends_on,
+    op_reads,
+    op_slots,
+    ops_independent,
+    relation_aliases,
+)
 from graflo.architecture.evolution.hashing import manifest_hash, stable_hash
 from graflo.architecture.evolution.history import (
     FileCommitStore,
@@ -1399,10 +1408,16 @@ def _outcome(manifest: GraphManifest, ops: list[ManifestOp]) -> str:
 
 
 def _merge_outcome(
-    base: GraphManifest, left: GraphManifest, right: GraphManifest
+    base: GraphManifest,
+    left: GraphManifest,
+    right: GraphManifest,
+    left_hints: RenameHints | None = None,
+    right_hints: RenameHints | None = None,
 ) -> tuple[str, Any]:
     try:
-        merged, result = merge_three_way(base, left, right)
+        merged, result = merge_three_way(
+            base, left, right, left_hints=left_hints, right_hints=right_hints
+        )
     except MergeError:
         return ("error", None)
     if merged is None:
@@ -1885,6 +1900,29 @@ INDEX_OVER_A_WITHDRAWN_KEY = (
     ),
 )
 
+#: A property removal, and the removal of an index on it: the property's
+#: removal rewrites the index, so the index is gone in one order only.
+INDEX_ON_A_REMOVED_FIELD = (
+    GraphManifest.from_dict(
+        _doc(
+            vertices=[_type("person", "since")],
+            db_profile={"vertex_indexes": {"person": [{"fields": ["since"]}]}},
+        )
+    ),
+    op_from_dict({"op": "remove_vertex_properties", "removals": {"person": ["since"]}}),
+    op_from_dict({"op": "remove_vertex_indexes", "indexes": {"person": [["since"]]}}),
+)
+
+#: A property removal, and the withdrawal of a key on it: the property cannot go
+#: while the key names it.
+KEY_ON_A_REMOVED_FIELD = (
+    GraphManifest.from_dict(_doc(vertices=[_EMAIL_KEYED])),
+    op_from_dict({"op": "remove_vertex_properties", "removals": {"person": ["email"]}}),
+    op_from_dict(
+        {"op": "remove_secondary_identities", "removals": {"person": ["email_key"]}}
+    ),
+)
+
 #: Bindings wiring a resource the manifest lacks, and an unrelated removal.
 BINDINGS_BESIDE_A_REMOVAL = (
     GraphManifest.from_dict(
@@ -2187,6 +2225,8 @@ def test_independent_ops_commute(scope, data) -> None:
             CANONICALIZED_OVER_A_REMOVED_RELATION,
         ),
         ("pinned beside a new step", PINNED_BESIDE_A_NEW_STEP),
+        ("index on a removed field", INDEX_ON_A_REMOVED_FIELD),
+        ("key on a removed field", KEY_ON_A_REMOVED_FIELD),
     ),
 )
 def test_pinned_independent_ops_commute(case) -> None:
@@ -2257,6 +2297,8 @@ def test_merge_does_not_depend_on_which_side_is_left(scope, data) -> None:
         ("profile over a removed edge", PROFILE_OVER_A_REMOVED_EDGE),
         ("bindings beside a removal", BINDINGS_BESIDE_A_REMOVAL),
         ("two cascades into one pipeline", TWO_CASCADES_INTO_ONE_PIPELINE),
+        ("index on a removed field", INDEX_ON_A_REMOVED_FIELD),
+        ("key on a removed field", KEY_ON_A_REMOVED_FIELD),
     ),
 )
 def test_pinned_merge_does_not_depend_on_which_side_is_left(case) -> None:
@@ -2274,12 +2316,21 @@ def _clean_merge_loses_nothing(
     agreement and is already in both. A merge that is clean and fails this
     dropped something.
     """
-    base, left, right = _two_branches(case)
-    left_ops, left_residue = diff_manifests_verified(base, left)
-    right_ops, right_residue = diff_manifests_verified(base, right)
+    _merge_loses_nothing(*_two_branches(case))
+
+
+def _merge_loses_nothing(
+    base: GraphManifest,
+    left: GraphManifest,
+    right: GraphManifest,
+    left_hints: RenameHints | None = None,
+    right_hints: RenameHints | None = None,
+) -> None:
+    left_ops, left_residue = diff_manifests_verified(base, left, hints=left_hints)
+    right_ops, right_residue = diff_manifests_verified(base, right, hints=right_hints)
     # A change no op expresses cannot be merged, and the merge says so.
     assume(not left_residue and not right_residue)
-    kind, merged_hash = _merge_outcome(base, left, right)
+    kind, merged_hash = _merge_outcome(base, left, right, left_hints, right_hints)
     assert kind != "error", "two expressible descendants must merge or conflict"
     assume(kind == "clean")
 
@@ -2313,6 +2364,186 @@ def test_a_clean_merge_loses_neither_side(scope, data) -> None:
 )
 def test_a_pinned_clean_merge_loses_neither_side(case) -> None:
     _holds(_clean_merge_loses_nothing, case)
+
+
+# ── several ops per side ────────────────────────────────────────────────────
+#
+# The merge judges every op of a side by its footprint against the base, but a
+# side's second op applies to the state its first op produced. The laws above
+# draw one op per side, where the two coincide; these draw a sequence per side.
+
+#: A base, and the ops each side applied to it in turn.
+TwoSequences = tuple[GraphManifest, list[ManifestOp], list[ManifestOp]]
+
+
+def _draw_sequence(
+    draw: st.DrawFn, manifest: GraphManifest, without: Collection[str]
+) -> list[ManifestOp]:
+    current, sequence = manifest, []
+    for _ in range(draw(st.integers(min_value=1, max_value=3))):
+        op = draw(ops_for(current, without=without))
+        following = _apply(current, [op])
+        assume(following is not None)
+        assert following is not None
+        current = following
+        sequence.append(op)
+    return sequence
+
+
+@st.composite
+def manifest_and_two_sequences(
+    draw: st.DrawFn,
+    blocks: bool = True,
+    extras: bool = True,
+    without: Collection[str] = (),
+) -> TwoSequences:
+    """One base and two branches, each one to three ops long.
+
+    Each op is drawn against its own side's state after the ops before it, as
+    in :func:`manifest_and_sequence`; the two sides share only the base.
+    """
+    manifest = draw(manifests(blocks=blocks, extras=extras))
+    left = _draw_sequence(draw, manifest, without)
+    return manifest, left, _draw_sequence(draw, manifest, without)
+
+
+def _two_sequences(
+    scope: str, without: Collection[str] = ()
+) -> st.SearchStrategy[TwoSequences]:
+    reach = SCOPES[scope]
+    return manifest_and_two_sequences(
+        blocks=reach["blocks"], extras=reach["extras"], without=without
+    )
+
+
+def _side(
+    base: GraphManifest, sequence: list[ManifestOp]
+) -> tuple[GraphManifest, RenameHints]:
+    """A side's state, and its renames as the hints a tracked merge reads."""
+    state = _apply(base, sequence)
+    assert state is not None, "a drawn sequence applies"
+    if currently_in_test_context():
+        event(f"ops on a side={len(sequence)}")
+    return state, RenameHints.from_ops(sequence, base=base)
+
+
+def _sides(
+    case: TwoSequences,
+) -> tuple[GraphManifest, GraphManifest, RenameHints, GraphManifest, RenameHints]:
+    base, left_sequence, right_sequence = case
+    return base, *_side(base, left_sequence), *_side(base, right_sequence)
+
+
+def _sequences_merge_symmetrically(case: TwoSequences) -> None:
+    base, left, left_hints, right, right_hints = _sides(case)
+
+    assert _merge_outcome(base, left, right, left_hints, right_hints) == (
+        _merge_outcome(base, right, left, right_hints, left_hints)
+    )
+
+
+@pytest.mark.parametrize("scope", MERGE_SCOPES)
+@LAWS
+@given(data=st.data())
+def test_a_merge_of_sequences_does_not_depend_on_which_side_is_left(
+    scope, data
+) -> None:
+    _sequences_merge_symmetrically(data.draw(_two_sequences(scope)))
+
+
+@pytest.mark.parametrize("scope", MERGE_SCOPES)
+@LAWS
+@given(data=st.data())
+def test_a_clean_merge_of_sequences_loses_neither_side(scope, data) -> None:
+    base, left, left_hints, right, right_hints = _sides(
+        data.draw(_two_sequences(scope, CLEAN_MERGE_WITHOUT))
+    )
+    _merge_loses_nothing(base, left, right, left_hints, right_hints)
+
+
+class _Footprint(NamedTuple):
+    writes: frozenset[Slot]
+    reads: frozenset[Slot]
+
+
+def _meets(one: _Footprint, other: _Footprint) -> bool:
+    """Whether the writes meet, or either side writes what the other reads."""
+    if any(covers(a, b) or covers(b, a) for a in one.writes for b in other.writes):
+        return True
+    return any(
+        depends_on(read, written)
+        for reader, writer in ((one, other), (other, one))
+        for read in reader.reads
+        for written in writer.writes
+    )
+
+
+def _as_merged(
+    base: GraphManifest, state: GraphManifest, hints: RenameHints
+) -> list[ManifestOp]:
+    """A side's ops as the merge takes them: its diff from the base, split by slot."""
+    found, residue = diff_manifests_verified(base, state, hints=hints)
+    assume(not residue)
+    return [piece for op in found for piece in split_by_slot(op)]
+
+
+def _real_footprints(base: GraphManifest, side: list[ManifestOp]) -> list[_Footprint]:
+    """Each op's footprint at the state it applies to: after the ops before it."""
+    current: GraphManifest | None = base
+    found = []
+    for op in side:
+        assert current is not None, "a verified diff replays"
+        found.append(
+            _Footprint(
+                frozenset(op_slots(op, current)), frozenset(op_reads(op, current))
+            )
+        )
+        current = _apply(current, [op])
+    return found
+
+
+def _base_footprint(base: GraphManifest, side: list[ManifestOp]) -> _Footprint:
+    """A side's footprint as the merge takes it: every op's, against the base."""
+    aliases = relation_aliases(side)
+    return _Footprint(
+        frozenset(slot for op in side for slot in op_slots(op, base)),
+        frozenset(slot for op in side for slot in op_reads(op, base, aliases)),
+    )
+
+
+def _footprints_lift(case: TwoSequences) -> None:
+    """What a side's op meets where it runs, the side's footprint at the base meets.
+
+    The merge decides whether two sides collide from footprints taken against
+    the base, each side's reads translated through the relations its own
+    renames introduced (:func:`relation_aliases`). A side's later op runs on the
+    state its earlier ops left, where its footprint can differ: a rename moves
+    what the next op's cascade reaches. The judgement is sound while every such
+    difference stays inside the side's footprint at the base, as seen from the
+    other side. Checked against each of the other side's ops where it really
+    runs, and against that side's footprint at the base: together they carry a
+    collision of two ops at their real states to a collision of the two sides
+    at the base, which is what the merge reports.
+    """
+    base, left, left_hints, right, right_hints = _sides(case)
+    sides = [_as_merged(base, left, left_hints), _as_merged(base, right, right_hints)]
+    real = [_real_footprints(base, side) for side in sides]
+    at_base = [_base_footprint(base, side) for side in sides]
+    for this, other in ((0, 1), (1, 0)):
+        for op, where_it_runs in zip(sides[this], real[this]):
+            for probe in [at_base[other], *real[other]]:
+                if _meets(where_it_runs, probe):
+                    assert _meets(at_base[this], probe), (
+                        f"{op.op} meets the other side where it runs, "
+                        "but its side's footprint at the base does not"
+                    )
+
+
+@pytest.mark.parametrize("scope", MERGE_SCOPES)
+@LAWS
+@given(data=st.data())
+def test_footprints_taken_at_the_base_hold_for_a_sides_later_ops(scope, data) -> None:
+    _footprints_lift(data.draw(_two_sequences(scope)))
 
 
 # ── a decision is local ─────────────────────────────────────────────────────
