@@ -15,7 +15,6 @@ from graflo.architecture.schema.edge import (
     Edge,
     EdgeConfig,
     SuperProperty,
-    remap_inverses,
 )
 from graflo.architecture.schema.hierarchy import Hierarchy, spliced_superproperties
 from graflo.architecture.schema.vertex import (
@@ -35,8 +34,6 @@ from ..apply import (
 )
 from ..db_profile import (
     apply_edge_id_removal_to_db_profile,
-    apply_relation_rename_to_db_profile,
-    apply_vertex_rename_to_db_profile,
     retain_native_inverses,
 )
 from ..footprint import (
@@ -54,14 +51,11 @@ from ..footprint import (
     wired_resources,
 )
 from ..ops import EdgeSelector
-from ..pipeline_fold import revised
+from ..references import Context, Renames, renamed
 from ..refusal_subjects import edges as edge_subjects
 from ..refusal_subjects import names as name_subjects
 from ..refusal_subjects import prop_subject
 from ..rewrite import (
-    renamed_extra_weights,
-    renamed_infer_specs,
-    rewrite_entity_names_in_pipeline,
     rewrite_remove_edge_ids_in_pipeline,
 )
 from ..source_pruning import prune_sources_for_removed
@@ -262,171 +256,22 @@ def _profile(manifest: GraphManifest) -> Any:
     return None if schema is None else schema.db_profile
 
 
-def _apply_rename_entities(
-    manifest: GraphManifest,
-    *,
-    vertex_map: dict[str, str] | None = None,
-    edge_map: dict[str, str] | None = None,
-    resource_map: dict[str, str] | None = None,
-) -> None:
+def _apply_renames(manifest: GraphManifest, renames: Renames) -> None:
     """Rename vertices, relations and resources wherever the manifest names them, in place.
 
-    The schema (vertices, their superclasses, ``force_types``, edges, their
-    superproperties, declared inverses), the database profile, every
-    resource (its name, pipeline, inferred-edge specs and extra weights) and
-    the bindings that wire resources. The renamed blocks are validated as a
-    manifest before they replace the old ones.
+    Where each name sits is declared once (:mod:`..references`), so the
+    schema, the database profile, every resource and the bindings follow. A
+    router is rerouted against the schema's classes before the rename. The
+    renamed blocks are validated as a manifest before they replace the old
+    ones.
     """
-    vertex_map = vertex_map or {}
-    edge_map = edge_map or {}
-    resource_map = resource_map or {}
-
-    def vertex_name(name: str) -> str:
-        return vertex_map.get(name, name)
-
-    def edge_name(name: str) -> str:
-        return edge_map.get(name, name)
-
-    def resource_name(name: str) -> str:
-        return resource_map.get(name, name)
-
+    if not any(renames.values()):
+        return
     schema = manifest.graph_schema
-    new_schema = schema
-    if schema is not None:
-        vertex_config = schema.core_schema.vertex_config
-        vertices = [
-            revised(
-                vertex,
-                name=vertex_name(vertex.name),
-                # A local superclass is named like any other reference.
-                subclass_of=[
-                    parent
-                    if parent.vertex is None
-                    else revised(parent, vertex=vertex_name(parent.vertex))
-                    for parent in vertex.subclass_of
-                ],
-            )
-            for vertex in vertex_config.vertices
-        ]
-        edge_config = schema.core_schema.edge_config
-        inverses, symmetric = list(edge_config.inverses), list(edge_config.symmetric)
-        if edge_map and (inverses or symmetric):
-            inverses, symmetric = remap_inverses(
-                inverses, symmetric, edge_map, kind="rename_relations"
-            )
-        edges = [
-            revised(
-                edge,
-                source=vertex_name(edge.source),
-                target=vertex_name(edge.target),
-                relation=None if edge.relation is None else edge_name(edge.relation),
-                # A local superproperty names an edge by its id.
-                subproperty_of=[
-                    parent
-                    if parent.edge is None
-                    else revised(
-                        parent,
-                        edge=revised(
-                            parent.edge,
-                            source=vertex_name(parent.edge.source),
-                            target=vertex_name(parent.edge.target),
-                            relation=None
-                            if parent.edge.relation is None
-                            else edge_name(parent.edge.relation),
-                        ),
-                    )
-                    for parent in edge.subproperty_of
-                ],
-            )
-            for edge in edge_config.edges
-        ]
-        db_profile = schema.db_profile
-        if vertex_map or edge_map:
-            if vertex_map:
-                apply_vertex_rename_to_db_profile(db_profile, vertex_map)
-            if edge_map:
-                apply_relation_rename_to_db_profile(db_profile, edge_map)
-            db_profile = _revalidate_db_profile(db_profile)
-        new_schema = revised(
-            schema,
-            core_schema=revised(
-                schema.core_schema,
-                vertex_config=revised(
-                    vertex_config,
-                    vertices=vertices,
-                    force_types={
-                        vertex_name(name): value
-                        for name, value in vertex_config.force_types.items()
-                    },
-                ),
-                edge_config=revised(
-                    edge_config, edges=edges, inverses=inverses, symmetric=symmetric
-                ),
-            ),
-            db_profile=db_profile,
-        )
-
-    ingestion = manifest.ingestion_model
-    new_ingestion = ingestion
-    if ingestion is not None:
-        declared = (
-            set(schema.core_schema.vertex_config.vertex_set)
-            if schema is not None
-            else None
-        )
-        new_ingestion = revised(
-            ingestion,
-            resources=[
-                revised(
-                    resource,
-                    name=resource_name(resource.name),
-                    pipeline=rewrite_entity_names_in_pipeline(
-                        resource.pipeline,
-                        vertices=vertex_map,
-                        edges=edge_map,
-                        declared=declared,
-                    ),
-                    infer_edge_only=renamed_infer_specs(
-                        resource.infer_edge_only, vertex_name, edge_name
-                    ),
-                    infer_edge_except=renamed_infer_specs(
-                        resource.infer_edge_except, vertex_name, edge_name
-                    ),
-                    extra_weights=renamed_extra_weights(
-                        resource.extra_weights, vertex_name, edge_name
-                    ),
-                )
-                for resource in ingestion.resources
-            ],
-        )
-
-    bindings = manifest.bindings
-    new_bindings = bindings
-    if bindings is not None:
-        new_bindings = revised(
-            bindings,
-            connectors=[
-                connector
-                if connector.resource_name is None
-                else revised(
-                    connector, resource_name=resource_name(connector.resource_name)
-                )
-                for connector in bindings.connectors
-            ],
-            resource_connector=[
-                {**row, "resource": resource_name(row["resource"])}
-                if isinstance(row, dict)
-                else revised(row, resource=resource_name(row.resource))
-                for row in bindings.resource_connector
-            ],
-        )
-
-    updated = revised(
-        manifest,
-        graph_schema=new_schema,
-        ingestion_model=new_ingestion,
-        bindings=new_bindings,
+    declared = (
+        set(schema.core_schema.vertex_config.vertex_set) if schema is not None else None
     )
+    updated = renamed(manifest, renames, Context(declared=declared))
     manifest.graph_schema = updated.graph_schema
     manifest.ingestion_model = updated.ingestion_model
     manifest.bindings = updated.bindings

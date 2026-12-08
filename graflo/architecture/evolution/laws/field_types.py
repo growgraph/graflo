@@ -14,6 +14,7 @@ from ..footprint import (
     edge_field_slot,
     field_slot,
     relation_slot,
+    vertex_slot,
 )
 from ..ops import ChangeFieldTypesOp, FieldTypeSpec
 from ..physical import _assert_supported
@@ -45,7 +46,8 @@ def _change_field_types_reads(
     base: GraphManifest | None,
     aliases: RelationAliases | None,
 ) -> set[Slot]:
-    reads: set[Slot] = set()
+    # A field that keys its vertex may not become a list.
+    reads: set[Slot] = {(*vertex_slot(name), "identity") for name in op.vertices}
     for relation in op.edges:
         reads |= _relation_endpoints(base, relation, aliases)
         reads |= _relation_members(relation, aliases)

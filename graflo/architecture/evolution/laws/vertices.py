@@ -61,12 +61,11 @@ from ..ops import (
 )
 from ..ops.accept import accepts
 from ..pipeline_fold import revised
+from ..references import Kind, renamed
 from ..refusal_subjects import names, prop_subject
 from ..refusal_subjects import names as name_subjects
 from ..rewrite import (
     pipeline_mentions_any_vertex,
-    renamed_extra_weights,
-    renamed_infer_specs,
     rewrite_remove_vertex_properties_in_pipeline,
     rewrite_remove_vertices_in_pipeline,
     rewrite_vertex_field_names_in_pipeline,
@@ -75,7 +74,7 @@ from ..rewrite import (
 from ..source_pruning import prune_sources_for_removed
 from . import register
 from ._shared import (
-    _apply_rename_entities,
+    _apply_renames,
     _cascading,
     _describe_merge_impact,
     _drop_dead_resources,
@@ -280,29 +279,25 @@ def _build_merged_vertex_config(
 def _rewrite_ingestion_for_merge(
     im: IngestionModel, mapping: dict[str, str], *, declared: Collection[str]
 ) -> None:
-    from graflo.architecture.contract.ingestion.resource import Resource
+    """Fold the merged vertices into one name across every resource.
 
-    def vertex_name(name: str) -> str:
-        return mapping.get(name, name)
-
-    def same(name: str) -> str:
-        return name
-
-    new_resources: list[Resource] = [
-        revised(
-            r,
-            pipeline=rewrite_vertex_names_in_pipeline(
-                r.pipeline, mapping, declared=declared
+    The pipeline folds by :func:`rewrite_vertex_names_in_pipeline` (a router
+    may split or go); every other place a resource names a vertex is renamed.
+    """
+    table = {Kind.VERTEX: mapping}
+    im.resources = [
+        renamed(
+            revised(
+                r,
+                pipeline=rewrite_vertex_names_in_pipeline(
+                    r.pipeline, mapping, declared=declared
+                ),
             ),
-            infer_edge_only=renamed_infer_specs(r.infer_edge_only, vertex_name, same),
-            infer_edge_except=renamed_infer_specs(
-                r.infer_edge_except, vertex_name, same
-            ),
-            extra_weights=renamed_extra_weights(r.extra_weights, vertex_name, same),
+            table,
+            skip=("pipeline",),
         )
         for r in im.resources
     ]
-    im.resources = new_resources
 
 
 def apply_merge_vertices(
@@ -540,7 +535,7 @@ def _rename_vertices_inplace(
     with a merge must use :func:`apply_rename_vertices`; a whole vocabulary map
     applies atomically through :func:`apply_canonicalize`.
     """
-    _apply_rename_entities(manifest, vertex_map=vertex_map)
+    _apply_renames(manifest, {Kind.VERTEX: vertex_map})
 
 
 def apply_rename_vertices(manifest: GraphManifest, op: RenameVerticesOp) -> None:
@@ -901,11 +896,24 @@ register(
 )
 
 
+def _remove_vertex_properties_reads(
+    op: RemoveVertexPropertiesOp,
+    base: GraphManifest | None,
+    aliases: RelationAliases | None,
+) -> set[Slot]:
+    """The keys a removal is refused against: each vertex's identity planes."""
+    return {
+        (*vertex_slot(name), part)
+        for name in op.removals
+        for part in ("identity", "secondary")
+    }
+
+
 register(
     ops.RemoveVertexPropertiesOp,
     apply=apply_remove_vertex_properties,
     writes=_remove_vertex_properties_writes,
-    reads=_reads_nothing,
+    reads=_remove_vertex_properties_reads,
     invert=_invert_remove_vertex_properties,
     split=(("removals", "entries"),),
     rewrites_ingestion=True,

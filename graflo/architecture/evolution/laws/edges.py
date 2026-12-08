@@ -63,6 +63,7 @@ from ..ops import (
     RetargetEdgesOp,
     SetEdgeDirectedOp,
 )
+from ..references import Kind
 from ..refusal_subjects import edge_subject, edges, names, prop_subject
 from ..refusal_subjects import edges as edge_subjects
 from ..refusal_subjects import names as name_subjects
@@ -73,7 +74,7 @@ from ..rewrite import (
 from ..source_pruning import prune_sources_for_removed
 from . import register
 from ._shared import (
-    _apply_rename_entities,
+    _apply_renames,
     _cascading,
     _clear_stranded_flags,
     _drop_dead_resources,
@@ -101,12 +102,12 @@ def _rename_relations_inplace(
     Internal entry point for :func:`apply_merge_edges`, which merges *by* mapping
     several relations onto one and so is deliberately non-injective.
     """
-    # `_apply_rename_entities` already rewrites the db_profile relation keys, and it
+    # `_apply_renames` already rewrites the db_profile relation keys, and it
     # replaces `manifest.graph_schema` wholesale — so the profile must not be renamed
     # a second time here (a chained map like {r1: r2, r2: r3} would merge with
     # itself and take the profile to r3 while the schema stopped at r2), and the
     # schema has to be re-read afterwards rather than captured before.
-    _apply_rename_entities(manifest, edge_map=relation_map)
+    _apply_renames(manifest, {Kind.RELATION: relation_map})
     schema = manifest.graph_schema
     if schema is None:
         return

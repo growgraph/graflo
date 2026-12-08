@@ -15,9 +15,9 @@ from functools import partial
 from typing import Any
 
 from graflo.architecture.contract.ingestion.resource import (
-    EdgeInferSpec,
     ResourceExtraWeightEntry,
     iter_steps,
+    pipeline_find_selectors,
     role_reach,
 )
 from graflo.architecture.contract.ingestion.steps import (
@@ -32,6 +32,7 @@ from graflo.architecture.contract.ingestion.steps import (
 from graflo.architecture.refusal import OpRefusal
 
 from .pipeline_fold import Scope, StepResult, fold_pipeline, revised
+from .references import Context, Kind, renamed
 from .refusal_subjects import edge_subject, names, prop_subject
 
 logger = logging.getLogger(__name__)
@@ -141,29 +142,6 @@ def rewrite_extra_weights_vertex_field_names(
     ]
 
 
-def renamed_weight_names(
-    weights: Sequence[Any], vertex_name: Callable[[str], str]
-) -> list[Any]:
-    """*weights* with each ``name`` renamed.
-
-    ``Weight.name`` on an edge step is a *vertex* name — it selects which endpoint's
-    observation columns the weight reads — and ``collect_vertex_names_from_pipeline``
-    counts it as a vertex reference. Missing it leaves a pipeline pointing at a type
-    the schema no longer has.
-    """
-    from graflo.architecture.graph_types import Weight
-
-    out: list[Any] = []
-    for weight in weights:
-        if isinstance(weight, dict) and isinstance(weight.get("name"), str):
-            out.append({**weight, "name": vertex_name(weight["name"])})
-        elif isinstance(weight, Weight) and isinstance(weight.name, str):
-            out.append(revised(weight, name=vertex_name(weight.name)))
-        else:
-            out.append(weight)
-    return out
-
-
 # --- selectors ----------------------------------------------------------------
 
 
@@ -189,19 +167,6 @@ def _renamed_selector(selector: Any, vertex_name: Callable[[str], str]) -> Any:
             )
         out[new] = plain
     return out
-
-
-def _selector_classes_renamed(
-    intent: EdgeIntent, vertex_name: Callable[[str], str]
-) -> dict[str, Any]:
-    """Changes renaming the classes of *intent*'s per-class selectors."""
-    return {
-        f"{side}_match": _renamed_selector(
-            getattr(intent, f"{side}_match"), vertex_name
-        )
-        for side in _SIDES
-        if isinstance(getattr(intent, f"{side}_match"), dict)
-    }
 
 
 # --- routers ------------------------------------------------------------------
@@ -592,33 +557,14 @@ def _merge_vertex_from_map(
 # --- renaming vertices and relations ----------------------------------------
 
 
-def _name(mapping: Mapping[str, str] | None) -> Callable[[str], str]:
-    table = mapping or {}
-    return lambda value: table.get(value, value)
-
-
-def _entity_names_renamed(
-    intent: EdgeIntent,
-    vertex_name: Callable[[str], str],
-    edge_name: Callable[[str], str],
-) -> dict[str, Any]:
-    changes: dict[str, Any] = {
-        side: vertex_name(getattr(intent, side))
-        for side in _SIDES
-        if getattr(intent, side) is not None
+def _renames(
+    vertices: Mapping[str, str] | None, relations: Mapping[str, str] | None
+) -> dict[Kind, Mapping[str, str]]:
+    return {
+        kind: table
+        for kind, table in ((Kind.VERTEX, vertices), (Kind.RELATION, relations))
+        if table
     }
-    changes |= _selector_classes_renamed(intent, vertex_name)
-    if intent.relation is not None:
-        changes["relation"] = edge_name(intent.relation)
-    if isinstance(intent, EdgeActorConfig):
-        changes["vertex_weights"] = renamed_weight_names(
-            intent.vertex_weights, vertex_name
-        )
-        if intent.relation_map is not None:
-            changes["relation_map"] = {
-                raw: edge_name(mapped) for raw, mapped in intent.relation_map.items()
-            }
-    return changes
 
 
 def rewrite_entity_names_in_pipeline(
@@ -628,7 +574,7 @@ def rewrite_entity_names_in_pipeline(
     edges: dict[str, str] | None = None,
     declared: Collection[str] | None = None,
 ) -> list[ActorConfig]:
-    """*pipeline* with vertices and relations renamed.
+    """*pipeline* with vertices and relations renamed, wherever a step names them.
 
     *declared* is the schema's classes before the rename; a router is evolved
     by :func:`evolve_router` against it, and kept as it was when it would
@@ -637,77 +583,17 @@ def rewrite_entity_names_in_pipeline(
     Raises:
         OpRefusal: A rename folds classes a router projects differently.
     """
-    vertex_name = _name(vertices)
-    edge_name = _name(edges)
+    table = _renames(vertices, edges)
+    if not table:
+        return list(pipeline)
+    ctx = Context(declared=declared)
 
     def rewrite(step: ActorConfig, _scope: Scope) -> StepResult:
-        if isinstance(step, VertexActorConfig):
-            return revised(step, vertex=vertex_name(step.vertex))
-        if isinstance(step, VertexRouterActorConfig) and vertices:
-            evolved = evolve_router(step, vertices, declared=declared)
-            if len(evolved) > 1:
-                raise OpRefusal(
-                    f"vertex_router on {step.type_field!r}: renaming "
-                    f"{sorted(vertices)} folds classes it projects differently; "
-                    "merge them with merge_vertices or canonicalize instead",
-                    check="pipeline-conflict",
-                    subjects=names(vertices),
-                )
-            return evolved[0] if evolved else step
-        if isinstance(step, EdgeActorConfig):
-            return _with_links(
-                step,
-                lambda intent: _entity_names_renamed(intent, vertex_name, edge_name),
-            )
-        return step
+        if isinstance(step, DescendActorConfig):
+            return step
+        return renamed(step, table, ctx)
 
     return fold_pipeline(pipeline, rewrite)
-
-
-def renamed_infer_specs(
-    specs: Sequence[EdgeInferSpec],
-    vertex_name: Callable[[str], str],
-    edge_name: Callable[[str], str],
-) -> list[EdgeInferSpec]:
-    """``infer_edge_only`` / ``infer_edge_except`` with vertices and relations renamed."""
-    return [
-        revised(
-            spec,
-            source=vertex_name(spec.source),
-            target=vertex_name(spec.target),
-            relation=None if spec.relation is None else edge_name(spec.relation),
-        )
-        for spec in specs
-    ]
-
-
-def renamed_extra_weights(
-    entries: Sequence[ResourceExtraWeightEntry],
-    vertex_name: Callable[[str], str],
-    edge_name: Callable[[str], str],
-) -> list[ResourceExtraWeightEntry]:
-    """``extra_weights`` with vertices and relations renamed.
-
-    Each entry's edge follows by its endpoints and relation; ``vertex_weights[].name``
-    is a vertex name.
-    """
-    out: list[ResourceExtraWeightEntry] = []
-    for entry in entries:
-        edge = entry.edge
-        edge_changes: dict[str, Any] = {
-            "source": vertex_name(edge.source),
-            "target": vertex_name(edge.target),
-        }
-        if edge.relation is not None:
-            edge_changes["relation"] = edge_name(edge.relation)
-        out.append(
-            revised(
-                entry,
-                edge=revised(edge, **edge_changes),
-                vertex_weights=renamed_weight_names(entry.vertex_weights, vertex_name),
-            )
-        )
-    return out
 
 
 def rewrite_vertex_names_in_step(
@@ -736,39 +622,40 @@ def rewrite_vertex_names_in_pipeline(
     *,
     declared: Collection[str] | None = None,
 ) -> list[ActorConfig]:
-    """*pipeline* with its vertex names following *mapping*.
+    """*pipeline* with its vertex names following *mapping*, which may fold classes.
 
     A router is evolved by :func:`evolve_router` against *declared* (the
     schema's classes before the rewrite): it may go, when it routes nothing
-    any more, or be split. Relations are left as they are.
+    any more, or be split. Every other step is renamed wherever it names a
+    vertex. Relations are left as they are.
+
+    Raises:
+        OpRefusal: ``pipeline-conflict``, when folding leaves one class found by
+            a lookup key at one step and written by its identity, or found by
+            another key, at another.
     """
     if not mapping:
         return list(pipeline)
-    vertex_name = _name(mapping)
-
-    def renamed(intent: EdgeIntent) -> dict[str, Any]:
-        changes: dict[str, Any] = {
-            side: vertex_name(getattr(intent, side))
-            for side in _SIDES
-            if getattr(intent, side) is not None
-        }
-        changes |= _selector_classes_renamed(intent, vertex_name)
-        if isinstance(intent, EdgeActorConfig):
-            changes["vertex_weights"] = renamed_weight_names(
-                intent.vertex_weights, vertex_name
-            )
-        return changes
+    table = {Kind.VERTEX: mapping}
 
     def rewrite(step: ActorConfig, _scope: Scope) -> StepResult:
-        if isinstance(step, VertexActorConfig):
-            return revised(step, vertex=vertex_name(step.vertex))
         if isinstance(step, VertexRouterActorConfig):
             return evolve_router(step, mapping, declared=declared)
-        if isinstance(step, EdgeActorConfig):
-            return _with_links(step, renamed)
-        return step
+        if isinstance(step, DescendActorConfig):
+            return step
+        return renamed(step, table)
 
-    return fold_pipeline(pipeline, rewrite)
+    out = fold_pipeline(pipeline, rewrite)
+    known = None if declared is None else {mapping.get(v, v) for v in declared}
+    try:
+        pipeline_find_selectors(out, known_vertices=known)
+    except ValueError as exc:
+        raise OpRefusal(
+            f"folding {sorted(mapping)} into {sorted(set(mapping.values()))}: {exc}",
+            check="pipeline-conflict",
+            subjects=names(set(mapping.values())),
+        ) from exc
+    return out
 
 
 # --- secondary identities -----------------------------------------------------
@@ -1668,15 +1555,20 @@ def rewrite_remove_vertices_in_pipeline(
     unfilled = set(role_reach(pipeline)) - {
         role for role, held in role_reach(out).items() if held != frozenset()
     }
-    return _drop_edges_on_roles(out, unfilled) if unfilled else out
+    return (
+        _drop_edges_on_roles(out, unfilled, role_reach(pipeline)) if unfilled else out
+    )
 
 
 def _drop_edges_on_roles(
-    pipeline: Sequence[ActorConfig], roles: set[str]
+    pipeline: Sequence[ActorConfig],
+    roles: set[str],
+    held: Mapping[str, frozenset[str] | None],
 ) -> list[ActorConfig]:
     """*pipeline* without the edge steps, and links, that address one of *roles*.
 
-    A ``descend`` this empties goes too.
+    A ``descend`` this empties goes too. *held* is what each role held before
+    the removal that left *roles* unfilled.
     """
 
     def addresses(intent: EdgeIntent) -> bool:
@@ -1694,7 +1586,7 @@ def _drop_edges_on_roles(
             return revised(step, links=kept)
         return step
 
-    return fold_pipeline(pipeline, rewrite, drop_emptied=True)
+    return fold_pipeline(pipeline, rewrite, drop_emptied=True, roles=held)
 
 
 def pipeline_mentions_any_vertex(

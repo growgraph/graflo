@@ -36,11 +36,10 @@ from ..merge_core import (
 from ..ops import CanonicalizeOp, ManifestOp, RenameVertexPropertiesOp
 from ..ops.accept import accepts
 from ..pipeline_fold import revised
+from ..references import Kind, renamed
 from ..refusal_subjects import names as name_subjects
 from ..refusal_subjects import prop_subject
 from ..rewrite import (
-    renamed_extra_weights,
-    renamed_infer_specs,
     rewrite_entity_names_in_pipeline,
     rewrite_vertex_names_in_pipeline,
 )
@@ -197,15 +196,8 @@ def _rewrite_ingestion_for_canonicalize(
     declared: Collection[str] | None,
 ) -> None:
     """One pass over every name slot of the ingestion block, against original names."""
-    from graflo.architecture.contract.ingestion.resource import Resource
-
-    def vertex_name(name: str) -> str:
-        return vertex_map.get(name, name)
-
-    def relation_name(name: str) -> str:
-        return relation_map.get(name, name)
-
-    new_resources: list[Resource] = []
+    table = {Kind.VERTEX: vertex_map, Kind.RELATION: relation_map}
+    new_resources = []
     for resource in im.resources:
         # The vertex rewriter unions colliding `vertex_from_map` entries, which
         # a merge needs; relations live in disjoint slots and follow in a
@@ -217,19 +209,7 @@ def _rewrite_ingestion_for_canonicalize(
             edges=relation_map,
         )
         new_resources.append(
-            revised(
-                resource,
-                pipeline=pipeline,
-                infer_edge_only=renamed_infer_specs(
-                    resource.infer_edge_only, vertex_name, relation_name
-                ),
-                infer_edge_except=renamed_infer_specs(
-                    resource.infer_edge_except, vertex_name, relation_name
-                ),
-                extra_weights=renamed_extra_weights(
-                    resource.extra_weights, vertex_name, relation_name
-                ),
-            )
+            renamed(revised(resource, pipeline=pipeline), table, skip=("pipeline",))
         )
     im.resources = new_resources
 

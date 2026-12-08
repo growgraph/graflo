@@ -334,34 +334,55 @@ def _pipelines(
     edges: list[Triple],
     emitting: set[str],
     tagged: bool,
+    fields: dict[str, list[str]],
+    edge_fields: dict[Triple, list[str]],
+    keys: dict[str, str],
 ) -> list[dict[str, Any]]:
     """A small pipeline over *vertices* and the *edges* between what it produces.
 
-    Vertex steps, sometimes projecting, sometimes a restricting router, the
-    registry transform, edge steps (mirroring into an inverse where *emitting*
-    has one) and a nested level -- so ops that address a step by position, a
-    level or a router each have one to meet.
+    Vertex steps, sometimes projecting, mapping document keys onto *fields* or
+    found by a lookup key from *keys*; sometimes a router, bounded or open to
+    every declared class; the registry transform; edge steps, sometimes with
+    properties from *edge_fields*, a relation read through a map, an endpoint
+    selector, or mirrored into an inverse where *emitting* has one; and a
+    nested level -- so every place a step names a class, a field, a relation
+    or a key has one to meet.
     """
     produced = draw(
         st.lists(st.sampled_from(vertices), unique=True, min_size=1, max_size=2)
     )
+
+    def mapped(vertex: str) -> dict[str, str]:
+        field = draw(st.sampled_from(fields[vertex]))
+        return {field: f"{field}_in"}
+
+    # A resource finds a class by one key at every step that produces it.
+    findable = [v for v in produced if v in keys]
+    found = draw(_subset(findable)) if findable else []
+
     steps: list[dict[str, Any]] = []
     for vertex in produced:
         step: dict[str, Any] = {"vertex": vertex}
         if draw(st.booleans()):
             step["keep_fields"] = ["id"]
+        if draw(st.booleans()):
+            step["from"] = mapped(vertex)
+        if vertex in found:
+            step["find"] = keys[vertex]
         steps.append(step)
     if draw(st.booleans()):
-        steps.append(
-            {
-                "vertex_router": {
-                    "type_field": "kind",
-                    "vertex_types": produced,
-                    "extraction_scope": "mapped_only",
-                    "role": "routed",
-                }
-            }
-        )
+        router: dict[str, Any] = {"type_field": "kind", "role": "routed"}
+        if draw(st.booleans()):
+            router["vertex_types"] = produced
+            router["extraction_scope"] = "mapped_only"
+        if draw(st.booleans()):
+            router["type_map"] = {"K": draw(st.sampled_from(produced))}
+        if draw(st.booleans()):
+            vertex = draw(st.sampled_from(produced))
+            router["vertex_from_map"] = {vertex: mapped(vertex)}
+        if found:
+            router["find"] = {vertex: keys[vertex] for vertex in found}
+        steps.append({"vertex_router": router})
     if tagged and draw(st.booleans()):
         steps.append({"transform": {"call": {"use": TAG["name"]}}})
     reachable = [e for e in edges if e[0] in produced and e[1] in produced]
@@ -372,10 +393,24 @@ def _pipelines(
             edge: dict[str, Any] = {"from": source, "to": target, "relation": relation}
             if relation in emitting and draw(st.booleans()):
                 edge["emit_inverse"] = True
+            elif draw(st.booleans()):
+                del edge["relation"]
+                edge["relation_field"] = "rel"
+                edge["relation_map"] = {"R": relation}
+            if edge_fields[(source, target, relation)] and draw(st.booleans()):
+                edge["properties"] = [
+                    draw(st.sampled_from(edge_fields[(source, target, relation)]))
+                ]
+            if source in keys and draw(st.booleans()):
+                edge["source_match"] = (
+                    {source: keys[source]} if draw(st.booleans()) else keys[source]
+                )
             steps.append({"edge": edge})
     if draw(st.booleans()):
-        nested = draw(st.sampled_from(vertices))
-        steps.append({"descend": {"key": "items", "pipeline": [{"vertex": nested}]}})
+        nested: dict[str, Any] = {"vertex": draw(st.sampled_from(vertices))}
+        if nested["vertex"] in found:
+            nested["find"] = keys[nested["vertex"]]
+        steps.append({"descend": {"key": "items", "pipeline": [nested]}})
     return steps
 
 
@@ -571,7 +606,29 @@ def _manifests(
             "resources": [
                 {
                     "name": name,
-                    "pipeline": draw(_pipelines(names, triples, emitting, tagged)),
+                    "pipeline": draw(
+                        _pipelines(
+                            names,
+                            triples,
+                            emitting,
+                            tagged,
+                            {
+                                v["name"]: [p["name"] for p in v["properties"]]
+                                for v in vertices
+                            },
+                            {
+                                (e["source"], e["target"], e["relation"]): [
+                                    p["name"] for p in e.get("properties", [])
+                                ]
+                                for e in edges
+                            },
+                            {
+                                v["name"]: v["secondary_identities"][0]["name"]
+                                for v in vertices
+                                if v.get("secondary_identities")
+                            },
+                        )
+                    ),
                 }
                 for name in resources
             ],
@@ -807,6 +864,12 @@ class _View:
             for v in core.vertex_config.vertices
             for s in v.secondary_identities
         ]
+        #: The first named lookup key of each vertex, for steps that find by one.
+        self.keys: dict[str, str] = {}
+        for v in core.vertex_config.vertices:
+            named = [s.name for s in v.secondary_identities if s.name]
+            if named:
+                self.keys[v.name] = named[0]
         self.edges: list[Triple] = [
             (e.source, e.target, e.relation)
             for e in core.edge_config.edges
@@ -874,7 +937,13 @@ def _ingestion_payloads(view: _View) -> Payloads:
         return out
     named = st.sampled_from(sorted(view.resources) or RESOURCE_POOL)
     pipeline = _pipelines(
-        view.present, view.edges, _emitting(view.edges, view.pairs), tagged=True
+        view.present,
+        view.edges,
+        _emitting(view.edges, view.pairs),
+        True,
+        view.fields,
+        view.edge_fields,
+        view.keys,
     )
     # Whether the op registers the transform its steps may name: when it does
     # not and the manifest has not, the op is refused.

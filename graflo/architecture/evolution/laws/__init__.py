@@ -189,13 +189,15 @@ def apply_op(target: GraphManifest, op: Any) -> None:
     Under :func:`checking_footprints`, the op's cascade must keep to its
     footprint (:func:`..footprint.op_slots`, taken on *target* before the
     op): every resource, resource name and the bindings it does not cover come
-    through unchanged.
+    through unchanged, and each pipeline step the cascade rewrites reads
+    something the op writes (:func:`..pipeline_fold.checking_steps`).
 
     Raises:
         TypeError: for an object that is not an op of the vocabulary.
         FootprintError: under checking, for a change the footprint misses.
     """
     from ..footprint import covers, describe_slot, op_slots
+    from ..pipeline_fold import checking_steps
 
     laws = laws_for(op)
     if not _CHECKING.get():
@@ -203,7 +205,8 @@ def apply_op(target: GraphManifest, op: Any) -> None:
         return
     writes = op_slots(op, target)
     before = _cascade_parts(target)
-    laws.apply(target, op)
+    with checking_steps(writes, target):
+        laws.apply(target, op)
     after = _cascade_parts(target)
     leaked = sorted(
         slot

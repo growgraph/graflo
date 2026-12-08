@@ -4,17 +4,25 @@ A rewrite is a function of one step. :func:`fold_pipeline` applies it at every
 level, a ``descend``'s own level before the ``descend`` itself, and rebuilds
 only the steps that change. :func:`revised` builds a changed step as a new,
 validated model, so no step is ever invalid, even partway through a rewrite.
+
+Within :func:`checking_steps`, the fold also checks each step a rewrite
+changes against the op's writes: some written schema slot must disturb what
+the step reads (:mod:`.references`), before or after the change.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Sequence
+import functools
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
 from graflo.architecture.contract.ingestion.resource import (
     pipeline_level,
+    role_reach,
     step_produces_vertices,
 )
 from graflo.architecture.contract.ingestion.steps import (
@@ -88,6 +96,66 @@ class Scope:
         return self._vertices
 
 
+#: The op's writes and its base while :func:`checking_steps` is active.
+_CHECK: ContextVar[tuple[frozenset[tuple[str, ...]], Any] | None] = ContextVar(
+    "graflo_step_check", default=None
+)
+
+#: Slots a cascade writes as a consequence, not a reason: a resource is
+#: rewritten because a schema write disturbs what its steps read.
+_CASCADE_ROOTS = frozenset({"resource", "resource-name", "bindings"})
+
+
+@contextmanager
+def checking_steps(
+    writes: Collection[tuple[str, ...]], base: Any = None
+) -> Generator[None]:
+    """Within the block, every step :func:`fold_pipeline` changes is checked.
+
+    A changed step is accounted for when a slot in *writes*, outside the
+    resources and bindings, disturbs (:func:`..footprint.depends_on`) a slot
+    the step reads before or after the change; *base* is the manifest the op
+    applies to, for reads that depend on it.
+    """
+    token = _CHECK.set((frozenset(writes), base))
+    try:
+        yield
+    finally:
+        _CHECK.reset(token)
+
+
+def _check_step(
+    before: ActorConfig,
+    after: Sequence[ActorConfig],
+    scope: Scope,
+    roles: Callable[[], Mapping[str, frozenset[str] | None]],
+) -> None:
+    check = _CHECK.get()
+    if check is None or isinstance(before, DescendActorConfig):
+        return
+    if len(after) == 1 and (after[0] is before or after[0] == before):
+        return
+    from .footprint import depends_on
+    from .laws import FootprintError
+    from .references import Context, reads
+
+    writes, base = check
+    ctx = Context(
+        base=base, scope=scope.vertices, declared=scope.declared, roles=roles()
+    )
+    touched = reads(before, ctx)
+    for step in after:
+        touched |= reads(step, ctx)
+    schema_writes = [w for w in writes if w[0] not in _CASCADE_ROOTS]
+    if any(depends_on(read, w) for read in touched for w in schema_writes):
+        return
+    raise FootprintError(
+        f"a {before.type} step changed, but nothing the op writes reaches what it "
+        f"reads: {before.to_minimal_canonical_dict()} -> "
+        f"{[step.to_minimal_canonical_dict() for step in after]}"
+    )
+
+
 def _as_steps(result: StepResult) -> Sequence[ActorConfig]:
     if result is None:
         return ()
@@ -109,6 +177,7 @@ def fold_pipeline(
     declared: Collection[str] | None = None,
     available: Collection[str] = (),
     drop_emptied: bool = False,
+    roles: Mapping[str, frozenset[str] | None] | None = None,
 ) -> list[ActorConfig]:
     """*pipeline* with *rewrite* applied to every step, at every level.
 
@@ -118,7 +187,13 @@ def fold_pipeline(
     the schema's classes (see :class:`Scope`). With *drop_emptied*, a
     ``descend`` whose level the fold emptied goes; one that was empty stays.
     Unchanged steps are returned as they are.
+
+    *roles* is what each role can hold, for the check of
+    :func:`checking_steps`; by default, the roles *pipeline* fills
+    (:func:`role_reach`). A fold over a pipeline an earlier fold of the same op
+    trimmed passes the roles of the pipeline before the trim.
     """
+    held = functools.cache(lambda: roles if roles is not None else role_reach(pipeline))
 
     def fold(
         level: Sequence[ActorConfig], outer: Scope | frozenset[str]
@@ -132,7 +207,9 @@ def fold_pipeline(
                     continue
                 if not _same(step.pipeline, nested):
                     step = revised(step, pipeline=nested)
-            out.extend(_as_steps(rewrite(step, scope)))
+            after = _as_steps(rewrite(step, scope))
+            _check_step(step, after, scope, held)
+            out.extend(after)
         return out
 
     return fold(list(pipeline), frozenset(available))

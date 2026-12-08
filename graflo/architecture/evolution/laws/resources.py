@@ -36,10 +36,11 @@ from ..ops import (
     ReplaceResourcesOp,
 )
 from ..pipeline_fold import replace_at, revised
+from ..references import Kind
 from ..refusal_subjects import names
 from . import register
 from ._shared import (
-    _apply_rename_entities,
+    _apply_renames,
     _bindings_wire,
     _flip,
     _validate_rename_against_existing,
@@ -60,7 +61,7 @@ def apply_rename_resources(manifest: GraphManifest, op: RenameResourcesOp) -> No
         kind="rename_resources",
         noun="resources",
     )
-    _apply_rename_entities(manifest, resource_map=op.renames)
+    _apply_renames(manifest, {Kind.RESOURCE: op.renames})
 
 
 def _pipeline_additions_writes(

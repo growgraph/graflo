@@ -528,6 +528,7 @@ def apply_replace_identity(manifest: GraphManifest, op: ReplaceIdentityOp) -> No
             subjects=names(unknown),
         )
 
+    in_use = _selectors_in_use(manifest)
     replacements: dict[str, Vertex] = {}
     dropped_fields: dict[str, list[str]] = {}
     pinned_selectors: dict[str, str] = {}
@@ -633,6 +634,9 @@ def apply_replace_identity(manifest: GraphManifest, op: ReplaceIdentityOp) -> No
             secondary_identities=secondary_identities,
             funnel=funnel,
         )
+        _refuse_lost_selectors(
+            "replace_identity", vertex, replacements[vertex.name], in_use
+        )
         retired_indexes[vertex.name] = old_identity
 
     if not replacements:
@@ -664,6 +668,32 @@ def _selectors_in_use(manifest: GraphManifest) -> list[tuple[str, str | list[str
     for resource in manifest.ingestion_model.resources:
         out.extend(collect_endpoint_selectors(resource.pipeline))
     return out
+
+
+def _refuse_lost_selectors(
+    op: str,
+    before: Vertex,
+    after: Vertex,
+    in_use: list[tuple[str, str | list[str]]],
+) -> None:
+    """Refuse a change of *before* to *after* under a lookup key still in use.
+
+    A selector in use that resolved to a secondary identity of *before* must
+    resolve to the same one on *after*: an edge step or a ``find`` left on a
+    key that is gone, or that now names another, no longer loads.
+    """
+    for used_vertex, selector in in_use:
+        if used_vertex != before.name:
+            continue
+        held = before.secondary_identity(selector)
+        if held is not None and after.secondary_identity(selector) != held:
+            raise OpRefusal(
+                f"{op}: vertex '{before.name}' secondary identity {selector!r} is "
+                "still selected by an edge step or a `find`; repoint it before "
+                "removing the lookup key",
+                check="still-referenced",
+                subjects=_selector_subjects(before.name, selector),
+            )
 
 
 def _selector_subjects(vertex_name: str, selector: str | list[str]) -> tuple[str, ...]:
@@ -816,21 +846,6 @@ def apply_remove_secondary_identities(
             doomed.extend(matched)
 
         doomed_field_sets = {entry.field_set for entry in doomed}
-        for used_vertex, used_selector in in_use:
-            if used_vertex != vertex.name:
-                continue
-            if any(
-                _matches_selector(entry, used_selector, declared_count)
-                for entry in doomed
-            ):
-                raise OpRefusal(
-                    f"remove_secondary_identities: vertex '{vertex.name}' secondary "
-                    f"identity {used_selector!r} is still selected by an edge step "
-                    "or a `find`; repoint it before removing the lookup key",
-                    check="still-referenced",
-                    subjects=_selector_subjects(vertex.name, used_selector),
-                )
-
         replacements[vertex.name] = _replaced_vertex(
             vertex,
             identity=list(vertex.identity),
@@ -843,6 +858,9 @@ def apply_remove_secondary_identities(
                 for entry in vertex.secondary_identities
                 if entry.field_set not in doomed_field_sets
             ],
+        )
+        _refuse_lost_selectors(
+            "remove_secondary_identities", vertex, replacements[vertex.name], in_use
         )
         removed_field_sets[vertex.name] = list(doomed_field_sets)
 

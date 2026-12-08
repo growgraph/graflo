@@ -114,6 +114,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Re-keying a vertex (`replace_identity`) conflicts in a three-way merge with an index or a lookup key added on the other side, instead of merging in an order-dependent way.
 - `set_bindings` reads the ingestion block, since whether it is refused depends on that block existing: a three-way merge now reports it against an op that changes the block, such as a transform registry edit.
 - Retracting a declared inverse (`retract_edge_inverses`) reads the edges of both relations in the pair, so a three-way merge reports it against a change that removes those edges and lapses the declaration.
+- Renaming a vertex or a relation also renames it in a resource's `sync` block and in an indirect edge's `by`.
+- Under the footprint check, each pipeline step an op rewrites must read something the op writes, or the op raises `FootprintError`.
+- `replace_identity` and `remove_secondary_identities` refuse (`still-referenced`) a change that leaves a `find` or an edge selector on a lookup key that is gone; `set_inverse_emission` refuses a step that takes its relation or endpoints from the data and matches an endpoint by a lookup key; merging or canonicalizing vertices refuses (`pipeline-conflict`) a resource left producing one class both by `find` and without.
+- A three-way merge reports more collisions it used to merge in an order-dependent way: removing a vertex property or retyping a field against a re-keying of its vertex; declaring a relation symmetric against changing an edge's direction; an op whose cascade reaches an open router or relation map against any change to the names it may reach; a lapsed native inverse against the change that lapsed its pair.
 
 ## [1.30.0]
 

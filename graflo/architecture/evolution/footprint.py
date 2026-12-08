@@ -33,10 +33,9 @@ model, derived from the laws.
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from typing import Any
 
-from graflo.architecture.contract.ingestion.steps import ActorConfig
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.schema.naming import canonical_key
 
@@ -365,124 +364,20 @@ def _relation_members(
 
 
 def _pipeline_reads(resource: Any, base: GraphManifest | None = None) -> set[Slot]:
-    """Everything in the schema a resource's pipeline depends on.
+    """Everything in the schema a resource depends on.
 
     A schema op's cascade rewrites the resource exactly when it writes at or
     above one of these (:func:`depends_on`), so the list is the contract
-    between the two:
-
-    * each vertex it names, and what that vertex's fields are called
-      (:data:`FIELD_NAMES`); a router that may reach any class reads the
-      vertex name space;
-    * each relation an edge step names (fixed, fallback or mapped), the edge it
-      writes on it, and the relation's properties when the step declares some;
-      with *base*, a step mirroring into the declared inverse (``emit_inverse``)
-      also reads the inverse edge, whose removal clears the flag;
-    * the identity an edge step matches each endpoint on, and the lookup keys a
-      selector names;
-    * each mapped field, a vertex property a step fills from a named column.
+    between the two. It is derived from where the resource's parts hold names
+    (:mod:`.references`): each vertex, relation, property and secondary
+    identity a part names, and what a part reads beyond its names -- an edge
+    intent the edge it writes and the identities it matches on, an open
+    router or relation the name space it may reach and, with *base*, a step
+    mirroring into the declared inverse (``emit_inverse``) that inverse edge.
     """
-    from graflo.architecture.contract.ingestion.resource import iter_steps
-    from graflo.architecture.contract.ingestion.steps.ref import iter_edge_steps
+    from .references import Context, reads
 
-    schema = base.graph_schema if base is not None else None
-    edge_config = schema.core_schema.edge_config if schema is not None else None
-    pipeline = list(resource.pipeline)
-    named = set(resource.collect_vertex_names())
-    reads: set[Slot] = set()
-    for step in iter_steps(pipeline):
-        step_named, step_reads = _step_reads(step)
-        named |= step_named
-        reads |= step_reads
-    for view in iter_edge_steps(pipeline):
-        reads |= _edge_intent_reads(view, edge_config)
-    for name in named:
-        reads |= {vertex_slot(name), (*vertex_slot(name), FIELD_NAMES)}
-    for vertex, field in _mapped_fields(pipeline):
-        reads.add(field_slot(vertex, field))
-    return reads
-
-
-def _step_reads(step: ActorConfig) -> tuple[set[str], set[Slot]]:
-    """The classes one step names beyond its vertices, and its other reads."""
-    from graflo.architecture.contract.ingestion.steps import (
-        EdgeActorConfig,
-        VertexActorConfig,
-        VertexRouterActorConfig,
-    )
-    from graflo.architecture.contract.ingestion.steps.ref import relations_written
-
-    named: set[str] = set()
-    reads: set[Slot] = set()
-    if isinstance(step, VertexActorConfig) and step.find is not None:
-        reads.add((*vertex_slot(step.vertex), "secondary"))
-    elif isinstance(step, VertexRouterActorConfig):
-        named |= set(step.find or {})
-        named |= set(step.lookup_only) if isinstance(step.lookup_only, list) else set()
-        reads |= {(*vertex_slot(v), "secondary") for v in step.find or {}}
-        if step.vertex_types is None and not step.type_map_only:
-            # It reaches whatever class a record names, present or added later.
-            reads.add(("vertex",))
-    elif isinstance(step, EdgeActorConfig):
-        relations = set(relations_written(step) or ())
-        relations |= {step.relation} if step.relation is not None else set()
-        relations |= set((step.relation_map or {}).values())
-        for link in step.links or []:
-            relations |= set(relations_written(link) or ())
-        reads |= {relation_slot(r) for r in relations}
-        if step.properties:
-            reads |= {(*relation_slot(r), "field") for r in relations}
-    return named, reads
-
-
-def _edge_intent_reads(view: Any, edge_config: Any) -> set[Slot]:
-    """What one edge intent (a step, or a link of one) matches and writes on."""
-    reads: set[Slot] = set()
-    payload = view.payload
-    written = view.relations_written()
-    if written is None:
-        # It writes whatever relation a record names, present or added later.
-        reads.add(("relation",))
-    for endpoint, selector in (
-        (view.source, payload.source_match),
-        (view.target, payload.target_match),
-    ):
-        classes = set(selector) if isinstance(selector, dict) else set()
-        if endpoint is not None:
-            reads.add((*vertex_slot(endpoint), "identity"))
-            if selector is not None and not isinstance(selector, dict):
-                classes.add(endpoint)
-        reads |= {
-            (*vertex_slot(v), part)
-            for v in classes
-            for part in ("identity", "secondary")
-        }
-    if view.source is None or view.target is None:
-        return reads
-    for relation in written or set():
-        reads.add(edge_slot(view.source, view.target, relation))
-        inverse = edge_config.inverse_of(relation) if edge_config else None
-        if view.emit_inverse and inverse is not None:
-            reads.add(edge_slot(view.target, view.source, inverse))
-    return reads
-
-
-def _mapped_fields(pipeline: Sequence[ActorConfig]) -> set[tuple[str, str]]:
-    """``(vertex, property)`` for every property a step maps from a named column."""
-    from graflo.architecture.contract.ingestion.resource import iter_steps
-    from graflo.architecture.contract.ingestion.steps import (
-        VertexActorConfig,
-        VertexRouterActorConfig,
-    )
-
-    found: set[tuple[str, str]] = set()
-    for step in iter_steps(pipeline):
-        if isinstance(step, VertexActorConfig) and step.from_doc is not None:
-            found |= {(step.vertex, field) for field in step.from_doc}
-        elif isinstance(step, VertexRouterActorConfig) and step.vertex_from_map:
-            for vertex, mapping in step.vertex_from_map.items():
-                found |= {(vertex, field) for field in mapping}
-    return found
+    return reads(resource, Context(base=base))
 
 
 def op_reads(
@@ -519,10 +414,27 @@ def op_reads(
     Dispatch is on the op class, through its laws (:mod:`.laws`), which are
     total over the op vocabulary.
 
+    A cascade over a resource that may reach a whole name space -- an open
+    router, a relation read from the data -- is decided against every name
+    declared there (a router left reaching nothing goes), so the op reads that
+    name space too.
+
     Raises:
         TypeError: *op* is not an op of the vocabulary.
     """
-    return _laws(op).reads(op, base, aliases)
+    return _laws(op).reads(op, base, aliases) | _cascade_name_spaces(op, base)
+
+
+def _cascade_name_spaces(op: ManifestOp, base: GraphManifest | None) -> set[Slot]:
+    """The name spaces the resources *op*'s cascade rewrites may reach."""
+    if base is None or base.ingestion_model is None:
+        return set()
+    rewritten = {slot[1] for slot in op_slots(op, base) if slot[:1] == ("resource",)}
+    reads: set[Slot] = set()
+    for resource in base.ingestion_model.resources:
+        if resource.name in rewritten:
+            reads |= set(NAMESPACES) & _pipeline_reads(resource, base)
+    return reads
 
 
 def _reads_nothing(
@@ -553,8 +465,16 @@ def _edge_selector_reads(
         reads |= {vertex_slot(selector.source), vertex_slot(selector.target)}
         if isinstance(op, ops.SetEdgeDirectedOp) and selector.relation is not None:
             # Every edge of a relation agrees on `directed`, so the op holds
-            # only against the relation's edge set as it was read.
+            # only against the relation's edge set as it was read; and a
+            # relation declared symmetric has undirected edges only.
             reads |= _relation_members(selector.relation, aliases)
+            reads |= {
+                (*relation_slot(name), "inverse")
+                for name in {
+                    selector.relation,
+                    *(aliases or {}).get(selector.relation, ()),
+                }
+            }
     return reads
 
 

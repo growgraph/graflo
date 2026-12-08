@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 from graflo.architecture.contract.ingestion import IngestionModel
+from graflo.architecture.contract.ingestion.steps import (
+    EdgeActorConfig,
+    EdgeLinkConfig,
+)
 from graflo.architecture.contract.ingestion.steps.ref import find_edge_step
 from graflo.architecture.contract.manifest import GraphManifest
+from graflo.architecture.graph_types.edge_derivation import EdgeDerivation
 from graflo.architecture.refusal import OpRefusal
 from graflo.architecture.schema import Schema
 from graflo.architecture.schema.core import CoreSchema
@@ -327,6 +332,13 @@ def _declare_edge_inverses_reads(
         reads |= _relation_endpoints(base, relation, aliases)
         # A pair is refused unless its relations have edges.
         reads |= _relation_members(relation, aliases)
+    for relation in op.symmetric:
+        # ... and a symmetric relation unless every edge of it is undirected.
+        reads |= {
+            (*slot, "directed")
+            for slot in _relation_endpoints(base, relation, aliases)
+            if slot[0] == "relation"
+        }
     return reads
 
 
@@ -436,6 +448,17 @@ def _invert_set_inverse_emission(
     return SetInverseEmissionOp(steps=changed, enabled=not op.enabled)
 
 
+def _selects_by_lookup_key(step: EdgeActorConfig | EdgeLinkConfig) -> bool:
+    """Whether *step* matches an endpoint on something other than its identity.
+
+    The writer registers swapped selectors per edge id, so an inverse known only
+    per document cannot carry them.
+    """
+    return EdgeDerivation(
+        source_match=step.source_match, target_match=step.target_match
+    ).uses_secondary_identity()
+
+
 def apply_set_inverse_emission(
     manifest: GraphManifest, op: SetInverseEmissionOp
 ) -> None:
@@ -463,8 +486,19 @@ def apply_set_inverse_emission(
                 continue
             for ref in refs:
                 view = find_edge_step(resource.pipeline, ref)
-                static = view.static_edge_id if view is not None else None
+                if view is None:
+                    continue
+                static = view.static_edge_id
                 if static is None:
+                    if _selects_by_lookup_key(view.payload):
+                        raise OpRefusal(
+                            f"set_inverse_emission: resource {name!r} step {ref} "
+                            "takes its relation or endpoints from the data and "
+                            "matches an endpoint by a lookup key; write the "
+                            "inverse with a step of its own",
+                            check="not-applicable",
+                            subjects=(f"{name}:{ref}",),
+                        )
                     continue
                 refusal = inverse_emission_refusal(edge_config, static)
                 if refusal is not None:
