@@ -3543,6 +3543,13 @@ HISTORY = settings(
     stateful_step_count=examples(20, floor=12),
     phases=[Phase.explicit, Phase.reuse, Phase.generate, Phase.shrink],
 )
+#: The machine's own time limit, in seconds. Under the full profile it runs
+#: close to the suite's per-test timeout, and over it when it shares the CPU
+#: with other xdist workers; pytest-timeout then ends the worker, which xdist
+#: reports as a crash with no traceback. ``faulthandler_timeout`` has no
+#: per-test form, so a run past the suite's limit still dumps every stack there
+#: and goes on.
+HISTORY_TIMEOUT = 900
 
 #: Kinds the machine does not draw, with the mechanism.
 HISTORY_WITHOUT: dict[str, str] = {}
@@ -3853,4 +3860,6 @@ class HistoryMachine(RuleBasedStateMachine):
 
 
 HistoryMachine.TestCase.settings = HISTORY
-TestHistoryMachine = pytest.mark.heavy(first=True)(HistoryMachine.TestCase)
+TestHistoryMachine = pytest.mark.timeout(HISTORY_TIMEOUT)(
+    pytest.mark.heavy(first=True)(HistoryMachine.TestCase)
+)
