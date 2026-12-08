@@ -45,6 +45,7 @@ from test.architecture.test_evolution_laws import (
     SCOPES,
     _apply,
     _branch,
+    _cases,
     _doc,
     _edge,
     _merged,
@@ -79,7 +80,7 @@ def _is(merged: GraphManifest | str, expected: GraphManifest) -> None:
 
 
 #: A type with a secondary identity merged into another: the merged profile
-#: holds the identity's derived index twice, which no diff reproduces.
+#: holds the identity's derived index once, so a diff reproduces the merge.
 SECONDARY_INDEX_MERGED = (
     _doc(
         vertices=[
@@ -106,11 +107,6 @@ def _pinned_branch(
     return base, branch
 
 
-#: The scopes the idempotence law is drawn in: keyed manifests draw the case
-#: above, and come back once it holds.
-IDEMPOTENT_MERGE3_SCOPES = ["schema", "ingestion"]
-
-
 @pytest.mark.parametrize("scope", MERGE_SCOPES)
 @LAWS
 @given(data=st.data())
@@ -123,17 +119,7 @@ def test_a_merge_with_an_unchanged_side_is_the_other_side(scope, data) -> None:
 
 
 @pytest.mark.parametrize(
-    "case",
-    _pinned_pairs(
-        (
-            "secondary index merged",
-            SECONDARY_INDEX_MERGED,
-            (
-                "merge_vertices doubles the derived index, so the "
-                "merge cannot express the change"
-            ),
-        )
-    ),
+    "case", _cases(("secondary index merged", SECONDARY_INDEX_MERGED))
 )
 def test_a_pinned_merge_with_an_unchanged_side_is_the_other_side(case) -> None:
     base, branch = _pinned_branch(case)
@@ -141,7 +127,7 @@ def test_a_pinned_merge_with_an_unchanged_side_is_the_other_side(case) -> None:
     _is(_merged(base, base, branch), branch)
 
 
-@pytest.mark.parametrize("scope", IDEMPOTENT_MERGE3_SCOPES)
+@pytest.mark.parametrize("scope", MERGE_SCOPES)
 @LAWS
 @given(data=st.data())
 def test_a_merge_of_one_change_made_on_both_sides_is_that_change(scope, data) -> None:
@@ -152,17 +138,7 @@ def test_a_merge_of_one_change_made_on_both_sides_is_that_change(scope, data) ->
 
 
 @pytest.mark.parametrize(
-    "case",
-    _pinned_pairs(
-        (
-            "secondary index merged",
-            SECONDARY_INDEX_MERGED,
-            (
-                "merge_vertices doubles the derived index, so the "
-                "merge cannot express the change"
-            ),
-        )
-    ),
+    "case", _cases(("secondary index merged", SECONDARY_INDEX_MERGED))
 )
 def test_a_pinned_merge_of_one_change_is_that_change(case) -> None:
     base, branch = _pinned_branch(case)
@@ -321,15 +297,8 @@ def _reads_suffice(manifest: GraphManifest, op: ManifestOp, other: ManifestOp) -
     return True
 
 
-#: Kinds left out of the read law's draw, with the mechanism: each writes an
-#: edge spec, which a type removal's cascade leaves dangling and is refused on
-#: (the case below). They come back once it holds.
-READS_WITHOUT: dict[str, str] = {
-    "add_edge_indexes": "an index on an edge a removal cascades over",
-    "set_db_profile": "an edge spec on an edge a removal cascades over",
-}
-
-#: A type removal beside a profile that indexes the edge its cascade removes.
+#: A type removal beside a profile that indexes the edge its cascade removes:
+#: the removal drops the edge's spec with the edge, whatever the profile holds.
 PROFILE_OVER_A_CASCADED_EDGE = (
     _doc(
         vertices=[_type("person"), _type("city")],
@@ -357,7 +326,7 @@ PROFILE_OVER_A_CASCADED_EDGE = (
 @given(data=st.data())
 def test_an_op_depends_only_on_what_it_reads(scope, data) -> None:
     """A change outside an op's reads and writes changes nothing the op does."""
-    manifest, a, b = data.draw(_two_ops(scope, READS_WITHOUT))
+    manifest, a, b = data.draw(_two_ops(scope))
     checked = sum(_reads_suffice(manifest, op, other) for op, other in ((a, b), (b, a)))
     if currently_in_test_context():
         event(f"orders checked={checked}")
@@ -365,17 +334,7 @@ def test_an_op_depends_only_on_what_it_reads(scope, data) -> None:
 
 
 @pytest.mark.parametrize(
-    "case",
-    _pinned_pairs(
-        (
-            "profile over a cascaded edge",
-            PROFILE_OVER_A_CASCADED_EDGE,
-            (
-                "remove_vertices leaves the edge spec of an edge its "
-                "cascade removes, and is refused on it"
-            ),
-        )
-    ),
+    "case", _cases(("profile over a cascaded edge", PROFILE_OVER_A_CASCADED_EDGE))
 )
 def test_a_pinned_op_depends_only_on_what_it_reads(case) -> None:
     manifest, payload, other = case

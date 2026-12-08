@@ -13,6 +13,7 @@ from graflo.architecture.schema.database_features import (
     DefaultPropertyValues,
     EdgePhysicalSpec,
     EdgePropertyDefaults,
+    append_index,
 )
 from graflo.architecture.schema.edge import EdgeRef
 
@@ -171,8 +172,8 @@ def remap_vertices_in_db_profile(
 
     Every key is looked up once against its original name, so a chain or a
     swap resolves without an intermediate state; keys landing on one name
-    merge (index lists concatenate, default maps union, storage names must
-    agree).
+    merge (index lists union, an index stated two ways is refused; default
+    maps union; storage names must agree).
     """
     m = {k: v for k, v in mapping.items() if k != v}
     if not m:
@@ -194,7 +195,14 @@ def remap_vertices_in_db_profile(
     new_vi: dict[str, list[Any]] = {}
     for k, vlist in profile.vertex_indexes.items():
         nk = m.get(k, k)
-        new_vi.setdefault(nk, []).extend(list(vlist))
+        merged = new_vi.setdefault(nk, [])
+        for index in vlist:
+            try:
+                append_index(merged, index, owner=f"vertex {nk!r}")
+            except ValueError as exc:
+                raise OpRefusal(
+                    str(exc), check="definition-conflict", subjects=(nk,)
+                ) from None
     profile.vertex_indexes = new_vi
 
     profile.edge_specs = [

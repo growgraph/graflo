@@ -181,12 +181,15 @@ def apply_remove_vertices(manifest: GraphManifest, op: RemoveVerticesOp) -> None
         if edge.edge_id in edge_parents:
             edge.subproperty_of = edge_parents[edge.edge_id]
     retain_native_inverses(schema.db_profile, _relations_of(filtered_edges))
+    # The profile is pruned in place before the core is set: setting the core
+    # validates the profile against it, and a spec of a cascaded edge would name
+    # an undeclared edge. Assigning the profile first would normalize it against
+    # the old core and derive the removed types' lookup indexes again.
+    apply_vertex_removal_to_db_profile(schema.db_profile, removed)
     schema.core_schema = CoreSchema(
         vertex_config=vertex_config,
         edge_config=core.edge_config.with_edges(filtered_edges),
     )
-
-    apply_vertex_removal_to_db_profile(schema.db_profile, removed)
     schema.db_profile = _revalidate_db_profile(schema.db_profile)
 
     if manifest.ingestion_model is not None:
@@ -332,11 +335,14 @@ def apply_merge_vertices(
     m = {s: into for s in sources}
     merged_edges = redirect_and_merge_edges(core.edge_config.edges, m)
 
+    # The profile is remapped in place before the core is set: setting the core
+    # derives the merged type's lookup indexes, which then yield to the indexes
+    # the profile carries over instead of being stated twice.
+    apply_vertex_merge_to_db_profile(schema.db_profile, sset, into)
     schema.core_schema = CoreSchema(
         vertex_config=new_vc,
         edge_config=core.edge_config.with_edges(merged_edges),
     )
-    apply_vertex_merge_to_db_profile(schema.db_profile, sset, into)
     schema.db_profile = _revalidate_db_profile(schema.db_profile)
 
     before_resources: list[Any] = []

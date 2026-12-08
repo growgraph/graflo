@@ -85,6 +85,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - TigerGraph `fetch_docs` sends a filter REST++ cannot read (`AND`, `OR`, `NOT`, `IN`) as GSQL instead
   of returning no rows, so a walk finds its endpoints; `fetch_edges` applies its `filters`.
 - A refused TigerGraph GSQL query or statement reports the server's message.
+- `merge_vertices` keeps one copy of an index both merged types carry (a secondary identity's
+  lookup index included), and refuses an index stated two ways, so the merged manifest diffs
+  and merges three ways.
+- `remove_vertices` drops the edge specs of the edges its cascade removes instead of being
+  refused on them.
 
 ## [1.30.0]
 
