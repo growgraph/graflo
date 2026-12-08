@@ -14,7 +14,6 @@ from graflo.architecture.schema.core import CoreSchema
 from graflo.architecture.schema.edge import (
     Edge,
     EdgeConfig,
-    EdgeInverse,
     SuperProperty,
     remap_inverses,
 )
@@ -55,13 +54,15 @@ from ..footprint import (
     wired_resources,
 )
 from ..ops import EdgeSelector
+from ..pipeline_fold import revised
 from ..refusal_subjects import edges as edge_subjects
 from ..refusal_subjects import names as name_subjects
 from ..refusal_subjects import prop_subject
 from ..rewrite import (
+    renamed_extra_weights,
+    renamed_infer_specs,
     rewrite_entity_names_in_pipeline,
     rewrite_remove_edge_ids_in_pipeline,
-    rewrite_vertex_weight_names,
 )
 from ..source_pruning import prune_sources_for_removed
 
@@ -268,204 +269,164 @@ def _apply_rename_entities(
     edge_map: dict[str, str] | None = None,
     resource_map: dict[str, str] | None = None,
 ) -> None:
-    """Rename logical vertices/relations/resources across manifest payload blocks."""
-    declared = (
-        set(manifest.graph_schema.core_schema.vertex_config.vertex_set)
-        if manifest.graph_schema is not None
-        else None
-    )
-    payload = manifest.to_dict(skip_defaults=False)
+    """Rename vertices, relations and resources wherever the manifest names them, in place.
 
+    The schema (vertices, their superclasses, ``force_types``, edges, their
+    superproperties, declared inverses), the database profile, every
+    resource (its name, pipeline, inferred-edge specs and extra weights) and
+    the bindings that wire resources. The renamed blocks are validated as a
+    manifest before they replace the old ones.
+    """
     vertex_map = vertex_map or {}
     edge_map = edge_map or {}
     resource_map = resource_map or {}
 
-    schema_payload = payload.get("schema")
-    if isinstance(schema_payload, dict):
-        graph_payload = schema_payload.get("core_schema")
-        if isinstance(graph_payload, dict):
-            vertex_config = graph_payload.get("vertex_config")
-            if isinstance(vertex_config, dict):
-                vertices_payload = vertex_config.get("vertices")
-                if isinstance(vertices_payload, list):
-                    for vertex in vertices_payload:
-                        if isinstance(vertex, dict) and isinstance(
-                            vertex.get("name"), str
-                        ):
-                            vertex["name"] = vertex_map.get(
-                                vertex["name"], vertex["name"]
-                            )
-                        # A local superclass is named like any other reference.
-                        for parent in (
-                            vertex.get("subclass_of") or []
-                            if isinstance(vertex, dict)
-                            else []
-                        ):
-                            if isinstance(parent, dict) and isinstance(
-                                parent.get("vertex"), str
-                            ):
-                                parent["vertex"] = vertex_map.get(
-                                    parent["vertex"], parent["vertex"]
-                                )
+    def vertex_name(name: str) -> str:
+        return vertex_map.get(name, name)
 
-                force_types = vertex_config.get("force_types")
-                if isinstance(force_types, dict):
-                    vertex_config["force_types"] = {
-                        vertex_map.get(name, name): value
-                        for name, value in force_types.items()
-                    }
+    def edge_name(name: str) -> str:
+        return edge_map.get(name, name)
 
-            edge_config = graph_payload.get("edge_config")
-            if isinstance(edge_config, dict):
-                inverses_payload = edge_config.get("inverses")
-                symmetric_payload = edge_config.get("symmetric")
-                if edge_map and (inverses_payload or symmetric_payload):
-                    inverses, symmetric = remap_inverses(
-                        [EdgeInverse.model_validate(p) for p in inverses_payload or []],
-                        list(symmetric_payload or []),
-                        edge_map,
-                        kind="rename_relations",
+    def resource_name(name: str) -> str:
+        return resource_map.get(name, name)
+
+    schema = manifest.graph_schema
+    new_schema = schema
+    if schema is not None:
+        vertex_config = schema.core_schema.vertex_config
+        vertices = [
+            revised(
+                vertex,
+                name=vertex_name(vertex.name),
+                # A local superclass is named like any other reference.
+                subclass_of=[
+                    parent
+                    if parent.vertex is None
+                    else revised(parent, vertex=vertex_name(parent.vertex))
+                    for parent in vertex.subclass_of
+                ],
+            )
+            for vertex in vertex_config.vertices
+        ]
+        edge_config = schema.core_schema.edge_config
+        inverses, symmetric = list(edge_config.inverses), list(edge_config.symmetric)
+        if edge_map and (inverses or symmetric):
+            inverses, symmetric = remap_inverses(
+                inverses, symmetric, edge_map, kind="rename_relations"
+            )
+        edges = [
+            revised(
+                edge,
+                source=vertex_name(edge.source),
+                target=vertex_name(edge.target),
+                relation=None if edge.relation is None else edge_name(edge.relation),
+                # A local superproperty names an edge by its id.
+                subproperty_of=[
+                    parent
+                    if parent.edge is None
+                    else revised(
+                        parent,
+                        edge=revised(
+                            parent.edge,
+                            source=vertex_name(parent.edge.source),
+                            target=vertex_name(parent.edge.target),
+                            relation=None
+                            if parent.edge.relation is None
+                            else edge_name(parent.edge.relation),
+                        ),
                     )
-                    edge_config["inverses"] = [
-                        pair.to_dict(skip_defaults=False) for pair in inverses
-                    ]
-                    edge_config["symmetric"] = symmetric
-                edges_payload = edge_config.get("edges")
-                if isinstance(edges_payload, list):
-                    for edge in edges_payload:
-                        if not isinstance(edge, dict):
-                            continue
-                        if isinstance(edge.get("source"), str):
-                            edge["source"] = vertex_map.get(
-                                edge["source"], edge["source"]
-                            )
-                        if isinstance(edge.get("target"), str):
-                            edge["target"] = vertex_map.get(
-                                edge["target"], edge["target"]
-                            )
-                        if isinstance(edge.get("relation"), str):
-                            edge["relation"] = edge_map.get(
-                                edge["relation"], edge["relation"]
-                            )
-                        # A local superproperty names an edge by its id.
-                        for parent in edge.get("subproperty_of") or []:
-                            ref = (
-                                parent.get("edge") if isinstance(parent, dict) else None
-                            )
-                            if not isinstance(ref, dict):
-                                continue
-                            for end in ("source", "target"):
-                                if isinstance(ref.get(end), str):
-                                    ref[end] = vertex_map.get(ref[end], ref[end])
-                            if isinstance(ref.get("relation"), str):
-                                ref["relation"] = edge_map.get(
-                                    ref["relation"], ref["relation"]
-                                )
+                    for parent in edge.subproperty_of
+                ],
+            )
+            for edge in edge_config.edges
+        ]
+        db_profile = schema.db_profile
+        if vertex_map or edge_map:
+            if vertex_map:
+                apply_vertex_rename_to_db_profile(db_profile, vertex_map)
+            if edge_map:
+                apply_relation_rename_to_db_profile(db_profile, edge_map)
+            db_profile = _revalidate_db_profile(db_profile)
+        new_schema = revised(
+            schema,
+            core_schema=revised(
+                schema.core_schema,
+                vertex_config=revised(
+                    vertex_config,
+                    vertices=vertices,
+                    force_types={
+                        vertex_name(name): value
+                        for name, value in vertex_config.force_types.items()
+                    },
+                ),
+                edge_config=revised(
+                    edge_config, edges=edges, inverses=inverses, symmetric=symmetric
+                ),
+            ),
+            db_profile=db_profile,
+        )
 
-    ingestion_payload = payload.get("ingestion_model")
-    if isinstance(ingestion_payload, dict):
-        resources_payload = ingestion_payload.get("resources")
-        if isinstance(resources_payload, list):
-            for resource in resources_payload:
-                if not isinstance(resource, dict):
-                    continue
-                if isinstance(resource.get("name"), str):
-                    resource["name"] = resource_map.get(
-                        resource["name"], resource["name"]
-                    )
-
-                pipeline = resource.get("pipeline")
-                if isinstance(pipeline, list):
-                    rewrite_entity_names_in_pipeline(
-                        pipeline,
+    ingestion = manifest.ingestion_model
+    new_ingestion = ingestion
+    if ingestion is not None:
+        declared = (
+            set(schema.core_schema.vertex_config.vertex_set)
+            if schema is not None
+            else None
+        )
+        new_ingestion = revised(
+            ingestion,
+            resources=[
+                revised(
+                    resource,
+                    name=resource_name(resource.name),
+                    pipeline=rewrite_entity_names_in_pipeline(
+                        resource.pipeline,
                         vertices=vertex_map,
                         edges=edge_map,
                         declared=declared,
-                    )
+                    ),
+                    infer_edge_only=renamed_infer_specs(
+                        resource.infer_edge_only, vertex_name, edge_name
+                    ),
+                    infer_edge_except=renamed_infer_specs(
+                        resource.infer_edge_except, vertex_name, edge_name
+                    ),
+                    extra_weights=renamed_extra_weights(
+                        resource.extra_weights, vertex_name, edge_name
+                    ),
+                )
+                for resource in ingestion.resources
+            ],
+        )
 
-                for spec_key in ("infer_edge_only", "infer_edge_except"):
-                    specs = resource.get(spec_key)
-                    if not isinstance(specs, list):
-                        continue
-                    for spec in specs:
-                        if not isinstance(spec, dict):
-                            continue
-                        if isinstance(spec.get("source"), str):
-                            spec["source"] = vertex_map.get(
-                                spec["source"], spec["source"]
-                            )
-                        if isinstance(spec.get("target"), str):
-                            spec["target"] = vertex_map.get(
-                                spec["target"], spec["target"]
-                            )
-                        if isinstance(spec.get("relation"), str):
-                            spec["relation"] = edge_map.get(
-                                spec["relation"], spec["relation"]
-                            )
+    bindings = manifest.bindings
+    new_bindings = bindings
+    if bindings is not None:
+        new_bindings = revised(
+            bindings,
+            connectors=[
+                connector
+                if connector.resource_name is None
+                else revised(
+                    connector, resource_name=resource_name(connector.resource_name)
+                )
+                for connector in bindings.connectors
+            ],
+            resource_connector=[
+                {**row, "resource": resource_name(row["resource"])}
+                if isinstance(row, dict)
+                else revised(row, resource=resource_name(row.resource))
+                for row in bindings.resource_connector
+            ],
+        )
 
-                extra_weights = resource.get("extra_weights")
-                if isinstance(extra_weights, list):
-                    for entry in extra_weights:
-                        if not isinstance(entry, dict):
-                            continue
-                        edge = entry.get("edge")
-                        if isinstance(edge, dict):
-                            if isinstance(edge.get("source"), str):
-                                edge["source"] = vertex_map.get(
-                                    edge["source"], edge["source"]
-                                )
-                            if isinstance(edge.get("target"), str):
-                                edge["target"] = vertex_map.get(
-                                    edge["target"], edge["target"]
-                                )
-                            if isinstance(edge.get("relation"), str):
-                                edge["relation"] = edge_map.get(
-                                    edge["relation"], edge["relation"]
-                                )
-                        # `vertex_weights[].name` is a vertex name, on the entry and
-                        # on its nested edge alike.
-                        for holder in (entry, edge):
-                            if isinstance(holder, dict):
-                                rewrite_vertex_weight_names(
-                                    holder, lambda name: vertex_map.get(name, name)
-                                )
-
-    bindings_payload = payload.get("bindings")
-    if isinstance(bindings_payload, dict):
-        connectors = bindings_payload.get("connectors")
-        if isinstance(connectors, list):
-            for connector in connectors:
-                if isinstance(connector, dict) and isinstance(
-                    connector.get("resource_name"), str
-                ):
-                    connector["resource_name"] = resource_map.get(
-                        connector["resource_name"],
-                        connector["resource_name"],
-                    )
-
-        resource_connector = bindings_payload.get("resource_connector")
-        if isinstance(resource_connector, list):
-            for mapping in resource_connector:
-                if isinstance(mapping, dict) and isinstance(
-                    mapping.get("resource"), str
-                ):
-                    mapping["resource"] = resource_map.get(
-                        mapping["resource"],
-                        mapping["resource"],
-                    )
-
-    schema = manifest.graph_schema
-    if schema is not None and (vertex_map or edge_map):
-        if vertex_map:
-            apply_vertex_rename_to_db_profile(schema.db_profile, vertex_map)
-        if edge_map:
-            apply_relation_rename_to_db_profile(schema.db_profile, edge_map)
-        if isinstance(schema_payload, dict):
-            schema_payload["db_profile"] = schema.db_profile.to_dict(
-                skip_defaults=False
-            )
-
-    updated = GraphManifest.from_dict(payload)
+    updated = revised(
+        manifest,
+        graph_schema=new_schema,
+        ingestion_model=new_ingestion,
+        bindings=new_bindings,
+    )
     manifest.graph_schema = updated.graph_schema
     manifest.ingestion_model = updated.ingestion_model
     manifest.bindings = updated.bindings

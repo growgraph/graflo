@@ -92,10 +92,16 @@ from .ops import (
     VertexEquivalence,
     identity_branches_funnel,
 )
+from .pipeline_fold import revised
 from .version import semver_core
 
 if TYPE_CHECKING:
+    from graflo.architecture.contract.ingestion.steps import ActorConfig
+
     from .alignment import IdentityPlan
+
+#: A rewrite of one resource's pipeline.
+PipelineRewrite = Callable[[Sequence["ActorConfig"]], list["ActorConfig"]]
 
 __all__ = [
     "AttachedProducer",
@@ -760,27 +766,19 @@ def _members_produced(
 
 def _rebuild_pipelines(
     manifest: GraphManifest,
-    rewrites: Mapping[str, Callable[[list[Any]], list[Any]]],
+    rewrites: Mapping[str, PipelineRewrite],
 ) -> None:
-    """Apply each resource's pipeline rewrite in *rewrites*, revalidating the model."""
+    """Apply each resource's pipeline rewrite in *rewrites*, as new validated models."""
     ingestion = manifest.ingestion_model
     if ingestion is None or not rewrites:
         return
-    from graflo.architecture.contract.ingestion.resource import Resource
-
-    resources: list[Resource] = []
-    for resource in ingestion.resources:
-        rewrite = rewrites.get(resource.name)
-        if rewrite is None:
-            resources.append(resource)
-            continue
-        payload = resource.to_dict(skip_defaults=False)
-        payload["pipeline"] = rewrite(resource.pipeline)
-        resources.append(Resource.model_validate(payload))
-    ingestion.resources = resources
-    manifest.ingestion_model = IngestionModel.model_validate(
-        ingestion.to_dict(skip_defaults=False)
-    )
+    resources = [
+        revised(resource, pipeline=rewrite(resource.pipeline))
+        if (rewrite := rewrites.get(resource.name)) is not None
+        else resource
+        for resource in ingestion.resources
+    ]
+    manifest.ingestion_model = revised(ingestion, resources=resources)
 
 
 def _completes_property_branch(
@@ -913,11 +911,12 @@ def _attach_uncovered_producers(
                 keys[0],
             )
 
-    def _marking(found: list[tuple[str, str]]) -> Callable[[list[Any]], list[Any]]:
-        def rewrite(pipeline: list[Any]) -> list[Any]:
+    def _marking(found: list[tuple[str, str]]) -> PipelineRewrite:
+        def rewrite(pipeline: Sequence[ActorConfig]) -> list[ActorConfig]:
+            out = list(pipeline)
             for vertex, key in found:
-                pipeline = mark_find_in_pipeline(pipeline, vertex, key)
-            return pipeline
+                out = mark_find_in_pipeline(out, vertex, key)
+            return out
 
         return rewrite
 
@@ -1050,9 +1049,7 @@ def _close_side_routers(
             for name in union_vertices.vertex_set
         }
 
-    def _closing(
-        vocabulary: frozenset[str], pass_through: set[str]
-    ) -> Callable[[list[Any]], list[Any]]:
+    def _closing(vocabulary: frozenset[str], pass_through: set[str]) -> PipelineRewrite:
         return lambda pipeline: close_routers_in_pipeline(
             pipeline,
             vocabulary,
@@ -1165,7 +1162,7 @@ def _pin_member_references(
 
     from .rewrite import rewrite_endpoint_selectors_in_pipeline
 
-    def _pinning(selectors: dict[str, str]) -> Callable[[list[Any]], list[Any]]:
+    def _pinning(selectors: dict[str, str]) -> PipelineRewrite:
         return lambda pipeline: rewrite_endpoint_selectors_in_pipeline(
             pipeline, selectors
         )

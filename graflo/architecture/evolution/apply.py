@@ -38,6 +38,7 @@ from .merge_core import (
 from .ops import (
     ManifestOp,
 )
+from .pipeline_fold import revised
 from .rewrite import (
     collect_endpoint_selectors,
     rename_secondary_selectors_in_pipeline,
@@ -386,16 +387,16 @@ def _rebuild_ingestion_with_pipeline_rewrite(
 
     renames_ctx = vertex_field_renames if vertex_field_renames else {}
 
-    new_resources: list[Resource] = []
-    for resource in manifest.ingestion_model.resources:
-        d = resource.to_dict(skip_defaults=False)
-        d["pipeline"] = rewriter(resource.pipeline)
-        ew = d.get("extra_weights")
-        if isinstance(ew, list) and renames_ctx:
-            d["extra_weights"] = rewrite_extra_weights_vertex_field_names(
-                ew, renames_ctx
-            )
-        new_resources.append(Resource.model_validate(d))
+    new_resources: list[Resource] = [
+        revised(
+            resource,
+            pipeline=rewriter(resource.pipeline),
+            extra_weights=rewrite_extra_weights_vertex_field_names(
+                resource.extra_weights, renames_ctx
+            ),
+        )
+        for resource in manifest.ingestion_model.resources
+    ]
     manifest.ingestion_model.resources = new_resources
     manifest.ingestion_model = IngestionModel.model_validate(
         manifest.ingestion_model.to_dict(skip_defaults=False)

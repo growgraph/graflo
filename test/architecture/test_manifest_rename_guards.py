@@ -10,6 +10,11 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
+from graflo.architecture.contract.ingestion.steps import (
+    DescendActorConfig,
+    VertexRouterActorConfig,
+    as_actor_step,
+)
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import (
     MergeVerticesOp,
@@ -289,8 +294,9 @@ class TestReferencesThatUsedToBeLeftBehind:
             "type_map": {"alpha": "a", "beta": "b"},
             "vertex_from_map": {"a": {"a_id": "col_a"}, "b": {"b_id": "col_b"}},
         }
-        out = rewrite_vertex_names_in_step(step, {"a": "ab", "b": "ab"})
-        assert out["vertex_from_map"] == {"ab": {"a_id": "col_a", "b_id": "col_b"}}
+        out = rewrite_vertex_names_in_step(as_actor_step(step), {"a": "ab", "b": "ab"})
+        assert isinstance(out, VertexRouterActorConfig)
+        assert out.vertex_from_map == {"ab": {"a_id": "col_a", "b_id": "col_b"}}
 
     def test_a_genuine_column_conflict_is_reported(self) -> None:
         step = {
@@ -300,7 +306,7 @@ class TestReferencesThatUsedToBeLeftBehind:
             "vertex_from_map": {"a": {"id": "col_a"}, "b": {"id": "col_b"}},
         }
         with pytest.raises(ValueError, match="cannot merge vertex_from_map"):
-            rewrite_vertex_names_in_step(step, {"a": "ab", "b": "ab"})
+            rewrite_vertex_names_in_step(as_actor_step(step), {"a": "ab", "b": "ab"})
 
 
 class TestARenameKeepsRoutersRouting:
@@ -311,45 +317,53 @@ class TestARenameKeepsRoutersRouting:
     """
 
     def test_a_bare_router_gains_an_entry_for_the_old_name(self) -> None:
-        out = rewrite_vertex_names_in_step(
-            {"vertex_router": {"type_field": "kind"}}, {"Org": "Company"}
-        )
-        assert out["type_map"] == {"Org": "Company"}
+        out = _renamed({"vertex_router": {"type_field": "kind"}}, {"Org": "Company"})
+        assert out.type_map == {"Org": "Company"}
 
     def test_a_mapped_router_gains_the_entry_it_lacked(self) -> None:
         step = {"type_field": "kind", "type_map": {"o": "Org"}}
-        out = rewrite_vertex_names_in_step(step, {"Org": "Company"})
-        assert out["type_map"] == {"o": "Company", "Org": "Company"}
+        out = _renamed(step, {"Org": "Company"})
+        assert out.type_map == {"o": "Company", "Org": "Company"}
 
     def test_a_key_the_table_already_has_is_rewritten_not_duplicated(self) -> None:
         step = {"type_field": "kind", "type_map": {"Org": "Org"}}
-        out = rewrite_vertex_names_in_step(step, {"Org": "Company"})
-        assert out["type_map"] == {"Org": "Company"}
+        out = _renamed(step, {"Org": "Company"})
+        assert out.type_map == {"Org": "Company"}
 
     def test_an_identity_entry_adds_nothing(self) -> None:
-        out = rewrite_vertex_names_in_step(
-            {"vertex_router": {"type_field": "kind"}}, {"Org": "Org"}
-        )
-        assert out.get("type_map") is None
+        out = _renamed({"vertex_router": {"type_field": "kind"}}, {"Org": "Org"})
+        assert out.type_map is None
 
-    def test_the_in_place_rewriter_handles_both_router_spellings(self) -> None:
+    def test_the_entity_rename_reaches_routers_at_every_level(self) -> None:
         pipeline = [
-            {"vertex_router": {"type_field": "kind", "type_map": {"o": "Org"}}},
-            {"type_field": "kind"},
-            {
-                "descend": {
-                    "key": "items",
-                    "apply": [{"vertex_router": {"type_field": "kind"}}],
-                }
-            },
+            as_actor_step(step)
+            for step in (
+                {"vertex_router": {"type_field": "kind", "type_map": {"o": "Org"}}},
+                {"type_field": "kind"},
+                {
+                    "descend": {
+                        "key": "items",
+                        "apply": [{"vertex_router": {"type_field": "kind"}}],
+                    }
+                },
+            )
         ]
 
-        rewrite_entity_names_in_pipeline(pipeline, vertices={"Org": "Company"})
+        first, second, descend = rewrite_entity_names_in_pipeline(
+            pipeline, vertices={"Org": "Company"}
+        )
 
-        assert pipeline[0]["vertex_router"]["type_map"] == {
-            "o": "Company",
-            "Org": "Company",
-        }
-        assert pipeline[1]["type_map"] == {"Org": "Company"}
-        nested = pipeline[2]["descend"]["apply"][0]["vertex_router"]
-        assert nested["type_map"] == {"Org": "Company"}
+        assert isinstance(first, VertexRouterActorConfig)
+        assert first.type_map == {"o": "Company", "Org": "Company"}
+        assert isinstance(second, VertexRouterActorConfig)
+        assert second.type_map == {"Org": "Company"}
+        assert isinstance(descend, DescendActorConfig)
+        (nested,) = descend.pipeline
+        assert isinstance(nested, VertexRouterActorConfig)
+        assert nested.type_map == {"Org": "Company"}
+
+
+def _renamed(step: dict, mapping: dict[str, str]) -> VertexRouterActorConfig:
+    out = rewrite_vertex_names_in_step(as_actor_step(step), mapping)
+    assert isinstance(out, VertexRouterActorConfig)
+    return out

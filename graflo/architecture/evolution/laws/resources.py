@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-import copy
 from collections.abc import Callable, Sequence
 from typing import Any
 
 from graflo.architecture.contract.ingestion import IngestionModel
+from graflo.architecture.contract.ingestion.steps import (
+    ActorConfig,
+    VertexRouterActorConfig,
+)
 from graflo.architecture.contract.ingestion.steps.models import TransformActorConfig
-from graflo.architecture.contract.ingestion.steps.normalize import normalize_actor_step
 from graflo.architecture.contract.ingestion.transform import ProtoTransform
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.refusal import OpRefusal
@@ -33,12 +35,7 @@ from ..ops import (
     ReorderResourcesOp,
     ReplaceResourcesOp,
 )
-from ..pipeline_dicts import (
-    pipeline_to_dicts,
-    resolve_pipeline_level,
-    router_of,
-    step_to_dict,
-)
+from ..pipeline_fold import replace_at, revised
 from ..refusal_subjects import names
 from . import register
 from ._shared import (
@@ -510,22 +507,21 @@ def apply_add_resource_transforms(
 
     resources: list[Resource] = []
     for resource in im.resources:
-        payload = resource.to_dict(skip_defaults=False)
         added = op.additions.get(resource.name)
         if added:
-            pipeline = pipeline_to_dicts(resource.pipeline)
             path = op.at.get(resource.name) or []
             try:
-                level = resolve_pipeline_level(pipeline, path)
+                pipeline = replace_at(
+                    resource.pipeline, path, lambda level, new=added: [*level, *new]
+                )
             except ValueError as exc:
                 raise OpRefusal(
                     f"add_resource_transforms: resource {resource.name!r}: {exc}",
                     check="unknown-step",
                     subjects=(f"{resource.name}:{'/'.join(map(str, path))}",),
                 ) from exc
-            level.extend(step_to_dict(step) for step in added)
-            payload["pipeline"] = pipeline
-        resources.append(Resource.model_validate(payload))
+            resource = revised(resource, pipeline=pipeline)
+        resources.append(resource)
 
     im.resources = resources
     im.transforms = registry
@@ -536,10 +532,12 @@ def apply_add_resource_transforms(
     )
 
 
-def _widen_router_projection(step: dict, vertex: str, fields: list[str]) -> dict | None:
+def _widen_router_projection(
+    step: ActorConfig, vertex: str, fields: list[str]
+) -> ActorConfig:
     """Return *step* widened so *fields* survive extraction for *vertex*.
 
-    ``None`` when nothing needs widening — a plain ``vertex`` step (it reads the
+    *step* itself when nothing needs widening — a plain ``vertex`` step (it reads the
     transform buffer directly), a router that cannot produce *vertex*, or one
     that restricts neither ``keep_fields`` nor ``extraction_scope``. A router
     produces *vertex* when it is in its reach (:meth:`VertexRouterActorConfig.reach`) -- an open router
@@ -548,34 +546,33 @@ def _widen_router_projection(step: dict, vertex: str, fields: list[str]) -> dict
     derived field it does not keep is written and then discarded without a
     word.
     """
-    normalized = normalize_actor_step(dict(step))
-    if normalized.get("type") != "vertex_router":
-        return None
-    reach = router_of(normalized).reach()
+    if not isinstance(step, VertexRouterActorConfig):
+        return step
+    reach = step.reach()
     if reach is not None and vertex not in reach:
-        return None
+        return step
 
-    keep_fields = normalized.get("keep_fields")
-    mapped_only = normalized.get("extraction_scope") == "mapped_only"
+    keep_fields = step.keep_fields
+    mapped_only = step.extraction_scope == "mapped_only"
     if keep_fields is None and not mapped_only:
-        return None
+        return step
 
-    out = copy.deepcopy(normalized)
+    changes: dict[str, Any] = {}
     if keep_fields is not None:
-        out["keep_fields"] = list(keep_fields) + [
+        changes["keep_fields"] = list(keep_fields) + [
             field for field in fields if field not in keep_fields
         ]
     if mapped_only:
-        vertex_from_map = dict(out.get("vertex_from_map") or {})
+        vertex_from_map = dict(step.vertex_from_map or {})
         # Seed from the router-level `from` so creating the entry extends the
         # author's projection instead of replacing it: the router falls back to
         # `from_doc` only for types absent from `vertex_from_map`.
-        per_type = dict(vertex_from_map.get(vertex) or out.get("from") or {})
+        per_type = dict(vertex_from_map.get(vertex) or step.from_doc or {})
         for field in fields:
             per_type.setdefault(field, field)
         vertex_from_map[vertex] = per_type
-        out["vertex_from_map"] = vertex_from_map
-    return out
+        changes["vertex_from_map"] = vertex_from_map
+    return revised(step, **changes)
 
 
 def apply_ensure_extracted_fields(
@@ -612,29 +609,25 @@ def apply_ensure_extracted_fields(
 
     resources: list[Resource] = []
     for resource in im.resources:
-        payload = resource.to_dict(skip_defaults=False)
         entries = op.additions.get(resource.name)
-        if entries:
-            pipeline = pipeline_to_dicts(resource.pipeline)
-            for entry in entries:
-                try:
-                    level = resolve_pipeline_level(pipeline, entry.at)
-                except ValueError as exc:
-                    raise OpRefusal(
-                        f"ensure_extracted_fields: resource {resource.name!r}: {exc}",
-                        check="unknown-step",
-                        subjects=(f"{resource.name}:{'/'.join(map(str, entry.at))}",),
-                    ) from exc
-                for index, step in enumerate(level):
-                    if not isinstance(step, dict):
-                        continue
-                    widened = _widen_router_projection(
-                        step, entry.vertex, list(entry.fields)
-                    )
-                    if widened is not None:
-                        level[index] = widened
-            payload["pipeline"] = pipeline
-        resources.append(Resource.model_validate(payload))
+        pipeline = resource.pipeline
+        for entry in entries or []:
+            try:
+                pipeline = replace_at(
+                    pipeline,
+                    entry.at,
+                    lambda level, e=entry: [
+                        _widen_router_projection(step, e.vertex, list(e.fields))
+                        for step in level
+                    ],
+                )
+            except ValueError as exc:
+                raise OpRefusal(
+                    f"ensure_extracted_fields: resource {resource.name!r}: {exc}",
+                    check="unknown-step",
+                    subjects=(f"{resource.name}:{'/'.join(map(str, entry.at))}",),
+                ) from exc
+        resources.append(revised(resource, pipeline=pipeline))
 
     im.resources = resources
     manifest.ingestion_model = IngestionModel.model_validate(

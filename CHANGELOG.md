@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   their paths, as do `IRREVERSIBLE`, `INVERTERS`, `WRITES`, `READS` and `INGESTION_REWRITING_OPS`.
 - `SOURCE_DATABASES`, `TARGET_DATABASES`, `DBConfig.can_be_source()` and `can_be_target()` are
   removed: ask a config's `abilities`, `flavors_with(ability)` or `roles(conn)` instead.
+- The pipeline rewrites in `graflo.architecture.evolution.rewrite` take and return typed
+  steps, not dicts; `evolution.pipeline_dicts` and the dict helpers (`router_payload`,
+  `edge_payloads`, `cast_step`, `rewrite_vertex_names_in_value`) are removed.
 
 ### Added
 
@@ -79,6 +82,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Removing a vertex also drops an edge link, inside a `descend`, that addresses a role no step
+  fills any more, when the link's step stays.
 - A vertex renamed or added in place no longer leaves a schema that validates but does not reload.
 - Neo4j `fetch_edges` with `return_keys` returns those keys instead of failing on every row.
 - TigerGraph read guards run: `ANY_IN` is written as `member IN list`, which interpreted queries accept.

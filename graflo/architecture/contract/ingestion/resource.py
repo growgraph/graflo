@@ -358,8 +358,8 @@ class ResourceExtraWeightEntry(ConfigBaseModel):
         if not isinstance(vw_raw, list):
             vw_raw = [vw_raw]
         v_w = [Weight.model_validate(x) for x in vw_raw]
-        if "edge" in d and isinstance(d["edge"], dict):
-            edge = Edge.model_validate(dict(d.pop("edge")))
+        if "edge" in d and isinstance(d["edge"], dict | Edge):
+            edge = Edge.model_validate(d.pop("edge"))
             if d:
                 raise ValueError(
                     f"extra_weights entry has unexpected keys with 'edge': {sorted(d)}"

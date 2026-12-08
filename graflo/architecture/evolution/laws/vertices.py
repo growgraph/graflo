@@ -60,15 +60,17 @@ from ..ops import (
     RenameVerticesOp,
 )
 from ..ops.accept import accepts
+from ..pipeline_fold import revised
 from ..refusal_subjects import names, prop_subject
 from ..refusal_subjects import names as name_subjects
 from ..rewrite import (
     pipeline_mentions_any_vertex,
+    renamed_extra_weights,
+    renamed_infer_specs,
     rewrite_remove_vertex_properties_in_pipeline,
     rewrite_remove_vertices_in_pipeline,
     rewrite_vertex_field_names_in_pipeline,
     rewrite_vertex_names_in_pipeline,
-    rewrite_vertex_names_in_value,
 )
 from ..source_pruning import prune_sources_for_removed
 from . import register
@@ -280,25 +282,26 @@ def _rewrite_ingestion_for_merge(
 ) -> None:
     from graflo.architecture.contract.ingestion.resource import Resource
 
-    new_resources: list[Resource] = []
-    for r in im.resources:
-        d = r.to_dict(skip_defaults=False)
-        d["pipeline"] = rewrite_vertex_names_in_pipeline(
-            r.pipeline, mapping, declared=declared
+    def vertex_name(name: str) -> str:
+        return mapping.get(name, name)
+
+    def same(name: str) -> str:
+        return name
+
+    new_resources: list[Resource] = [
+        revised(
+            r,
+            pipeline=rewrite_vertex_names_in_pipeline(
+                r.pipeline, mapping, declared=declared
+            ),
+            infer_edge_only=renamed_infer_specs(r.infer_edge_only, vertex_name, same),
+            infer_edge_except=renamed_infer_specs(
+                r.infer_edge_except, vertex_name, same
+            ),
+            extra_weights=renamed_extra_weights(r.extra_weights, vertex_name, same),
         )
-        if d.get("infer_edge_only"):
-            d["infer_edge_only"] = rewrite_vertex_names_in_value(
-                d["infer_edge_only"], mapping
-            )
-        if d.get("infer_edge_except"):
-            d["infer_edge_except"] = rewrite_vertex_names_in_value(
-                d["infer_edge_except"], mapping
-            )
-        if d.get("extra_weights"):
-            d["extra_weights"] = rewrite_vertex_names_in_value(
-                d["extra_weights"], mapping
-            )
-        new_resources.append(Resource.model_validate(d))
+        for r in im.resources
+    ]
     im.resources = new_resources
 
 

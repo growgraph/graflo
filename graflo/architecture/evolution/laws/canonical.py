@@ -35,13 +35,14 @@ from ..merge_core import (
 )
 from ..ops import CanonicalizeOp, ManifestOp, RenameVertexPropertiesOp
 from ..ops.accept import accepts
-from ..pipeline_dicts import pipeline_from_dicts, pipeline_to_dicts
+from ..pipeline_fold import revised
 from ..refusal_subjects import names as name_subjects
 from ..refusal_subjects import prop_subject
 from ..rewrite import (
+    renamed_extra_weights,
+    renamed_infer_specs,
     rewrite_entity_names_in_pipeline,
     rewrite_vertex_names_in_pipeline,
-    rewrite_vertex_names_in_value,
 )
 from . import register
 from ._shared import (
@@ -188,22 +189,6 @@ def _check_property_renames(
                 )
 
 
-def _rewrite_relation_names_in_value(value: Any, relation_map: dict[str, str]) -> Any:
-    """Deep-rewrite ``relation`` keys (infer specs, extra_weights) by *relation_map*."""
-    if isinstance(value, list):
-        return [_rewrite_relation_names_in_value(item, relation_map) for item in value]
-    if isinstance(value, dict):
-        out = {
-            key: _rewrite_relation_names_in_value(item, relation_map)
-            for key, item in value.items()
-        }
-        relation = out.get("relation")
-        if isinstance(relation, str):
-            out["relation"] = relation_map.get(relation, relation)
-        return out
-    return value
-
-
 def _rewrite_ingestion_for_canonicalize(
     im: IngestionModel,
     vertex_map: dict[str, str],
@@ -214,25 +199,38 @@ def _rewrite_ingestion_for_canonicalize(
     """One pass over every name slot of the ingestion block, against original names."""
     from graflo.architecture.contract.ingestion.resource import Resource
 
+    def vertex_name(name: str) -> str:
+        return vertex_map.get(name, name)
+
+    def relation_name(name: str) -> str:
+        return relation_map.get(name, name)
+
     new_resources: list[Resource] = []
     for resource in im.resources:
-        d = resource.to_dict(skip_defaults=False)
         # The vertex rewriter unions colliding `vertex_from_map` entries, which
         # a merge needs; relations live in disjoint slots and follow in a
         # second pass that reads each slot once.
-        pipeline = pipeline_to_dicts(
+        pipeline = rewrite_entity_names_in_pipeline(
             rewrite_vertex_names_in_pipeline(
                 resource.pipeline, vertex_map, declared=declared
+            ),
+            edges=relation_map,
+        )
+        new_resources.append(
+            revised(
+                resource,
+                pipeline=pipeline,
+                infer_edge_only=renamed_infer_specs(
+                    resource.infer_edge_only, vertex_name, relation_name
+                ),
+                infer_edge_except=renamed_infer_specs(
+                    resource.infer_edge_except, vertex_name, relation_name
+                ),
+                extra_weights=renamed_extra_weights(
+                    resource.extra_weights, vertex_name, relation_name
+                ),
             )
         )
-        rewrite_entity_names_in_pipeline(pipeline, edges=relation_map)
-        d["pipeline"] = pipeline_from_dicts(pipeline)
-        for key in ("infer_edge_only", "infer_edge_except", "extra_weights"):
-            if d.get(key):
-                d[key] = _rewrite_relation_names_in_value(
-                    rewrite_vertex_names_in_value(d[key], vertex_map), relation_map
-                )
-        new_resources.append(Resource.model_validate(d))
     im.resources = new_resources
 
 

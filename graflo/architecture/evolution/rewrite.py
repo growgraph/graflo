@@ -1,37 +1,69 @@
-"""Structured rewrite of vertex names in pipeline dicts and related resource fields."""
+"""The rewrites of resource pipelines an op cascades into.
+
+Each rewrite is a function of one typed step, applied at every level by
+:func:`.pipeline_fold.fold_pipeline`; a changed step is built anew and
+validated (:func:`.pipeline_fold.revised`). An edge step's intents are the step
+itself and each of its ``links``.
+"""
 
 from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Collection, Mapping
-from copy import deepcopy
+from collections.abc import Callable, Collection, Mapping, Sequence
 from functools import partial
 from typing import Any
 
 from graflo.architecture.contract.ingestion.resource import (
+    EdgeInferSpec,
+    ResourceExtraWeightEntry,
+    iter_steps,
     role_reach,
-    step_produces_vertices,
 )
-from graflo.architecture.contract.ingestion.steps import as_actor_step
-from graflo.architecture.contract.ingestion.steps.normalize import (
-    normalize_actor_step,
+from graflo.architecture.contract.ingestion.steps import (
+    ActorConfig,
+    DescendActorConfig,
+    EdgeActorConfig,
+    EdgeLinkConfig,
+    TransformActorConfig,
+    VertexActorConfig,
+    VertexRouterActorConfig,
 )
 from graflo.architecture.refusal import OpRefusal
 
-from .pipeline_dicts import (
-    pipeline_from_dicts,
-    reads_pipeline,
-    rewrites_pipeline,
-    router_of,
-)
+from .pipeline_fold import Scope, StepResult, fold_pipeline, revised
 from .refusal_subjects import edge_subject, names, prop_subject
 
 logger = logging.getLogger(__name__)
 
+#: One source→target binding of an edge step: the step, or one of its links.
+EdgeIntent = EdgeActorConfig | EdgeLinkConfig
+
+_SIDES = ("source", "target")
+_PRIMARY_SELECTORS = (None, "identity")
+
+
+def _intents(step: EdgeActorConfig) -> list[EdgeIntent]:
+    """The step and each of its links."""
+    return [step, *(step.links or [])]
+
+
+def _with_links(
+    step: EdgeActorConfig,
+    rewrite: Callable[[EdgeIntent], dict[str, Any]],
+) -> EdgeActorConfig:
+    """*step* with ``rewrite(intent)``'s changes applied to it and to each link."""
+    changes = rewrite(step)
+    if step.links:
+        changes["links"] = [revised(link, **rewrite(link)) for link in step.links]
+    return revised(step, **changes)
+
+
+# --- vertex weights ----------------------------------------------------------
+
 
 def rewrite_vertex_weights_vertex_field_names(
-    weights: list[Any],
+    weights: Sequence[Any],
     renames_by_vertex: dict[str, dict[str, str]],
 ) -> list[dict[str, Any]]:
     """Rewrite :class:`~graflo.architecture.graph_types.Weight` references to vertex fields.
@@ -92,55 +124,47 @@ def rewrite_vertex_weights_vertex_field_names(
 
 
 def rewrite_extra_weights_vertex_field_names(
-    entries: list[Any],
+    entries: Sequence[ResourceExtraWeightEntry],
     renames_by_vertex: dict[str, dict[str, str]],
-) -> list[dict[str, Any]]:
-    """Rewrite ``extra_weights[*].vertex_weights`` for vertex field renames."""
-    if not entries:
-        return []
-    result: list[dict[str, Any]] = []
-    for entry in entries:
-        d = (
-            dict(entry)
-            if isinstance(entry, dict)
-            else entry.to_dict(skip_defaults=False)
+) -> list[ResourceExtraWeightEntry]:
+    """``extra_weights`` with each entry's ``vertex_weights`` following vertex field renames."""
+    if not renames_by_vertex:
+        return list(entries)
+    return [
+        revised(
+            entry,
+            vertex_weights=rewrite_vertex_weights_vertex_field_names(
+                entry.vertex_weights, renames_by_vertex
+            ),
         )
-        vw = d.get("vertex_weights")
-        if isinstance(vw, list) and renames_by_vertex:
-            d["vertex_weights"] = rewrite_vertex_weights_vertex_field_names(
-                vw, renames_by_vertex
-            )
-        result.append(d)
-    return result
+        for entry in entries
+    ]
 
 
-def _build_name_transformer(
-    transform: dict[str, str] | None,
-) -> Callable[[str], str]:
-    if transform is None:
-        return lambda value: value
-    return lambda value: transform.get(value, value)
-
-
-def rewrite_vertex_weight_names(
-    payload: dict[str, Any], vertex_name: Callable[[str], str]
-) -> None:
-    """Rewrite ``vertex_weights[].name`` in place.
+def renamed_weight_names(
+    weights: Sequence[Any], vertex_name: Callable[[str], str]
+) -> list[Any]:
+    """*weights* with each ``name`` renamed.
 
     ``Weight.name`` on an edge step is a *vertex* name — it selects which endpoint's
     observation columns the weight reads — and ``collect_vertex_names_from_pipeline``
     counts it as a vertex reference. Missing it leaves a pipeline pointing at a type
     the schema no longer has.
     """
-    weights = payload.get("vertex_weights")
-    if not isinstance(weights, list):
-        return
+    from graflo.architecture.graph_types import Weight
+
+    out: list[Any] = []
     for weight in weights:
         if isinstance(weight, dict) and isinstance(weight.get("name"), str):
-            weight["name"] = vertex_name(weight["name"])
+            out.append({**weight, "name": vertex_name(weight["name"])})
+        elif isinstance(weight, Weight) and isinstance(weight.name, str):
+            out.append(revised(weight, name=vertex_name(weight.name)))
+        else:
+            out.append(weight)
+    return out
 
 
-_MATCH_KEYS = ("source_match", "target_match")
+# --- selectors ----------------------------------------------------------------
 
 
 def _renamed_selector(selector: Any, vertex_name: Callable[[str], str]) -> Any:
@@ -167,49 +191,28 @@ def _renamed_selector(selector: Any, vertex_name: Callable[[str], str]) -> Any:
     return out
 
 
-def rename_endpoint_selector_classes(
-    payload: dict[str, Any], vertex_name: Callable[[str], str]
-) -> None:
-    """Rename the classes of *payload*'s per-class ``source_match`` / ``target_match``."""
-    for key in _MATCH_KEYS:
-        if isinstance(payload.get(key), dict):
-            payload[key] = _renamed_selector(payload[key], vertex_name)
+def _selector_classes_renamed(
+    intent: EdgeIntent, vertex_name: Callable[[str], str]
+) -> dict[str, Any]:
+    """Changes renaming the classes of *intent*'s per-class selectors."""
+    return {
+        f"{side}_match": _renamed_selector(
+            getattr(intent, f"{side}_match"), vertex_name
+        )
+        for side in _SIDES
+        if isinstance(getattr(intent, f"{side}_match"), dict)
+    }
 
 
-def renamed_lookup_classes(value: Any, vertex_name: Callable[[str], str]) -> Any:
-    """A router's ``lookup_only`` list with its classes renamed (merges deduplicated)."""
-    if not isinstance(value, list):
-        return value
-    out: list[Any] = []
-    for name in value:
-        new = vertex_name(name) if isinstance(name, str) else name
-        if new not in out:
-            out.append(new)
-    return out
-
-
-def router_payload(step: dict[str, Any]) -> dict[str, Any] | None:
-    """The dict holding *step*'s router fields, or ``None`` for another step.
-
-    Nested under ``vertex_router`` in the shorthand spelling, the step itself
-    in the flat one; editing it keeps the authored spelling.
-    """
-    nested = step.get("vertex_router")
-    if isinstance(nested, dict):
-        return nested
-    if step.get("type") == "vertex_router" or (
-        "type_field" in step and "type" not in step
-    ):
-        return step
-    return None
+# --- routers ------------------------------------------------------------------
 
 
 def evolve_router(
-    payload: dict[str, Any],
+    router: VertexRouterActorConfig,
     classes: Mapping[str, str | None],
     *,
     declared: Collection[str] | None = None,
-) -> list[dict[str, Any]]:
+) -> list[VertexRouterActorConfig]:
     """The routers that replace a router once an op maps its classes by *classes*.
 
     *classes* maps an old class to its new name, or to ``None`` when the op
@@ -238,55 +241,55 @@ def evolve_router(
     Without *declared*, a new name is taken to be new to the schema and every
     other name to be declared.
 
-    Returns the replacing payloads: one as a rule, none when the router routes
+    Returns the replacing routers: one as a rule, none when the router routes
     nothing any more, several when it was split.
 
     Raises:
-        ValueError: If a merge joins a class the router only looks up with one
+        OpRefusal: If a merge joins a class the router only looks up with one
             it writes; one class cannot be both.
     """
     mapping = {old: new for old, new in classes.items() if old != new}
-    before = _router_view(payload)
-    reach = router_of(before).reach(declared)
+    reach = router.reach(declared)
     known_before = (
-        set(declared) if declared is not None else _assumed_declared(before, mapping)
+        set(declared) if declared is not None else _assumed_declared(router, mapping)
     )
-    _refuse_mixed_lookup(before, mapping, reach, known_before)
+    _refuse_mixed_lookup(router, mapping, reach, known_before)
     if reach is not None:
-        pieces = _projection_pieces(payload, mapping, reach, known_before)
+        pieces = _projection_pieces(router, mapping, reach, known_before)
         if len(pieces) > 1:
-            closed = _closed_router(payload, reach)
-            return [
-                renamed
-                for piece in pieces
-                if not _routes_nothing(
-                    renamed := _renamed_router(
-                        _router_piece(closed, piece), mapping, reach
-                    )
-                )
-            ]
+            closed = _closed_router(router, reach)
+            out: list[VertexRouterActorConfig] = []
+            for piece in pieces:
+                renamed = _renamed_router(_router_piece(closed, piece), mapping, reach)
+                if renamed is not None and not _routes_nothing(renamed):
+                    out.append(renamed)
+            return out
 
     known_after = (known_before - set(mapping)) | {
         new for new in mapping.values() if new is not None
     }
-    candidate = _renamed_router(payload, mapping, reach)
+    candidate = _renamed_router(router, mapping, reach)
     if not _routes_as_before(
-        before, candidate, mapping, reach, known_before, known_after
+        router, candidate, mapping, reach, known_before, known_after
     ):
         if reach is None:
             logger.warning(
                 "vertex_router on %r: renaming %s changes what it routes, and "
                 "without the schema's classes it cannot be closed",
-                before.get("type_field"),
+                router.type_field,
                 sorted(mapping),
             )
         else:
-            candidate = _renamed_router(_closed_router(payload, reach), mapping, reach)
-    return [] if _routes_nothing(candidate) else [candidate]
+            candidate = _renamed_router(_closed_router(router, reach), mapping, reach)
+    return [] if candidate is None or _routes_nothing(candidate) else [candidate]
+
+
+def _projection_key(projection: Any) -> str:
+    return json.dumps(projection, sort_keys=True, default=str)
 
 
 def _projection_pieces(
-    payload: dict[str, Any],
+    router: VertexRouterActorConfig,
     mapping: Mapping[str, str | None],
     reach: frozenset[str],
     known_before: set[str],
@@ -297,8 +300,8 @@ def _projection_pieces(
     piece of its projection; every other class stays in the first piece. One
     piece when no merge mixes projections.
     """
-    vertex_from_map = payload.get("vertex_from_map") or {}
-    shared = _router_shared_from(payload)
+    vertex_from_map = router.vertex_from_map or {}
+    shared = router.from_doc
     groups: dict[str, set[str]] = {}
     for old, new in mapping.items():
         if new is not None:
@@ -309,8 +312,7 @@ def _projection_pieces(
         projections: dict[str, set[str]] = {}
         for member in sorted(members & reach):
             projection = vertex_from_map.get(member, shared)
-            key = json.dumps(projection, sort_keys=True, default=str)
-            projections.setdefault(key, set()).add(member)
+            projections.setdefault(_projection_key(projection), set()).add(member)
         if len(projections) < 2:
             continue
         # The first projection stays; the others move to their own pieces.
@@ -320,55 +322,43 @@ def _projection_pieces(
     return [frozenset(first)] + [frozenset(c) for c in by_projection.values()]
 
 
-def _router_piece(closed: dict[str, Any], classes: frozenset[str]) -> dict[str, Any]:
+def _router_piece(
+    closed: VertexRouterActorConfig, classes: frozenset[str]
+) -> VertexRouterActorConfig:
     """The part of a *closed* router whose values route to one of *classes*."""
-    out = deepcopy(closed)
-    table = closed.get("type_map") or {}
-    out["type_map"] = {raw: c for raw, c in table.items() if c in classes} or None
-    vertex_from_map = closed.get("vertex_from_map")
-    if isinstance(vertex_from_map, dict):
-        kept = {c: m for c, m in vertex_from_map.items() if c in classes}
-        if kept:
-            out["vertex_from_map"] = kept
-        else:
-            out.pop("vertex_from_map")
-    lookup = closed.get("lookup_only")
-    if isinstance(lookup, list):
-        kept_lookup = [c for c in lookup if c in classes]
-        if kept_lookup:
-            out["lookup_only"] = kept_lookup
-        else:
-            out.pop("lookup_only")
-    found = closed.get("find")
-    if isinstance(found, dict):
-        kept_find = {c: s for c, s in found.items() if c in classes}
-        if kept_find:
-            out["find"] = kept_find
-        else:
-            out.pop("find")
-    return out
-
-
-def _router_view(payload: dict[str, Any]) -> dict[str, Any]:
-    return normalize_actor_step({"type": "vertex_router", **payload})
+    changes: dict[str, Any] = {
+        "type_map": {
+            raw: c for raw, c in (closed.type_map or {}).items() if c in classes
+        }
+        or None
+    }
+    if closed.vertex_from_map is not None:
+        kept = {c: m for c, m in closed.vertex_from_map.items() if c in classes}
+        changes["vertex_from_map"] = kept or None
+    if isinstance(closed.lookup_only, list):
+        changes["lookup_only"] = [
+            c for c in closed.lookup_only if c in classes
+        ] or False
+    if closed.find is not None:
+        changes["find"] = {c: s for c, s in closed.find.items() if c in classes} or None
+    return revised(closed, **changes)
 
 
 def _assumed_declared(
-    router: dict[str, Any], mapping: Mapping[str, str | None]
+    router: VertexRouterActorConfig, mapping: Mapping[str, str | None]
 ) -> set[str]:
     """Every name the router or the op mentions, but the op's new names."""
-    names = set(mapping)
-    for value in (router.get("type_map") or {}).values():
-        if isinstance(value, str):
-            names.add(value)
-    names |= set(router.get("vertex_types") or [])
-    names |= {key for key in router.get("type_map") or {} if isinstance(key, str)}
+    names_ = set(mapping)
+    table = router.type_map or {}
+    names_ |= {value for value in table.values() if isinstance(value, str)}
+    names_ |= set(router.vertex_types or [])
+    names_ |= {key for key in table if isinstance(key, str)}
     fresh = {new for new in mapping.values() if new is not None} - set(mapping)
-    return names - fresh
+    return names_ - fresh
 
 
 def _refuse_mixed_lookup(
-    router: dict[str, Any],
+    router: VertexRouterActorConfig,
     mapping: Mapping[str, str | None],
     reach: frozenset[str] | None,
     known_before: set[str],
@@ -378,9 +368,9 @@ def _refuse_mixed_lookup(
     One class cannot be both looked up and written, nor found by a secondary
     identity and written by its primary, nor found by two secondaries.
     """
-    lookup = router.get("lookup_only")
-    found = router.get("find")
-    if not isinstance(lookup, list) and not isinstance(found, dict):
+    lookup = router.lookup_only
+    found = router.find
+    if not isinstance(lookup, list) and found is None:
         return
     groups: dict[str, set[str]] = {}
     for old, new in mapping.items():
@@ -392,7 +382,7 @@ def _refuse_mixed_lookup(
         looked_up = routed & set(lookup) if isinstance(lookup, list) else set()
         if looked_up and routed - looked_up:
             raise OpRefusal(
-                f"vertex_router on {router.get('type_field')!r}: merging "
+                f"vertex_router on {router.type_field!r}: merging "
                 f"{sorted(routed)} into {target!r} joins classes it only looks up "
                 f"({sorted(looked_up)}) with classes it writes "
                 f"({sorted(routed - looked_up)}); split the router first",
@@ -402,7 +392,7 @@ def _refuse_mixed_lookup(
         by = {m: found[m] for m in routed if m in found} if found else {}
         if by and routed - set(by):
             raise OpRefusal(
-                f"vertex_router on {router.get('type_field')!r}: merging "
+                f"vertex_router on {router.type_field!r}: merging "
                 f"{sorted(routed)} into {target!r} joins classes it finds by a "
                 f"secondary identity ({sorted(by)}) with classes it writes by "
                 f"their primary ({sorted(routed - set(by))}); split the router "
@@ -412,7 +402,7 @@ def _refuse_mixed_lookup(
             )
         if len(set(by.values())) > 1:
             raise OpRefusal(
-                f"vertex_router on {router.get('type_field')!r}: merging "
+                f"vertex_router on {router.type_field!r}: merging "
                 f"{sorted(routed)} into {target!r} joins classes it finds by "
                 f"different secondary identities ({by}); give them one first",
                 check="pipeline-conflict",
@@ -421,29 +411,32 @@ def _refuse_mixed_lookup(
 
 
 def _renamed_router(
-    payload: dict[str, Any],
+    router: VertexRouterActorConfig,
     mapping: Mapping[str, str | None],
     reach: frozenset[str] | None,
-) -> dict[str, Any]:
-    """*payload* with its classes mapped; pass-through renames materialized."""
-    out = deepcopy(payload)
+) -> VertexRouterActorConfig | None:
+    """*router* with its classes mapped; pass-through renames materialized.
+
+    ``None`` when every class its ``vertex_types`` listed is gone: it routes
+    nothing, and a router cannot say so.
+    """
 
     def new_name(name: str) -> str | None:
         return mapping.get(name, name)
 
-    table = out.get("type_map")
-    if isinstance(table, dict):
-        renamed: dict[Any, Any] = {}
-        for raw, target in table.items():
+    changes: dict[str, Any] = {}
+    table: dict[Any, Any] | None = None
+    if router.type_map is not None:
+        table = {}
+        for raw, target in router.type_map.items():
             if not isinstance(target, str):
-                renamed[raw] = target
+                table[raw] = target
             elif (mapped := new_name(target)) is not None:
-                renamed[raw] = mapped
-        table = renamed
-    if not out.get("type_map_only"):
+                table[raw] = mapped
+    if not router.type_map_only:
         # Before the op a raw `old` reached `old` with no entry; after it only
         # an entry can send it on to `new`.
-        original = payload.get("type_map") or {}
+        original = router.type_map or {}
         added = {
             old: new
             for old, new in mapping.items()
@@ -454,98 +447,90 @@ def _renamed_router(
         if added:
             table = {**(table or {}), **added}
     if table is not None:
-        out["type_map"] = table or None
+        changes["type_map"] = table or None
 
-    bound = out.get("vertex_types")
-    if isinstance(bound, list):
-        out["vertex_types"] = sorted(
-            {mapped for name in bound if (mapped := new_name(name)) is not None}
+    if router.vertex_types is not None:
+        bound = sorted(
+            {
+                mapped
+                for name in router.vertex_types
+                if (mapped := new_name(name)) is not None
+            }
         )
+        if not bound:
+            return None
+        changes["vertex_types"] = bound
 
-    lookup = out.get("lookup_only")
-    if isinstance(lookup, list):
-        kept = [
+    if isinstance(router.lookup_only, list):
+        changes["lookup_only"] = [
             mapped
-            for mapped in dict.fromkeys(new_name(name) for name in lookup)
+            for mapped in dict.fromkeys(new_name(name) for name in router.lookup_only)
             if mapped is not None
-        ]
-        if kept:
-            out["lookup_only"] = kept
-        else:
-            out.pop("lookup_only")
+        ] or False
 
-    found = out.get("find")
-    if isinstance(found, dict):
+    if router.find is not None:
         # Merged classes share one selector: _refuse_mixed_lookup has checked.
-        kept_find = {
+        changes["find"] = {
             mapped: selector
-            for name, selector in found.items()
+            for name, selector in router.find.items()
             if (mapped := new_name(name)) is not None
-        }
-        if kept_find:
-            out["find"] = kept_find
-        else:
-            out.pop("find")
+        } or None
 
-    vertex_from_map = out.get("vertex_from_map")
-    if isinstance(vertex_from_map, dict):
+    if router.vertex_from_map is not None:
         # A projection for a class the router never routes is dead, and must
         # not merge into the projection of one it does.
-        kept_from = _merge_vertex_from_map(
-            {
-                name: columns
-                for name, columns in vertex_from_map.items()
-                if new_name(name) is not None and (reach is None or name in reach)
-            },
-            {old: new for old, new in mapping.items() if new is not None},
+        changes["vertex_from_map"] = (
+            _merge_vertex_from_map(
+                {
+                    name: columns
+                    for name, columns in router.vertex_from_map.items()
+                    if new_name(name) is not None and (reach is None or name in reach)
+                },
+                {old: new for old, new in mapping.items() if new is not None},
+            )
+            or None
         )
-        out["vertex_from_map"] = kept_from or None
-    return out
+    return revised(router, **changes)
 
 
-def _closed_router(payload: dict[str, Any], reach: frozenset[str]) -> dict[str, Any]:
-    """*payload* closed over the raw values that reached a class of *reach*."""
-    out = deepcopy(payload)
-    table = payload.get("type_map") or {}
+def _closed_router(
+    router: VertexRouterActorConfig, reach: frozenset[str]
+) -> VertexRouterActorConfig:
+    """*router* closed over the raw values that reached a class of *reach*."""
+    table = router.type_map or {}
     closed = {raw: target for raw, target in table.items() if target in reach}
-    if not payload.get("type_map_only"):
+    if not router.type_map_only:
         # A class name passed through as itself -- unless the table keys it.
         closed |= {name: name for name in sorted(reach) if name not in table}
-    out["type_map"] = closed or None
-    out["type_map_only"] = True
-    return out
+    return revised(router, type_map=closed or None, type_map_only=True)
 
 
-def _route(router: dict[str, Any], raw: Any, declared: set[str]) -> str | None:
-    """Where *router* sends *raw*; a router rewritten to an empty ``vertex_types`` sends nothing.
-
-    A rewrite empties ``vertex_types`` when every class it listed is gone; that
-    router is dropped afterwards and never validated, so it is answered here.
-    """
-    if router.get("vertex_types") == []:
-        return None
-    return router_of(router).route(raw, declared)
+def _route(
+    router: VertexRouterActorConfig | None, raw: Any, declared: set[str]
+) -> str | None:
+    """Where *router* sends *raw*; ``None`` is a router that routes nothing."""
+    return None if router is None else router.route(raw, declared)
 
 
 def _routes_as_before(
-    before: dict[str, Any],
-    after_payload: dict[str, Any],
+    before: VertexRouterActorConfig,
+    after: VertexRouterActorConfig | None,
     mapping: Mapping[str, str | None],
     reach: frozenset[str] | None,
     known_before: set[str],
     known_after: set[str],
 ) -> bool:
-    """Whether *after_payload* routes each value as *before* did, renamed.
+    """Whether *after* routes each value as *before* did, renamed.
 
     Checked on every value whose route the op can change: the table keys,
     the classes it lists or maps, and the op's names. Any other value names
     the same class (or none) on both sides of the op.
     """
-    after = _router_view(after_payload)
     witnesses: set[Any] = set(mapping) | {n for n in mapping.values() if n}
     for router in (before, after):
-        witnesses |= set(router.get("type_map") or {})
-        witnesses |= set(router.get("vertex_types") or [])
+        if router is not None:
+            witnesses |= set(router.type_map or {})
+            witnesses |= set(router.vertex_types or [])
     preimages: dict[str, set[str]] = {}
     for old, new in mapping.items():
         if new is not None:
@@ -567,798 +552,8 @@ def _routes_as_before(
     return True
 
 
-def _routes_nothing(payload: dict[str, Any]) -> bool:
-    if payload.get("vertex_types") == []:
-        return True
-    return bool(payload.get("type_map_only")) and not payload.get("type_map")
-
-
-def _rewrite_entity_names_in_edge_step(
-    payload: dict[str, Any],
-    *,
-    vertex_name: Callable[[str], str],
-    edge_name: Callable[[str], str],
-) -> None:
-    for key in ("from", "to", "source", "target"):
-        value = payload.get(key)
-        if isinstance(value, str):
-            payload[key] = vertex_name(value)
-
-    rewrite_vertex_weight_names(payload, vertex_name)
-    rename_endpoint_selector_classes(payload, vertex_name)
-
-    relation = payload.get("relation")
-    if isinstance(relation, str):
-        payload["relation"] = edge_name(relation)
-
-    relation_map = payload.get("relation_map")
-    if isinstance(relation_map, dict):
-        payload["relation_map"] = {
-            raw: edge_name(mapped) if isinstance(mapped, str) else mapped
-            for raw, mapped in relation_map.items()
-        }
-
-    links = payload.get("links")
-    if isinstance(links, list):
-        for link in links:
-            if isinstance(link, dict):
-                _rewrite_entity_names_in_edge_step(
-                    link,
-                    vertex_name=vertex_name,
-                    edge_name=edge_name,
-                )
-
-
-def _is_untyped_flat_edge(step: dict[str, Any]) -> bool:
-    """An edge step written flat and without ``type``, as the normalizer reads one."""
-    return (
-        "type" not in step
-        and "vertex" not in step
-        and ("source" in step or "from" in step)
-        and ("target" in step or "to" in step)
-    )
-
-
-def rewrite_entity_names_in_pipeline(
-    step: Any,
-    *,
-    vertices: dict[str, str] | None = None,
-    edges: dict[str, str] | None = None,
-    declared: Collection[str] | None = None,
-) -> None:
-    """Mutate a pipeline payload in place to rename vertices/relations.
-
-    *declared* is the schema's classes before the rename; a router is evolved
-    by :func:`evolve_router` against it.
-    """
-    vertex_name = _build_name_transformer(vertices)
-    edge_name = _build_name_transformer(edges)
-
-    if isinstance(step, list):
-        for item in step:
-            rewrite_entity_names_in_pipeline(
-                item,
-                vertices=vertices,
-                edges=edges,
-                declared=declared,
-            )
-        return
-    if not isinstance(step, dict):
-        return
-
-    if isinstance(step.get("vertex"), str):
-        step["vertex"] = vertex_name(step["vertex"])
-
-    payload = router_payload(step)
-    if payload is not None and vertices:
-        evolved = evolve_router(payload, vertices, declared=declared)
-        if len(evolved) > 1:
-            raise OpRefusal(
-                f"vertex_router on {payload.get('type_field')!r}: renaming "
-                f"{sorted(vertices)} folds classes it projects differently; "
-                "merge them with merge_vertices or canonicalize instead",
-                check="pipeline-conflict",
-                subjects=names(vertices),
-            )
-        if evolved:
-            payload.clear()
-            payload.update(evolved[0])
-
-    edge_payload = step.get("edge")
-    if isinstance(edge_payload, dict):
-        _rewrite_entity_names_in_edge_step(
-            edge_payload,
-            vertex_name=vertex_name,
-            edge_name=edge_name,
-        )
-    elif step.get("type") == "edge" or _is_untyped_flat_edge(step):
-        # Flat form: the edge payload *is* the step. Only string-valued endpoint keys
-        # are touched, so a vertex step's dict-valued ``from`` column map is unaffected.
-        # The untyped spelling (``{from, to, relation}``) is an edge too: it is how
-        # ``normalize_actor_step`` reads it, so a rename that skipped it would leave
-        # the ingested edge pointing at a vertex that no longer exists.
-        _rewrite_entity_names_in_edge_step(
-            step,
-            vertex_name=vertex_name,
-            edge_name=edge_name,
-        )
-
-    create_edge_payload = step.get("create_edge")
-    if isinstance(create_edge_payload, dict):
-        _rewrite_entity_names_in_edge_step(
-            create_edge_payload,
-            vertex_name=vertex_name,
-            edge_name=edge_name,
-        )
-
-    descend_payload = step.get("descend")
-    if isinstance(descend_payload, dict):
-        apply_payload = descend_payload.get("apply")
-        if apply_payload is not None:
-            rewrite_entity_names_in_pipeline(
-                apply_payload,
-                vertices=vertices,
-                edges=edges,
-                declared=declared,
-            )
-        pipeline_payload = descend_payload.get("pipeline")
-        if pipeline_payload is not None:
-            rewrite_entity_names_in_pipeline(
-                pipeline_payload,
-                vertices=vertices,
-                edges=edges,
-                declared=declared,
-            )
-
-    if isinstance(step.get("apply"), list):
-        rewrite_entity_names_in_pipeline(
-            step["apply"],
-            vertices=vertices,
-            edges=edges,
-            declared=declared,
-        )
-    if isinstance(step.get("pipeline"), list):
-        rewrite_entity_names_in_pipeline(
-            step["pipeline"],
-            vertices=vertices,
-            edges=edges,
-            declared=declared,
-        )
-
-
-_PRIMARY_SELECTORS = (None, "identity")
-
-
-def edge_payloads(step: dict[str, Any]) -> list[dict[str, Any]]:
-    """The edge payloads *step* carries, as mutable references into it.
-
-    An edge step is spelled three ways: nested under ``edge`` or
-    ``create_edge``, or flat, with the endpoints on the step itself
-    (``{source, target}`` / ``{from, to}``, or ``type: edge``). A walker that
-    only looks under the two keys silently skips every flat step -- the form
-    most hand-written pipelines use.
-    """
-    payloads = [
-        payload
-        for key in ("edge", "create_edge")
-        if isinstance(payload := step.get(key), dict)
-    ]
-    if payloads or "vertex" in step:
-        return payloads
-    if step.get("type") == "edge" or (
-        ("source" in step or "from" in step) and ("target" in step or "to" in step)
-    ):
-        return [step]
-    return []
-
-
-def _endpoint_vertex(payload: dict[str, Any], *keys: str) -> str | None:
-    """First string endpoint name among *keys* (``source``/``from``, ``target``/``to``)."""
-    for key in keys:
-        value = payload.get(key)
-        if isinstance(value, str):
-            return value
-    return None
-
-
-def _pin_endpoint_selectors_in_edge_payload(
-    payload: dict[str, Any],
-    selectors: dict[str, str],
-    roles: dict[str, frozenset[str] | None],
-) -> None:
-    """Point primary-identity endpoints at a named secondary identity, in place.
-
-    Only endpoints currently resolving via the primary identity are touched: a step
-    that already names a secondary identity is expressing an explicit intent that an
-    identity replacement must not override. An endpoint a role fills gets a
-    per-class entry for each pinned class the role can hold, so the other classes
-    routed there keep matching on their own primary identity.
-    """
-    for endpoint_keys, role_keys, match_key in (
-        (("source", "from"), ("source_role", "source_type_field"), "source_match"),
-        (("target", "to"), ("target_role", "target_type_field"), "target_match"),
-    ):
-        current = payload.get(match_key)
-        vertex_name = _endpoint_vertex(payload, *endpoint_keys)
-        if vertex_name is not None:
-            pinned = (
-                {vertex_name: selectors[vertex_name]}
-                if vertex_name in selectors
-                else {}
-            )
-            if pinned and current in _PRIMARY_SELECTORS:
-                payload[match_key] = pinned[vertex_name]
-                continue
-        else:
-            role = next(
-                (payload[k] for k in role_keys if isinstance(payload.get(k), str)),
-                None,
-            )
-            if role is None or role not in roles:
-                continue
-            held = roles[role]
-            pinned = {
-                vertex: selector
-                for vertex, selector in selectors.items()
-                if held is None or vertex in held
-            }
-            if pinned and current in _PRIMARY_SELECTORS:
-                payload[match_key] = pinned
-                continue
-        if pinned and isinstance(current, dict):
-            payload[match_key] = {
-                **current,
-                **{
-                    vertex: selector
-                    for vertex, selector in pinned.items()
-                    if current.get(vertex) in _PRIMARY_SELECTORS
-                },
-            }
-
-    links = payload.get("links")
-    if isinstance(links, list):
-        for link in links:
-            if isinstance(link, dict):
-                _pin_endpoint_selectors_in_edge_payload(link, selectors, roles)
-
-
-def _pin_endpoint_selectors_in_step(
-    step: Any, selectors: dict[str, str], roles: dict[str, frozenset[str] | None]
-) -> None:
-    if isinstance(step, list):
-        for item in step:
-            _pin_endpoint_selectors_in_step(item, selectors, roles)
-        return
-    if not isinstance(step, dict):
-        return
-
-    for payload in edge_payloads(step):
-        _pin_endpoint_selectors_in_edge_payload(payload, selectors, roles)
-
-    descend_payload = step.get("descend")
-    if isinstance(descend_payload, dict):
-        for key in ("apply", "pipeline"):
-            nested = descend_payload.get(key)
-            if nested is not None:
-                _pin_endpoint_selectors_in_step(nested, selectors, roles)
-
-    for key in ("apply", "pipeline"):
-        nested = step.get(key)
-        if isinstance(nested, list):
-            _pin_endpoint_selectors_in_step(nested, selectors, roles)
-
-
-@rewrites_pipeline
-def rewrite_endpoint_selectors_in_pipeline(
-    pipeline: list[dict[str, Any]], selectors: dict[str, str]
-) -> list[dict[str, Any]]:
-    """Pin primary-identity edge endpoints of *selectors* keys to a secondary identity.
-
-    ``selectors`` maps a vertex name to the secondary identity name its endpoints
-    should select. Used by ``ReplaceIdentityOp`` with ``endpoints: pin_to_retired`` so
-    edge steps keep matching on the identity that was just retired, and by merge
-    for a resource that references a re-keyed member. An endpoint a router role
-    fills is pinned per class (``{Class: selector}``).
-    """
-    out = deepcopy(pipeline)
-    if not selectors:
-        return out
-    _pin_endpoint_selectors_in_step(
-        out, selectors, role_reach(pipeline_from_dicts(out))
-    )
-    return out
-
-
-@rewrites_pipeline
-def close_routers_in_pipeline(
-    pipeline: list[dict[str, Any]],
-    vocabulary: Collection[str],
-    *,
-    declared_properties: Mapping[str, Collection[str]] | None = None,
-    pass_through: Collection[str] | None = None,
-) -> list[dict[str, Any]]:
-    """*pipeline* with every open router closed over *vocabulary*.
-
-    An open router passes a value missing from its ``type_map`` through as the
-    class name. Closing it lists each class of *vocabulary* the table does not
-    already key -- as itself -- and sets ``type_map_only``, so it routes
-    exactly what it routed when *vocabulary* was the whole schema. A router
-    with ``vertex_types`` gets entries only for the classes it lists. Entries
-    already there, authored or written by a rename, are kept. Steps keep their
-    authored spelling, at every level.
-
-    A class the router reached only by pass-through took the part of the
-    router-level ``from`` it declares; a listed class must declare all of it.
-    Given *declared_properties* (property names per class), every class such
-    a value routes to after closing that lacks a target gets that declared
-    part as its ``vertex_from_map`` entry, so closing never refuses a
-    projection the open router accepted. *pass_through* names those values
-    when the table was rewritten since (see :func:`pass_through_classes`);
-    by default they are the values closing itself lists.
-    """
-    out = deepcopy(pipeline)
-    _close_routers(out, sorted(vocabulary), declared_properties, pass_through)
-    return out
-
-
-@reads_pipeline
-def pass_through_classes(
-    pipeline: list[dict[str, Any]], vocabulary: Collection[str]
-) -> set[str]:
-    """Classes of *vocabulary* the routers of *pipeline* reach only by pass-through.
-
-    Empty unless some router is open and unbounded. A class any router names
-    -- a table target, or a ``vertex_types`` entry -- is excluded: the router
-    already checked its ``from`` against that class at load.
-    """
-    named: set[str] = set()
-    unbounded = False
-
-    def walk(step: Any) -> None:
-        nonlocal unbounded
-        if isinstance(step, list):
-            for item in step:
-                walk(item)
-            return
-        if not isinstance(step, dict):
-            return
-        normalized = normalize_actor_step(dict(step))
-        if normalized.get("type") == "vertex_router":
-            named.update((normalized.get("type_map") or {}).values())
-            named.update(normalized.get("vertex_types") or ())
-            if not normalized.get("type_map_only") and not normalized.get(
-                "vertex_types"
-            ):
-                unbounded = True
-        for container in (step.get("descend"), step):
-            if isinstance(container, dict):
-                for key in ("apply", "pipeline"):
-                    walk(container.get(key))
-
-    walk(pipeline)
-    return set(vocabulary) - named if unbounded else set()
-
-
-def _keep_pass_through_projection(
-    payload: dict[str, Any],
-    classes: Collection[str],
-    declared_properties: Mapping[str, Collection[str]],
-) -> None:
-    """Pin each of *classes* to the part of the router's ``from`` it declares."""
-    from_doc = payload.get("from", payload.get("from_doc"))
-    if not isinstance(from_doc, dict) or not from_doc:
-        return
-    per_class = dict(payload.get("vertex_from_map") or {})
-    for name in sorted(classes):
-        declared = declared_properties.get(name)
-        if declared is None or name in per_class:
-            continue
-        part = {
-            target: column for target, column in from_doc.items() if target in declared
-        }
-        if len(part) < len(from_doc):
-            per_class[name] = part
-    if per_class:
-        payload["vertex_from_map"] = per_class
-
-
-def _close_routers(
-    step: Any,
-    vocabulary: list[str],
-    declared_properties: Mapping[str, Collection[str]] | None = None,
-    pass_through: Collection[str] | None = None,
-) -> None:
-    if isinstance(step, list):
-        for item in step:
-            _close_routers(item, vocabulary, declared_properties, pass_through)
-        return
-    if not isinstance(step, dict):
-        return
-    normalized = normalize_actor_step(dict(step))
-    if normalized.get("type") == "vertex_router" and not normalized.get(
-        "type_map_only"
-    ):
-        # The table lives under ``vertex_router`` in the shorthand and at the
-        # top level in the flat spelling.
-        nested = step.get("vertex_router")
-        payload = nested if isinstance(nested, dict) else step
-        bound = normalized.get("vertex_types")
-        table = dict(payload.get("type_map") or {})
-        # What the open router checked its `from` against at load: the
-        # classes its table sends to, or every class it is bounded to.
-        named = set(table.values()) if bound is None else set(bound)
-        listed: list[str] = []
-        for name in vocabulary:
-            if bound is None or name in bound:
-                if name not in table and name not in named:
-                    listed.append(name)
-                table.setdefault(name, name)
-        payload["type_map"] = table
-        payload["type_map_only"] = True
-        if declared_properties is not None and bound is None:
-            values = listed if pass_through is None else pass_through
-            targets = {table[value] for value in values if value in table}
-            _keep_pass_through_projection(payload, targets, declared_properties)
-
-    descend_payload = step.get("descend")
-    if isinstance(descend_payload, dict):
-        for key in ("apply", "pipeline"):
-            _close_routers(
-                descend_payload.get(key), vocabulary, declared_properties, pass_through
-            )
-    for key in ("apply", "pipeline"):
-        if isinstance(step.get(key), list):
-            _close_routers(step[key], vocabulary, declared_properties, pass_through)
-
-
-@rewrites_pipeline
-def mark_lookup_only_in_pipeline(
-    pipeline: list[dict[str, Any]], vertex: str
-) -> list[dict[str, Any]]:
-    """*pipeline* with every production of *vertex* turned into a lookup.
-
-    A ``vertex`` step for it gains ``lookup_only: true``. An open
-    ``vertex_router`` routes an unmapped value as the class name, so it can
-    produce *vertex* unless its ``vertex_types`` leaves it out, and a closed
-    one (``type_map_only``) can when its table routes to it -- its
-    reach (:meth:`VertexRouterActorConfig.reach`): such a router gains *vertex* in its ``lookup_only`` list,
-    and the other classes it routes to are still written. Steps keep their
-    authored spelling, at every level.
-    """
-    out = deepcopy(pipeline)
-    _mark_lookup_only(out, vertex)
-    return out
-
-
-def _mark_lookup_only(step: Any, vertex: str) -> None:
-    if isinstance(step, list):
-        for item in step:
-            _mark_lookup_only(item, vertex)
-        return
-    if not isinstance(step, dict):
-        return
-    normalized = normalize_actor_step(dict(step))
-    step_type = normalized.get("type")
-    if step_type == "vertex" and normalized.get("vertex") == vertex:
-        step["lookup_only"] = True
-    elif step_type == "vertex_router":
-        # The table lives under ``vertex_router`` in the shorthand and at the
-        # top level in the flat spelling.
-        nested = step.get("vertex_router")
-        payload = nested if isinstance(nested, dict) else step
-        current = payload.get("lookup_only")
-        reach = router_of(normalized).reach()
-        routes_to_vertex = reach is None or vertex in reach
-        if routes_to_vertex and isinstance(current, list):
-            if vertex not in current:
-                payload["lookup_only"] = [*current, vertex]
-        elif routes_to_vertex and current is not True:
-            payload["lookup_only"] = [vertex]
-
-    descend_payload = step.get("descend")
-    if isinstance(descend_payload, dict):
-        for key in ("apply", "pipeline"):
-            _mark_lookup_only(descend_payload.get(key), vertex)
-    for key in ("apply", "pipeline"):
-        if isinstance(step.get(key), list):
-            _mark_lookup_only(step[key], vertex)
-
-
-@rewrites_pipeline
-def mark_find_in_pipeline(
-    pipeline: list[dict[str, Any]], vertex: str, selector: str
-) -> list[dict[str, Any]]:
-    """*pipeline* with every production of *vertex* found by *selector*.
-
-    A ``vertex`` step for it gains ``find: <selector>``; a ``vertex_router``
-    whose reach (:meth:`VertexRouterActorConfig.reach`) includes it gains ``{vertex: selector}`` in its
-    ``find`` map, its other classes untouched. ``lookup_only`` is left as is:
-    a step that wrote the class now attaches to the node it finds, one that
-    only referenced it now references it by *selector*. Steps keep their
-    authored spelling, at every level.
-    """
-    out = deepcopy(pipeline)
-    _mark_find(out, vertex, selector)
-    return out
-
-
-def _mark_find(step: Any, vertex: str, selector: str) -> None:
-    if isinstance(step, list):
-        for item in step:
-            _mark_find(item, vertex, selector)
-        return
-    if not isinstance(step, dict):
-        return
-    normalized = normalize_actor_step(dict(step))
-    step_type = normalized.get("type")
-    if step_type == "vertex" and normalized.get("vertex") == vertex:
-        step["find"] = selector
-    elif step_type == "vertex_router":
-        reach = router_of(normalized).reach()
-        payload = router_payload(step)
-        if payload is not None and (reach is None or vertex in reach):
-            current = payload.get("find")
-            payload["find"] = {
-                **(current if isinstance(current, dict) else {}),
-                vertex: selector,
-            }
-
-    descend_payload = step.get("descend")
-    if isinstance(descend_payload, dict):
-        for key in ("apply", "pipeline"):
-            _mark_find(descend_payload.get(key), vertex, selector)
-    for key in ("apply", "pipeline"):
-        if isinstance(step.get(key), list):
-            _mark_find(step[key], vertex, selector)
-
-
-def _collect_find_selectors(
-    step: dict[str, Any], out: list[tuple[str, str | list[str]]]
-) -> None:
-    """``(vertex, selector)`` for each class *step* finds by a secondary identity."""
-    normalized = normalize_actor_step(dict(step))
-    found = normalized.get("find")
-    if normalized.get("type") == "vertex" and isinstance(found, str):
-        vertex = normalized.get("vertex")
-        if isinstance(vertex, str):
-            out.append((vertex, found))
-    elif normalized.get("type") == "vertex_router" and isinstance(found, dict):
-        out.extend(
-            (vertex, selector)
-            for vertex, selector in found.items()
-            if isinstance(selector, str)
-        )
-
-
-def _collect_endpoint_selectors_in_edge_payload(
-    payload: dict[str, Any], out: list[tuple[str, str | list[str]]]
-) -> None:
-    for endpoint_keys, match_key in (
-        (("source", "from"), "source_match"),
-        (("target", "to"), "target_match"),
-    ):
-        per_class = payload.get(match_key)
-        if isinstance(per_class, dict):
-            out.extend(
-                (vertex, plain)
-                for vertex, plain in per_class.items()
-                if plain not in _PRIMARY_SELECTORS and isinstance(plain, (str, list))
-            )
-            continue
-        vertex_name = _endpoint_vertex(payload, *endpoint_keys)
-        if vertex_name is None:
-            continue
-        selector = payload.get(match_key)
-        if selector in _PRIMARY_SELECTORS:
-            continue
-        if isinstance(selector, (str, list)):
-            out.append((vertex_name, selector))
-
-    links = payload.get("links")
-    if isinstance(links, list):
-        for link in links:
-            if isinstance(link, dict):
-                _collect_endpoint_selectors_in_edge_payload(link, out)
-
-
-def _collect_endpoint_selectors_in_step(
-    step: Any, out: list[tuple[str, str | list[str]]]
-) -> None:
-    if isinstance(step, list):
-        for item in step:
-            _collect_endpoint_selectors_in_step(item, out)
-        return
-    if not isinstance(step, dict):
-        return
-
-    _collect_find_selectors(step, out)
-    for payload in edge_payloads(step):
-        _collect_endpoint_selectors_in_edge_payload(payload, out)
-
-    descend_payload = step.get("descend")
-    if isinstance(descend_payload, dict):
-        for key in ("apply", "pipeline"):
-            nested = descend_payload.get(key)
-            if nested is not None:
-                _collect_endpoint_selectors_in_step(nested, out)
-
-    for key in ("apply", "pipeline"):
-        nested = step.get(key)
-        if isinstance(nested, list):
-            _collect_endpoint_selectors_in_step(nested, out)
-
-
-@rewrites_pipeline
-def rename_secondary_selectors_in_pipeline(
-    pipeline: list[dict[str, Any]], renames: Mapping[str, Mapping[str, str]]
-) -> list[dict[str, Any]]:
-    """*pipeline* with every reference to a renamed secondary identity renamed.
-
-    *renames* maps a class to ``{old name: new name}``. A vertex or router
-    ``find`` and an edge endpoint's ``source_match`` / ``target_match`` that
-    name an old name of their class take the new one; nothing else moves.
-    """
-    out = deepcopy(pipeline)
-    if renames:
-        _rename_selectors_in_step(out, renames)
-    return out
-
-
-def _rename_selectors_in_step(
-    step: Any, renames: Mapping[str, Mapping[str, str]]
-) -> None:
-    if isinstance(step, list):
-        for item in step:
-            _rename_selectors_in_step(item, renames)
-        return
-    if not isinstance(step, dict):
-        return
-    normalized = normalize_actor_step(dict(step))
-    step_type = normalized.get("type")
-    if step_type == "vertex" and isinstance(step.get("find"), str):
-        vertex = normalized.get("vertex")
-        if isinstance(vertex, str):
-            step["find"] = renames.get(vertex, {}).get(step["find"], step["find"])
-    elif step_type == "vertex_router":
-        payload = router_payload(step)
-        found = payload.get("find") if payload is not None else None
-        if payload is not None and isinstance(found, dict):
-            payload["find"] = {
-                vertex: renames.get(vertex, {}).get(selector, selector)
-                if isinstance(selector, str)
-                else selector
-                for vertex, selector in found.items()
-            }
-    for payload in edge_payloads(step):
-        _rename_selectors_in_edge_payload(payload, renames)
-
-    descend_payload = step.get("descend")
-    if isinstance(descend_payload, dict):
-        for key in ("apply", "pipeline"):
-            _rename_selectors_in_step(descend_payload.get(key), renames)
-    for key in ("apply", "pipeline"):
-        if isinstance(step.get(key), list):
-            _rename_selectors_in_step(step[key], renames)
-
-
-def _rename_selectors_in_edge_payload(
-    payload: dict[str, Any], renames: Mapping[str, Mapping[str, str]]
-) -> None:
-    for endpoint_keys, match_key in (
-        (("source", "from"), "source_match"),
-        (("target", "to"), "target_match"),
-    ):
-        current = payload.get(match_key)
-        if isinstance(current, dict):
-            payload[match_key] = {
-                vertex: renames.get(vertex, {}).get(selector, selector)
-                if isinstance(selector, str)
-                else selector
-                for vertex, selector in current.items()
-            }
-            continue
-        vertex = _endpoint_vertex(payload, *endpoint_keys)
-        if vertex is not None and isinstance(current, str):
-            payload[match_key] = renames.get(vertex, {}).get(current, current)
-    links = payload.get("links")
-    if isinstance(links, list):
-        for link in links:
-            if isinstance(link, dict):
-                _rename_selectors_in_edge_payload(link, renames)
-
-
-@reads_pipeline
-def collect_endpoint_selectors(
-    pipeline: list[dict[str, Any]],
-) -> list[tuple[str, str | list[str]]]:
-    """``(vertex_name, selector)`` for every use of a secondary identity.
-
-    Each edge endpoint matched on one, and each class a vertex step or a
-    router finds by one (``find``). Endpoints resolving through the primary
-    identity are omitted — they carry no dependency on a named secondary
-    identity.
-    """
-    out: list[tuple[str, str | list[str]]] = []
-    _collect_endpoint_selectors_in_step(pipeline, out)
-    return out
-
-
-def _retarget_edge_payload(
-    payload: dict[str, Any],
-    mapping: dict[tuple[str, str, str | None], tuple[str, str]],
-) -> None:
-    source = _endpoint_vertex(payload, "source", "from")
-    target = _endpoint_vertex(payload, "target", "to")
-    if source is None or target is None:
-        return
-    relation = payload.get("relation")
-    new_endpoints = mapping.get(
-        (source, target, relation if isinstance(relation, str) else None)
-    )
-    if new_endpoints is not None:
-        new_source, new_target = new_endpoints
-        payload["source" if "source" in payload else "from"] = new_source
-        payload["target" if "target" in payload else "to"] = new_target
-        for key, old, new in (
-            ("source_match", source, new_source),
-            ("target_match", target, new_target),
-        ):
-            payload_selector = payload.get(key)
-            if isinstance(payload_selector, dict) and old != new:
-                payload[key] = _renamed_selector(
-                    payload_selector,
-                    lambda name, o=old, n=new: n if name == o else name,
-                )
-
-    links = payload.get("links")
-    if isinstance(links, list):
-        for link in links:
-            if isinstance(link, dict):
-                _retarget_edge_payload(link, mapping)
-
-
-def _retarget_edges_in_step(
-    step: Any, mapping: dict[tuple[str, str, str | None], tuple[str, str]]
-) -> None:
-    if isinstance(step, list):
-        for item in step:
-            _retarget_edges_in_step(item, mapping)
-        return
-    if not isinstance(step, dict):
-        return
-
-    for payload in edge_payloads(step):
-        _retarget_edge_payload(payload, mapping)
-
-    descend_payload = step.get("descend")
-    if isinstance(descend_payload, dict):
-        for key in ("apply", "pipeline"):
-            nested = descend_payload.get(key)
-            if nested is not None:
-                _retarget_edges_in_step(nested, mapping)
-
-    for key in ("apply", "pipeline"):
-        nested = step.get(key)
-        if isinstance(nested, list):
-            _retarget_edges_in_step(nested, mapping)
-
-
-@rewrites_pipeline
-def rewrite_edge_endpoints_in_pipeline(
-    pipeline: list[dict[str, Any]],
-    mapping: dict[tuple[str, str, str | None], tuple[str, str]],
-) -> list[dict[str, Any]]:
-    """Repoint edge steps whose ``EdgeId`` appears in *mapping* at new endpoints.
-
-    Keyed on the full ``(source, target, relation)`` triple rather than on vertex
-    names, so an edge step between the same pair of types under a different relation
-    is left alone.
-    """
-    out = deepcopy(pipeline)
-    if not mapping:
-        return out
-    _retarget_edges_in_step(out, mapping)
-    return out
+def _routes_nothing(router: VertexRouterActorConfig) -> bool:
+    return router.type_map_only and not router.type_map
 
 
 def _merge_vertex_from_map(
@@ -1378,15 +573,7 @@ def _merge_vertex_from_map(
             out[new_name] = columns
             origin[new_name] = {field: name for field in columns or {}}
             continue
-        existing = out[new_name]
-        if not isinstance(existing, dict) or not isinstance(columns, dict):
-            raise OpRefusal(
-                f"cannot merge vertex_from_map entries for {new_name!r}: "
-                "expected per-vertex field maps",
-                check="pipeline-conflict",
-                subjects=(new_name,),
-            )
-        merged = dict(existing)
+        merged = dict(out[new_name])
         for field, column in columns.items():
             if field in merged and merged[field] != column:
                 raise OpRefusal(
@@ -1402,22 +589,140 @@ def _merge_vertex_from_map(
     return out
 
 
+# --- renaming vertices and relations ----------------------------------------
+
+
+def _name(mapping: Mapping[str, str] | None) -> Callable[[str], str]:
+    table = mapping or {}
+    return lambda value: table.get(value, value)
+
+
+def _entity_names_renamed(
+    intent: EdgeIntent,
+    vertex_name: Callable[[str], str],
+    edge_name: Callable[[str], str],
+) -> dict[str, Any]:
+    changes: dict[str, Any] = {
+        side: vertex_name(getattr(intent, side))
+        for side in _SIDES
+        if getattr(intent, side) is not None
+    }
+    changes |= _selector_classes_renamed(intent, vertex_name)
+    if intent.relation is not None:
+        changes["relation"] = edge_name(intent.relation)
+    if isinstance(intent, EdgeActorConfig):
+        changes["vertex_weights"] = renamed_weight_names(
+            intent.vertex_weights, vertex_name
+        )
+        if intent.relation_map is not None:
+            changes["relation_map"] = {
+                raw: edge_name(mapped) for raw, mapped in intent.relation_map.items()
+            }
+    return changes
+
+
+def rewrite_entity_names_in_pipeline(
+    pipeline: Sequence[ActorConfig],
+    *,
+    vertices: dict[str, str] | None = None,
+    edges: dict[str, str] | None = None,
+    declared: Collection[str] | None = None,
+) -> list[ActorConfig]:
+    """*pipeline* with vertices and relations renamed.
+
+    *declared* is the schema's classes before the rename; a router is evolved
+    by :func:`evolve_router` against it, and kept as it was when it would
+    route nothing.
+
+    Raises:
+        OpRefusal: A rename folds classes a router projects differently.
+    """
+    vertex_name = _name(vertices)
+    edge_name = _name(edges)
+
+    def rewrite(step: ActorConfig, _scope: Scope) -> StepResult:
+        if isinstance(step, VertexActorConfig):
+            return revised(step, vertex=vertex_name(step.vertex))
+        if isinstance(step, VertexRouterActorConfig) and vertices:
+            evolved = evolve_router(step, vertices, declared=declared)
+            if len(evolved) > 1:
+                raise OpRefusal(
+                    f"vertex_router on {step.type_field!r}: renaming "
+                    f"{sorted(vertices)} folds classes it projects differently; "
+                    "merge them with merge_vertices or canonicalize instead",
+                    check="pipeline-conflict",
+                    subjects=names(vertices),
+                )
+            return evolved[0] if evolved else step
+        if isinstance(step, EdgeActorConfig):
+            return _with_links(
+                step,
+                lambda intent: _entity_names_renamed(intent, vertex_name, edge_name),
+            )
+        return step
+
+    return fold_pipeline(pipeline, rewrite)
+
+
+def renamed_infer_specs(
+    specs: Sequence[EdgeInferSpec],
+    vertex_name: Callable[[str], str],
+    edge_name: Callable[[str], str],
+) -> list[EdgeInferSpec]:
+    """``infer_edge_only`` / ``infer_edge_except`` with vertices and relations renamed."""
+    return [
+        revised(
+            spec,
+            source=vertex_name(spec.source),
+            target=vertex_name(spec.target),
+            relation=None if spec.relation is None else edge_name(spec.relation),
+        )
+        for spec in specs
+    ]
+
+
+def renamed_extra_weights(
+    entries: Sequence[ResourceExtraWeightEntry],
+    vertex_name: Callable[[str], str],
+    edge_name: Callable[[str], str],
+) -> list[ResourceExtraWeightEntry]:
+    """``extra_weights`` with vertices and relations renamed.
+
+    Each entry's edge follows by its endpoints and relation; ``vertex_weights[].name``
+    is a vertex name.
+    """
+    out: list[ResourceExtraWeightEntry] = []
+    for entry in entries:
+        edge = entry.edge
+        edge_changes: dict[str, Any] = {
+            "source": vertex_name(edge.source),
+            "target": vertex_name(edge.target),
+        }
+        if edge.relation is not None:
+            edge_changes["relation"] = edge_name(edge.relation)
+        out.append(
+            revised(
+                entry,
+                edge=revised(edge, **edge_changes),
+                vertex_weights=renamed_weight_names(entry.vertex_weights, vertex_name),
+            )
+        )
+    return out
+
+
 def rewrite_vertex_names_in_step(
-    step: dict[str, Any],
+    step: ActorConfig,
     mapping: dict[str, str],
     *,
     declared: Collection[str] | None = None,
-) -> dict[str, Any]:
-    """Return a deep-copied step with vertex names rewritten per *mapping*.
-
-    *declared* is the schema's classes before the rewrite; a router is evolved
-    by :func:`evolve_router` against it.
+) -> ActorConfig:
+    """*step* with vertex names rewritten per *mapping* (see :func:`rewrite_vertex_names_in_pipeline`).
 
     Raises:
         ValueError: If the rewrite splits a router into several steps; use
             :func:`rewrite_vertex_names_in_pipeline`, which can hold them.
     """
-    steps = _rewrite_vertex_names(step, mapping, declared=declared)
+    steps = rewrite_vertex_names_in_pipeline([step], mapping, declared=declared)
     if len(steps) != 1:
         raise ValueError(
             f"rewriting {sorted(mapping)} turns one step into {len(steps)}"
@@ -1425,125 +730,402 @@ def rewrite_vertex_names_in_step(
     return steps[0]
 
 
-def _rewrite_vertex_names(
-    step: dict[str, Any],
-    mapping: dict[str, str],
-    *,
-    declared: Collection[str] | None,
-) -> list[dict[str, Any]]:
-    """The steps *step* becomes once its vertex names follow *mapping*.
-
-    One as a rule; none when a router routes nothing any more; several when a
-    router is split (see :func:`evolve_router`).
-    """
-    if not mapping:
-        return [deepcopy(step)]
-    s = normalize_actor_step(dict(step))
-    out = deepcopy(s)
-    t = out.get("type")
-
-    if t == "vertex":
-        v = out.get("vertex")
-        if isinstance(v, str) and v in mapping:
-            out["vertex"] = mapping[v]
-
-    elif t == "vertex_router":
-        return evolve_router(out, mapping, declared=declared)
-
-    elif t == "edge":
-        for payload in _edge_payload_and_links(out):
-            for key in ("source", "from", "target", "to"):
-                value = payload.get(key)
-                if isinstance(value, str) and value in mapping:
-                    payload[key] = mapping[value]
-            rewrite_vertex_weight_names(payload, lambda name: mapping.get(name, name))
-            rename_endpoint_selector_classes(
-                payload, lambda name: mapping.get(name, name)
-            )
-
-    elif t == "descend":
-        pl = out.get("pipeline")
-        if isinstance(pl, list):
-            out["pipeline"] = [
-                rewritten
-                for x in pl
-                if isinstance(x, dict)
-                for rewritten in _rewrite_vertex_names(
-                    cast_step(x), mapping, declared=declared
-                )
-            ]
-
-    return [out]
-
-
-def _edge_payload_and_links(payload: dict[str, Any]) -> list[dict[str, Any]]:
-    """*payload* and each link of its ``links`` list, as mutable references."""
-    links = payload.get("links")
-    return [
-        payload,
-        *(link for link in links or [] if isinstance(link, dict)),
-    ]
-
-
-def cast_step(x: Any) -> dict[str, Any]:
-    if not isinstance(x, dict):
-        raise TypeError(f"expected dict step, got {type(x)}")
-    return x
-
-
-@rewrites_pipeline
 def rewrite_vertex_names_in_pipeline(
-    pipeline: list[dict[str, Any]],
+    pipeline: Sequence[ActorConfig],
     mapping: dict[str, str],
     *,
     declared: Collection[str] | None = None,
-) -> list[dict[str, Any]]:
-    """Rewrite all steps in a resource pipeline (see :func:`rewrite_vertex_names_in_step`)."""
+) -> list[ActorConfig]:
+    """*pipeline* with its vertex names following *mapping*.
+
+    A router is evolved by :func:`evolve_router` against *declared* (the
+    schema's classes before the rewrite): it may go, when it routes nothing
+    any more, or be split. Relations are left as they are.
+    """
     if not mapping:
-        return deepcopy(pipeline)
-    return [
-        rewritten
-        for s in pipeline
-        for rewritten in _rewrite_vertex_names(s, mapping, declared=declared)
-    ]
+        return list(pipeline)
+    vertex_name = _name(mapping)
+
+    def renamed(intent: EdgeIntent) -> dict[str, Any]:
+        changes: dict[str, Any] = {
+            side: vertex_name(getattr(intent, side))
+            for side in _SIDES
+            if getattr(intent, side) is not None
+        }
+        changes |= _selector_classes_renamed(intent, vertex_name)
+        if isinstance(intent, EdgeActorConfig):
+            changes["vertex_weights"] = renamed_weight_names(
+                intent.vertex_weights, vertex_name
+            )
+        return changes
+
+    def rewrite(step: ActorConfig, _scope: Scope) -> StepResult:
+        if isinstance(step, VertexActorConfig):
+            return revised(step, vertex=vertex_name(step.vertex))
+        if isinstance(step, VertexRouterActorConfig):
+            return evolve_router(step, mapping, declared=declared)
+        if isinstance(step, EdgeActorConfig):
+            return _with_links(step, renamed)
+        return step
+
+    return fold_pipeline(pipeline, rewrite)
 
 
-def rewrite_vertex_names_in_value(obj: Any, mapping: dict[str, str]) -> Any:
-    """Deep-rewrite *obj* (pipelines, infer specs, extra_weights, nested dicts)."""
+# --- secondary identities -----------------------------------------------------
+
+
+def _endpoints_pinned(
+    intent: EdgeIntent,
+    selectors: dict[str, str],
+    roles: dict[str, frozenset[str] | None],
+) -> dict[str, Any]:
+    """Changes pointing *intent*'s primary-identity endpoints at a named secondary.
+
+    Only endpoints currently resolving via the primary identity are touched: a step
+    that already names a secondary identity is expressing an explicit intent that an
+    identity replacement must not override. An endpoint a role fills gets a
+    per-class entry for each pinned class the role can hold, so the other classes
+    routed there keep matching on their own primary identity.
+    """
+    changes: dict[str, Any] = {}
+    for side in _SIDES:
+        key = f"{side}_match"
+        current = getattr(intent, key)
+        vertex_name = getattr(intent, side)
+        if vertex_name is not None:
+            pinned = (
+                {vertex_name: selectors[vertex_name]}
+                if vertex_name in selectors
+                else {}
+            )
+            if pinned and current in _PRIMARY_SELECTORS:
+                changes[key] = pinned[vertex_name]
+                continue
+        else:
+            role = getattr(intent, f"{side}_role")
+            if role is None or role not in roles:
+                continue
+            held = roles[role]
+            pinned = {
+                vertex: selector
+                for vertex, selector in selectors.items()
+                if held is None or vertex in held
+            }
+            if pinned and current in _PRIMARY_SELECTORS:
+                changes[key] = pinned
+                continue
+        if pinned and isinstance(current, dict):
+            changes[key] = {
+                **current,
+                **{
+                    vertex: selector
+                    for vertex, selector in pinned.items()
+                    if current.get(vertex) in _PRIMARY_SELECTORS
+                },
+            }
+    return changes
+
+
+def rewrite_endpoint_selectors_in_pipeline(
+    pipeline: Sequence[ActorConfig], selectors: dict[str, str]
+) -> list[ActorConfig]:
+    """Pin primary-identity edge endpoints of *selectors* keys to a secondary identity.
+
+    ``selectors`` maps a vertex name to the secondary identity name its endpoints
+    should select. Used by ``ReplaceIdentityOp`` with ``endpoints: pin_to_retired`` so
+    edge steps keep matching on the identity that was just retired, and by merge
+    for a resource that references a re-keyed member. An endpoint a router role
+    fills is pinned per class (``{Class: selector}``).
+    """
+    if not selectors:
+        return list(pipeline)
+    roles = role_reach(pipeline)
+
+    def rewrite(step: ActorConfig, _scope: Scope) -> StepResult:
+        if isinstance(step, EdgeActorConfig):
+            return _with_links(
+                step, lambda intent: _endpoints_pinned(intent, selectors, roles)
+            )
+        return step
+
+    return fold_pipeline(pipeline, rewrite)
+
+
+def collect_endpoint_selectors(
+    pipeline: Sequence[ActorConfig],
+) -> list[tuple[str, str | list[str]]]:
+    """``(vertex_name, selector)`` for every use of a secondary identity.
+
+    Each edge endpoint matched on one, and each class a vertex step or a
+    router finds by one (``find``). Endpoints resolving through the primary
+    identity are omitted — they carry no dependency on a named secondary
+    identity.
+    """
+    out: list[tuple[str, str | list[str]]] = []
+    for step in iter_steps(pipeline):
+        if isinstance(step, VertexActorConfig) and step.find is not None:
+            out.append((step.vertex, step.find))
+        elif isinstance(step, VertexRouterActorConfig) and step.find is not None:
+            out.extend(step.find.items())
+        elif isinstance(step, EdgeActorConfig):
+            for intent in _intents(step):
+                for side in _SIDES:
+                    selector = getattr(intent, f"{side}_match")
+                    if isinstance(selector, dict):
+                        out.extend(
+                            (vertex, plain)
+                            for vertex, plain in selector.items()
+                            if plain not in _PRIMARY_SELECTORS
+                            and isinstance(plain, (str, list))
+                        )
+                        continue
+                    vertex = getattr(intent, side)
+                    if vertex is None or selector in _PRIMARY_SELECTORS:
+                        continue
+                    if isinstance(selector, (str, list)):
+                        out.append((vertex, selector))
+    return out
+
+
+def rename_secondary_selectors_in_pipeline(
+    pipeline: Sequence[ActorConfig], renames: Mapping[str, Mapping[str, str]]
+) -> list[ActorConfig]:
+    """*pipeline* with every reference to a renamed secondary identity renamed.
+
+    *renames* maps a class to ``{old name: new name}``. A vertex or router
+    ``find`` and an edge endpoint's ``source_match`` / ``target_match`` that
+    name an old name of their class take the new one; nothing else moves.
+    """
+    if not renames:
+        return list(pipeline)
+
+    def renamed(vertex: str, selector: Any) -> Any:
+        if not isinstance(selector, str):
+            return selector
+        return renames.get(vertex, {}).get(selector, selector)
+
+    def selectors_renamed(intent: EdgeIntent) -> dict[str, Any]:
+        changes: dict[str, Any] = {}
+        for side in _SIDES:
+            key = f"{side}_match"
+            current = getattr(intent, key)
+            if isinstance(current, dict):
+                changes[key] = {v: renamed(v, s) for v, s in current.items()}
+            elif (vertex := getattr(intent, side)) is not None:
+                changes[key] = renamed(vertex, current)
+        return changes
+
+    def rewrite(step: ActorConfig, _scope: Scope) -> StepResult:
+        if isinstance(step, VertexActorConfig) and step.find is not None:
+            return revised(step, find=renamed(step.vertex, step.find))
+        if isinstance(step, VertexRouterActorConfig) and step.find is not None:
+            return revised(step, find={v: renamed(v, s) for v, s in step.find.items()})
+        if isinstance(step, EdgeActorConfig):
+            return _with_links(step, selectors_renamed)
+        return step
+
+    return fold_pipeline(pipeline, rewrite)
+
+
+# --- routers: closing, lookups, finds -------------------------------------
+
+
+def close_routers_in_pipeline(
+    pipeline: Sequence[ActorConfig],
+    vocabulary: Collection[str],
+    *,
+    declared_properties: Mapping[str, Collection[str]] | None = None,
+    pass_through: Collection[str] | None = None,
+) -> list[ActorConfig]:
+    """*pipeline* with every open router closed over *vocabulary*.
+
+    An open router passes a value missing from its ``type_map`` through as the
+    class name. Closing it lists each class of *vocabulary* the table does not
+    already key -- as itself -- and sets ``type_map_only``, so it routes
+    exactly what it routed when *vocabulary* was the whole schema. A router
+    with ``vertex_types`` gets entries only for the classes it lists. Entries
+    already there, authored or written by a rename, are kept.
+
+    A class the router reached only by pass-through took the part of the
+    router-level ``from`` it declares; a listed class must declare all of it.
+    Given *declared_properties* (property names per class), every class such
+    a value routes to after closing that lacks a target gets that declared
+    part as its ``vertex_from_map`` entry, so closing never refuses a
+    projection the open router accepted. *pass_through* names those values
+    when the table was rewritten since (see :func:`pass_through_classes`);
+    by default they are the values closing itself lists.
+    """
+    ordered = sorted(vocabulary)
+
+    def rewrite(step: ActorConfig, _scope: Scope) -> StepResult:
+        if not isinstance(step, VertexRouterActorConfig) or step.type_map_only:
+            return step
+        bound = step.vertex_types
+        table = dict(step.type_map or {})
+        # What the open router checked its `from` against at load: the
+        # classes its table sends to, or every class it is bounded to.
+        named = set(table.values()) if bound is None else set(bound)
+        listed: list[str] = []
+        for name in ordered:
+            if bound is None or name in bound:
+                if name not in table and name not in named:
+                    listed.append(name)
+                table.setdefault(name, name)
+        changes: dict[str, Any] = {"type_map": table, "type_map_only": True}
+        if declared_properties is not None and bound is None:
+            values = listed if pass_through is None else pass_through
+            targets = {table[value] for value in values if value in table}
+            kept = _pass_through_projection(step, targets, declared_properties)
+            if kept:
+                changes["vertex_from_map"] = kept
+        return revised(step, **changes)
+
+    return fold_pipeline(pipeline, rewrite)
+
+
+def pass_through_classes(
+    pipeline: Sequence[ActorConfig], vocabulary: Collection[str]
+) -> set[str]:
+    """Classes of *vocabulary* the routers of *pipeline* reach only by pass-through.
+
+    Empty unless some router is open and unbounded. A class any router names
+    -- a table target, or a ``vertex_types`` entry -- is excluded: the router
+    already checked its ``from`` against that class at load.
+    """
+    named: set[str] = set()
+    unbounded = False
+    for step in iter_steps(pipeline):
+        if isinstance(step, VertexRouterActorConfig):
+            named.update((step.type_map or {}).values())
+            named.update(step.vertex_types or ())
+            if not step.type_map_only and not step.vertex_types:
+                unbounded = True
+    return set(vocabulary) - named if unbounded else set()
+
+
+def _pass_through_projection(
+    router: VertexRouterActorConfig,
+    classes: Collection[str],
+    declared_properties: Mapping[str, Collection[str]],
+) -> dict[str, dict[str, str]]:
+    """*router*'s ``vertex_from_map`` with each of *classes* pinned to the part of ``from`` it declares."""
+    from_doc = router.from_doc
+    per_class = dict(router.vertex_from_map or {})
+    if not from_doc:
+        return per_class
+    for name in sorted(classes):
+        declared = declared_properties.get(name)
+        if declared is None or name in per_class:
+            continue
+        part = {
+            target: column for target, column in from_doc.items() if target in declared
+        }
+        if len(part) < len(from_doc):
+            per_class[name] = part
+    return per_class
+
+
+def mark_lookup_only_in_pipeline(
+    pipeline: Sequence[ActorConfig], vertex: str
+) -> list[ActorConfig]:
+    """*pipeline* with every production of *vertex* turned into a lookup.
+
+    A ``vertex`` step for it gains ``lookup_only: true``. An open
+    ``vertex_router`` routes an unmapped value as the class name, so it can
+    produce *vertex* unless its ``vertex_types`` leaves it out, and a closed
+    one (``type_map_only``) can when its table routes to it -- its
+    reach (:meth:`VertexRouterActorConfig.reach`): such a router gains *vertex* in its ``lookup_only`` list,
+    and the other classes it routes to are still written.
+    """
+
+    def rewrite(step: ActorConfig, _scope: Scope) -> StepResult:
+        if isinstance(step, VertexActorConfig) and step.vertex == vertex:
+            return revised(step, lookup_only=True)
+        if isinstance(step, VertexRouterActorConfig):
+            reach = step.reach()
+            if reach is not None and vertex not in reach:
+                return step
+            current = step.lookup_only
+            if isinstance(current, list):
+                if vertex not in current:
+                    return revised(step, lookup_only=[*current, vertex])
+            elif current is not True:
+                return revised(step, lookup_only=[vertex])
+        return step
+
+    return fold_pipeline(pipeline, rewrite)
+
+
+def mark_find_in_pipeline(
+    pipeline: Sequence[ActorConfig], vertex: str, selector: str
+) -> list[ActorConfig]:
+    """*pipeline* with every production of *vertex* found by *selector*.
+
+    A ``vertex`` step for it gains ``find: <selector>``; a ``vertex_router``
+    whose reach (:meth:`VertexRouterActorConfig.reach`) includes it gains ``{vertex: selector}`` in its
+    ``find`` map, its other classes untouched. ``lookup_only`` is left as is:
+    a step that wrote the class now attaches to the node it finds, one that
+    only referenced it now references it by *selector*.
+    """
+
+    def rewrite(step: ActorConfig, _scope: Scope) -> StepResult:
+        if isinstance(step, VertexActorConfig) and step.vertex == vertex:
+            return revised(step, find=selector)
+        if isinstance(step, VertexRouterActorConfig):
+            reach = step.reach()
+            if reach is None or vertex in reach:
+                return revised(step, find={**(step.find or {}), vertex: selector})
+        return step
+
+    return fold_pipeline(pipeline, rewrite)
+
+
+# --- retargeting edges --------------------------------------------------------
+
+
+def rewrite_edge_endpoints_in_pipeline(
+    pipeline: Sequence[ActorConfig],
+    mapping: dict[tuple[str, str, str | None], tuple[str, str]],
+) -> list[ActorConfig]:
+    """Repoint edge steps whose ``EdgeId`` appears in *mapping* at new endpoints.
+
+    Keyed on the full ``(source, target, relation)`` triple rather than on vertex
+    names, so an edge step between the same pair of types under a different relation
+    is left alone. Only a step with static endpoints is repointed; a step spelled
+    with ``links`` is left as it is.
+    """
     if not mapping:
-        return deepcopy(obj) if isinstance(obj, (dict, list)) else obj
-    if isinstance(obj, list):
-        return [rewrite_vertex_names_in_value(x, mapping) for x in obj]
-    if isinstance(obj, dict):
-        if "edge" in obj and isinstance(obj["edge"], dict):
-            inner = deepcopy(obj)
-            inner["edge"] = rewrite_vertex_names_in_value(obj["edge"], mapping)
-            # An extra_weights entry carries vertex_weights alongside its edge.
-            rewrite_vertex_weight_names(inner, lambda name: mapping.get(name, name))
-            return inner
-        t = obj.get("type")
-        if t in ("vertex", "edge", "descend", "vertex_router"):
-            return rewrite_vertex_names_in_step(obj, mapping)
-        if t == "transform":
-            return deepcopy(obj)
-        if all(k in obj for k in ("source", "target")):
-            out = deepcopy(obj)
-            src = out.get("source")
-            tgt = out.get("target")
-            if isinstance(src, str) and src in mapping:
-                out["source"] = mapping[src]
-            if isinstance(tgt, str) and tgt in mapping:
-                out["target"] = mapping[tgt]
-            rewrite_vertex_weight_names(out, lambda name: mapping.get(name, name))
-            rename_endpoint_selector_classes(out, lambda name: mapping.get(name, name))
-            return out
-        if "vertex" in obj and isinstance(obj["vertex"], str) and t is None:
-            out = deepcopy(obj)
-            if out["vertex"] in mapping:
-                out["vertex"] = mapping[out["vertex"]]
-            return out
-        return {k: rewrite_vertex_names_in_value(v, mapping) for k, v in obj.items()}
-    return obj
+        return list(pipeline)
+
+    def retargeted(intent: EdgeIntent) -> dict[str, Any]:
+        source, target = intent.source, intent.target
+        if source is None or target is None:
+            return {}
+        new_endpoints = mapping.get((source, target, intent.relation))
+        if new_endpoints is None:
+            return {}
+        new_source, new_target = new_endpoints
+        changes: dict[str, Any] = {"source": new_source, "target": new_target}
+        for side, old, new in (
+            ("source", source, new_source),
+            ("target", target, new_target),
+        ):
+            selector = getattr(intent, f"{side}_match")
+            if isinstance(selector, dict) and old != new:
+                changes[f"{side}_match"] = _renamed_selector(
+                    selector, lambda name, o=old, n=new: n if name == o else name
+                )
+        return changes
+
+    def rewrite(step: ActorConfig, _scope: Scope) -> StepResult:
+        if not isinstance(step, EdgeActorConfig):
+            return step
+        return revised(step, **retargeted(step))
+
+    return fold_pipeline(pipeline, rewrite)
+
+
+# --- vertex fields ------------------------------------------------------------
 
 
 def _apply_vertex_field_rename_to_from_doc(
@@ -1597,187 +1179,142 @@ def _apply_vertex_field_rename_to_transform_rename(
     return out
 
 
-def _collect_level_vertices(
-    steps: list[Any], *, declared: Collection[str] | None = None
-) -> set[str]:
-    """Vertex names the immediate (non-recursive) level can produce.
-
-    With *declared*, an unbounded router contributes every declared class.
-    """
-    out: set[str] = set()
-    for step in steps:
-        if isinstance(step, dict):
-            out |= step_produces_vertices(as_actor_step(step), known_vertices=declared)
-    return out
-
-
-def _router_shared_from(payload: dict[str, Any]) -> dict[str, Any] | None:
-    shared = payload.get("from", payload.get("from_doc"))
-    return shared if isinstance(shared, dict) else None
-
-
 def _rewrite_router_projections(
-    step: dict[str, Any],
-    per_class: Mapping[str, Callable[[dict[str, Any] | None], dict[str, Any] | None]],
+    router: VertexRouterActorConfig,
+    per_class: Mapping[str, Callable[[dict[str, str] | None], dict[str, str] | None]],
     declared: Collection[str] | None,
-) -> dict[str, Any]:
-    """*step* with ``vertex_from_map[V]`` rewritten for each class in *per_class*.
+) -> VertexRouterActorConfig:
+    """*router* with ``vertex_from_map[V]`` rewritten for each class in *per_class*.
 
     A router's ``from`` is shared by every class it routes, so a change for
     one class goes into that class's own ``vertex_from_map`` entry, seeded
     from the shared map. Only classes the router reaches are touched. Each
     callable takes the class's current map (``None`` when it has none) and
-    returns the new one, or ``None`` to leave the class as it is. Keeps the
-    authored spelling.
+    returns the new one, or ``None`` to leave the class as it is.
     """
-    out = deepcopy(step)
-    payload = router_payload(out)
-    if payload is None:
-        return out
-    reach = router_of(normalize_actor_step(dict(step))).reach(declared)
-    vertex_from_map = dict(payload.get("vertex_from_map") or {})
-    shared = _router_shared_from(payload)
+    reach = router.reach(declared)
+    vertex_from_map = dict(router.vertex_from_map or {})
+    shared = router.from_doc
     changed = False
     for vertex, rewrite in per_class.items():
         if reach is not None and vertex not in reach:
             continue
         current = vertex_from_map.get(vertex) if vertex in vertex_from_map else shared
-        rewritten = rewrite(dict(current) if isinstance(current, dict) else None)
+        rewritten = rewrite(dict(current) if current is not None else None)
         if rewritten is not None:
             vertex_from_map[vertex] = rewritten
             changed = True
-    if changed:
-        payload["vertex_from_map"] = vertex_from_map
-    return out
+    return revised(router, vertex_from_map=vertex_from_map) if changed else router
 
 
-def _rewrite_vertex_field_step(
-    step: dict[str, Any],
-    renames: dict[str, dict[str, str]],
-    available_vertices: set[str],
-    declared: Collection[str] | None = None,
-) -> dict[str, Any]:
-    """Rewrite a single normalized step for vertex field renames.
-
-    ``available_vertices`` is the set of vertex names in scope at the call site
-    (vertices created at this level or by ancestors). It bounds which renames
-    apply to ``transform`` rename maps. *declared* is the schema's classes, the
-    ones an unbounded router reaches.
-    """
-    s = normalize_actor_step(dict(step))
-    out = deepcopy(s)
-    t = out.get("type")
-
-    if t == "vertex_router":
-        return _rewrite_router_projections(
-            step,
-            {
-                vertex: partial(_apply_vertex_field_rename_to_from_doc, renames=per)
-                for vertex, per in renames.items()
-                if per
-            },
-            declared,
-        )
-
-    if t == "vertex":
-        v_name = out.get("vertex")
-        if isinstance(v_name, str) and v_name in renames and renames[v_name]:
-            per_vertex = renames[v_name]
-            new_from = _apply_vertex_field_rename_to_from_doc(
-                out.get("from") if isinstance(out.get("from"), dict) else None,
-                per_vertex,
-            )
-            if new_from:
-                out["from"] = new_from
-            keep_fields = out.get("keep_fields")
-            if isinstance(keep_fields, list):
-                out["keep_fields"] = [
-                    per_vertex.get(name, name) if isinstance(name, str) else name
-                    for name in keep_fields
-                ]
-
-    elif t == "transform":
-        in_scope_renames: dict[str, str] = {}
-        for v_name in available_vertices:
-            in_scope_renames.update(renames.get(v_name, {}))
-        if in_scope_renames:
-            current = out.get("rename")
-            # Call-mode transforms omit ``rename``. Never synthesize rename.
-            if isinstance(current, dict):
-                new_rename = _apply_vertex_field_rename_to_transform_rename(
-                    current, in_scope_renames
-                )
-                if new_rename:
-                    out["rename"] = new_rename
-
-    elif t == "edge":
-        vw = out.get("vertex_weights")
-        if isinstance(vw, list):
-            out["vertex_weights"] = rewrite_vertex_weights_vertex_field_names(
-                vw, renames
-            )
-
-    elif t == "descend":
-        pl = out.get("pipeline")
-        if isinstance(pl, list):
-            descend_level_vertices = _collect_level_vertices(pl, declared=declared)
-            nested_available = available_vertices | descend_level_vertices
-            out["pipeline"] = [
-                _rewrite_vertex_field_step(x, renames, nested_available, declared)
-                for x in pl
-                if isinstance(x, dict)
-            ]
-
-    return out
-
-
-@rewrites_pipeline
 def rewrite_vertex_field_names_in_pipeline(
-    pipeline: list[dict[str, Any]],
+    pipeline: Sequence[ActorConfig],
     renames: dict[str, dict[str, str]],
     *,
     available_vertices: set[str] | None = None,
     declared: Collection[str] | None = None,
-) -> list[dict[str, Any]]:
+) -> list[ActorConfig]:
     """Rewrite vertex field names across a resource pipeline.
-
-    Walks the dict pipeline (no runtime tree mutation):
 
     - ``vertex`` steps: ensure ``from:`` covers the rename. Existing
       ``{old_field: doc_col}`` becomes ``{new_field: doc_col}``; missing entries
       are injected as ``{new_field: old_field}`` so the doc can still address
-      the property by its original name.
+      the property by its original name. ``keep_fields`` follows the rename.
     - ``transform`` steps with ``rename``: rewrite values that pointed at renamed
-      vertex fields. ``call`` steps are unchanged.
+      fields of a class in scope. ``call`` steps are unchanged.
     - ``edge`` steps: rewrite ``vertex_weights`` field/map/filter keys per
       ``Weight.name``.
     - ``vertex_router`` steps: the same ``from`` rewrite, per class the router
       reaches, in that class's ``vertex_from_map`` entry.
-    - ``descend`` steps: recurse with an extended ``available_vertices`` set.
 
-    ``available_vertices`` is the set of vertex names visible from the parent
-    scope. Vertex names introduced at the current level are added automatically.
-    *declared* is the schema's classes: the ones an unbounded router reaches.
+    A class is in scope at a level when that level or an enclosing one
+    produces it, or it is in *available_vertices* (the scope outside the
+    pipeline). *declared* is the schema's classes: the ones an unbounded
+    router reaches.
     """
     if not renames:
-        return deepcopy(pipeline)
-    parent_scope = set(available_vertices) if available_vertices else set()
-    level_vertices = _collect_level_vertices(pipeline, declared=declared)
-    scope = parent_scope | level_vertices
-    return [
-        _rewrite_vertex_field_step(step, renames, scope, declared)
-        for step in pipeline
-        if isinstance(step, dict)
-    ]
+        return list(pipeline)
+    router_rewrites = {
+        vertex: partial(_apply_vertex_field_rename_to_from_doc, renames=per)
+        for vertex, per in renames.items()
+        if per
+    }
+
+    def rewrite(step: ActorConfig, scope: Scope) -> StepResult:
+        if isinstance(step, VertexRouterActorConfig):
+            return _rewrite_router_projections(step, router_rewrites, declared)
+        if isinstance(step, VertexActorConfig):
+            per_vertex = renames.get(step.vertex)
+            if not per_vertex:
+                return step
+            changes: dict[str, Any] = {
+                "from_doc": _apply_vertex_field_rename_to_from_doc(
+                    step.from_doc, per_vertex
+                )
+            }
+            if step.keep_fields is not None:
+                changes["keep_fields"] = [
+                    per_vertex.get(name, name) for name in step.keep_fields
+                ]
+            return revised(step, **changes)
+        if isinstance(step, TransformActorConfig):
+            in_scope: dict[str, str] = {}
+            for vertex in scope.vertices:
+                in_scope.update(renames.get(vertex, {}))
+            # Call-mode transforms omit ``rename``. Never synthesize one.
+            if in_scope and step.rename:
+                return revised(
+                    step,
+                    rename=_apply_vertex_field_rename_to_transform_rename(
+                        step.rename, in_scope
+                    ),
+                )
+            return step
+        if isinstance(step, EdgeActorConfig):
+            return revised(
+                step,
+                vertex_weights=rewrite_vertex_weights_vertex_field_names(
+                    step.vertex_weights, renames
+                ),
+            )
+        return step
+
+    return fold_pipeline(
+        pipeline, rewrite, declared=declared, available=available_vertices or ()
+    )
 
 
-@rewrites_pipeline
+def _weight_without(entry: Any, removals: dict[str, set[str]]) -> Any:
+    """One ``vertex_weights`` entry without the fields of its vertex in *removals*."""
+    if not isinstance(entry, dict):
+        return entry
+    name = entry.get("name")
+    removed = removals.get(name, set()) if isinstance(name, str) else set()
+    if not removed:
+        return dict(entry)
+    rewritten = dict(entry)
+    fields = rewritten.get("fields")
+    if isinstance(fields, list):
+        rewritten["fields"] = [
+            f for f in fields if not (isinstance(f, str) and f in removed)
+        ]
+    for key in ("map", "filter"):
+        payload = rewritten.get(key)
+        if isinstance(payload, dict):
+            rewritten[key] = {
+                k: v
+                for k, v in payload.items()
+                if not (isinstance(k, str) and k in removed)
+            }
+    return rewritten
+
+
 def rewrite_remove_vertex_properties_in_pipeline(
-    pipeline: list[dict[str, Any]],
+    pipeline: Sequence[ActorConfig],
     removals: dict[str, set[str]],
     *,
     declared: Collection[str] | None = None,
-) -> list[dict[str, Any]]:
+) -> list[ActorConfig]:
     """Remove references to dropped vertex fields from pipeline steps.
 
     A router stops mapping them for each class it reaches -- *declared* is the
@@ -1785,335 +1322,200 @@ def rewrite_remove_vertex_properties_in_pipeline(
     own ``vertex_from_map`` entry, so the classes sharing its ``from`` keep it.
     """
     if not removals:
-        return deepcopy(pipeline)
+        return list(pipeline)
 
-    def _without(
+    def without(
         removed: set[str],
-    ) -> Callable[[dict[str, Any] | None], dict[str, Any] | None]:
-        def drop(current: dict[str, Any] | None) -> dict[str, Any] | None:
+    ) -> Callable[[dict[str, str] | None], dict[str, str] | None]:
+        def drop(current: dict[str, str] | None) -> dict[str, str] | None:
             if current is None or not set(current) & removed:
                 return None
             return {k: v for k, v in current.items() if k not in removed}
 
         return drop
 
-    def _rewrite_step(step: dict[str, Any]) -> dict[str, Any]:
-        out = deepcopy(normalize_actor_step(dict(step)))
-        step_type = out.get("type")
+    router_rewrites = {v: without(fields) for v, fields in removals.items() if fields}
+    blocked_fields = set().union(*removals.values())
 
-        if step_type == "vertex_router":
-            return _rewrite_router_projections(
-                step,
-                {v: _without(fields) for v, fields in removals.items() if fields},
-                declared,
-            )
-
-        if step_type == "vertex":
-            vertex_name = out.get("vertex")
-            if isinstance(vertex_name, str):
-                removed = removals.get(vertex_name, set())
-                if removed:
-                    from_map = out.get("from")
-                    if isinstance(from_map, dict):
-                        out["from"] = {
-                            key: value
-                            for key, value in from_map.items()
-                            if isinstance(key, str) and key not in removed
-                        }
-                    keep_fields = out.get("keep_fields")
-                    if isinstance(keep_fields, list):
-                        out["keep_fields"] = [
-                            key
-                            for key in keep_fields
-                            if not (isinstance(key, str) and key in removed)
-                        ]
-
-        elif step_type == "transform":
-            rename_map = out.get("rename")
-            if isinstance(rename_map, dict):
-                blocked_fields = set().union(*removals.values())
-                out["rename"] = {
+    def rewrite(step: ActorConfig, _scope: Scope) -> StepResult:
+        if isinstance(step, VertexRouterActorConfig):
+            return _rewrite_router_projections(step, router_rewrites, declared)
+        if isinstance(step, VertexActorConfig):
+            removed = removals.get(step.vertex, set())
+            if not removed:
+                return step
+            changes: dict[str, Any] = {}
+            if step.from_doc is not None:
+                changes["from_doc"] = {
                     key: value
-                    for key, value in rename_map.items()
-                    if not (isinstance(value, str) and value in blocked_fields)
+                    for key, value in step.from_doc.items()
+                    if key not in removed
                 }
-
-        elif step_type == "edge":
-            weights = out.get("vertex_weights")
-            if isinstance(weights, list):
-                filtered_weights: list[dict[str, Any]] = []
-                for entry in weights:
-                    if not isinstance(entry, dict):
-                        continue
-                    name = entry.get("name")
-                    if not isinstance(name, str):
-                        filtered_weights.append(dict(entry))
-                        continue
-                    removed = removals.get(name, set())
-                    if not removed:
-                        filtered_weights.append(dict(entry))
-                        continue
-                    rewritten = dict(entry)
-                    fields = rewritten.get("fields")
-                    if isinstance(fields, list):
-                        rewritten["fields"] = [
-                            f
-                            for f in fields
-                            if not (isinstance(f, str) and f in removed)
-                        ]
-                    map_payload = rewritten.get("map")
-                    if isinstance(map_payload, dict):
-                        rewritten["map"] = {
-                            k: v
-                            for k, v in map_payload.items()
-                            if not (isinstance(k, str) and k in removed)
-                        }
-                    filter_payload = rewritten.get("filter")
-                    if isinstance(filter_payload, dict):
-                        rewritten["filter"] = {
-                            k: v
-                            for k, v in filter_payload.items()
-                            if not (isinstance(k, str) and k in removed)
-                        }
-                    filtered_weights.append(rewritten)
-                out["vertex_weights"] = filtered_weights
-
-        elif step_type == "descend":
-            nested = out.get("pipeline")
-            if isinstance(nested, list):
-                out["pipeline"] = [
-                    _rewrite_step(item) for item in nested if isinstance(item, dict)
+            if step.keep_fields is not None:
+                changes["keep_fields"] = [
+                    key for key in step.keep_fields if key not in removed
                 ]
+            return revised(step, **changes)
+        if isinstance(step, TransformActorConfig) and step.rename is not None:
+            return revised(
+                step,
+                rename={
+                    key: value
+                    for key, value in step.rename.items()
+                    if value not in blocked_fields
+                },
+            )
+        if isinstance(step, EdgeActorConfig):
+            return revised(
+                step,
+                vertex_weights=[
+                    _weight_without(entry, removals)
+                    for entry in step.vertex_weights
+                    if isinstance(entry, dict)
+                ],
+            )
+        return step
 
-        return out
-
-    return [_rewrite_step(step) for step in pipeline if isinstance(step, dict)]
+    return fold_pipeline(pipeline, rewrite)
 
 
-def _drop_edge_payloads(
-    pipeline: list[dict[str, Any]],
-    removed: Callable[[dict[str, Any]], bool],
-    prune: Callable[[dict[str, Any]], None],
-) -> list[dict[str, Any]]:
-    """Drop the edge payloads *removed* selects, in every spelling, and *prune* the rest.
+# --- removing edges and vertices -----------------------------------------------
 
-    A payload *prune* leaves with an empty ``links`` list goes too: it writes
-    nothing. A step goes when every edge payload it carried is removed. Nested
-    ``descend`` pipelines are walked; a step that is not an edge is kept as is.
+
+def _drop_edge_intents(
+    pipeline: Sequence[ActorConfig],
+    removed: Callable[[EdgeIntent], bool],
+    pruned_relation_map: Callable[[EdgeActorConfig], dict[str, str] | None],
+) -> list[ActorConfig]:
+    """Drop the edge intents *removed* selects, and prune each kept step's ``relation_map``.
+
+    A step whose links are all removed goes too: it writes nothing. A
+    ``descend`` emptied this way stays; a step that is not an edge is kept.
     """
 
-    def _gone(payload: dict[str, Any]) -> bool:
-        """Removed, or pruned down to an empty ``links`` list."""
-        if removed(payload):
-            return True
-        had_links = bool(payload.get("links"))
-        prune(payload)
-        return had_links and not payload.get("links")
-
-    def _rewrite_step(step: dict[str, Any]) -> dict[str, Any] | None:
-        out = deepcopy(step)
-        payloads = edge_payloads(out)
-        if payloads and payloads[0] is out:
-            # The flat spelling: the step is its own payload.
-            if _gone(out):
+    def rewrite(step: ActorConfig, _scope: Scope) -> StepResult:
+        if not isinstance(step, EdgeActorConfig):
+            return step
+        if removed(step):
+            return None
+        changes: dict[str, Any] = {"relation_map": pruned_relation_map(step)}
+        if step.links is not None:
+            kept = [link for link in step.links if not removed(link)]
+            if step.links and not kept:
                 return None
-        elif payloads:
-            for key in ("edge", "create_edge"):
-                payload = out.get(key)
-                if isinstance(payload, dict) and _gone(payload):
-                    out.pop(key)
-            if "edge" not in out and "create_edge" not in out:
-                return None
-        descend_payload = out.get("descend")
-        if isinstance(descend_payload, dict) and isinstance(
-            descend_payload.get("pipeline"), list
-        ):
-            descend_payload["pipeline"] = [
-                nested
-                for nested in (
-                    _rewrite_step(item)
-                    for item in descend_payload["pipeline"]
-                    if isinstance(item, dict)
-                )
-                if nested is not None
-            ]
-        return out or None
+            changes["links"] = kept
+        return revised(step, **changes)
 
-    return [
-        rewritten
-        for rewritten in (
-            _rewrite_step(step) for step in pipeline if isinstance(step, dict)
-        )
-        if rewritten is not None
-    ]
+    return fold_pipeline(pipeline, rewrite)
 
 
-@rewrites_pipeline
 def rewrite_remove_relations_in_pipeline(
-    pipeline: list[dict[str, Any]], removed_relations: set[str]
-) -> list[dict[str, Any]]:
-    """Drop edge/create_edge steps (and links) targeting removed relations."""
+    pipeline: Sequence[ActorConfig], removed_relations: set[str]
+) -> list[ActorConfig]:
+    """Drop edge steps (and links) targeting removed relations."""
     if not removed_relations:
-        return deepcopy(pipeline)
+        return list(pipeline)
 
-    def _removed(payload: dict[str, Any]) -> bool:
-        return payload.get("relation") in removed_relations
+    def pruned(step: EdgeActorConfig) -> dict[str, str] | None:
+        if step.relation_map is None:
+            return None
+        return {
+            k: v for k, v in step.relation_map.items() if v not in removed_relations
+        }
 
-    def _prune(payload: dict[str, Any]) -> None:
-        relation_map = payload.get("relation_map")
-        if isinstance(relation_map, dict):
-            payload["relation_map"] = {
-                k: v
-                for k, v in relation_map.items()
-                if not (isinstance(v, str) and v in removed_relations)
-            }
-        links = payload.get("links")
-        if isinstance(links, list):
-            payload["links"] = [
-                link
-                for link in links
-                if not (isinstance(link, dict) and _removed(link))
-            ]
-
-    return _drop_edge_payloads(pipeline, _removed, _prune)
+    return _drop_edge_intents(
+        pipeline, lambda intent: intent.relation in removed_relations, pruned
+    )
 
 
-def _payload_edge_id(payload: dict[str, Any]) -> tuple[str, str, str | None] | None:
-    """Return logical edge id from static ``from``/``to`` (or ``source``/``target``) fields."""
-    source = payload.get("from")
-    if not isinstance(source, str):
-        source = payload.get("source")
-    target = payload.get("to")
-    if not isinstance(target, str):
-        target = payload.get("target")
-    if not isinstance(source, str) or not isinstance(target, str):
+def _intent_edge_id(intent: EdgeIntent) -> tuple[str, str, str | None] | None:
+    """The logical edge id of an intent with static endpoints."""
+    if intent.source is None or intent.target is None:
         return None
-    relation = payload.get("relation")
-    rel = relation if isinstance(relation, str) else None
-    return source, target, rel
+    return intent.source, intent.target, intent.relation
 
 
-def _payload_targets_removed_edge(
-    payload: dict[str, Any], removed_edge_ids: set[tuple[str, str, str | None]]
-) -> bool:
-    edge_id = _payload_edge_id(payload)
-    return edge_id is not None and edge_id in removed_edge_ids
-
-
-def _prune_relation_map_for_removed_edge_ids(
-    payload: dict[str, Any],
-    removed_edge_ids: set[tuple[str, str, str | None]],
-) -> None:
-    relation_map = payload.get("relation_map")
-    edge_id = _payload_edge_id(payload)
-    if not isinstance(relation_map, dict) or edge_id is None:
-        return
-    source, target, _relation = edge_id
-    payload["relation_map"] = {
-        raw_key: mapped
-        for raw_key, mapped in relation_map.items()
-        if not (
-            isinstance(mapped, str) and (source, target, mapped) in removed_edge_ids
-        )
-    }
-
-
-@rewrites_pipeline
 def rewrite_remove_edge_ids_in_pipeline(
-    pipeline: list[dict[str, Any]],
+    pipeline: Sequence[ActorConfig],
     removed_edge_ids: set[tuple[str, str, str | None]],
-) -> list[dict[str, Any]]:
-    """Drop edge/create_edge steps (and links) targeting removed edge triples."""
+) -> list[ActorConfig]:
+    """Drop edge steps (and links) targeting removed edge triples."""
     if not removed_edge_ids:
-        return deepcopy(pipeline)
+        return list(pipeline)
 
-    def _removed(payload: dict[str, Any]) -> bool:
-        return _payload_targets_removed_edge(payload, removed_edge_ids)
+    def pruned(step: EdgeActorConfig) -> dict[str, str] | None:
+        edge_id = _intent_edge_id(step)
+        if step.relation_map is None or edge_id is None:
+            return step.relation_map
+        source, target, _relation = edge_id
+        return {
+            raw_key: mapped
+            for raw_key, mapped in step.relation_map.items()
+            if (source, target, mapped) not in removed_edge_ids
+        }
 
-    def _prune(payload: dict[str, Any]) -> None:
-        _prune_relation_map_for_removed_edge_ids(payload, removed_edge_ids)
-        links = payload.get("links")
-        if isinstance(links, list):
-            payload["links"] = [
-                link
-                for link in links
-                if not (isinstance(link, dict) and _removed(link))
-            ]
-
-    return _drop_edge_payloads(pipeline, _removed, _prune)
+    return _drop_edge_intents(
+        pipeline,
+        lambda intent: _intent_edge_id(intent) in removed_edge_ids,
+        pruned,
+    )
 
 
-def _rewrite_edge_properties_payload(
-    payload: dict[str, Any],
+def _rewrite_edge_properties(
+    properties: Sequence[Any],
     *,
-    renames: dict[str, str] | None = None,
-    removals: set[str] | None = None,
-) -> None:
-    properties = payload.get("properties")
-    if not isinstance(properties, list):
-        return
-    rename_map = renames or {}
-    remove_set = removals or set()
+    renames: dict[str, str],
+    removals: set[str],
+) -> list[Any]:
+    """*properties* renamed, without the removed and the repeated names."""
     rewritten: list[Any] = []
     seen: set[str] = set()
     for prop in properties:
         if isinstance(prop, str):
-            new_name = rename_map.get(prop, prop)
-            if new_name in remove_set or new_name in seen:
+            new_name = renames.get(prop, prop)
+            if new_name in removals or new_name in seen:
                 continue
             seen.add(new_name)
             rewritten.append(new_name)
             continue
         if isinstance(prop, dict) and isinstance(prop.get("name"), str):
-            new_name = rename_map.get(prop["name"], prop["name"])
-            if new_name in remove_set or new_name in seen:
+            new_name = renames.get(prop["name"], prop["name"])
+            if new_name in removals or new_name in seen:
                 continue
-            item = dict(prop)
-            item["name"] = new_name
             seen.add(new_name)
-            rewritten.append(item)
+            rewritten.append({**prop, "name": new_name})
             continue
         rewritten.append(prop)
-    payload["properties"] = rewritten
-
-
-_DYNAMIC_ENDPOINT_KEYS = (
-    "source_type_field",
-    "target_type_field",
-    "source_role",
-    "target_role",
-)
-_DYNAMIC_RELATION_KEYS = ("relation_field", "relation_map", "relation_from_key")
-#: Step-level keys a ``links`` item inherits from its step.
-_INHERITED_LINK_KEYS = ("emit_inverse", "relation_map", "relation_from_key")
+    return rewritten
 
 
 def _payload_writes(
-    payload: dict[str, Any], edge_id: tuple[str, str, str | None]
+    step: EdgeActorConfig, edge_id: tuple[str, str, str | None]
 ) -> bool | None:
-    """Whether an edge payload writes *edge_id*: only it, never, or maybe.
+    """Whether an edge step writes *edge_id*: only it, never, or maybe.
 
     ``True`` when its endpoints and relation are static and name *edge_id*;
     ``False`` when nothing static about it can name *edge_id*; ``None`` when
-    a role, a type field, a per-document relation or ``emit_inverse`` (which
-    writes the inverse with the same properties) leaves it open.
+    a role, a per-document relation or ``emit_inverse`` (which writes the
+    inverse with the same properties) leaves it open.
     """
-    source = _endpoint_vertex(payload, "source", "from")
-    target = _endpoint_vertex(payload, "target", "to")
-    relation = payload.get("relation")
-    relation = relation if isinstance(relation, str) else None
+    source, target = step.source, step.target
     endpoints_static = (
         source is not None
         and target is not None
-        and not any(payload.get(key) for key in _DYNAMIC_ENDPOINT_KEYS)
+        and not (step.source_role or step.target_role)
     )
-    relation_static = not any(payload.get(key) for key in _DYNAMIC_RELATION_KEYS)
-    inverse = bool(payload.get("emit_inverse"))
+    relation_static = not (
+        step.relation_field or step.relation_map or step.relation_from_key
+    )
+    inverse = step.emit_inverse
 
     def _ends(first: str | None, second: str | None) -> bool:
         return first in (None, edge_id[0]) and second in (None, edge_id[1])
 
-    forward = _ends(source, target) and (not relation_static or relation == edge_id[2])
+    forward = _ends(source, target) and (
+        not relation_static or step.relation == edge_id[2]
+    )
     if not forward and not (inverse and _ends(target, source)):
         return False
     if endpoints_static and relation_static and not inverse:
@@ -2121,10 +1523,7 @@ def _payload_writes(
     return None
 
 
-def _declared_edge_property_names(payload: dict[str, Any]) -> set[str]:
-    properties = payload.get("properties")
-    if not isinstance(properties, list):
-        return set()
+def _declared_edge_property_names(properties: Sequence[Any]) -> set[str]:
     return {
         prop if isinstance(prop, str) else prop["name"]
         for prop in properties
@@ -2134,24 +1533,24 @@ def _declared_edge_property_names(payload: dict[str, Any]) -> set[str]:
 
 
 def _per_edge_reach(
-    payload: dict[str, Any],
+    step: EdgeActorConfig,
     by_edge: Mapping[tuple[str, str, str | None], Collection[str]],
 ) -> list[tuple[str, str, str | None]]:
-    """The per-edge entries that apply to *payload*; refuses one it may write.
+    """The per-edge entries that apply to *step*; refuses one it may write.
 
     A step that may write the edge and others too cannot be edited for one of
     them, so a per-edge change to a property it declares is refused rather
     than applied to, or withheld from, every edge it writes.
     """
     reached: list[tuple[str, str, str | None]] = []
-    declared = _declared_edge_property_names(payload)
+    declared = _declared_edge_property_names(step.properties)
     for edge_id, props in by_edge.items():
-        writes = _payload_writes(payload, edge_id)
+        writes = _payload_writes(step, edge_id)
         if writes:
             reached.append(edge_id)
         elif writes is None and (named := sorted(declared & set(props))):
             raise OpRefusal(
-                f"edge step {_payload_edge_id(payload) or payload.get('relation')!r} "
+                f"edge step {_intent_edge_id(step) or step.relation!r} "
                 f"may write edge {edge_id} and others, and declares {named}: a "
                 "per-edge change cannot edit it; give the step static endpoints "
                 "and relation, or make the change for the whole relation",
@@ -2163,73 +1562,71 @@ def _per_edge_reach(
     return reached
 
 
-@rewrites_pipeline
 def rewrite_edge_properties_in_pipeline(
-    pipeline: list[dict[str, Any]],
+    pipeline: Sequence[ActorConfig],
     *,
     renames_by_relation: dict[str, dict[str, str]] | None = None,
     removals_by_relation: dict[str, set[str]] | None = None,
     renames_by_edge: Mapping[tuple[str, str, str | None], dict[str, str]] | None = None,
     removals_by_edge: Mapping[tuple[str, str, str | None], set[str]] | None = None,
-) -> list[dict[str, Any]]:
-    """Rewrite edge actor `properties` declarations by relation or by triple."""
+) -> list[ActorConfig]:
+    """Rewrite edge steps' ``properties`` declarations by relation or by triple.
+
+    Links declare no properties, so only the step's own are rewritten.
+    """
     renames_ctx = renames_by_relation or {}
     removals_ctx = removals_by_relation or {}
     renames_edge_ctx = renames_by_edge or {}
     removals_edge_ctx = removals_by_edge or {}
     if not (renames_ctx or removals_ctx or renames_edge_ctx or removals_edge_ctx):
-        return deepcopy(pipeline)
+        return list(pipeline)
 
-    def _rewrite_one(target: dict[str, Any], view: dict[str, Any]) -> None:
-        relation = view.get("relation")
-        if isinstance(relation, str):
-            renames = dict(renames_ctx.get(relation, {}))
-            removals = set(removals_ctx.get(relation, set()))
-        else:
-            renames = {}
-            removals = set()
-        for edge_id in _per_edge_reach(view, renames_edge_ctx):
+    def rewrite(step: ActorConfig, _scope: Scope) -> StepResult:
+        if not isinstance(step, EdgeActorConfig):
+            return step
+        relation = step.relation
+        renames = dict(renames_ctx.get(relation, {})) if relation is not None else {}
+        removals = (
+            set(removals_ctx.get(relation, set())) if relation is not None else set()
+        )
+        for edge_id in _per_edge_reach(step, renames_edge_ctx):
             renames |= renames_edge_ctx[edge_id]
-        for edge_id in _per_edge_reach(view, removals_edge_ctx):
+        for edge_id in _per_edge_reach(step, removals_edge_ctx):
             removals |= removals_edge_ctx[edge_id]
-        _rewrite_edge_properties_payload(target, renames=renames, removals=removals)
+        return revised(
+            step,
+            properties=_rewrite_edge_properties(
+                step.properties, renames=renames, removals=removals
+            ),
+        )
 
-    def _rewrite_edge_payload(payload: dict[str, Any]) -> None:
-        _rewrite_one(payload, payload)
-        links = payload.get("links")
-        if isinstance(links, list):
-            inherited = {
-                key: payload[key] for key in _INHERITED_LINK_KEYS if key in payload
-            }
-            for link in links:
-                if isinstance(link, dict):
-                    _rewrite_one(link, {**inherited, **link})
-
-    def _rewrite_step(step: dict[str, Any]) -> dict[str, Any]:
-        out = deepcopy(step)
-        for payload in edge_payloads(out):
-            _rewrite_edge_payload(payload)
-        descend_payload = out.get("descend")
-        if isinstance(descend_payload, dict):
-            nested_pipeline = descend_payload.get("pipeline")
-            if isinstance(nested_pipeline, list):
-                descend_payload["pipeline"] = [
-                    _rewrite_step(item)
-                    for item in nested_pipeline
-                    if isinstance(item, dict)
-                ]
-        return out
-
-    return [_rewrite_step(step) for step in pipeline if isinstance(step, dict)]
+    return fold_pipeline(pipeline, rewrite)
 
 
-@rewrites_pipeline
+def _names_any(intent: EdgeIntent, classes: Collection[str]) -> bool:
+    """Whether an edge intent names one of *classes* as a static endpoint."""
+    return intent.source in classes or intent.target in classes
+
+
+def _selectors_without(intent: EdgeIntent, removed: set[str]) -> dict[str, Any]:
+    """Changes removing *removed* classes from *intent*'s per-class selectors."""
+    changes: dict[str, Any] = {}
+    for side in _SIDES:
+        key = f"{side}_match"
+        selector = getattr(intent, key)
+        if isinstance(selector, dict):
+            changes[key] = {
+                k: v for k, v in selector.items() if k not in removed
+            } or None
+    return changes
+
+
 def rewrite_remove_vertices_in_pipeline(
-    pipeline: list[dict[str, Any]],
+    pipeline: Sequence[ActorConfig],
     removed: set[str],
     *,
     declared: Collection[str] | None = None,
-) -> list[dict[str, Any]]:
+) -> list[ActorConfig]:
     """Trim *pipeline* to what survives removing the classes in *removed*.
 
     Step-wise, never resource-wise. A ``vertex`` or ``edge`` step naming a
@@ -2240,178 +1637,84 @@ def rewrite_remove_vertices_in_pipeline(
     per-class selectors of the edge steps that survive. An edge step
     addressing a role that no step fills any more goes too. A ``descend``
     stays while anything survives under it; transforms are left as authored.
-    Untouched steps keep their authored spelling; a trimmed router is edited
-    in place, and a ``descend`` that lost a step comes back normalized.
     """
     if not removed:
-        return deepcopy(pipeline)
+        return list(pipeline)
     removal: dict[str, str | None] = dict.fromkeys(removed)
 
-    def _rewrite_step(step: dict[str, Any]) -> dict[str, Any] | None:
-        normalized = normalize_actor_step(dict(step))
-        step_type = normalized.get("type")
-        if step_type == "vertex":
-            return None if normalized.get("vertex") in removed else deepcopy(step)
-        if step_type == "edge":
-            if _names_any(normalized, removed):
+    def rewrite(step: ActorConfig, _scope: Scope) -> StepResult:
+        if isinstance(step, VertexActorConfig):
+            return None if step.vertex in removed else step
+        if isinstance(step, EdgeActorConfig):
+            if _names_any(step, removed):
                 return None
-            out = deepcopy(step)
-            for edge_payload in edge_payloads(out):
-                if not _keep_links(
-                    edge_payload, lambda link: _names_any(link, removed)
-                ):
+            changes = _selectors_without(step, removed)
+            if step.links:
+                kept = [link for link in step.links if not _names_any(link, removed)]
+                if not kept:
                     return None
-                _drop_selector_classes(edge_payload, removed)
-            return out
-        if step_type == "vertex_router":
-            out = deepcopy(step)
-            payload = router_payload(out)
-            if payload is None:
-                return out
-            evolved = evolve_router(payload, removal, declared=declared)
-            if not evolved:
-                return None
+                changes["links"] = [
+                    revised(link, **_selectors_without(link, removed)) for link in kept
+                ]
+            return revised(step, **changes)
+        if isinstance(step, VertexRouterActorConfig):
             # A removal folds no classes, so it never splits a router.
-            payload.clear()
-            payload.update(evolved[0])
-            return out
-        if step_type == "descend":
-            nested = normalized.get("pipeline")
-            if not isinstance(nested, list):
-                return deepcopy(step)
-            items = [item for item in nested if isinstance(item, dict)]
-            survivors = [
-                rewritten
-                for rewritten in (_rewrite_step(item) for item in items)
-                if rewritten is not None
-            ]
-            if not survivors:
-                return None
-            if survivors == items:
-                return deepcopy(step)
-            out = deepcopy(normalized)
-            out["pipeline"] = survivors
-            return out
-        return deepcopy(step)
+            return evolve_router(step, removal, declared=declared)
+        if isinstance(step, DescendActorConfig) and not step.pipeline:
+            return None
+        return step
 
-    out = [
-        rewritten
-        for rewritten in (
-            _rewrite_step(step) for step in pipeline if isinstance(step, dict)
-        )
-        if rewritten is not None
-    ]
-    unfilled = set(role_reach(pipeline_from_dicts(pipeline))) - {
-        role
-        for role, held in role_reach(pipeline_from_dicts(out)).items()
-        if held != frozenset()
+    out = fold_pipeline(pipeline, rewrite)
+    unfilled = set(role_reach(pipeline)) - {
+        role for role, held in role_reach(out).items() if held != frozenset()
     }
     return _drop_edges_on_roles(out, unfilled) if unfilled else out
 
 
-_ROLE_KEYS = ("source_role", "target_role", "source_type_field", "target_type_field")
-_ENDPOINT_KEYS = ("source", "from", "target", "to")
-
-
-def _names_any(payload: dict[str, Any], classes: Collection[str]) -> bool:
-    """Whether an edge payload or link names one of *classes* as a static endpoint."""
-    return any(payload.get(key) in classes for key in _ENDPOINT_KEYS)
-
-
-def _keep_links(
-    payload: dict[str, Any], drop: Callable[[dict[str, Any]], bool]
-) -> bool:
-    """Drop the links of *payload* that *drop* selects, in place.
-
-    ``False`` when it had links and none is left: the payload writes nothing.
-    """
-    links = payload.get("links")
-    if not isinstance(links, list) or not links:
-        return True
-    kept = [link for link in links if not (isinstance(link, dict) and drop(link))]
-    payload["links"] = kept
-    return bool(kept)
-
-
 def _drop_edges_on_roles(
-    pipeline: list[dict[str, Any]], roles: set[str]
-) -> list[dict[str, Any]]:
-    """*pipeline* without the edge steps, and links, that address one of *roles*."""
+    pipeline: Sequence[ActorConfig], roles: set[str]
+) -> list[ActorConfig]:
+    """*pipeline* without the edge steps, and links, that address one of *roles*.
 
-    def addresses(payload: dict[str, Any]) -> bool:
-        return any(payload.get(key) in roles for key in _ROLE_KEYS)
+    A ``descend`` this empties goes too.
+    """
 
-    out: list[dict[str, Any]] = []
-    for step in pipeline:
-        step = deepcopy(step)
-        if any(
-            addresses(payload) or not _keep_links(payload, addresses)
-            for payload in edge_payloads(step)
-        ):
-            continue
-        normalized = normalize_actor_step(dict(step))
-        nested = normalized.get("pipeline")
-        if normalized.get("type") == "descend" and isinstance(nested, list):
-            kept = _drop_edges_on_roles(nested, roles)
-            if len(kept) != len(nested):
-                if not kept:
-                    continue
-                step = {**normalized, "pipeline": kept}
-        out.append(step)
-    return out
+    def addresses(intent: EdgeIntent) -> bool:
+        return intent.source_role in roles or intent.target_role in roles
+
+    def rewrite(step: ActorConfig, _scope: Scope) -> StepResult:
+        if not isinstance(step, EdgeActorConfig):
+            return step
+        if addresses(step):
+            return None
+        if step.links:
+            kept = [link for link in step.links if not addresses(link)]
+            if not kept:
+                return None
+            return revised(step, links=kept)
+        return step
+
+    return fold_pipeline(pipeline, rewrite, drop_emptied=True)
 
 
-def _drop_selector_classes(payload: dict[str, Any], removed: set[str]) -> None:
-    """Remove *removed* classes from *payload*'s per-class selectors, in place."""
-    for key in _MATCH_KEYS:
-        selector = payload.get(key)
-        if isinstance(selector, dict):
-            kept = {k: v for k, v in selector.items() if k not in removed}
-            if kept != selector:
-                if kept:
-                    payload[key] = kept
-                else:
-                    payload.pop(key)
-    links = payload.get("links")
-    if isinstance(links, list):
-        for link in links:
-            if isinstance(link, dict):
-                _drop_selector_classes(link, removed)
+def pipeline_mentions_any_vertex(
+    pipeline: Sequence[ActorConfig], names_: set[str]
+) -> bool:
+    """Whether any step of *pipeline* names a class in *names_*."""
+    return bool(names_) and any(
+        _mentions(step, names_) for step in iter_steps(pipeline)
+    )
 
 
-@reads_pipeline
-def pipeline_mentions_any_vertex(steps: list[dict[str, Any]], names: set[str]) -> bool:
-    """Return True if any pipeline step references a vertex name in *names*."""
-    return _mentions_any_vertex(steps, names)
-
-
-def _mentions_any_vertex(steps: list[dict[str, Any]], names: set[str]) -> bool:
-    if not names:
-        return False
-    for step in steps:
-        if not isinstance(step, dict):
-            continue
-        s = normalize_actor_step(dict(step))
-        t = s.get("type")
-        if t == "vertex":
-            if s.get("vertex") in names:
-                return True
-        elif t == "vertex_router":
-            tm = s.get("type_map") or {}
-            if any(v in names for v in tm.values() if isinstance(v, str)):
-                return True
-            vfm = s.get("vertex_from_map") or {}
-            if any(k in names for k in vfm if isinstance(k, str)):
-                return True
-            if any(v in names for v in s.get("vertex_types") or []):
-                return True
-        elif t == "edge":
-            if any(_names_any(p, names) for p in _edge_payload_and_links(s)):
-                return True
-        elif t == "descend":
-            pl = s.get("pipeline") or []
-            if isinstance(pl, list) and _mentions_any_vertex(
-                [cast_step(x) for x in pl if isinstance(x, dict)], names
-            ):
-                return True
+def _mentions(step: ActorConfig, names_: set[str]) -> bool:
+    if isinstance(step, VertexActorConfig):
+        return step.vertex in names_
+    if isinstance(step, VertexRouterActorConfig):
+        return bool(
+            names_ & set((step.type_map or {}).values())
+            or names_ & set(step.vertex_from_map or {})
+            or names_ & set(step.vertex_types or [])
+        )
+    if isinstance(step, EdgeActorConfig):
+        return any(_names_any(intent, names_) for intent in _intents(step))
     return False

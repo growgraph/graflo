@@ -46,7 +46,6 @@ ALLOWED = {
     ("apply.py", "_dispatch_op", "TypeError"),
     # Internal invariants: states no op input can reach.
     ("rewrite.py", "rewrite_vertex_names_in_step", "ValueError"),
-    ("rewrite.py", "cast_step", "TypeError"),
     # Reached only from merge, which has its own refusal classes.
     ("db_profile.py", "_merge_vertex_default_maps", "ValueError"),
     ("db_profile.py", "_merge_declared_scalar", "ValueError"),
