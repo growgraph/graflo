@@ -27,7 +27,9 @@ Three things make the slot the right unit:
 * Each side's ops are first **split one per slot** (:func:`split_by_slot`):
   the differ emits one op per kind for the whole manifest, and a decision on
   one slot must not carry another slot's edits. An op that cannot be split
-  (a swap, a pipeline) is **atomic**: if any one of its slots is contested,
+  (a swap, a pipeline) is **atomic**, and so are pieces valid only together
+  (the links of one class chain, which is acyclic as a whole): if any one of
+  its slots is contested,
   the whole op is held back. Applying half an op is not a merge. An op held
   by several conflicts is applied only when every one of their decisions
   takes it.
@@ -103,7 +105,7 @@ from .hashing import manifest_hash
 from .ops import ManifestOp
 
 if TYPE_CHECKING:
-    from .laws import SplitShape
+    from .laws import Joined, SplitShape
 
 logger = logging.getLogger(__name__)
 
@@ -115,8 +117,8 @@ class MergeError(RuntimeError):
 # ── one op per slot ─────────────────────────────────────────────────────────
 
 
-def _split_shape(op: Any) -> SplitShape | None:
-    """How *op* divides into one op per slot (its laws' ``split``), or ``None``.
+def _split_laws(op: Any) -> tuple[SplitShape | None, Joined | None]:
+    """How *op* divides into one op per slot, and which pieces stay together.
 
     An op kind with no shape is never split: an inverse table, a whole block. A
     resource is one piece, its pipeline never split.
@@ -124,7 +126,26 @@ def _split_shape(op: Any) -> SplitShape | None:
     from .laws import find_laws
 
     laws = find_laws(op)
-    return None if laws is None else laws.split
+    return (None, None) if laws is None else (laws.split, laws.joined)
+
+
+def _joined_payload(parts: list[dict[str, Any]]) -> dict[str, Any]:
+    """The split fields of several pieces as one payload: maps merged, lists joined."""
+
+    def join(first: Any, second: Any) -> Any:
+        if isinstance(first, dict) and isinstance(second, dict):
+            out = dict(first)
+            for key, value in second.items():
+                out[key] = join(out[key], value) if key in out else value
+            return out
+        if isinstance(first, list) and isinstance(second, list):
+            return [*first, *second]
+        return second
+
+    out: dict[str, Any] = {}
+    for part in parts:
+        out = join(out, part)
+    return out
 
 
 def _rename_chains(op: ManifestOp) -> bool:
@@ -151,15 +172,16 @@ def _rename_chains(op: ManifestOp) -> bool:
     )
 
 
-def split_by_slot(op: ManifestOp) -> list[ManifestOp]:
+def split_by_slot(op: ManifestOp, base: GraphManifest | None) -> list[ManifestOp]:
     """*op* as one op per slot it writes, in order; ``[op]`` when it cannot split.
 
     The differ emits one op per kind for the whole manifest, so a single
     ``add_vertex_properties`` carries every property any vertex gained. Split,
     a conflict holds only the part at its slot, and deciding it decides nothing
-    else.
+    else. Pieces the op's laws join on *base* (a hierarchy chain) stay one op;
+    with no base, such an op stays whole.
     """
-    shape = _split_shape(op)
+    shape, joined = _split_laws(op)
     if shape is None or _rename_chains(op):
         return [op]
     from .codec import op_from_dict
@@ -192,7 +214,16 @@ def split_by_slot(op: ManifestOp) -> list[ManifestOp]:
                     pieces += [{name: {key: [entry]}} for entry in inner]
     if len(pieces) <= 1:
         return [op]
-    return [op_from_dict({**common, **piece}) for piece in pieces]
+    split = [op_from_dict({**common, **piece}) for piece in pieces]
+    if joined is None:
+        return split
+    together = joined(split, base)
+    if len(together) <= 1:
+        return [op]
+    return [
+        op_from_dict({**common, **_joined_payload([pieces[i] for i in group])})
+        for group in together
+    ]
 
 
 # ── merge base ──────────────────────────────────────────────────────────────
@@ -500,8 +531,8 @@ def merge_three_way(
             "drop it: " + "; ".join(warnings)
         )
 
-    left_ops = [piece for op in left_ops for piece in split_by_slot(op)]
-    right_ops = [piece for op in right_ops for piece in split_by_slot(op)]
+    left_ops = [piece for op in left_ops for piece in split_by_slot(op, base)]
+    right_ops = [piece for op in right_ops for piece in split_by_slot(op, base)]
 
     left_slots = {slot for op in left_ops for slot in op_slots(op, base)}
     right_slots = {slot for op in right_ops for slot in op_slots(op, base)}
@@ -602,7 +633,7 @@ def merge_three_way(
         slot: {
             _canonical_ops([piece])
             for resolution_op in resolution.ops
-            for piece in split_by_slot(resolution_op)
+            for piece in split_by_slot(resolution_op, base)
         }
         for slot, resolution in resolved.items()
     }
@@ -613,7 +644,7 @@ def merge_three_way(
         A hand-written op applies as given; a side's op, or a piece of one,
         only when every conflict holding it takes it.
         """
-        pieces = split_by_slot(resolution_op)
+        pieces = split_by_slot(resolution_op, base)
         keys = [_canonical_ops([piece]) for piece in pieces]
         if not all(key in held for key in keys):
             return [resolution_op]

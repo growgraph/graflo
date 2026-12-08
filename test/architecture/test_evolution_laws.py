@@ -2443,8 +2443,8 @@ def _merge_loses_nothing(
 
     # Agreement is per slot, as the merge decides it: the differ spells each
     # side as one op per kind, so a change both made sits inside ops that differ.
-    left_ops = [piece for op in left_ops for piece in split_by_slot(op)]
-    right_ops = [piece for op in right_ops for piece in split_by_slot(op)]
+    left_ops = [piece for op in left_ops for piece in split_by_slot(op, base)]
+    right_ops = [piece for op in right_ops for piece in split_by_slot(op, base)]
     left_dicts, right_dicts = ops_to_dicts(left_ops), ops_to_dicts(right_ops)
     left_only = [op for op, d in zip(left_ops, left_dicts) if d not in right_dicts]
     right_only = [op for op, d in zip(right_ops, right_dicts) if d not in left_dicts]
@@ -2591,7 +2591,7 @@ def _as_merged(
     """A side's ops as the merge takes them: its diff from the base, split by slot."""
     found, residue = diff_manifests_verified(base, state, hints=hints)
     assume(not residue)
-    return [piece for op in found for piece in split_by_slot(op)]
+    return [piece for op in found for piece in split_by_slot(op, base)]
 
 
 def _real_footprints(base: GraphManifest, side: list[ManifestOp]) -> list[_Footprint]:
@@ -2684,7 +2684,7 @@ SPLIT_CASES: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
 
 
 def _split_is_the_op(manifest: GraphManifest, op: ManifestOp) -> None:
-    assert _outcome(manifest, split_by_slot(op)) == _outcome(manifest, [op])
+    assert _outcome(manifest, split_by_slot(op, manifest)) == _outcome(manifest, [op])
 
 
 @pytest.mark.parametrize("kind", _kinds(KINDS, SPLIT_APART))

@@ -544,7 +544,7 @@ def test_the_pieces_of_a_split_op_write_disjoint_slots(kind, data) -> None:
 
 
 def _pieces_are_disjoint(manifest: GraphManifest, op: ManifestOp) -> None:
-    pieces = split_by_slot(op)
+    pieces = split_by_slot(op, manifest)
     footprints = [op_slots(piece, manifest) for piece in pieces]
     if currently_in_test_context():
         event(f"{op.op} pieces={min(len(pieces), 3)}")

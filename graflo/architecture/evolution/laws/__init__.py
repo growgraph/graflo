@@ -37,6 +37,10 @@ if TYPE_CHECKING:
 #: list of edges per relation.
 SplitShape = tuple[tuple[str, str], ...]
 
+#: Groups the pieces of a split op (one op each, in order) that must apply
+#: together, given the base: a partition of their indices.
+Joined = Callable[[list[Any], "GraphManifest | None"], list[list[int]]]
+
 
 @dataclass(frozen=True)
 class OpLaws:
@@ -58,6 +62,10 @@ class OpLaws:
             undone, or ``None`` when it can.
         split: How a merge divides the op into one op per slot; ``None`` for
             an op that is never split.
+        joined: Which pieces of a split stay one op, given the base: groups
+            of piece indices, each applied whole. ``None`` when every piece
+            stands alone. A piece is valid only beside the others when the
+            op's validity is a property of several slots together.
         rewrites_ingestion: Whether the op's effect extends past ``schema``
             into ``ingestion_model``.
         renames: Whether the op moves a thing to a new name, so what was
@@ -74,6 +82,7 @@ class OpLaws:
     irreversible: str | None
     irreversible_when: Callable[[Any], str | None] | None = None
     split: SplitShape | None = None
+    joined: Joined | None = None
     rewrites_ingestion: bool = False
     renames: bool = False
     summary: Callable[[Any], str] | None = None
@@ -113,6 +122,7 @@ def register(
     irreversible: str | None = None,
     irreversible_when: Callable[[Any], str | None] | None = None,
     split: SplitShape | None = None,
+    joined: Joined | None = None,
     rewrites_ingestion: bool = False,
     renames: bool = False,
     summary: Callable[[Any], str] | None = None,
@@ -133,6 +143,7 @@ def register(
         irreversible=irreversible,
         irreversible_when=irreversible_when,
         split=split,
+        joined=joined,
         rewrites_ingestion=rewrites_ingestion,
         renames=renames,
         summary=summary,
@@ -266,6 +277,7 @@ _check_total()
 
 __all__ = [
     "FootprintError",
+    "Joined",
     "OpLaws",
     "SplitShape",
     "apply_op",

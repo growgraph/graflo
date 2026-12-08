@@ -1530,7 +1530,7 @@ def test_a_written_resolution_replaces_both_sides() -> None:
 def test_a_swap_is_not_split() -> None:
     """``{a: b, b: a}`` only means a swap as one op; split, it collides with itself."""
     swap = RenameVerticesOp(renames={"a": "b", "b": "a"})
-    assert merge3.split_by_slot(swap) == [swap]
+    assert merge3.split_by_slot(swap, None) == [swap]
 
 
 # ── cascades, splits and decisions ──────────────────────────────────────────
@@ -1665,7 +1665,7 @@ def test_set_edge_directed_splits_by_relation() -> None:
         directed=False,
     )
 
-    pieces = merge3.split_by_slot(op)
+    pieces = merge3.split_by_slot(op, None)
     assert all(isinstance(piece, ops_module.SetEdgeDirectedOp) for piece in pieces)
     assert [
         [
@@ -1696,13 +1696,13 @@ def test_resource_ops_split_per_resource() -> None:
         ]
     )
 
-    pieces = merge3.split_by_slot(op)
+    pieces = merge3.split_by_slot(op, None)
     assert [op_slots(piece) for piece in pieces] == [
         {("resource", "intake")},
         {("resource", "feed")},
     ]
     swap = ops_module.RenameResourcesOp(renames={"intake": "feed", "feed": "intake"})
-    assert merge3.split_by_slot(swap) == [swap]
+    assert merge3.split_by_slot(swap, None) == [swap]
 
 
 def test_an_op_held_by_two_conflicts_follows_both_decisions() -> None:
@@ -1863,3 +1863,94 @@ def test_index_additions_on_both_sides_merge_the_same_in_either_order() -> None:
     second, _ = merge_three_way(base, person_indexed, indexed)
     assert first is not None and second is not None
     assert manifest_hash(first) == manifest_hash(second)
+
+
+def _hierarchy_base() -> GraphManifest:
+    return _manifest(
+        [
+            _vertex("person", ["id"], ["id"]),
+            _vertex("company", ["id"], ["id"]),
+            {
+                **_vertex("order", ["id"], ["id"]),
+                "subclass_of": [{"vertex": "company"}],
+            },
+        ]
+    )
+
+
+def test_a_re_parenting_side_merges_with_an_unrelated_side() -> None:
+    """Cutting a link and closing the reverse one is one change on one chain."""
+    base = _hierarchy_base()
+    left = _applied(
+        base,
+        ops_module.SetVertexSubclassOfOp(
+            subclass_of={
+                "order": [{"iri": "http://example.org/Thing"}],
+                "company": [{"vertex": "order"}],
+            }
+        ),
+    )
+    right = _applied(
+        base, ops_module.AddVerticesOp(vertices=[_vertex("city", ["id"], ["id"])])
+    )
+
+    merged, result = merge_three_way(base, left, right)
+    assert not result.conflicts
+    assert merged is not None
+    by_name = {v.name: v for v in _core(merged).vertex_config.vertices}
+    assert [p.vertex for p in by_name["company"].subclass_of] == ["order"]
+    assert "city" in by_name
+
+
+def _chain(*links: tuple[str, str | None]) -> GraphManifest:
+    return _manifest(
+        [
+            {
+                **_vertex(name, ["id"], ["id"]),
+                "subclass_of": [{"vertex": parent}] if parent else [],
+            }
+            for name, parent in links
+        ]
+    )
+
+
+def test_hierarchy_pieces_on_one_chain_stay_one_op() -> None:
+    """A base link through a class the op leaves alone still ties two pieces."""
+    base = _chain(("a", None), ("b", "a"), ("c", "b"), ("d", "c"), ("x", None))
+    op = ops_module.SetVertexSubclassOfOp(subclass_of={"a": [{"vertex": "d"}], "c": []})
+
+    assert merge3.split_by_slot(op, base) == [op]
+    assert apply_evolution(base, [op], bump_version=False) is not None
+
+
+def test_hierarchy_pieces_on_separate_chains_split() -> None:
+    base = _chain(("a", None), ("b", None), ("x", None), ("y", None))
+    op = ops_module.SetVertexSubclassOfOp(
+        subclass_of={"b": [{"vertex": "a"}], "y": [{"vertex": "x"}]}
+    )
+
+    pieces = merge3.split_by_slot(op, base)
+    assert [
+        list(typing.cast(ops_module.SetVertexSubclassOfOp, p).subclass_of)
+        for p in pieces
+    ] == [["b"], ["y"]]
+    assert merge3.split_by_slot(op, None) == [op]
+
+
+def test_subproperty_pieces_on_one_chain_stay_one_op() -> None:
+    """Re-parenting an edge onto its old child is one change, as for classes."""
+    knows = {"source": "person", "target": "person", "relation": "knows"}
+    likes = {"source": "person", "target": "person", "relation": "likes"}
+    base = _manifest(
+        [_vertex("person", ["id"], ["id"])],
+        [knows, {**likes, "subproperty_of": [{"edge": knows}]}],
+    )
+    op = ops_module.SetEdgeSubpropertyOfOp(
+        edges=[
+            {**knows, "subproperty_of": [{"edge": likes}]},
+            {**likes, "subproperty_of": []},
+        ]
+    )
+
+    assert merge3.split_by_slot(op, base) == [op]
+    assert apply_evolution(base, [op], bump_version=False) is not None

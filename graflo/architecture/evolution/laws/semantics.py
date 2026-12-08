@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Hashable, Iterable
 from typing import Any
 
 from graflo.architecture.contract.manifest import GraphManifest
@@ -122,6 +123,79 @@ def _set_field_semantics_reads(
             # The property it grounds, which lives under the relation.
             reads.add((*edge_field_slot(*target.edge_id()), target.field))
     return reads
+
+
+def _chains(
+    heads: list[Hashable], links: Iterable[tuple[Hashable, Hashable]]
+) -> list[list[int]]:
+    """The indices of *heads* grouped by the connected part of *links* each sits in."""
+    root: dict[Hashable, Hashable] = {}
+
+    def find(node: Hashable) -> Hashable:
+        while root.setdefault(node, node) != node:
+            root[node] = root[root[node]]
+            node = root[node]
+        return node
+
+    for child, parent in links:
+        root[find(child)] = find(parent)
+    groups: dict[Hashable, list[int]] = {}
+    for index, head in enumerate(heads):
+        groups.setdefault(find(head), []).append(index)
+    return list(groups.values())
+
+
+def _subclass_of_joined(
+    pieces: list[SetVertexSubclassOfOp], base: GraphManifest | None
+) -> list[list[int]]:
+    """Pieces on one class chain, through the base's links or the new ones.
+
+    Acyclicity holds of a chain, not of a link: cutting a link and closing the
+    reverse one are valid only together. Each chain is all base or all new
+    while the pieces apply, and both are acyclic.
+    """
+    every = [list(range(len(pieces)))]
+    schema = None if base is None else base.graph_schema
+    if schema is None:
+        return every
+    links = [
+        (vertex.name, parent.vertex)
+        for vertex in schema.core_schema.vertex_config.vertices
+        for parent in vertex.subclass_of
+        if parent.vertex is not None
+    ]
+    links += [
+        (name, parent.vertex)
+        for piece in pieces
+        for name, parents in piece.subclass_of.items()
+        for parent in parents
+        if parent.vertex is not None
+    ]
+    return _chains([next(iter(piece.subclass_of)) for piece in pieces], links)
+
+
+def _subproperty_of_joined(
+    pieces: list[SetEdgeSubpropertyOfOp], base: GraphManifest | None
+) -> list[list[int]]:
+    """Pieces on one property chain, as :func:`_subclass_of_joined` for edges."""
+    every = [list(range(len(pieces)))]
+    schema = None if base is None else base.graph_schema
+    if schema is None:
+        return every
+    links: list[tuple[Hashable, Hashable]] = [
+        (edge.edge_id, parent.edge.edge_id)
+        for edge in schema.core_schema.edge_config.edges
+        for parent in edge.subproperty_of
+        if parent.edge is not None
+    ]
+    links += [
+        (target.edge_id(), parent.edge.edge_id)
+        for piece in pieces
+        for target in piece.edges
+        for parent in target.subproperty_of
+        if parent.edge is not None
+    ]
+    return _chains([piece.edges[0].edge_id() for piece in pieces], links)
 
 
 def _invert_set_vertex_semantics(
@@ -562,6 +636,7 @@ register(
     reads=_set_vertex_subclass_of_reads,
     invert=_invert_set_vertex_subclass_of,
     split=(("subclass_of", "keys"),),
+    joined=_subclass_of_joined,
 )
 
 
@@ -592,6 +667,7 @@ register(
     reads=_set_edge_subproperty_of_reads,
     invert=_invert_set_edge_subproperty_of,
     split=(("edges", "items"),),
+    joined=_subproperty_of_joined,
 )
 
 

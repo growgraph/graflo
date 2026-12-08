@@ -118,6 +118,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Under the footprint check, each pipeline step an op rewrites must read something the op writes, or the op raises `FootprintError`.
 - `replace_identity` and `remove_secondary_identities` refuse (`still-referenced`) a change that leaves a `find` or an edge selector on a lookup key that is gone; `set_inverse_emission` refuses a step that takes its relation or endpoints from the data and matches an endpoint by a lookup key; merging or canonicalizing vertices refuses (`pipeline-conflict`) a resource left producing one class both by `find` and without.
 - A three-way merge reports more collisions it used to merge in an order-dependent way: removing a vertex property or retyping a field against a re-keying of its vertex; declaring a relation symmetric against changing an edge's direction; an op whose cascade reaches an open router or relation map against any change to the names it may reach; a lapsed native inverse against the change that lapsed its pair.
+- A three-way merge no longer fails on a side that re-parents classes or edge relations along one chain (cutting a link and closing the reverse one): those pieces of `set_vertex_subclass_of` and `set_edge_subproperty_of` stay one op. `split_by_slot` now takes the base.
 
 ## [1.30.0]
 
