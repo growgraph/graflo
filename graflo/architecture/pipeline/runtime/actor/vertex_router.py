@@ -50,9 +50,9 @@ class VertexRouterActor(VertexProducingActor):
     ``target_type_field``) using the same segment name.
 
     ``lookup_only`` (every routed class, or the listed ones) is handed to the
-    vertex actor of each class it covers, so those rows locate edge endpoints
+    vertex actor of each class it covers, so those records locate edge endpoints
     and are never written. ``find`` names, per class, the secondary identity its
-    rows find their existing vertex by. ``vertex_types`` bounds the classes it
+    records find their existing vertex by. ``vertex_types`` bounds the classes it
     produces: a value resolving to any other class is skipped.
     """
 

@@ -243,7 +243,7 @@ def _fuse_group(
         # No documents with index keys: merge all into a single document
         if is_vertexrep:
             # Keep the group's tags (lookup_only, find): a fresh rep would
-            # turn a reference or an attached row into a write.
+            # turn a reference or an attached document into a write.
             first = pending_non_ids[0]
             if not isinstance(first, VertexRep):
                 raise TypeError(f"expected VertexRep, got {type(first).__name__}")

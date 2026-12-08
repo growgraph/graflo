@@ -356,7 +356,7 @@ class TestARecordCannotSupplyTheDigestKey:
                 "ingestion_model": {
                     "resources": [
                         {
-                            "name": "rows",
+                            "name": "intake",
                             "pipeline": pipeline or [{"vertex": "reading"}],
                         }
                     ],
@@ -368,14 +368,16 @@ class TestARecordCannotSupplyTheDigestKey:
         return manifest
 
     @staticmethod
-    def _cast(manifest, rows: list[dict]) -> list[dict]:
+    def _cast(manifest, records: list[dict]) -> list[dict]:
         import asyncio
 
         from graflo.hq.document_caster import DocumentCaster
         from graflo.hq.ingestion_parameters import IngestionParams
 
         caster = DocumentCaster(manifest.require_ingestion_model())
-        result = asyncio.run(caster.cast_batch(rows, "rows", params=IngestionParams()))
+        result = asyncio.run(
+            caster.cast_batch(records, "intake", params=IngestionParams())
+        )
         return list(result.graph.vertices.get("reading", []))
 
     def test_an_explicit_identity_still_keys_on_the_digest(self) -> None:

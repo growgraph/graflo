@@ -61,7 +61,7 @@ def _write(
         "ingestion_model": {
             "resources": [
                 {
-                    "name": "rows",
+                    "name": "intake",
                     "pipeline": [*VERTICES, STEP],
                     "infer_edges": infer_edges,
                 }
@@ -142,7 +142,7 @@ def test_realize_writes_the_manifest_and_ops_that_replay_without_the_command(
 
     written = audit_inverses(_load(out))
     assert written.pairs[0].state == "materialized"
-    assert written.pairs[0].feeding == {"rows": "emit_inverse"}
+    assert written.pairs[0].feeding == {"intake": "emit_inverse"}
 
     replayed = apply_evolution(
         _load(source), ops_from_yaml(ops_path.read_text()), bump_version=False
@@ -176,7 +176,7 @@ def test_repair_feeds_an_inverse_nobody_was_feeding(tmp_path: pathlib.Path) -> N
     out = tmp_path / "out.yaml"
     result = _run("repair", str(source), "-o", str(out))
     assert result.exit_code == 0, result.output
-    assert "set_inverse_emission: rows:2" in result.output
+    assert "set_inverse_emission: intake:2" in result.output
     assert audit_inverses(_load(out)).findings == []
 
 

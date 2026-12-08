@@ -63,7 +63,7 @@ store and match on, for example a sensor and a timestamp. List those fields in
 `hash_identity_properties`. When the records are
 [cast](../glossary.md#casting), GraFlo hashes their values (SHA-256) into a
 synthetic `id`, and the vertex upserts on `id`. The
-same values always give the same `id`, so ingesting the same rows again does
+same values always give the same `id`, so ingesting the same records again does
 not create duplicates.
 
 ```yaml
@@ -161,7 +161,7 @@ vertex that already exists.
 Then, in the [resource](../glossary.md#resource) that refers to machines
 without owning them, mark the [vertex step](../glossary.md#vertex-step)
 `lookup_only: true`. Its records take part in edges but are never written as
-vertices; without the flag, each row would be written as a machine with no
+vertices; without the flag, each record would be written as a machine with no
 `serial_number`. On the [edge step](../glossary.md#edge-step), choose the
 secondary identity per endpoint with `source_match` or `target_match`:
 
@@ -189,7 +189,7 @@ step uses becomes `<type>_secondary_<n>`, named by the type it came from, and
 the step is pointed at it.
 
 When the endpoint is filled by a [vertex router](../glossary.md#vertex-router),
-its rows belong to several vertex types, which need not declare the same
+its records belong to several vertex types, which need not declare the same
 secondary identity. Give a mapping from type to selector. A type the mapping
 does not name is matched on its primary identity, and the mapping may name only
 types the role can hold. Here a maintenance log names
@@ -218,7 +218,7 @@ usual.
 Endpoints are found by reading the database immediately before the edge is
 written. The resource that owns the vertices must therefore be ingested before
 the resource that refers to them. Resources run in the order they are declared,
-each one finishing before the next starts. A row whose key matches no vertex,
+each one finishing before the next starts. A record whose key matches no vertex,
 or whose composite key is incomplete, produces no edge and is counted in the
 log. A partial key is never partially matched.
 
@@ -279,7 +279,7 @@ both. `endpoints_on_ambiguous` on `ingestion_model` decides what happens then.
 |---|---|
 | `all` (default) | Attach the edge to every match, so no relation is lost |
 | `first` | Attach it to the match whose primary identity sorts first, so every run chooses the same vertex |
-| `skip` | Write no edge for that row, and count it |
+| `skip` | Write no edge for that record, and count it |
 | `error` | Raise an error, which stops the batch |
 
 An edge step overrides the model default with `on_ambiguous`. Neither setting

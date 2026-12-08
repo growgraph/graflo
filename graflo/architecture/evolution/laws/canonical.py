@@ -21,7 +21,13 @@ from ..db_profile import (
     merge_relation_entries_in_db_profile,
     remap_vertices_in_db_profile,
 )
-from ..footprint import Slot, _reads_nothing, field_slot, relation_slot, vertex_slot
+from ..footprint import (
+    RelationAliases,
+    Slot,
+    field_slot,
+    relation_slot,
+    vertex_slot,
+)
 from ..merge_core import (
     merge_vertex_models,
     redirect_and_merge_edges,
@@ -38,7 +44,12 @@ from ..rewrite import (
     rewrite_vertex_names_in_value,
 )
 from . import register
-from ._shared import _cascading, _describe_merge_impact, _self_relation_subjects
+from ._shared import (
+    _cascading,
+    _describe_merge_impact,
+    _relation_endpoints,
+    _self_relation_subjects,
+)
 from .vertices import apply_rename_vertex_properties
 
 logger = logging.getLogger(__name__)
@@ -391,6 +402,18 @@ def _canonicalize_writes(
     return slots
 
 
+def _canonicalize_reads(
+    op: ops.CanonicalizeOp,
+    base: GraphManifest | None,
+    aliases: RelationAliases | None,
+) -> set[Slot]:
+    # A relation it maps is refused unless it has edges, as for a rename.
+    reads: set[Slot] = set()
+    for relation in {*op.relations, *op.relations.values()}:
+        reads |= _relation_endpoints(base, relation, aliases)
+    return reads
+
+
 def _invert_canonicalize(op: CanonicalizeOp, _manifest: GraphManifest) -> ManifestOp:
     """Reverse every rename; attribute maps re-key onto the renamed class."""
     return CanonicalizeOp(
@@ -424,7 +447,7 @@ register(
     ops.CanonicalizeOp,
     apply=apply_canonicalize,
     writes=_canonicalize_writes,
-    reads=_reads_nothing,
+    reads=_canonicalize_reads,
     invert=_invert_canonicalize,
     irreversible_when=_canonicalize_merges,
     rewrites_ingestion=True,

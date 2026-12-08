@@ -174,7 +174,7 @@ SELF_MERGE_SCOPES = ["schema", "keys"]
 RESOURCE_ON_BOTH_SIDES = _doc(
     {
         "ingestion_model": {
-            "resources": [{"name": "rows", "pipeline": [{"vertex": "person"}]}]
+            "resources": [{"name": "intake", "pipeline": [{"vertex": "person"}]}]
         }
     },
     vertices=[_type("person")],

@@ -20,7 +20,6 @@ from ..footprint import (
     Slot,
     _pipeline_reads,
     _reads_nothing,
-    field_slot,
     resource_name_slot,
     resource_slot,
 )
@@ -47,7 +46,6 @@ from ._shared import (
     _bindings_wire,
     _flip,
     _validate_rename_against_existing,
-    _vertex,
 )
 
 
@@ -171,11 +169,7 @@ def _resources_reads(
 ) -> set[Slot]:
     reads: set[Slot] = set()
     for resource in op.resources:
-        reads |= _pipeline_reads(resource)
-        # A property rename rewrites every pipeline producing its vertex.
-        for vertex in resource.collect_vertex_names():
-            if (current := _vertex(base, vertex)) is not None:
-                reads |= {field_slot(vertex, f) for f in current.property_names}
+        reads |= _pipeline_reads(resource, base)
     if (
         isinstance(op, ops.AddResourcesOp)
         and base is not None

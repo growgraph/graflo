@@ -74,6 +74,7 @@ from graflo.architecture.evolution.history import (
     verify_history,
 )
 from graflo.architecture.evolution.inverse import IRREVERSIBLE, invert_op, invert_ops
+from graflo.architecture.evolution.laws.resources import RESOURCE_ORDER
 from graflo.architecture.evolution.merge import merge_manifests
 from graflo.architecture.evolution.merge3 import (
     ConflictResolution,
@@ -88,6 +89,10 @@ from graflo.architecture.evolution.merge3 import (
     take_right,
 )
 from graflo.architecture.evolution.ops import ManifestOp, MergeManifestsOp
+from graflo.architecture.evolution.slot_projection import (
+    changes_outside,
+    slot_contents,
+)
 from graflo.architecture.refusal import OpRefusal, Refusal
 from test.hypothesis_budget import examples
 
@@ -128,7 +133,7 @@ RELATION_POOL = ["knows", "employs", "ships"]
 EDGE_FIELD_POOL = ["weight", "note"]
 #: The partner a pairable relation is declared inverse to.
 INVERSE_OF = {"knows": "known_by", "employs": "employed_by"}
-RESOURCE_POOL = ["rows", "feed", "dump"]
+RESOURCE_POOL = ["intake", "feed", "dump"]
 FLAVOR_POOL = ["arango", "neo4j", "tigergraph"]
 IRI_POOL = ["https://example.org/a", "https://example.org/b"]
 #: The one registry transform; a step references it by name.
@@ -1464,6 +1469,208 @@ def test_an_op_that_applies_leaves_a_manifest_that_loads(kind, data) -> None:
     _loads(*data.draw(manifest_and_op(kind)))
 
 
+def _rewritten(before: GraphManifest, after: GraphManifest) -> set[Any]:
+    """The resource and bindings slots whose content differs between two manifests."""
+
+    def resources(manifest: GraphManifest) -> dict[str, Any]:
+        ingestion = manifest.ingestion_model
+        if ingestion is None:
+            return {}
+        return {r.name: r.to_dict(skip_defaults=False) for r in ingestion.resources}
+
+    def bindings(manifest: GraphManifest) -> Any:
+        block = manifest.bindings
+        return block.to_dict(skip_defaults=False) if block is not None else None
+
+    old, new = resources(before), resources(after)
+    changed: set[Any] = {
+        footprint.resource_slot(name)
+        for name in old.keys() | new.keys()
+        if old.get(name) != new.get(name)
+    }
+    if bindings(before) != bindings(after):
+        changed.add(("bindings",))
+    return changed
+
+
+def _cascade_is_written(manifest: GraphManifest, op: ManifestOp) -> None:
+    after = _apply(manifest, [op])
+    assume(after is not None)
+    assert after is not None
+    writes = op_slots(op, manifest)
+
+    unwritten = {
+        slot
+        for slot in _rewritten(manifest, after)
+        if not any(footprint.covers(w, slot) for w in writes)
+    }
+
+    assert not unwritten, f"{op.op} rewrites {sorted(unwritten)} outside its writes"
+
+
+def _ingesting(*resources: tuple[str, list[Any]]) -> dict[str, Any]:
+    return {
+        "ingestion_model": {
+            "resources": [{"name": n, "pipeline": p} for n, p in resources]
+        }
+    }
+
+
+_WEIGHTED_KNOWS = {
+    "edge": {
+        "from": "person",
+        "to": "company",
+        "relation": "knows",
+        "properties": ["weight"],
+    }
+}
+_WEIGHTED = _doc(
+    _ingesting(
+        ("intake", [{"vertex": "person"}, {"vertex": "company"}, _WEIGHTED_KNOWS])
+    ),
+    vertices=[_type("person"), _type("company")],
+    edges=[_edge("person", "company", "knows", properties=["weight"])],
+)
+_KEEPING_NAME = _doc(
+    _ingesting(("intake", [{"vertex": "person", "keep_fields": ["id", "name"]}])),
+    vertices=[_type("person", "name")],
+)
+
+#: A pipeline shape for each rewrite walker the generator does not draw: the
+#: manifest, and an op that rewrites its resource.
+REWRITE_CASES: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
+    "edge property renamed": (
+        _WEIGHTED,
+        {"op": "rename_edge_properties", "renames": {"knows": {"weight": "score"}}},
+    ),
+    "edge property removed": (
+        _WEIGHTED,
+        {"op": "remove_edge_properties", "removals": {"knows": ["weight"]}},
+    ),
+    "kept field removed": (
+        _KEEPING_NAME,
+        {"op": "remove_vertex_properties", "removals": {"person": ["name"]}},
+    ),
+    "mapped relation renamed": (
+        _doc(
+            _ingesting(
+                (
+                    "intake",
+                    [
+                        {"vertex": "person"},
+                        {"vertex": "company"},
+                        {
+                            "edge": {
+                                "from": "person",
+                                "to": "company",
+                                "relation_field": "kind",
+                                "relation_map": {"k": "knows"},
+                            }
+                        },
+                    ],
+                )
+            ),
+            vertices=[_type("person"), _type("company")],
+            edges=[_edge("person", "company", "knows")],
+        ),
+        {"op": "rename_relations", "renames": {"knows": "met"}},
+    ),
+    "field renamed under an unbounded router": (
+        _doc(
+            _ingesting(("intake", [{"vertex_router": {"type_field": "kind"}}])),
+            vertices=[_type("person", "name")],
+        ),
+        {"op": "rename_vertex_properties", "renames": {"person": {"name": "title"}}},
+    ),
+    "lookup class renamed": (
+        _doc(
+            _ingesting(
+                (
+                    "intake",
+                    [
+                        {
+                            "vertex_router": {
+                                "type_field": "kind",
+                                "vertex_types": ["company", "person"],
+                                "lookup_only": ["person"],
+                            }
+                        }
+                    ],
+                )
+            ),
+            vertices=[_type("person"), _type("company")],
+        ),
+        {"op": "rename_vertices", "renames": {"person": "human"}},
+    ),
+    "endpoint pinned to a retired key": (
+        _doc(
+            _ingesting(
+                (
+                    "intake",
+                    [
+                        {"vertex": "company"},
+                        {"vertex": "person", "lookup_only": True},
+                        {
+                            "source": "company",
+                            "target": "person",
+                            "relation": "employs",
+                        },
+                    ],
+                )
+            ),
+            vertices=[_type("person", "name"), _type("company")],
+            edges=[_edge("company", "person", "employs")],
+        ),
+        {
+            "op": "replace_identity",
+            "replacements": {
+                "person": {
+                    "to": {"mode": "natural", "identity": ["name"]},
+                    "retire": "demote",
+                    "endpoints": "pin_to_retired",
+                }
+            },
+        },
+    ),
+    "retired key dropped": (
+        _KEEPING_NAME,
+        {
+            "op": "replace_identity",
+            "replacements": {
+                "person": {
+                    "to": {"mode": "natural", "identity": ["name"]},
+                    "retire": "drop",
+                }
+            },
+        },
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(REWRITE_CASES), ids=str)
+def test_a_pinned_rewrite_is_in_its_writes(case) -> None:
+    doc, payload = REWRITE_CASES[case]
+    manifest, op = GraphManifest.from_dict(doc), _op(payload)
+    after = _apply(manifest, [op])
+    assert after is not None and _rewritten(manifest, after), "the case rewrites"
+
+    _cascade_is_written(manifest, op)
+
+
+@pytest.mark.parametrize("kind", APPLIED_KINDS)
+@PER_KIND
+@given(data=st.data())
+def test_what_an_op_rewrites_in_ingestion_is_in_its_writes(kind, data) -> None:
+    """Every resource an op rewrites, and the bindings, lie inside its write footprint.
+
+    A cascade judged too narrowly lets the merge apply a rewrite the other side
+    never saw; this law is what keeps the cascade rule honest.
+    """
+    manifest, op = data.draw(manifest_and_op(kind))
+    assume(manifest.ingestion_model is not None)
+    _cascade_is_written(manifest, op)
+
+
 # ── inversion ───────────────────────────────────────────────────────────────
 
 
@@ -1684,14 +1891,16 @@ BINDINGS_BESIDE_A_REMOVAL = (
         _doc(
             {
                 "ingestion_model": {
-                    "resources": [{"name": "rows", "pipeline": [{"vertex": "person"}]}]
+                    "resources": [
+                        {"name": "intake", "pipeline": [{"vertex": "person"}]}
+                    ]
                 }
             },
             vertices=[_type("person"), _type("company")],
         )
     ),
     op_from_dict({"op": "remove_vertices", "names": ["company"]}),
-    _op({"op": "set_bindings", "bindings": _bindings(["rows", "feed"])}),
+    _op({"op": "set_bindings", "bindings": _bindings(["intake", "feed"])}),
 )
 
 #: Two removals whose cascades each trim one pipeline.
@@ -1701,7 +1910,7 @@ TWO_CASCADES_INTO_ONE_PIPELINE = (
             {
                 "ingestion_model": {
                     "resources": [
-                        {"name": "rows", "pipeline": [{"vertex": "person"}]},
+                        {"name": "intake", "pipeline": [{"vertex": "person"}]},
                         {
                             "name": "feed",
                             "pipeline": [{"vertex": "person"}, {"vertex": "company"}],
@@ -1772,6 +1981,129 @@ DECLARED_BESIDE_THE_FIRST_EDGE = (
     GraphManifest.from_dict(_doc(vertices=[_type("person")])),
     op_from_dict({"op": "add_edges", "edges": [_edge("person", "person", "knows")]}),
     op_from_dict({"op": "declare_edge_inverses", "inverses": {"knows": "employs"}}),
+)
+
+#: A relation's only edges removed with their endpoint, and a profile declaring
+#: the relation natively inverse.
+NATIVE_INVERSE_OVER_A_REMOVED_RELATION = (
+    GraphManifest.from_dict(
+        _doc(
+            vertices=[_type("person"), _type("company")],
+            edges=[_edge("company", "person", "employs")],
+            inverses=[{"relation": "employs", "inverse": "employed_by"}],
+        )
+    ),
+    op_from_dict({"op": "remove_vertices", "names": ["company"]}),
+    op_from_dict(
+        {
+            "op": "set_db_profile",
+            "profile": {"db_flavor": "tigergraph", "native_inverses": ["employs"]},
+        }
+    ),
+)
+
+#: A relation's only edges removed with their endpoint, and the relation folded
+#: into another by `canonicalize`.
+CANONICALIZED_OVER_A_REMOVED_RELATION = (
+    GraphManifest.from_dict(
+        _doc(
+            vertices=[_type("company"), _type("person")],
+            edges=[
+                _edge("company", "company", "knows"),
+                _edge("company", "company", "employs"),
+            ],
+        )
+    ),
+    op_from_dict({"op": "remove_vertices", "names": ["company"]}),
+    op_from_dict(
+        {
+            "op": "canonicalize",
+            "relations": {"employs": "knows", "knows": "knows"},
+            "accept": ["map-merge"],
+        }
+    ),
+)
+
+#: A resource added with an edge step matching `person` on its key, and the
+#: key retired with the steps matching on it repointed.
+PINNED_BESIDE_A_NEW_STEP = (
+    GraphManifest.from_dict(
+        _doc(
+            vertices=[_type("person", "name"), _type("company")],
+            edges=[_edge("company", "person", "employs")],
+        )
+    ),
+    _op(
+        {
+            "op": "add_resources",
+            "resources": [
+                {
+                    "name": "intake",
+                    "pipeline": [
+                        {"vertex": "company"},
+                        {"vertex": "person", "lookup_only": True},
+                        {"source": "company", "target": "person"},
+                    ],
+                }
+            ],
+            "transforms": [],
+        }
+    ),
+    op_from_dict(
+        {
+            "op": "replace_identity",
+            "replacements": {
+                "person": {
+                    "to": {"mode": "natural", "identity": ["name"]},
+                    "retire": "demote",
+                    "endpoints": "pin_to_retired",
+                }
+            },
+        }
+    ),
+)
+
+#: A resource casting `person` added, and its key re-stated with the old one
+#: demoted and the steps matching on it repointed.
+REKEYED_BESIDE_A_NEW_RESOURCE = (
+    GraphManifest.from_dict(_doc(vertices=[_type("person", "name")])),
+    _op(
+        {
+            "op": "add_resources",
+            "resources": [{"name": "intake", "pipeline": [{"vertex": "person"}]}],
+            "transforms": [],
+        }
+    ),
+    op_from_dict(
+        {
+            "op": "replace_identity",
+            "replacements": {
+                "person": {
+                    "to": {"mode": "natural", "identity": ["id"]},
+                    "retire": "demote",
+                    "endpoints": "pin_to_retired",
+                }
+            },
+        }
+    ),
+)
+
+#: A field added to `company`, and a resource casting `company` added.
+FIELD_BESIDE_A_NEW_RESOURCE = (
+    GraphManifest.from_dict(
+        _doc(
+            vertices=[_type("person"), _type("company")],
+            edges=[_edge("person", "person", "knows")],
+        )
+    ),
+    op_from_dict({"op": "add_vertex_properties", "additions": {"company": ["name"]}}),
+    _op(
+        {
+            "op": "add_resources",
+            "resources": [{"name": "intake", "pipeline": [{"vertex": "company"}]}],
+            "transforms": [],
+        }
+    ),
 )
 
 #: Kinds left out of the commute law's draw, with the mechanism; each returns
@@ -1846,6 +2178,15 @@ def test_independent_ops_commute(scope, data) -> None:
         ("profile beside a rename", PROFILE_BESIDE_A_RENAME),
         ("sanitized beside a new type", SANITIZED_BESIDE_A_NEW_TYPE),
         ("grounding beside its property", GROUNDING_BESIDE_ITS_PROPERTY),
+        (
+            "native inverse over a removed relation",
+            NATIVE_INVERSE_OVER_A_REMOVED_RELATION,
+        ),
+        (
+            "canonicalized over a removed relation",
+            CANONICALIZED_OVER_A_REMOVED_RELATION,
+        ),
+        ("pinned beside a new step", PINNED_BESIDE_A_NEW_STEP),
     ),
 )
 def test_pinned_independent_ops_commute(case) -> None:
@@ -1882,6 +2223,18 @@ def test_an_independent_op_leaves_the_others_footprint_alone(scope, data) -> Non
     still holds at the state the second op actually meets.
     """
     _footprints_are_stable(data.draw(_two_ops(scope, COMMUTE_WITHOUT)))
+
+
+@pytest.mark.parametrize(
+    "case",
+    _cases(
+        ("rekeyed beside a new resource", REKEYED_BESIDE_A_NEW_RESOURCE),
+        ("field beside a new resource", FIELD_BESIDE_A_NEW_RESOURCE),
+        ("pinned beside a new step", PINNED_BESIDE_A_NEW_STEP),
+    ),
+)
+def test_a_pinned_independent_op_leaves_the_others_footprint_alone(case) -> None:
+    _holds(_footprints_are_stable, case)
 
 
 def _merge_is_symmetric(case: tuple[GraphManifest, ManifestOp, ManifestOp]) -> None:
@@ -2109,13 +2462,15 @@ def _contention(
     )
 
 
-def _pipeline_names(resource: Any) -> set[footprint.Slot]:
-    """The vertex and relation slots a resource's pipeline produces into."""
-    return {footprint.vertex_slot(name) for name in resource.collect_vertex_names()} | {
-        footprint.relation_slot(relation)
-        for view in iter_edge_steps(list(resource.pipeline))
-        for relation in view.relations_written() or set()
-    }
+def _run_order(manifest: GraphManifest, other: GraphManifest) -> list[str]:
+    """*manifest*'s resources that *other* also holds, in the order they run."""
+
+    def names(m: GraphManifest) -> list[str]:
+        ingestion = m.ingestion_model
+        return [r.name for r in ingestion.resources] if ingestion is not None else []
+
+    held = set(names(other))
+    return [name for name in names(manifest) if name in held]
 
 
 def _step(manifest: GraphManifest, payload: dict[str, Any]) -> GraphManifest:
@@ -2163,13 +2518,13 @@ def _pipeline_of(name: str, *steps: dict[str, Any]) -> dict[str, Any]:
 
 _FROM_EMAIL = {"vertex": "person", "from": {"name": "email"}}
 
-_ROWS = _pipeline_of("rows", {"vertex": "person"})
-_ROWS_WIRED = {
+_INTAKE = _pipeline_of("intake", {"vertex": "person"})
+_INTAKE_WIRED = {
     "bindings": {
         "connectors": [
-            {"name": "rows_files", "resource_name": "rows", "regex": "rows.*"}
+            {"name": "intake_files", "resource_name": "intake", "regex": "intake.*"}
         ],
-        "resource_connector": [{"resource": "rows", "connector": "rows_files"}],
+        "resource_connector": [{"resource": "intake", "connector": "intake_files"}],
     }
 }
 _FEED_CITY = _pipeline_of("feed", {"vertex": "person"}, {"vertex": "city"})
@@ -2177,7 +2532,7 @@ _FEED_COMPANY = _pipeline_of("feed", {"vertex": "person"}, {"vertex": "company"}
 _EMAIL_FED = {
     "ingestion_model": {
         "resources": [
-            _pipeline_of("rows", _FROM_EMAIL),
+            _pipeline_of("intake", _FROM_EMAIL),
             _pipeline_of("feed", _FROM_EMAIL, {"vertex": "city"}),
         ]
     }
@@ -2185,15 +2540,78 @@ _EMAIL_FED = {
 
 #: Three-way merges where flipping one decision once moved something outside
 #: what that conflict reaches: a base, a left and a right.
+_COMPANY_INTAKE = {
+    "ingestion_model": {"resources": [_pipeline_of("intake", {"vertex": "company"})]}
+}
+
 DECISION_CASES: dict[str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = {
+    # One decision creates the ingestion block and the other leaves none; no
+    # op takes a block away, so a diff of the two results cannot say so.
+    "a block created beside bindings set": (
+        _doc(vertices=[_type("person"), _type("company")]),
+        _doc(
+            _COMPANY_INTAKE,
+            vertices=[
+                _type("person", description="a"),
+                _type("company", description="a"),
+            ],
+        ),
+        _doc(
+            {"bindings": _bindings(["feed"])},
+            vertices=[
+                _type("person", description="aa"),
+                _type("company", description="aa"),
+            ],
+        ),
+    ),
+    "a block created for a type the other side removes": (
+        _doc(vertices=[_type("person"), _type("company")]),
+        _doc(
+            _COMPANY_INTAKE,
+            vertices=[
+                _type("person", description="a"),
+                _type("company", description="a"),
+            ],
+        ),
+        _doc(vertices=[_type("person", description="aa")]),
+    ),
+    # Keeping a resource the other decision drops puts it back before the one
+    # added beside it, which the diff between the two results spells as a reorder.
+    "a kept resource takes its place in the run order": (
+        _doc(
+            _COMPANY_INTAKE,
+            vertices=[_type("person"), _type("company", "name", "email")],
+            edges=[_edge("company", "company", "knows")],
+        ),
+        _doc(
+            {
+                "ingestion_model": {
+                    "resources": [_pipeline_of("feed", {"vertex": "company"})]
+                }
+            },
+            vertices=[
+                _type("person"),
+                {
+                    "name": "company",
+                    "properties": ["id", {"name": "name", "type": "STRING"}, "email"],
+                    "identity": ["id"],
+                },
+            ],
+        ),
+        _doc(
+            _COMPANY_INTAKE,
+            vertices=[_type("person"), _type("company", "email")],
+            edges=[_edge("company", "company", "knows")],
+        ),
+    ),
     # A conflict on one resource held the side's other resources as well.
     "resources replaced together": (
         _doc(
-            {"ingestion_model": {"resources": [_ROWS, _FEED_CITY]}},
+            {"ingestion_model": {"resources": [_INTAKE, _FEED_CITY]}},
             vertices=[_type("person", "email"), _type("company"), _type("city")],
         ),
         _doc(
-            {"ingestion_model": {"resources": [_ROWS, _FEED_COMPANY]}},
+            {"ingestion_model": {"resources": [_INTAKE, _FEED_COMPANY]}},
             vertices=[
                 _type("person", "email"),
                 _type("company", description="a"),
@@ -2246,11 +2664,11 @@ DECISION_CASES: dict[str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]
     # conflict reaches the type, so withholding the removal stays inside it.
     "removal held by a resource conflict": (
         _doc(
-            {"ingestion_model": {"resources": [_ROWS, _FEED_CITY]}},
+            {"ingestion_model": {"resources": [_INTAKE, _FEED_CITY]}},
             vertices=[_type("person", "email"), _type("company"), _type("city")],
         ),
         _doc(
-            {"ingestion_model": {"resources": [_ROWS, _FEED_COMPANY]}},
+            {"ingestion_model": {"resources": [_INTAKE, _FEED_COMPANY]}},
             vertices=[_type("person", "email"), _type("company", description="a")],
         ),
         _doc(
@@ -2267,15 +2685,15 @@ DECISION_CASES: dict[str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]
     # resource or its bindings.
     "removal after a withheld repointing": (
         _doc(
-            {"ingestion_model": {"resources": [_ROWS]}, **_ROWS_WIRED},
+            {"ingestion_model": {"resources": [_INTAKE]}, **_INTAKE_WIRED},
             vertices=[_type("person"), _type("company"), _type("city")],
         ),
         _doc(
             {
                 "ingestion_model": {
-                    "resources": [_pipeline_of("rows", {"vertex": "company"})]
+                    "resources": [_pipeline_of("intake", {"vertex": "company"})]
                 },
-                **_ROWS_WIRED,
+                **_INTAKE_WIRED,
             },
             vertices=[
                 _type("person"),
@@ -2284,7 +2702,7 @@ DECISION_CASES: dict[str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]
             ],
         ),
         _doc(
-            {"ingestion_model": {"resources": [_ROWS]}, **_ROWS_WIRED},
+            {"ingestion_model": {"resources": [_INTAKE]}, **_INTAKE_WIRED},
             vertices=[_type("person"), _type("city", description="b")],
         ),
     ),
@@ -2362,82 +2780,25 @@ def _decision_is_local(
         flipped = merged(flip)
         if flipped is None:
             continue
-        # Stated per element (a vertex, a relation): the diff may spell what
-        # moved with a different op than the one that moved it -- an edge added
-        # with a property reads back as that property -- but never on another
-        # element. A conflict reaches every element an op it holds writes,
-        # footprints taken against the base: the decision is what applies or
-        # withholds those ops, and the conflict shows them. A vertex reaches the
-        # relations incident to it, since removing it removes their edges.
-        reach = {tuple(conflict.slot)[:2]} | {
-            slot[:2]
+        # A conflict reaches the slots the ops it holds write, footprints taken
+        # against the base: the decision is what applies or withholds those
+        # ops, and the conflict shows them. What moved is judged by content,
+        # not by how a diff of the two results would spell it; a changed slot
+        # is accounted for as an op's own changes are (`changes_outside`).
+        reach = {tuple(conflict.slot)} | {
+            slot
             for op in [*conflict.left_ops, *conflict.right_ops]
             for slot in op_slots(op, base)
         }
-        manifests = (base, left, right, all_left, flipped)
-        # Removing a vertex or an edge splices it out of the hierarchy, so it
-        # also reaches what was directly under it.
-        reach |= {
-            footprint.vertex_slot(vertex.name)
-            for manifest in manifests
-            for vertex in _core(manifest).vertex_config.vertices
-            if any(
-                p.vertex is not None and footprint.vertex_slot(p.vertex) in reach
-                for p in vertex.subclass_of
-            )
-        }
-        reach |= {
-            footprint.relation_slot(edge.relation)
-            for manifest in manifests
-            for edge in _core(manifest).edge_config.edges
-            if edge.relation is not None
-            and {footprint.vertex_slot(edge.source), footprint.vertex_slot(edge.target)}
-            & reach
-        }
-        reach |= {
-            footprint.relation_slot(edge.relation)
-            for manifest in manifests
-            for edge in _core(manifest).edge_config.edges
-            if edge.relation is not None
-            and any(
-                p.edge is not None
-                and p.edge.relation is not None
-                and footprint.relation_slot(p.edge.relation) in reach
-                for p in edge.subproperty_of
-            )
-        }
-        # A declared inverse pair is one fact about two relations: restoring or
-        # dropping it with one side reaches the other.
-        reach |= {
-            footprint.relation_slot(name)
-            for manifest in manifests
-            for pair in _core(manifest).edge_config.inverses
-            if {
-                footprint.relation_slot(pair.relation),
-                footprint.relation_slot(pair.inverse),
-            }
-            & reach
-            for name in (pair.relation, pair.inverse)
-        }
-        # A pipeline names the types and relations it produces, and removing
-        # one trims every pipeline naming it.
-        reach |= {
-            footprint.resource_slot(resource.name)
-            for manifest in manifests
-            if manifest.ingestion_model is not None
-            for resource in manifest.ingestion_model.resources
-            if _pipeline_names(resource) & reach
-        }
-        # Each moved op is judged against the manifest it applies to: an earlier
-        # op of the diff can stop a pipeline naming a type, so a later removal of
-        # that type no longer cascades into it.
-        moved, _residue = diff_manifests(all_left, flipped)
-        state = all_left
-        for op in moved:
-            assert {slot[:2] for slot in op_slots(op, state)} <= reach, (
-                f"flipping {conflict.slot} moved {op.op} outside it"
-            )
-            state = apply_evolution(state, [op], bump_version=False, finish_init=False)
+        outside = changes_outside(
+            reach, slot_contents(all_left), slot_contents(flipped)
+        )
+        assert not outside, f"flipping {conflict.slot} changed {outside} outside it"
+        # The run order is no slot's content: it is the relative order of the
+        # resources, which a decision not over the order leaves as it was.
+        assert RESOURCE_ORDER in reach or _run_order(all_left, flipped) == _run_order(
+            flipped, all_left
+        ), f"flipping {conflict.slot} reordered the resources"
 
 
 # ── a union does not depend on which side is left ──────────────────────────

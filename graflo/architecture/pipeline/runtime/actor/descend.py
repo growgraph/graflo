@@ -179,9 +179,9 @@ class DescendActor(Actor):
                 nargs_tuple: tuple[Any, ...] = ()
             else:
                 nargs_tuple = (sub_doc,)
-            # The row merged with its transform outputs, kept across consecutive
+            # The item merged with its transform outputs, kept across consecutive
             # transform steps: each only appends to the buffer, so the next one
-            # applies what was appended instead of merging the row again. Any
+            # applies what was appended instead of merging the item again. Any
             # other step may change the buffer in place, so the view is dropped.
             view: dict[str, Any] | None = None
             view_buffer: list[Any] | None = None

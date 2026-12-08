@@ -15,7 +15,7 @@ overlay) can align TigerGraph DDL with runtime.
 An endpoint selector names the identity an edge endpoint is matched on. It is
 *plain* -- ``None`` / ``"identity"`` for the primary, a secondary identity's
 name, or a field list -- or *per class*: ``{Class: plain}``, for an endpoint a
-``vertex_router`` fills with rows of several classes. A class the mapping does
+``vertex_router`` fills with records of several classes. A class the mapping does
 not name is matched on its primary identity. :func:`selector_for` reduces
 either form to the plain selector one concrete class uses.
 """

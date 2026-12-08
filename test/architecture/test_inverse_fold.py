@@ -1,8 +1,8 @@
-"""Withdrawing a materialized pair keeps every row that fed the inverse.
+"""Withdrawing a materialized pair keeps every record that fed the inverse.
 
 An inverse a resource writes with a step of its own is folded into the
-relation that stays stored: its edges are reversed and merged, so those rows
-are written as the forward relation with the endpoints swapped.
+relation that stays stored: its edges are reversed and merged, so the edges
+those records give are written as the forward relation with the endpoints swapped.
 """
 
 from __future__ import annotations
@@ -67,20 +67,23 @@ def _manifest(
 
 def _two_sources() -> GraphManifest:
     return _manifest(
-        {"left_rows": [*VERTICES, OWNS_STEP], "right_rows": [*VERTICES, OWNED_BY_STEP]}
+        {
+            "left_intake": [*VERTICES, OWNS_STEP],
+            "right_intake": [*VERTICES, OWNED_BY_STEP],
+        }
     )
 
 
 def _relations_cast(manifest: GraphManifest, resource: str) -> set[tuple[Any, ...]]:
-    row = {"pid": "p1", "cid": "c1"}
-    entities = manifest.require_ingestion_model().fetch_resource(resource)(row)
+    record = {"pid": "p1", "cid": "c1"}
+    entities = manifest.require_ingestion_model().fetch_resource(resource)(record)
     return {key for key, docs in entities.items() if isinstance(key, tuple) and docs}
 
 
 class TestFold:
     def test_the_second_source_still_writes_its_rows(self) -> None:
         manifest = _two_sources()
-        assert _relations_cast(manifest, "right_rows") == {
+        assert _relations_cast(manifest, "right_intake") == {
             ("company", "person", "owned_by")
         }
         plan = plan_withdraw_realization(manifest, ["owns"])
@@ -91,8 +94,10 @@ class TestFold:
             "declare_edge_inverses",
         ]
         folded = apply_evolution(manifest, plan.ops)
-        assert _relations_cast(folded, "right_rows") == {("person", "company", "owns")}
-        assert _relations_cast(folded, "left_rows") == {("person", "company", "owns")}
+        assert _relations_cast(folded, "right_intake") == {
+            ("person", "company", "owns")
+        }
+        assert _relations_cast(folded, "left_intake") == {("person", "company", "owns")}
 
     def test_the_pair_stays_declared_and_nothing_is_left_to_report(self) -> None:
         manifest = _two_sources()
@@ -109,34 +114,34 @@ class TestFold:
         emitting = {"edge": {**OWNS_STEP["edge"], "emit_inverse": True}}
         manifest = _manifest(
             {
-                "left_rows": [*VERTICES, emitting],
-                "right_rows": [*VERTICES, OWNED_BY_STEP],
+                "left_intake": [*VERTICES, emitting],
+                "right_intake": [*VERTICES, OWNED_BY_STEP],
             }
         )
         plan = plan_withdraw_realization(manifest, ["owns"])
         assert plan.ops[0].op == "set_inverse_emission"
         folded = apply_evolution(manifest, plan.ops)
-        assert _relations_cast(folded, "left_rows") == {("person", "company", "owns")}
+        assert _relations_cast(folded, "left_intake") == {("person", "company", "owns")}
         assert [f.kind for f in audit_inverses(folded).findings] == []
 
     def test_an_inverse_fed_only_by_mirroring_is_removed_as_before(self) -> None:
         emitting = {"edge": {**OWNS_STEP["edge"], "emit_inverse": True}}
-        manifest = _manifest({"left_rows": [*VERTICES, emitting]})
+        manifest = _manifest({"left_intake": [*VERTICES, emitting]})
         plan = plan_withdraw_realization(manifest, ["owns"])
         assert [op.op for op in plan.ops] == ["remove_edges"]
 
     def test_switching_to_native_folds_first(self) -> None:
         manifest = _manifest(
             {
-                "left_rows": [*VERTICES, OWNS_STEP],
-                "right_rows": [*VERTICES, OWNED_BY_STEP],
+                "left_intake": [*VERTICES, OWNS_STEP],
+                "right_intake": [*VERTICES, OWNED_BY_STEP],
             },
             flavor="tigergraph",
         )
         plan = plan_switch_realization(manifest, ["owns"], to="native")
         assert [op.op for op in plan.ops][-1] == "set_native_inverses"
         switched = apply_evolution(manifest, plan.ops)
-        assert _relations_cast(switched, "right_rows") == {
+        assert _relations_cast(switched, "right_intake") == {
             ("person", "company", "owns")
         }
 
@@ -147,7 +152,10 @@ class TestSkipped:
             "edge": {"from": "company", "to": "person", "relation_field": "kind"}
         }
         manifest = _manifest(
-            {"left_rows": [*VERTICES, OWNS_STEP], "right_rows": [*VERTICES, dynamic]}
+            {
+                "left_intake": [*VERTICES, OWNS_STEP],
+                "right_intake": [*VERTICES, dynamic],
+            }
         )
         plan = plan_withdraw_realization(manifest, ["owns"])
         assert plan.ops == []
@@ -158,7 +166,7 @@ class TestSkipped:
         child = {"source": "person", "target": "person", "relation": "owned_by"}
         step = {"edge": {"from": "person", "to": "person", "relation": "owned_by"}}
         manifest = _manifest(
-            {"rows": [{"vertex": "person"}, step]}, edges=[parent, child]
+            {"intake": [{"vertex": "person"}, step]}, edges=[parent, child]
         )
         plan = plan_withdraw_realization(manifest, ["owns"])
         assert plan.ops == []

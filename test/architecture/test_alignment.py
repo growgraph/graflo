@@ -625,7 +625,9 @@ class TestLevelResolution:
         manifest = _union_manifest()
         manifest.require_ingestion_model().resources[0].pipeline = [
             as_actor_step(step)
-            for step in [{"descend": {"key": "rows", "apply": [{"vertex": "Company"}]}}]
+            for step in [
+                {"descend": {"key": "items", "apply": [{"vertex": "Company"}]}}
+            ]
         ]
         manifest.finish_init()
 
@@ -656,7 +658,7 @@ class TestLevelResolution:
             as_actor_step(step)
             for step in [
                 {"vertex": "Company"},
-                {"descend": {"key": "rows", "apply": [{"vertex": "Company"}]}},
+                {"descend": {"key": "items", "apply": [{"vertex": "Company"}]}},
             ]
         ]
         manifest.finish_init()
@@ -672,7 +674,7 @@ class TestLevelResolution:
             as_actor_step(step)
             for step in [
                 {"vertex": "Company"},
-                {"descend": {"key": "rows", "apply": [{"vertex": "Company"}]}},
+                {"descend": {"key": "items", "apply": [{"vertex": "Company"}]}},
             ]
         ]
         manifest.finish_init()

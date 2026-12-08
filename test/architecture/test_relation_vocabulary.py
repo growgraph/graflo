@@ -35,7 +35,7 @@ def _manifest(
     inverses: dict[str, str] | None = None,
 ) -> GraphManifest:
     steps = pipelines or {
-        "rows": [
+        "intake": [
             *VERTICES,
             {"edge": {"from": "person", "to": "company", "relation": "works_at"}},
         ]
@@ -220,7 +220,7 @@ class TestRealize:
         manifest = _manifest(
             [WORKS_AT, STAFFS],
             pipelines={
-                "left_rows": [
+                "left_intake": [
                     *VERTICES,
                     {
                         "edge": {
@@ -230,7 +230,7 @@ class TestRealize:
                         }
                     },
                 ],
-                "right_rows": [
+                "right_intake": [
                     *VERTICES,
                     {"edge": {"from": "company", "to": "person", "relation": "staffs"}},
                 ],

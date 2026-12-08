@@ -281,8 +281,8 @@ def _emit_edge_documents(
         emitted.add((edge.source, edge.target))
         if derivation is not None and derivation.emit_inverse:
             # A step that mirrors is the authority on the reverse reading between
-            # these endpoints, for every row it writes -- including a row whose
-            # relation has no inverse to mirror. Left to inference, that row
+            # these endpoints, for every edge it writes -- including an edge whose
+            # relation has no inverse to mirror. Left to inference, that edge
             # would be written under whatever inverse edge happens to be declared.
             emitted.add((edge.target, edge.source))
         if not mirror:

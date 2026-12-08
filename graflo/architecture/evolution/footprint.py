@@ -50,6 +50,12 @@ Slot = tuple[str, ...]
 #: Only read, never written: see :func:`_relation_members`.
 MEMBERS = "edges"
 
+#: The last element of a vertex's field-name set, ``("vertex", v, "field-names")``.
+#: Only read, never written: a pipeline naming the vertex reads it, since a field
+#: renamed or removed rewrites every step that fills the vertex. Like
+#: :data:`MEMBERS`, it is disturbed by a write of a field directly under the vertex.
+FIELD_NAMES = "field-names"
+
 #: The slot of an op that may change anything: it contains every other slot.
 WHOLE_MANIFEST: Slot = ("manifest",)
 
@@ -169,22 +175,24 @@ def covers(outer: Slot, inner: Slot) -> bool:
 def depends_on(read: Slot, written: Slot) -> bool:
     """A read is disturbed by a write at or above it, not by one beneath it.
 
-    Two exceptions. A relation's edge set (:func:`_relation_members`) is also
+    Three exceptions. A relation's edge set (:func:`_relation_members`) is also
     disturbed by a write of an edge directly under the relation -- an edge
     added, retargeted or re-keyed there -- but not by a write beneath an edge.
-    A whole name space (:data:`NAMESPACES`) is disturbed by any write in it.
+    A vertex's field-name set (:data:`FIELD_NAMES`) is likewise disturbed by a
+    write of a field directly under the vertex. A whole name space
+    (:data:`NAMESPACES`) is disturbed by any write in it.
     """
     if covers(written, read):
         return True
     if read in NAMESPACES:
         return covers(read, written)
-    return (
-        len(read) == 3
-        and read[2] == MEMBERS
-        and len(written) == 5
-        and written[:2] == read[:2]
-        and written[2] == "edge"
-    )
+    if len(read) != 3 or written[:2] != read[:2]:
+        return False
+    if read[2] == MEMBERS:
+        return len(written) == 5 and written[2] == "edge"
+    if read[2] == FIELD_NAMES:
+        return len(written) == 4 and written[2] == "field"
+    return False
 
 
 # ── writes ──────────────────────────────────────────────────────────────────
@@ -356,21 +364,102 @@ def _relation_members(
 # is a conflict, not a merged result that no longer validates.
 
 
-def _pipeline_reads(resource: Any) -> set[Slot]:
-    """What a resource's pipeline names: vertices, fixed relations, mapped fields.
+def _pipeline_reads(resource: Any, base: GraphManifest | None = None) -> set[Slot]:
+    """Everything in the schema a resource's pipeline depends on.
 
-    A mapped field is a vertex property a step fills from a named column
-    (a vertex step's ``from``, a router's ``vertex_from_map``). A property a
-    step fills by its own name is not listed.
+    A schema op's cascade rewrites the resource exactly when it writes at or
+    above one of these (:func:`depends_on`), so the list is the contract
+    between the two:
+
+    * each vertex it names, and what that vertex's fields are called
+      (:data:`FIELD_NAMES`); a router that may reach any class reads the
+      vertex name space;
+    * each relation an edge step names (fixed, fallback or mapped), the edge it
+      writes on it, and the relation's properties when the step declares some;
+      with *base*, a step mirroring into the declared inverse (``emit_inverse``)
+      also reads the inverse edge, whose removal clears the flag;
+    * the identity an edge step matches each endpoint on, and the lookup keys a
+      selector names;
+    * each mapped field, a vertex property a step fills from a named column.
     """
+    from graflo.architecture.contract.ingestion.resource import iter_steps
     from graflo.architecture.contract.ingestion.steps.ref import iter_edge_steps
 
-    reads = {vertex_slot(name) for name in resource.collect_vertex_names()}
-    for view in iter_edge_steps(list(resource.pipeline)):
-        for relation in view.relations_written() or set():
-            reads.add(relation_slot(relation))
-    for vertex, field in _mapped_fields(list(resource.pipeline)):
+    schema = base.graph_schema if base is not None else None
+    edge_config = schema.core_schema.edge_config if schema is not None else None
+    pipeline = list(resource.pipeline)
+    named = set(resource.collect_vertex_names())
+    reads: set[Slot] = set()
+    for step in iter_steps(pipeline):
+        step_named, step_reads = _step_reads(step)
+        named |= step_named
+        reads |= step_reads
+    for view in iter_edge_steps(pipeline):
+        reads |= _edge_intent_reads(view, edge_config)
+    for name in named:
+        reads |= {vertex_slot(name), (*vertex_slot(name), FIELD_NAMES)}
+    for vertex, field in _mapped_fields(pipeline):
         reads.add(field_slot(vertex, field))
+    return reads
+
+
+def _step_reads(step: ActorConfig) -> tuple[set[str], set[Slot]]:
+    """The classes one step names beyond its vertices, and its other reads."""
+    from graflo.architecture.contract.ingestion.steps import (
+        EdgeActorConfig,
+        VertexActorConfig,
+        VertexRouterActorConfig,
+    )
+    from graflo.architecture.contract.ingestion.steps.ref import relations_written
+
+    named: set[str] = set()
+    reads: set[Slot] = set()
+    if isinstance(step, VertexActorConfig) and step.find is not None:
+        reads.add((*vertex_slot(step.vertex), "secondary"))
+    elif isinstance(step, VertexRouterActorConfig):
+        named |= set(step.find or {})
+        named |= set(step.lookup_only) if isinstance(step.lookup_only, list) else set()
+        reads |= {(*vertex_slot(v), "secondary") for v in step.find or {}}
+        if step.vertex_types is None and not step.type_map_only:
+            # It reaches whatever class a record names, present or added later.
+            reads.add(("vertex",))
+    elif isinstance(step, EdgeActorConfig):
+        relations = set(relations_written(step) or ())
+        relations |= {step.relation} if step.relation is not None else set()
+        relations |= set((step.relation_map or {}).values())
+        for link in step.links or []:
+            relations |= set(relations_written(link) or ())
+        reads |= {relation_slot(r) for r in relations}
+        if step.properties:
+            reads |= {(*relation_slot(r), "field") for r in relations}
+    return named, reads
+
+
+def _edge_intent_reads(view: Any, edge_config: Any) -> set[Slot]:
+    """What one edge intent (a step, or a link of one) matches and writes on."""
+    reads: set[Slot] = set()
+    payload = view.payload
+    for endpoint, selector in (
+        (view.source, payload.source_match),
+        (view.target, payload.target_match),
+    ):
+        classes = set(selector) if isinstance(selector, dict) else set()
+        if endpoint is not None:
+            reads.add((*vertex_slot(endpoint), "identity"))
+            if selector is not None and not isinstance(selector, dict):
+                classes.add(endpoint)
+        reads |= {
+            (*vertex_slot(v), part)
+            for v in classes
+            for part in ("identity", "secondary")
+        }
+    if view.source is None or view.target is None:
+        return reads
+    for relation in view.relations_written() or set():
+        reads.add(edge_slot(view.source, view.target, relation))
+        inverse = edge_config.inverse_of(relation) if edge_config else None
+        if view.emit_inverse and inverse is not None:
+            reads.add(edge_slot(view.target, view.source, inverse))
     return reads
 
 
@@ -506,6 +595,7 @@ def ops_independent(
 
 
 __all__ = [
+    "FIELD_NAMES",
     "INGESTION",
     "MEMBERS",
     "NAMESPACES",

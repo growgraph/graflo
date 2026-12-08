@@ -754,6 +754,7 @@ def _add_vertex_properties_writes(
     return slots
 
 
+@_cascading
 def _remove_vertex_properties_writes(
     op: ops.RemoveVertexPropertiesOp, base: GraphManifest | None
 ) -> set[Slot]:

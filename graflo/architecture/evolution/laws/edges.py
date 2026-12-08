@@ -606,6 +606,7 @@ def _add_edge_properties_writes(
     return slots
 
 
+@_cascading
 def _remove_edge_properties_writes(
     op: ops.RemoveEdgePropertiesOp, base: GraphManifest | None
 ) -> set[Slot]:
@@ -614,6 +615,7 @@ def _remove_edge_properties_writes(
     return slots
 
 
+@_cascading
 def _rename_edge_properties_writes(
     op: ops.RenameEdgePropertiesOp, base: GraphManifest | None
 ) -> set[Slot]:

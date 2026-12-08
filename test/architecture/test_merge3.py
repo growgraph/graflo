@@ -16,6 +16,7 @@ import pytest
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import footprint, merge3
 from graflo.architecture.evolution import ops as ops_module
+from graflo.architecture.evolution.apply import apply_evolution
 from graflo.architecture.evolution.commit import build_commit
 from graflo.architecture.evolution.footprint import (
     describe_slot,
@@ -1074,7 +1075,7 @@ def _with_resources(
     return out
 
 
-def test_a_resource_reads_the_vertices_and_relations_its_pipeline_names() -> None:
+def test_a_resource_reads_what_its_pipeline_depends_on() -> None:
     op = ops_module.AddResourcesOp(
         resources=[
             {
@@ -1090,10 +1091,12 @@ def test_a_resource_reads_the_vertices_and_relations_its_pipeline_names() -> Non
     replace = ops_module.ReplaceResourcesOp(resources=op.resources)
 
     expected = {
-        footprint.vertex_slot("person"),
-        footprint.vertex_slot("company"),
         footprint.relation_slot("knows"),
+        footprint.edge_slot("person", "company", "knows"),
     }
+    for vertex in ("person", "company"):
+        slot = footprint.vertex_slot(vertex)
+        expected |= {slot, (*slot, footprint.FIELD_NAMES), (*slot, "identity")}
     assert op_reads(op) == expected
     assert op_reads(replace) == expected
     assert op_slots(replace) == {footprint.resource_slot("links")}
@@ -1187,6 +1190,55 @@ def test_adding_a_resource_conflicts_with_removing_a_field_it_maps() -> None:
     assert footprint.field_slot("person", "email") in {
         tuple(c.slot) for c in result.conflicts
     }
+
+
+def test_renaming_a_field_conflicts_with_adding_a_resource_that_casts_its_type() -> (
+    None
+):
+    """A field rename rewrites every step filling the type, a new one included."""
+    base = _person(["id", "email"])
+    added = _with_resources(base, {"people": [{"vertex": "person"}]})
+    renamed = apply_evolution(
+        base,
+        [ops_module.RenameVertexPropertiesOp(renames={"person": {"email": "mail"}})],
+        bump_version=False,
+    )
+
+    merged, result = merge_three_way(base, added, renamed)
+
+    assert merged is None
+    assert result.conflicts
+
+
+def test_adding_a_field_conflicts_with_adding_a_resource_that_casts_its_type() -> None:
+    """A pipeline filling a type reads its whole field-name set."""
+    base = _person(["id"])
+    added = _with_resources(base, {"people": [{"vertex": "person"}]})
+    widened = _person(["id", "email"])
+
+    merged, result = merge_three_way(base, added, widened)
+
+    assert merged is None
+    assert result.conflicts
+
+
+def test_renaming_two_different_fields_of_one_type_merges() -> None:
+    base = _person(["id", "email", "name"])
+
+    def renamed(old: str, new: str) -> GraphManifest:
+        op = ops_module.RenameVertexPropertiesOp(renames={"person": {old: new}})
+        return apply_evolution(base, [op], bump_version=False)
+
+    merged, result = merge_three_way(
+        base, renamed("email", "mail"), renamed("name", "title")
+    )
+
+    assert merged is not None, result.conflicts
+    assert sorted(f.name for f in _core(merged).vertex_config["person"].properties) == [
+        "id",
+        "mail",
+        "title",
+    ]
 
 
 # ── keeping both sides ──────────────────────────────────────────────────────
@@ -1522,7 +1574,7 @@ def _fed(
 
 
 def test_a_removal_writes_the_resources_its_cascade_trims_given_the_base() -> None:
-    base = _fed({"rows": ["person"], "feed": ["person", "company"]}, ["feed"])
+    base = _fed({"intake": ["person"], "feed": ["person", "company"]}, ["feed"])
     remove = ops_module.RemoveVerticesOp(names=["company"])
 
     assert op_slots(remove) == {("vertex", "company")}
@@ -1536,7 +1588,7 @@ def test_a_removal_writes_the_resources_its_cascade_trims_given_the_base() -> No
 
 def test_two_removals_trimming_one_pipeline_conflict() -> None:
     """Together they would leave ``feed`` empty: a conflict, not a MergeError."""
-    base = _fed({"rows": ["person"], "feed": ["person", "company"]})
+    base = _fed({"intake": ["person"], "feed": ["person", "company"]})
     left = _applied(base, ops_module.RemoveVerticesOp(names=["company"]))
     right = _applied(base, ops_module.RemoveVerticesOp(names=["person"]))
 
@@ -1559,7 +1611,7 @@ _CASCADE_REASON = (
 
 def test_a_removal_held_by_an_edited_pipeline_is_marked_cascaded() -> None:
     """The conflict on ``feed`` shows the removal as held through its cascade."""
-    base = _fed({"rows": ["person"], "feed": ["person", "company"]})
+    base = _fed({"intake": ["person"], "feed": ["person", "company"]})
     left = _applied(base, ops_module.RemoveVerticesOp(names=["company"]))
     right = _applied(
         base,
@@ -1639,17 +1691,17 @@ def test_set_edge_directed_depends_on_the_edges_of_its_relation() -> None:
 def test_resource_ops_split_per_resource() -> None:
     op = ops_module.ReplaceResourcesOp(
         resources=[
-            {"name": "rows", "pipeline": [{"vertex": "person"}]},
+            {"name": "intake", "pipeline": [{"vertex": "person"}]},
             {"name": "feed", "pipeline": [{"vertex": "company"}]},
         ]
     )
 
     pieces = merge3.split_by_slot(op)
     assert [op_slots(piece) for piece in pieces] == [
-        {("resource", "rows")},
+        {("resource", "intake")},
         {("resource", "feed")},
     ]
-    swap = ops_module.RenameResourcesOp(renames={"rows": "feed", "feed": "rows"})
+    swap = ops_module.RenameResourcesOp(renames={"intake": "feed", "feed": "intake"})
     assert merge3.split_by_slot(swap) == [swap]
 
 
@@ -1719,7 +1771,7 @@ def test_a_whole_profile_conflicts_with_an_index_added_beside_it() -> None:
 
 def test_bindings_depend_on_the_resources_they_wire() -> None:
     """A binding of a resource removed on the other side applies in one order only."""
-    base = _fed({"rows": ["person"], "feed": ["company"]})
+    base = _fed({"intake": ["person"], "feed": ["company"]})
     remove = ops_module.RemoveResourcesOp(names=["feed"])
     wire = ops_module.SetBindingsOp(
         bindings={
@@ -1735,7 +1787,7 @@ def test_bindings_depend_on_the_resources_they_wire() -> None:
 
 def test_a_new_pipeline_depends_on_the_properties_of_what_it_produces() -> None:
     """A property rename rewrites every pipeline producing the vertex, a new one too."""
-    base = _fed({"rows": ["person"]})
+    base = _fed({"intake": ["person"]})
     rename = ops_module.CanonicalizeOp(properties={"person": {"id": "name"}})
     add = ops_module.AddResourcesOp(
         resources=[{"name": "feed", "pipeline": [{"vertex": "person"}]}]
@@ -1748,7 +1800,7 @@ def test_creating_the_ingestion_block_depends_on_the_bindings() -> None:
     """The block is refused while bindings wire a resource it lacks."""
     base = _person(["id"])
     create = ops_module.AddResourcesOp(
-        resources=[{"name": "rows", "pipeline": [{"vertex": "person"}]}]
+        resources=[{"name": "intake", "pipeline": [{"vertex": "person"}]}]
     )
     wire = ops_module.SetBindingsOp(
         bindings={

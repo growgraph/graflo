@@ -44,7 +44,9 @@ from ..footprint import (
     RelationAliases,
     Slot,
     _pipeline_reads,
+    _relation_members,
     covers,
+    depends_on,
     edge_slot,
     relation_slot,
     resource_name_slot,
@@ -193,6 +195,28 @@ def _relation_endpoints(
     return {
         vertex_slot(name) for edge in edges for name in (edge.source, edge.target)
     } | {edge_slot(edge.source, edge.target, edge.relation) for edge in edges}
+
+
+def _native_inverse_reads(
+    base: GraphManifest | None,
+    relation: str,
+    aliases: RelationAliases | None = None,
+) -> set[Slot]:
+    """What deciding whether *relation* can be a native inverse reads.
+
+    It needs edges on the relation and a declared pair, and the pair's inverse
+    must name neither declared edges nor a vertex type.
+    """
+    reads = _relation_endpoints(base, relation, aliases)
+    reads |= _relation_members(relation, aliases)
+    reads.add((*relation_slot(relation), "inverse"))
+    if base is None or base.graph_schema is None:
+        return reads
+    inverse = base.graph_schema.core_schema.edge_config.inverse_of(relation)
+    if inverse is not None:
+        reads |= _relation_members(inverse, aliases)
+        reads.add(vertex_slot(inverse))
+    return reads
 
 
 def _superproperty_reads(
@@ -702,29 +726,40 @@ def _refuse_redeclaration(
 WriteFn = Callable[[Any, GraphManifest | None], set[Slot]]
 
 
-def _meet(one: Slot, other: Slot) -> bool:
-    return covers(one, other) or covers(other, one)
-
-
 def _cascade(base: GraphManifest | None, written: set[Slot]) -> set[Slot]:
     """What a schema op's cascade rewrites in *base*'s ingestion and bindings.
 
-    A resource is rewritten when its pipeline names a slot *written* meets
-    (:func:`_pipeline_reads`); the bindings are rewritten when they wire one.
+    A resource is rewritten when *written* disturbs what its pipeline reads
+    (:func:`_pipeline_reads`, :func:`depends_on`) -- the rule that decides
+    whether an op beside the resource is independent of it, so a cascade
+    reaches a resource another side adds only if the two ops conflict. The
+    bindings are rewritten when they wire one.
     """
     if base is None or base.ingestion_model is None:
         return set()
-    trimmed = {
-        resource.name
-        for resource in base.ingestion_model.resources
-        if any(_meet(name, w) for name in _pipeline_reads(resource) for w in written)
-    }
-    # A resource the cascade empties is dropped, so its name may go as well.
-    slots = {resource_slot(name) for name in trimmed}
-    slots |= {resource_name_slot(name) for name in trimmed}
-    if _bindings_wire(base, trimmed):
+    slots: set[Slot] = set()
+    emptied: set[str] = set()
+    for resource in base.ingestion_model.resources:
+        reads = _pipeline_reads(resource, base)
+        if any(depends_on(read, w) for read in reads for w in written):
+            slots.add(resource_slot(resource.name))
+        # Only a step's element removed or renamed drops the step, so only then
+        # can the resource be emptied and dropped, its name and bindings with it.
+        if any(
+            _is_element(read) and covers(w, read) for read in reads for w in written
+        ):
+            emptied.add(resource.name)
+    slots |= {resource_name_slot(name) for name in emptied}
+    if _bindings_wire(base, emptied):
         slots.add(("bindings",))
     return slots
+
+
+def _is_element(slot: Slot) -> bool:
+    """Whether *slot* is a vertex, a relation or an edge, not a part of one."""
+    if slot[0] in ("vertex", "relation"):
+        return len(slot) == 2 or (len(slot) == 5 and slot[2] == "edge")
+    return slot[0] == "edge" and len(slot) == 3
 
 
 def _cascading(fn: WriteFn) -> WriteFn:

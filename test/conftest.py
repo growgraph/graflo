@@ -14,13 +14,14 @@ from graflo.architecture.contract.bindings import Bindings, FileConnector
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.util import cast_graph_name_to_triple
 from graflo.util.misc import sorted_dicts
-from test.hypothesis_budget import register_profiles
+from test.hypothesis_budget import disable_local_constants, register_profiles
 
 logger = logging.getLogger(__name__)
 
 # Loaded at import, before pytest_configure, so `--hypothesis-profile` still wins.
 register_profiles()
 settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "ci"))
+disable_local_constants()
 
 
 def pytest_addoption(parser):

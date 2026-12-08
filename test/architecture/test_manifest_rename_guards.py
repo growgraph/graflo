@@ -338,7 +338,7 @@ class TestARenameKeepsRoutersRouting:
             {"type_field": "kind"},
             {
                 "descend": {
-                    "key": "rows",
+                    "key": "items",
                     "apply": [{"vertex_router": {"type_field": "kind"}}],
                 }
             },

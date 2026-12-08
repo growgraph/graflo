@@ -69,7 +69,8 @@ def _replace_identity_writes(
             dropped = {field_slot(vertex, field) for field in current.identity}
             slots |= dropped | _cascade(base, dropped)
         if replacement.endpoints == "pin_to_retired":
-            slots |= _cascade(base, {slot})
+            # Repoints the edge steps that match the vertex on its identity.
+            slots |= _cascade(base, {(*slot, "identity")})
     return slots
 
 

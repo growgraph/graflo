@@ -46,7 +46,13 @@ from ..ops import (
 from ..refusal_subjects import edge_subject, names
 from ..refusal_subjects import names as name_subjects
 from . import register
-from ._shared import _profile, _relation_endpoints, _selectors
+from ._shared import (
+    _cascading,
+    _native_inverse_reads,
+    _profile,
+    _relation_endpoints,
+    _selectors,
+)
 
 
 def _replace_edge_config(schema: Schema, edge_config: EdgeConfig) -> None:
@@ -210,6 +216,7 @@ def apply_add_inverse_edges(manifest: GraphManifest, op: AddInverseEdgesOp) -> N
         set_emit_inverse_flags(manifest, emission, True)
 
 
+@_cascading
 def _add_inverse_edges_writes(
     op: ops.AddInverseEdgesOp, base: GraphManifest | None
 ) -> set[Slot]:
@@ -290,7 +297,7 @@ def _set_native_inverses_reads(
 ) -> set[Slot]:
     reads: set[Slot] = set()
     for relation in op.relations or []:
-        reads |= _relation_endpoints(base, relation, aliases)
+        reads |= _native_inverse_reads(base, relation, aliases)
     return reads
 
 

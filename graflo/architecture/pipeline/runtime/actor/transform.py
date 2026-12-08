@@ -95,8 +95,8 @@ class TransformActor(Actor):
     def _missing_declared_keys(self, observation: Any) -> frozenset[str]:
         if not self._declared_input_keys or not isinstance(observation, dict):
             return frozenset()
-        # Look up the few declared keys rather than set up the whole row's;
-        # only a row with a non-string key needs its keys as text.
+        # Look up the few declared keys rather than set up the whole document's;
+        # only a document with a non-string key needs its keys as text.
         missing = frozenset(
             k for k in self._declared_input_keys if k not in observation
         )

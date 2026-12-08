@@ -27,7 +27,7 @@ class ActorExecutor:
     def assemble(
         self, extraction_ctx: ExtractionContext
     ) -> defaultdict[GraphEntity, list]:
-        """The assembled entities; :meth:`assemble_result` adds the attached rows."""
+        """The assembled entities; :meth:`assemble_result` adds the attached documents."""
         return self.assemble_result(extraction_ctx).entities
 
     def assemble_result(self, extraction_ctx: ExtractionContext) -> GraphAssemblyResult:

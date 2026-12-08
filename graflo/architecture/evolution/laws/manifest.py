@@ -40,7 +40,7 @@ from ..refusal_subjects import names
 from ..refusal_subjects import names as name_subjects
 from ..sanitize import assign_physical_names
 from . import register
-from ._shared import apply_remove_edge_ids
+from ._shared import _native_inverse_reads, apply_remove_edge_ids
 from .vertices import apply_remove_vertices
 
 logger = logging.getLogger(__name__)
@@ -224,7 +224,10 @@ def _set_db_profile_reads(
     base: GraphManifest | None,
     aliases: RelationAliases | None,
 ) -> set[Slot]:
-    return _profile_names(op.profile)
+    reads = _profile_names(op.profile)
+    for relation in op.profile.native_inverses:
+        reads |= _native_inverse_reads(base, relation, aliases)
+    return reads
 
 
 def _sanitize_reads(

@@ -54,7 +54,7 @@ def _manifest(*, undeclared: bool) -> GraphManifest:
             "ingestion_model": {
                 "resources": [
                     {
-                        "name": "rows",
+                        "name": "intake",
                         "pipeline": [
                             {"vertex": "person", "from": {"id": "person_id"}},
                             {"vertex": "vehicle", "from": {"id": "vehicle_id"}},

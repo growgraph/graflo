@@ -117,7 +117,7 @@ class TestRealize:
         self,
     ) -> None:
         manifest = _manifest(
-            {"rows": {"pipeline": [*VERTICES, STEP]}}, flavor="graph_tables"
+            {"intake": {"pipeline": [*VERTICES, STEP]}}, flavor="graph_tables"
         )
         plan = plan_realize_inverses(manifest)
         assert [op.op for op in plan.ops] == ["add_inverse_edges"]
@@ -160,12 +160,12 @@ class TestRealize:
         assert [s.code for s in plan.skipped] == ["not_tigergraph"]
 
     def test_materialized_declares_the_edge_and_flags_the_steps(self) -> None:
-        manifest = _manifest({"rows": {"pipeline": [*VERTICES, STEP]}})
+        manifest = _manifest({"intake": {"pipeline": [*VERTICES, STEP]}})
         plan = plan_realize_inverses(manifest, strategy="materialized")
 
         report = audit_inverses(_applied(manifest, plan))
         assert report.pairs[0].state == "materialized"
-        assert report.pairs[0].feeding == {"rows": "emit_inverse"}
+        assert report.pairs[0].feeding == {"intake": "emit_inverse"}
         assert report.findings == []
 
     def test_a_pair_is_never_realized_a_second_way(self) -> None:
@@ -198,7 +198,7 @@ class TestRealize:
         assert [f.kind for f in plan.remaining] == ["same-side-pair"]
 
     def test_the_plan_does_not_change_the_manifest_it_was_given(self) -> None:
-        manifest = _manifest({"rows": {"pipeline": [*VERTICES, STEP]}})
+        manifest = _manifest({"intake": {"pipeline": [*VERTICES, STEP]}})
         before = manifest_hash(manifest)
         plan_realize_inverses(manifest, strategy="materialized")
         assert manifest_hash(manifest) == before
@@ -272,7 +272,7 @@ class TestRepair:
 
     def test_a_repair_can_be_undone_exactly(self) -> None:
         manifest = _manifest(
-            {"rows": {"pipeline": [*VERTICES, STEP], "infer_edges": False}},
+            {"intake": {"pipeline": [*VERTICES, STEP], "infer_edges": False}},
             edges=[FORWARD, INVERSE],
         )
         plan = plan_repair_inverses(manifest)
@@ -286,7 +286,7 @@ class TestSwitch:
     def test_materialized_to_native_withdraws_first_then_adds(self) -> None:
         manifest = _manifest(
             {
-                "rows": {
+                "intake": {
                     "pipeline": [
                         *VERTICES,
                         {"edge": {**STEP["edge"], "emit_inverse": True}},
@@ -313,7 +313,7 @@ class TestSwitch:
 
     def test_native_to_materialized(self) -> None:
         manifest = _manifest(
-            {"rows": {"pipeline": [*VERTICES, STEP]}},
+            {"intake": {"pipeline": [*VERTICES, STEP]}},
             flavor="tigergraph",
             native=["employed_by"],
         )
@@ -343,7 +343,7 @@ class TestWithdraw:
     ) -> None:
         flagged = {"edge": {**STEP["edge"], "emit_inverse": True}}
         manifest = _manifest(
-            {"rows": {"pipeline": [*VERTICES, flagged]}}, edges=[FORWARD, INVERSE]
+            {"intake": {"pipeline": [*VERTICES, flagged]}}, edges=[FORWARD, INVERSE]
         )
         plan = plan_withdraw_realization(manifest, ["employed_by"])
 

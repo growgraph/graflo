@@ -69,7 +69,9 @@ def _manifest(
                     },
                 },
             },
-            "ingestion_model": {"resources": [{"name": "rows", "pipeline": pipeline}]},
+            "ingestion_model": {
+                "resources": [{"name": "intake", "pipeline": pipeline}]
+            },
         }
     )
 
@@ -89,7 +91,7 @@ def _flags(manifest: GraphManifest) -> dict[str, bool]:
     }
 
 
-SET = {"op": "set_inverse_emission", "steps": {"rows": [{"step": 2}]}}
+SET = {"op": "set_inverse_emission", "steps": {"intake": [{"step": 2}]}}
 
 
 class TestSetInverseEmission:
@@ -106,13 +108,13 @@ class TestSetInverseEmission:
         already = {"edge": {**STEP["edge"], "emit_inverse": True}}
         manifest = _manifest([*VERTICES, already, STEP])
         op = SetInverseEmissionOp(
-            steps={"rows": [EdgeStepRef(step=2), EdgeStepRef(step=3)]}
+            steps={"intake": [EdgeStepRef(step=2), EdgeStepRef(step=3)]}
         )
         (undo,), blockers = invert_ops([op], manifest=manifest)
         assert blockers == []
         assert isinstance(undo, SetInverseEmissionOp)
         assert undo.enabled is False
-        assert [ref.step for ref in undo.steps["rows"]] == [3]
+        assert [ref.step for ref in undo.steps["intake"]] == [3]
 
     def test_a_link_and_a_nested_step_are_addressable(self) -> None:
         nested = {
@@ -123,7 +125,7 @@ class TestSetInverseEmission:
             _manifest([*VERTICES, nested]),
             {
                 "op": "set_inverse_emission",
-                "steps": {"rows": [{"at": [2], "step": 0, "link": 1}]},
+                "steps": {"intake": [{"at": [2], "step": 0, "link": 1}]},
             },
         )
         assert _flags(out) == {"2/0#link0": False, "2/0#link1": True}
@@ -150,14 +152,14 @@ class TestSetInverseEmission:
     ) -> None:
         with pytest.raises(ValueError, match=match) as refusal:
             _apply(_manifest([*VERTICES, STEP], **kwargs), SET)
-        assert str(refusal.value).startswith("set_inverse_emission: resource 'rows'")
+        assert str(refusal.value).startswith("set_inverse_emission: resource 'intake'")
 
     @pytest.mark.parametrize(
         ("steps", "match"),
         [
             ({"other": [{"step": 2}]}, "unknown resources"),
-            ({"rows": [{"step": 0}]}, "no edge step at 0"),
-            ({"rows": [{"step": 9}]}, "no edge step at 9"),
+            ({"intake": [{"step": 0}]}, "no edge step at 0"),
+            ({"intake": [{"step": 9}]}, "no edge step at 9"),
         ],
     )
     def test_an_address_that_names_no_edge_step_is_refused(
@@ -172,12 +174,12 @@ class TestSetInverseEmission:
     def test_the_same_step_twice_is_refused(self) -> None:
         with pytest.raises(ValueError, match="must be unique"):
             SetInverseEmissionOp(
-                steps={"rows": [EdgeStepRef(step=2), EdgeStepRef(step=2)]}
+                steps={"intake": [EdgeStepRef(step=2), EdgeStepRef(step=2)]}
             )
 
     def test_it_reaches_ingestion_and_claims_one_slot_per_resource(self) -> None:
         assert "set_inverse_emission" in INGESTION_REWRITING_OPS
-        assert op_slots(op_from_dict(SET)) == {("resource", "rows")}
+        assert op_slots(op_from_dict(SET)) == {("resource", "intake")}
 
 
 class TestTheFlagsFollowTheSchema:
@@ -232,7 +234,7 @@ class TestTheFlagsFollowTheSchema:
                 _manifest([*VERTICES, flagged]),
                 {"op": "retract_edge_inverses", "relations": ["employs"]},
             )
-        assert "rows:2" in str(refusal.value)
+        assert "intake:2" in str(refusal.value)
 
     def test_clearing_the_flag_first_lets_the_retraction_through(self) -> None:
         flagged = {"edge": {**STEP["edge"], "emit_inverse": True}}

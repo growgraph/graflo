@@ -25,7 +25,7 @@ the reader fetches ahead of processing, which keeps source reads overlapped
 while bounding memory. `max_in_flight_batches` says how many batches are cast
 at once. Their writes run in the order the source yields the batches, whatever
 order the casts finish in, so an element that repeats across batches keeps
-its later row's values, as in a bulk run.
+its later record's values, as in a bulk run.
 
 Resources never overlap. They run in the order the manifest declares them,
 and each one finishes before the next starts, because a later resource may

@@ -606,7 +606,7 @@ class EdgeEndpointMatchOptionsConfig(ConfigBaseModel):
     identity instead lets an edge-only source reference endpoints by a business
     key. The choice is per endpoint, so source and target may differ.
 
-    An endpoint filled by a ``vertex_router`` role takes rows of several
+    An endpoint filled by a ``vertex_router`` role takes records of several
     classes, which need not share a secondary identity. The per-class form,
     ``{Class: selector}``, names one per class; a class it does not name is
     matched on its primary identity.
@@ -806,7 +806,7 @@ class EdgeActorConfig(EdgeEndpointMatchOptionsConfig):
 
     **Multi-link mode** (``links`` list): declare a list of :class:`EdgeLinkConfig` items.
     Each item emits one edge intent per document, allowing a single pipeline step to produce
-    multiple relationship types from one flat row.  Mutually exclusive with all top-level
+    multiple relationship types from one flat record.  Mutually exclusive with all top-level
     source/target fields.
     """
 
@@ -859,7 +859,7 @@ class EdgeActorConfig(EdgeEndpointMatchOptionsConfig):
         description=(
             "Multi-intent list. When set, each item emits one edge intent per document. "
             "Mutually exclusive with all top-level source/target/role fields. "
-            "Use when a single flat row encodes multiple relationships."
+            "Use when a single flat record encodes multiple relationships."
         ),
     )
     relation_map: dict[str, str] | None = PydanticField(
@@ -1152,7 +1152,7 @@ class VertexRouterActorConfig(VertexExtractionOptionsConfig):
             "The classes the router may produce: a value that resolves, after "
             "type_map, to any other class is skipped. Unset, the router may "
             "produce any class the schema declares. type_map_only restricts the "
-            "raw values instead; with both set a row must pass both. A set, kept "
+            "raw values instead; with both set a record must pass both. A set, kept "
             "sorted."
         ),
     )
@@ -1161,7 +1161,7 @@ class VertexRouterActorConfig(VertexExtractionOptionsConfig):
         description=(
             "Routed documents used to locate existing vertices for edge endpoints "
             "but never written -- the router counterpart of a vertex step's "
-            "lookup_only. True covers every class the router sends a row to; a "
+            "lookup_only. True covers every class the router sends a record to; a "
             "list covers only those classes, and the rest are written as usual."
         ),
     )
@@ -1169,7 +1169,7 @@ class VertexRouterActorConfig(VertexExtractionOptionsConfig):
     find: dict[VertexName, str] | None = PydanticField(
         default=None,
         description=(
-            "Per class, the name of a secondary identity: rows routed to that "
+            "Per class, the name of a secondary identity: records routed to that "
             "class are written onto the existing vertex found by that identity, "
             "never creating one -- the router counterpart of a vertex step's "
             "find. With lookup_only covering the class they are a reference by "
@@ -1178,13 +1178,13 @@ class VertexRouterActorConfig(VertexExtractionOptionsConfig):
     )
 
     def looks_up(self, vertex: VertexName) -> bool:
-        """Whether rows routed to *vertex* are only looked up, never written."""
+        """Whether records routed to *vertex* are only looked up, never written."""
         if isinstance(self.lookup_only, list):
             return vertex in self.lookup_only
         return self.lookup_only
 
     def find_for(self, vertex: VertexName) -> str | None:
-        """The secondary identity rows routed to *vertex* are found by, if any."""
+        """The secondary identity records routed to *vertex* are found by, if any."""
         return (self.find or {}).get(vertex)
 
     def admits(self, vertex: VertexName) -> bool:

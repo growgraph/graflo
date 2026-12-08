@@ -90,6 +90,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and merges three ways.
 - `remove_vertices` drops the edge specs of the edges its cascade removes instead of being
   refused on them.
+- A three-way merge no longer applies cleanly, in an order-dependent way, a pair of changes where
+  one refuses or rewrites what the other adds:
+  - a native inverse beside the removal of its relation's edges;
+  - `canonicalize` beside the removal of a relation it maps;
+  - a field rename beside a new resource casting the type;
+  - `replace_identity … pin_to_retired` beside a new edge step onto the type;
+  - edge-property and field renames or removals beside the pipelines they rewrite.
+- A cascade reaches a resource exactly when the op disturbs what the resource's pipeline reads.
+  Adding a field to a type now conflicts with adding or replacing a resource that casts the type.
 
 ## [1.30.0]
 

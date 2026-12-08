@@ -55,7 +55,7 @@ def _manifest(pipeline: list[dict] | None = None) -> GraphManifest:
     }
     if pipeline is not None:
         payload["ingestion_model"] = {
-            "resources": [{"name": "rows", "pipeline": pipeline}]
+            "resources": [{"name": "intake", "pipeline": pipeline}]
         }
     return GraphManifest.from_dict(payload)
 

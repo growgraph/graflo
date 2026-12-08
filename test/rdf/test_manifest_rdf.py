@@ -958,7 +958,7 @@ def test_round_trip_preserves_a_step_that_mirrors_its_inverse() -> None:
     payload["ingestion_model"] = {
         "resources": [
             {
-                "name": "rows",
+                "name": "intake",
                 "pipeline": [
                     {"vertex": "person"},
                     {"vertex": "institution"},

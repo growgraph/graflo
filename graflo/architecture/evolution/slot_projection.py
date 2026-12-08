@@ -299,7 +299,9 @@ def slot_contents(manifest: GraphManifest) -> dict[Slot, SlotContent]:
     if manifest.ingestion_model is not None:
         for resource in manifest.ingestion_model.resources:
             out.put(
-                resource_slot(resource.name), _dump(resource), _pipeline_reads(resource)
+                resource_slot(resource.name),
+                _dump(resource),
+                _pipeline_reads(resource, manifest),
             )
         out.put(
             INGESTION,
