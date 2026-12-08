@@ -16,7 +16,9 @@ Adding an op: its model in ``ops/<family>.py``, its laws and one
 from __future__ import annotations
 
 import typing
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -159,6 +161,77 @@ def find_laws(op: Any) -> OpLaws | None:
     return _REGISTRY.get(type(op))
 
 
+#: Whether :func:`apply_op` checks each op against its footprint.
+_CHECKING: ContextVar[bool] = ContextVar("graflo_footprint_checking", default=False)
+
+
+class FootprintError(RuntimeError):
+    """An op changed a resource or the bindings outside its declared footprint.
+
+    A defect in the op's laws, not in the op: a merge takes the op as
+    independent of an edit there, so the merged result would depend on order.
+    """
+
+
+@contextmanager
+def checking_footprints() -> Generator[None]:
+    """Within the block, :func:`apply_op` checks every op against its footprint."""
+    token = _CHECKING.set(True)
+    try:
+        yield
+    finally:
+        _CHECKING.reset(token)
+
+
+def apply_op(target: GraphManifest, op: Any) -> None:
+    """Apply *op* to *target* in place, by its laws.
+
+    Under :func:`checking_footprints`, the op's cascade must keep to its
+    footprint (:func:`..footprint.op_slots`, taken on *target* before the
+    op): every resource, resource name and the bindings it does not cover come
+    through unchanged.
+
+    Raises:
+        TypeError: for an object that is not an op of the vocabulary.
+        FootprintError: under checking, for a change the footprint misses.
+    """
+    from ..footprint import covers, describe_slot, op_slots
+
+    laws = laws_for(op)
+    if not _CHECKING.get():
+        laws.apply(target, op)
+        return
+    writes = op_slots(op, target)
+    before = _cascade_parts(target)
+    laws.apply(target, op)
+    after = _cascade_parts(target)
+    leaked = sorted(
+        slot
+        for slot in before.keys() | after.keys()
+        if before.get(slot) != after.get(slot)
+        and not any(covers(write, slot) for write in writes)
+    )
+    if leaked:
+        raise FootprintError(
+            f"{laws.kind} changed what its footprint does not declare: "
+            + ", ".join(describe_slot(slot) for slot in leaked)
+        )
+
+
+def _cascade_parts(target: GraphManifest) -> dict[Slot, Any]:
+    """What a cascade may rewrite in *target*, by slot: resources, their names, bindings."""
+    from ..footprint import resource_name_slot, resource_slot
+
+    parts: dict[Slot, Any] = {}
+    if target.ingestion_model is not None:
+        for resource in target.ingestion_model.resources:
+            parts[resource_slot(resource.name)] = resource.to_minimal_canonical_dict()
+            parts[resource_name_slot(resource.name)] = True
+    if target.bindings is not None:
+        parts[("bindings",)] = target.bindings.to_minimal_canonical_dict()
+    return parts
+
+
 def _check_total() -> None:
     """Refuse a registry that misses an op of the vocabulary or names another."""
     models = set(op_models())
@@ -189,8 +262,11 @@ from . import (  # noqa: F401 - imported for their registrations
 _check_total()
 
 __all__ = [
+    "FootprintError",
     "OpLaws",
     "SplitShape",
+    "apply_op",
+    "checking_footprints",
     "find_laws",
     "laws_for",
     "op_kind",

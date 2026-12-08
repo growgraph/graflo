@@ -187,6 +187,7 @@ _LAZY_MODULES: dict[str, tuple[str, ...]] = {
         "VertexSide",
         "compare_schemas",
     ),
+    "laws": ("FootprintError",),
     "preview": ("preview_merge",),
     "aspects": ("plan_lift",),
     # Derived from the op laws, so resolved on first use, not with the models.

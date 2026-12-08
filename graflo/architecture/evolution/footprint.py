@@ -439,6 +439,10 @@ def _edge_intent_reads(view: Any, edge_config: Any) -> set[Slot]:
     """What one edge intent (a step, or a link of one) matches and writes on."""
     reads: set[Slot] = set()
     payload = view.payload
+    written = view.relations_written()
+    if written is None:
+        # It writes whatever relation a record names, present or added later.
+        reads.add(("relation",))
     for endpoint, selector in (
         (view.source, payload.source_match),
         (view.target, payload.target_match),
@@ -455,7 +459,7 @@ def _edge_intent_reads(view: Any, edge_config: Any) -> set[Slot]:
         }
     if view.source is None or view.target is None:
         return reads
-    for relation in view.relations_written() or set():
+    for relation in written or set():
         reads.add(edge_slot(view.source, view.target, relation))
         inverse = edge_config.inverse_of(relation) if edge_config else None
         if view.emit_inverse and inverse is not None:

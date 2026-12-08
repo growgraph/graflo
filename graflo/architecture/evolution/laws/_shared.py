@@ -773,6 +773,30 @@ def _cascading(fn: WriteFn) -> WriteFn:
     return with_cascade
 
 
+def _pruning(fn: WriteFn) -> WriteFn:
+    """Extend a removal's cascading write footprint with what source pruning drops.
+
+    A removal drops the resources and connector requests whose reach it empties
+    (:func:`..source_pruning.prune_sources_for_removed`), judged on what a
+    pipeline can write, not on the steps it names: a router routing by a field
+    loses its resource once every class goes. So any resource the cascade
+    reaches may go, its name and the bindings wiring it with it.
+    """
+
+    @functools.wraps(fn)
+    def with_pruning(op: Any, base: GraphManifest | None) -> set[Slot]:
+        written = fn(op, base)
+        reached = {
+            slot[1] for slot in written if len(slot) == 2 and slot[0] == "resource"
+        }
+        slots = {resource_name_slot(name) for name in reached}
+        if base is not None and _bindings_wire(base, reached):
+            slots.add(("bindings",))
+        return written | slots
+
+    return with_pruning
+
+
 def _hierarchy(base: GraphManifest | None) -> Hierarchy | None:
     schema = base.graph_schema if base is not None else None
     return Hierarchy.of(schema.core_schema) if schema is not None else None

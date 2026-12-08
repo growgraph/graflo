@@ -78,6 +78,7 @@ from ._shared import (
     _drop_dead_resources,
     _edge_id_from_resource_spec,
     _flip,
+    _pruning,
     _refuse_folding_renames,
     _refuse_redeclaration,
     _relations_of,
@@ -718,6 +719,7 @@ def _add_vertices_writes(
     return {vertex_slot(v.name) for v in op.vertices}
 
 
+@_pruning
 @_cascading
 def _remove_vertices_writes(
     op: ops.RemoveVerticesOp, base: GraphManifest | None

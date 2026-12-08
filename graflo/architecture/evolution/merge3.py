@@ -477,6 +477,7 @@ def merge_three_way(
             merged change set does not apply to *base*.
     """
     from .apply import apply_evolution
+    from .laws import FootprintError, checking_footprints
 
     resolved: dict[Slot, ConflictResolution] = {
         resolution.slot_key: resolution for resolution in (resolutions or [])
@@ -667,10 +668,15 @@ def merge_three_way(
             ops=[], conflicts=[], warnings=warnings, merged_hash=manifest_hash(base)
         )
 
+    # Checked: an op changing what its footprint misses would make this result
+    # depend on the order the sides were taken in.
     try:
-        merged = apply_evolution(
-            base, merged_ops, bump_version=False, finish_init=False
-        )
+        with checking_footprints():
+            merged = apply_evolution(
+                base, merged_ops, bump_version=False, finish_init=False
+            )
+    except FootprintError:
+        raise
     except Exception as exc:
         raise MergeError(
             "the merged change set does not apply to the base: "

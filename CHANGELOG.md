@@ -99,6 +99,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - edge-property and field renames or removals beside the pipelines they rewrite.
 - A cascade reaches a resource exactly when the op disturbs what the resource's pipeline reads.
   Adding a field to a type now conflicts with adding or replacing a resource that casts the type.
+- Removing a type or an edge declares the resources and bindings its source pruning may drop, so it conflicts with a bindings edit for a resource it reaches.
+- An edge step that takes its relation from the data depends on every relation: any relation change conflicts with adding or editing its resource.
+- A three-way merge raises `FootprintError` when an op changes a resource or the bindings outside its declared footprint, instead of returning an order-dependent result.
 
 ## [1.30.0]
 

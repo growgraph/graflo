@@ -80,6 +80,7 @@ from ._shared import (
     _edges,
     _flip,
     _per_edge_reads,
+    _pruning,
     _refuse_folding_renames,
     _refuse_redeclaration,
     _relation_endpoints,
@@ -571,6 +572,7 @@ def _set_edge_directed_writes(
     return {(*edge_slot(*entry.edge_id()), "directed") for entry in op.edges}
 
 
+@_pruning
 @_cascading
 def _remove_edges_writes(
     op: ops.RemoveEdgesOp, base: GraphManifest | None

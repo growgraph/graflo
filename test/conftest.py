@@ -12,6 +12,7 @@ from suthing import FileHandle, diff
 
 from graflo.architecture.contract.bindings import Bindings, FileConnector
 from graflo.architecture.contract.manifest import GraphManifest
+from graflo.architecture.evolution.laws import checking_footprints
 from graflo.architecture.util import cast_graph_name_to_triple
 from graflo.util.misc import sorted_dicts
 from test.hypothesis_budget import disable_local_constants, register_profiles
@@ -112,6 +113,13 @@ def _group_live_service_files(items) -> None:
         relative = path.relative_to(root)
         if relative.parts[0] in _LIVE_SERVICE_DIRS:
             item.add_marker(pytest.mark.xdist_group(relative.as_posix()))
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _footprints_checked():
+    """Every op applied in a test keeps its cascade to its declared footprint."""
+    with checking_footprints():
+        yield
 
 
 @pytest.fixture(scope="session", autouse=True)

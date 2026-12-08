@@ -404,12 +404,11 @@ def _rebuild_ingestion_with_pipeline_rewrite(
 
 def _dispatch_op(manifest: GraphManifest, op: Any) -> None:
     """Dispatch a single evolution op to its in-place apply function (its laws)."""
-    from .laws import find_laws
+    from .laws import apply_op, find_laws
 
-    laws = find_laws(op)
-    if laws is None:
+    if find_laws(op) is None:
         raise TypeError(f"Unsupported evolution op: {type(op)!r}")
-    laws.apply(manifest, op)
+    apply_op(manifest, op)
 
 
 def _inverse_advisories(manifest: GraphManifest) -> list[InverseFinding]:

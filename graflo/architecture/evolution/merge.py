@@ -123,9 +123,9 @@ logger = logging.getLogger(__name__)
 
 def _apply_op(manifest: GraphManifest, op: Any) -> None:
     """Apply *op* to *manifest* in place, by its laws, with no refusal wrapping."""
-    from .laws import laws_for
+    from .laws import apply_op
 
-    laws_for(op).apply(manifest, op)
+    apply_op(manifest, op)
 
 
 _RIGHT_PREFIX = "r_"
