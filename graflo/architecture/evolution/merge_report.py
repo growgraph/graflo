@@ -123,11 +123,14 @@ def _names_class(step: ActorConfig, vertex: str) -> bool:
     A ``vertex_router`` names a class in its ``type_map`` targets, its
     ``vertex_types``, its ``find`` map or a ``lookup_only`` list. An open
     router reaches every declared class by pass-through, so counting that
-    reach would make it a writer of every class. Any other step names what it
-    produces.
+    reach would make it a writer of every class. One with ``lookup_only:
+    true`` writes none of them, so it names every class it admits, as a
+    referrer only. Any other step names what it produces.
     """
     if not isinstance(step, VertexRouterActorConfig):
         return True
+    if step.lookup_only is True:
+        return step.admits(vertex)
     lookup = step.lookup_only if isinstance(step.lookup_only, list) else []
     return (
         vertex in step.mapped_classes()

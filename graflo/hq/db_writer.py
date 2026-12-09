@@ -730,8 +730,8 @@ class DBWriter:
 
                 await asyncio.to_thread(_sync)
 
-        await asyncio.gather(
-            *[_push_one(vcol, data) for vcol, data in gc.vertices.items() if data]
+        await _gather_settled(
+            [_push_one(vcol, data) for vcol, data in gc.vertices.items() if data]
         )
 
     def _check_union(self, gc: GraphContainer, conn_conf: DBConfig) -> None:
@@ -889,7 +889,7 @@ class DBWriter:
         resolved = await _gather_settled(
             [_resolve_one(vcol, docs) for vcol, docs in gc.attached.items() if docs]
         )
-        await asyncio.gather(*[_upsert_one(*entry) for entry in resolved])
+        await _gather_settled([_upsert_one(*entry) for entry in resolved])
         return [line for *_, refused in resolved for line in refused]
 
     def _resolve_attached(

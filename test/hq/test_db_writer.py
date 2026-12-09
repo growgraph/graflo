@@ -970,6 +970,41 @@ class TestAttachVertices:
         stats = writer.stats.attached["pump"]
         assert (stats.attached, stats.written) == (2, 1)
 
+    @pytest.mark.parametrize("flavor", ["neo4j", "arango"])
+    def test_records_landing_on_one_hash_keyed_vertex_become_one_row(
+        self, monkeypatch, flavor
+    ):
+        schema = _pump_schema(flavor)
+        (identity,) = schema.core_schema.vertex_config.identity_fields("probe")
+        db = _AttachDB(
+            stored=[{identity: "h1", "serial": "S1"}, {identity: "h2", "serial": "S2"}]
+        )
+        gc = _attached(
+            [
+                {"serial": "S1", "owner": "ann"},
+                {"serial": "S2", "owner": "cy"},
+                {"serial": "S1", "owner": "bob"},
+            ],
+            vertex="probe",
+        )
+        conn_conf = (
+            ArangoConfig(uri="http://localhost:8529", username="root", password="x")
+            if flavor == "arango"
+            else None
+        )
+
+        writer = _attach_write(
+            monkeypatch, gc, db, schema=schema, conn_conf=conn_conf, resource_name=None
+        )
+
+        (call,) = db.upserts
+        assert [(d[identity], d["owner"]) for d in call["docs"]] == [
+            ("h1", "bob"),
+            ("h2", "cy"),
+        ]
+        stats = writer.stats.attached["probe"]
+        assert (stats.attached, stats.written) == (3, 2)
+
     def test_a_match_without_a_primary_identity_is_unmatched(self, monkeypatch):
         db = _AttachDB(stored=[{"serial": "S1"}])
 
@@ -1776,3 +1811,55 @@ class TestWriteGuard:
                 conn_conf=NebulaConfig(uri="http://localhost:9669"),
             )
         assert db.upserts == [] and db.edge_inserts == [] and db.guards == []
+
+
+class _FailsOneClassDB(_AttachDB):
+    """Fails the upsert of *failing* at once; any other class's ends after a pause."""
+
+    def __init__(self, failing: str, stored: list[dict] | None = None) -> None:
+        super().__init__(stored)
+        self.failing = failing
+        self.finished: list[str] = []
+
+    def upsert_docs_batch(self, docs, class_name, match_keys, **kwargs):
+        import time
+
+        if class_name == self.failing:
+            raise RuntimeError(f"{class_name} write failed")
+        time.sleep(0.1)
+        self.finished.append(class_name)
+
+
+def test_a_failed_vertex_write_surfaces_only_once_its_siblings_end(monkeypatch):
+    """A thread cannot be cancelled: the error waits for the other writes."""
+    db = _FailsOneClassDB("a")
+    writer = _two_relation_writer(max_concurrent=2)
+    monkeypatch.setattr("graflo.hq.db_writer.ConnectionManager", _manager_for(db))
+    gc = GraphContainer(
+        vertices={"a": [{"id": "1"}], "b": [{"id": "2"}]}, edges={}, linear=[]
+    )
+
+    async def finished_when_it_surfaces() -> list[str]:
+        with pytest.raises(RuntimeError, match="a write failed"):
+            await writer._push_vertices(gc, _NEO4J)
+        return list(db.finished)
+
+    assert asyncio.run(finished_when_it_surfaces()) == ["b"]
+
+
+def test_a_failed_attach_write_surfaces_only_once_its_siblings_end(monkeypatch):
+    db = _FailsOneClassDB("pump", stored=[{"id": "c0", "serial": "S1", "name": "p0"}])
+    gc = GraphContainer(
+        vertices={},
+        edges={},
+        attached={
+            "pump": [{"serial": "S1", "owner": "ann"}],
+            "probe": [{"serial": "S1", "owner": "ann"}],
+        },
+        attached_by={"pump": "by_serial", "probe": "by_serial"},
+    )
+
+    with pytest.raises(RuntimeError, match="pump write failed"):
+        _attach_write(monkeypatch, gc, db)
+
+    assert db.finished == ["probe"]

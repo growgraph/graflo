@@ -457,3 +457,29 @@ class TestARecordedDeclarationStillLoads:
 
         assert op.origins is None
         assert "origins" not in op.to_dict(skip_defaults=True)
+
+
+class TestMapsBesideTheOp:
+    def test_maps_given_beside_the_op_are_recorded_with_it(self) -> None:
+        from graflo.architecture.evolution.equivalence import Side
+        from graflo.architecture.evolution.ops import CanonicalMap
+
+        left, right = _manifest("Machine"), _manifest("Reading")
+        maps: list[tuple[Side, CanonicalMap]] = [
+            ("left", CanonicalMap(vertices={"Machine": "Asset"}))
+        ]
+        merged = merge_manifests(
+            left, right, MergeManifestsOp(), bump_version=False, canonical_maps=maps
+        )
+
+        recipe = build_merge_recipe(
+            left, right, MergeManifestsOp(), canonical_maps=maps
+        )
+
+        replayed = _replay(recipe.equivalences, left, right)
+        assert replayed.graph_schema is not None and merged.graph_schema is not None
+        assert (
+            replayed.graph_schema.core_schema.to_dict()
+            == merged.graph_schema.core_schema.to_dict()
+        )
+        assert left_relabel_ops(left, right, recipe) != []

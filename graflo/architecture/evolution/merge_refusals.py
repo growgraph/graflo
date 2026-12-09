@@ -23,6 +23,7 @@ from graflo.onto import DBType
 from .canonical import ClusterResolution, SideMaps
 from .db_profile import _merge_declared_scalar
 from .equivalence import Cluster, ClusterIndex, Side, subject
+from .merge_core import is_positional_secondary_name
 from .merge_errors import MergeIdentityError
 from .naming_graph import key_space_name_problem
 from .ops import MergeManifestsOp, VertexEquivalence
@@ -212,7 +213,7 @@ def _demoted_key_plans(
     plans: list[DemotedKeyPlan] = []
     for cluster in resolution.index.vertices:
         members: list[tuple[Side, str, tuple[str, ...], tuple[str, ...]]] = []
-        authored: dict[str, tuple[str, ...]] = {}
+        declared: list[tuple[str | None, tuple[str, ...]]] = []
         for side, schema in (("left", left), ("right", right)):
             if schema is None:
                 continue
@@ -226,11 +227,10 @@ def _demoted_key_plans(
                 if member not in vertex_config.vertex_set:
                     continue
                 rename = renames.get(member, {})
-                for entry in vertex_config[member].secondary_identities:
-                    if entry.name is not None:
-                        authored.setdefault(
-                            entry.name, tuple(rename.get(f, f) for f in entry.fields)
-                        )
+                declared.extend(
+                    (entry.name, tuple(rename.get(f, f) for f in entry.fields))
+                    for entry in vertex_config[member].secondary_identities
+                )
         if members:
             plans.append(
                 plan_demoted_key_names(
@@ -238,10 +238,33 @@ def _demoted_key_plans(
                     members,
                     resolution.key_spaces,
                     resolution.origins,
-                    authored,
+                    _merged_secondary_names(declared),
                 )
             )
     return plans
+
+
+def _merged_secondary_names(
+    declared: Sequence[tuple[str | None, tuple[str, ...]]],
+) -> dict[str, tuple[str, ...]]:
+    """The merged class's secondaries by name, from its members' in member order.
+
+    As the merge unions them: one entry per field set, in order of first
+    declaration, a declared name winning over a positional one; positional
+    names (``secondary_<n>``) are given again by position in that union, so
+    two members' ``secondary_0`` over different fields are two secondaries.
+    """
+    by_fields: dict[frozenset[str], tuple[str | None, tuple[str, ...]]] = {}
+    for name, fields in declared:
+        if is_positional_secondary_name(name):
+            name = None
+        prior = by_fields.get(frozenset(fields))
+        if prior is None or (prior[0] is None and name is not None):
+            by_fields[frozenset(fields)] = (name, fields)
+    return {
+        name if name is not None else f"secondary_{position}": fields
+        for position, (name, fields) in enumerate(by_fields.values())
+    }
 
 
 def demoted_key_refusals(

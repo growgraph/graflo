@@ -70,6 +70,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 import suthing
@@ -105,6 +106,7 @@ from .hashing import manifest_hash
 from .ops import ManifestOp
 
 if TYPE_CHECKING:
+    from .equivalence import Side
     from .laws import Joined, SplitShape
 
 logger = logging.getLogger(__name__)
@@ -830,6 +832,8 @@ def build_merge_recipe(
     left: GraphManifest,
     right: GraphManifest,
     op: ops.MergeManifestsOp,
+    *,
+    canonical_maps: Sequence[tuple[Side, ops.CanonicalMap]] = (),
 ) -> MergeRecipe:
     """Record how a merge was *declared*, addressed by content.
 
@@ -848,8 +852,14 @@ def build_merge_recipe(
     When the union names a demoted key by a side's origin, the resolved ``origins`` are recorded with the op, so a re-merge
     names them alike after a parent's schema is renamed. Otherwise the op is
     recorded as given.
+
+    *canonical_maps* are the ``(side, map)`` pairs the merge was given beside
+    the op; they are folded into the recorded op.
     """
+    from .canonical import with_side_maps
     from .naming_graph import build_naming, merge_origins
+
+    op = with_side_maps(op, canonical_maps)
 
     resolution = build_naming(
         op, left=left.model_copy(deep=True), right=right.model_copy(deep=True)

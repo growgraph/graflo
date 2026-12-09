@@ -658,6 +658,22 @@ class ClusterResolution:
     ] = field(default_factory=dict)
 
 
+def with_side_maps(
+    op: MergeManifestsOp, extra: Sequence[tuple[Side, CanonicalMap]]
+) -> MergeManifestsOp:
+    """*op* with *extra* folded into its ``canonical_maps``, as the merge folds them.
+
+    The op alone then declares the merge :func:`fold_declared_maps` resolves
+    from *op* and *extra*.
+    """
+    if not extra:
+        return op
+    maps = dict(op.canonical_maps)
+    for side, cm in extra:
+        maps[side] = compose_canonical_maps(maps.get(side, CanonicalMap()), cm)
+    return op.model_copy(update={"canonical_maps": maps})
+
+
 def fold_declared_maps(
     op: MergeManifestsOp, extra: Sequence[tuple[Side, CanonicalMap]]
 ) -> DeclaredMaps:

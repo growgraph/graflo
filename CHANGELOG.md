@@ -103,6 +103,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fusing documents whose identity value is a list or a mapping no longer raises `TypeError`.
 - A step model refusing while its resource initialises names the resource in a note.
 - Postgres fuses `True` and `"true"` as one key, as its TEXT key column holds them.
+- After a merge, a resource whose open router is `lookup_only: true` runs after the resources
+  writing the classes it looks up.
+- When one vertex or attached-record write fails, the error surfaces only once the other writes
+  of the batch have ended, as it already did for edges.
+- The merge preview names the members' unnamed secondary identities as the merge does, so two
+  members' `secondary_0` over different fields no longer hide one another.
+- `build_merge_recipe` takes the `canonical_maps` the merge was given beside the op and records
+  them in the op.
 - An edge step naming an endpoint by role writes the edge's declared properties, keeps its own
   `match_*` / `exclude_*`, and finds a role filled inside a nested `descend`, as the static form
   does. Inferring edges from a list to role-placed vertices no longer raises `KeyError`.

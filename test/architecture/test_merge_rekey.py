@@ -2241,7 +2241,30 @@ class TestOriginNaming:
         assert excinfo.value.check == "identifier"
         assert f"'{origin}__x_id'" in str(excinfo.value)
         assert "66 bytes" in str(excinfo.value)
+        assert "set a shorter `origins.left`" in str(excinfo.value)
         assert excinfo.value.subjects == ("merged:Z",)
+
+    def test_a_key_space_too_long_for_postgres_names_key_spaces(self) -> None:
+        """The refusal points at what named the key space: here ``key_spaces``."""
+        space = "k" * 60
+        with pytest.raises(MergeIdentityError, match="63") as excinfo:
+            merge_manifests(
+                _on_postgres(_side_a()),
+                _side_b(),
+                MergeManifestsOp(
+                    vertex_equivalences=[
+                        _rekey(
+                            accept=accept_of("self-relation"),
+                            key_spaces={"left": {"X": space}},
+                        )
+                    ]
+                ),
+                bump_version=False,
+            )
+        assert excinfo.value.check == "identifier"
+        assert f"'{space}__x_id'" in str(excinfo.value)
+        assert "`key_spaces` name for the member" in str(excinfo.value)
+        assert "origins" not in str(excinfo.value)
 
     def test_a_demoted_key_name_too_long_for_postgres_is_found_by_preview(
         self,
