@@ -311,15 +311,18 @@ def slot_contents(manifest: GraphManifest) -> dict[Slot, SlotContent]:
     if manifest.ingestion_model is not None:
         for resource in manifest.ingestion_model.resources:
             out.put(resource_slot(resource.name), _dump(resource), reads(resource, ctx))
-        out.put(
-            INGESTION,
-            _without(_dump(manifest.ingestion_model), "resources"),
-            reads(
-                manifest.ingestion_model,
-                ctx,
-                fields=_other_fields(manifest.ingestion_model, "resources"),
-            ),
-        )
+        # Absent when empty: a block exists exactly when it holds something,
+        # so a block of resources alone says nothing they do not.
+        if rest := _without(_dump(manifest.ingestion_model), "resources"):
+            out.put(
+                INGESTION,
+                rest,
+                reads(
+                    manifest.ingestion_model,
+                    ctx,
+                    fields=_other_fields(manifest.ingestion_model, "resources"),
+                ),
+            )
     return out.result()
 
 

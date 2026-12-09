@@ -358,7 +358,11 @@ def apply_reorder_resources(manifest: GraphManifest, op: ReorderResourcesOp) -> 
 
 
 def apply_remove_resources(manifest: GraphManifest, op: RemoveResourcesOp) -> None:
-    """Drop resources and the ``resource_connector`` entries that wired them."""
+    """Drop resources and the ``resource_connector`` entries that wired them.
+
+    Removing the last resource drops the block unless it holds transforms or
+    settings.
+    """
     from ..apply import prune_bindings_for_resources
 
     im = manifest.ingestion_model

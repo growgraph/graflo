@@ -40,6 +40,7 @@ from ..project import compute_projection
 from ..refusal_subjects import names
 from ..refusal_subjects import names as name_subjects
 from ..sanitize import assign_physical_names
+from ..transform_liveness import prune_manifest_transforms
 from . import register
 from ._shared import _native_inverse_reads, apply_remove_edge_ids
 from .vertices import apply_remove_vertices
@@ -68,19 +69,14 @@ def _apply_keep_resources(manifest: GraphManifest, allowed: set[str]) -> None:
         manifest.ingestion_model.to_dict(skip_defaults=False)
     )
     prune_bindings_for_resources(manifest, present - allowed)
-    if not manifest.ingestion_model.resources:
-        raise OpRefusal(
-            "project_manifest would leave ingestion_model.resources empty; aborting.",
-            check="not-applicable",
-            subjects=("ingestion_model",),
-        )
 
 
 def apply_project_manifest(manifest: GraphManifest, op: ProjectManifestOp) -> None:
     """Project manifest to surviving vertices/edges with consistent cascade.
 
     A resource the cascade shortened is kept trimmed, with a warning naming it,
-    or dropped under ``partial_resources="drop"``.
+    or dropped under ``partial_resources="drop"``. Transforms whose output no
+    kept step reads are dropped.
     """
     from ..canonicalize import canonical_payload
 
@@ -118,6 +114,7 @@ def apply_project_manifest(manifest: GraphManifest, op: ProjectManifestOp) -> No
         )
     if allowed != set(present):
         _apply_keep_resources(manifest, allowed)
+    prune_manifest_transforms(manifest)
 
 
 def apply_sanitize(manifest: GraphManifest, op: SanitizeOp) -> None:

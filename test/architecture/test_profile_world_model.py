@@ -397,7 +397,9 @@ def test_a_data_driven_relation_cannot_be_checked_statically():
 def test_a_manifest_with_no_schema_reports_not_applicable_not_six_passes():
     config = {
         "metadata": {"name": "bindings-only"},
-        "ingestion_model": {"resources": []},
+        "ingestion_model": {
+            "resources": [{"name": "people", "pipeline": [{"vertex": "person"}]}]
+        },
     }
     report = check_manifest_config(config)
     grounded = _assertion(report, "grounded-types")

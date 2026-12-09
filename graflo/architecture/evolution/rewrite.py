@@ -29,7 +29,9 @@ from graflo.architecture.contract.ingestion.steps import (
     VertexActorConfig,
     VertexRouterActorConfig,
 )
+from graflo.architecture.graph_types.index_config import Weight
 from graflo.architecture.refusal import OpRefusal
+from graflo.architecture.schema.vertex import Field
 
 from .pipeline_fold import Scope, StepResult, fold_pipeline, revised
 from .references import Context, Kind, renamed
@@ -64,9 +66,9 @@ def _with_links(
 
 
 def rewrite_vertex_weights_vertex_field_names(
-    weights: Sequence[Any],
+    weights: Sequence[Weight],
     renames_by_vertex: dict[str, dict[str, str]],
-) -> list[dict[str, Any]]:
+) -> list[Weight]:
     """Rewrite :class:`~graflo.architecture.graph_types.Weight` references to vertex fields.
 
     Each weight's ``name`` selects the logical vertex whose ``renames_by_vertex[name]``
@@ -80,13 +82,8 @@ def rewrite_vertex_weights_vertex_field_names(
     already uses that key, in which case it cannot name a second attribute and the
     ``fields`` entry is renamed instead (with a warning).
     """
-    from graflo.architecture.graph_types import Weight
-
-    if not weights:
-        return []
-    out: list[dict[str, Any]] = []
-    for raw in weights:
-        w = Weight.model_validate(raw)
+    out: list[Weight] = []
+    for w in weights:
         per = {}
         vn = w.name
         if isinstance(vn, str) and vn in renames_by_vertex:
@@ -117,10 +114,8 @@ def rewrite_vertex_weights_vertex_field_names(
                     )
                     new_fields.append(per[fname])
             new_filter = {_remap_obs_key(k): v for k, v in dict(w.filter).items()}
-            w = w.model_copy(
-                update={"fields": new_fields, "map": new_map, "filter": new_filter}
-            )
-        out.append(w.to_dict(skip_defaults=False))
+            w = revised(w, fields=new_fields, map=new_map, filter=new_filter)
+        out.append(w)
     return out
 
 
@@ -1183,29 +1178,17 @@ def rewrite_vertex_field_names_in_pipeline(
     )
 
 
-def _weight_without(entry: Any, removals: dict[str, set[str]]) -> Any:
-    """One ``vertex_weights`` entry without the fields of its vertex in *removals*."""
-    if not isinstance(entry, dict):
-        return entry
-    name = entry.get("name")
-    removed = removals.get(name, set()) if isinstance(name, str) else set()
+def weight_without(weight: Weight, removals: Mapping[str, Collection[str]]) -> Weight:
+    """*weight* without the fields of its vertex in *removals*."""
+    removed = removals.get(weight.name, ()) if weight.name is not None else ()
     if not removed:
-        return dict(entry)
-    rewritten = dict(entry)
-    fields = rewritten.get("fields")
-    if isinstance(fields, list):
-        rewritten["fields"] = [
-            f for f in fields if not (isinstance(f, str) and f in removed)
-        ]
-    for key in ("map", "filter"):
-        payload = rewritten.get(key)
-        if isinstance(payload, dict):
-            rewritten[key] = {
-                k: v
-                for k, v in payload.items()
-                if not (isinstance(k, str) and k in removed)
-            }
-    return rewritten
+        return weight
+    return revised(
+        weight,
+        fields=[f for f in weight.fields if f not in removed],
+        map={k: v for k, v in weight.map.items() if k not in removed},
+        filter={k: v for k, v in weight.filter.items() if k not in removed},
+    )
 
 
 def rewrite_remove_vertex_properties_in_pipeline(
@@ -1219,6 +1202,8 @@ def rewrite_remove_vertex_properties_in_pipeline(
     A router stops mapping them for each class it reaches -- *declared* is the
     schema's classes, the ones an unbounded router reaches -- in that class's
     own ``vertex_from_map`` entry, so the classes sharing its ``from`` keep it.
+    Transforms are left alone: whether one still feeds a step is decided on the
+    whole level (:func:`~.transform_liveness.prune_dead_transforms`).
     """
     if not removals:
         return list(pipeline)
@@ -1234,7 +1219,6 @@ def rewrite_remove_vertex_properties_in_pipeline(
         return drop
 
     router_rewrites = {v: without(fields) for v, fields in removals.items() if fields}
-    blocked_fields = set().union(*removals.values())
 
     def rewrite(step: ActorConfig, _scope: Scope) -> StepResult:
         if isinstance(step, VertexRouterActorConfig):
@@ -1255,22 +1239,11 @@ def rewrite_remove_vertex_properties_in_pipeline(
                     key for key in step.keep_fields if key not in removed
                 ]
             return revised(step, **changes)
-        if isinstance(step, TransformActorConfig) and step.rename is not None:
-            return revised(
-                step,
-                rename={
-                    key: value
-                    for key, value in step.rename.items()
-                    if value not in blocked_fields
-                },
-            )
         if isinstance(step, EdgeActorConfig):
             return revised(
                 step,
                 vertex_weights=[
-                    _weight_without(entry, removals)
-                    for entry in step.vertex_weights
-                    if isinstance(entry, dict)
+                    weight_without(weight, removals) for weight in step.vertex_weights
                 ],
             )
         return step
@@ -1361,30 +1334,20 @@ def rewrite_remove_edge_ids_in_pipeline(
 
 
 def _rewrite_edge_properties(
-    properties: Sequence[Any],
+    properties: Sequence[Field],
     *,
     renames: dict[str, str],
     removals: set[str],
-) -> list[Any]:
+) -> list[Field]:
     """*properties* renamed, without the removed and the repeated names."""
-    rewritten: list[Any] = []
+    rewritten: list[Field] = []
     seen: set[str] = set()
     for prop in properties:
-        if isinstance(prop, str):
-            new_name = renames.get(prop, prop)
-            if new_name in removals or new_name in seen:
-                continue
-            seen.add(new_name)
-            rewritten.append(new_name)
+        new_name = renames.get(prop.name, prop.name)
+        if new_name in removals or new_name in seen:
             continue
-        if isinstance(prop, dict) and isinstance(prop.get("name"), str):
-            new_name = renames.get(prop["name"], prop["name"])
-            if new_name in removals or new_name in seen:
-                continue
-            seen.add(new_name)
-            rewritten.append({**prop, "name": new_name})
-            continue
-        rewritten.append(prop)
+        seen.add(new_name)
+        rewritten.append(revised(prop, name=new_name))
     return rewritten
 
 
@@ -1422,15 +1385,6 @@ def _payload_writes(
     return None
 
 
-def _declared_edge_property_names(properties: Sequence[Any]) -> set[str]:
-    return {
-        prop if isinstance(prop, str) else prop["name"]
-        for prop in properties
-        if isinstance(prop, str)
-        or (isinstance(prop, dict) and isinstance(prop.get("name"), str))
-    }
-
-
 def _per_edge_reach(
     step: EdgeActorConfig,
     by_edge: Mapping[tuple[str, str, str | None], Collection[str]],
@@ -1442,7 +1396,7 @@ def _per_edge_reach(
     than applied to, or withheld from, every edge it writes.
     """
     reached: list[tuple[str, str, str | None]] = []
-    declared = _declared_edge_property_names(step.properties)
+    declared = {prop.name for prop in step.properties}
     for edge_id, props in by_edge.items():
         writes = _payload_writes(step, edge_id)
         if writes:

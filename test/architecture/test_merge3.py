@@ -576,16 +576,34 @@ def test_a_gain_on_one_sibling_edge_survives_a_merge() -> None:
     assert "order" in _core(merged).vertex_config.vertex_set
 
 
-def test_a_change_no_op_expresses_refuses_the_merge() -> None:
-    """Dropping the ingestion block: no op says that, so merging would lose it."""
-    base = GraphManifest.from_dict(
+def _people_block(**settings: str) -> GraphManifest:
+    return GraphManifest.from_dict(
         {
             **_person(["id"]).to_dict(),
             "ingestion_model": {
-                "resources": [{"name": "people", "pipeline": [{"vertex": "person"}]}]
+                **settings,
+                "resources": [{"name": "people", "pipeline": [{"vertex": "person"}]}],
             },
         }
     )
+
+
+def test_dropping_a_block_of_resources_merges_as_their_removal() -> None:
+    base = _people_block()
+    unrelated = _person(["id", "age"])
+    unrelated = GraphManifest.from_dict(
+        {**unrelated.to_dict(), "ingestion_model": base.to_dict()["ingestion_model"]}
+    )
+
+    merged, result = merge_three_way(base, _person(["id"]), unrelated)
+
+    assert merged is not None and merged.ingestion_model is None
+    assert [op.op for op in result.ops] == ["remove_resources", "add_vertex_properties"]
+
+
+def test_a_change_no_op_expresses_refuses_the_merge() -> None:
+    """Dropping a block's settings: no op says that, so merging would lose it."""
+    base = _people_block(endpoints_on_ambiguous="skip")
     dropped = _person(["id"])
     unrelated = GraphManifest.from_dict(
         {

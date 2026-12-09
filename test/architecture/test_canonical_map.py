@@ -576,7 +576,13 @@ class TestValidateAndCompleteCanonicalMap:
     def test_a_side_with_no_schema_block_says_so(self) -> None:
         """Every entry dangling at once is a missing schema, not a page of typos."""
         overlay = GraphManifest.from_config(
-            {"ingestion_model": {"resources": [], "transforms": []}}
+            {
+                "ingestion_model": {
+                    "resources": [
+                        {"name": "people", "pipeline": [{"vertex": "person"}]}
+                    ]
+                }
+            }
         )
         overlay.finish_init()
         with pytest.raises(MergeCanonicalConflictError) as excinfo:

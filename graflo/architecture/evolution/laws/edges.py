@@ -277,9 +277,7 @@ def apply_remove_edges(manifest: GraphManifest, op: RemoveEdgesOp) -> None:
         manifest.ingestion_model = IngestionModel.model_validate(
             manifest.ingestion_model.to_dict(skip_defaults=False)
         )
-        prune_bindings_for_resources(
-            manifest, _drop_dead_resources(manifest, dead, op="remove_edges")
-        )
+        prune_bindings_for_resources(manifest, _drop_dead_resources(manifest, dead))
 
 
 def apply_merge_edges(manifest: GraphManifest, op: MergeEdgesOp) -> None:

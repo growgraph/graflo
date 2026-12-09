@@ -428,7 +428,7 @@ def test_rename_and_remove_edge_properties_updates_schema_ingestion_and_profile(
     assert out.ingestion_model is not None
     edge_step = out.ingestion_model.resources[0].pipeline[2]
     assert isinstance(edge_step, EdgeActorConfig)
-    assert edge_step.properties == [{"name": "started_at"}]
+    assert [p.name for p in edge_step.properties] == ["started_at"]
 
 
 def test_add_vertex_and_edge_properties() -> None:

@@ -219,7 +219,7 @@ def test_project_strict_unknown_edge_raises() -> None:
         )
 
 
-def test_project_empty_ingestion_raises() -> None:
+def test_a_projection_leaving_no_resource_drops_the_block() -> None:
     manifest = GraphManifest.from_config(
         {
             "schema": Schema(
@@ -244,12 +244,12 @@ def test_project_empty_ingestion_raises() -> None:
         }
     )
     manifest.finish_init()
-    with pytest.raises(ValueError, match="empty"):
-        apply_evolution(
-            manifest,
-            [ProjectManifestOp(keep_vertices=["only"])],
-            bump_version=False,
-        )
+    out = apply_evolution(
+        manifest,
+        [ProjectManifestOp(keep_vertices=["only"])],
+        bump_version=False,
+    )
+    assert out.ingestion_model is None
 
 
 def test_project_keep_resources_filters_bindings() -> None:

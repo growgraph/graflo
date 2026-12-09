@@ -56,7 +56,7 @@ does, and whether it can be [undone](#undoing-ops).
 | Op | What it does | Undo |
 |---|---|---|
 | `add_vertex_properties` | Adds properties to vertex types, as bare names or with `type` and grounding. | yes |
-| `remove_vertex_properties` | Removes properties and the indexes, `from` mappings and `keep_fields` entries that name them. Refuses a property the type does not declare. | yes; the property comes back with its type and grounding |
+| `remove_vertex_properties` | Removes properties and the indexes, `from` mappings and `keep_fields` entries that name them, and each transform, at a level producing the type, that no other step then reads. Refuses a property the type does not declare. | yes; the property comes back with its type and grounding |
 | `rename_vertex_properties` | Renames properties per type. Resources keep reading the old column name, through a `from` mapping. Refuses a new name the type already declares, unless the map sends both names there on purpose (`{a: c, b: c}`). | yes, unless it folded two properties into one |
 | `add_edge_properties` | Adds properties to every edge of a relation, or to one edge (`per_edge`). | yes |
 | `remove_edge_properties` | Removes properties from every edge of a relation, or from one edge (`per_edge`). | yes |
@@ -131,7 +131,7 @@ A declared inverse is a second name for reading a relation backwards, such as
 | Op | What it does | Undo |
 |---|---|---|
 | `add_resources` | Adds resources, with any named transforms their steps use. Creating the ingestion block refuses bindings that would name a resource it does not declare. | yes, unless it registered a transform the manifest did not hold |
-| `remove_resources` | Removes resources and the bindings that served only them: their `resource_connector` entries, and each connector that served only removed resources, with its `connector_connection` entry. | yes, unless bindings wired them |
+| `remove_resources` | Removes resources and the bindings that served only them: their `resource_connector` entries, and each connector that served only removed resources, with its `connector_connection` entry. Removing the last resource drops the ingestion block unless it holds transforms or settings. | yes, unless bindings wired them |
 | `replace_resources` | Replaces the definitions of existing resources, keeping their positions and bindings. Any edit to a pipeline is written this way. | yes, unless it registered a transform the manifest did not hold |
 | `rename_resources` | Renames resources and every bindings reference to them. | yes |
 | `reorder_resources` | Puts the named resources in the given order, in the positions they hold; resources not named keep theirs. Resources run in declaration order, so the order is part of the manifest. | yes |
@@ -573,6 +573,11 @@ kept part and keeps reading its source; the projection logs a warning naming
 each one. `partial_resources: drop` removes those resources instead, keeping
 only the resources the projection leaves whole. A link resource whose edges
 were all removed goes without a warning when it can (see [Link resources](#link-resources)).
+
+A transform whose output no kept step reads is dropped, with a `descend` left
+holding only such transforms. A transform's output is read at its own pipeline
+level, by a later transform, a vertex step or a router, and by edges as weights.
+Vertices of kept types are still written, with or without an edge.
 
 ### Link resources
 

@@ -155,9 +155,7 @@ def apply_remove_edge_ids(
     manifest.ingestion_model = IngestionModel.model_validate(
         manifest.ingestion_model.to_dict(skip_defaults=False)
     )
-    prune_bindings_for_resources(
-        manifest, _drop_dead_resources(manifest, dead, op="remove_edges")
-    )
+    prune_bindings_for_resources(manifest, _drop_dead_resources(manifest, dead))
 
 
 def _per_edge_reads(entries: Iterable[ops.EdgeSelector]) -> set[Slot]:
@@ -348,12 +346,10 @@ def _flip(mapping: dict[str, str]) -> dict[str, str]:
     return {new: old for old, new in mapping.items()}
 
 
-def _drop_dead_resources(
-    manifest: GraphManifest, dead: set[str], *, op: str
-) -> set[str]:
+def _drop_dead_resources(manifest: GraphManifest, dead: set[str]) -> set[str]:
     """Drop the resources in *dead* still present; return those it dropped.
 
-    The caller prunes their bindings. Refuses when no resource would be left.
+    The caller prunes their bindings. A block left holding nothing is dropped.
     """
     ingestion = manifest.ingestion_model
     if ingestion is None:
@@ -362,12 +358,6 @@ def _drop_dead_resources(
     if not gone:
         return set()
     ingestion.resources = [r for r in ingestion.resources if r.name not in gone]
-    if not ingestion.resources:
-        raise OpRefusal(
-            f"{op} would leave ingestion_model.resources empty; aborting.",
-            check="not-applicable",
-            subjects=("ingestion_model",),
-        )
     manifest.ingestion_model = IngestionModel.model_validate(
         ingestion.to_dict(skip_defaults=False)
     )

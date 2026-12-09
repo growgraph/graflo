@@ -46,10 +46,7 @@ def collect_vertex_names_from_pipeline(steps: Sequence[ActorConfig]) -> set[str]
         elif isinstance(step, EdgeActorConfig):
             for intent in step.intents():
                 names |= {v for v in (intent.source, intent.target) if v is not None}
-            for weight in step.vertex_weights:
-                name = weight.get("name") if isinstance(weight, dict) else None
-                if isinstance(name, str):
-                    names.add(name)
+            names |= {w.name for w in step.vertex_weights if w.name is not None}
         elif isinstance(step, DescendActorConfig):
             names |= collect_vertex_names_from_pipeline(step.pipeline)
     return names

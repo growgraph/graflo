@@ -23,6 +23,7 @@ from typing import Any, overload
 import networkx as nx
 from suthing import FileHandle
 
+from graflo.architecture.contract.ingestion.model import IngestionModel
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types import EdgeId
 from graflo.architecture.pipeline.runtime.actor import (
@@ -576,7 +577,8 @@ class ManifestPlotter:
 
         manifest.finish_init()
         self.schema = manifest.require_schema()
-        self.ingestion_model = manifest.require_ingestion_model()
+        # No ingestion block holds no resources: the schema figures still draw.
+        self.ingestion_model = manifest.ingestion_model or IngestionModel()
 
         # A label, not a filename: merged names carry "+" and may carry spaces.
         self.name = Schema._slug_filename_token(self.schema.metadata.name)

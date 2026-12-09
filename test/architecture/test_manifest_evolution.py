@@ -96,7 +96,7 @@ def test_remove_vertices_unknown_vertex_raises() -> None:
         )
 
 
-def test_remove_vertices_empty_ingestion_raises() -> None:
+def test_remove_vertices_emptying_ingestion_drops_the_block() -> None:
     m = GraphManifest.from_config(
         {
             "schema": Schema(
@@ -121,12 +121,12 @@ def test_remove_vertices_empty_ingestion_raises() -> None:
         }
     )
     m.finish_init()
-    with pytest.raises(ValueError, match="empty"):
-        apply_evolution(
-            m,
-            [RemoveVerticesOp(op="remove_vertices", names=["only"])],
-            bump_version=False,
-        )
+    out = apply_evolution(
+        m,
+        [RemoveVerticesOp(op="remove_vertices", names=["only"])],
+        bump_version=False,
+    )
+    assert out.ingestion_model is None
 
 
 def test_merge_vertices_into_new_name() -> None:

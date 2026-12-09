@@ -268,13 +268,14 @@ def test_a_dropping_projection_keeps_only_whole_resources() -> None:
     assert _connector_names(out) == {"crm_table"}
 
 
-def test_a_dropping_projection_that_leaves_nothing_is_refused() -> None:
-    with pytest.raises(ValueError, match="empty"):
-        apply_evolution(
-            _master(),
-            [_customer_side(keep_resources=["registry"], partial_resources="drop")],
-            bump_version=False,
-        )
+def test_a_dropping_projection_that_leaves_no_resource_drops_the_block() -> None:
+    out = apply_evolution(
+        _master(),
+        [_customer_side(keep_resources=["registry"], partial_resources="drop")],
+        bump_version=False,
+    )
+    assert out.ingestion_model is None
+    assert out.bindings is None or not out.bindings.resource_connector
 
 
 # -- an edge step is found in every spelling -----------------------------------

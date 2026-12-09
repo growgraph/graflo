@@ -71,8 +71,10 @@ from ..rewrite import (
     rewrite_remove_vertices_in_pipeline,
     rewrite_vertex_field_names_in_pipeline,
     rewrite_vertex_names_in_pipeline,
+    weight_without,
 )
 from ..source_pruning import prune_sources_for_removed
+from ..transform_liveness import prune_manifest_transforms
 from . import register
 from ._shared import (
     _apply_renames,
@@ -118,7 +120,6 @@ def _prune_ingestion_for_removed_vertices(
         edge_id = _edge_id_from_resource_spec(spec)
         return edge_id is not None and bool({edge_id[0], edge_id[1]} & removed)
 
-    had_resources = bool(im.resources)
     resources: list[Resource] = []
     for resource in im.resources:
         pipeline = rewrite_remove_vertices_in_pipeline(
@@ -137,13 +138,6 @@ def _prune_ingestion_for_removed_vertices(
                 payload[key] = [spec for spec in specs if not _names_removed(spec)]
         resources.append(Resource.model_validate(payload))
     im.resources = resources
-
-    if had_resources and not im.resources:
-        raise OpRefusal(
-            "remove_vertices would leave ingestion_model.resources empty; aborting.",
-            check="not-applicable",
-            subjects=("ingestion_model",),
-        )
 
 
 def apply_remove_vertices(manifest: GraphManifest, op: RemoveVerticesOp) -> None:
@@ -219,8 +213,12 @@ def apply_remove_vertices(manifest: GraphManifest, op: RemoveVerticesOp) -> None
         manifest.ingestion_model = IngestionModel.model_validate(
             manifest.ingestion_model.to_dict(skip_defaults=False)
         )
-        _drop_dead_resources(manifest, dead, op="remove_vertices")
-        surviving = {r.name for r in manifest.ingestion_model.resources}
+        _drop_dead_resources(manifest, dead)
+        surviving = (
+            {r.name for r in manifest.ingestion_model.resources}
+            if manifest.ingestion_model is not None
+            else set()
+        )
         prune_bindings_for_resources(manifest, resources_before - surviving)
 
 
@@ -422,7 +420,11 @@ def _identity_planes(vertex: Vertex) -> list[tuple[str, set[str]]]:
 def apply_remove_vertex_properties(
     manifest: GraphManifest, op: RemoveVertexPropertiesOp
 ) -> None:
-    """Remove vertex properties and clean up ingestion/db profile references."""
+    """Remove vertex properties and clean up ingestion/db profile references.
+
+    At each level producing one of the vertices, a transform whose output no
+    other step then reads is dropped.
+    """
     if not op.removals:
         return
     schema = manifest.graph_schema
@@ -506,29 +508,11 @@ def apply_remove_vertex_properties(
             ),
         )
         for resource in manifest.ingestion_model.resources:
-            if resource.extra_weights:
-                for entry in resource.extra_weights:
-                    for weight in entry.vertex_weights:
-                        if not isinstance(weight.name, str):
-                            continue
-                        remove_fields = removals.get(weight.name, set())
-                        if not remove_fields:
-                            continue
-                        weight.fields = [
-                            field
-                            for field in weight.fields
-                            if field not in remove_fields
-                        ]
-                        weight.map = {
-                            key: value
-                            for key, value in weight.map.items()
-                            if key not in remove_fields
-                        }
-                        weight.filter = {
-                            key: value
-                            for key, value in weight.filter.items()
-                            if key not in remove_fields
-                        }
+            for entry in resource.extra_weights:
+                entry.vertex_weights = [
+                    weight_without(weight, removals) for weight in entry.vertex_weights
+                ]
+        prune_manifest_transforms(manifest, producing=set(removals))
 
 
 def _rename_vertices_inplace(

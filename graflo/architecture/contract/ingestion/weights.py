@@ -40,8 +40,7 @@ def declare_weight_fields(core_schema: CoreSchema, config: ResourceConfig) -> No
             continue
         edge = _step_edge(core_schema, step)
         if edge is not None:
-            weights = [Weight.model_validate(w) for w in step.vertex_weights]
-            edge.declare_fields(_weight_fields(core_schema, weights))
+            edge.declare_fields(_weight_fields(core_schema, step.vertex_weights))
     for entry in config.extra_weights:
         edge = core_schema.edge_config.declared(entry.edge.edge_id)
         if edge is not None and entry.vertex_weights:

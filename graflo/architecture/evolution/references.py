@@ -390,22 +390,6 @@ class Selector(Place):
         return out
 
 
-class WeightNames(Place):
-    """A list of weights, each a dict or a ``Weight``, whose ``name`` is a vertex.
-
-    ``Weight`` rows are reached through :class:`Models`.
-    """
-
-    def names(self, value: Any) -> Iterator[str]:
-        for weight in value or ():
-            name = weight.get("name") if isinstance(weight, dict) else None
-            if isinstance(name, str):
-                yield name
-
-    def map(self, value: Any, rename: Callable[[str], str]) -> Any:
-        return Rows(self.field, self.kind, key="name").map(value, rename)
-
-
 @dataclass(frozen=True, slots=True)
 class Models:
     """The field holds a model, or a list or tuple of models, with entries of their own.
@@ -765,7 +749,6 @@ def _declare_pipeline() -> None:
             places=(
                 *intent_places,
                 Values("relation_map", Kind.RELATION),
-                WeightNames("vertex_weights", Kind.VERTEX),
             ),
             models=(Models("links"), Models("vertex_weights")),
             reads=_edge_step_reads,
@@ -1144,7 +1127,6 @@ __all__ = [
     "Rows",
     "Selector",
     "Values",
-    "WeightNames",
     "declare",
     "reads",
     "references",

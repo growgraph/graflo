@@ -130,7 +130,15 @@ def test_every_allowlisted_raise_still_exists() -> None:
 def _manifest(
     edges: list[dict] | None = None, with_schema: bool = True
 ) -> GraphManifest:
-    payload: dict = {} if with_schema else {"ingestion_model": {"resources": []}}
+    payload: dict = (
+        {}
+        if with_schema
+        else {
+            "ingestion_model": {
+                "resources": [{"name": "people", "pipeline": [{"vertex": "person"}]}]
+            }
+        }
+    )
     if with_schema:
         payload["schema"] = {
             "metadata": {"name": "t"},

@@ -344,8 +344,8 @@ def test_rename_vertex_fields_updates_edge_actor_vertex_weights_in_pipeline():
     vw = edge_step.vertex_weights[0]
     # The edge attribute belongs to the edge: it keeps its name, read from the
     # renamed vertex field.
-    assert vw["fields"] == []
-    assert vw["map"] == {"user_name": "users@user-name"}
+    assert vw.fields == []
+    assert vw.map == {"user_name": "users@user-name"}
 
 
 def test_rename_vertex_fields_leaves_edge_indexes_alone():

@@ -167,8 +167,7 @@ class EdgeActor(Actor):
                 payload["description"] = config.description
             if config.properties:
                 payload["properties"] = config.properties
-            for item in config.vertex_weights:
-                self._pending_vertex_weights.append(Weight.model_validate(item))
+            self._pending_vertex_weights.extend(config.vertex_weights)
             self.edge: Edge | None = Edge.from_dict(payload)
         else:
             self.edge = None

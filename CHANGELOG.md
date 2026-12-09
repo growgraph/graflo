@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lookup-key field, and that is not the first non-lookup vertex step of its level, takes only what
   `from` names. Before, it also took the row's same-named columns, which describe the record's
   own entity. Content hashes move to `graflo/canon@8`; re-run `graflo rehash --base`.
+- An ingestion block exists only when it holds resources, transforms or a non-default setting:
+  an empty one loads as no block, and removing the last resource (directly or by a cascade)
+  drops it instead of refusing. The differ spells a dropped block as `remove_resources`.
+- An edge step's `properties` load as `Field`s and its `vertex_weights` as `Weight`s, so a
+  malformed entry is refused at load; a name-only property is hashed as `{name: …}`, as on a
+  schema edge (`graflo/canon@8`).
 - `VertexConfig.vertices` and `EdgeConfig.edges` are tuples, and `Vertex.name`, `Edge.source`,
   `Edge.target` and `Edge.relation` are frozen: change membership with `with_vertices`,
   `without_vertices`, `with_edges` or a reassignment, and rename or retarget by building a new
@@ -88,6 +94,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `remove_vertex_properties` no longer strips a rename feeding a property that another step at the
+  level still reads; it drops a transform, at a level producing the type, once no step reads it.
+  `project_manifest` drops transforms whose output no kept step reads, and `descend` steps left
+  holding only them.
 - Removing a vertex also drops an edge link, inside a `descend`, that addresses a role no step
   fills any more, when the link's step stays.
 - A vertex renamed or added in place no longer leaves a schema that validates but does not reload.

@@ -19,7 +19,9 @@ from graflo.architecture.graph_types.edge_derivation import (
     EdgeDerivation,
     EndpointSelector,
 )
-from graflo.architecture.schema.vertex import VertexName
+from graflo.architecture.graph_types.index_config import Weight
+from graflo.architecture.schema.edge import _normalize_direct_item
+from graflo.architecture.schema.vertex import Field, VertexName
 from graflo.onto import EndpointAmbiguityPolicy
 
 from .normalize import normalize_actor_step
@@ -260,6 +262,42 @@ class TransformActorConfig(ConfigBaseModel):
         for group in kwargs["output_groups"]:
             written.update(group)
         return frozenset(written) or None
+
+    def fields_read(
+        self, transforms: Mapping[str, ProtoTransform]
+    ) -> frozenset[str] | None:
+        """The record fields this step reads; ``None`` when it may read any.
+
+        Resolved as :meth:`fields_written` is, plus the ``when`` guard's field.
+        Any: a call reading the whole record (no declared input), a key-target
+        call selecting all or excluded keys, and a ``use`` naming no entry.
+        """
+        guard = {self.when.field} if self.when is not None else set()
+        if self.rename is not None:
+            return frozenset(self.rename) | guard
+        call = self.call
+        if call is None:
+            return None
+        named = transforms.get(call.use) if call.use is not None else None
+        if call.use is not None and named is None:
+            return None
+        kwargs = call.transform_kwargs(named)
+        if kwargs["target"] == "keys":
+            keys = kwargs.get("keys")
+            if keys is None or keys.mode != "include":
+                return None
+            return frozenset(keys.names) | guard
+        input_fields, _, _ = effective_io(
+            input=kwargs["input"],
+            output=kwargs["output"],
+            input_groups=kwargs["input_groups"],
+            output_groups=kwargs["output_groups"],
+            dress=kwargs["dress"],
+        )
+        read = set(input_fields)
+        for group in kwargs["input_groups"]:
+            read.update(group)
+        return frozenset(read | guard) if read else None
 
     def renames_keys(self, transforms: Mapping[str, ProtoTransform]) -> bool:
         """Whether this step is a key-target call: it renames keys, never values.
@@ -938,14 +976,21 @@ class EdgeActorConfig(EdgeEndpointMatchOptionsConfig):
         default=None,
         description="Ingestion: require this segment on both source and target locations.",
     )
-    properties: list[Any] = PydanticField(
+    properties: list[Field] = PydanticField(
         default_factory=list,
         description="Edge properties merged into schema Edge (same forms as Edge.properties).",
     )
-    vertex_weights: list[Any] = PydanticField(
+    vertex_weights: list[Weight] = PydanticField(
         default_factory=list,
         description="Vertex-derived weight rules registered in EdgeDerivationRegistry.",
     )
+
+    @field_validator("properties", mode="before")
+    @classmethod
+    def _properties_as_fields(cls, v: Any) -> Any:
+        if not isinstance(v, list):
+            return v
+        return [_normalize_direct_item(item) for item in v]
 
     @staticmethod
     def _canonicalize_slot_key(

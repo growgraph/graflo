@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import AliasChoices, ConfigDict, model_validator
+from pydantic import AliasChoices, ConfigDict, field_validator, model_validator
 from pydantic import Field as PydanticField
 
 from graflo.architecture.base import ConfigBaseModel
@@ -45,6 +45,14 @@ class GraphManifest(ConfigBaseModel):
         ),
     )
 
+    @field_validator("ingestion_model", mode="after")
+    @classmethod
+    def _drop_empty_ingestion(
+        cls, value: IngestionModel | None
+    ) -> IngestionModel | None:
+        # A block exists exactly when it holds something.
+        return None if value is not None and value.holds_nothing else value
+
     @classmethod
     def from_config(cls, data: dict[str, Any]) -> GraphManifest:
         """Build a manifest from a Python mapping payload."""
@@ -75,8 +83,11 @@ class GraphManifest(ConfigBaseModel):
         """Bring the schema, then the ingestion model against it, to normal form.
 
         The only mutator of the contract; idempotent. A constructed manifest is
-        already in normal form unless it was changed in place since.
+        already in normal form unless it was changed in place since. An
+        ingestion block holding nothing becomes no block.
         """
+        if self.ingestion_model is not None and self.ingestion_model.holds_nothing:
+            self.ingestion_model = None
         if self.graph_schema is None:
             return
         self.graph_schema.normalize()

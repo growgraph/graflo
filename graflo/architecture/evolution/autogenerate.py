@@ -1526,11 +1526,17 @@ def _resource_order_ops(
 def _resource_removal_ops(
     base: GraphManifest, target: GraphManifest, hints: RenameHints
 ) -> list[ManifestOp]:
-    """Resources the target drops; first, so no cascade has dropped one already."""
+    """Resources the target drops; first, so no cascade has dropped one already.
+
+    A target without the block drops every resource: removing the last one
+    drops the block.
+    """
     base_ingestion, target_ingestion = base.ingestion_model, target.ingestion_model
-    if base_ingestion is None or target_ingestion is None:
+    if base_ingestion is None:
         return []
-    target_names = {r.name for r in target_ingestion.resources}
+    target_names = (
+        {r.name for r in target_ingestion.resources} if target_ingestion else set()
+    )
     gone = sorted(
         {hints.resources.get(r.name, r.name) for r in base_ingestion.resources}
         - target_names
@@ -1675,10 +1681,20 @@ def _warn_unexpressed(
     hints: RenameHints,
 ) -> None:
     """Flag differences the op vocabulary cannot currently author."""
-    if (base.ingestion_model is None) != (target.ingestion_model is None) and (
-        target.ingestion_model is None
+    if (
+        base.ingestion_model is not None
+        and target.ingestion_model is None
+        and any(
+            key != "resources"
+            for key in base.ingestion_model.to_minimal_canonical_dict()
+        )
     ):
-        warnings.append("the ingestion block was removed; no op expresses that")
+        # remove_resources empties the block, but no op withdraws its registry
+        # transforms or settings.
+        warnings.append(
+            "the ingestion block was removed with its transforms or settings; "
+            "no op expresses that"
+        )
 
 
 def _profile_differences_outside_the_index_ops(

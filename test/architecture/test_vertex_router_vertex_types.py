@@ -503,10 +503,10 @@ class TestOps:
             _manifest(PROBE), [ProjectManifestOp(keep_vertices=["Sensor", "Machine"])]
         )
         assert _router(kept, "probe").vertex_types == ["Sensor"]
-        with pytest.raises(ValueError, match="resources empty"):
-            apply_evolution(
-                _manifest(PROBE), [ProjectManifestOp(keep_vertices=["Machine", "Line"])]
-            )
+        emptied = apply_evolution(
+            _manifest(PROBE), [ProjectManifestOp(keep_vertices=["Machine", "Line"])]
+        )
+        assert emptied.ingestion_model is None
 
     def test_field_projection_leaves_a_router_that_cannot_produce_the_class(
         self,

@@ -222,6 +222,14 @@ class IngestionModel(ConfigBaseModel):
         return runtimes
 
     @property
+    def holds_nothing(self) -> bool:
+        """Whether the block has no resources, no transforms and default settings.
+
+        A manifest never carries such a block: it normalizes to no block.
+        """
+        return not self.resources and not self.to_minimal_canonical_dict()
+
+    @property
     def transforms_by_name(self) -> dict[str, ProtoTransform]:
         """The named transforms a ``call.use`` step can reference."""
         return dict(self._transforms)
