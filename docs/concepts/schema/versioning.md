@@ -319,7 +319,7 @@ apply. So an op also has a read set (`op_reads`):
 | `add_vertex_indexes`; edge index and identity ops | the fields they index or key on |
 | `add_resources`, `replace_resources` | the types the pipeline names, the relations its edge steps write, and the properties it maps from a named column (a vertex step's `from`, a router's `vertex_from_map`); not a property a step fills under its own name |
 | `set_edge_directed`, `declare_edge_inverses` | also the edge set of each relation they name |
-| `set_field_semantics` on an edge property | the property it grounds |
+| `set_field_semantics`, `set_field_descriptions` on an edge property | the property they address |
 | `set_db_profile` | every type, property, edge and relation its profile names |
 | the index ops, `set_native_inverses`, the identity ops | also the database profile (`db_profile`), which `set_db_profile` and `sanitize` replace or rewrite whole |
 | `set_bindings` | the resources it wires |

@@ -775,13 +775,15 @@ def collect_endpoint_selectors(
 
 
 def rename_secondary_selectors_in_pipeline(
-    pipeline: Sequence[ActorConfig], renames: Mapping[str, Mapping[str, str]]
+    pipeline: Sequence[ActorConfig], renames: Mapping[str, Mapping[str, str | None]]
 ) -> list[ActorConfig]:
     """*pipeline* with every reference to a renamed secondary identity renamed.
 
     *renames* maps a class to ``{old name: new name}``. A vertex or router
     ``find`` and an edge endpoint's ``source_match`` / ``target_match`` that
-    name an old name of their class take the new one; nothing else moves.
+    name an old name of their class take the new one; nothing else moves. A
+    new name of ``None`` sends the reference back to the class's identity: the
+    ``find`` or the selector is dropped.
     """
     if not renames:
         return list(pipeline)
@@ -791,13 +793,23 @@ def rename_secondary_selectors_in_pipeline(
             return selector
         return renames.get(vertex, {}).get(selector, selector)
 
+    def per_class(selectors: Mapping[str, Any]) -> Mapping[str, Any] | None:
+        kept = {
+            v: new
+            for v, s in selectors.items()
+            if (new := renamed(v, s)) is not None or s is None
+        }
+        if len(kept) == len(selectors):
+            return kept
+        return kept or None
+
     def selectors_renamed(intent: EdgeIntent) -> dict[str, Any]:
         changes: dict[str, Any] = {}
         for side in _SIDES:
             key = f"{side}_match"
             current = getattr(intent, key)
             if isinstance(current, dict):
-                changes[key] = {v: renamed(v, s) for v, s in current.items()}
+                changes[key] = per_class(current)
             elif (vertex := getattr(intent, side)) is not None:
                 changes[key] = renamed(vertex, current)
         return changes
@@ -806,7 +818,7 @@ def rename_secondary_selectors_in_pipeline(
         if isinstance(step, VertexActorConfig) and step.find is not None:
             return revised(step, find=renamed(step.vertex, step.find))
         if isinstance(step, VertexRouterActorConfig) and step.find is not None:
-            return revised(step, find={v: renamed(v, s) for v, s in step.find.items()})
+            return revised(step, find=per_class(step.find))
         if isinstance(step, EdgeActorConfig):
             return _with_links(step, selectors_renamed)
         return step
@@ -974,12 +986,12 @@ def rewrite_edge_endpoints_in_pipeline(
     pipeline: Sequence[ActorConfig],
     mapping: dict[tuple[str, str, str | None], tuple[str, str]],
 ) -> list[ActorConfig]:
-    """Repoint edge steps whose ``EdgeId`` appears in *mapping* at new endpoints.
+    """Repoint edge steps and links whose ``EdgeId`` appears in *mapping*.
 
     Keyed on the full ``(source, target, relation)`` triple rather than on vertex
     names, so an edge step between the same pair of types under a different relation
-    is left alone. Only a step with static endpoints is repointed; a step spelled
-    with ``links`` is left as it is.
+    is left alone. Only static endpoints are repointed, on a step or on each of its
+    ``links``.
     """
     if not mapping:
         return list(pipeline)
@@ -1007,7 +1019,7 @@ def rewrite_edge_endpoints_in_pipeline(
     def rewrite(step: ActorConfig, _scope: Scope) -> StepResult:
         if not isinstance(step, EdgeActorConfig):
             return step
-        return revised(step, **retargeted(step))
+        return _with_links(step, retargeted)
 
     return fold_pipeline(pipeline, rewrite)
 

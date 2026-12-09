@@ -238,3 +238,64 @@ class SetFieldSemanticsOp(ConfigBaseModel):
                 "(source, target, relation, field)"
             )
         return self
+
+
+class FieldDescriptionTarget(ConfigBaseModel):
+    """One property of one vertex, and the description to put on it."""
+
+    vertex: str = PydanticField(..., description="Vertex type name.")
+    field: str = PydanticField(..., description="Property name on that vertex.")
+    description: str | None = PydanticField(
+        default=None, description="The description; ``None`` clears it."
+    )
+
+    def key(self) -> tuple[Any, ...]:
+        return ("vertex", self.vertex, self.field)
+
+
+class EdgeFieldDescriptionTarget(ConfigBaseModel):
+    """One property of one edge triple, and the description to put on it."""
+
+    source: str = PydanticField(..., description="Source vertex type name.")
+    target: str = PydanticField(..., description="Target vertex type name.")
+    relation: str | None = PydanticField(
+        default=None,
+        description="Relation name; ``None`` matches the edge with no relation set.",
+    )
+    field: str = PydanticField(..., description="Property name on that edge.")
+    description: str | None = PydanticField(
+        default=None, description="The description; ``None`` clears it."
+    )
+
+    def edge_id(self) -> tuple[str, str, str | None]:
+        return self.source, self.target, self.relation
+
+    def key(self) -> tuple[Any, ...]:
+        return ("edge", self.source, self.target, self.relation, self.field)
+
+
+class SetFieldDescriptionsOp(ConfigBaseModel):
+    """Set or clear the human-readable description of vertex and edge properties.
+
+    The property counterpart of the type and edge description ops; never
+    consulted at execution time. A target names either a vertex property
+    (``vertex`` + ``field``) or an edge property (``source`` / ``target`` /
+    ``relation`` + ``field``).
+    """
+
+    op: Literal["set_field_descriptions"] = "set_field_descriptions"
+    targets: list[FieldDescriptionTarget | EdgeFieldDescriptionTarget] = PydanticField(
+        ...,
+        description="Properties whose description changes, each with its text.",
+        min_length=1,
+    )
+
+    @model_validator(mode="after")
+    def _validate_unique_targets(self) -> SetFieldDescriptionsOp:
+        keys = [t.key() for t in self.targets]
+        if len(keys) != len(set(keys)):
+            raise ValueError(
+                "set_field_descriptions targets must be unique by (vertex, field) or "
+                "(source, target, relation, field)"
+            )
+        return self

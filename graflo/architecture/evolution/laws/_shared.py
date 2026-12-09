@@ -498,8 +498,9 @@ def _refuse_redeclaration(
     also *retype* or *reground* an existing property would need a second op to
     restore the old value, so the inverse would silently stop reconstructing the
     pre-state -- a worse failure than the silent skip this replaces, because it
-    corrupts revert rather than one apply. Retyping is ``change_field_types``
-    and regrounding is ``set_field_semantics``; both are inverted properly.
+    corrupts revert rather than one apply. Retyping is ``change_field_types``,
+    regrounding ``set_field_semantics`` and rewording ``set_field_descriptions``;
+    each is inverted properly.
 
     A bare name over an existing property stays a no-op: it declares nothing the
     property does not already say.
@@ -523,7 +524,8 @@ def _refuse_redeclaration(
         f"add_properties: {owner} already declares property {prior.name!r} as "
         f"{format_field_type_label(prior)}; the addition would change it to "
         f"{format_field_type_label(incoming)}. Use change_field_types to retype "
-        "it and set_field_semantics to reground it.",
+        "it, set_field_semantics to reground it and set_field_descriptions to "
+        "reword it.",
         check="definition-conflict",
         subjects=(prop_subject(subject_owner, prior.name),),
     )

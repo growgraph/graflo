@@ -107,6 +107,7 @@ class _StepShape(NamedTuple):
     key_fields: tuple[str, ...]
     buffer_vertex_keys: tuple[str, ...]
     source_keys: frozenset[str]
+    names_entity: bool
     minted_identity: tuple[str, ...]
     filters: tuple[Any, ...]
 
@@ -181,6 +182,13 @@ class VertexActor(VertexProducingActor):
                 )
             self._shape = self._step_shape()
 
+    def _entity_fields(self) -> set[str]:
+        """Fields that pick out one entity: its identity and every lookup key."""
+        fields = set(self.vertex_config.identity_fields(self.name))
+        for secondary in self.vertex_config.secondary_identities(self.name):
+            fields.update(secondary.fields)
+        return fields
+
     def _step_shape(self) -> _StepShape:
         """What this step reads per record that depends only on the schema."""
         vertex_keys = tuple(self.vertex_config.property_names(self.name))
@@ -190,6 +198,7 @@ class VertexActor(VertexProducingActor):
             key_fields=tuple(self._resolve_key_fields()),
             buffer_vertex_keys=tuple(k for k in vertex_keys if k not in from_doc),
             source_keys=frozenset(from_doc.values()),
+            names_entity=bool(self._entity_fields() & from_doc.keys()),
             minted_identity=(
                 tuple(self.vertex_config.identity_fields(self.name))
                 if self.vertex_config.is_hash_identity(self.name)
@@ -364,7 +373,10 @@ class VertexActor(VertexProducingActor):
             )
         )
 
-        if self.extraction_scope == "full":
+        # A `from` naming an identity or lookup key reads another entity than the
+        # row's own; when it names none, the row's own columns must not stand in.
+        names_nothing = shape.names_entity and not agg
+        if self.extraction_scope == "full" and not names_nothing:
             remaining_keys = set(vertex_keys) - set().union(*[d.keys() for d in agg])
             # When keep_fields is set, restrict passthrough to only those declared fields.
             if self.keep_fields is not None:
@@ -373,6 +385,24 @@ class VertexActor(VertexProducingActor):
                 k: effective_doc.get(k) for k in remaining_keys if k in effective_doc
             }
             if passthrough_doc:
+                import json as _j
+                import os as _o
+
+                if shape.names_entity and agg and _o.environ.get("GRAFLO_PROBE"):
+                    with open(_o.environ["GRAFLO_PROBE"], "a") as _f:
+                        _f.write(
+                            _j.dumps(
+                                {
+                                    "test": _o.environ.get("PYTEST_CURRENT_TEST"),
+                                    "vertex": self.name,
+                                    "role": self.role,
+                                    "from": self.from_doc,
+                                    "lookup_only": self.lookup_only,
+                                    "added": sorted(passthrough_doc),
+                                }
+                            )
+                            + "\n"
+                        )
                 agg.append(passthrough_doc)
 
         if shape.minted_identity:

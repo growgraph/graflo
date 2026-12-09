@@ -108,6 +108,17 @@ OP_PAYLOADS: dict[str, dict] = {
             }
         ],
     },
+    "set_field_descriptions": {
+        "targets": [
+            {"vertex": "party", "field": "mail", "description": "Where to write."},
+            {
+                "source": "party",
+                "target": "order",
+                "field": "since",
+                "description": None,
+            },
+        ],
+    },
     "merge_vertices": {"sources": ["person"], "into": "party"},
     "canonicalize": {"vertices": {"person": "party"}},
     "rename_vertex_properties": {"renames": {"party": {"mail": "email"}}},
@@ -249,6 +260,11 @@ SCHEMA_ONLY_PAYLOADS: dict[str, dict] = {
                 "field": "email",
                 "semantics": {"iri": "https://schema.org/email"},
             }
+        ]
+    },
+    "set_field_descriptions": {
+        "targets": [
+            {"vertex": "party", "field": "email", "description": "Where to write."}
         ]
     },
     "set_vertex_semantics": {
@@ -466,6 +482,7 @@ class TestUnionCoverage:
             "set_edge_semantics",
             "set_native_inverses",
             "set_field_semantics",
+            "set_field_descriptions",
             "set_vertex_semantics",
             "set_vertex_descriptions",
             "set_vertex_subclass_of",
@@ -518,8 +535,8 @@ class TestUnionCoverage:
             if name.endswith("Op")
             and hasattr(getattr(ops_module, name), "model_fields")
         }
-        assert len(exported) == 50
-        assert len(_union_members()) == 49  # 50 minus the binary merge op
+        assert len(exported) == 51
+        assert len(_union_members()) == 50  # 51 minus the binary merge op
 
     def test_every_op_is_reversible_or_says_why_not(self) -> None:
         """The split quoted wherever the vocabulary is described; update both."""
@@ -531,7 +548,7 @@ class TestUnionCoverage:
         }
         assert set(INVERTERS) | set(IRREVERSIBLE) == names
         assert not set(INVERTERS) & set(IRREVERSIBLE)
-        assert (len(INVERTERS), len(IRREVERSIBLE)) == (42, 8)
+        assert (len(INVERTERS), len(IRREVERSIBLE)) == (43, 8)
 
 
 class TestRoundTrip:

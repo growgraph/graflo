@@ -153,6 +153,7 @@ are cast or written.
 | `set_vertex_subclass_of` | Declares, replaces or clears the superclasses of vertex types (`subclass_of`). | yes |
 | `set_edge_descriptions` | Sets or clears the description of edges. | yes |
 | `set_edge_subproperty_of` | Declares, replaces or clears the superproperties of edges (`subproperty_of`). | yes |
+| `set_field_descriptions` | Sets or clears the description of properties of vertices or edges. | yes |
 
 ### Whole manifest
 

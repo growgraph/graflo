@@ -92,12 +92,15 @@ from .resources import (
 )
 from .semantics import (
     EdgeDescriptionTarget,
+    EdgeFieldDescriptionTarget,
     EdgeFieldSemanticsTarget,
     EdgeSubpropertyTarget,
+    FieldDescriptionTarget,
     FieldSemanticsTarget,
     SetEdgeDescriptionsOp,
     SetEdgeSemanticsOp,
     SetEdgeSubpropertyOfOp,
+    SetFieldDescriptionsOp,
     SetFieldSemanticsOp,
     SetVertexDescriptionsOp,
     SetVertexSemanticsOp,
@@ -141,6 +144,7 @@ __all__ = [
     "DerivationSpec",
     "DerivedBranch",
     "EdgeDescriptionTarget",
+    "EdgeFieldDescriptionTarget",
     "EdgeFieldSemanticsTarget",
     "EdgeFieldTypes",
     "EdgeIdentitiesEntry",
@@ -153,6 +157,7 @@ __all__ = [
     "EdgeSubpropertyTarget",
     "EnsureExtractedFields",
     "EnsureExtractedFieldsOp",
+    "FieldDescriptionTarget",
     "FieldSemanticsTarget",
     "FieldTypeSpec",
     "FunnelIdentityTarget",
@@ -197,6 +202,7 @@ __all__ = [
     "SetEdgeDirectedOp",
     "SetEdgeSemanticsOp",
     "SetEdgeSubpropertyOfOp",
+    "SetFieldDescriptionsOp",
     "SetFieldSemanticsOp",
     "SetInverseEmissionOp",
     "SetNativeInversesOp",
@@ -248,6 +254,7 @@ ManifestOp = Annotated[
     | SetEdgeSubpropertyOfOp
     | SetEdgeSemanticsOp
     | SetFieldSemanticsOp
+    | SetFieldDescriptionsOp
     | MergeVerticesOp
     | CanonicalizeOp
     | RenameVertexPropertiesOp

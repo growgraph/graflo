@@ -50,6 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Each connection config declares what it can be used for, as `abilities`
   (`ConnectionAbility`: read records, write records, read a graph, write a graph); `roles()` is
   derived from it, and a files connection is declared writable.
+- `set_field_descriptions` sets or clears the description of vertex and edge properties; `diff_manifests`
+  emits it, so a three-way merge no longer refuses a side that rewords a property.
 
 ### Changed
 
@@ -119,6 +121,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `replace_identity` and `remove_secondary_identities` refuse (`still-referenced`) a change that leaves a `find` or an edge selector on a lookup key that is gone; `set_inverse_emission` refuses a step that takes its relation or endpoints from the data and matches an endpoint by a lookup key; merging or canonicalizing vertices refuses (`pipeline-conflict`) a resource left producing one class both by `find` and without.
 - A three-way merge reports more collisions it used to merge in an order-dependent way: removing a vertex property or retyping a field against a re-keying of its vertex; declaring a relation symmetric against changing an edge's direction; an op whose cascade reaches an open router or relation map against any change to the names it may reach; a lapsed native inverse against the change that lapsed its pair.
 - A three-way merge no longer fails on a side that re-parents classes or edge relations along one chain (cutting a link and closing the reverse one): those pieces of `set_vertex_subclass_of` and `set_edge_subproperty_of` stay one op. `split_by_slot` now takes the base.
+- `retarget_edges` also repoints an edge named by a link of an edge step; before, the link kept naming the old edge.
+- `diff_manifests` expresses dropping a lookup key that a kept resource still selects: the resource matches by identity before the key is removed, instead of the diff failing to replay.
+- A vertex step whose `from` maps an identity or lookup-key field, and finds all of them null, yields no vertex; before, the row's own columns stood in, so a root row in a self-reference got an edge to itself.
 
 ## [1.30.0]
 

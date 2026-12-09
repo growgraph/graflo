@@ -21,13 +21,16 @@ from ..footprint import (
 )
 from ..ops import (
     EdgeDescriptionTarget,
+    EdgeFieldDescriptionTarget,
     EdgeFieldSemanticsTarget,
     EdgeSubpropertyTarget,
+    FieldDescriptionTarget,
     FieldSemanticsTarget,
     ManifestOp,
     SetEdgeDescriptionsOp,
     SetEdgeSemanticsOp,
     SetEdgeSubpropertyOfOp,
+    SetFieldDescriptionsOp,
     SetFieldSemanticsOp,
     SetVertexDescriptionsOp,
     SetVertexSemanticsOp,
@@ -74,18 +77,21 @@ def _set_vertex_subclass_of_writes(
     return {(*vertex_slot(name), "subclass_of") for name in op.subclass_of}
 
 
-def _set_field_semantics_writes(
-    op: ops.SetFieldSemanticsOp, base: GraphManifest | None
-) -> set[Slot]:
-    slots: set[Slot] = set()
-    for target in op.targets:
-        if isinstance(target, ops.FieldSemanticsTarget):
-            slots.add((*field_slot(target.vertex, target.field), "semantics"))
-        else:
-            slots.add(
-                (*edge_slot(*target.edge_id()), "field", target.field, "semantics")
-            )
-    return slots
+def _field_part_writes(part: str) -> Any:
+    """The writes of an op setting *part* (``semantics``, ``description``) per property."""
+
+    def writes(
+        op: SetFieldSemanticsOp | SetFieldDescriptionsOp, base: GraphManifest | None
+    ) -> set[Slot]:
+        slots: set[Slot] = set()
+        for target in op.targets:
+            if isinstance(target, (FieldSemanticsTarget, FieldDescriptionTarget)):
+                slots.add((*field_slot(target.vertex, target.field), part))
+            else:
+                slots.add((*edge_slot(*target.edge_id()), "field", target.field, part))
+        return slots
+
+    return writes
 
 
 def _set_vertex_subclass_of_reads(
@@ -111,16 +117,16 @@ def _set_edge_subproperty_of_reads(
     return reads
 
 
-def _set_field_semantics_reads(
-    op: ops.SetFieldSemanticsOp,
+def _field_targets_reads(
+    op: SetFieldSemanticsOp | SetFieldDescriptionsOp,
     base: GraphManifest | None,
     aliases: RelationAliases | None,
 ) -> set[Slot]:
     reads: set[Slot] = set()
     for target in op.targets:
-        if isinstance(target, ops.EdgeFieldSemanticsTarget):
+        if isinstance(target, (EdgeFieldSemanticsTarget, EdgeFieldDescriptionTarget)):
             reads |= {vertex_slot(target.source), vertex_slot(target.target)}
-            # The property it grounds, which lives under the relation.
+            # The property it addresses, which lives under the relation.
             reads.add((*edge_field_slot(*target.edge_id()), target.field))
     return reads
 
@@ -320,29 +326,33 @@ def _invert_set_edge_semantics(
     return SetEdgeSemanticsOp(edges=list(op.edges), semantics=first)
 
 
-def _invert_set_field_semantics(
-    op: SetFieldSemanticsOp, manifest: GraphManifest
-) -> ManifestOp | None:
-    """Restore each property's prior grounding. Per-target, so always expressible."""
-    schema = manifest.graph_schema
-    if schema is None:
-        return None
-    by_name = {v.name: v for v in schema.core_schema.vertex_config.vertices}
-    by_edge_id = {e.edge_id: e for e in _edges(manifest)}
-    targets: list[FieldSemanticsTarget | EdgeFieldSemanticsTarget] = []
-    for target in op.targets:
-        holder = (
-            by_name.get(target.vertex)
-            if isinstance(target, FieldSemanticsTarget)
-            else by_edge_id.get(target.edge_id())
-        )
-        if holder is None:
+def _invert_field_part(part: str) -> Any:
+    """The inverse of an op setting *part* per property: each prior value back."""
+
+    def invert(
+        op: SetFieldSemanticsOp | SetFieldDescriptionsOp, manifest: GraphManifest
+    ) -> ManifestOp | None:
+        schema = manifest.graph_schema
+        if schema is None:
             return None
-        field = next((f for f in holder.properties if f.name == target.field), None)
-        if field is None:
-            return None
-        targets.append(target.model_copy(update={"semantics": field.semantics}))
-    return SetFieldSemanticsOp(targets=targets)
+        by_name = {v.name: v for v in schema.core_schema.vertex_config.vertices}
+        by_edge_id = {e.edge_id: e for e in _edges(manifest)}
+        targets: list[Any] = []
+        for target in op.targets:
+            holder = (
+                by_name.get(target.vertex)
+                if isinstance(target, (FieldSemanticsTarget, FieldDescriptionTarget))
+                else by_edge_id.get(target.edge_id())
+            )
+            if holder is None:
+                return None
+            field = next((f for f in holder.properties if f.name == target.field), None)
+            if field is None:
+                return None
+            targets.append(target.model_copy(update={part: getattr(field, part)}))
+        return type(op)(targets=targets)
+
+    return invert
 
 
 def apply_set_vertex_semantics(
@@ -543,26 +553,30 @@ def apply_set_edge_semantics(manifest: GraphManifest, op: SetEdgeSemanticsOp) ->
     schema.finish_init()
 
 
-def apply_set_field_semantics(manifest: GraphManifest, op: SetFieldSemanticsOp) -> None:
-    """Attach, replace or clear the grounding on selected vertex or edge properties."""
+def _target_fields(
+    manifest: GraphManifest, op: SetFieldSemanticsOp | SetFieldDescriptionsOp
+) -> list[tuple[Any, Any]]:
+    """Each target of *op* with the property it addresses; refuses an unknown one."""
+    kind = op.op
     schema = manifest.graph_schema
     if schema is None:
         raise OpRefusal(
-            "set_field_semantics requires graph_schema",
+            f"{kind} requires graph_schema",
             check="missing-block",
             subjects=("schema",),
         )
 
     vertex_config = schema.core_schema.vertex_config
-    vertex_targets = [t for t in op.targets if isinstance(t, FieldSemanticsTarget)]
-    edge_targets = [t for t in op.targets if isinstance(t, EdgeFieldSemanticsTarget)]
+    vertex_kinds = (FieldSemanticsTarget, FieldDescriptionTarget)
+    vertex_targets = [t for t in op.targets if isinstance(t, vertex_kinds)]
+    edge_targets = [t for t in op.targets if not isinstance(t, vertex_kinds)]
 
     unknown_vertices = sorted(
         {target.vertex for target in vertex_targets} - vertex_config.vertex_set
     )
     if unknown_vertices:
         raise OpRefusal(
-            f"set_field_semantics: unknown vertices: {unknown_vertices}",
+            f"{kind}: unknown vertices: {unknown_vertices}",
             check="unknown-vertex",
             subjects=names(unknown_vertices),
         )
@@ -575,7 +589,7 @@ def apply_set_field_semantics(manifest: GraphManifest, op: SetFieldSemanticsOp) 
     unknown_edges = sorted(str(edge_id) for edge_id in unknown_edge_ids)
     if unknown_edges:
         raise OpRefusal(
-            f"set_field_semantics: unknown edges: {unknown_edges}",
+            f"{kind}: unknown edges: {unknown_edges}",
             check="unknown-edge",
             subjects=edges(unknown_edge_ids),
         )
@@ -584,39 +598,52 @@ def apply_set_field_semantics(manifest: GraphManifest, op: SetFieldSemanticsOp) 
     holders = [(target, by_name[target.vertex]) for target in vertex_targets] + [
         (target, by_edge_id[target.edge_id()]) for target in edge_targets
     ]
+    found: list[tuple[Any, Any]] = []
     missing: list[str] = []
     missing_subjects: list[str] = []
     for target, holder in holders:
-        if target.field not in {field.name for field in holder.properties}:
-            if isinstance(target, FieldSemanticsTarget):
-                label = target.vertex
-                owner = target.vertex
-            else:
-                label = str(target.edge_id())
-                owner = edge_subject(*target.edge_id())
-            missing.append(f"{label}.{target.field}")
-            missing_subjects.append(prop_subject(owner, target.field))
+        field = next((f for f in holder.properties if f.name == target.field), None)
+        if field is not None:
+            found.append((target, field))
+            continue
+        if isinstance(target, vertex_kinds):
+            label = target.vertex
+            owner = target.vertex
+        else:
+            label = str(target.edge_id())
+            owner = edge_subject(*target.edge_id())
+        missing.append(f"{label}.{target.field}")
+        missing_subjects.append(prop_subject(owner, target.field))
     if missing:
         # Naming the property rather than the vertex: the likely mistake is a
         # stale field name after a rename, and "unknown vertex" would send the
         # reader looking in the wrong place.
         raise OpRefusal(
-            f"set_field_semantics: unknown properties: {sorted(missing)}",
+            f"{kind}: unknown properties: {sorted(missing)}",
             check="unknown-property",
             subjects=names(missing_subjects),
         )
+    return found
 
-    for target, holder in holders:
-        for field in holder.properties:
-            if field.name != target.field:
-                continue
-            field.semantics = (
-                target.semantics.model_copy(deep=True)
-                if target.semantics is not None
-                else None
-            )
 
-    schema.finish_init()
+def apply_set_field_semantics(manifest: GraphManifest, op: SetFieldSemanticsOp) -> None:
+    """Attach, replace or clear the grounding on selected vertex or edge properties."""
+    for target, field in _target_fields(manifest, op):
+        field.semantics = (
+            target.semantics.model_copy(deep=True)
+            if target.semantics is not None
+            else None
+        )
+    manifest.require_schema().finish_init()
+
+
+def apply_set_field_descriptions(
+    manifest: GraphManifest, op: SetFieldDescriptionsOp
+) -> None:
+    """Set or clear the description of selected vertex or edge properties."""
+    for target, field in _target_fields(manifest, op):
+        field.description = target.description
+    manifest.require_schema().finish_init()
 
 
 register(
@@ -684,8 +711,18 @@ register(
 register(
     ops.SetFieldSemanticsOp,
     apply=apply_set_field_semantics,
-    writes=_set_field_semantics_writes,
-    reads=_set_field_semantics_reads,
-    invert=_invert_set_field_semantics,
+    writes=_field_part_writes("semantics"),
+    reads=_field_targets_reads,
+    invert=_invert_field_part("semantics"),
+    split=(("targets", "items"),),
+)
+
+
+register(
+    ops.SetFieldDescriptionsOp,
+    apply=apply_set_field_descriptions,
+    writes=_field_part_writes("description"),
+    reads=_field_targets_reads,
+    invert=_invert_field_part("description"),
     split=(("targets", "items"),),
 )

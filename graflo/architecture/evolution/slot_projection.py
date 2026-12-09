@@ -166,18 +166,23 @@ def _project_vertices(out: _Projection, manifest: GraphManifest) -> None:
             payload = _dump(prop)
             out.put(
                 field,
-                _without(payload, "type", "item_type", "semantics"),
+                _without(payload, "type", "item_type", *_FIELD_PARTS),
                 reads(
                     prop,
                     ctx.under(vertex.name),
-                    fields=_other_fields(prop, "type", "item_type", "semantics"),
+                    fields=_other_fields(prop, "type", "item_type", *_FIELD_PARTS),
                 ),
             )
             typed = {k: payload[k] for k in ("type", "item_type") if k in payload}
             if typed:
                 out.put((*field, "type"), typed)
-            if "semantics" in payload:
-                out.put((*field, "semantics"), payload["semantics"])
+            for part in _FIELD_PARTS:
+                if part in payload:
+                    out.put((*field, part), payload[part])
+
+
+#: The parts of a property kept under slots of their own, besides its type.
+_FIELD_PARTS = ("semantics", "description")
 
 
 #: The parts of an edge kept under slots of their own.
@@ -220,14 +225,19 @@ def _project_edges(out: _Projection, manifest: GraphManifest) -> None:
             prop_names = named() | {slot} | reads(prop, ctx.under(None))
             out.put(
                 (*fields, prop.name),
-                {key: _without(payload, "type", "item_type", "semantics")},
+                {key: _without(payload, "type", "item_type", *_FIELD_PARTS)},
                 prop_names,
             )
             typed = {k: payload[k] for k in ("type", "item_type") if k in payload}
             if typed:
                 out.put((*fields, prop.name, "type"), {key: typed}, prop_names)
-            if "semantics" in payload:
-                out.put((*slot, "field", prop.name, "semantics"), payload["semantics"])
+            # A part names its property, which a removal of it writes.
+            part_names = prop_names | {(*fields, prop.name)}
+            for part in _FIELD_PARTS:
+                if part in payload:
+                    out.put(
+                        (*slot, "field", prop.name, part), payload[part], part_names
+                    )
 
     # A declaration lasts while its relations have edges, so it names their
     # edges and endpoints; a pair also names its partner's side of itself.

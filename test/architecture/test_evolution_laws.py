@@ -102,6 +102,7 @@ from graflo.architecture.evolution.slot_projection import (
     changes_outside,
     slot_contents,
 )
+from graflo.architecture.graph_types.identifiers import EdgeId
 from graflo.architecture.refusal import OpRefusal, Refusal
 from test.hypothesis_budget import examples
 
@@ -216,6 +217,8 @@ KINDS = [
     "set_edge_semantics",
     "set_field_semantics",
     "set_field_semantics:edge",
+    "set_field_descriptions",
+    "set_field_descriptions:edge",
     "set_bindings",
     "set_db_profile",
     "sanitize",
@@ -270,7 +273,8 @@ def _selector(edge: Triple) -> dict[str, str]:
 
 @st.composite
 def _vertices(draw: st.DrawFn, name: str, extras: bool) -> dict[str, Any]:
-    """One vertex type; with *extras*, sometimes grounded, a unit, or a lookup key."""
+    """One vertex type; with *extras*, sometimes grounded, a unit, a property's
+    description, or a lookup key."""
     fields = ["id", *draw(_subset(FIELD_POOL))]
     properties: list[dict[str, Any]] = [{"name": f} for f in fields]
     vertex: dict[str, Any] = {
@@ -283,6 +287,8 @@ def _vertices(draw: st.DrawFn, name: str, extras: bool) -> dict[str, Any]:
     for prop in properties:
         if prop["name"] == "since" and draw(st.booleans()):
             prop["semantics"] = {"unit": "a"}
+        if prop["name"] != "id" and draw(st.integers(0, 3)) == 0:
+            prop["description"] = draw(st.sampled_from(["a", "b"]))
     if draw(st.booleans()):
         vertex["semantics"] = {"iri": draw(st.sampled_from(IRI_POOL))}
     if "email" in fields and draw(st.booleans()):
@@ -344,7 +350,8 @@ def _pipelines(
     found by a lookup key from *keys*; sometimes a router, bounded or open to
     every declared class; the registry transform; edge steps, sometimes with
     properties from *edge_fields*, a relation read through a map, an endpoint
-    selector, or mirrored into an inverse where *emitting* has one; and a
+    selector, or mirrored into an inverse where *emitting* has one, or one
+    step holding its edges as links; and a
     nested level -- so every place a step names a class, a field, a relation
     or a key has one to meet.
     """
@@ -387,25 +394,32 @@ def _pipelines(
         steps.append({"transform": {"call": {"use": TAG["name"]}}})
     reachable = [e for e in edges if e[0] in produced and e[1] in produced]
     if reachable:
+        # One step may spell its edges as links, which carry no properties
+        # and no relation map.
+        linked = draw(st.booleans())
+        drawn: list[dict[str, Any]] = []
         for source, target, relation in draw(
             st.lists(st.sampled_from(reachable), unique=True, max_size=2)
         ):
             edge: dict[str, Any] = {"from": source, "to": target, "relation": relation}
             if relation in emitting and draw(st.booleans()):
                 edge["emit_inverse"] = True
-            elif draw(st.booleans()):
+            elif not linked and draw(st.booleans()):
                 del edge["relation"]
                 edge["relation_field"] = "rel"
                 edge["relation_map"] = {"R": relation}
-            if edge_fields[(source, target, relation)] and draw(st.booleans()):
-                edge["properties"] = [
-                    draw(st.sampled_from(edge_fields[(source, target, relation)]))
-                ]
+            fields_on = edge_fields[(source, target, relation)]
+            if not linked and fields_on and draw(st.booleans()):
+                edge["properties"] = [draw(st.sampled_from(fields_on))]
             if source in keys and draw(st.booleans()):
                 edge["source_match"] = (
                     {source: keys[source]} if draw(st.booleans()) else keys[source]
                 )
-            steps.append({"edge": edge})
+            drawn.append(edge)
+        if linked and drawn:
+            steps.append({"edge": {"links": drawn}})
+        else:
+            steps += [{"edge": edge} for edge in drawn]
     if draw(st.booleans()):
         nested: dict[str, Any] = {"vertex": draw(st.sampled_from(vertices))}
         if nested["vertex"] in found:
@@ -505,6 +519,9 @@ def _manifests(
     for edge in edges if extras else []:
         if draw(st.booleans()):
             edge["semantics"] = {"iri": draw(st.sampled_from(IRI_POOL))}
+        for prop in edge["properties"]:
+            if draw(st.integers(0, 3)) == 0:
+                prop["description"] = draw(st.sampled_from(["a", "b"]))
         if {"name": "weight"} in edge["properties"] and draw(st.booleans()):
             edge["identities"] = [["source", "target", "weight"]]
     # And an edge under an earlier one on the same endpoints, which subsume trivially.
@@ -1148,11 +1165,13 @@ def _inverse_payloads(view: _View) -> Payloads:
 
 
 def _semantics_payloads(view: _View) -> Payloads:
-    """Grounding of types, relations and properties; the profile and bindings."""
+    """Grounding of types, relations and properties, the wording of properties;
+    the profile and bindings."""
     grounding = st.one_of(
         st.none(), st.sampled_from(IRI_POOL).map(lambda iri: {"iri": iri})
     )
     unit = st.one_of(st.none(), st.sampled_from(["a", "m"]).map(lambda u: {"unit": u}))
+    wording = st.one_of(st.none(), st.sampled_from(["a", "b"]))
     out: Payloads = {
         "set_bindings": st.one_of(
             st.none(),
@@ -1194,6 +1213,12 @@ def _semantics_payloads(view: _View) -> Payloads:
                 "targets": [{"vertex": t[0][0], "field": t[0][1], "semantics": t[1]}],
             }
         )
+        out["set_field_descriptions"] = st.tuples(property_of, wording).map(
+            lambda t: {
+                "op": "set_field_descriptions",
+                "targets": [{"vertex": t[0][0], "field": t[0][1], "description": t[1]}],
+            }
+        )
     if view.edges:
         edge = st.sampled_from(view.edges)
         out["set_edge_semantics"] = st.tuples(
@@ -1211,6 +1236,14 @@ def _semantics_payloads(view: _View) -> Payloads:
             lambda t: {
                 "op": "set_field_semantics",
                 "targets": [{**_selector(t[0]), "field": t[1], "semantics": t[2]}],
+            }
+        )
+        out["set_field_descriptions:edge"] = st.tuples(
+            edge, st.sampled_from(EDGE_FIELD_POOL), wording
+        ).map(
+            lambda t: {
+                "op": "set_field_descriptions",
+                "targets": [{**_selector(t[0]), "field": t[1], "description": t[2]}],
             }
         )
     return out
@@ -1566,6 +1599,53 @@ def test_an_op_that_applies_leaves_a_manifest_that_loads(kind, data) -> None:
     _loads(*data.draw(manifest_and_op(kind)))
 
 
+def _declared_edges(manifest: GraphManifest) -> set[EdgeId]:
+    schema = manifest.graph_schema
+    if schema is None:
+        return set()
+    return {edge.edge_id for edge in schema.core_schema.edge_config.edges}
+
+
+def _edges_named_by_steps(manifest: GraphManifest) -> set[Any]:
+    """The edges a step or a link names outright: static endpoints and relation."""
+    ingestion = manifest.ingestion_model
+    if ingestion is None:
+        return set()
+    return {
+        (view.source, view.target, view.relation)
+        for resource in ingestion.resources
+        for view in iter_edge_steps(resource.pipeline)
+        if view.source is not None
+        and view.target is not None
+        and not view.relation_is_data_driven
+    }
+
+
+def _stops_naming(manifest: GraphManifest, op: ManifestOp) -> None:
+    after = _apply(manifest, [op])
+    assume(after is not None)
+    assert after is not None
+    dropped = _declared_edges(manifest) - _declared_edges(after)
+    assert not dropped & _edges_named_by_steps(after)
+
+
+@pytest.mark.parametrize("kind", APPLIED_KINDS)
+@PER_KIND
+@given(data=st.data())
+def test_an_edge_an_op_stops_declaring_no_step_names(kind, data) -> None:
+    """Removed, renamed or repointed, an edge leaves no step or link behind on it.
+
+    A pipeline may name an edge the schema does not declare, so a step an op
+    missed still loads: only this law sees it.
+    """
+    _stops_naming(*data.draw(manifest_and_op(kind)))
+
+
+def test_a_linked_edge_retargeted_is_named_by_no_link() -> None:
+    doc, payload = _LINKED_RETARGET
+    _stops_naming(GraphManifest.from_dict(doc), _op(payload))
+
+
 def _rewritten(before: GraphManifest, after: GraphManifest) -> set[Any]:
     """The resource and bindings slots whose content differs between two manifests."""
 
@@ -1635,7 +1715,43 @@ _KEEPING_NAME = _doc(
 
 #: A pipeline shape for each rewrite walker the generator does not draw: the
 #: manifest, and an op that rewrites its resource.
+#: An edge spelled as a link of an edge step, and the op repointing it.
+_LINKED_RETARGET: tuple[dict[str, Any], dict[str, Any]] = (
+    _doc(
+        _ingesting(
+            (
+                "intake",
+                [
+                    {"vertex": "person"},
+                    {"vertex": "company"},
+                    {
+                        "edge": {
+                            "links": [
+                                {"from": "person", "to": "person", "relation": "knows"}
+                            ]
+                        }
+                    },
+                ],
+            )
+        ),
+        vertices=[_type("person"), _type("company")],
+        edges=[_edge("person", "person", "knows")],
+    ),
+    {
+        "op": "retarget_edges",
+        "edges": [
+            {
+                "source": "person",
+                "target": "person",
+                "relation": "knows",
+                "new_target": "company",
+            }
+        ],
+    },
+)
+
 REWRITE_CASES: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
+    "linked edge retargeted": _LINKED_RETARGET,
     "edge property renamed": (
         _WEIGHTED,
         {"op": "rename_edge_properties", "renames": {"knows": {"weight": "score"}}},
@@ -1872,6 +1988,55 @@ def test_a_diff_replays_to_its_target(scope, data) -> None:
 def test_a_pinned_diff_replays_to_its_target(case) -> None:
     base, target = case
     _diff_replays(GraphManifest.from_dict(base), GraphManifest.from_dict(target))
+
+
+def _keyed(key_fields: list[str] | None, *steps: dict[str, Any]) -> GraphManifest:
+    """``person`` with a lookup key ``email_key`` on *key_fields*, read by *steps*."""
+    person = _type("person", "email", "phone")
+    if key_fields is not None:
+        person["secondary_identities"] = [{"name": "email_key", "fields": key_fields}]
+    return GraphManifest.from_dict(
+        _doc(
+            _ingesting(("intake", list(steps))),
+            vertices=[person, _type("company")],
+            edges=[_edge("person", "company", "works_at")],
+        )
+    )
+
+
+_WORKS_AT = {"from": "person", "to": "company", "relation": "works_at"}
+
+
+@pytest.mark.parametrize(
+    ("base", "target"),
+    [
+        pytest.param(
+            _keyed(["email"], {"vertex": "person", "find": "email_key"}),
+            _keyed(None, {"vertex": "person"}),
+            id="find",
+        ),
+        pytest.param(
+            _keyed(
+                ["email"],
+                {"vertex": "person"},
+                {"vertex": "company"},
+                {"edge": {**_WORKS_AT, "source_match": "email_key"}},
+            ),
+            _keyed(
+                None, {"vertex": "person"}, {"vertex": "company"}, {"edge": _WORKS_AT}
+            ),
+            id="edge selector",
+        ),
+        pytest.param(
+            _keyed(["email"], {"vertex": "person", "find": "email_key"}),
+            _keyed(["phone"], {"vertex": "person", "find": "email_key"}),
+            id="re-keyed under its name",
+        ),
+    ],
+)
+def test_a_diff_drops_a_lookup_key_a_kept_resource_selects(base, target) -> None:
+    """The resource stops selecting the key before the key goes."""
+    _diff_replays(base, target)
 
 
 @LAWS
