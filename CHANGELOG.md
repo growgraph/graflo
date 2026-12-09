@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- `extraction_scope` defaults to unset: a vertex step or router whose `from` names an identity or
+  lookup-key field, and that is not the first non-lookup vertex step of its level, takes only what
+  `from` names. Before, it also took the row's same-named columns, which describe the record's
+  own entity. Content hashes move to `graflo/canon@8`; re-run `graflo rehash --base`.
 - `VertexConfig.vertices` and `EdgeConfig.edges` are tuples, and `Vertex.name`, `Edge.source`,
   `Edge.target` and `Edge.relation` are frozen: change membership with `with_vertices`,
   `without_vertices`, `with_edges` or a reassignment, and rename or retarget by building a new

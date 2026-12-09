@@ -330,13 +330,16 @@ Two rules explain most results:
   the record, such as `{status: fields.status.name}`; a list item is addressed
   by its index (`links.0.key`), and a missing segment gives `None`. A field
   name that is itself a key of the record, dots and all, is read as that key.
-- `extraction_scope`: `full` (default) allows passthrough; `mapped_only` takes
-  only the properties named in `from`, plus those written by transforms at the
-  same level. Use `mapped_only` when one record produces several vertices of
-  the same type, because the record's other columns describe only one of
-  them: in a row about a person that also names the person's parent, the
-  parent would otherwise receive the row's `name` and `age`. See the
-  [roles and edge links example](../../examples/vertex-roles-edge-links/index.md)
+- `extraction_scope`: `full` allows passthrough; `mapped_only` takes only the
+  properties named in `from`, plus those written by transforms at the same
+  level. Unset, the record decides. Its columns describe one entity: the first
+  vertex step or router of the level that is not `lookup_only`. A later step
+  whose `from` names its key (identity or lookup key) reads another entity,
+  so it runs `mapped_only`: in a row about a person that also names the
+  person's parent, the parent does not receive the row's `name` and `age`.
+  Every other step runs `full`. State a scope to override, for instance
+  `mapped_only` on a reference declared before the record's own entity. See
+  the [roles and edge links example](../../examples/vertex-roles-edge-links/index.md)
   (6).
 - `keep_fields`: restrict passthrough to the listed properties.
 - `role`: a name for this vertex when one record produces several vertices of

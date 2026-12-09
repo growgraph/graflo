@@ -54,7 +54,7 @@ from typing import Any
 #: hashes. Bump it whenever :data:`LIST_ORDER` or the sort rule changes, a
 #: contract field's default does (the hashed payload leaves defaults out), or
 #: normalization declares something it did not before.
-CANON_VERSION: str = "graflo/canon@7"
+CANON_VERSION: str = "graflo/canon@8"
 
 
 class ListOrder(str, Enum):

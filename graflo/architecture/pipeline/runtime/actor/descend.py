@@ -10,10 +10,11 @@ from graflo.architecture.contract.ingestion.steps import (
     DescendActorConfig,
     VertexActorConfig,
 )
+from graflo.architecture.contract.ingestion.steps.scope import subjects
 from graflo.architecture.graph_types import merge_observation_with_transform_buffer
 from graflo.architecture.graph_types.transform import apply_transform_buffer
 
-from .base import Actor, ActorInitContext
+from .base import Actor, ActorInitContext, VertexProducingActor
 from .edge import EdgeActor
 from .transform import TransformActor
 from .vertex import VertexActor
@@ -68,6 +69,9 @@ class DescendActor(Actor):
         from .wrapper import ActorWrapper
 
         wrappers = [ActorWrapper.from_config(c) for c in config.pipeline]
+        for wrapper, subject in zip(wrappers, subjects(config.pipeline)):
+            if isinstance(wrapper.actor, VertexProducingActor):
+                wrapper.actor.subject = subject
         return cls(key=config.key, any_key=config.any_key, _descendants=wrappers)
 
     def _infer_vertex_descendants_from_transforms(

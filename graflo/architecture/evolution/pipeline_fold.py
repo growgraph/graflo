@@ -28,7 +28,10 @@ from graflo.architecture.contract.ingestion.resource import (
 from graflo.architecture.contract.ingestion.steps import (
     ActorConfig,
     DescendActorConfig,
+    VertexActorConfig,
+    VertexRouterActorConfig,
 )
+from graflo.architecture.contract.ingestion.steps.scope import level_subject
 
 M = TypeVar("M", bound=BaseModel)
 
@@ -156,6 +159,35 @@ def _check_step(
     )
 
 
+def _stated(step: ActorConfig, scope: str) -> ActorConfig:
+    """*step* with *scope* stated, when it maps fields and states none yet.
+
+    A step that maps nothing reads its key by name and runs ``full`` wherever
+    it stands, so it needs no statement.
+    """
+    if not isinstance(step, VertexActorConfig | VertexRouterActorConfig):
+        return step
+    maps = bool(step.from_doc) or (
+        isinstance(step, VertexRouterActorConfig) and bool(step.vertex_from_map)
+    )
+    if maps and step.extraction_scope is None:
+        return revised(step, extraction_scope=scope)
+    return step
+
+
+def _kept_reference(
+    step: ActorConfig, keys: Mapping[str, Collection[str]]
+) -> ActorConfig:
+    """*step*, promoted to subject, still taking only its ``from`` if it named a key."""
+    if (
+        isinstance(step, VertexActorConfig)
+        and step.from_doc
+        and set(step.from_doc) & set(keys.get(step.vertex, ()))
+    ):
+        return _stated(step, "mapped_only")
+    return step
+
+
 def _as_steps(result: StepResult) -> Sequence[ActorConfig]:
     if result is None:
         return ()
@@ -178,6 +210,7 @@ def fold_pipeline(
     available: Collection[str] = (),
     drop_emptied: bool = False,
     roles: Mapping[str, frozenset[str] | None] | None = None,
+    keys: Mapping[str, Collection[str]] | None = None,
 ) -> list[ActorConfig]:
     """*pipeline* with *rewrite* applied to every step, at every level.
 
@@ -192,6 +225,12 @@ def fold_pipeline(
     :func:`checking_steps`; by default, the roles *pipeline* fills
     (:func:`role_reach`). A fold over a pipeline an earlier fold of the same op
     trimmed passes the roles of the pipeline before the trim.
+
+    A level's subject (:func:`~graflo.architecture.contract.ingestion.steps.scope.level_subject`)
+    stays where it was: when a rewrite splits it, the pieces after the first
+    that map fields state ``extraction_scope: full``. With *keys* (each class's identity and
+    lookup-key fields), a step promoted to subject because the rewrite dropped
+    the old one, and whose ``from`` names its key, states ``mapped_only``.
     """
     held = functools.cache(lambda: roles if roles is not None else role_reach(pipeline))
 
@@ -199,8 +238,10 @@ def fold_pipeline(
         level: Sequence[ActorConfig], outer: Scope | frozenset[str]
     ) -> list[ActorConfig]:
         scope = Scope(level, outer, declared)
+        subject = level_subject(level)
+        kept: tuple[int, int] | None = None
         out: list[ActorConfig] = []
-        for step in level:
+        for position, step in enumerate(level):
             if isinstance(step, DescendActorConfig):
                 nested = fold(step.pipeline, scope)
                 if drop_emptied and step.pipeline and not nested:
@@ -209,7 +250,16 @@ def fold_pipeline(
                     step = revised(step, pipeline=nested)
             after = _as_steps(rewrite(step, scope))
             _check_step(step, after, scope, held)
+            if position == subject:
+                after = [*after[:1], *(_stated(piece, "full") for piece in after[1:])]
+                kept = (len(out), len(out) + len(after))
             out.extend(after)
+        if subject is not None and keys is not None:
+            promoted = level_subject(out)
+            if promoted is not None and not (
+                kept is not None and kept[0] <= promoted < kept[1]
+            ):
+                out[promoted] = _kept_reference(out[promoted], keys)
         return out
 
     return fold(list(pipeline), frozenset(available))

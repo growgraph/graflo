@@ -1525,6 +1525,7 @@ def rewrite_remove_vertices_in_pipeline(
     removed: set[str],
     *,
     declared: Collection[str] | None = None,
+    keys: Mapping[str, Collection[str]] | None = None,
 ) -> list[ActorConfig]:
     """Trim *pipeline* to what survives removing the classes in *removed*.
 
@@ -1536,6 +1537,8 @@ def rewrite_remove_vertices_in_pipeline(
     per-class selectors of the edge steps that survive. An edge step
     addressing a role that no step fills any more goes too. A ``descend``
     stays while anything survives under it; transforms are left as authored.
+    *keys* (each class's identity and lookup-key fields) keeps a reference
+    that becomes its level's first step a reference (see :func:`fold_pipeline`).
     """
     if not removed:
         return list(pipeline)
@@ -1563,7 +1566,7 @@ def rewrite_remove_vertices_in_pipeline(
             return None
         return step
 
-    out = fold_pipeline(pipeline, rewrite)
+    out = fold_pipeline(pipeline, rewrite, keys=keys)
     unfilled = set(role_reach(pipeline)) - {
         role for role, held in role_reach(out).items() if held != frozenset()
     }

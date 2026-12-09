@@ -108,6 +108,10 @@ class VertexProducingActor(Actor, ABC):
     """Abstract base for actors that produce vertex observations."""
 
     vertex_config: VertexConfig
+    #: Whether the step describes the record itself (the first non-lookup vertex
+    #: step of its level); a step whose ``from`` names its key and is not the
+    #: subject defaults to ``mapped_only``. Set by the pipeline level.
+    subject: bool = True
 
     @abstractmethod
     def references_vertices(self) -> set[VertexName]:

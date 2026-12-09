@@ -11,9 +11,11 @@ from graflo.architecture.contract.ingestion.steps import (
     VertexRouterActorConfig,
 )
 from graflo.architecture.contract.ingestion.steps.models import TransformActorConfig
+from graflo.architecture.contract.ingestion.steps.scope import scope_in_level
 from graflo.architecture.contract.ingestion.transform import ProtoTransform
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.refusal import OpRefusal
+from graflo.architecture.schema.vertex import VertexConfig
 
 from .. import ops
 from ..footprint import (
@@ -534,13 +536,18 @@ def apply_add_resource_transforms(
 
 
 def _widen_router_projection(
-    step: ActorConfig, vertex: str, fields: list[str]
+    step: ActorConfig,
+    vertex: str,
+    fields: list[str],
+    *,
+    level: list[ActorConfig],
+    vertex_config: VertexConfig | None,
 ) -> ActorConfig:
     """Return *step* widened so *fields* survive extraction for *vertex*.
 
     *step* itself when nothing needs widening — a plain ``vertex`` step (it reads the
     transform buffer directly), a router that cannot produce *vertex*, or one
-    that restricts neither ``keep_fields`` nor ``extraction_scope``. A router
+    that restricts neither ``keep_fields`` nor its scope in *level*. A router
     produces *vertex* when it is in its reach (:meth:`VertexRouterActorConfig.reach`) -- an open router
     without ``vertex_types`` routes an unmapped discriminator value as the
     class name, so one without an entry for *vertex* still produces it, and a
@@ -554,7 +561,7 @@ def _widen_router_projection(
         return step
 
     keep_fields = step.keep_fields
-    mapped_only = step.extraction_scope == "mapped_only"
+    mapped_only = scope_in_level(step, level, vertex_config, vertex) == "mapped_only"
     if keep_fields is None and not mapped_only:
         return step
 
@@ -608,6 +615,8 @@ def apply_ensure_extracted_fields(
 
     from graflo.architecture.contract.ingestion.resource import Resource
 
+    schema = manifest.graph_schema
+    vertex_config = schema.core_schema.vertex_config if schema is not None else None
     resources: list[Resource] = []
     for resource in im.resources:
         entries = op.additions.get(resource.name)
@@ -618,7 +627,13 @@ def apply_ensure_extracted_fields(
                     pipeline,
                     entry.at,
                     lambda level, e=entry: [
-                        _widen_router_projection(step, e.vertex, list(e.fields))
+                        _widen_router_projection(
+                            step,
+                            e.vertex,
+                            list(e.fields),
+                            level=level,
+                            vertex_config=vertex_config,
+                        )
                         for step in level
                     ],
                 )

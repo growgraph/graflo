@@ -1031,6 +1031,8 @@ class TestDynamicRouterFusion:
             {"Company": {"shop__shop_id": "shop_id"}},
         ]
         assert all(r.type_map_only is True for r in routers)
+        # The pieces of the record's own router stay its subject.
+        assert [r.extraction_scope for r in routers] == [None, "full"]
 
     def test_each_member_fuses_through_its_own_marker(self) -> None:
         union = _build_dynamic_member_union()

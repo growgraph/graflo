@@ -53,13 +53,15 @@ class VertexExtractionOptionsConfig(ConfigBaseModel):
     keep_fields: list[str] | None = PydanticField(
         default=None, description="Optional list of fields to keep"
     )
-    extraction_scope: Literal["full", "mapped_only"] = PydanticField(
-        default="full",
+    extraction_scope: Literal["full", "mapped_only"] | None = PydanticField(
+        default=None,
         description=(
-            "Field extraction policy. full (default) includes passthrough for remaining "
+            "Field extraction policy. full includes passthrough for remaining "
             "schema properties from the merged observation "
-            "(doc + same-location transform buffer), while mapped_only limits extraction "
-            "to explicit field mappings declared in from."
+            "(doc + same-location transform buffer); mapped_only limits extraction "
+            "to explicit field mappings declared in from. Unset: mapped_only for a "
+            "step whose from names an identity or lookup-key field and that is not "
+            "the first non-lookup vertex step of its level, full otherwise."
         ),
     )
     role: str | None = PydanticField(

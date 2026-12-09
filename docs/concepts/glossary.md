@@ -197,7 +197,6 @@ A name on a vertex step or a vertex router that lets one record yield several ve
 - vertex: machine
   role: feeder
   from: {serial_number: feeder_serial}
-  extraction_scope: mapped_only
 - edge: {source_role: feeder, target_role: self, relation: feeds}
 ```
 

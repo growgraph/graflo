@@ -76,6 +76,7 @@ from graflo.architecture.contract.ingestion.steps.models import (
     VertexActorConfig,
     VertexRouterActorConfig,
 )
+from graflo.architecture.contract.ingestion.steps.scope import scope_in_level
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.schema.identity_funnel import IdentityFunnel
 
@@ -1323,11 +1324,15 @@ def _ensure_extracted_fields_op(
     is unaffected, so it gets no entry.
     """
     additions: dict[str, list[EnsureExtractedFields]] = {}
+    schema = manifest.graph_schema
+    vertex_config = schema.core_schema.vertex_config if schema is not None else None
     for resource, path in sorted(levels.items()):
+        level = pipeline_level(_resource_pipelines(manifest).get(resource, []), path)
         for step in _producing_steps(manifest, resource, path, plan.vertex):
             if not isinstance(step, VertexRouterActorConfig):
                 continue
-            if step.keep_fields is None and step.extraction_scope != "mapped_only":
+            scope = scope_in_level(step, level, vertex_config, plan.vertex)
+            if step.keep_fields is None and scope != "mapped_only":
                 continue
             additions.setdefault(resource, []).append(
                 EnsureExtractedFields(

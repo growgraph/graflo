@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from typing import Any
 
 from graflo.architecture.contract.ingestion import IngestionModel
+from graflo.architecture.contract.ingestion.steps.scope import entity_fields
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.refusal import OpRefusal
 from graflo.architecture.schema import Schema
@@ -94,7 +95,11 @@ logger = logging.getLogger(__name__)
 
 
 def _prune_ingestion_for_removed_vertices(
-    im: IngestionModel, removed: set[str], *, surviving: set[str]
+    im: IngestionModel,
+    removed: set[str],
+    *,
+    surviving: set[str],
+    keys: Mapping[str, Collection[str]],
 ) -> None:
     """Trim each resource step-wise; drop one only when nothing in it is left.
 
@@ -117,7 +122,7 @@ def _prune_ingestion_for_removed_vertices(
     resources: list[Resource] = []
     for resource in im.resources:
         pipeline = rewrite_remove_vertices_in_pipeline(
-            resource.pipeline, removed, declared=surviving | removed
+            resource.pipeline, removed, declared=surviving | removed, keys=keys
         )
         if not (
             pipeline_mentions_any_vertex(pipeline, surviving)
@@ -209,6 +214,7 @@ def apply_remove_vertices(manifest: GraphManifest, op: RemoveVerticesOp) -> None
             manifest.ingestion_model,
             removed,
             surviving=surviving_vertices,
+            keys={v: entity_fields(vertex_config, v) for v in surviving_vertices},
         )
         manifest.ingestion_model = IngestionModel.model_validate(
             manifest.ingestion_model.to_dict(skip_defaults=False)

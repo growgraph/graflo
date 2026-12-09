@@ -39,7 +39,7 @@ steps:
 === collections/Person.jsonl
 {"pid":"p1","name":"Ann \"A\"\nSmith","tags":["a","b"],"born":"2001-02-03T04:05:06+00:00","score":1.5,"vip":true,"_key":"p1"}
 {"pid":"p2","name":"Bo","tags":[],"score":2.0,"vip":false,"_key":"p2"}
-{"pid":"p3","name":"Bo","tags":[],"score":2.0,"vip":false,"_key":"p3"}
+{"pid":"p3","_key":"p3"}
 
 === collections/Flight_City_edges.jsonl
 {"gate":"K1","_key":"b5929584679858aa832ecd78d830cbfd9f6e3a54c455b68a92dd96c9832e70d0","_from":"Flight/f92a83bd1e05690aefc267664aaf234fa0893597d3b302b363b86cfc255023fc","_to":"City/c2","relation":"located_in"}

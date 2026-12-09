@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 from graflo.architecture.contract.ingestion.steps import (
     VertexActorConfig,
     VertexRouterActorConfig,
 )
+from graflo.architecture.contract.ingestion.steps.scope import ExtractionScope
 from graflo.architecture.graph_types import (
     ExtractionContext,
     LocationIndex,
@@ -65,7 +66,7 @@ class VertexRouterActor(VertexProducingActor):
         self.keep_fields: tuple[str, ...] | None = (
             tuple(config.keep_fields) if config.keep_fields else None
         )
-        self.extraction_scope: Literal["full", "mapped_only"] = config.extraction_scope
+        self.extraction_scope: ExtractionScope | None = config.extraction_scope
         self.type_map: dict[str, str] = config.type_map or {}
         self.vertex_from_map: dict[str, dict[str, str]] = config.vertex_from_map or {}
         self._vertex_actors: dict[str, ActorWrapper] = {}
@@ -173,7 +174,7 @@ class VertexRouterActor(VertexProducingActor):
                 per_type_from = self.from_doc
             if self._init_ctx.strict_references and per_type_from:
                 per_type_from = self._declared_part(vertex_type, per_type_from)
-            config = VertexActorConfig.model_validate(
+            actor_config = VertexActorConfig.model_validate(
                 {
                     "type": "vertex",
                     "vertex": vertex_type,
@@ -184,7 +185,10 @@ class VertexRouterActor(VertexProducingActor):
                     "find": self.config.find_for(vertex_type),
                 }
             )
-            wrapper = ActorWrapper.from_config(config)
+            wrapper = ActorWrapper.from_config(actor_config)
+            if isinstance(wrapper.actor, VertexProducingActor):
+                # The router's place in its level decides for what it routes.
+                wrapper.actor.subject = self.subject
             wrapper.finish_init(self._init_ctx)
             self._vertex_actors[vertex_type] = wrapper
         logger.debug(

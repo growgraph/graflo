@@ -512,8 +512,16 @@ class TestOps:
         self,
     ) -> None:
         router = _as_router({**PROBE, "keep_fields": ["id"]})
-        assert _widen_router_projection(router, "Machine", ["key"]) is router
-        widened = _widen_router_projection(router, "Sensor", ["key"])
+        level: list[ActorConfig] = [router]
+        assert (
+            _widen_router_projection(
+                router, "Machine", ["key"], level=level, vertex_config=None
+            )
+            is router
+        )
+        widened = _widen_router_projection(
+            router, "Sensor", ["key"], level=level, vertex_config=None
+        )
         assert isinstance(widened, VertexRouterActorConfig)
         assert widened.keep_fields == ["id", "key"]
 

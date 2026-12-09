@@ -1,5 +1,5 @@
 {
-    "canon": "graflo/canon@7",
+    "canon": "graflo/canon@8",
     "defaults": {
         "APIConnector.body": null,
         "APIConnector.hash": "",
@@ -397,7 +397,7 @@
         "Vertex.secondary_identities": [],
         "Vertex.semantics": null,
         "Vertex.subclass_of": [],
-        "VertexActorConfig.extraction_scope": "full",
+        "VertexActorConfig.extraction_scope": null,
         "VertexActorConfig.find": null,
         "VertexActorConfig.from_doc": null,
         "VertexActorConfig.identity_optional": false,
@@ -409,7 +409,7 @@
         "VertexConfig.force_types": {},
         "VertexConfig.identity_from_all_properties": true,
         "VertexConfig.vertices": "<required>",
-        "VertexRouterActorConfig.extraction_scope": "full",
+        "VertexRouterActorConfig.extraction_scope": null,
         "VertexRouterActorConfig.find": null,
         "VertexRouterActorConfig.from_doc": null,
         "VertexRouterActorConfig.keep_fields": null,
