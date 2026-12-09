@@ -133,7 +133,19 @@ def _get_index_tuple(
         if not isinstance(doc, dict):
             raise TypeError(f"expected dict, got {type(doc).__name__}")
         data = doc
-    return tuple(sorted((k, v) for k, v in data.items() if k in index_keys))
+    return tuple(sorted((k, _hashable(v)) for k, v in data.items() if k in index_keys))
+
+
+def _hashable(value: Any) -> Any:
+    """*value*, a list as a tuple and a dict as its sorted items, at any depth."""
+    if isinstance(value, list):
+        return ("list", tuple(_hashable(member) for member in value))
+    if isinstance(value, dict):
+        return (
+            "dict",
+            tuple(sorted((k, _hashable(v)) for k, v in value.items())),
+        )
+    return value
 
 
 def _has_index_keys(

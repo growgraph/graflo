@@ -58,10 +58,12 @@ from graflo.db.conn import (
     consume_insert_edges_kwargs,
 )
 from graflo.db.cypher import (
+    ROW_INDEX,
     cypher_key_equals,
     cypher_keyed_node,
     cypher_name,
     cypher_rel_pattern,
+    indexed_rows,
     partition_by_absent_merge_props,
     rel_union_rows,
     rel_upsert_clause,
@@ -903,8 +905,8 @@ class Neo4jConnection(Connection):
         filter_uniques: bool = True,
         head: int | None = None,
         **kwargs: Any,
-    ) -> None:
-        """Insert a batch of relationships using Cypher.
+    ) -> int | None:
+        """Insert a batch of relationships using Cypher; the rows matching no endpoint.
 
         Creates relationships between source and target nodes, with support for
         property matching and unique constraints.
@@ -961,27 +963,32 @@ class Neo4jConnection(Connection):
             if merge_props or union
             else [((), rows)]
         )
+        unmatched = 0
         for absent, group in groups:
             upsert = rel_upsert_clause(relation_name, merge_props, absent, union=union)
             if union:
                 group = rel_union_rows(group, union)
+            indexed = indexed_rows(group)
             q = f"""
             WITH $batch AS batch
             UNWIND batch as row
             MATCH (source:{cypher_name(source_class)}),
                   (target:{cypher_name(target_class)}) {match_clause}
             {upsert}
+            RETURN count(DISTINCT {ROW_INDEX}) AS matched
             """
             if not dry:
                 # A managed write transaction: edge types sharing endpoint nodes
                 # are written concurrently, and the deadlocks that can cause are
                 # transient errors the driver retries.
                 query = cast(LiteralString, q)
-                self.conn.execute_write(
-                    lambda tx, query=query, group=group: tx.run(
-                        query, batch=group
-                    ).consume()
+                matched = self.conn.execute_write(
+                    lambda tx, query=query, batch=indexed: tx.run(
+                        query, batch=batch
+                    ).single(strict=True)["matched"]
                 )
+                unmatched += len(indexed) - int(matched)
+        return unmatched
 
     def fetch_docs(
         self,

@@ -687,8 +687,12 @@ class Connection(abc.ABC):
         filter_uniques: bool = True,
         head: int | None = None,
         **kwargs: Any,
-    ) -> None:
-        """Insert a batch of edges.
+    ) -> int | None:
+        """Insert a batch of edges; the rows not written for want of an endpoint.
+
+        Returns the number of rows whose source or target matched no stored
+        vertex, so no edge was written for them; ``None`` where the backend
+        writes an edge without looking its endpoints up, or cannot tell.
 
         Args:
             docs_edges: Edge documents to insert

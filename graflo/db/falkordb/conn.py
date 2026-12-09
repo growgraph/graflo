@@ -58,10 +58,12 @@ from graflo.db.conn import (
     consume_insert_edges_kwargs,
 )
 from graflo.db.cypher import (
+    ROW_INDEX,
     cypher_key_equals,
     cypher_keyed_node,
     cypher_name,
     cypher_rel_pattern,
+    indexed_rows,
     partition_by_absent_merge_props,
     rel_union_rows,
     rel_upsert_clause,
@@ -1067,8 +1069,8 @@ class FalkordbConnection(Connection):
         filter_uniques: bool = True,
         head: int | None = None,
         **kwargs: Any,
-    ) -> None:
-        """Create relationships between existing nodes using Cypher MERGE.
+    ) -> int | None:
+        """Create relationships between existing nodes; the rows matching no endpoint.
 
         Args:
             docs_edges: Edge specifications as list of [source, target, props] triples
@@ -1092,7 +1094,7 @@ class FalkordbConnection(Connection):
             docs_edges = docs_edges[:head]
 
         if not docs_edges:
-            return
+            return 0
 
         # Note: filter_uniques is unused because FalkorDB's MERGE handles uniqueness automatically
 
@@ -1128,7 +1130,7 @@ class FalkordbConnection(Connection):
             )
 
         if not sanitized_edges:
-            return
+            return 0
 
         # Build match conditions for source and target nodes
         source_match_str = [
@@ -1152,19 +1154,24 @@ class FalkordbConnection(Connection):
             if merge_props or union
             else [((), list(sanitized_edges))]
         )
+        unmatched = 0
         for absent, group in groups:
             upsert = rel_upsert_clause(relation_name, merge_props, absent, union=union)
             if union:
                 group = rel_union_rows(group, union)
+            indexed = indexed_rows(group)
             # Datetime objects are converted to ISO-8601 strings during sanitization
             q = f"""
             UNWIND $data AS row
             MATCH (source:{cypher_name(source_class)}),
                   (target:{cypher_name(target_class)}) {match_clause}
             {upsert}
+            RETURN count(DISTINCT {ROW_INDEX}) AS matched
             """
             if not dry:
-                self._execute_sanitized(q, data=group)
+                result = self._execute_sanitized(q, data=indexed)
+                unmatched += len(indexed) - int(result.result_set[0][0])
+        return unmatched
 
     def fetch_docs(
         self,

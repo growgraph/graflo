@@ -178,8 +178,9 @@ class ResourceRuntime:
         logger.debug("total resource actor count : %s", self._root.count())
         try:
             self._root.finish_init(init_ctx=init_ctx)
-        except ValidationError:
+        except ValidationError as exc:
             # A step's own model refusing: its structured errors stay intact.
+            exc.add_note(f"in resource {config.name!r}")
             raise
         except ValueError as exc:
             raise ValueError(f"Resource {config.name!r}: {exc}") from exc

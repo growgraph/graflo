@@ -1046,8 +1046,8 @@ class MemgraphConnection(Connection):
         filter_uniques: bool = True,
         head: int | None = None,
         **kwargs: Any,
-    ) -> None:
-        """Insert a batch of edges using Cypher MERGE.
+    ) -> int | None:
+        """Insert a batch of edges using Cypher MERGE; the rows matching no endpoint.
 
         Creates relationships between existing nodes by matching source and
         target nodes using the specified match keys, then creating or updating
@@ -1112,7 +1112,7 @@ class MemgraphConnection(Connection):
         relationship_merge_properties_raw = opts.relationship_merge_properties
 
         if not docs_edges:
-            return
+            return 0
 
         # Handle head limit if specified
         if head is not None and head > 0:
@@ -1142,7 +1142,7 @@ class MemgraphConnection(Connection):
             )
 
         if not batch:
-            return
+            return 0
 
         # Build match patterns
         source_match = ", ".join(
@@ -1164,6 +1164,7 @@ class MemgraphConnection(Connection):
             if merge_props
             else [((), batch)]
         )
+        unmatched = 0
         for absent, group in groups:
             if absent:
                 upsert = rel_absent_upsert_clause(
@@ -1185,16 +1186,23 @@ class MemgraphConnection(Connection):
                     "ON CREATE SET r = row.props\n"
                     "ON MATCH SET r += row.props"
                 )
+            # Each row carries its index, so the rows that matched both endpoints
+            # are counted once however many relationships they touch.
+            indexed = [{**row, "i": i} for i, row in enumerate(group)]
             q = f"""
             UNWIND $batch AS row
             MATCH (s:{cypher_name(source_class)} {{ {source_match} }})
             MATCH (t:{cypher_name(target_class)} {{ {target_match} }})
             {upsert}
+            RETURN count(DISTINCT row.i) AS matched
             """
             if not dry:
                 cursor = self.conn.cursor()
-                cursor.execute(q, {"batch": group})
+                cursor.execute(q, {"batch": indexed})
+                ((matched,),) = cursor.fetchall()
                 cursor.close()
+                unmatched += len(indexed) - int(matched)
+        return unmatched
 
     def fetch_docs(
         self,

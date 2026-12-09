@@ -23,6 +23,7 @@ from graflo.db.resolve import key_tuple
 from graflo.onto import EndpointAmbiguityPolicy
 
 if TYPE_CHECKING:
+    from graflo.architecture.refusal import Refusal
     from graflo.filter.onto import FilterExpression
 
 logger = logging.getLogger(__name__)
@@ -137,6 +138,10 @@ class WriteStats:
     """By vertex class."""
     endpoints: dict[EdgeId, EndpointResolutionStats] = field(default_factory=dict)
     """By edge, for edges whose endpoints were resolved by a secondary identity."""
+    refused: list[str] = field(default_factory=list)
+    """Elements the stored graph refused, one line each."""
+    unmatched: dict[EdgeId, int] = field(default_factory=dict)
+    """By edge, the rows not written because an endpoint matched no stored vertex."""
     _lock: threading.Lock = field(
         default_factory=threading.Lock, repr=False, compare=False
     )
@@ -149,8 +154,22 @@ class WriteStats:
         with self._lock:
             self.endpoints.setdefault(edge_id, EndpointResolutionStats()).merge(stats)
 
+    def add_refusals(self, refusals: Sequence[Refusal]) -> None:
+        with self._lock:
+            for refusal in refusals:
+                self.refused.extend(refusal.subjects)
+
+    def add_unmatched(self, edge_id: EdgeId, rows: int) -> None:
+        with self._lock:
+            self.unmatched[edge_id] = self.unmatched.get(edge_id, 0) + rows
+
     def is_empty(self) -> bool:
-        return not self.attached and not self.endpoints
+        return (
+            not self.attached
+            and not self.endpoints
+            and not self.refused
+            and not self.unmatched
+        )
 
     def summary(self) -> str:
         """One line per attached class and per resolved edge."""
@@ -162,6 +181,12 @@ class WriteStats:
             lines.extend(
                 f"edge {edge_id}: {stats.summary()}"
                 for edge_id, stats in self.endpoints.items()
+            )
+            lines.extend(f"refused: {line}" for line in self.refused)
+            lines.extend(
+                f"edge {edge_id}: {rows} rows not written, an endpoint matched "
+                "no stored vertex"
+                for edge_id, rows in self.unmatched.items()
             )
         return "\n".join(lines)
 

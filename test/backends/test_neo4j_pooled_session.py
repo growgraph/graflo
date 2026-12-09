@@ -27,11 +27,12 @@ def test_an_edge_insert_runs_in_a_retried_write_transaction() -> None:
     """Edge types sharing endpoint nodes write concurrently; a deadlock between
     them is transient, and a managed write transaction retries it."""
     tx = Mock()
+    tx.run.return_value.single.return_value = {"matched": 1}
     session = Mock()
     session.execute_write.side_effect = lambda work: work(tx)
     fake = Mock(conn=session)
 
-    Neo4jConnection.insert_edges_batch(
+    unmatched = Neo4jConnection.insert_edges_batch(
         fake,
         docs_edges=[[{"id": "1"}, {"id": "2"}, {}]],
         source_class="person",
@@ -42,5 +43,6 @@ def test_an_edge_insert_runs_in_a_retried_write_transaction() -> None:
     )
 
     session.execute_write.assert_called()
-    tx.run.return_value.consume.assert_called()
+    tx.run.return_value.single.assert_called_once_with(strict=True)
     fake.execute.assert_not_called()
+    assert unmatched == 0

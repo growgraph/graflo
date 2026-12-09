@@ -243,3 +243,18 @@ def test_a_list_of_ints_is_stored_as_64_bit_integers() -> None:
 
     zones = Field(name="access_zones", type="LIST", item_type="INT", reserved=True)
     assert _pg_column_type_for_field(zones) == "BIGINT[]"
+
+
+def test_rows_whose_keys_one_text_column_holds_alike_fuse() -> None:
+    from graflo.db.postgres.target_write import _fuse_on_key
+
+    rows = [
+        {"k": True, "a": 1},
+        {"k": "true", "b": 2},
+        {"k": 1, "c": 3},
+        {"k": "1", "d": 4},
+    ]
+    assert _fuse_on_key(rows, ["k"], "t") == [
+        {"k": "true", "a": 1, "b": 2},
+        {"k": "1", "c": 3, "d": 4},
+    ]

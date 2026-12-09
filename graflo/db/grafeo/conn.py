@@ -45,10 +45,12 @@ from graflo.db.conn import (
     consume_insert_edges_kwargs,
 )
 from graflo.db.cypher import (
+    ROW_INDEX,
     cypher_key_equals,
     cypher_keyed_node,
     cypher_name,
     cypher_rel_pattern,
+    indexed_rows,
     partition_by_absent_merge_props,
     rel_union_rows,
     rel_upsert_clause,
@@ -566,7 +568,7 @@ class GrafeoConnection(Connection):
         filter_uniques: bool = True,
         head: int | None = None,
         **kwargs: Any,
-    ) -> None:
+    ) -> int | None:
         """``MERGE`` relationships between nodes matched on their keys.
 
         Args:
@@ -580,6 +582,9 @@ class GrafeoConnection(Connection):
             filter_uniques: Unused; ``MERGE`` keeps relationships unique.
             head: Write only the first *head* rows.
             **kwargs: See :func:`~graflo.db.conn.consume_insert_edges_kwargs`.
+
+        Returns:
+            The number of rows whose source or target matched no node.
         """
         opts = consume_insert_edges_kwargs(kwargs)
         rows = list(docs_edges or [])
@@ -602,18 +607,23 @@ class GrafeoConnection(Connection):
             if merge_props or union
             else [((), rows)]
         )
+        unmatched = 0
         for absent, group in groups:
             upsert = rel_upsert_clause(relation_name, merge_props, absent, union=union)
             if union:
                 group = rel_union_rows(group, union)
+            indexed = indexed_rows(group)
             query = (
                 "UNWIND $batch AS row "
                 f"MATCH (source:{cypher_name(source_class)}), "
                 f"(target:{cypher_name(target_class)}) WHERE {where} "
-                f"{upsert}"
+                f"{upsert} "
+                f"RETURN count(DISTINCT {ROW_INDEX}) AS matched"
             )
             if not opts.dry:
-                self._rows(query, {"batch": group})
+                (result,) = self._rows(query, {"batch": indexed})
+                unmatched += len(indexed) - int(result["matched"])
+        return unmatched
 
     # -- reads -------------------------------------------------------------------
 

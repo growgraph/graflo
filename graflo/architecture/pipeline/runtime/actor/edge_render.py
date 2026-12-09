@@ -212,23 +212,22 @@ def _compute_location_groups(
     if (
         source_branch_idx < len(source_path_spec) - 1
         and target_branch_idx < len(target_path_spec) - 1
-        and source_path_spec[source_branch_idx] == target_path_spec[target_branch_idx]
     ):
-        branch_size = source_path_spec[source_branch_idx]
-        source_by_branch: dict[PathStep, list[LocationIndex]] = {
-            i: [] for i in range(branch_size)
-        }
-        target_by_branch: dict[PathStep, list[LocationIndex]] = {
-            i: [] for i in range(branch_size)
-        }
+        # Pair the two sides branch by branch only when they branch over the
+        # same keys (two lists of one length); a branch over roles or keys
+        # one side lacks pairs nothing.
+        source_by_branch: dict[PathStep, list[LocationIndex]] = {}
         for loc in source_locs:
-            source_by_branch[loc[source_branch_idx]].append(loc)
+            source_by_branch.setdefault(loc[source_branch_idx], []).append(loc)
+        target_by_branch: dict[PathStep, list[LocationIndex]] = {}
         for loc in target_locs:
-            target_by_branch[loc[target_branch_idx]].append(loc)
-        return (
-            [source_by_branch[i] for i in range(branch_size)],
-            [target_by_branch[i] for i in range(branch_size)],
-        )
+            target_by_branch.setdefault(loc[target_branch_idx], []).append(loc)
+        if set(source_by_branch) == set(target_by_branch):
+            keys = sorted(source_by_branch, key=lambda k: (isinstance(k, str), k))
+            return (
+                [source_by_branch[key] for key in keys],
+                [target_by_branch[key] for key in keys],
+            )
 
     return [source_locs], [target_locs]
 

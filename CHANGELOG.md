@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- `DBWriter.write` returns the refusals it met (`exclusive-conflict`, `zone-relabel`) instead of
+  raising `WriteRefusal`, and adds them to `writer.stats`; `write_container` reports them in
+  `ContainerWriteReport.refused` and still runs its pending lookups, and ingest writes every batch.
 - `extraction_scope` defaults to unset: a vertex step or router whose `from` names an identity or
   lookup-key field, and that is not the first non-lookup vertex step of its level, takes only what
   `from` names. Before, it also took the row's same-named columns, which describe the record's
@@ -94,6 +97,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An edge row whose source or target matches no stored vertex is no longer dropped silently on
+  Neo4j, Memgraph, FalkorDB and Grafeo: `insert_edges_batch` returns how many rows it could not
+  write, and the writer logs them and counts them in `WriteStats.unmatched`.
+- Fusing documents whose identity value is a list or a mapping no longer raises `TypeError`.
+- A step model refusing while its resource initialises names the resource in a note.
+- Postgres fuses `True` and `"true"` as one key, as its TEXT key column holds them.
+- An edge step naming an endpoint by role writes the edge's declared properties, keeps its own
+  `match_*` / `exclude_*`, and finds a role filled inside a nested `descend`, as the static form
+  does. Inferring edges from a list to role-placed vertices no longer raises `KeyError`.
+- `merge_manifests` with `union_right` keeps once a resource or connector both sides carry
+  alike (a router compared as the merge closes it), instead of refusing every shared name; it still
+  refuses one that differs. A merge that adds no class leaves an open router open.
 - `remove_vertex_properties` no longer strips a rename feeding a property that another step at the
   level still reads; it drops a transform, at a level producing the type, once no step reads it.
   `project_manifest` drops transforms whose output no kept step reads, and `descend` steps left

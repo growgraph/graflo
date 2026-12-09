@@ -40,7 +40,6 @@ from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.contract.ingestion import IngestionModel
 from graflo.architecture.evolution.aspects.provenance.vocabulary import ASSERTION
 from graflo.architecture.graph_types.container import GraphContainer
-from graflo.architecture.refusal import WriteRefusal
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.vertex import FieldType
@@ -238,15 +237,13 @@ async def reconcile(
     if deletes:
         await asyncio.to_thread(_delete, schema, conn_conf, deletes)
     for label, rows in sorted(to_write.items()):
-        try:
-            await write_container(
-                schema,
-                GraphContainer(edges=dict(rows)),
-                conn_conf,
-                stamp=stamps[label],
-            )
-        except WriteRefusal as refusal:
-            report.refused.extend(refusal.subjects)
+        written = await write_container(
+            schema,
+            GraphContainer(edges=dict(rows)),
+            conn_conf,
+            stamp=stamps[label],
+        )
+        report.refused.extend(written.refused)
     return report
 
 

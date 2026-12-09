@@ -45,6 +45,7 @@ from .canonical import (
     canonicalize_ops,
     resolve_clusters,
 )
+from .canonicalize import canonical_payload
 from .db_profile import _merge_declared_scalar, union_default_property_values
 from .equivalence import Cluster, ClusterIndex, Side, subject
 from .merge_core import (
@@ -168,20 +169,24 @@ def _resolve_name_collisions(
     name_conflict: Literal["error", "prefix_right", "union_right"],
     kind: str,
     hint: str = "rename one with `renames.<side>.resources`",
+    alike: Callable[[str], bool] = lambda _name: False,
 ) -> dict[str, str]:
     """Return rename map for *candidates* that collide with *occupied*.
 
     Exact matching only, and deliberately so: resources and connectors are
     *addresses*, not concepts. Two whose names key alike cause no split -- each
     keeps its own name, each is looked up by that name, each targets its own
-    vertex -- so canonical matching here would be pure false positive.
-    ``union_right`` is meaningless for the same reason and behaves as ``error``.
+    vertex -- so canonical matching here would be pure false positive. Under
+    ``union_right`` a name both sides carry is one name only when *alike* says
+    the two are the same; otherwise it behaves as ``error``.
     """
     renames: dict[str, str] = {}
     taken = set(occupied)
     for name in candidates:
         if name not in taken:
             taken.add(name)
+            continue
+        if name_conflict == "union_right" and alike(name):
             continue
         if name_conflict in ("error", "union_right"):
             raise ValueError(
@@ -255,6 +260,9 @@ def _apply_right_resource_policy(
         right_names,
         name_conflict=op.name_conflict,
         kind="resource",
+        # Kept once or refused when each side's routers are known, in
+        # `_concat_ingestion`.
+        alike=lambda _name: True,
     )
     if collisions:
         _apply_op(right, RenameResourcesOp(renames=collisions))
@@ -1009,61 +1017,83 @@ def _close_side_routers(
     derived-identity lowering and the attaching of producers see routers as
     they always have. ``router_scope: union`` skips it; a relabel that merges
     a listed class with an unlisted one closes the router regardless (see
-    ``evolve_router``).
+    ``evolve_router``). A router the merge leaves routing as it did -- no class
+    added to its side's, the resource unchanged -- stays open.
     """
-    from .rewrite import close_routers_in_pipeline, pass_through_classes
-
     ingestion = manifest.ingestion_model
     if ingestion is None:
         return
-    open_routers = {
-        resource.name
-        for resource in ingestion.resources
-        if pipeline_has_pass_through_router(resource.pipeline)
-    }
-    vocabulary_of: dict[str, frozenset[str]] = {}
-    pass_through_of: dict[str, set[str]] = {}
-    for side in ("left", "right"):
-        side_ingestion = sides[side].ingestion_model
-        side_schema = sides[side].graph_schema
-        if side_ingestion is None or side_schema is None:
-            continue
-        vocabulary = frozenset(side_schema.core_schema.vertex_config.vertex_set)
-        for resource in side_ingestion.resources:
-            if resource.name in open_routers:
-                vocabulary_of.setdefault(resource.name, vocabulary)
-                pass_through_of.setdefault(
-                    resource.name,
-                    pass_through_classes(list(resource.pipeline), vocabulary),
-                )
+    closing = _side_router_closing(manifest.graph_schema, sides)
+    manifest.ingestion_model = revised(
+        ingestion,
+        resources=[
+            closing(resource, _side_of(resource.name, sides))
+            for resource in ingestion.resources
+        ],
+    )
 
+
+def _side_of(name: str, sides: Mapping[str, GraphManifest]) -> Side:
+    """The side a union resource came from: the left when both carry it."""
+    right = sides["right"].ingestion_model
+    left = sides["left"].ingestion_model
+    if left is not None and any(r.name == name for r in left.resources):
+        return "left"
+    if right is not None and any(r.name == name for r in right.resources):
+        return "right"
+    return "left"
+
+
+def _side_router_closing(
+    union_schema: Schema | None, sides: Mapping[str, GraphManifest]
+) -> Callable[[Any, Side], Any]:
+    """A union resource as :func:`_close_side_routers` leaves it, given its side.
+
+    A resource whose routers are all closed is returned as is; so is one the
+    merge leaves routing as it did -- its side's classes are the union's, and
+    its pipeline is the side's own, so no relabel wrote into its routers.
+    """
+    from .rewrite import close_routers_in_pipeline, pass_through_classes
+
+    union_classes: frozenset[str] = frozenset()
     # A class the router reached by pass-through keeps the part of the
     # router-level `from` it declares in the union, as it did when open --
     # under whatever name the relabel gave it.
-    union_schema = manifest.graph_schema
     declared: dict[str, list[str]] | None = None
     if union_schema is not None:
         union_vertices = union_schema.core_schema.vertex_config
+        union_classes = frozenset(union_vertices.vertex_set)
         declared = {
             name: list(union_vertices.property_names(name))
             for name in union_vertices.vertex_set
         }
 
-    def _closing(vocabulary: frozenset[str], pass_through: set[str]) -> PipelineRewrite:
-        return lambda pipeline: close_routers_in_pipeline(
-            pipeline,
-            vocabulary,
-            declared_properties=declared,
-            pass_through=pass_through,
+    def closing(resource: Any, side: Side) -> Any:
+        if not pipeline_has_pass_through_router(resource.pipeline):
+            return resource
+        side_ingestion = sides[side].ingestion_model
+        side_schema = sides[side].graph_schema
+        own = (
+            next((r for r in side_ingestion.resources if r.name == resource.name), None)
+            if side_ingestion is not None
+            else None
+        )
+        if own is None or side_schema is None:
+            return resource
+        vocabulary = frozenset(side_schema.core_schema.vertex_config.vertex_set)
+        if vocabulary == union_classes and _alike(own, resource):
+            return resource
+        return revised(
+            resource,
+            pipeline=close_routers_in_pipeline(
+                resource.pipeline,
+                vocabulary,
+                declared_properties=declared,
+                pass_through=pass_through_classes(list(own.pipeline), vocabulary),
+            ),
         )
 
-    _rebuild_pipelines(
-        manifest,
-        {
-            name: _closing(vocabulary, pass_through_of[name])
-            for name, vocabulary in vocabulary_of.items()
-        },
-    )
+    return closing
 
 
 def _pin_member_references(
@@ -1570,14 +1600,18 @@ def _union_transforms(
 
 
 def _concat_ingestion(
-    left: IngestionModel | None, right: IngestionModel | None
+    left: IngestionModel | None,
+    right: IngestionModel | None,
+    routed: Callable[[Any, Side], Any] = lambda resource, _side: resource,
 ) -> IngestionModel | None:
     """Concatenate both resource lists; union the transform registries by name.
 
-    Not a union by name on the resources: colliding resource names were already
-    resolved by ``_apply_right_resource_policy`` before the relabel, so nothing
-    is left to fold and the lists simply join. ``transforms`` is a real by-name
-    union -- see ``_union_transforms``.
+    Colliding resource names were already resolved by
+    ``_apply_right_resource_policy`` before the relabel; a name still on both
+    sides is one ``union_right`` left for here. It is kept once when the two
+    resources are alike as *routed* leaves each (its side's routers closed),
+    and refused when not. ``transforms`` is a real by-name union -- see
+    ``_union_transforms``.
     """
     if left is None and right is None:
         return None
@@ -1586,7 +1620,22 @@ def _concat_ingestion(
     if right is None:
         return left.model_copy(deep=True)
 
-    resources = list(left.resources) + list(right.resources)
+    left_by_name = {r.name: r for r in left.resources}
+    differing = sorted(
+        r.name
+        for r in right.resources
+        if r.name in left_by_name
+        and not _alike(routed(left_by_name[r.name], "left"), routed(r, "right"))
+    )
+    if differing:
+        raise ValueError(
+            f"merge_manifests: resource name collision on {differing!r}: the two "
+            "sides' resources differ once their types are merged; rename one with "
+            "`renames.<side>.resources`, or set name_conflict='prefix_right'"
+        )
+    resources = list(left.resources) + [
+        r for r in right.resources if r.name not in left_by_name
+    ]
     transforms = _union_transforms(left, right)
     # The model-level write policy follows the left manifest, as merge treats
     # it as the base being extended.
@@ -1658,10 +1707,11 @@ def _union_bindings(
     """Assemble both bindings registries by name, renaming right-side collisions.
 
     Each side's ``renames.<side>.connectors`` are applied first. Connectors are
-    *addresses*, not concepts, so they collide only on an exact name and
-    ``union_right`` is meaningless for them -- it behaves as ``error``. A
-    renamed connector, declared or by collision, is propagated into the
-    references that name it.
+    *addresses*, not concepts, so they collide only on an exact name; under
+    ``union_right`` a connector both sides carry alike is kept once, and one
+    that differs is refused. A renamed connector, declared or by collision, is
+    propagated into the references that name it. An entry both sides carry
+    alike (a template, a wiring row) is kept once.
     """
     if left is None and right is None:
         return None
@@ -1687,29 +1737,54 @@ def _union_bindings(
         n for c in right_data.get("connectors") or [] if (n := _connector_name(c))
     ]
     # Connectors are addresses, like resources: the same exact-match policy,
-    # the same ordinal disambiguation, and ``union_right`` behaves as ``error``.
+    # the same ordinal disambiguation, and ``union_right`` keeps only alike ones.
+    left_by_name = {
+        n: c
+        for c in Bindings.model_validate(left_data).connectors
+        if (n := _connector_name(c)) is not None
+    }
+    right_by_name = {
+        n: c
+        for c in Bindings.model_validate(right_data).connectors
+        if (n := _connector_name(c)) is not None
+    }
     collisions = _resolve_name_collisions(
         left_names,
         right_names,
         name_conflict=name_conflict,
         kind="connector",
         hint="rename one with `renames.<side>.connectors`",
+        alike=lambda name: (
+            name in left_by_name
+            and name in right_by_name
+            and _alike(left_by_name[name], right_by_name[name])
+        ),
     )
     right_data = _rename_connectors(right_data, collisions, side="right")
-    left_connectors = list(left_data.get("connectors") or [])
-    right_connectors = list(right_data.get("connectors") or [])
 
+    def joined(key: str) -> list[Any]:
+        out = list(left_data.get(key) or [])
+        return out + [entry for entry in right_data.get(key) or [] if entry not in out]
+
+    kept = {_connector_name(c) for c in left_data.get("connectors") or []}
     merged = {
-        "connector_templates": list(left_data.get("connector_templates") or [])
-        + list(right_data.get("connector_templates") or []),
+        "connector_templates": joined("connector_templates"),
         "conn_proxy": left_data.get("conn_proxy") or right_data.get("conn_proxy"),
-        "connectors": left_connectors + right_connectors,
-        "resource_connector": list(left_data.get("resource_connector") or [])
-        + list(right_data.get("resource_connector") or []),
-        "connector_connection": list(left_data.get("connector_connection") or [])
-        + list(right_data.get("connector_connection") or []),
+        "connectors": list(left_data.get("connectors") or [])
+        + [
+            c
+            for c in right_data.get("connectors") or []
+            if _connector_name(c) not in kept
+        ],
+        "resource_connector": joined("resource_connector"),
+        "connector_connection": joined("connector_connection"),
     }
     return Bindings.model_validate(merged)
+
+
+def _alike(left: Any, right: Any) -> bool:
+    """Whether two models of one name are the same in canonical form."""
+    return canonical_payload(left) == canonical_payload(right)
 
 
 def _coerce_side_maps(
@@ -1953,7 +2028,11 @@ def _merge_manifests(
     if composed_schema is not None:
         _assert_no_canonical_split(composed_schema)
     composed_ingestion = _concat_ingestion(
-        out_left.ingestion_model, out_right.ingestion_model
+        out_left.ingestion_model,
+        out_right.ingestion_model,
+        _side_router_closing(composed_schema, sides)
+        if op.router_scope == "side"
+        else lambda resource, _side: resource,
     )
     composed_bindings = _union_bindings(
         out_left.bindings,

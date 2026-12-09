@@ -51,7 +51,6 @@ from test.architecture.test_evolution_laws import (
     _edge,
     _merged,
     _op,
-    _pinned_pairs,
     _two_ops,
     _type,
     manifest_and_op,
@@ -167,22 +166,39 @@ def _compose(
         return "refused"
 
 
-#: The scopes the self-merge law is drawn in: a manifest with an ingestion
-#: block is refused, as the case below shows, and comes back once it holds.
-SELF_MERGE_SCOPES = ["schema", "keys"]
-
-#: A resource both sides carry, identical on both: refused as a collision.
+#: A resource both sides carry, identical on both: kept once.
 RESOURCE_ON_BOTH_SIDES = _doc(
     {
         "ingestion_model": {
             "resources": [{"name": "intake", "pipeline": [{"vertex": "person"}]}]
+        },
+        "bindings": {
+            "connectors": [
+                {"name": "intake_files", "regex": "intake.*", "resource_name": "intake"}
+            ],
+            "resource_connector": [{"resource": "intake", "connector": "intake_files"}],
+        },
+    },
+    vertices=[_type("person")],
+)
+
+#: The same resource name carrying a different pipeline on each side.
+RESOURCE_DIFFERING = _doc(
+    {
+        "ingestion_model": {
+            "resources": [
+                {
+                    "name": "intake",
+                    "pipeline": [{"vertex": "person", "keep_fields": ["id"]}],
+                }
+            ]
         }
     },
     vertices=[_type("person")],
 )
 
 
-@pytest.mark.parametrize("scope", SELF_MERGE_SCOPES)
+@pytest.mark.parametrize("scope", MERGE_SCOPES)
 @LAWS
 @given(data=st.data())
 def test_merging_a_manifest_with_itself_changes_nothing(scope, data) -> None:
@@ -191,20 +207,45 @@ def test_merging_a_manifest_with_itself_changes_nothing(scope, data) -> None:
     _is(_compose(manifest, manifest), manifest)
 
 
-@pytest.mark.parametrize(
-    "case",
-    _pinned_pairs(
-        (
-            "resource on both sides",
-            RESOURCE_ON_BOTH_SIDES,
-            ("union_right refuses a resource both sides carry, even an identical one"),
-        )
-    ),
-)
-def test_a_pinned_merge_of_a_manifest_with_itself_changes_nothing(case) -> None:
-    manifest = GraphManifest.from_dict(case)
+def test_a_resource_both_sides_carry_alike_is_kept_once() -> None:
+    manifest = GraphManifest.from_dict(RESOURCE_ON_BOTH_SIDES)
 
     _is(_compose(manifest, manifest), manifest)
+
+
+def test_a_router_closed_by_one_merge_still_matches_its_open_twin() -> None:
+    """A merge closes an open router over its side's classes; the same
+    resource, still open on a third side, is alike once closed the same way."""
+    people = GraphManifest.from_dict(_doc(vertices=[_type("person")]))
+    routed = GraphManifest.from_dict(
+        _doc(
+            {
+                "ingestion_model": {
+                    "resources": [
+                        {
+                            "name": "intake",
+                            "pipeline": [
+                                {"vertex_router": {"type_field": "kind"}},
+                            ],
+                        }
+                    ]
+                }
+            },
+            vertices=[_type("company")],
+        )
+    )
+
+    first = _compose(_compose(people, routed), routed)
+    last = _compose(people, _compose(routed, routed))
+    assert not isinstance(first, str) and not isinstance(last, str)
+    assert manifest_hash(first) == manifest_hash(last)
+
+
+def test_a_resource_name_both_sides_carry_differently_is_refused() -> None:
+    left = GraphManifest.from_dict(RESOURCE_ON_BOTH_SIDES)
+    right = GraphManifest.from_dict(RESOURCE_DIFFERING)
+
+    assert _compose(left, right) == "refused"
 
 
 @pytest.mark.parametrize("scope", MERGE_SCOPES)

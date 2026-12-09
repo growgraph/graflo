@@ -267,7 +267,7 @@ class DBWriter:
         *,
         stamp: Mapping[str, Any] | None = None,
         guard: FilterExpression | None = None,
-    ) -> None:
+    ) -> list[WriteRefusal]:
         """Push *gc* to the database (vertices, attached records, extra weights,
         then edges).
 
@@ -286,6 +286,15 @@ class DBWriter:
             *gc* is mutated in place: generated keys are set on documents
             that lack them.
 
+        Returns:
+            The elements the stored graph refused, one :class:`WriteRefusal`
+            per kind (empty when none): ``exclusive-conflict``, for edges of an
+            ``exclusive`` edge whose source already holds another target;
+            ``zone-relabel``, for attached records that match a vertex whose
+            ``merge: replace`` reserved field holds another value than the
+            stamp's. Those elements are not written; everything else in *gc*
+            is. Each is also added to :attr:`stats`.
+
         Raises:
             ValueError: If an element of a type with a reserved field and
                 *stamp* does not set it, or a ``merge: replace`` edge goes to a
@@ -295,13 +304,14 @@ class DBWriter:
                 apply read guards; nothing is written.
             GuardCoverageError: If a type of the schema lacks a field *guard*
                 names; nothing is written.
-            WriteRefusal: ``exclusive-conflict``, for edges of an ``exclusive``
-                edge whose source already holds another target; ``zone-relabel``,
-                for attached records that match a vertex whose ``merge: replace``
-                reserved field holds another value than the stamp's. Those
-                elements are not written; everything else in *gc* is.
         """
-        await self._write(gc, conn_conf, resource_name, stamp=stamp, guard=guard)
+        refusals = await self._write(
+            gc, conn_conf, resource_name, stamp=stamp, guard=guard
+        )
+        for refusal in refusals:
+            logger.warning("%s", refusal)
+        self.stats.add_refusals(refusals)
+        return refusals
 
     async def _write_trusted_copy(
         self, gc: GraphContainer, conn_conf: DBConfig
@@ -311,8 +321,16 @@ class DBWriter:
         For :meth:`~graflo.hq.graph_engine.GraphEngine.migrate_graph` only: no
         stamp is checked or applied, so the caller vouches that every reserved
         value in *gc* was read from a graph written through stamps.
+
+        Raises:
+            WriteRefusal: The copy left elements out: a copy is exact or fails.
         """
-        await self._write(gc, conn_conf, None, copy_reserved=True)
+        refusals = await self._write(gc, conn_conf, None, copy_reserved=True)
+        if refusals:
+            first, *rest = refusals
+            for refusal in rest:
+                first.add_note(str(refusal))
+            raise first
 
     async def _write(
         self,
@@ -323,7 +341,7 @@ class DBWriter:
         stamp: Mapping[str, Any] | None = None,
         guard: FilterExpression | None = None,
         copy_reserved: bool = False,
-    ) -> None:
+    ) -> list[WriteRefusal]:
         """:meth:`write`; with *copy_reserved*, reserved values stay as carried."""
         # Checks that hold whatever the container holds run first, so a batch
         # that cast to nothing is refused like any other.
@@ -331,7 +349,7 @@ class DBWriter:
             require_read_guard(conn_conf)
             check_guard_coverage(self.schema, guard, conn_conf.connection_type)
         if gc.is_empty():
-            return
+            return []
         if not copy_reserved:
             check_stamp(gc, self.schema, stamp)
         refuse_reserved_attributes(gc, self.schema)
@@ -367,14 +385,8 @@ class DBWriter:
             if relabels
             else None
         )
-        try:
-            await self._push_edges(gc, conn_conf, resource, guard=guard)
-        except WriteRefusal as refusal:
-            if relabel_refusal is not None:
-                refusal.add_note(str(relabel_refusal))
-            raise
-        if relabel_refusal is not None:
-            raise relabel_refusal
+        edge_refusal = await self._push_edges(gc, conn_conf, resource, guard=guard)
+        return [r for r in (relabel_refusal, edge_refusal) if r is not None]
 
     def delete_vertices(
         self, conn_conf: DBConfig, vertex: str, key_docs: list[dict[str, Any]]
@@ -1132,8 +1144,8 @@ class DBWriter:
         resource: Any | None = None,
         *,
         guard: FilterExpression | None = None,
-    ) -> None:
-        """Insert all edges in *gc*.
+    ) -> WriteRefusal | None:
+        """Insert all edges in *gc*; the exclusive edges refused, if any.
 
         Each key in ``gc.edges`` is a concrete ``(source, target, relation)``
         triple produced by the extraction pipeline.  We look up the matching
@@ -1187,6 +1199,21 @@ class DBWriter:
             return (edge_id, edge, edge_docs) if edge_docs else None
 
         async def _insert_one(edge_id: tuple, edge: Edge, edge_docs: list) -> list[str]:
+            conflicts, unmatched = await _insert_rows(edge_id, edge, edge_docs)
+            if unmatched:
+                logger.warning(
+                    "edge %s: %d rows not written, an endpoint matched no stored "
+                    "vertex",
+                    edge_id,
+                    unmatched,
+                )
+                self.stats.add_unmatched(edge_id, unmatched)
+            return conflicts
+
+        async def _insert_rows(
+            edge_id: tuple, edge: Edge, edge_docs: list
+        ) -> tuple[list[str], int]:
+            """The conflicts refused, and the rows matching no stored endpoint."""
             source, target, relation = edge_id
             single = single_valued(edge, conn_conf)
             # Projected before a write slot or a connection is taken.
@@ -1220,26 +1247,30 @@ class DBWriter:
                     stack, conn_conf, lock_key, serialize=single
                 )
 
-                def _sync() -> list[str]:
+                def _sync() -> tuple[list[str], int]:
                     with self._connection(conn_conf) as db:
                         if stored is None:
-                            return []
+                            return [], 0
                         docs, conflicts = stored.docs, []
                         if single:
                             docs, conflicts = self._keep_single_valued(
                                 db, edge, stored, ctx
                             )
+                        unmatched = 0
                         for chunk in statements(docs, conn_conf):
-                            db.insert_edges_batch(
-                                docs_edges=chunk,
-                                source_class=stored.source_class,
-                                target_class=stored.target_class,
-                                relation_name=stored.relation_name,
-                                match_keys_source=stored.match_keys_source,
-                                match_keys_target=stored.match_keys_target,
-                                **self._edge_kwargs(stored, conn_conf),
+                            unmatched += (
+                                db.insert_edges_batch(
+                                    docs_edges=chunk,
+                                    source_class=stored.source_class,
+                                    target_class=stored.target_class,
+                                    relation_name=stored.relation_name,
+                                    match_keys_source=stored.match_keys_source,
+                                    match_keys_target=stored.match_keys_target,
+                                    **self._edge_kwargs(stored, conn_conf),
+                                )
+                                or 0
                             )
-                        return conflicts
+                        return conflicts, unmatched
 
                 return await asyncio.to_thread(_sync)
 
@@ -1254,13 +1285,14 @@ class DBWriter:
             [_insert_one(*entry) for entry in resolved if entry is not None]
         )
         refused = [line for lines in conflicts for line in lines]
-        if refused:
-            raise WriteRefusal(
-                "exclusive edges not written, their source holds another target:\n"
-                + "\n".join(refused),
-                check="exclusive-conflict",
-                subjects=tuple(refused),
-            )
+        if not refused:
+            return None
+        return WriteRefusal(
+            "exclusive edges not written, their source holds another target:\n"
+            + "\n".join(refused),
+            check="exclusive-conflict",
+            subjects=tuple(refused),
+        )
 
     def _keep_single_valued(
         self,

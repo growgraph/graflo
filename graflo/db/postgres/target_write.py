@@ -695,8 +695,15 @@ def edge_table_key(schema: Schema | None, edge: Edge) -> list[str]:
 
 
 def _key_text(value: Any) -> str | None:
-    """*value* as a key compares in a TEXT column, so ``1`` and ``"1"`` are one key."""
-    return None if value is None else str(value)
+    """*value* as a key compares in a TEXT column, so ``1`` and ``"1"`` are one key.
+
+    A boolean is cast to TEXT as ``true`` / ``false``, so ``True`` and ``"true"`` are one too.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
 
 
 def _fuse_on_key(

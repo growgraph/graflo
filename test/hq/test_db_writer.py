@@ -1429,6 +1429,7 @@ def test_a_connection_is_reset_before_it_is_reused(monkeypatch):
     from graflo.db.conn import Connection
 
     db = Mock(spec=Connection)
+    db.insert_edges_batch.return_value = None
     writer = _two_relation_writer(max_concurrent=1)
     monkeypatch.setattr("graflo.hq.db_writer.ConnectionManager", _slow_manager(db))
 
@@ -1594,12 +1595,12 @@ def _guarded_write(
     guard=None,
     conn_conf=None,
     stamp=None,
-) -> None:
+) -> list[Any]:
     monkeypatch.setattr("graflo.hq.db_writer.ConnectionManager", _guarded_manager(db))
     conn_conf = conn_conf or Neo4jConfig(
         uri="bolt://localhost:7687", username="u", password="p"
     )
-    asyncio.run(
+    return asyncio.run(
         writer.write(
             gc=gc,
             conn_conf=conn_conf,
@@ -1691,8 +1692,6 @@ class TestWriteGuard:
         assert writer.stats.attached["pump"].unmatched == 1
 
     def test_an_attach_never_relabels_a_vertex_of_another_zone(self, monkeypatch):
-        from graflo.architecture.refusal import WriteRefusal
-
         schema = lift_access(_pump_schema())
         writer = DBWriter(schema=schema, ingestion_model=_pump_model(schema))
         db = _GuardedDB({"pump": self.STORED_PUMPS})
@@ -1700,11 +1699,10 @@ class TestWriteGuard:
             [{"serial": "S1", "owner": "ann"}, {"serial": "S2", "owner": "bob"}]
         )
 
-        with pytest.raises(WriteRefusal) as refused:
-            _guarded_write(monkeypatch, writer, gc, db, "attach", stamp=ZONE_1)
+        (refused,) = _guarded_write(monkeypatch, writer, gc, db, "attach", stamp=ZONE_1)
 
-        assert refused.value.check == "zone-relabel"
-        assert refused.value.subjects == ("'pump' record by_serial ['serial']=('S2',)",)
+        assert refused.check == "zone-relabel"
+        assert refused.subjects == ("'pump' record by_serial ['serial']=('S2',)",)
         ((_class_name, docs),) = db.upserts
         assert docs == [
             {"serial": "S1", "owner": "ann", "access_zones": [1], "id": "c1"}

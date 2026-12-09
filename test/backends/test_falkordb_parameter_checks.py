@@ -16,7 +16,8 @@ class _Graph:
 
     def query(self, query: str, params: Any = None, **kwargs: Any) -> Any:
         self.calls.append({"query": query, "params": params, **kwargs})
-        return SimpleNamespace(result_set=[])
+        # An edge write returns the count of rows that matched both endpoints.
+        return SimpleNamespace(result_set=[[0]] if "AS matched" in query else [])
 
 
 def _conn(graph: _Graph) -> Any:

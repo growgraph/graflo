@@ -27,6 +27,7 @@ from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.graph_types.identifiers import EdgeId
 from graflo.architecture.graph_types.pending import PendingEdge
 from graflo.architecture.pipeline.runtime.stored_values import StoredForms
+from graflo.architecture.refusal import WriteRefusal
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.physical_keys import PhysicalKeys
 from graflo.connections.onto import DBConfig
@@ -57,6 +58,10 @@ class ContainerWriteReport(ConfigBaseModel):
     )
     lookups_unresolved: int = Field(
         default=0, description="Pending edges dropped: no match, or an ambiguous one."
+    )
+    refused: list[str] = Field(
+        default_factory=list,
+        description="Elements the stored graph refused, one line each; not written.",
     )
 
 
@@ -194,7 +199,9 @@ async def write_container(
             before anything is written, by a backend without read guards.
 
     Returns:
-        ContainerWriteReport: counts of what was sent and what was looked up.
+        ContainerWriteReport: counts of what was sent and what was looked up,
+        and what the stored graph refused (``DBWriter.write``); the rest is
+        written either way.
 
     Raises:
         ValueError: *container* holds ``attached`` or ``linear`` rows, which
@@ -238,9 +245,10 @@ async def write_container(
     resolved: dict[EdgeId, list[Any]] = {}
     resolved_count = unresolved_count = 0
     writer = DBWriter(schema=schema, ingestion_model=ingestion_model)
+    refusals: list[WriteRefusal] = []
     with write_run(conn_conf, schema):
         try:
-            await writer.write(
+            refusals += await writer.write(
                 gc=to_write,
                 conn_conf=conn_conf,
                 resource_name=None,
@@ -252,7 +260,7 @@ async def write_container(
                     _resolve_pending, schema, conn_conf, pending, ambiguity, guard
                 )
                 if resolved:
-                    await writer.write(
+                    refusals += await writer.write(
                         gc=GraphContainer(edges=dict(resolved)),
                         conn_conf=conn_conf,
                         resource_name=None,
@@ -274,4 +282,5 @@ async def write_container(
         edges=edges,
         lookups_resolved=resolved_count,
         lookups_unresolved=unresolved_count,
+        refused=[line for refusal in refusals for line in refusal.subjects],
     )
