@@ -22,12 +22,10 @@ element reaches nothing.
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
 from graflo.architecture.graph_types import EdgeDirection, EdgeId, GraphContainer
-from graflo.architecture.query.timeout import QueryTimeoutError
 from graflo.db.cypher.direction import cypher_rel_pattern
 from graflo.db.cypher.escape import cypher_name
 from graflo.filter.onto import BoundParams, FilterExpression, parse_filter_expression
@@ -38,7 +36,6 @@ if TYPE_CHECKING:
     from graflo.architecture.schema.edge import Edge
     from graflo.db.conn import Connection
 
-logger = logging.getLogger(__name__)
 
 #: Name of the query parameter carrying the anchor's key value.
 ANCHOR_PARAM = "anchor_id"
@@ -315,8 +312,8 @@ def cypher_graph_neighbors(
         """Run *queries* from one anchor; reached docs with their logical type."""
         out: list[tuple[str, dict[str, Any]]] = []
         for storage, far_label, far_type, effective in queries:
-            # Rendered outside the try: a filter or guard that cannot be
-            # written must fail the read, not narrow it silently.
+            # A filter or guard that cannot be written fails the read; it
+            # never narrows it silently.
             params = BoundParams(ExpressionFlavor.CYPHER)
             query = cypher_neighbors_query(
                 anchor_label=db_aware.vertex_config.vertex_dbname(anchor_type),
@@ -328,20 +325,9 @@ def cypher_graph_neighbors(
                 limit=limit,
                 conditions=path_conditions(params, filters=filters, guard=guard),
             )
-            try:
-                bound = {anchor_param(i): value for i, (_f, value) in enumerate(at)}
-                rows = run(query, {**bound, **params.values})
-            except QueryTimeoutError:
-                # A read the database stopped is not an empty one.
-                raise
-            except Exception:
-                if filters is not None or guard is not None:
-                    # A constrained read that failed is not an empty answer.
-                    raise
-                logger.exception(
-                    "cypher graph_neighbors failed for edge type %s", storage
-                )
-                continue
+            # A failed read raises: it is not an empty one.
+            bound = {anchor_param(i): value for i, (_f, value) in enumerate(at)}
+            rows = run(query, {**bound, **params.values})
             for row in rows:
                 admit_edges(row.get("edges") or [])
                 doc = row.get("far")

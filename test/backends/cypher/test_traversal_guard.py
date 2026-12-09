@@ -310,3 +310,23 @@ def test_a_mapping_anchor_key_on_a_reserved_field_is_refused(schema: Schema) -> 
 
     with pytest.raises(ReservedFieldError):
         conn.graph_neighbors("Ticket", {"access_zones": 1}, schema=schema)
+
+
+def test_a_failed_unconstrained_read_raises_instead_of_answering_less(
+    schema: Schema,
+) -> None:
+    def failing(query: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+        raise RuntimeError("connection reset")
+
+    with pytest.raises(RuntimeError, match="connection reset"):
+        cypher_graph_neighbors(
+            cast(Any, _Conn()),
+            schema=schema,
+            run=failing,
+            vertex_type="Ticket",
+            key="SUP-42",
+            hops=1,
+            direction=EdgeDirection.ANY,
+            edge_types=None,
+            limit=None,
+        )

@@ -237,6 +237,51 @@ def test_statements_read_back_whole_and_about_one_entity(tmp_path) -> None:
     assert newest == _t(16, 9)
 
 
+def _builds(n: int) -> list[Statement]:
+    """*n* recorded ``build`` values of R-3.2, each its own statement."""
+    return [
+        Statement(
+            vertex_type="Release",
+            key=_release("R-3.2"),
+            slot="build",
+            value=i,
+            basis=Basis.RECORDED,
+            record="doc",
+        )
+        for i in range(n)
+    ]
+
+
+def test_a_whole_graph_read_has_no_cap(tmp_path) -> None:
+    conf = GraphTablesConfig(root=tmp_path)
+    schema = _schema()
+    _write(conf, schema, ["R-3.1"])
+    many = _builds(1200)
+    asyncio.run(write_container(schema, statement_container(schema, many), conf))
+    with ConnectionManager(connection_config=conf) as conn:
+        everything = read_statements(conn, schema)
+
+    assert {s.id for s in everything.statements} == {s.id for s in [*STATEMENTS, *many]}
+    assert not everything.truncated
+
+
+def test_an_about_read_that_hits_its_cap_says_so(tmp_path) -> None:
+    conf = GraphTablesConfig(root=tmp_path)
+    schema = _schema()
+    _write(conf, schema, ["R-3.1"])
+    asyncio.run(write_container(schema, statement_container(schema, _builds(20)), conf))
+    with ConnectionManager(connection_config=conf) as conn:
+        capped = read_statements(
+            conn, schema, about=("Release", {"rid": "R-3.2"}), limit=5
+        )
+        whole = read_statements(conn, schema, about=("Unit", {"serial": "U-1"}))
+
+    assert capped.truncated
+    assert len(capped.statements) <= 5
+    assert not whole.truncated
+    assert len(whole.statements) == 4
+
+
 def _stored_runs(monkeypatch, rids: list[str]) -> None:
     """Reconcile sees *rids* as the stored ``runs`` targets, whatever the backend folds."""
     real = reconcile_module.stored_edges

@@ -111,6 +111,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   members' `secondary_0` over different fields no longer hide one another.
 - `build_merge_recipe` takes the `canonical_maps` the merge was given beside the op and records
   them in the op.
+- A walk whose edge or endpoint read fails raises, instead of answering an empty hop; so does
+  the Cypher walk when its unconstrained fallback read fails.
+- An ArangoDB cursor that fails partway raises instead of returning the rows read so far.
+- A Postgres read that opened the transaction ends it, so its `statement_timeout` no longer
+  carries into the next statement; a failure while setting the timeout rolls back.
+- `Evidence.truncated` says when a step of a `read_statements(about=…)` read reached its `limit`.
 - An edge step naming an endpoint by role writes the edge's declared properties, keeps its own
   `match_*` / `exclude_*`, and finds a role filled inside a nested `descend`, as the static form
   does. Inferring edges from a list to role-placed vertices no longer raises `KeyError`.

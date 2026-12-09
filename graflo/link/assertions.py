@@ -23,10 +23,10 @@ an ``object`` edge; the entity's type, from its ``subject`` edge.
 from __future__ import annotations
 
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from pydantic import Field
 
@@ -63,6 +63,13 @@ class Evidence(ConfigBaseModel):
         description=(
             "Per statement id, the reserved fields its ``Assertion`` carries, "
             "such as the access zones it was written in."
+        ),
+    )
+    truncated: bool = Field(
+        default=False,
+        description=(
+            "Whether a step of an *about* read reached its ``limit``, so "
+            "statements may be missing. A whole-graph read is never capped."
         ),
     )
 
@@ -205,6 +212,7 @@ class _Decoder:
         self.ends: dict[str, dict[str, tuple[str, dict[str, Any]]]] = defaultdict(dict)
         self.records: dict[str, dict[str, Any]] = {}
         self.record_of: dict[str, str] = {}
+        self.truncated = False
 
     def _value(self, vertex_type: str, slot: str, text: Any) -> Any:
         field = self._fields.get(vertex_type, {}).get(slot)
@@ -223,7 +231,7 @@ class _Decoder:
 
     def evidence(self) -> Evidence:
         """Every assertion read with its subject, as statements."""
-        found = Evidence()
+        found = Evidence(truncated=self.truncated)
         for aid, doc in sorted(self.assertions.items()):
             ends = self.ends.get(aid, {})
             if vocab.SUBJECT not in ends or not doc.get(vocab.PREDICATE):
@@ -385,7 +393,8 @@ def read_statements(
             only assertions, entities, records and edges it admits are read.
         thread_field: The ``SourceRecord`` property naming the conversation a
             record belongs to, where the source has one.
-        limit: At most this many edges per traversal step of an *about* read.
+        limit: At most this many edges per walked seed of an *about* read; a
+            read that reaches it sets ``Evidence.truncated``.
         timeout_s: Seconds each traversal of an *about* read may run.
 
     Returns:
@@ -473,6 +482,7 @@ def _read_about(
             if doc.get(vocab.ASSERTION_ID) is not None
         }
     )
+    decoder.truncated = _reached(first, limit, "target")
     if not ids:
         return
     # Step 2: from each assertion, its subject, object and record.
@@ -496,6 +506,7 @@ def _read_about(
         if doc.get(vocab.ASSERTION_ID) is not None
     }
     decoder.assertions = assertions
+    decoder.truncated = decoder.truncated or _reached(second, limit, "source")
     # A traversal names an edge's ends by address, and leaves out its seeds.
     by_address: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
     for found in (first, second):
@@ -520,6 +531,22 @@ def _read_about(
                 decoder.records[rid] = other
             elif relation in ENDS:
                 decoder.ends[aid][str(relation)] = (target, other)
+
+
+def _reached(
+    found: GraphContainer, limit: int, seed: Literal["source", "target"]
+) -> bool:
+    """Whether the one-hop walk from some seed returned *limit* edges: it may have stopped there.
+
+    Each seed is walked with its own limit, so edges are counted per seed,
+    which is each edge's *seed* end.
+    """
+    per_seed: Counter[tuple[str, str]] = Counter()
+    for edge_id, rows in found.edges.items():
+        vertex_type = edge_id[0] if seed == "source" else edge_id[1]
+        for row in rows:
+            per_seed[(vertex_type, str(row.get(seed)))] += 1
+    return any(count >= limit for count in per_seed.values())
 
 
 def graph_time(

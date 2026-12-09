@@ -20,12 +20,11 @@ from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any
 
 from graflo.architecture.graph_types import EdgeDirection, EdgeId, GraphContainer
-from graflo.architecture.query.timeout import Deadline, QueryTimeoutError
+from graflo.architecture.query.timeout import Deadline
 from graflo.architecture.schema import Schema
 from graflo.architecture.schema.edge_direction import reversed_direction
 from graflo.architecture.schema.inverse_realization import resolve_relation
 from graflo.db.edge_direction_support import (
-    UnsupportedEdgeDirectionError,
     assert_direction_supported,
 )
 from graflo.onto import DBType
@@ -244,7 +243,7 @@ def _bfs_neighbors(
     if guard is not None and not _admitted_docs(
         guard,
         _hydrate_far_endpoints(
-            conn, db_aware, schema, anchor_type, [anchor_id], deadline, constrained=True
+            conn, db_aware, schema, anchor_type, [anchor_id], deadline
         ),
     ):
         return container
@@ -341,7 +340,6 @@ def _bfs_neighbors(
                     far_type,
                     far_ids,
                     deadline,
-                    constrained=guard is not None,
                 )
                 if guard is not None:
                     docs = _admitted_docs(guard, docs)
@@ -495,42 +493,30 @@ def _fetch_edge_rows(
     ``native_inverse_type`` and the edge's undirectedness travel with the
     request: a backend whose reverse reachability is fixed at schema time
     answers an inbound read from them, and every other backend ignores them.
-    The read is given what is left of *deadline*.
+    The read is given what is left of *deadline*. A failed read raises, as
+    does a direction the backend cannot follow: a walk never answers with
+    less than it read.
     """
     timed = (deadline or Deadline(None)).kwargs()
     edge_storage = edge_query_name(db_aware, edge, conn.flavor)
     anchor_storage = db_aware.vertex_config.vertex_dbname(anchor_type)
     far_type = _far_endpoint(edge.edge_id, anchor_type)
     far_storage = db_aware.vertex_config.vertex_dbname(far_type)
-    try:
-        return list(
-            conn.fetch_edges(
-                anchor_storage,
-                anchor_id,
-                edge_type=edge_storage,
-                to_type=far_storage,
-                filters=filters,
-                limit=remaining,
-                direction=direction,
-                native_inverse_type=native_inverse_type,
-                edge_is_undirected=not edge.directed,
-                **timed,
-            )
-            or []
-        )
-    except (NotImplementedError, UnsupportedEdgeDirectionError, QueryTimeoutError):
-        # A direction the backend cannot follow is a refusal, not a miss, and a
-        # read the database stopped is not an empty one: swallowing either
-        # would return the part of the neighbourhood that the module exists to
-        # never silently drop.
-        raise
-    except Exception:
-        logger.exception(
-            "graph_neighbors: fetch_edges failed for %s anchored at %s",
-            edge.edge_id,
+    return list(
+        conn.fetch_edges(
+            anchor_storage,
             anchor_id,
+            edge_type=edge_storage,
+            to_type=far_storage,
+            filters=filters,
+            limit=remaining,
+            direction=direction,
+            native_inverse_type=native_inverse_type,
+            edge_is_undirected=not edge.directed,
+            **timed,
         )
-        return []
+        or []
+    )
 
 
 #: Keys under which each backend's ``fetch_edges`` reports the two endpoints of
@@ -631,14 +617,10 @@ def _hydrate_far_endpoints(
     far_type: str,
     ids: list[str],
     deadline: Deadline | None = None,
-    *,
-    constrained: bool = False,
 ) -> list[dict[str, Any]]:
     """Fetch the vertex documents for already-normalized far-endpoint *ids*.
 
-    A failed read is logged and answered as empty, unless *constrained* (a
-    guarded walk): then it raises, since a guarded read that failed is not an
-    empty one.
+    A failed read raises: a read that failed is not an empty one.
     """
     if not ids:
         return []
@@ -648,12 +630,4 @@ def _hydrate_far_endpoints(
     if not identity_fields:
         return []
     timed = (deadline or Deadline(None)).kwargs()
-    try:
-        return conn.fetch_vertices_at(storage, identity_fields, ids, **timed)
-    except QueryTimeoutError:
-        raise
-    except Exception:
-        if constrained:
-            raise
-        logger.exception("graph_neighbors: hydrating %s endpoints failed", far_type)
-        return []
+    return conn.fetch_vertices_at(storage, identity_fields, ids, **timed)

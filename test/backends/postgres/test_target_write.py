@@ -155,6 +155,9 @@ class _FakeConn:
     def rollback(self) -> None:
         return None
 
+    def get_transaction_status(self) -> int:
+        return 0  # idle
+
 
 class _Target(PostgresTargetWriteMixin):
     """Minimal harness exposing only what `delete_graph_structure` touches."""
