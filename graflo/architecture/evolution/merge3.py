@@ -178,8 +178,9 @@ def split_by_slot(op: ManifestOp, base: GraphManifest | None) -> list[ManifestOp
     The differ emits one op per kind for the whole manifest, so a single
     ``add_vertex_properties`` carries every property any vertex gained. Split,
     a conflict holds only the part at its slot, and deciding it decides nothing
-    else. Pieces the op's laws join on *base* (a hierarchy chain) stay one op;
-    with no base, such an op stays whole.
+    else. Pieces the op's laws join on *base* (a hierarchy chain), and pieces
+    whose footprints share a slot, stay one op; with no base, an op whose laws
+    join pieces stays whole.
     """
     shape, joined = _split_laws(op)
     if shape is None or _rename_chains(op):
@@ -215,15 +216,59 @@ def split_by_slot(op: ManifestOp, base: GraphManifest | None) -> list[ManifestOp
     if len(pieces) <= 1:
         return [op]
     split = [op_from_dict({**common, **piece}) for piece in pieces]
-    if joined is None:
-        return split
-    together = joined(split, base)
+    together = (
+        joined(split, base) if joined is not None else [[i] for i in range(len(split))]
+    )
+    together = _sharing_a_slot(together, split, base)
     if len(together) <= 1:
         return [op]
+    if all(len(group) == 1 for group in together):
+        return [split[group[0]] for group in together]
     return [
         op_from_dict({**common, **_joined_payload([pieces[i] for i in group])})
         for group in together
     ]
+
+
+def _sharing_a_slot(
+    groups: list[list[int]], split: list[ManifestOp], base: GraphManifest | None
+) -> list[list[int]]:
+    """*groups* with those whose pieces write one slot on *base* joined.
+
+    A cascade can reach a slot shared by pieces that name different elements
+    (the whole bindings block, for two wired resources); kept apart, deciding
+    one piece's conflict would edit that slot behind the other's back.
+    """
+    if len(groups) <= 1:
+        return groups
+    footprints = [
+        set().union(*(op_slots(split[i], base) for i in group)) for group in groups
+    ]
+    if any(WHOLE_MANIFEST in slots for slots in footprints):
+        return [sorted(i for group in groups for i in group)]
+    root = list(range(len(groups)))
+
+    def find(g: int) -> int:
+        while root[g] != g:
+            root[g] = root[root[g]]
+            g = root[g]
+        return g
+
+    # A slot covers another when it is the other or an ancestor: look each
+    # slot's ancestors up among the slots written.
+    writers: dict[Slot, list[int]] = {}
+    for g, slots in enumerate(footprints):
+        for slot in slots:
+            writers.setdefault(slot, []).append(g)
+    for g, slots in enumerate(footprints):
+        for slot in slots:
+            for depth in range(1, len(slot) + 1):
+                for h in writers.get(slot[:depth], ()):
+                    root[find(h)] = find(g)
+    merged: dict[int, list[int]] = {}
+    for g, group in enumerate(groups):
+        merged.setdefault(find(g), []).extend(group)
+    return [sorted(group) for group in merged.values()]
 
 
 # ── merge base ──────────────────────────────────────────────────────────────

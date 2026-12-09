@@ -76,6 +76,7 @@ from . import register
 from ._shared import (
     _apply_renames,
     _cascading,
+    _chains,
     _clear_stranded_flags,
     _drop_dead_resources,
     _edges,
@@ -1197,6 +1198,24 @@ register(
 )
 
 
+def _add_edges_joined(
+    pieces: list[ops.AddEdgesOp], base: GraphManifest | None
+) -> list[list[int]]:
+    """Pieces whose edges one ``subproperty_of`` links: a sub-property is
+    declared only once its parent is, so a parent added by the same op goes
+    with it."""
+    heads = [piece.edges[0].edge_id for piece in pieces]
+    added = set(heads)
+    links = [
+        (edge.edge_id, parent.edge.edge_id)
+        for piece in pieces
+        for edge in piece.edges
+        for parent in edge.subproperty_of
+        if parent.edge is not None and parent.edge.edge_id in added
+    ]
+    return _chains(heads, links)
+
+
 register(
     ops.AddEdgesOp,
     apply=apply_add_edges,
@@ -1204,6 +1223,7 @@ register(
     reads=_add_edges_reads,
     invert=_invert_add_edges,
     split=(("edges", "items"),),
+    joined=_add_edges_joined,
 )
 
 

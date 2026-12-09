@@ -1787,6 +1787,21 @@ def test_a_whole_profile_conflicts_with_an_index_added_beside_it() -> None:
     assert not ops_independent(reset, index, base)
 
 
+def test_removing_wired_resources_stays_one_op() -> None:
+    """Each removal unwires its resource in the one bindings slot, so the
+    removals of wired resources split as one piece; an unwired one splits off."""
+    base = _fed(
+        {"intake": ["person"], "feed": ["person"], "local": ["person"]},
+        ["intake", "feed"],
+    )
+    op = ops_module.RemoveResourcesOp(names=["intake", "local", "feed"])
+
+    assert [
+        typing.cast(ops_module.RemoveResourcesOp, piece).names
+        for piece in merge3.split_by_slot(op, base)
+    ] == [["intake", "feed"], ["local"]]
+
+
 def test_bindings_depend_on_the_resources_they_wire() -> None:
     """A binding of a resource removed on the other side applies in one order only."""
     base = _fed({"intake": ["person"], "feed": ["company"]})
@@ -1972,3 +1987,35 @@ def test_subproperty_pieces_on_one_chain_stay_one_op() -> None:
 
     assert merge3.split_by_slot(op, base) == [op]
     assert apply_evolution(base, [op], bump_version=False) is not None
+
+
+def test_added_edges_on_one_subproperty_chain_stay_one_op() -> None:
+    """A sub-property is declared only with its parent, so an op adding both
+    keeps them together; an edge on no chain with them splits off."""
+    base = _manifest([_vertex("person", ["id"], ["id"])])
+    knows = {"source": "person", "target": "person", "relation": "knows"}
+    employs = {**knows, "relation": "employs", "subproperty_of": [{"edge": knows}]}
+    likes = {**knows, "relation": "likes"}
+    op = ops_module.AddEdgesOp.model_validate({"edges": [employs, knows, likes]})
+
+    pieces = merge3.split_by_slot(op, base)
+    assert [
+        [e.relation for e in typing.cast(ops_module.AddEdgesOp, p).edges]
+        for p in pieces
+    ] == [["employs", "knows"], ["likes"]]
+    assert apply_evolution(base, pieces, bump_version=False) is not None
+
+
+def test_new_subproperties_of_one_existing_edge_split() -> None:
+    knows = {"source": "person", "target": "person", "relation": "knows"}
+    base = _manifest([_vertex("person", ["id"], ["id"])], [knows])
+    op = ops_module.AddEdgesOp.model_validate(
+        {
+            "edges": [
+                {**knows, "relation": r, "subproperty_of": [{"edge": knows}]}
+                for r in ("employs", "likes")
+            ]
+        }
+    )
+
+    assert len(merge3.split_by_slot(op, base)) == 2

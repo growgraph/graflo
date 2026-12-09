@@ -98,6 +98,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   level still reads; it drops a transform, at a level producing the type, once no step reads it.
   `project_manifest` drops transforms whose output no kept step reads, and `descend` steps left
   holding only them.
+- A three-way merge no longer splits an op into pieces that cannot apply alone: an `add_edges`
+  keeps a sub-property with the parent it adds, and pieces writing one slot (two wired resources
+  in the bindings block, one relation's property changes) stay one op.
 - Removing a vertex also drops an edge link, inside a `descend`, that addresses a role no step
   fills any more, when the link's step stays.
 - A vertex renamed or added in place no longer leaves a schema that validates but does not reload.

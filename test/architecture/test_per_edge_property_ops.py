@@ -320,13 +320,14 @@ class TestMerge:
         assert op_slots(op) == {("edge", "person", "city", "field")}
 
     def test_split_by_slot_separates_the_two_forms(self) -> None:
+        lives_in = ("person", "city", "lives_in")
         op = op_from_dict(
             {
                 "op": "remove_edge_properties",
-                "removals": {"works_at": ["since"]},
+                "removals": {"knows": ["since"]},
                 "per_edge": [
                     {**_selector(TO_CITY), "fields": ["weight"]},
-                    {**_selector(TO_COMPANY), "fields": ["weight"]},
+                    {**_selector(lives_in), "fields": ["weight"]},
                 ],
             }
         )
@@ -337,7 +338,22 @@ class TestMerge:
             for p in pieces
             if isinstance(p, RemoveEdgePropertiesOp)
         ] == [
-            ({"works_at": ["since"]}, []),
+            ({"knows": ["since"]}, []),
             ({}, [TO_CITY]),
-            ({}, [TO_COMPANY]),
+            ({}, [lives_in]),
         ]
+
+    def test_split_by_slot_keeps_one_relations_changes_together(self) -> None:
+        """A per-edge change lands on its relation's property slot, so it
+        shares that slot with a relation-wide change and with its siblings."""
+        op = op_from_dict(
+            {
+                "op": "remove_edge_properties",
+                "removals": {"works_at": ["since"]},
+                "per_edge": [
+                    {**_selector(TO_CITY), "fields": ["weight"]},
+                    {**_selector(TO_COMPANY), "fields": ["weight"]},
+                ],
+            }
+        )
+        assert split_by_slot(op, None) == [op]

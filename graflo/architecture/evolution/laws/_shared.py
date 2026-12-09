@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from typing import Any
 
 from graflo.architecture.contract.ingestion import IngestionModel
@@ -315,6 +315,26 @@ def _validate_rename_against_existing(
                 target for target in renames.values() if target in surviving
             ),
         )
+
+
+def _chains(
+    heads: Sequence[Hashable], links: Iterable[tuple[Hashable, Hashable]]
+) -> list[list[int]]:
+    """The indices of *heads* grouped by the connected part of *links* each sits in."""
+    root: dict[Hashable, Hashable] = {}
+
+    def find(node: Hashable) -> Hashable:
+        while root.setdefault(node, node) != node:
+            root[node] = root[root[node]]
+            node = root[node]
+        return node
+
+    for child, parent in links:
+        root[find(child)] = find(parent)
+    groups: dict[Hashable, list[int]] = {}
+    for index, head in enumerate(heads):
+        groups.setdefault(find(head), []).append(index)
+    return list(groups.values())
 
 
 def _bindings_wire(base: GraphManifest, resources: set[str]) -> bool:

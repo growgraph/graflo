@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Hashable, Iterable
+from collections.abc import Hashable
 from typing import Any
 
 from graflo.architecture.contract.manifest import GraphManifest
@@ -38,7 +38,7 @@ from ..ops import (
 )
 from ..refusal_subjects import edge_subject, edges, names, prop_subject
 from . import register
-from ._shared import _edges, _superclass_reads, _superproperty_reads
+from ._shared import _chains, _edges, _superclass_reads, _superproperty_reads
 
 
 def _set_edge_semantics_writes(
@@ -129,26 +129,6 @@ def _field_targets_reads(
             # The property it addresses, which lives under the relation.
             reads.add((*edge_field_slot(*target.edge_id()), target.field))
     return reads
-
-
-def _chains(
-    heads: list[Hashable], links: Iterable[tuple[Hashable, Hashable]]
-) -> list[list[int]]:
-    """The indices of *heads* grouped by the connected part of *links* each sits in."""
-    root: dict[Hashable, Hashable] = {}
-
-    def find(node: Hashable) -> Hashable:
-        while root.setdefault(node, node) != node:
-            root[node] = root[root[node]]
-            node = root[node]
-        return node
-
-    for child, parent in links:
-        root[find(child)] = find(parent)
-    groups: dict[Hashable, list[int]] = {}
-    for index, head in enumerate(heads):
-        groups.setdefault(find(head), []).append(index)
-    return list(groups.values())
 
 
 def _subclass_of_joined(
