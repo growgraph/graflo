@@ -7,239 +7,209 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.31.0] - 2026-12-10
+
 ### Breaking
 
-- `DBWriter.write` returns the refusals it met (`exclusive-conflict`, `zone-relabel`) instead of
-  raising `WriteRefusal`, and adds them to `writer.stats`; `write_container` reports them in
-  `ContainerWriteReport.refused` and still runs its pending lookups, and ingest writes every batch.
-- `canonicalize` refuses to merge types keyed differently (`key-union`) unless its `accept` lists
-  `key-union`; it used to key the merged type on the union of their keys with a warning.
-- `graflo.filter.sql.datetime_range_where_sql` is removed; render `datetime_range_filter` instead.
-- A vertex equivalence's `identity` holds only names and composites: an inline `{name, sources}`
-  branch is refused; declare the derivation under `derive` and name it in `identity`. Recorded
-  merge recipes are translated on read. `DerivedBranch` is renamed `DerivedKey`.
-- `Field` is renamed `Property` and `FieldType` `PropertyType` (`graflo`, `graflo.architecture`,
-  `graflo.architecture.schema.vertex`), with no alias, and so is every name that means a declared
-  property: classes and errors (`PropertySemantics`, `PropertyMatch`, `UnsupportedPropertyTypeError`,
-  …), functions and methods (`identity_properties`, `match_properties`, `property_type_value`, …),
-  the modules `graflo.db.property_type_support` and `graflo.architecture.evolution.ops.property_types`,
-  the ops `change_property_types`, `set_property_semantics` and `set_property_descriptions`, and the
-  op keys `property_types` and `digest_property`. A property is a typed value a vertex or edge type
-  declares; a field is a key in a document.
-- The merge preview calls a class's property a property: node kind `property`, `graflo merge --view properties` (figures `*.properties.svg`), `PropertyScope`, `LandingLayer`, `MergePreview.properties_of`.
-- `graflo.link`: `AttributeCheck` is renamed `PropertyCheck` and its `field` `name`, and `EntityCandidate.attributes` is `EntityCandidate.properties`.
+- `Field` is renamed `Property` and `FieldType` `PropertyType`, with no alias, and so is every
+  name for a declared property: `PropertySemantics`, `PropertyMatch`, `PropertyMerge`,
+  `UnsupportedPropertyTypeError`, `identity_properties`, `match_properties`,
+  `property_type_value`, …. A field is now only a key in a document.
+- The modules `graflo.db.field_type_support` and `graflo.architecture.evolution.ops.field_types`
+  are `graflo.db.property_type_support` and `graflo.architecture.evolution.ops.property_types`.
+- The ops `change_field_types` and `set_field_semantics` are `change_property_types` and
+  `set_property_semantics`; the op keys `field_types` and `digest_field` are `property_types` and
+  `digest_property`.
 - Ontology 2.0.0 renames `gf:Field`, `gf:FieldType`, `gf:FieldMatch`, `gf:hasField` and
   `gf:indexField` to `gf:Property`, `gf:PropertyType`, `gf:PropertyMatch`, `gf:hasProperty` and
   `gf:indexProperty`; an RDF export written before does not read back.
-- An undirected edge between one type is written with its lesser end (by identity) as the source,
-  so `(a, b)` and `(b, a)` are one edge; a graph written before may hold the other orientation
-  too, so reload it. Such an edge can no longer be `merge: replace`.
-- `finish_init` no longer takes `dynamic_edge_feedback`: building runtimes never changes the schema.
-  Declare what the pipelines emit with `GraphManifest.undeclared_pipeline_edges()` and an
-  `add_edges` op.
+- The merge preview calls a class's property a property: node kind `property`,
+  `graflo merge --view properties` (figures `*.properties.svg`), `PropertyScope`, `LandingLayer`
+  and `MergePreview.properties_of`.
+- `graflo.link`: `AttributeCheck` is `PropertyCheck`, its `field` is `name`, and
+  `EntityCandidate.attributes` is `EntityCandidate.properties`.
+- A vertex equivalence's `identity` holds only names and composites: declare a derived key under
+  `derive` and name it in `identity`. `DerivedBranch` is `DerivedKey`. Recorded merge recipes are
+  translated on read.
+- `DBWriter.write` returns the refusals it met (`exclusive-conflict`, `zone-relabel`) and adds
+  them to `writer.stats` instead of raising `WriteRefusal`; `write_container` reports them in
+  `ContainerWriteReport.refused`.
+- `canonicalize` refuses to merge types keyed differently (`key-union`) unless its `accept` lists
+  `key-union`.
+- An undirected edge between one type is written with its lesser end (by identity) as source, so
+  `(a, b)` and `(b, a)` are one edge and it can no longer be `merge: replace`; reload such edges.
+- `finish_init` no longer takes `dynamic_edge_feedback`: list what the pipelines emit with
+  `GraphManifest.undeclared_pipeline_edges()` and declare it with an `add_edges` op.
 - `extraction_scope` defaults to unset: a vertex step or router whose `from` names an identity or
-  lookup-key field, and that is not the first non-lookup vertex step of its level, takes only what
-  `from` names. Before, it also took the row's same-named columns, which describe the record's
-  own entity. Content hashes move to `graflo/canon@8`; re-run `graflo rehash --base`.
-- An ingestion block exists only when it holds resources, transforms or a non-default setting:
-  an empty one loads as no block, and removing the last resource (directly or by a cascade)
-  drops it instead of refusing. The differ spells a dropped block as `remove_resources`.
-- An edge step's `properties` load as `Property` objects and its `vertex_weights` as `Weight`s, so a
-  malformed entry is refused at load; a name-only property is hashed as `{name: …}`, as on a
-  schema edge (`graflo/canon@8`).
+  lookup-key property takes only what `from` names, not also the row's same-named columns, unless
+  it is the first non-lookup vertex step of its level. Content hashes move to `graflo/canon@8`;
+  run `graflo rehash --base`.
+- An edge step's `properties` load as `Property` objects and its `vertex_weights` as `Weight`s,
+  and a name-only property hashes as `{name: …}` (`graflo/canon@8`).
+- An empty ingestion block loads as no block, and removing the last resource drops the block; the
+  differ spells this `remove_resources`.
 - `VertexConfig.vertices` and `EdgeConfig.edges` are tuples, and `Vertex.name`, `Edge.source`,
-  `Edge.target` and `Edge.relation` are frozen: change membership with `with_vertices`,
-  `without_vertices`, `with_edges` or a reassignment, and rename or retarget by building a new
-  element. Dumps still hold lists.
+  `Edge.target` and `Edge.relation` are frozen: use `with_vertices`, `without_vertices`,
+  `with_edges`, or build a new element. Dumps still hold lists.
 - `VertexConfig.remove_vertices`, `update_vertex`, `__setitem__` and `numeric_fields_list` are
   removed.
 - One `EdgeRef` (`graflo.architecture.schema.edge`) replaces the two; its `edge_id` is a property.
-- `graflo.Resource` and `graflo.GraphModel` are removed from the root package; `graflo` now
-  exports `ResourceConfig`, `Property`, `EdgeInverse` and `GraphContainer`.
-- `Connection.insert_return_batch` is removed. `execute`, `fetch_present_documents` and
-  `keep_absent_documents` are no longer abstract: the presence reads default to filtered
-  `fetch_docs` reads, and `execute` raises where a store has no query language.
-- The per-op `apply_*` functions are no longer exported from `graflo.architecture.evolution`;
-  apply ops with `apply_evolution`. The package now also exports `preview_merge`, `plan_lift`,
-  `SetBindingsOp`, `SetDbProfileOp` and the rest of `graflo.architecture.evolution.ops`.
-
-- A connector's `time_filter.interval` is an ISO 8601 duration or `<number><unit>` terms
-  (`7D`, `2h`, `90min`); other pandas `Timedelta` spellings, and an interval that is not
-  positive, are refused.
-- `ExtractionContext.vertex_observations` and `transform_observations`, `EdgeIntent.provenance`,
-  and the classes `VertexObservation`, `TransformObservation` and `ProvenancePath` are removed;
-  nothing read them. `record_transform_observation` is now `record_transformed`.
-- `GraphContainer.linear` is empty unless the resource has an `extra_weights` rule, the one
-  reader of it.
-- `LocationIndex` is a tuple of its path steps (it equals that tuple), and `VertexRep`,
-  `TransformPayload` and `EdgeIntent` are slotted dataclasses, not pydantic models.
-- Each evolution op's apply, footprint and inverse functions live in
-  `graflo.architecture.evolution.laws.<family>`; the modules `evolution.semantics` and
-  `evolution.structure` are removed. `apply_evolution`, `op_slots`, `op_reads` and `invert_op` keep
-  their paths, as do `IRREVERSIBLE`, `INVERTERS`, `WRITES`, `READS` and `INGESTION_REWRITING_OPS`.
+- `graflo` no longer exports `Resource` or `GraphModel`; it exports `ResourceConfig`, `Property`,
+  `EdgeInverse` and `GraphContainer`.
+- `Connection.insert_return_batch` is removed; `execute`, `fetch_present_documents` and
+  `keep_absent_documents` are no longer abstract (the presence reads default to `fetch_docs`).
+- `graflo.architecture.evolution` no longer exports the per-op `apply_*` functions (use
+  `apply_evolution`); it exports `preview_merge`, `plan_lift`, `SetBindingsOp`, `SetDbProfileOp`
+  and the other ops.
+- Each op's apply, footprint and inverse live in `graflo.architecture.evolution.laws.<family>`;
+  `evolution.semantics` and `evolution.structure` are removed. `apply_evolution`, `op_slots`,
+  `op_reads`, `invert_op` and the op registries keep their paths.
+- The rewrites in `graflo.architecture.evolution.rewrite` take and return typed steps;
+  `evolution.pipeline_dicts`, `router_payload`, `edge_payloads`, `cast_step` and
+  `rewrite_vertex_names_in_value` are removed.
 - `SOURCE_DATABASES`, `TARGET_DATABASES`, `DBConfig.can_be_source()` and `can_be_target()` are
-  removed: ask a config's `abilities`, `flavors_with(ability)` or `roles(conn)` instead.
-- The pipeline rewrites in `graflo.architecture.evolution.rewrite` take and return typed
-  steps, not dicts; `evolution.pipeline_dicts` and the dict helpers (`router_payload`,
-  `edge_payloads`, `cast_step`, `rewrite_vertex_names_in_value`) are removed.
+  removed: use a config's `abilities`, `flavors_with(ability)` or `roles(conn)`.
+- `graflo.filter.sql.datetime_range_where_sql` is removed; render `datetime_range_filter`.
+- A connector's `time_filter.interval` is an ISO 8601 duration or `<number><unit>` terms (`7D`,
+  `2h`, `90min`); other spellings and non-positive intervals are refused.
+- `ExtractionContext.vertex_observations` and `transform_observations`, `EdgeIntent.provenance`,
+  `VertexObservation`, `TransformObservation` and `ProvenancePath` are removed;
+  `record_transform_observation` is `record_transformed`.
+- `GraphContainer.linear` is empty unless the resource has an `extra_weights` rule.
+- `LocationIndex` is a tuple of its path steps, and `VertexRep`, `TransformPayload` and
+  `EdgeIntent` are slotted dataclasses, not pydantic models.
 
 ### Added
 
-- Each connection config declares what it can be used for, as `abilities`
-  (`ConnectionAbility`: read records, write records, read a graph, write a graph); `roles()` is
-  derived from it, and a files connection is declared writable.
-- `GraphManifest.undeclared_pipeline_edges()` (and `IngestionModel.undeclared_pipeline_edges`) lists
-  the edges the pipelines emit that the schema does not declare.
-- `TableConnector.build_statement` returns the connector's query with its filter values as bound
-  parameters; `BoundParams` takes a `placeholder` format.
-- `sample_resources`, `ResourceSampler.sample_bindings` and `sample_connector` take an optional
-  `manifest`; a table sample then reads only the rows ingestion reads, routers included.
-- `set_field_descriptions` sets or clears the description of vertex and edge properties; `diff_manifests`
-  emits it, so a three-way merge no longer refuses a side that rewords a property.
+- Connection configs declare `abilities` (`ConnectionAbility`: read or write records, read or
+  write a graph); `roles()` derives from them, and a files connection is writable.
+- `GraphManifest.undeclared_pipeline_edges()` and `IngestionModel.undeclared_pipeline_edges()`.
+- `TableConnector.build_statement` returns the connector's query with bound parameters;
+  `BoundParams` takes a `placeholder` format.
+- `sample_resources`, `ResourceSampler.sample_bindings` and `sample_connector` take a `manifest`,
+  so a table sample reads only the rows ingestion reads.
+- The op `set_property_descriptions` sets or clears property descriptions; `diff_manifests` emits
+  it.
+- A generated docs page of each op's laws.
 
 ### Changed
 
-- `strict_references` defaults to unset (`None`) at every library entry point (`finish_init`,
-  `validate`, `apply_evolution`, `merge_manifests`, `ResourceRuntime`): a loose reference is
-  accepted with a `FutureWarning` naming it; graflo 2.0 refuses it. Pass `False` to silence it.
-- A run with `dynamic_edges` declares the emitted edges on its schema copy before casting, so
-  every resource sees them, whatever the resource order.
-- Each evolution op registers its laws once (`graflo.architecture.evolution.laws`), and applying,
-  footprints, inversion and the three-way merge read them; the docs gain a generated op laws page.
+- `strict_references` defaults to unset at every entry point (`finish_init`, `validate`,
+  `apply_evolution`, `merge_manifests`, `ResourceRuntime`): a loose reference is accepted with a
+  `FutureWarning`, and refused in graflo 2.0. Pass `False` to silence it.
+- A run with `dynamic_edges` declares the emitted edges before casting, so every resource sees
+  them.
+- Applying, inverting, footprinting and three-way merging read each op's laws from
+  `graflo.architecture.evolution.laws`.
 - Loading a manifest no longer imports pandas.
-- ArangoDB vertex and edge writes pass their documents as a bind variable instead of in the
-  query text.
-- A write sends at most `Connection.elements_per_statement` vertices or edges (10,000 by
-  default) per statement; a larger batch becomes consecutive statements.
-- `pandas-stubs` moves from the runtime dependencies to the `dev` extra, and `strenum` is no
-  longer a dependency (enums use the standard library's `StrEnum`).
-- The cast leaves no reference cycles behind.
-- A bulk or sync run, or a bulk run into graph tables, whose batches are cast in worker processes
-  stages them in those processes, so staging uses every cast process instead of the parent
-  alone; `CastBatchResult.staged` marks such a batch.
-- Endpoints are fused once per vertex type and match fields per record, not once per edge, and
-  an edge step inside a list reads only its own item's locations, so a record casts in time
-  linear in its items.
-- A fuse of one document returns it uncopied, and the cast computes once what depends only on
-  the resource and schema: a vertex step's keys and filters, the match fields of an edge step,
-  a column type, a digest's normalizers.
-- The cast builds no pydantic model per element.
-- `BulkVertexChunk` and `BulkEdgeChunk` take `rows` and `dense` as given, without validating
-  or copying them; a TigerGraph loading job chooses each column's encoder once.
-- A TigerGraph connection sends its requests through one HTTP session, so they reuse kept-alive
-  connections instead of opening one each; `close()` closes it.
-- `run-tests.sh --only-<backend>` runs that backend's suite alone (its marker on), and arguments after
-  `--` go to pytest.
+- ArangoDB writes pass their documents as a bind variable.
+- A write sends at most `Connection.elements_per_statement` elements (10,000 by default) per
+  statement.
+- `pandas-stubs` moves to the `dev` extra; `strenum` is no longer a dependency.
+- Bulk and sync runs (graph tables included) stage batches in the cast worker processes;
+  `CastBatchResult.staged` marks such a batch.
+- A record casts in time linear in its items: endpoints are fused once per vertex type, and an
+  edge step inside a list reads only its own item.
+- The cast computes once what depends only on the resource and schema, builds no pydantic model
+  per element, and leaves no reference cycles.
+- `BulkVertexChunk` and `BulkEdgeChunk` take `rows` and `dense` without validating or copying;
+  a TigerGraph loading job picks each column's encoder once.
+- A TigerGraph connection reuses one HTTP session; `close()` closes it.
+- `run-tests.sh`: `--only-<backend>` runs one backend's suite, `--run-all` turns on every opt-in
+  suite, arguments after `--` go to pytest, and skipped tests are listed only with
+  `--show-skipped`.
 
 ### Fixed
 
-- FalkorDB: a query the server refuses with "Max pending queries exceeded" is sent again with
-  jittered backoff, up to `FalkordbConnection.OVERLOAD_ATTEMPTS` calls, instead of failing.
-- The local Kafka broker (`docker/kafka`) advertises `127.0.0.1`, where its port is published, so
-  clients on the host no longer try `::1` first; `run-tests.sh` runs performance tests last, one
-  suite at a time.
-- An edge row whose source or target matches no stored vertex is no longer dropped silently on
-  Neo4j, Memgraph, FalkorDB and Grafeo: `insert_edges_batch` returns how many rows it could not
-  write, and the writer logs them and counts them in `WriteStats.unmatched`.
+- FalkorDB retries a query refused with "Max pending queries exceeded", with jittered backoff, up
+  to `FalkordbConnection.OVERLOAD_ATTEMPTS` calls.
+- The local Kafka broker (`docker/kafka`) advertises `127.0.0.1`; `run-tests.sh` runs performance
+  suites last, one at a time.
+- Neo4j, Memgraph, FalkorDB and Grafeo no longer drop silently an edge row whose endpoint matches
+  no stored vertex: the writer logs it and counts it in `WriteStats.unmatched`.
 - Fusing documents whose identity value is a list or a mapping no longer raises `TypeError`.
-- A step model refusing while its resource initialises names the resource in a note.
-- Postgres fuses `True` and `"true"` as one key, as its TEXT key column holds them.
+- A step model refused while its resource initialises names the resource.
+- Postgres fuses `True` and `"true"` as one key.
 - After a merge, a resource whose open router is `lookup_only: true` runs after the resources
   writing the classes it looks up.
-- When one vertex or attached-record write fails, the error surfaces only once the other writes
-  of the batch have ended, as it already did for edges.
-- The merge preview names the members' unnamed secondary identities as the merge does, so two
-  members' `secondary_0` over different fields no longer hide one another.
-- `build_merge_recipe` takes the `canonical_maps` the merge was given beside the op and records
-  them in the op.
-- A walk whose edge or endpoint read fails raises, instead of answering an empty hop; so does
-  the Cypher walk when its unconstrained fallback read fails.
-- A SQL table source binds its filter values (declared filters, a view's `where`, the run's date
-  range, the routed values) instead of writing them into the query as literals.
-- A traversal reaches the far end of an edge whose endpoint has a composite identity on
-  NebulaGraph, TigerGraph and PostgreSQL. PostgreSQL addresses such a vertex as a JSON object of
-  its identity values instead of refusing the edge table.
-- A traversal keeps an endpoint id holding `/` (an IRI) whole; only an ArangoDB handle is split.
-- NebulaGraph 3 reads (`fetch_docs`, `fetch_edges`, `aggregate`) and TigerGraph's interpreted GSQL
-  reads (filtered documents, guarded lookups, filtered counts) bind their filter values as query
-  parameters instead of writing them as literals.
-- Introspection that drops edge types whose endpoint is no vertex type says so in one warning,
-  naming the vertex types, the count and, for each, its storage and the missing endpoint.
-- A PostgreSQL `ANY_IN` filter with bound values casts them with `CAST(... AS ...)`.
-- A derivation `input` naming a canonical property is refused with the source column it is renamed from.
-- A table sample reads the connector's query (filters, view, joins) instead of the whole table.
-- A `vertex_router` inside a `descend` with no `key` narrows a table read as a top-level one does;
-  a closed router below a keyed `descend` is reported when its connector reads every record.
-- An ArangoDB cursor that fails partway raises instead of returning the rows read so far.
-- A PostgreSQL edge filter on a column the edge table lacks reads that column as NULL, as a
-  missing property reads on a graph backend, instead of failing the read.
-- NebulaGraph refuses a space, tag, edge, index or property name holding a backtick, which nGQL
-  cannot quote, instead of writing it into the statement.
-- ArangoDB builds a `skiplist` or `hash` index as a persistent index; a `skiplist` index used to
-  raise `AttributeError`.
-- An edge whose `db_profile` gives it a stored relation name (`relation_name`) has its indexes
-  built under that name on FalkorDB, Memgraph and NebulaGraph, and on NebulaGraph its edge type
-  is created under it, as the writer writes it.
-- A NebulaGraph edge index gives a length only to string fields.
-- A `VertexEquivalence` that declares `identity` merges members keyed differently (different
-  funnels, hash properties, blank or assigned) instead of refusing their keys, which it replaces;
-  the merge preview agrees.
-- A Postgres read that opened the transaction ends it, so its `statement_timeout` no longer
-  carries into the next statement; a failure while setting the timeout rolls back.
+- A failed vertex or attached-record write raises only once the batch's other writes have ended.
+- The merge preview names the members' unnamed secondary identities as the merge does.
+- `build_merge_recipe` records the `canonical_maps` the merge was given.
+- A walk raises when an edge or endpoint read fails, instead of answering an empty hop.
+- SQL table sources bind their filter values (declared filters, a view's `where`, the date range,
+  routed values) instead of writing them as literals.
+- A traversal reaches an endpoint with a composite identity on NebulaGraph, TigerGraph and
+  PostgreSQL, and keeps an endpoint id holding `/` (an IRI) whole.
+- NebulaGraph 3 reads and TigerGraph's interpreted GSQL reads bind their filter values as query
+  parameters.
+- Introspection that drops edge types with a missing endpoint says so in one warning.
+- A PostgreSQL `ANY_IN` filter casts bound values with `CAST(... AS ...)`.
+- A derivation `input` naming a canonical property is refused with the source column it renames.
+- A table sample reads the connector's query (filters, view, joins), not the whole table.
+- A `vertex_router` in a `descend` with no `key` narrows a table read; a closed router below a
+  keyed `descend` is reported when its connector reads every record.
+- An ArangoDB cursor that fails partway raises instead of returning a partial result.
+- A PostgreSQL edge filter on a column the edge table lacks reads it as NULL instead of failing.
+- NebulaGraph refuses a name holding a backtick instead of writing it into the statement.
+- ArangoDB builds a `skiplist` or `hash` index as a persistent index; a `skiplist` index no
+  longer raises `AttributeError`.
+- An edge with a stored `relation_name` has its indexes (and on NebulaGraph its edge type)
+  created under that name on FalkorDB, Memgraph and NebulaGraph.
+- A NebulaGraph edge index gives a length only to string properties.
+- A `VertexEquivalence` that declares `identity` merges members keyed differently instead of
+  refusing their keys; the merge preview agrees.
+- A Postgres read that opened the transaction ends it, so its `statement_timeout` does not carry
+  over.
 - `Evidence.truncated` says when a step of a `read_statements(about=…)` read reached its `limit`.
-- An edge step naming an endpoint by role writes the edge's declared properties, keeps its own
-  `match_*` / `exclude_*`, and finds a role filled inside a nested `descend`, as the static form
-  does. Inferring edges from a list to role-placed vertices no longer raises `KeyError`.
-- `merge_manifests` with `union_right` keeps once a resource or connector both sides carry
-  alike (a router compared as the merge closes it), instead of refusing every shared name; it still
-  refuses one that differs. A merge that adds no class leaves an open router open.
-- `remove_vertex_properties` no longer strips a rename feeding a property that another step at the
-  level still reads; it drops a transform, at a level producing the type, once no step reads it.
-  `project_manifest` drops transforms whose output no kept step reads, and `descend` steps left
-  holding only them.
-- A three-way merge no longer splits an op into pieces that cannot apply alone: an `add_edges`
-  keeps a sub-property with the parent it adds, and pieces writing one slot (two wired resources
-  in the bindings block, one relation's property changes) stay one op.
-- Removing a vertex also drops an edge link, inside a `descend`, that addresses a role no step
-  fills any more, when the link's step stays.
-- A vertex renamed or added in place no longer leaves a schema that validates but does not reload.
-- Neo4j `fetch_edges` with `return_keys` returns those keys instead of failing on every row.
-- TigerGraph read guards run: `ANY_IN` is written as `member IN list`, which interpreted queries accept.
-- TigerGraph `fetch_docs` sends a filter REST++ cannot read (`AND`, `OR`, `NOT`, `IN`) as GSQL instead
-  of returning no rows, so a walk finds its endpoints; `fetch_edges` applies its `filters`.
+- An edge step naming an endpoint by role writes the edge's properties, keeps its own `match_*` /
+  `exclude_*`, and finds a role filled in a nested `descend`.
+- `merge_manifests` with `union_right` keeps once a resource or connector both sides carry alike,
+  and a merge that adds no class leaves an open router open.
+- `remove_vertex_properties` keeps a rename another step still reads; `project_manifest` drops
+  transforms no kept step reads.
+- Removing a vertex drops an edge link, in a `descend`, to a role no step fills any more.
+- A vertex renamed or added in place leaves a schema that reloads.
+- Neo4j `fetch_edges` with `return_keys` returns those keys.
+- TigerGraph read guards write `ANY_IN` as `member IN list`; `fetch_docs` sends a filter REST++
+  cannot read as GSQL, and `fetch_edges` applies its `filters`.
 - A refused TigerGraph GSQL query or statement reports the server's message.
-- `merge_vertices` keeps one copy of an index both merged types carry (a secondary identity's
-  lookup index included), and refuses an index stated two ways, so the merged manifest diffs
-  and merges three ways.
-- `remove_vertices` drops the edge specs of the edges its cascade removes instead of being
-  refused on them.
-- A three-way merge no longer applies cleanly, in an order-dependent way, a pair of changes where
-  one refuses or rewrites what the other adds:
-  - a native inverse beside the removal of its relation's edges;
+- `merge_vertices` keeps one copy of an index both types carry and refuses an index stated two
+  ways.
+- `remove_vertices` drops the edge specs of the edges its cascade removes.
+- Removing a vertex property keeps edge-index properties of the same name and drops its default
+  value.
+- `merge_manifests` keeps both sides' `vertex_property_names` and refuses two sides naming one
+  property differently.
+- Renaming a vertex or a relation renames it in a resource's `sync` block and an indirect edge's
+  `by`.
+- `retarget_edges` also repoints an edge named by a link of an edge step.
+- `diff_manifests` replays dropping a lookup key a kept resource still selects.
+- `replace_identity` and `remove_secondary_identities` refuse (`still-referenced`) leaving a `find`
+  or edge selector on a removed lookup key.
+- `set_inverse_emission` refuses a step that takes its relation or endpoints from the data and
+  matches an endpoint by a lookup key; merging or canonicalizing vertices refuses
+  (`pipeline-conflict`) a resource left producing one class both by `find` and without.
+- A vertex step whose `from` maps identity or lookup-key properties that are all null yields no
+  vertex.
+- A three-way merge no longer splits an op into pieces that cannot apply alone, and keeps one op
+  per re-parented chain of `set_vertex_subclass_of` and `set_edge_subproperty_of`;
+  `split_by_slot` takes the base.
+- A three-way merge raises `FootprintError` when an op changes a resource or the bindings outside
+  its declared footprint, or rewrites a step that reads nothing it writes.
+- A three-way merge reports as a conflict, instead of merging in an order-dependent way:
+  - a native inverse beside the removal of its relation's edges or the change that lapses it;
   - `canonicalize` beside the removal of a relation it maps;
-  - a field rename beside a new resource casting the type;
-  - `replace_identity … pin_to_retired` beside a new edge step onto the type;
-  - edge-property and field renames or removals beside the pipelines they rewrite.
-- A cascade reaches a resource exactly when the op disturbs what the resource's pipeline reads.
-  Adding a field to a type now conflicts with adding or replacing a resource that casts the type.
-- Removing a type or an edge declares the resources and bindings its source pruning may drop, so it conflicts with a bindings edit for a resource it reaches.
-- An edge step that takes its relation from the data depends on every relation: any relation change conflicts with adding or editing its resource.
-- A three-way merge raises `FootprintError` when an op changes a resource or the bindings outside its declared footprint, instead of returning an order-dependent result.
-- Removing a vertex index or a secondary identity depends on the fields it is on, so it conflicts with removing one of those fields on the other side instead of merging in an order-dependent way.
-- Removing a vertex property no longer drops edge-index fields of the same name on the edges of that vertex: an edge index names edge properties only.
-- Removing a vertex property also drops its default value, so a property added later under that name does not inherit it.
-- `merge_manifests` keeps the stored property names (`vertex_property_names`) of both sides; it used to keep only the left side's, so the result depended on side order. Two sides naming one property differently are refused.
-- Re-keying a vertex (`replace_identity`) conflicts in a three-way merge with an index or a lookup key added on the other side, instead of merging in an order-dependent way.
-- `set_bindings` reads the ingestion block, since whether it is refused depends on that block existing: a three-way merge now reports it against an op that changes the block, such as a transform registry edit.
-- Retracting a declared inverse (`retract_edge_inverses`) reads the edges of both relations in the pair, so a three-way merge reports it against a change that removes those edges and lapses the declaration.
-- Renaming a vertex or a relation also renames it in a resource's `sync` block and in an indirect edge's `by`.
-- Under the footprint check, each pipeline step an op rewrites must read something the op writes, or the op raises `FootprintError`.
-- `replace_identity` and `remove_secondary_identities` refuse (`still-referenced`) a change that leaves a `find` or an edge selector on a lookup key that is gone; `set_inverse_emission` refuses a step that takes its relation or endpoints from the data and matches an endpoint by a lookup key; merging or canonicalizing vertices refuses (`pipeline-conflict`) a resource left producing one class both by `find` and without.
-- A three-way merge reports more collisions it used to merge in an order-dependent way: removing a vertex property or retyping a field against a re-keying of its vertex; declaring a relation symmetric against changing an edge's direction; an op whose cascade reaches an open router or relation map against any change to the names it may reach; a lapsed native inverse against the change that lapsed its pair.
-- A three-way merge no longer fails on a side that re-parents classes or edge relations along one chain (cutting a link and closing the reverse one): those pieces of `set_vertex_subclass_of` and `set_edge_subproperty_of` stay one op. `split_by_slot` now takes the base.
-- `retarget_edges` also repoints an edge named by a link of an edge step; before, the link kept naming the old edge.
-- `diff_manifests` expresses dropping a lookup key that a kept resource still selects: the resource matches by identity before the key is removed, instead of the diff failing to replay.
-- A vertex step whose `from` maps an identity or lookup-key field, and finds all of them null, yields no vertex; before, the row's own columns stood in, so a root row in a self-reference got an edge to itself.
+  - adding, renaming or removing a property beside a resource that casts its type or a pipeline
+    that reads it;
+  - re-keying a vertex beside a new edge step onto it, an added index or lookup key, or the
+    removal or retype of one of its properties;
+  - removing an index or secondary identity beside removing a property it is on;
+  - a type or edge removal beside a bindings edit for a resource it prunes;
+  - a data-driven relation beside any relation change;
+  - declaring a relation symmetric beside changing an edge's direction;
+  - a cascade reaching an open router or relation map beside a change to the names it may reach;
+  - `set_bindings` beside a change to the ingestion block;
+  - `retract_edge_inverses` beside removing either relation's edges.
 
 ## [1.30.0]
 
