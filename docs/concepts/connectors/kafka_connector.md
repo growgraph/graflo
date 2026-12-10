@@ -32,7 +32,7 @@ bindings:
 Set the broker address for that label:
 
 ```bash
-export SENSOR_FEED_BOOTSTRAP_SERVERS=localhost:9092
+export SENSOR_FEED_BOOTSTRAP_SERVERS=127.0.0.1:9092
 ```
 
 Then load the manifest, register the connection from the environment, and run the ingestion:
@@ -66,7 +66,7 @@ A new consumer group has no committed offsets, so the first run reads the topic 
 
 ## Try it with a local broker
 
-A checkout of the GraFlo repository has a single-broker Kafka setup in `docker/kafka`, with a plaintext listener on `localhost:9092`. Start it on its own:
+A checkout of the GraFlo repository has a single-broker Kafka setup in `docker/kafka`, with a plaintext listener on `127.0.0.1:9092`. Start it on its own:
 
 ```bash
 cd docker/kafka
@@ -89,7 +89,7 @@ import json
 
 from confluent_kafka import Producer
 
-producer = Producer({"bootstrap.servers": "localhost:9092"})
+producer = Producer({"bootstrap.servers": "127.0.0.1:9092"})
 for reading in [
     {"sensor_id": "TMP-12", "machine_serial": "SN-4471", "value": 71.3},
     {"sensor_id": "VIB-03", "machine_serial": "SN-4471", "value": 0.42},

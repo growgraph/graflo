@@ -1,4 +1,4 @@
-"""Physical-profile checks the op laws share: native field types and bare edge specs."""
+"""Physical-profile checks the op laws share: native property types and bare edge specs."""
 
 from __future__ import annotations
 
@@ -8,29 +8,29 @@ from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types import EdgePhysicalKey
 from graflo.architecture.refusal import OpRefusal
 from graflo.architecture.schema.database_features import EdgePhysicalSpec
-from graflo.architecture.schema.vertex import Field
+from graflo.architecture.schema.vertex import Property
 
 from .refusal_subjects import prop_subject
 
 logger = logging.getLogger(__name__)
 
 
-def _assert_supported(manifest: GraphManifest, field: Field, owner: str) -> None:
+def _assert_supported(manifest: GraphManifest, field: Property, owner: str) -> None:
     """Reject a target type the profile's backend cannot store natively.
 
     *owner* is the refusal subject of the vertex or edge that holds *field*.
     """
-    from graflo.db.field_type_support import (
-        UnsupportedFieldTypeError,
-        assert_field_type_supported,
+    from graflo.db.property_type_support import (
+        UnsupportedPropertyTypeError,
+        assert_property_type_supported,
     )
 
     schema = manifest.graph_schema
     if schema is None:
         return
     try:
-        assert_field_type_supported(schema.db_profile.db_flavor, field)
-    except UnsupportedFieldTypeError as exc:
+        assert_property_type_supported(schema.db_profile.db_flavor, field)
+    except UnsupportedPropertyTypeError as exc:
         raise OpRefusal(
             str(exc),
             check="not-applicable",

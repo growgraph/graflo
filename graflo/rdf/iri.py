@@ -26,7 +26,7 @@ from suthing import slugify
 
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge
-from graflo.architecture.schema.vertex import Field, Vertex
+from graflo.architecture.schema.vertex import Property, Vertex
 
 
 def _base(schema: Schema, base_iri: str | None) -> str:
@@ -73,7 +73,7 @@ class _Minter:
     def vertex_by_name(self, name: str) -> str:
         return self.vertex(self._vertices[name])
 
-    def field(self, owner: str, field: Field) -> str:
+    def vertex_property(self, owner: str, field: Property) -> str:
         if field.semantics is not None and field.semantics.iri is not None:
             return field.semantics.iri
         return f"{self.base}{owner}_{field.name}"

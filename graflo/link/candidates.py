@@ -51,16 +51,16 @@ from graflo.architecture.schema.key_contract import (
     key_contract,
     key_status,
 )
-from graflo.architecture.schema.vertex import Field
+from graflo.architecture.schema.vertex import Property
 from graflo.filter.onto import FilterExpression
 from graflo.hq.lookup import LookupSpec, _Reader, label_fields, lookup_candidates
 from graflo.link.records import (
-    AttributeCheck,
     CandidateHit,
     CandidateLane,
     EntityCandidate,
     KnownSubject,
     PartialRecord,
+    PropertyCheck,
     Resolution,
     Resolved,
     StagedCandidates,
@@ -133,7 +133,7 @@ class _Gatherer:
         self.reserved = schema.reserved_fields()
         self.vertex_config = schema.core_schema.vertex_config
         self.vertices = {v.name: v for v in self.vertex_config.vertices}
-        self.fields: dict[str, dict[str, Field]] = {
+        self.fields: dict[str, dict[str, Property]] = {
             name: {f.name: f for f in vertex.properties}
             for name, vertex in self.vertices.items()
         }
@@ -177,7 +177,7 @@ class _Gatherer:
     def values(self, record: PartialRecord) -> dict[str, Any]:
         """The record's stated values that may be read and compared.
 
-        Derived fields are set from their sources first, so a key may name one.
+        Derived properties are set from their sources first, so a key may name one.
         """
         stated = complete_derived(self.vertices[record.type], record.values())
         return {
@@ -187,14 +187,14 @@ class _Gatherer:
         }
 
     def derived(self, vertex_type: str) -> set[str]:
-        return {f.name for f in self.vertices[vertex_type].derived_fields}
+        return {f.name for f in self.vertices[vertex_type].derived_properties}
 
     def sources(self, vertex_type: str) -> list[str]:
-        """Fields some derived field of the type is computed from."""
+        """Fields some derived property of the type is computed from."""
         return list(
             dict.fromkeys(
                 f.derived.source
-                for f in self.vertices[vertex_type].derived_fields
+                for f in self.vertices[vertex_type].derived_properties
                 if f.derived is not None
             )
         )
@@ -226,7 +226,7 @@ class _Gatherer:
         """The entities a stated secondary identity matched, batch and graph."""
         record = staged.record
         contract = self.contract(record.type)
-        identity = list(contract.identity_fields)
+        identity = list(contract.identity_properties)
         values = self.values(record)
         found: list[_Hit] = []
         for alternate in key_status(contract, values).alternates:
@@ -310,7 +310,7 @@ class _Gatherer:
             return []
         record = staged.record
         ref = record.ref
-        identity = list(self.contract(record.type).identity_fields)
+        identity = list(self.contract(record.type).identity_properties)
         found: list[_Hit] = []
         for held in self.held:
             relation = held.relation
@@ -357,7 +357,7 @@ class _Gatherer:
         if self.db is None:
             return []
         record = staged.record
-        identity = list(self.contract(record.type).identity_fields)
+        identity = list(self.contract(record.type).identity_properties)
         anchors: list[tuple[str, dict[str, Any], CandidateHit]] = [
             (
                 item.type,
@@ -447,7 +447,7 @@ class _Gatherer:
                 anchor = self.resolved.get((staged.source_id, other))
                 if anchor is None:
                     continue
-                identity = self.contract(anchor.type).identity_fields
+                identity = self.contract(anchor.type).identity_properties
                 key = {f: anchor.identity.get(f) for f in identity}
                 out.add((anchor.type, self.freeze(anchor.type, key)))
         return out
@@ -496,13 +496,13 @@ class _Gatherer:
     ) -> list[EntityCandidate]:
         """*candidates* whose stored keys do not conflict with the record, graded.
 
-        A key or secondary-identity field in ``conflict`` leaves the candidate
+        A key or secondary-identity property in ``conflict`` leaves the candidate
         out; every other stated field the caller lets through is graded and
         reported, and the candidate's support features are set.
         """
         record = staged.record
         contract = self.contract(record.type)
-        identity = list(contract.identity_fields)
+        identity = list(contract.identity_properties)
         values = self.values(record)
         keyed = {f for key in contract.keys for f in key.fields}
         keyed |= {f for alt in contract.alternates for f in alt.fields}
@@ -533,7 +533,7 @@ class _Gatherer:
         for position, candidate in enumerate(kept):
             docs = stored.get(position)
             doc = docs[0] if docs else {}  # a batch entity: nothing stored
-            checks: list[AttributeCheck] = []
+            checks: list[PropertyCheck] = []
             for name in compared:
                 level = self.level(
                     record.type, name, values[name], doc.get(name), keyed=name in keyed
@@ -541,14 +541,14 @@ class _Gatherer:
                 if level == "conflict" and name in keyed:
                     break
                 checks.append(
-                    AttributeCheck(
-                        field=name,
+                    PropertyCheck(
+                        name=name,
                         level=level,
                         exclusive=_exclusive(fields.get(name), keyed=name in keyed),
                     )
                 )
             else:
-                candidate.attributes = checks
+                candidate.properties = checks
                 candidate.support = _features(candidate)
                 out.append(candidate)
         return out
@@ -564,7 +564,7 @@ class _Gatherer:
         return compare_value(field, stated, stored, keyed=keyed)
 
 
-def _exclusive(field: Field | None, *, keyed: bool) -> bool:
+def _exclusive(field: Property | None, *, keyed: bool) -> bool:
     return keyed if field is None else is_exclusive(field, keyed=keyed)
 
 
@@ -572,13 +572,13 @@ def _features(candidate: EntityCandidate) -> SupportFeatures:
     return SupportFeatures(
         identifying_lane=any(h.lane in IDENTIFYING_LANES for h in candidate.lanes),
         exclusive_agreement=any(
-            a.exclusive and a.level == "exact" for a in candidate.attributes
+            a.exclusive and a.level == "exact" for a in candidate.properties
         ),
         unique_alias=any(h.lane == "alias" and h.targets == 1 for h in candidate.lanes),
         unique_compatible=any(
             h.lane == "compatible" and h.targets == 1 for h in candidate.lanes
         ),
-        conflict=any(a.level == "conflict" for a in candidate.attributes),
+        conflict=any(a.level == "conflict" for a in candidate.properties),
     )
 
 
@@ -631,7 +631,7 @@ def gather_candidates(
         spec: Lookup spec for the label lanes (key patterns, alias hops,
             label field overrides). Its ``vertex_types`` and ``max_seeds`` are
             set per record. The ``normalized`` and ``compatible`` lanes read
-            the schema's derived fields.
+            the schema's derived properties.
         lookup_text: Words to look each staged record up by besides the label
             values it states, such as the passage it was read from; typically
             taken from the caller's own ``evidence``.
@@ -673,7 +673,7 @@ def gather_candidates(
             reason=staged.reason,
         )
         out.append(entry)
-        if not gatherer.contract(record.type).identity_fields:
+        if not gatherer.contract(record.type).identity_properties:
             continue
         hits = [
             *gatherer.alternate(staged),

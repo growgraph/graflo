@@ -109,7 +109,7 @@ def edge_slot(source: str, target: str, relation: str | None) -> Slot:
     return (*relation_slot(relation), "edge", *endpoints)
 
 
-def edge_field_slot(source: str, target: str, relation: str | None) -> Slot:
+def edge_property_slot(source: str, target: str, relation: str | None) -> Slot:
     """Where a per-edge property change lands: its relation's property slot.
 
     The same slot as the relation-wide form, so a change to one edge of a
@@ -121,7 +121,7 @@ def edge_field_slot(source: str, target: str, relation: str | None) -> Slot:
     return (*relation_slot(relation), "field")
 
 
-def field_slot(vertex: str, field: str) -> Slot:
+def property_slot(vertex: str, field: str) -> Slot:
     """A vertex property's slot, under its vertex's, keyed on canonical names."""
     return (*vertex_slot(vertex), "field", "/".join(canonical_key(field)) or field)
 
@@ -406,7 +406,7 @@ def op_reads(
     side) lets an op after a rename read the endpoints of the renamed relation.
 
     The relation-wide forms of the edge property ops and of
-    ``change_field_types`` also read the relation's edge set
+    ``change_property_types`` also read the relation's edge set
     (``relation/<r>/edges``): they reach every edge the relation has when they
     run, so an edge the other side adds to the relation is a conflict. Their
     per-edge entries name their edges and do not read it.
@@ -524,12 +524,12 @@ __all__ = [
     "covers",
     "depends_on",
     "describe_slot",
-    "edge_field_slot",
+    "edge_property_slot",
     "edge_slot",
-    "field_slot",
     "op_reads",
     "op_slots",
     "ops_independent",
+    "property_slot",
     "relation_aliases",
     "relation_slot",
     "resource_name_slot",

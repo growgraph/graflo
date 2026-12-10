@@ -24,11 +24,11 @@ from graflo.architecture.graph_types.edge_derivation import (
 )
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.inverse_realization import inverse_emission_refusal
-from graflo.architecture.schema.vertex import Field, VertexConfig, VertexName
+from graflo.architecture.schema.vertex import Property, VertexConfig, VertexName
 from graflo.onto import PRIMARY_IDENTITY_SELECTOR
 from graflo.util.paths import lookup_field
 
-from .base import Actor, ActorInitContext
+from .base import Actor, ActorInitContext, check_reference
 
 logger = logging.getLogger(__name__)
 
@@ -123,7 +123,7 @@ class EdgeActor(Actor):
             self.derivation: EdgeDerivation = EdgeDerivation()
             self._pending_vertex_weights: list[Weight] = []
             self._static_relation = None
-            self._step_properties: list[Field] = []
+            self._step_properties: list[Property] = []
             self.edge: Edge | None = None
             self.vertex_config: VertexConfig | None = None
             self.edge_config: EdgeConfig | None = None
@@ -229,7 +229,7 @@ class EdgeActor(Actor):
                 la.finish_init(init_ctx)
             return
 
-        if init_ctx.strict_references:
+        if init_ctx.strict_references is True:
             # Strict references close the schema: a relation found in the data
             # must be declared too.
             self._strict_edge_types = True
@@ -238,8 +238,9 @@ class EdgeActor(Actor):
             # Static mode: register schema Edge now.
             self._adopt_declared_relation()
             edge_id = self.edge.edge_id
-            if init_ctx.strict_references:
-                self._refuse_undeclared(edge_id)
+            check_reference(
+                init_ctx.strict_references, lambda: self._refuse_undeclared(edge_id)
+            )
             init_ctx.edge_config.update_edges(
                 self.edge, vertex_config=self.vertex_config
             )
@@ -254,8 +255,10 @@ class EdgeActor(Actor):
             self._check_inverse_emission(init_ctx, edge_id)
         else:
             # Dynamic mode: cache will be populated per-document.
-            if init_ctx.strict_references:
-                self._refuse_unmapped_relations(init_ctx)
+            check_reference(
+                init_ctx.strict_references,
+                lambda: self._refuse_unmapped_relations(init_ctx),
+            )
             self._edge_cache.clear()
             self._register_endpoint_rule(
                 init_ctx, self._static_source, self._static_target
@@ -566,9 +569,9 @@ class EdgeActor(Actor):
                     )
             for vertex, plain in selector.items():
                 # Raises with the declared alternatives when a selector is unknown.
-                vertex_config.match_fields(vertex, plain)
+                vertex_config.match_properties(vertex, plain)
         elif endpoint is not None and selector not in (None, PRIMARY_IDENTITY_SELECTOR):
-            vertex_config.match_fields(endpoint, selector)
+            vertex_config.match_properties(endpoint, selector)
 
     # ------------------------------------------------------------------
     # Dynamic-mode helpers

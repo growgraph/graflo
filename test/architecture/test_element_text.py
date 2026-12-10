@@ -3,7 +3,7 @@
 from graflo.architecture.schema.context import (
     ElementText,
     iter_elements,
-    minted_key_fields,
+    minted_key_properties,
 )
 
 
@@ -51,7 +51,7 @@ def test_relationless_edge_is_named_by_its_endpoints(extraction_schema):
 
 def test_minted_keys_have_no_rows(extraction_schema):
     for vertex in extraction_schema.core_schema.vertex_config.vertices:
-        minted = minted_key_fields(vertex)
+        minted = minted_key_properties(vertex)
         if vertex.identity_mode == "natural":
             assert not minted
         else:

@@ -1,4 +1,4 @@
-"""The writer sets derived fields before every vertex upsert, overwriting what was stated."""
+"""The writer sets derived properties before every vertex upsert, overwriting what was stated."""
 
 from __future__ import annotations
 

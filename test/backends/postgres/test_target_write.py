@@ -241,11 +241,11 @@ def test_each_dropped_table_is_committed_on_its_own() -> None:
 
 
 def test_a_list_of_ints_is_stored_as_64_bit_integers() -> None:
-    from graflo.architecture.schema.vertex import Field
-    from graflo.db.postgres.target_write import _pg_column_type_for_field
+    from graflo.architecture.schema.vertex import Property
+    from graflo.db.postgres.target_write import _pg_column_type_for_property
 
-    zones = Field(name="access_zones", type="LIST", item_type="INT", reserved=True)
-    assert _pg_column_type_for_field(zones) == "BIGINT[]"
+    zones = Property(name="access_zones", type="LIST", item_type="INT", reserved=True)
+    assert _pg_column_type_for_property(zones) == "BIGINT[]"
 
 
 def test_rows_whose_keys_one_text_column_holds_alike_fuse() -> None:

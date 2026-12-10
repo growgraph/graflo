@@ -38,7 +38,7 @@ no data is read.
 | Card | Summarizes | Carries |
 |---|---|---|
 | `SchemaCard` | `Schema` | Name, version and description; target database flavor; vertex, edge and property counts; the `top_n` most central vertex types (`hub_types`); entry points; a count of vertex types per identity mode; isolated types and relation names, each cut to `max_names` with the full count alongside |
-| `VertexCard` | `Vertex` | Identity mode and identity fields, property count, number of secondary identities, description |
+| `VertexCard` | `Vertex` | Identity mode and identity properties, property count, number of secondary identities, description |
 | `EdgeCard` | `Edge` | Source and target types, relation, whether it is directed or symmetric, the declared inverse and its state, identity and property counts, description |
 | `ResourceCard` | `ResourceConfig` | Step count, the vertex types its steps name and the edges it enriches with `extra_weights` (each cut to `top_n`), encoding, whether edges are inferred |
 | `TransformCard` | `Transform` | Name, whether it wraps a Python function, module and function name, input and output counts, call strategy |

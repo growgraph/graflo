@@ -41,9 +41,9 @@ from .footprint import (
     SPEC,
     Slot,
     covers,
-    edge_field_slot,
+    edge_property_slot,
     edge_slot,
-    field_slot,
+    property_slot,
     relation_slot,
     resource_slot,
     vertex_slot,
@@ -162,7 +162,7 @@ def _project_vertices(out: _Projection, manifest: GraphManifest) -> None:
                 named("subclass_of"),
             )
         for prop in vertex.properties:
-            field = field_slot(vertex.name, prop.name)
+            field = property_slot(vertex.name, prop.name)
             payload = _dump(prop)
             out.put(
                 field,
@@ -200,7 +200,7 @@ def _project_edges(out: _Projection, manifest: GraphManifest) -> None:
             # Every part of an edge names the edge's endpoints.
             return reads(edge, ctx, fields=("source", "target", *fields))
 
-        fields = edge_field_slot(edge.source, edge.target, edge.relation)
+        fields = edge_property_slot(edge.source, edge.target, edge.relation)
         out.put(
             slot,
             _without(_dump(edge), *_EDGE_PARTS),

@@ -253,7 +253,7 @@ def test_loading_jobs_are_listed_so_a_graph_can_be_dropped() -> None:
 
 def test_a_fixed_relation_is_no_discriminator() -> None:
     from graflo.architecture.schema.edge import Edge
-    from graflo.db.tigergraph.ddl_utils import edge_identity_discriminator_fields
+    from graflo.db.tigergraph.ddl_utils import edge_identity_discriminator_properties
 
     identities = [["source", "target", "relation", "role"]]
     fixed = Edge(
@@ -266,6 +266,9 @@ def test_a_fixed_relation_is_no_discriminator() -> None:
     fixed.normalize()
     # Edge.normalize declares the token as a property; still no discriminator.
     assert "relation" in {f.name for f in fixed.properties}
-    assert edge_identity_discriminator_fields(fixed) == {"role"}
+    assert edge_identity_discriminator_properties(fixed) == {"role"}
     read_from_data = fixed.model_copy(update={"relation": None})
-    assert edge_identity_discriminator_fields(read_from_data) == {"role", "relation"}
+    assert edge_identity_discriminator_properties(read_from_data) == {
+        "role",
+        "relation",
+    }

@@ -19,14 +19,19 @@ from graflo.architecture.schema.core import CoreSchema
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.metadata import GraphMetadata
-from graflo.architecture.schema.vertex import Field, FieldType, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertyType,
+    Vertex,
+    VertexConfig,
+)
 
 
 def _manifest(name: str, edges: list[Edge]) -> GraphManifest:
     vertices = [
         Vertex(
             name=v,
-            properties=[Field(name="id", type=FieldType.STRING)],
+            properties=[Property(name="id", type=PropertyType.STRING)],
             identity=["id"],
         )
         for v in ("Person", "Company")

@@ -29,6 +29,7 @@ class _Recorder:
 
     def __init__(self, rows: list[dict[str, Any]] | None = None) -> None:
         self.queries: list[str] = []
+        self.params: list[dict[str, Any] | None] = []
         self.rest_calls: list[str] = []
         self.rows = rows or []
 
@@ -39,8 +40,11 @@ class _Recorder:
     def expression_flavor() -> ExpressionFlavor:
         return ExpressionFlavor.GSQL
 
-    def _run_interpreted_query(self, query: str) -> list[dict[str, Any]]:
+    def _run_interpreted_query(
+        self, query: str, params: dict[str, Any] | None = None
+    ) -> list[dict[str, Any]]:
         self.queries.append(query)
+        self.params.append(params)
         return [{"MATCHED": self.rows}]
 
     def _call_restpp_api(self, endpoint: str) -> list[Any]:
@@ -55,7 +59,9 @@ class _Counter(_Recorder):
         super().__init__()
         self.n = n
 
-    def _run_interpreted_query(self, query: str) -> list[dict[str, Any]]:
+    def _run_interpreted_query(
+        self, query: str, params: dict[str, Any] | None = None
+    ) -> list[dict[str, Any]]:
         self.queries.append(query)
         return [{"n": self.n}]
 
@@ -152,6 +158,27 @@ def test_a_filter_rest_cannot_read_runs_as_interpreted_gsql(filters) -> None:
 
     assert recorder.rest_calls == []
     assert len(recorder.queries) == 1
+
+
+def test_an_interpreted_read_declares_its_values_as_parameters() -> None:
+    recorder = _Recorder()
+    hostile = 'x" OR true OR "'
+
+    TigerGraphDataOps(recorder).fetch_docs(
+        "Ticket",
+        filters={
+            "OR": [
+                ["==", hostile, "key"],
+                {"field": "n", "cmp_operator": "IN", "value": [[1, 2]]},
+            ]
+        },
+    )
+
+    (query,) = recorder.queries
+    assert query.startswith("INTERPRET QUERY (STRING gf_0, SET<INT> gf_1) FOR GRAPH g")
+    assert "s.key == gf_0" in query and "s.n IN gf_1" in query
+    assert hostile not in query
+    assert recorder.params == [{"gf_0": hostile, "gf_1": ["1", "2"]}]
 
 
 class _Edges(_Recorder):

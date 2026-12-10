@@ -63,7 +63,7 @@ def anchor_identity(
         return key
     assert isinstance(key, Mapping)
     if form == "identity":
-        return {f: key[f] for f in contract.identity_fields}
+        return {f: key[f] for f in contract.identity_properties}
     if form == "key_set":
         found = identify(schema, vertex_type, key)
     else:

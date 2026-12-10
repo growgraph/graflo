@@ -18,7 +18,7 @@ from graflo.architecture.schema.hierarchy import (
     spliced_superproperties,
 )
 from graflo.architecture.schema.vertex import (
-    Field,
+    Property,
     Vertex,
     VertexConfig,
 )
@@ -29,11 +29,11 @@ from ..apply import (
     _revalidate_db_profile,
     name_referenced_positional_secondaries,
     prune_bindings_for_resources,
-    relabel_vertex_fields,
+    relabel_vertex_properties,
 )
 from ..db_profile import (
-    apply_field_removal_to_db_profile,
-    apply_field_rename_to_db_profile,
+    apply_property_removal_to_db_profile,
+    apply_property_rename_to_db_profile,
     apply_vertex_merge_to_db_profile,
     apply_vertex_removal_to_db_profile,
     retain_native_inverses,
@@ -42,7 +42,7 @@ from ..footprint import (
     RelationAliases,
     Slot,
     _reads_nothing,
-    field_slot,
+    property_slot,
     vertex_slot,
 )
 from ..merge_core import (
@@ -69,8 +69,8 @@ from ..rewrite import (
     pipeline_mentions_any_vertex,
     rewrite_remove_vertex_properties_in_pipeline,
     rewrite_remove_vertices_in_pipeline,
-    rewrite_vertex_field_names_in_pipeline,
     rewrite_vertex_names_in_pipeline,
+    rewrite_vertex_property_names_in_pipeline,
     weight_without,
 )
 from ..source_pruning import prune_sources_for_removed
@@ -493,7 +493,7 @@ def apply_remove_vertex_properties(
             field for field in vertex.properties if field.name not in remove_fields
         ]
 
-    apply_field_removal_to_db_profile(schema.db_profile, removals)
+    apply_property_removal_to_db_profile(schema.db_profile, removals)
 
     schema.db_profile = _revalidate_db_profile(schema.db_profile)
     schema.finish_init()
@@ -576,9 +576,9 @@ def apply_add_vertex_properties(
             continue
         existing = {field.name: field for field in vertex.properties}
         for entry in additions:
-            # A bare name keeps its original meaning (untyped property); a Field
+            # A bare name keeps its original meaning (untyped property); a Property
             # is appended as authored, carrying its type and grounding.
-            field = Field(name=entry, type=None) if isinstance(entry, str) else entry
+            field = Property(name=entry, type=None) if isinstance(entry, str) else entry
             prior = existing.get(field.name)
             if prior is not None:
                 _refuse_redeclaration(
@@ -594,19 +594,19 @@ def apply_add_vertex_properties(
     schema.finish_init()
 
 
-def _rename_fields_in_schema(
+def _rename_properties_in_schema(
     schema: Schema, renames: dict[str, dict[str, str]]
 ) -> None:
-    """Rewrite vertex properties + every identity field-set per the rename map.
+    """Rewrite vertex properties + every identity property-set per the rename map.
 
     In place at the config level, but each vertex is rebuilt by
-    :func:`relabel_vertex_fields` rather than mutated field by field.
+    :func:`relabel_vertex_properties` rather than mutated field by field.
     """
     if not renames:
         return
     vertex_config = schema.core_schema.vertex_config
     vertex_config.vertices = tuple(
-        relabel_vertex_fields(vertex, renames.get(vertex.name) or {})
+        relabel_vertex_properties(vertex, renames.get(vertex.name) or {})
         for vertex in vertex_config.vertices
     )
 
@@ -618,12 +618,12 @@ def apply_rename_vertex_properties(
 
     Mutates *manifest* in place:
 
-    - Rewrites schema ``Field.name`` and ``vertex.identity``.
+    - Rewrites schema ``Property.name`` and ``vertex.identity``.
     - Rewrites :class:`DatabaseProfile` field references (vertex_indexes,
       edge_specs.indexes, default_property_values).
     - Rewrites resource pipelines so that ``VertexActor.from`` covers the
       rename and ``TransformActor.rename`` produces the renamed property
-      (see :func:`rewrite_vertex_field_names_in_pipeline`).
+      (see :func:`rewrite_vertex_property_names_in_pipeline`).
     - Rewrites ``Resource.extra_weights`` / ``vertex_weights`` (and any
       ``vertex_weights`` embedded in ``edge`` pipeline steps).
     """
@@ -663,19 +663,19 @@ def apply_rename_vertex_properties(
             subject_owner=vertex.name,
         )
 
-    _rename_fields_in_schema(schema, op.renames)
-    apply_field_rename_to_db_profile(schema.db_profile, op.renames)
+    _rename_properties_in_schema(schema, op.renames)
+    apply_property_rename_to_db_profile(schema.db_profile, op.renames)
     schema.db_profile = _revalidate_db_profile(schema.db_profile)
     schema.finish_init()
 
     _rebuild_ingestion_with_pipeline_rewrite(
         manifest,
-        lambda pipeline: rewrite_vertex_field_names_in_pipeline(
+        lambda pipeline: rewrite_vertex_property_names_in_pipeline(
             pipeline,
             op.renames,
             declared=schema.core_schema.vertex_config.vertex_set,
         ),
-        vertex_field_renames=op.renames,
+        vertex_property_renames=op.renames,
     )
 
 
@@ -718,7 +718,7 @@ def _add_vertex_properties_writes(
 ) -> set[Slot]:
     slots: set[Slot] = set()
     for vertex in op.additions:
-        slots |= {field_slot(vertex, name) for name in op.field_names(vertex)}
+        slots |= {property_slot(vertex, name) for name in op.field_names(vertex)}
     return slots
 
 
@@ -728,7 +728,7 @@ def _remove_vertex_properties_writes(
 ) -> set[Slot]:
     slots: set[Slot] = set()
     for vertex, fields in op.removals.items():
-        slots |= {field_slot(vertex, field) for field in fields}
+        slots |= {property_slot(vertex, field) for field in fields}
     return slots
 
 
@@ -739,7 +739,7 @@ def _rename_vertex_properties_writes(
     slots: set[Slot] = set()
     for vertex, renames in op.renames.items():
         for old, new in renames.items():
-            slots |= {field_slot(vertex, old), field_slot(vertex, new)}
+            slots |= {property_slot(vertex, old), property_slot(vertex, new)}
     return slots
 
 

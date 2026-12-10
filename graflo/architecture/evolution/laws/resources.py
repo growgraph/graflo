@@ -555,7 +555,7 @@ def _widen_router_projection(
     produces *vertex* when it is in its reach (:meth:`VertexRouterActorConfig.reach`) -- an open router
     without ``vertex_types`` routes an unmapped discriminator value as the
     class name, so one without an entry for *vertex* still produces it, and a
-    derived field it does not keep is written and then discarded without a
+    derived property it does not keep is written and then discarded without a
     word.
     """
     if not isinstance(step, VertexRouterActorConfig):

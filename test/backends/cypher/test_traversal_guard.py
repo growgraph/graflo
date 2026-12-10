@@ -13,7 +13,7 @@ import pytest
 
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types import EdgeDirection
-from graflo.architecture.query import ReservedFieldError, TraverseQuery
+from graflo.architecture.query import ReservedPropertyError, TraverseQuery
 from graflo.architecture.schema import Schema
 from graflo.db.cypher.traversal import ANCHOR_PARAM, cypher_graph_neighbors
 from graflo.db.falkordb.conn import FalkordbConnection
@@ -81,9 +81,9 @@ class _Conn:
     flavor = DBType.NEO4J
 
     def vertex_address(
-        self, doc: dict[str, Any], identity_fields: Sequence[str]
+        self, doc: dict[str, Any], identity_properties: Sequence[str]
     ) -> str | None:
-        for field in identity_fields:
+        for field in identity_properties:
             if doc.get(field) is not None:
                 return str(doc[field])
         return None
@@ -248,7 +248,7 @@ def test_falkordb_unions_a_list_field_instead_of_replacing_it() -> None:
         [{"key": "SUP-42", "title": "t", "access_zones": [3, 4]}],
         "Ticket",
         ["key"],
-        union_fields=("access_zones",),
+        union_properties=("access_zones",),
     )
 
     ((query, params),) = conn.sent
@@ -267,14 +267,14 @@ def test_falkordb_unions_a_list_field_instead_of_replacing_it() -> None:
 def test_a_traversal_filter_on_a_reserved_field_is_refused(schema: Schema) -> None:
     conn = cast(Any, Neo4jConnection.__new__(Neo4jConnection))
 
-    with pytest.raises(ReservedFieldError):
+    with pytest.raises(ReservedPropertyError):
         conn.graph_neighbors(
             "Ticket",
             "SUP-42",
             schema=schema,
             filters={"field": "access_zones", "cmp_operator": "==", "value": 1},
         )
-    with pytest.raises(ReservedFieldError):
+    with pytest.raises(ReservedPropertyError):
         conn.traverse(
             TraverseQuery(
                 seeds=[{"vertex_type": "Ticket", "key": "SUP-42"}],
@@ -308,7 +308,7 @@ def test_a_failed_guarded_read_raises_instead_of_answering_less(
 def test_a_mapping_anchor_key_on_a_reserved_field_is_refused(schema: Schema) -> None:
     conn = cast(Any, object.__new__(Neo4jConnection))
 
-    with pytest.raises(ReservedFieldError):
+    with pytest.raises(ReservedPropertyError):
         conn.graph_neighbors("Ticket", {"access_zones": 1}, schema=schema)
 
 

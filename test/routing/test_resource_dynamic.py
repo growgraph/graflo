@@ -538,7 +538,7 @@ class TestEdgeResourceAutoJoin:
     def test_vertex_router_with_vertex_from_map_maps_doc_fields_to_vertex_fields(
         self,
     ):
-        """VertexRouterActor with vertex_from_map projects doc fields to vertex fields."""
+        """VertexRouterActor with vertex_from_map projects doc fields to vertex properties."""
         schema = _build_bound_schema(
             name="test",
             vertex_config={

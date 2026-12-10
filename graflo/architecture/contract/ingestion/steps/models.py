@@ -21,7 +21,7 @@ from graflo.architecture.graph_types.edge_derivation import (
 )
 from graflo.architecture.graph_types.index_config import Weight
 from graflo.architecture.schema.edge import _normalize_direct_item
-from graflo.architecture.schema.vertex import Field, VertexName
+from graflo.architecture.schema.vertex import Property, VertexName
 from graflo.onto import EndpointAmbiguityPolicy
 
 from .normalize import normalize_actor_step
@@ -976,7 +976,7 @@ class EdgeActorConfig(EdgeEndpointMatchOptionsConfig):
         default=None,
         description="Ingestion: require this segment on both source and target locations.",
     )
-    properties: list[Field] = PydanticField(
+    properties: list[Property] = PydanticField(
         default_factory=list,
         description="Edge properties merged into schema Edge (same forms as Edge.properties).",
     )

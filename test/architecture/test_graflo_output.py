@@ -14,7 +14,7 @@ from graflo.architecture.graph_types import (
 )
 from graflo.architecture.schema import CoreSchema, GraFloOutput, GraphMetadata, Schema
 from graflo.architecture.schema.edge import Edge, EdgeConfig
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
 
 
 def test_serialize_deserialize_edge_key() -> None:
@@ -68,7 +68,7 @@ def test_graflo_output_roundtrip() -> None:
                 vertices=[
                     Vertex(
                         name="person",
-                        properties=[Field(name="id"), Field(name="name")],
+                        properties=[Property(name="id"), Property(name="name")],
                         identity=["id"],
                     )
                 ]

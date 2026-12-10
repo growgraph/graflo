@@ -18,9 +18,9 @@ from graflo.architecture.graph_types import (
 )
 from graflo.architecture.schema.vertex import VertexConfig, VertexName
 
-from .base import ActorInitContext, VertexProducingActor
+from .base import ActorInitContext, VertexProducingActor, check_reference
 from .vertex import (
-    find_fields,
+    find_properties,
     refuse_undeclared_mapping,
     undeclared_mapping_targets,
 )
@@ -116,24 +116,26 @@ class VertexRouterActor(VertexProducingActor):
                         f"{unknown}, which the schema does not declare"
                     )
         for vertex_type, selector in sorted((self.config.find or {}).items()):
-            find_fields(
+            find_properties(
                 self.vertex_config,
                 vertex_type,
                 selector,
                 step=f"vertex_router on {self.type_field!r}",
             )
-        if init_ctx.strict_references:
-            # Checked for the classes the router names; one an unbounded router
-            # routes to by pass-through is known only per record, and gets the
-            # declared part of the map (see `_get_or_create_wrapper`).
-            for vertex_type, from_doc in self.vertex_from_map.items():
-                refuse_undeclared_mapping(self.vertex_config, vertex_type, from_doc)
-            if self.from_doc:
-                for vertex_type in sorted(self._named_classes()):
-                    if vertex_type not in self.vertex_from_map:
-                        refuse_undeclared_mapping(
-                            self.vertex_config, vertex_type, self.from_doc
-                        )
+        # Checked for the classes the router names; one an unbounded router
+        # routes to by pass-through is known only per record, and gets the
+        # declared part of the map (see `_get_or_create_wrapper`).
+        check_reference(init_ctx.strict_references, self._refuse_undeclared_maps)
+
+    def _refuse_undeclared_maps(self) -> None:
+        for vertex_type, from_doc in self.vertex_from_map.items():
+            refuse_undeclared_mapping(self.vertex_config, vertex_type, from_doc)
+        if self.from_doc:
+            for vertex_type in sorted(self._named_classes()):
+                if vertex_type not in self.vertex_from_map:
+                    refuse_undeclared_mapping(
+                        self.vertex_config, vertex_type, self.from_doc
+                    )
 
     def _named_classes(self) -> set[str]:
         """The classes the router can produce that its config names.
@@ -172,7 +174,7 @@ class VertexRouterActor(VertexProducingActor):
                 per_type_from = self.vertex_from_map[vertex_type]
             else:
                 per_type_from = self.from_doc
-            if self._init_ctx.strict_references and per_type_from:
+            if self._init_ctx.strict_references is True and per_type_from:
                 per_type_from = self._declared_part(vertex_type, per_type_from)
             actor_config = VertexActorConfig.model_validate(
                 {

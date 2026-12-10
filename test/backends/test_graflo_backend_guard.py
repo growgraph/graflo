@@ -19,7 +19,7 @@ from graflo.architecture.graph_types import EdgeDirection, GraphContainer
 from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.edge import Edge, EdgeConfig
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
 from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.db.manager import ConnectionManager
 from graflo.filter.onto import ComparisonOperator, FilterExpression
@@ -40,8 +40,8 @@ def zones_guard(zones: set[int]) -> FilterExpression:
     )
 
 
-def _zones(merge: str) -> Field:
-    return Field(
+def _zones(merge: str) -> Property:
+    return Property(
         name="access_zones",
         type="LIST",
         item_type="INT",
@@ -59,8 +59,8 @@ def _schema(edge_zones: str = "replace") -> Schema:
                     Vertex(
                         name="Node",
                         properties=[
-                            Field(name="key"),
-                            Field(name="label"),
+                            Property(name="key"),
+                            Property(name="label"),
                             _zones("union"),
                         ],
                         identity=["key"],
@@ -73,7 +73,7 @@ def _schema(edge_zones: str = "replace") -> Schema:
                         source="Node",
                         target="Node",
                         relation="next",
-                        properties=[Field(name="weight"), _zones(edge_zones)],
+                        properties=[Property(name="weight"), _zones(edge_zones)],
                     )
                 ]
             ),
@@ -313,11 +313,11 @@ def test_nodes_never_matches_a_hidden_vertex_by_key(conf, diamond):
 
 
 def test_nodes_refuses_a_filter_on_a_reserved_field(conf, diamond):
-    from graflo.architecture.query.models import ReservedFieldError
+    from graflo.architecture.query.models import ReservedPropertyError
 
     with (
         ConnectionManager(connection_config=conf) as db,
-        pytest.raises(ReservedFieldError),
+        pytest.raises(ReservedPropertyError),
     ):
         db.nodes("Node", schema=diamond, filters=["==", 2, "access_zones"])
 

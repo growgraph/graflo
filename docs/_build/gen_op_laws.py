@@ -25,10 +25,10 @@ PAGE = "concepts/schema/op_laws.md"
 #: the kind of slot each names.
 SLOT_KINDS: dict[Any, str] = {
     footprint.vertex_slot: "vertex",
-    footprint.field_slot: "vertex field",
+    footprint.property_slot: "vertex property",
     footprint.relation_slot: "relation",
     footprint.edge_slot: "edge",
-    footprint.edge_field_slot: "edge fields",
+    footprint.edge_property_slot: "edge properties",
     footprint.resource_slot: "resource",
     footprint.resource_name_slot: "resource name",
     footprint._relation_members: "relation edge set",
@@ -49,11 +49,11 @@ SLOT_LITERALS: dict[str, str] = {"bindings": "bindings"}
 ORDER = [
     "whole manifest",
     "vertex",
-    "vertex field",
+    "vertex property",
     "relation",
     "relation edge set",
     "edge",
-    "edge fields",
+    "edge properties",
     "database profile",
     "ingestion",
     "resource",

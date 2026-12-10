@@ -178,8 +178,8 @@ _LAZY_MODULES: dict[str, tuple[str, ...]] = {
     ),
     "compare": (
         "CompareFocus",
-        "FieldRow",
-        "FieldSide",
+        "PropertyRow",
+        "PropertySide",
         "RelationRow",
         "RelationSide",
         "SchemaComparison",

@@ -16,13 +16,18 @@ from typing import TYPE_CHECKING, Any
 
 from suthing import retry
 
-from graflo.architecture.schema.vertex import Field, FieldType, is_list_field_type
-from graflo.db.field_type_support import (
-    UnsupportedFieldTypeError,
-    assert_field_type_supported,
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertyType,
+    is_list_property_type,
 )
 from graflo.db.nebula.adapter import NebulaClientAdapter
-from graflo.filter.onto import FilterExpression
+from graflo.db.nebula.names import ngql_name
+from graflo.db.property_type_support import (
+    UnsupportedPropertyTypeError,
+    assert_property_type_supported,
+)
+from graflo.filter.onto import BoundParams, FilterExpression
 from graflo.onto import DBType, ExpressionFlavor
 
 if TYPE_CHECKING:
@@ -31,47 +36,47 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
-# FieldType -> NebulaGraph type string
+# PropertyType -> NebulaGraph type string
 # ---------------------------------------------------------------------------
 
-FIELD_TYPE_TO_NEBULA: dict[FieldType, str] = {
-    FieldType.INT: "int64",
-    FieldType.UINT: "int64",
-    FieldType.FLOAT: "float",
-    FieldType.DOUBLE: "double",
-    FieldType.BOOL: "bool",
-    FieldType.STRING: "string",
-    FieldType.DATETIME: "string",
-    FieldType.UUID: "string",
+FIELD_TYPE_TO_NEBULA: dict[PropertyType, str] = {
+    PropertyType.INT: "int64",
+    PropertyType.UINT: "int64",
+    PropertyType.FLOAT: "float",
+    PropertyType.DOUBLE: "double",
+    PropertyType.BOOL: "bool",
+    PropertyType.STRING: "string",
+    PropertyType.DATETIME: "string",
+    PropertyType.UUID: "string",
 }
 
 DEFAULT_NEBULA_TYPE = "string"
 
-#: NebulaGraph DDL type -> graflo ``FieldType``, for reading a catalogue back.
+#: NebulaGraph DDL type -> graflo ``PropertyType``, for reading a catalogue back.
 #: Not the inverse of :data:`FIELD_TYPE_TO_NEBULA`: that map is lossy in the
 #: outbound direction (``UINT``, ``DATETIME`` and ``UUID`` all land on a Nebula
 #: type shared with something else), so a recovered ``string`` column is
 #: reported as ``STRING`` and any narrower intent has to be re-declared by the
 #: modeller rather than guessed at here.
-NEBULA_TYPE_TO_FIELD_TYPE: dict[str, FieldType] = {
-    "int": FieldType.INT,
-    "int8": FieldType.INT,
-    "int16": FieldType.INT,
-    "int32": FieldType.INT,
-    "int64": FieldType.INT,
-    "float": FieldType.FLOAT,
-    "double": FieldType.DOUBLE,
-    "bool": FieldType.BOOL,
-    "string": FieldType.STRING,
-    "date": FieldType.DATETIME,
-    "time": FieldType.DATETIME,
-    "datetime": FieldType.DATETIME,
-    "timestamp": FieldType.DATETIME,
+NEBULA_TYPE_TO_FIELD_TYPE: dict[str, PropertyType] = {
+    "int": PropertyType.INT,
+    "int8": PropertyType.INT,
+    "int16": PropertyType.INT,
+    "int32": PropertyType.INT,
+    "int64": PropertyType.INT,
+    "float": PropertyType.FLOAT,
+    "double": PropertyType.DOUBLE,
+    "bool": PropertyType.BOOL,
+    "string": PropertyType.STRING,
+    "date": PropertyType.DATETIME,
+    "time": PropertyType.DATETIME,
+    "datetime": PropertyType.DATETIME,
+    "timestamp": PropertyType.DATETIME,
 }
 
 
-def field_type_from_nebula(declared: str | None) -> FieldType | None:
-    """Map a ``DESCRIBE TAG`` / ``DESCRIBE EDGE`` type back to a ``FieldType``.
+def property_type_from_nebula(declared: str | None) -> PropertyType | None:
+    """Map a ``DESCRIBE TAG`` / ``DESCRIBE EDGE`` type back to a ``PropertyType``.
 
     Returns ``None`` for a type this mapping does not cover, so the caller can
     leave the field untyped rather than assert a wrong one.
@@ -81,37 +86,37 @@ def field_type_from_nebula(declared: str | None) -> FieldType | None:
     # `fixed_string(32)` and friends carry a length the graflo model does not model.
     base = declared.strip().lower().split("(", 1)[0].strip()
     if base == "fixed_string":
-        return FieldType.STRING
+        return PropertyType.STRING
     return NEBULA_TYPE_TO_FIELD_TYPE.get(base)
 
 
-def nebula_type(ft: FieldType | None) -> str:
-    """Map a scalar graflo ``FieldType`` to the corresponding NebulaGraph type name.
+def nebula_type(ft: PropertyType | None) -> str:
+    """Map a scalar graflo ``PropertyType`` to the corresponding NebulaGraph type name.
 
-    ``LIST`` is not storable as a Nebula property — use :func:`nebula_type_for_field`.
+    ``LIST`` is not storable as a Nebula property — use :func:`nebula_type_for_property`.
     """
     if ft is None:
         return DEFAULT_NEBULA_TYPE
-    if is_list_field_type(ft):
-        raise UnsupportedFieldTypeError(
+    if is_list_property_type(ft):
+        raise UnsupportedPropertyTypeError(
             "LIST cannot be stored as a NebulaGraph vertex/edge property "
             "(composite types are query-only). No soft conversion to string/JSON."
         )
     return FIELD_TYPE_TO_NEBULA.get(ft, DEFAULT_NEBULA_TYPE)
 
 
-def nebula_type_for_field(field: Field) -> str:
-    """Map a ``Field`` to a NebulaGraph DDL type, raising for unsupported types."""
-    assert_field_type_supported(DBType.NEBULA, field)
+def nebula_type_for_property(field: Property) -> str:
+    """Map a ``Property`` to a NebulaGraph DDL type, raising for unsupported types."""
+    assert_property_type_supported(DBType.NEBULA, field)
     return nebula_type(field.type)
 
 
-def is_nebula_string_field(field: Field) -> bool:
+def is_nebula_string_property(field: Property) -> bool:
     """Whether *field* becomes a variable-length ``string`` column.
 
     Index DDL must ask the same question the column DDL answered: Nebula
     rejects ``CREATE TAG INDEX`` on a string column given without a length.
-    Testing ``field.type == FieldType.STRING`` is not that question — an
+    Testing ``field.type == PropertyType.STRING`` is not that question — an
     untyped field, a ``DATETIME`` and a ``UUID`` all land on ``string`` too,
     and an index over any of them is rejected as ``Invalid param!``.
     """
@@ -178,31 +183,31 @@ def make_vid(tag: str, doc: dict[str, Any], match_keys: Sequence[str]) -> str:
     return tag_vid(tag, vertex_key(doc, match_keys))
 
 
-def edge_rank(props: dict[str, Any], identity_fields: Sequence[str]) -> int | None:
-    """The rank of an edge whose identity holds *identity_fields* besides its endpoints.
+def edge_rank(props: dict[str, Any], identity_properties: Sequence[str]) -> int | None:
+    """The rank of an edge whose identity holds *identity_properties* besides its endpoints.
 
     NebulaGraph tells edges of one type between the same vertices apart by
     rank alone, so such an edge takes a signed 64-bit digest of those values,
     rendered as :func:`vertex_key` renders identities. ``None`` (rank 0) when
     there are none.
     """
-    if not identity_fields:
+    if not identity_properties:
         return None
-    digest = hashlib.sha256(vertex_key(props, identity_fields).encode()).digest()
+    digest = hashlib.sha256(vertex_key(props, identity_properties).encode()).digest()
     return int.from_bytes(digest[:8], "big", signed=True)
 
 
 #: Longest ``str()`` of a value of each type that bounds it: int64 and uint64
 #: with sign, a float's repr, ``False``, a canonical UUID, an ISO datetime with
 #: microseconds and offset (rounded up).
-_VALUE_LENGTH: dict[FieldType, int] = {
-    FieldType.INT: 20,
-    FieldType.UINT: 20,
-    FieldType.FLOAT: 24,
-    FieldType.DOUBLE: 24,
-    FieldType.BOOL: 5,
-    FieldType.UUID: 36,
-    FieldType.DATETIME: 40,
+_VALUE_LENGTH: dict[PropertyType, int] = {
+    PropertyType.INT: 20,
+    PropertyType.UINT: 20,
+    PropertyType.FLOAT: 24,
+    PropertyType.DOUBLE: 24,
+    PropertyType.BOOL: 5,
+    PropertyType.UUID: 36,
+    PropertyType.DATETIME: 40,
 }
 
 #: Tag-name bytes assumed for a space created without a schema.
@@ -217,7 +222,7 @@ def fitted_vid_length(schema: Schema | None, string_length: int) -> int:
     Without a schema: one string value under a tag of up to 64 bytes.
     """
 
-    def value_length(ft: FieldType | None) -> int:
+    def value_length(ft: PropertyType | None) -> int:
         return string_length if ft is None else _VALUE_LENGTH.get(ft, string_length)
 
     sep = len(VID_SEPARATOR)
@@ -228,7 +233,7 @@ def fitted_vid_length(schema: Schema | None, string_length: int) -> int:
         lengths = []
         for vertex in logical.vertex_set:
             types = {f.name: f.type for f in logical.properties(vertex)}
-            fields = logical.identity_fields(vertex) or [""]
+            fields = logical.identity_properties(vertex) or [""]
             tag = len(db_aware.vertex_dbname(vertex).encode())
             lengths.append(tag + sum(sep + value_length(types.get(f)) for f in fields))
     return -(-max(lengths) // 8) * 8
@@ -247,15 +252,19 @@ def key_of_vid(vid: str) -> str:
 def render_filters_ngql(
     filters: list | dict | FilterExpression | None,
     doc_name: str,
+    params: BoundParams | None = None,
 ) -> str:
-    """Render a ``FilterExpression`` as an nGQL ``WHERE`` clause (without the keyword)."""
+    """Render a ``FilterExpression`` as an nGQL ``WHERE`` clause (without the keyword).
+
+    With *params*, values the driver binds are ``$name`` parameters of it.
+    """
     if filters is None:
         return ""
     if not isinstance(filters, FilterExpression):
         ff = FilterExpression.from_dict(filters)
     else:
         ff = filters
-    return str(ff(doc_name=doc_name, kind=ExpressionFlavor.NGQL))
+    return str(ff(doc_name=doc_name, kind=ExpressionFlavor.NGQL, params=params))
 
 
 def render_filters_cypher(
@@ -314,7 +323,7 @@ def wait_for_space_ready(
     """Wait until ``USE `space_name``` succeeds."""
     wait_for_schema_propagation(
         adapter,
-        f"USE `{space_name}`",
+        f"USE {ngql_name(space_name)}",
         max_retries=max_retries,
         interval=interval,
     )

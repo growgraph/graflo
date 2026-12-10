@@ -27,7 +27,7 @@ from graflo.architecture.schema.inverse_realization import (
     inverse_findings_delta,
 )
 from graflo.architecture.schema.vertex import (
-    Field,
+    Property,
     Vertex,
     VertexConfig,
 )
@@ -42,7 +42,7 @@ from .pipeline_fold import revised
 from .rewrite import (
     collect_endpoint_selectors,
     rename_secondary_selectors_in_pipeline,
-    rewrite_extra_weights_vertex_field_names,
+    rewrite_extra_weights_vertex_property_names,
 )
 from .version import bump_semver_minor
 
@@ -281,7 +281,7 @@ def name_referenced_positional_secondaries(
     )
 
 
-def _rename_field_list(names: list[str], renames: Mapping[str, str]) -> list[str]:
+def _rename_property_list(names: list[str], renames: Mapping[str, str]) -> list[str]:
     """Apply *renames* to *names*, preserving order and dropping duplicates."""
     out: list[str] = []
     seen: set[str] = set()
@@ -294,7 +294,7 @@ def _rename_field_list(names: list[str], renames: Mapping[str, str]) -> list[str
     return out
 
 
-def relabel_vertex_fields(vertex: Vertex, renames: Mapping[str, str]) -> Vertex:
+def relabel_vertex_properties(vertex: Vertex, renames: Mapping[str, str]) -> Vertex:
     """One vertex with its attribute names rewritten, as a new validated model.
 
     Every field-set that names a property follows the rename: ``properties``,
@@ -306,7 +306,7 @@ def relabel_vertex_fields(vertex: Vertex, renames: Mapping[str, str]) -> Vertex:
     That is not a shortcut -- ``_check_property_renames`` has already refused a
     genuine rename collision by then, naming it as one. Appending instead would
     hand :meth:`Vertex.set_identity` two fields of one name, and the
-    ``union_field_lists`` it runs would report a *type conflict* for what is
+    ``union_property_lists`` it runs would report a *type conflict* for what is
     really a collision, misclassified and wrapped by pydantic besides.
 
     Pure: the argument is untouched, and the result is built in one
@@ -318,8 +318,8 @@ def relabel_vertex_fields(vertex: Vertex, renames: Mapping[str, str]) -> Vertex:
         return vertex
 
     payload = vertex.to_dict(skip_defaults=False)
-    payload["identity"] = _rename_field_list(vertex.identity, renames)
-    payload["hash_identity_properties"] = _rename_field_list(
+    payload["identity"] = _rename_property_list(vertex.identity, renames)
+    payload["hash_identity_properties"] = _rename_property_list(
         vertex.hash_identity_properties, renames
     )
     if vertex.identity_funnel is not None:
@@ -328,9 +328,9 @@ def relabel_vertex_fields(vertex: Vertex, renames: Mapping[str, str]) -> Vertex:
                 "branches": [
                     branch.model_copy(
                         update={
-                            "fields": _rename_field_list(branch.fields, renames),
+                            "fields": _rename_property_list(branch.fields, renames),
                             "when_all_present": (
-                                _rename_field_list(branch.when_all_present, renames)
+                                _rename_property_list(branch.when_all_present, renames)
                                 if branch.when_all_present is not None
                                 else None
                             ),
@@ -343,7 +343,7 @@ def relabel_vertex_fields(vertex: Vertex, renames: Mapping[str, str]) -> Vertex:
     if vertex.secondary_identities:
         payload["secondary_identities"] = [
             entry.model_copy(
-                update={"fields": _rename_field_list(entry.fields, renames)}
+                update={"fields": _rename_property_list(entry.fields, renames)}
             ).to_dict(skip_defaults=False)
             for entry in vertex.secondary_identities
         ]
@@ -352,7 +352,7 @@ def relabel_vertex_fields(vertex: Vertex, renames: Mapping[str, str]) -> Vertex:
             expression.rename_fields(renames) for expression in vertex.filters
         ]
 
-    new_properties: list[Field] = []
+    new_properties: list[Property] = []
     seen_names: set[str] = set()
     for field in vertex.properties:
         new_name = renames.get(field.name, field.name)
@@ -372,26 +372,26 @@ def _rebuild_ingestion_with_pipeline_rewrite(
     manifest: GraphManifest,
     rewriter,  # callable: pipeline -> new pipeline
     *,
-    vertex_field_renames: dict[str, dict[str, str]] | None = None,
+    vertex_property_renames: dict[str, dict[str, str]] | None = None,
 ) -> None:
     """Rebuild ``manifest.ingestion_model`` after applying *rewriter* to each
     resource's pipeline.
 
-    When *vertex_field_renames* is non-empty, ``Resource.extra_weights`` vertex
-    weight rules are updated to reference renamed vertex fields (``fields``, and
+    When *vertex_property_renames* is non-empty, ``Resource.extra_weights`` vertex
+    weight rules are updated to reference renamed vertex properties (``fields``, and
     ``map`` / ``filter`` keys that address vertex observation columns).
     """
     if manifest.ingestion_model is None:
         return
     from graflo.architecture.contract.ingestion.resource import Resource
 
-    renames_ctx = vertex_field_renames if vertex_field_renames else {}
+    renames_ctx = vertex_property_renames if vertex_property_renames else {}
 
     new_resources: list[Resource] = [
         revised(
             resource,
             pipeline=rewriter(resource.pipeline),
-            extra_weights=rewrite_extra_weights_vertex_field_names(
+            extra_weights=rewrite_extra_weights_vertex_property_names(
                 resource.extra_weights, renames_ctx
             ),
         )
@@ -478,8 +478,7 @@ def apply_evolution(
     *,
     bump_version: bool | Literal["minor"] = "minor",
     finish_init: bool = True,
-    strict_references: bool = False,
-    dynamic_edge_feedback: bool = False,
+    strict_references: bool | None = None,
     reviewed: Collection[str] = (),
 ) -> GraphManifest:
     """Return a deep copy of *manifest* with *ops* applied and optionally re-initialized.
@@ -513,7 +512,6 @@ def apply_evolution(
         try:
             out.finish_init(
                 strict_references=strict_references,
-                dynamic_edge_feedback=dynamic_edge_feedback,
             )
         except Refusal:
             raise

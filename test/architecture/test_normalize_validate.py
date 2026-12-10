@@ -189,17 +189,23 @@ def test_finish_init_refuses_exactly_what_validate_refuses(
         assert refused is not None
 
 
-def test_dynamic_edge_feedback_is_the_one_runtime_step_that_writes_the_schema() -> None:
+def test_an_edge_the_pipeline_emits_reaches_the_schema_only_by_an_op() -> None:
+    from graflo.architecture.evolution import AddEdgesOp, apply_evolution
+
     manifest = _manifest(
         pipeline=[{"vertex": "a"}, {"vertex": "b"}, {"edge": {"from": "b", "to": "a"}}]
     )
     loaded = _state(manifest)
-    manifest.validate()
     manifest.finish_init()
     assert _state(manifest) == loaded
-    manifest.finish_init(dynamic_edge_feedback=True)
-    edges = manifest.require_schema().core_schema.edge_config
-    assert ("b", "a", None) in edges
+
+    emitted = manifest.undeclared_pipeline_edges()
+
+    assert [edge.edge_id for edge in emitted] == [("b", "a", None)]
+    assert _state(manifest) == loaded
+    out = apply_evolution(manifest, [AddEdgesOp(edges=emitted)], bump_version=False)
+    assert ("b", "a", None) in out.require_schema().core_schema.edge_config
+    assert out.undeclared_pipeline_edges() == []
 
 
 # ── extra_weights edges are normal from construction on ─────────────────────
@@ -300,7 +306,7 @@ def test_normalize_leaves_an_unfillable_identity_for_validate() -> None:
     before = config.to_dict()
     config.normalize()
     assert config.to_dict() == before
-    with pytest.raises(ValueError, match="must define identity fields"):
+    with pytest.raises(ValueError, match="must define identity properties"):
         config.validate()
 
 
@@ -310,3 +316,36 @@ def test_secondary_identities_need_a_primary_one() -> None:
         Vertex.model_validate({"name": "v", **vertex})
     with pytest.raises(ValueError, match="need a primary identity"):
         _config(**vertex)
+
+
+# ── strict references: unset warns where 2.0 will refuse ────────────────────
+
+
+def _loose() -> GraphManifest:
+    """A pipeline naming an edge the schema does not declare."""
+    return _manifest(
+        pipeline=[{"vertex": "a"}, {"vertex": "b"}, {"edge": {"from": "b", "to": "a"}}]
+    )
+
+
+def test_an_unset_strict_references_warns_for_a_loose_reference() -> None:
+    with pytest.warns(FutureWarning, match=r"graflo 2\.0 refuses it"):
+        _loose().finish_init()
+
+
+def test_an_explicit_strict_references_decides_without_a_warning() -> None:
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", FutureWarning)
+        _loose().finish_init(strict_references=False)
+    with pytest.raises(ValueError):
+        _loose().finish_init(strict_references=True)
+
+
+def test_a_manifest_without_loose_references_does_not_warn() -> None:
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", FutureWarning)
+        _manifest(pipeline=[{"vertex": "a"}, {"vertex": "b"}]).finish_init()

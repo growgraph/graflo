@@ -99,7 +99,9 @@ class TigerGraphGsqlClient:
                     pass
             raise RuntimeError(f"GSQL execution failed: {error_msg}") from e
 
-    def _run_interpreted_query(self, gsql_query: str) -> list[dict[str, Any]]:
+    def _run_interpreted_query(
+        self, gsql_query: str, params: dict[str, Any] | None = None
+    ) -> list[dict[str, Any]]:
         """Run an ad-hoc GSQL query without installing it.
 
         Interpreted queries are the only way to express predicates the REST++
@@ -107,7 +109,9 @@ class TigerGraphGsqlClient:
         over many keys needs exactly one call instead of one call per key.
 
         Args:
-            gsql_query: Full ``INTERPRET QUERY () FOR GRAPH ... { ... }`` body
+            gsql_query: Full ``INTERPRET QUERY (...) FOR GRAPH ... { ... }`` body
+            params: Values of the query's declared parameters, as text; a set
+                parameter as a list of its members
 
         Returns:
             list: The ``results`` array of the response (one entry per PRINT).
@@ -122,6 +126,7 @@ class TigerGraphGsqlClient:
                 url,
                 headers=headers,
                 data=gsql_query,
+                params=params or None,
                 timeout=120,
                 verify=self._conn.ssl_verify,
             )

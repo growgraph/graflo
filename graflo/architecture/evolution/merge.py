@@ -77,13 +77,13 @@ from .merge_semantics import RelationSemantics, resolve_relation_semantics
 from .merge_types import (
     MERGE_RETYPE_REMEDY,
     UnionNames,
-    field_type_clashes,
-    field_type_ops,
+    property_type_clashes,
+    property_type_ops,
 )
 from .ops import (
     AddSecondaryIdentitiesOp,
     CanonicalizeOp,
-    DerivedBranch,
+    DerivedKey,
     ManifestOp,
     MergeManifestsOp,
     MergeRenames,
@@ -441,14 +441,14 @@ def _apply_right_schema_collision_policy(
         _apply_op(right, RenameRelationsOp(renames=r_renames))
 
 
-def _member_identity_fields(
+def _member_identity_properties(
     index: ClusterIndex,
     left_schema: Schema | None,
     right_schema: Schema | None,
     side_maps: SideMaps,
     demoted_keys: Mapping[tuple[Side, str], tuple[str, ...]],
 ) -> dict[str, set[str]]:
-    """Per merged name, the identity fields its members' records carry.
+    """Per merged name, the identity properties its members' records carry.
 
     Canonical names, captured before the sides are rewritten, for every
     identity mode (a funnel member contributes its synthetic key field). A
@@ -535,15 +535,15 @@ def _composed_identity(
     )
 
 
-def _check_digest_field_free(
+def _check_digest_property_free(
     cluster: Cluster,
-    digest_field: str,
+    digest_property: str,
     member_keys: dict[tuple[Side, str], tuple[str, ...] | None],
     member_property_names: dict[tuple[Side, str], set[str]],
 ) -> None:
-    """Refuse a funnel over a merged class whose members declare *digest_field*.
+    """Refuse a funnel over a merged class whose members declare *digest_property*.
 
-    A funnel keys a record on a synthetic digest stored in *digest_field*, and
+    A funnel keys a record on a synthetic digest stored in *digest_property*, and
     the cast discards a record's own value there for it. A member that
     declares the field as a real property would lose its values silently.
     """
@@ -551,14 +551,14 @@ def _check_digest_field_free(
         for member in cluster.members(side):
             if member_keys.get((side, member)) is None:
                 continue  # its own identity is synthetic; its key is no column
-            if digest_field in member_property_names.get((side, member), set()):
+            if digest_property in member_property_names.get((side, member), set()):
                 raise MergeIdentityError(
                     f"merge_manifests: merged vertex {cluster.into!r} is keyed "
-                    f"on a funnel whose digest is stored in `{digest_field}`, "
-                    f"but {side}:{member} declares a property `{digest_field}`, "
+                    f"on a funnel whose digest is stored in `{digest_property}`, "
+                    f"but {side}:{member} declares a property `{digest_property}`, "
                     "whose values the digest would replace. Rename the property "
                     "with a PropertyEquivalence, or store the digest in another "
-                    "field with `digest_field` on the VertexEquivalence.",
+                    "field with `digest_property` on the VertexEquivalence.",
                     check="identity-collision",
                     subjects=(subject("merged", cluster.into), subject(side, member)),
                 )
@@ -633,16 +633,16 @@ def _apply_composed_identity(
     identity: list[str] | IdentityFunnel,
     *,
     declared: bool,
-    digest_field: str,
+    digest_property: str,
 ) -> Vertex:
     if not declared:
         return merged.model_copy(update={"identity": identity})
     if isinstance(identity, IdentityFunnel):
-        # A funnel-mode vertex carries its digest under *digest_field* -- as
+        # A funnel-mode vertex carries its digest under *digest_property* -- as
         # `apply_replace_identity` does for a FunnelIdentityTarget.
         return merged.model_copy(
             update={
-                "identity": [digest_field],
+                "identity": [digest_property],
                 "identity_funnel": identity,
                 "hash_identity_properties": [],
                 "blank": False,
@@ -699,7 +699,7 @@ def _retire_member_keys(
             if vertex.identity_funnel is not None
             else vertex.identity
         )
-        # A funnel keys on its digest field; a member key spelled like it
+        # A funnel keys on its digest property; a member key spelled like it
         # cannot be demoted beside it without restating the primary.
         restated = {primary, frozenset(vertex.identity)}
         names = set(vertex.property_names)
@@ -1454,20 +1454,21 @@ def _union_schema(
                 f"{missing_side} after alignment (left={list(cluster.left)!r}, "
                 f"right={list(cluster.right)!r})"
             )
+        declaration = cluster.declaration
+        assert isinstance(declaration, VertexEquivalence)
         merged = merge_vertex_models(
             [left_by_name[name], right_by_name[name]],
             name,
             retype_remedy=MERGE_RETYPE_REMEDY,
+            rekeyed=declaration.identity is not None,
         )
         identity, declared = _composed_identity(cluster, merged, member_keys)
-        declaration = cluster.declaration
-        assert isinstance(declaration, VertexEquivalence)
         if declared:
             rekeyed.add(name)
             if declaration.has_derivation or isinstance(identity, IdentityFunnel):
-                _check_digest_field_free(
+                _check_digest_property_free(
                     cluster,
-                    declaration.digest_field,
+                    declaration.digest_property,
                     member_keys,
                     member_property_names,
                 )
@@ -1479,7 +1480,7 @@ def _union_schema(
             merged,
             identity,
             declared=declared and not declaration.has_derivation,
-            digest_field=declaration.digest_field,
+            digest_property=declaration.digest_property,
         )
         out_vertices.append(merged)
         seen.add(name)
@@ -1814,8 +1815,7 @@ def merge_manifests(
     *,
     bump_version: bool | Literal["minor"] = "minor",
     finish_init: bool = True,
-    strict_references: bool = False,
-    dynamic_edge_feedback: bool = False,
+    strict_references: bool | None = None,
     canonical_maps: Sequence[tuple[Side, CanonicalMap]] = (),
 ) -> GraphManifest:
     """Return a new manifest that is the deterministic merge of *left* and *right*.
@@ -1848,7 +1848,6 @@ def merge_manifests(
         bump_version=bump_version,
         finish_init=finish_init,
         strict_references=strict_references,
-        dynamic_edge_feedback=dynamic_edge_feedback,
         canonical_maps=canonical_maps,
     )
     return manifest
@@ -1861,8 +1860,7 @@ def merge_manifests_with_report(
     *,
     bump_version: bool | Literal["minor"] = "minor",
     finish_init: bool = True,
-    strict_references: bool = False,
-    dynamic_edge_feedback: bool = False,
+    strict_references: bool | None = None,
     canonical_maps: Sequence[tuple[Side, CanonicalMap]] = (),
 ) -> tuple[GraphManifest, MergeReport]:
     """:func:`merge_manifests`, and the :class:`MergeReport` of what it did.
@@ -1878,7 +1876,6 @@ def merge_manifests_with_report(
         bump_version=bump_version,
         finish_init=finish_init,
         strict_references=strict_references,
-        dynamic_edge_feedback=dynamic_edge_feedback,
         canonical_maps=canonical_maps,
     )
 
@@ -1890,8 +1887,7 @@ def _merge_manifests(
     *,
     bump_version: bool | Literal["minor"] = "minor",
     finish_init: bool = True,
-    strict_references: bool = False,
-    dynamic_edge_feedback: bool = False,
+    strict_references: bool | None = None,
     canonical_maps: Sequence[tuple[Side, CanonicalMap]] = (),
 ) -> tuple[GraphManifest, MergeReport]:
     """:func:`merge_manifests`, and what it did to the sources on the way."""
@@ -1944,11 +1940,11 @@ def _merge_manifests(
         index=index,
         name_conflict=op.name_conflict,
     )
-    retypes = field_type_ops(
-        op.field_types, {"left": out_left, "right": out_right}, union_names
+    retypes = property_type_ops(
+        op.property_types, {"left": out_left, "right": out_right}, union_names
     )
-    clash = field_type_clashes(
-        op.field_types, {"left": out_left, "right": out_right}, union_names
+    clash = property_type_clashes(
+        op.property_types, {"left": out_left, "right": out_right}, union_names
     )
     if clash is not None:
         raise clash
@@ -1964,7 +1960,7 @@ def _merge_manifests(
     member_keys, member_property_names = _capture_all_member_state(
         index, left_schema, right_schema, side_maps
     )
-    member_identity = _member_identity_fields(
+    member_identity = _member_identity_properties(
         index, left_schema, right_schema, side_maps, resolution.demoted_keys
     )
 
@@ -2064,7 +2060,6 @@ def _merge_manifests(
             ],
             finish_init=False,
             strict_references=strict_references,
-            dynamic_edge_feedback=dynamic_edge_feedback,
         )
 
     # Every re-keyed class now has its final identity: demote the members'
@@ -2098,7 +2093,6 @@ def _merge_manifests(
     if finish_init:
         result.finish_init(
             strict_references=strict_references,
-            dynamic_edge_feedback=dynamic_edge_feedback,
         )
     demotions = [
         DemotedKey(
@@ -2162,7 +2156,7 @@ def _completable_branches(
     declaration = cluster.declaration
     derived: set[str] = set()
     if isinstance(declaration, VertexEquivalence):
-        stepped: list[DerivedBranch] = [*declaration.derivations()]
+        stepped: list[DerivedKey] = [*declaration.derivations()]
         derived = {
             branch.name
             for branch in stepped
@@ -2180,7 +2174,7 @@ def _completable_branches(
 
 
 def _branch_reaches(
-    branch: DerivedBranch,
+    branch: DerivedKey,
     cluster: Cluster,
     side: Side,
     member: str,
@@ -2236,8 +2230,7 @@ def _apply_derived_identities(
     member_identity: Mapping[str, set[str]],
     canonical_maps: Sequence[tuple[Side, CanonicalMap]],
     finish_init: bool,
-    strict_references: bool,
-    dynamic_edge_feedback: bool,
+    strict_references: bool | None,
 ) -> tuple[GraphManifest, list[tuple[Cluster, IdentityPlan]]]:
     """Lower each derived identity onto the union, and return the plans lowered.
 
@@ -2265,8 +2258,8 @@ def _apply_derived_identities(
                 vertex=cluster.into,
                 branches=tuple(declaration.identity),
                 at=dict(declaration.derive_at),
-                digest_field=declaration.digest_field,
-                derive=tuple(declaration.derive_attributes()),
+                digest_property=declaration.digest_property,
+                derive=tuple(declaration.derived_keys()),
             ),
             sides=sides,
             resolve=cluster.resolved,
@@ -2288,7 +2281,6 @@ def _apply_derived_identities(
             bump_version=False,
             finish_init=finish_init,
             strict_references=strict_references,
-            dynamic_edge_feedback=dynamic_edge_feedback,
         )
         plans.append((cluster, plan))
     return out, plans

@@ -38,7 +38,7 @@ from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.metadata import GraphMetadata
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -50,9 +50,9 @@ def vertex_person():
     return Vertex(
         name="person",
         properties=[
-            Field(name="email", type="string"),
-            Field(name="name", type="string"),
-            Field(name="age", type="int"),
+            Property(name="email", type="string"),
+            Property(name="name", type="string"),
+            Property(name="age", type="int"),
         ],
         identity=["email"],
         description="A human being.",
@@ -65,7 +65,7 @@ def edge_works_at():
         source="person",
         target="company",
         relation="works_at",
-        properties=[Field(name="since", type="datetime")],
+        properties=[Property(name="since", type="datetime")],
         identities=[("since",)],
         description="Employment relation.",
     )
@@ -157,7 +157,7 @@ def db_profile():
 def vertex_company():
     return Vertex(
         name="company",
-        properties=[Field(name="tax_id", type="string")],
+        properties=[Property(name="tax_id", type="string")],
         identity=["tax_id"],
     )
 
@@ -224,7 +224,7 @@ class TestVertexCard:
         assert card.name == "person"
         assert card.identity_mode == "natural"
         assert card.property_count == 3
-        assert card.identity_fields == ["email"]
+        assert card.identity_properties == ["email"]
         assert card.description == "A human being."
         assert card.estimated_tokens > 0
 
@@ -233,10 +233,10 @@ class TestVertexCard:
         assert card.id == "my-uuid"
 
     def test_blank_vertex(self):
-        v = Vertex(name="doc", properties=[Field(name="body")], blank=True)
+        v = Vertex(name="doc", properties=[Property(name="body")], blank=True)
         card = build_vertex_card(v)
         assert card.identity_mode == "blank"
-        assert card.identity_fields == []
+        assert card.identity_properties == []
 
 
 # ---------------------------------------------------------------------------
@@ -505,8 +505,10 @@ class TestSerialization:
 
 
 def test_cards_do_not_count_reserved_fields():
-    zones = Field(name="access_zones", type="LIST", item_type="INT", reserved=True)
-    vertex = Vertex(name="a", properties=[Field(name="key"), zones], identity=["key"])
+    zones = Property(name="access_zones", type="LIST", item_type="INT", reserved=True)
+    vertex = Vertex(
+        name="a", properties=[Property(name="key"), zones], identity=["key"]
+    )
     edge = Edge(source="a", target="a", relation="r", properties=[zones])
     schema = Schema(
         metadata=GraphMetadata(name="zoned", version="1.0.0"),

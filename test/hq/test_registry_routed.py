@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import pathlib
+import re
 import sqlite3
 from typing import Any
 
@@ -92,10 +93,23 @@ def _sources(
     return registry.get_data_sources("items")
 
 
+def inlined(config: SQLConfig) -> str:
+    """*config*'s query with each bound value written in as a SQL literal."""
+
+    def literal(match: re.Match[str]) -> str:
+        value = config.params[match.group(1)]
+        if isinstance(value, str):
+            return "'" + value.replace("'", "''") + "'"
+        return str(value)
+
+    return re.sub(r":(f\d+)\b", literal, config.query)
+
+
 def _query(connector: TableConnector, *pipeline: dict[str, Any], **kw: Any) -> str:
+    """The registered query, its bound values written in for reading."""
     (source,) = _sources(connector, *pipeline, **kw)
     assert isinstance(source, SQLDataSource)
-    return source.config.query
+    return inlined(source.config)
 
 
 class TestTheQueryCarriesTheRoutedValues:
@@ -109,6 +123,43 @@ class TestTheQueryCarriesTheRoutedValues:
 
         assert query == 'SELECT * FROM "public"."items" WHERE "kind" IN (\'mch\')'
         assert "reads only the records resource 'items' routes: kind in 1 value" in (
+            caplog.text
+        )
+
+    def test_a_router_in_a_keyless_descend_narrows_the_read(self) -> None:
+        connector = TableConnector(name="items", table_name="items")
+
+        query = _query(
+            connector,
+            {"descend": {"pipeline": [{"descend": {"pipeline": [_router()]}}]}},
+        )
+
+        assert query.endswith("WHERE \"kind\" IN ('mch')")
+
+    def test_a_keyless_descend_is_traced_through_its_own_transforms(self) -> None:
+        connector = TableConnector(name="items", table_name="items")
+        inner = [{"transform": {"rename": {"category": "kind"}}}, _router()]
+
+        query = _query(
+            connector,
+            # The outer rename reaches only its own level's steps.
+            {"transform": {"rename": {"other": "kind"}}},
+            {"descend": {"pipeline": inner}},
+        )
+
+        assert query.endswith("WHERE \"category\" IN ('mch')")
+
+    def test_a_step_without_a_router_in_a_keyless_descend_reads_every_record(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        connector = TableConnector(name="items", table_name="items")
+        vertex = {"vertex": "line"}
+
+        with caplog.at_level(logging.WARNING, logger=LOGGER):
+            query = _query(connector, {"descend": {"pipeline": [_router(), vertex]}})
+
+        assert "WHERE" not in query
+        assert "of a key-less descend: it produces records without a router" in (
             caplog.text
         )
 
@@ -340,6 +391,30 @@ class TestNothingIsPushed:
             "records with kind in 1 value"
         ) in caplog.text
 
+    @pytest.mark.parametrize(
+        ("router", "level"),
+        [(_router(), logging.WARNING), (_router(type_map_only=False), logging.INFO)],
+        ids=["closed", "open"],
+    )
+    def test_a_router_below_a_keyed_descend_is_reported(
+        self, caplog: pytest.LogCaptureFixture, router: dict[str, Any], level: int
+    ) -> None:
+        connector = TableConnector(name="items", table_name="items")
+
+        with caplog.at_level(logging.INFO, logger=LOGGER):
+            query = _query(
+                connector, {"descend": {"key": "parts", "pipeline": [router]}}
+            )
+
+        assert "WHERE" not in query
+        (record,) = [
+            r for r in caplog.records if "reads every record of resource" in r.message
+        ]
+        assert record.levelno == level
+        assert "step 0 (descend): it produces records without a router" in (
+            record.message
+        )
+
     def test_an_unresolved_field_under_an_open_router_is_quiet(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -408,10 +483,13 @@ def test_a_capped_read_returns_kept_rows_only(tmp_path: pathlib.Path) -> None:
             [(1, "sen"), (2, "ln"), (3, "sen"), (4, "mch"), (5, "ln"), (6, "mch")],
         )
     connector = TableConnector(name="items", table_name="items", schema_name="main")
-    query = _query(connector, _router())
+    (registered,) = _sources(connector, _router())
+    assert isinstance(registered, SQLDataSource)
 
     source = SQLDataSource(
-        config=SQLConfig(connection_string=f"sqlite:///{path}", query=query)
+        config=registered.config.model_copy(
+            update={"connection_string": f"sqlite:///{path}"}
+        )
     )
     rows = [row for batch in source.iter_batches(limit=2) for row in batch]
 

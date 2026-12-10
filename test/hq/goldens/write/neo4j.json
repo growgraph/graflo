@@ -390,7 +390,7 @@
             "kwargs": {
                 "dry": false,
                 "filter_uniques": true,
-                "union_fields": [
+                "union_properties": [
                     "tags"
                 ],
                 "update_keys": "doc"

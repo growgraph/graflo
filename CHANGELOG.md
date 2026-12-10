@@ -12,6 +12,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `DBWriter.write` returns the refusals it met (`exclusive-conflict`, `zone-relabel`) instead of
   raising `WriteRefusal`, and adds them to `writer.stats`; `write_container` reports them in
   `ContainerWriteReport.refused` and still runs its pending lookups, and ingest writes every batch.
+- `canonicalize` refuses to merge types keyed differently (`key-union`) unless its `accept` lists
+  `key-union`; it used to key the merged type on the union of their keys with a warning.
+- `graflo.filter.sql.datetime_range_where_sql` is removed; render `datetime_range_filter` instead.
+- A vertex equivalence's `identity` holds only names and composites: an inline `{name, sources}`
+  branch is refused; declare the derivation under `derive` and name it in `identity`. Recorded
+  merge recipes are translated on read. `DerivedBranch` is renamed `DerivedKey`.
+- `Field` is renamed `Property` and `FieldType` `PropertyType` (`graflo`, `graflo.architecture`,
+  `graflo.architecture.schema.vertex`), with no alias, and so is every name that means a declared
+  property: classes and errors (`PropertySemantics`, `PropertyMatch`, `UnsupportedPropertyTypeError`,
+  …), functions and methods (`identity_properties`, `match_properties`, `property_type_value`, …),
+  the modules `graflo.db.property_type_support` and `graflo.architecture.evolution.ops.property_types`,
+  the ops `change_property_types`, `set_property_semantics` and `set_property_descriptions`, and the
+  op keys `property_types` and `digest_property`. A property is a typed value a vertex or edge type
+  declares; a field is a key in a document.
+- The merge preview calls a class's property a property: node kind `property`, `graflo merge --view properties` (figures `*.properties.svg`), `PropertyScope`, `LandingLayer`, `MergePreview.properties_of`.
+- `graflo.link`: `AttributeCheck` is renamed `PropertyCheck` and its `field` `name`, and `EntityCandidate.attributes` is `EntityCandidate.properties`.
+- Ontology 2.0.0 renames `gf:Field`, `gf:FieldType`, `gf:FieldMatch`, `gf:hasField` and
+  `gf:indexField` to `gf:Property`, `gf:PropertyType`, `gf:PropertyMatch`, `gf:hasProperty` and
+  `gf:indexProperty`; an RDF export written before does not read back.
+- An undirected edge between one type is written with its lesser end (by identity) as the source,
+  so `(a, b)` and `(b, a)` are one edge; a graph written before may hold the other orientation
+  too, so reload it. Such an edge can no longer be `merge: replace`.
+- `finish_init` no longer takes `dynamic_edge_feedback`: building runtimes never changes the schema.
+  Declare what the pipelines emit with `GraphManifest.undeclared_pipeline_edges()` and an
+  `add_edges` op.
 - `extraction_scope` defaults to unset: a vertex step or router whose `from` names an identity or
   lookup-key field, and that is not the first non-lookup vertex step of its level, takes only what
   `from` names. Before, it also took the row's same-named columns, which describe the record's
@@ -19,7 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An ingestion block exists only when it holds resources, transforms or a non-default setting:
   an empty one loads as no block, and removing the last resource (directly or by a cascade)
   drops it instead of refusing. The differ spells a dropped block as `remove_resources`.
-- An edge step's `properties` load as `Field`s and its `vertex_weights` as `Weight`s, so a
+- An edge step's `properties` load as `Property` objects and its `vertex_weights` as `Weight`s, so a
   malformed entry is refused at load; a name-only property is hashed as `{name: …}`, as on a
   schema edge (`graflo/canon@8`).
 - `VertexConfig.vertices` and `EdgeConfig.edges` are tuples, and `Vertex.name`, `Edge.source`,
@@ -30,7 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   removed.
 - One `EdgeRef` (`graflo.architecture.schema.edge`) replaces the two; its `edge_id` is a property.
 - `graflo.Resource` and `graflo.GraphModel` are removed from the root package; `graflo` now
-  exports `ResourceConfig`, `Field`, `EdgeInverse` and `GraphContainer`.
+  exports `ResourceConfig`, `Property`, `EdgeInverse` and `GraphContainer`.
 - `Connection.insert_return_batch` is removed. `execute`, `fetch_present_documents` and
   `keep_absent_documents` are no longer abstract: the presence reads default to filtered
   `fetch_docs` reads, and `execute` raises where a store has no query language.
@@ -63,11 +88,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Each connection config declares what it can be used for, as `abilities`
   (`ConnectionAbility`: read records, write records, read a graph, write a graph); `roles()` is
   derived from it, and a files connection is declared writable.
+- `GraphManifest.undeclared_pipeline_edges()` (and `IngestionModel.undeclared_pipeline_edges`) lists
+  the edges the pipelines emit that the schema does not declare.
+- `TableConnector.build_statement` returns the connector's query with its filter values as bound
+  parameters; `BoundParams` takes a `placeholder` format.
+- `sample_resources`, `ResourceSampler.sample_bindings` and `sample_connector` take an optional
+  `manifest`; a table sample then reads only the rows ingestion reads, routers included.
 - `set_field_descriptions` sets or clears the description of vertex and edge properties; `diff_manifests`
   emits it, so a three-way merge no longer refuses a side that rewords a property.
 
 ### Changed
 
+- `strict_references` defaults to unset (`None`) at every library entry point (`finish_init`,
+  `validate`, `apply_evolution`, `merge_manifests`, `ResourceRuntime`): a loose reference is
+  accepted with a `FutureWarning` naming it; graflo 2.0 refuses it. Pass `False` to silence it.
+- A run with `dynamic_edges` declares the emitted edges on its schema copy before casting, so
+  every resource sees them, whatever the resource order.
 - Each evolution op registers its laws once (`graflo.architecture.evolution.laws`), and applying,
   footprints, inversion and the three-way merge read them; the docs gain a generated op laws page.
 - Loading a manifest no longer imports pandas.
@@ -97,6 +133,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- FalkorDB: a query the server refuses with "Max pending queries exceeded" is sent again with
+  jittered backoff, up to `FalkordbConnection.OVERLOAD_ATTEMPTS` calls, instead of failing.
+- The local Kafka broker (`docker/kafka`) advertises `127.0.0.1`, where its port is published, so
+  clients on the host no longer try `::1` first; `run-tests.sh` runs performance tests last, one
+  suite at a time.
 - An edge row whose source or target matches no stored vertex is no longer dropped silently on
   Neo4j, Memgraph, FalkorDB and Grafeo: `insert_edges_batch` returns how many rows it could not
   write, and the writer logs them and counts them in `WriteStats.unmatched`.
@@ -113,7 +154,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them in the op.
 - A walk whose edge or endpoint read fails raises, instead of answering an empty hop; so does
   the Cypher walk when its unconstrained fallback read fails.
+- A SQL table source binds its filter values (declared filters, a view's `where`, the run's date
+  range, the routed values) instead of writing them into the query as literals.
+- A traversal reaches the far end of an edge whose endpoint has a composite identity on
+  NebulaGraph, TigerGraph and PostgreSQL. PostgreSQL addresses such a vertex as a JSON object of
+  its identity values instead of refusing the edge table.
+- A traversal keeps an endpoint id holding `/` (an IRI) whole; only an ArangoDB handle is split.
+- NebulaGraph 3 reads (`fetch_docs`, `fetch_edges`, `aggregate`) and TigerGraph's interpreted GSQL
+  reads (filtered documents, guarded lookups, filtered counts) bind their filter values as query
+  parameters instead of writing them as literals.
+- Introspection that drops edge types whose endpoint is no vertex type says so in one warning,
+  naming the vertex types, the count and, for each, its storage and the missing endpoint.
+- A PostgreSQL `ANY_IN` filter with bound values casts them with `CAST(... AS ...)`.
+- A derivation `input` naming a canonical property is refused with the source column it is renamed from.
+- A table sample reads the connector's query (filters, view, joins) instead of the whole table.
+- A `vertex_router` inside a `descend` with no `key` narrows a table read as a top-level one does;
+  a closed router below a keyed `descend` is reported when its connector reads every record.
 - An ArangoDB cursor that fails partway raises instead of returning the rows read so far.
+- A PostgreSQL edge filter on a column the edge table lacks reads that column as NULL, as a
+  missing property reads on a graph backend, instead of failing the read.
+- NebulaGraph refuses a space, tag, edge, index or property name holding a backtick, which nGQL
+  cannot quote, instead of writing it into the statement.
+- ArangoDB builds a `skiplist` or `hash` index as a persistent index; a `skiplist` index used to
+  raise `AttributeError`.
+- An edge whose `db_profile` gives it a stored relation name (`relation_name`) has its indexes
+  built under that name on FalkorDB, Memgraph and NebulaGraph, and on NebulaGraph its edge type
+  is created under it, as the writer writes it.
+- A NebulaGraph edge index gives a length only to string fields.
+- A `VertexEquivalence` that declares `identity` merges members keyed differently (different
+  funnels, hash properties, blank or assigned) instead of refusing their keys, which it replaces;
+  the merge preview agrees.
 - A Postgres read that opened the transaction ends it, so its `statement_timeout` no longer
   carries into the next statement; a failure while setting the timeout rolls back.
 - `Evidence.truncated` says when a step of a `read_statements(about=…)` read reached its `limit`.
@@ -156,7 +226,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An edge step that takes its relation from the data depends on every relation: any relation change conflicts with adding or editing its resource.
 - A three-way merge raises `FootprintError` when an op changes a resource or the bindings outside its declared footprint, instead of returning an order-dependent result.
 - Removing a vertex index or a secondary identity depends on the fields it is on, so it conflicts with removing one of those fields on the other side instead of merging in an order-dependent way.
-- Removing a vertex property no longer drops edge-index fields of the same name on the edges of that vertex: an edge index names edge attributes only.
+- Removing a vertex property no longer drops edge-index fields of the same name on the edges of that vertex: an edge index names edge properties only.
 - Removing a vertex property also drops its default value, so a property added later under that name does not inherit it.
 - `merge_manifests` keeps the stored property names (`vertex_property_names`) of both sides; it used to keep only the left side's, so the result depended on side order. Two sides naming one property differently are refused.
 - Re-keying a vertex (`replace_identity`) conflicts in a three-way merge with an index or a lookup key added on the other side, instead of merging in an order-dependent way.

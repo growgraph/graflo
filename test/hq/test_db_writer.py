@@ -16,7 +16,7 @@ from graflo.architecture.schema import (
 )
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.edge import Edge, EdgeConfig
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
 from graflo.connections.onto import (
     ArangoConfig,
     NebulaConfig,
@@ -56,7 +56,7 @@ def _build_schema() -> Schema:
     vertex_config = VertexConfig(
         vertices=[
             Vertex(name="blank_v", properties=[], identity=[], blank=True),
-            Vertex(name="target_v", properties=[Field(name="id")], identity=["id"]),
+            Vertex(name="target_v", properties=[Property(name="id")], identity=["id"]),
         ],
     )
     edge_config = EdgeConfig(edges=[Edge(source="blank_v", target="target_v")])
@@ -111,7 +111,7 @@ def _assigned_writer(identity: list[str], extra: tuple[str, ...] = ()) -> DBWrit
         vertices=[
             Vertex(
                 name="event",
-                properties=[Field(name=name) for name in [*identity, *extra]],
+                properties=[Property(name=name) for name in [*identity, *extra]],
                 identity=identity,
                 assigned=True,
             )
@@ -151,7 +151,7 @@ def test_an_assigned_vertex_mirrors_its_uuid_into_the_default_key(
     """
     extra = ("id",) if default_field == "id" else ()
     writer = _assigned_writer(identity, extra)
-    (preferred,) = writer.schema.core_schema.vertex_config.identity_fields("event")
+    (preferred,) = writer.schema.core_schema.vertex_config.identity_properties("event")
     kept = "00000000-0000-4000-8000-000000000001"
     docs: list[dict] = [{}, {preferred: kept, default_field: "own"}]
 
@@ -173,13 +173,13 @@ def test_an_assigned_vertex_without_a_declared_id_gets_none():
 
 
 def _digest_writer(properties: list[str]) -> DBWriter:
-    """A hash-keyed vertex whose digest is stored in ``twin_id``, not ``id``."""
+    """A hash-keyed vertex whose digest is stored in ``uid``, not ``id``."""
     vertex_config = VertexConfig(
         vertices=[
             Vertex(
                 name="software",
                 properties=properties,
-                identity=["twin_id"],
+                identity=["uid"],
                 hash_identity_properties=["serial"],
             )
         ],
@@ -206,7 +206,7 @@ def test_a_renamed_digest_field_adds_no_undeclared_id(conn_conf):
 
     mint_identities(writer.context(conn_conf), "software", docs)
 
-    assert docs[0]["twin_id"]
+    assert docs[0]["uid"]
     assert "id" not in docs[0]
 
 
@@ -219,7 +219,7 @@ def test_a_declared_id_receives_the_renamed_digest():
 
     mint_identities(writer.context(conn_conf), "software", docs)
 
-    assert docs[0]["id"] == docs[0]["twin_id"]
+    assert docs[0]["id"] == docs[0]["uid"]
     assert docs[1]["id"] == "own"
 
 
@@ -340,8 +340,8 @@ _NEO4J = Neo4jConfig(uri="bolt://localhost:7687", username="u", password="p")
 def _two_relation_writer(max_concurrent: int) -> DBWriter:
     vertex_config = VertexConfig(
         vertices=[
-            Vertex(name="a", properties=[Field(name="id")], identity=["id"]),
-            Vertex(name="b", properties=[Field(name="id")], identity=["id"]),
+            Vertex(name="a", properties=[Property(name="id")], identity=["id"]),
+            Vertex(name="b", properties=[Property(name="id")], identity=["id"]),
         ],
     )
     edge_config = EdgeConfig(
@@ -474,7 +474,7 @@ def test_a_writer_run_opens_at_most_max_concurrent_connections(monkeypatch):
     assert 0 < len(opened) <= 2
 
 
-# -- extra weights: stored vertex fields copied onto a document's edges ---------
+# -- extra weights: stored vertex properties copied onto a document's edges ---------
 
 
 def _employment_schema() -> Schema:
@@ -865,7 +865,7 @@ class TestAttachVertices:
 
     def test_an_ambiguous_record_under_error_cancels_every_class(self, monkeypatch):
         schema = _pump_schema()
-        (identity,) = schema.core_schema.vertex_config.identity_fields("probe")
+        (identity,) = schema.core_schema.vertex_config.identity_properties("probe")
         db = _AttachDB(
             stored=[
                 {identity: "h1", "serial": "P1"},
@@ -922,7 +922,7 @@ class TestAttachVertices:
 
     def test_a_hash_keyed_vertex_mirrors_the_arango_key(self, monkeypatch):
         schema = _pump_schema("arango")
-        (identity,) = schema.core_schema.vertex_config.identity_fields("probe")
+        (identity,) = schema.core_schema.vertex_config.identity_properties("probe")
         db = _AttachDB(stored=[{identity: "h1", "serial": "S1"}])
 
         _attach_write(
@@ -975,7 +975,7 @@ class TestAttachVertices:
         self, monkeypatch, flavor
     ):
         schema = _pump_schema(flavor)
-        (identity,) = schema.core_schema.vertex_config.identity_fields("probe")
+        (identity,) = schema.core_schema.vertex_config.identity_properties("probe")
         db = _AttachDB(
             stored=[{identity: "h1", "serial": "S1"}, {identity: "h2", "serial": "S2"}]
         )
@@ -1275,7 +1275,11 @@ def test_owner_docs_sharing_an_identity_reach_the_backend_as_one_doc(monkeypatch
         vertices=[
             Vertex(
                 name="item",
-                properties=[Field(name="id"), Field(name="a"), Field(name="b")],
+                properties=[
+                    Property(name="id"),
+                    Property(name="a"),
+                    Property(name="b"),
+                ],
                 identity=["id"],
             )
         ],
@@ -1331,7 +1335,9 @@ def test_a_large_vertex_batch_is_written_in_bounded_statements(monkeypatch):
 
     monkeypatch.setattr(Neo4jConnection, "elements_per_statement", 2)
     vertex_config = VertexConfig(
-        vertices=[Vertex(name="item", properties=[Field(name="id")], identity=["id"])],
+        vertices=[
+            Vertex(name="item", properties=[Property(name="id")], identity=["id"])
+        ],
     )
     schema = Schema(
         metadata=GraphMetadata(name="test"),

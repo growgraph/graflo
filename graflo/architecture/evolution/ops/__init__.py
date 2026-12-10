@@ -5,7 +5,7 @@ Two field names recur across the models and mean two different things:
 rename, or an equivalence (``MergeVerticesOp``, ``MergeEdgesOp``,
 ``VertexEquivalence``, ``RelationEquivalence``, ``PropertyEquivalence``);
 ``name`` is *what a new thing is called* — an attribute an identity branch
-derives (``DerivedBranch``). A model never uses one for
+derives (``DerivedKey``). A model never uses one for
 the other.
 """
 
@@ -18,7 +18,7 @@ from pydantic import Field as PydanticField
 
 from .branches import (
     DerivationSpec,
-    DerivedBranch,
+    DerivedKey,
     IdentityBranchDecl,
     RawBranch,
     branch_fields,
@@ -44,12 +44,6 @@ from .edges import (
     SetEdgeDirectedOp,
 )
 from .equivalence import PropertyEquivalence, RelationEquivalence, VertexEquivalence
-from .field_types import (
-    ChangeFieldTypesOp,
-    EdgeFieldTypes,
-    FieldTypeSpec,
-    MergeFieldTypes,
-)
 from .identities import (
     AddSecondaryIdentitiesOp,
     AssignedIdentityTarget,
@@ -80,6 +74,12 @@ from .inverses import (
 )
 from .manifest import ProjectManifestOp, SanitizeOp, SetBindingsOp, SetDbProfileOp
 from .merge import MergeManifestsOp, MergeRenames, SideRenames
+from .property_types import (
+    ChangePropertyTypesOp,
+    EdgePropertyTypes,
+    MergePropertyTypes,
+    PropertyTypeSpec,
+)
 from .resources import (
     AddResourcesOp,
     AddResourceTransformsOp,
@@ -92,16 +92,16 @@ from .resources import (
 )
 from .semantics import (
     EdgeDescriptionTarget,
-    EdgeFieldDescriptionTarget,
-    EdgeFieldSemanticsTarget,
+    EdgePropertyDescriptionTarget,
+    EdgePropertySemanticsTarget,
     EdgeSubpropertyTarget,
-    FieldDescriptionTarget,
-    FieldSemanticsTarget,
+    PropertyDescriptionTarget,
+    PropertySemanticsTarget,
     SetEdgeDescriptionsOp,
     SetEdgeSemanticsOp,
     SetEdgeSubpropertyOfOp,
-    SetFieldDescriptionsOp,
-    SetFieldSemanticsOp,
+    SetPropertyDescriptionsOp,
+    SetPropertySemanticsOp,
     SetVertexDescriptionsOp,
     SetVertexSemanticsOp,
     SetVertexSubclassOfOp,
@@ -139,27 +139,24 @@ __all__ = [
     "BlankIdentityTarget",
     "CanonicalMap",
     "CanonicalizeOp",
-    "ChangeFieldTypesOp",
+    "ChangePropertyTypesOp",
     "DeclareEdgeInversesOp",
     "DerivationSpec",
-    "DerivedBranch",
+    "DerivedKey",
     "EdgeDescriptionTarget",
-    "EdgeFieldDescriptionTarget",
-    "EdgeFieldSemanticsTarget",
-    "EdgeFieldTypes",
     "EdgeIdentitiesEntry",
     "EdgeIndexEntry",
     "EdgePropertyAdditions",
+    "EdgePropertyDescriptionTarget",
     "EdgePropertyRemovals",
     "EdgePropertyRenames",
+    "EdgePropertySemanticsTarget",
+    "EdgePropertyTypes",
     "EdgeRetargetEntry",
     "EdgeSelector",
     "EdgeSubpropertyTarget",
     "EnsureExtractedFields",
     "EnsureExtractedFieldsOp",
-    "FieldDescriptionTarget",
-    "FieldSemanticsTarget",
-    "FieldTypeSpec",
     "FunnelIdentityTarget",
     "HashIdentityTarget",
     "IdentityBranchDecl",
@@ -167,13 +164,16 @@ __all__ = [
     "IdentityTarget",
     "ManifestOp",
     "MergeEdgesOp",
-    "MergeFieldTypes",
     "MergeManifestsOp",
+    "MergePropertyTypes",
     "MergeRenames",
     "MergeVerticesOp",
     "NaturalIdentityTarget",
     "ProjectManifestOp",
+    "PropertyDescriptionTarget",
     "PropertyEquivalence",
+    "PropertySemanticsTarget",
+    "PropertyTypeSpec",
     "RawBranch",
     "RelationEquivalence",
     "RemoveEdgeIndexesOp",
@@ -202,10 +202,10 @@ __all__ = [
     "SetEdgeDirectedOp",
     "SetEdgeSemanticsOp",
     "SetEdgeSubpropertyOfOp",
-    "SetFieldDescriptionsOp",
-    "SetFieldSemanticsOp",
     "SetInverseEmissionOp",
     "SetNativeInversesOp",
+    "SetPropertyDescriptionsOp",
+    "SetPropertySemanticsOp",
     "SetVertexDescriptionsOp",
     "SetVertexSemanticsOp",
     "SetVertexSubclassOfOp",
@@ -239,7 +239,7 @@ ManifestOp = Annotated[
     | AddSecondaryIdentitiesOp
     | RemoveSecondaryIdentitiesOp
     | ReplaceEdgeIdentitiesOp
-    | ChangeFieldTypesOp
+    | ChangePropertyTypesOp
     | AddVertexIndexesOp
     | RemoveVertexIndexesOp
     | AddEdgeIndexesOp
@@ -253,8 +253,8 @@ ManifestOp = Annotated[
     | SetEdgeDescriptionsOp
     | SetEdgeSubpropertyOfOp
     | SetEdgeSemanticsOp
-    | SetFieldSemanticsOp
-    | SetFieldDescriptionsOp
+    | SetPropertySemanticsOp
+    | SetPropertyDescriptionsOp
     | MergeVerticesOp
     | CanonicalizeOp
     | RenameVertexPropertiesOp

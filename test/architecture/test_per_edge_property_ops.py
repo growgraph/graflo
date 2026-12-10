@@ -133,7 +133,7 @@ class TestTheOpModels:
 
     def test_a_per_edge_op_round_trips(self) -> None:
         payload = {
-            "op": "change_field_types",
+            "op": "change_property_types",
             "per_edge": [
                 {**_selector(TO_CITY), "fields": {"weight": {"type": "FLOAT"}}}
             ],
@@ -188,7 +188,7 @@ class TestApplyReachesOneEdge:
         out = _apply(
             _manifest(),
             {
-                "op": "change_field_types",
+                "op": "change_property_types",
                 "per_edge": [
                     {**_selector(TO_CITY), "fields": {"weight": {"type": "FLOAT"}}}
                 ],
@@ -208,7 +208,7 @@ class TestApplyReachesOneEdge:
             {"op": "add_edge_properties", "per_edge": [{"properties": ["p"]}]},
             {"op": "remove_edge_properties", "per_edge": [{"fields": ["since"]}]},
             {
-                "op": "change_field_types",
+                "op": "change_property_types",
                 "per_edge": [{"fields": {"since": {"type": "INT"}}}],
             },
         ],

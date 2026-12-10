@@ -43,7 +43,7 @@ class SyncEdge(ConfigBaseModel):
     owner_field: str | None = PydanticField(
         default=None,
         description=(
-            "Edge identity field holding the owner key, for an edge whose "
+            "Edge identity property holding the owner key, for an edge whose "
             "endpoints are neither of the owned type."
         ),
     )
@@ -163,23 +163,23 @@ def sync_errors(
             elif entry.owner_field is None:
                 errors.append(
                     f"{name}: edge {edge_id} touches no {sync.owns!r}; name the "
-                    "identity field that holds its owner as owner_field"
+                    "identity property that holds its owner as owner_field"
                 )
             elif entry.owner_field in ("source", "target", "relation") or (
                 entry.owner_field not in identity
             ):
                 errors.append(
                     f"{name}: owner_field {entry.owner_field!r} of edge {edge_id} "
-                    f"is not an identity field of the edge ({identity})"
+                    f"is not an identity property of the edge ({identity})"
                 )
             elif (
                 sync.owns in vertices
-                and len(core_schema.vertex_config.identity_fields(sync.owns)) != 1
+                and len(core_schema.vertex_config.identity_properties(sync.owns)) != 1
             ):
                 # The field holds one value, so it names an owner by one field.
                 errors.append(
                     f"{name}: edge {edge_id} names its owner by owner_field, which "
-                    f"needs {sync.owns!r} to have a single identity field"
+                    f"needs {sync.owns!r} to have a single identity property"
                 )
     for edge_id, owner in edge_owners.items():
         others = [

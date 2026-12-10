@@ -1,48 +1,48 @@
-"""The laws of the field_types ops: how each applies, what it writes and reads, how it is undone."""
+"""The laws of the property_types ops: how each applies, what it writes and reads, how it is undone."""
 
 from __future__ import annotations
 
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.refusal import OpRefusal
-from graflo.architecture.schema.vertex import Field, FieldType
+from graflo.architecture.schema.vertex import Property, PropertyType
 
 from .. import ops
 from ..footprint import (
     RelationAliases,
     Slot,
     _relation_members,
-    edge_field_slot,
-    field_slot,
+    edge_property_slot,
+    property_slot,
     relation_slot,
     vertex_slot,
 )
-from ..ops import ChangeFieldTypesOp, FieldTypeSpec
+from ..ops import ChangePropertyTypesOp, PropertyTypeSpec
 from ..physical import _assert_supported
 from ..refusal_subjects import edge_subject, names, prop_subject
 from . import register
 from ._shared import _per_edge_reads, _relation_endpoints
 
 
-def _change_field_types_writes(
-    op: ops.ChangeFieldTypesOp, base: GraphManifest | None
+def _change_property_types_writes(
+    op: ops.ChangePropertyTypesOp, base: GraphManifest | None
 ) -> set[Slot]:
     slots: set[Slot] = set()
     for vertex, fields in op.vertices.items():
-        slots |= {(*field_slot(vertex, field), "type") for field in fields}
+        slots |= {(*property_slot(vertex, field), "type") for field in fields}
     for relation, fields in op.edges.items():
         slots |= {
             (*relation_slot(relation), "field", str(field), "type") for field in fields
         }
     for entry in op.per_edge:
         slots |= {
-            (*edge_field_slot(*entry.edge_id()), str(field), "type")
+            (*edge_property_slot(*entry.edge_id()), str(field), "type")
             for field in entry.fields
         }
     return slots
 
 
-def _change_field_types_reads(
-    op: ops.ChangeFieldTypesOp,
+def _change_property_types_reads(
+    op: ops.ChangePropertyTypesOp,
     base: GraphManifest | None,
     aliases: RelationAliases | None,
 ) -> set[Slot]:
@@ -55,16 +55,18 @@ def _change_field_types_reads(
     return reads
 
 
-def _retyped(field: Field, spec: FieldTypeSpec) -> Field:
+def _retyped(field: Property, spec: PropertyTypeSpec) -> Property:
     return field.model_copy(update={"type": spec.type, "item_type": spec.item_type})
 
 
-def apply_change_field_types(manifest: GraphManifest, op: ChangeFieldTypesOp) -> None:
+def apply_change_property_types(
+    manifest: GraphManifest, op: ChangePropertyTypesOp
+) -> None:
     """Set the logical type of existing vertex and edge properties."""
     schema = manifest.graph_schema
     if schema is None:
         raise OpRefusal(
-            "change_field_types requires graph_schema",
+            "change_property_types requires graph_schema",
             check="missing-block",
             subjects=("schema",),
         )
@@ -73,7 +75,7 @@ def apply_change_field_types(manifest: GraphManifest, op: ChangeFieldTypesOp) ->
     unknown = sorted(set(op.vertices) - vertex_config.vertex_set)
     if unknown:
         raise OpRefusal(
-            f"change_field_types: unknown vertices: {unknown}",
+            f"change_property_types: unknown vertices: {unknown}",
             check="unknown-vertex",
             subjects=names(unknown),
         )
@@ -86,15 +88,17 @@ def apply_change_field_types(manifest: GraphManifest, op: ChangeFieldTypesOp) ->
         missing = sorted(set(changes) - declared)
         if missing:
             raise OpRefusal(
-                f"change_field_types: vertex '{vertex.name}' does not declare {missing}",
+                f"change_property_types: vertex '{vertex.name}' does not declare {missing}",
                 check="unknown-property",
                 subjects=names(prop_subject(vertex.name, name) for name in missing),
             )
-        identity_fields = set(vertex.identity) | set(vertex.hash_identity_properties)
+        identity_properties = set(vertex.identity) | set(
+            vertex.hash_identity_properties
+        )
         for field_name, spec in changes.items():
-            if spec.type == FieldType.LIST and field_name in identity_fields:
+            if spec.type == PropertyType.LIST and field_name in identity_properties:
                 raise OpRefusal(
-                    f"change_field_types: vertex '{vertex.name}' field "
+                    f"change_property_types: vertex '{vertex.name}' property "
                     f"'{field_name}' participates in the identity and cannot become "
                     "a LIST",
                     check="identity-field",
@@ -120,7 +124,7 @@ def apply_change_field_types(manifest: GraphManifest, op: ChangeFieldTypesOp) ->
         unknown_relations = sorted(set(op.edges) - relations)
         if unknown_relations:
             raise OpRefusal(
-                f"change_field_types: unknown relations: {unknown_relations}",
+                f"change_property_types: unknown relations: {unknown_relations}",
                 check="unknown-relation",
                 subjects=names(unknown_relations),
             )
@@ -139,7 +143,7 @@ def apply_change_field_types(manifest: GraphManifest, op: ChangeFieldTypesOp) ->
             missing = sorted(set(changes) - declared)
             if missing:
                 raise OpRefusal(
-                    f"change_field_types: edge '{relation}' does not declare {missing}",
+                    f"change_property_types: edge '{relation}' does not declare {missing}",
                     check="unknown-property",
                     subjects=names(prop_subject(relation, name) for name in missing),
                 )
@@ -147,14 +151,14 @@ def apply_change_field_types(manifest: GraphManifest, op: ChangeFieldTypesOp) ->
         for entry in op.per_edge:
             if entry.edge_id() not in on_edge:
                 raise OpRefusal(
-                    f"change_field_types: unknown edge: {entry.edge_id()}",
+                    f"change_property_types: unknown edge: {entry.edge_id()}",
                     check="unknown-edge",
                     subjects=(edge_subject(*entry.edge_id()),),
                 )
             missing = sorted(set(entry.fields) - on_edge[entry.edge_id()])
             if missing:
                 raise OpRefusal(
-                    f"change_field_types: edge {entry.edge_id()} does not declare "
+                    f"change_property_types: edge {entry.edge_id()} does not declare "
                     f"{missing}",
                     check="unknown-property",
                     subjects=names(
@@ -172,9 +176,9 @@ def apply_change_field_types(manifest: GraphManifest, op: ChangeFieldTypesOp) ->
             for field_name, spec in changes.items():
                 if field_name not in declared:
                     continue
-                if spec.type == FieldType.LIST and field_name in identity_tokens:
+                if spec.type == PropertyType.LIST and field_name in identity_tokens:
                     raise OpRefusal(
-                        f"change_field_types: edge '{edge.relation}' field "
+                        f"change_property_types: edge '{edge.relation}' property "
                         f"'{field_name}' participates in an identity key and "
                         "cannot become a LIST",
                         check="identity-field",
@@ -197,11 +201,11 @@ def apply_change_field_types(manifest: GraphManifest, op: ChangeFieldTypesOp) ->
 
 
 register(
-    ops.ChangeFieldTypesOp,
-    apply=apply_change_field_types,
-    writes=_change_field_types_writes,
-    reads=_change_field_types_reads,
-    irreversible="the previous field type is not recoverable once overwritten",
+    ops.ChangePropertyTypesOp,
+    apply=apply_change_property_types,
+    writes=_change_property_types_writes,
+    reads=_change_property_types_reads,
+    irreversible="the previous property type is not recoverable once overwritten",
     split=(
         ("vertices", "entries"),
         ("edges", "entries"),

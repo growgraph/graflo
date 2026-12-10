@@ -49,7 +49,7 @@ OP_PAYLOADS: dict[str, dict] = {
     "replace_edge_identities": {
         "edges": [{"source": "party", "target": "order", "identities": [["ref"]]}]
     },
-    "change_field_types": {"vertices": {"party": {"amount": {"type": "FLOAT"}}}},
+    "change_property_types": {"vertices": {"party": {"amount": {"type": "FLOAT"}}}},
     "add_vertex_indexes": {"indexes": {"party": [{"fields": ["email"]}]}},
     "remove_vertex_indexes": {"indexes": {"party": [["email"]]}},
     "add_edge_indexes": {
@@ -99,7 +99,7 @@ OP_PAYLOADS: dict[str, dict] = {
         "edges": [{"source": "party", "target": "order"}],
         "semantics": {"iri": "https://schema.org/seller"},
     },
-    "set_field_semantics": {
+    "set_property_semantics": {
         "targets": [
             {
                 "vertex": "party",
@@ -108,7 +108,7 @@ OP_PAYLOADS: dict[str, dict] = {
             }
         ],
     },
-    "set_field_descriptions": {
+    "set_property_descriptions": {
         "targets": [
             {"vertex": "party", "field": "mail", "description": "Where to write."},
             {
@@ -237,7 +237,7 @@ SCHEMA_ONLY_PAYLOADS: dict[str, dict] = {
     "add_vertices": {
         "vertices": [{"name": "audit", "properties": ["aid"], "identity": ["aid"]}]
     },
-    "change_field_types": {"vertices": {"party": {"amount": {"type": "FLOAT"}}}},
+    "change_property_types": {"vertices": {"party": {"amount": {"type": "FLOAT"}}}},
     "declare_edge_inverses": {"inverses": {"purchases": "purchased_by"}},
     "remove_edge_indexes": {"edges": [{**_PURCHASES, "fields": [["ref"]]}]},
     "remove_secondary_identities": {"removals": {"party": ["by_email"]}},
@@ -253,7 +253,7 @@ SCHEMA_ONLY_PAYLOADS: dict[str, dict] = {
         "edges": [_PURCHASES],
         "semantics": {"iri": "https://schema.org/seller"},
     },
-    "set_field_semantics": {
+    "set_property_semantics": {
         "targets": [
             {
                 "vertex": "party",
@@ -262,7 +262,7 @@ SCHEMA_ONLY_PAYLOADS: dict[str, dict] = {
             }
         ]
     },
-    "set_field_descriptions": {
+    "set_property_descriptions": {
         "targets": [
             {"vertex": "party", "field": "email", "description": "Where to write."}
         ]
@@ -470,7 +470,7 @@ class TestUnionCoverage:
             "add_vertex_indexes",
             "add_vertex_properties",
             "add_vertices",
-            "change_field_types",
+            "change_property_types",
             "declare_edge_inverses",
             "merge_manifests",
             "remove_edge_indexes",
@@ -481,8 +481,8 @@ class TestUnionCoverage:
             "set_edge_directed",
             "set_edge_semantics",
             "set_native_inverses",
-            "set_field_semantics",
-            "set_field_descriptions",
+            "set_property_semantics",
+            "set_property_descriptions",
             "set_vertex_semantics",
             "set_vertex_descriptions",
             "set_vertex_subclass_of",
@@ -627,7 +627,10 @@ class TestRoundTrip:
     def test_a_cleared_field_type_round_trips(self) -> None:
         """``type: null`` clears a declared type; the payload must keep it."""
         original = op_from_dict(
-            {"op": "change_field_types", "vertices": {"city": {"name": {"type": None}}}}
+            {
+                "op": "change_property_types",
+                "vertices": {"city": {"name": {"type": None}}},
+            }
         )
 
         restored = ops_from_yaml(ops_to_yaml_str([original]))[0]
@@ -659,7 +662,7 @@ class TestValidation:
 
     def test_op_preconditions_still_run_on_load(self) -> None:
         with pytest.raises(ValueError):
-            ops_from_dicts([{"op": "change_field_types"}])  # requires a target
+            ops_from_dicts([{"op": "change_property_types"}])  # requires a target
 
     def test_a_non_list_document_is_rejected(self) -> None:
         with pytest.raises(ValueError, match="expected a list of operations"):

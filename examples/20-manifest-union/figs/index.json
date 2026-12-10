@@ -62,7 +62,7 @@
             ],
             "views": {
                 "members": "vertex-Machine.members.svg",
-                "attributes": "vertex-Machine.attributes.svg",
+                "properties": "vertex-Machine.properties.svg",
                 "identity": "vertex-Machine.identity.svg",
                 "lookups": "vertex-Machine.lookups.svg"
             },

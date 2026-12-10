@@ -79,7 +79,7 @@ class EdgePropertyDefaults(EdgeRef):
 
     values: dict[str, Any] = PydanticField(
         default_factory=dict,
-        description="Edge attribute name to default value (YAML/JSON literals).",
+        description="Edge property name to default value (YAML/JSON literals).",
         validation_alias=AliasChoices("values", "properties"),
     )
 
@@ -461,7 +461,7 @@ class DatabaseProfile(ConfigBaseModel):
         return per_vertex is not None and property_name in per_vertex
 
     def edge_property_default(self, edge_id: EdgeId, property_name: str) -> Any | None:
-        """Return declared default for an edge attribute, or None if not specified."""
+        """Return declared default for an edge property, or None if not specified."""
         dpv = self.default_property_values
         if dpv is None or not dpv.edges:
             return None

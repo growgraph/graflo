@@ -11,7 +11,7 @@ from pydantic import Field as PydanticField
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.vertex import (
-    Field,
+    Property,
 )
 
 from .validation import (
@@ -162,7 +162,7 @@ class EdgePropertyRemovals(EdgeSelector):
 class EdgePropertyAdditions(EdgeSelector):
     """Property additions on one edge triple."""
 
-    properties: list[str | Field] = PydanticField(
+    properties: list[str | Property] = PydanticField(
         ...,
         description="Properties to add: a bare name or a full field.",
         min_length=1,
@@ -185,7 +185,7 @@ class RenameEdgePropertiesOp(ConfigBaseModel):
     renames: dict[str, dict[str, str]] = PydanticField(
         default_factory=dict,
         description=(
-            "Per-relation edge field rename map: "
+            "Per-relation edge property rename map: "
             "``{relation_name: {old_field: new_field}}``."
         ),
     )
@@ -231,7 +231,7 @@ class RemoveEdgePropertiesOp(ConfigBaseModel):
     removals: dict[str, list[str]] = PydanticField(
         default_factory=dict,
         description=(
-            "Per-relation edge field removals: ``{relation_name: [field_name, ...]}``."
+            "Per-relation edge property removals: ``{relation_name: [field_name, ...]}``."
         ),
     )
     per_edge: list[EdgePropertyRemovals] = PydanticField(
@@ -263,7 +263,7 @@ class AddEdgePropertiesOp(ConfigBaseModel):
     """Add edge properties for each relation in schema/profile defaults.
 
     An entry may be a bare name (an untyped property) or a full
-    :class:`~graflo.architecture.schema.vertex.Field`, as on
+    :class:`~graflo.architecture.schema.vertex.Property`, as on
     :class:`AddVertexPropertiesOp`, so a typed or grounded edge property is
     one replayable step rather than an add followed by a type change.
 
@@ -272,11 +272,11 @@ class AddEdgePropertiesOp(ConfigBaseModel):
     """
 
     op: Literal["add_edge_properties"] = "add_edge_properties"
-    additions: dict[str, list[str | Field]] = PydanticField(
+    additions: dict[str, list[str | Property]] = PydanticField(
         default_factory=dict,
         description=(
             "Per-relation edge property additions: "
-            "``{relation_name: [field_name | Field, ...]}``."
+            "``{relation_name: [field_name | Property, ...]}``."
         ),
     )
     per_edge: list[EdgePropertyAdditions] = PydanticField(
@@ -300,7 +300,9 @@ class AddEdgePropertiesOp(ConfigBaseModel):
             for entry in self.additions.get(relation, [])
         ]
 
-    def additions_for(self, edge_id: tuple[str, str, str | None]) -> list[str | Field]:
+    def additions_for(
+        self, edge_id: tuple[str, str, str | None]
+    ) -> list[str | Property]:
         """The entries that reach the edge *edge_id*, from either form."""
         out = list(self.additions.get(edge_id[2], [])) if edge_id[2] is not None else []
         for entry in self.per_edge:

@@ -15,12 +15,12 @@ from typing import Any, Literal, TypeAlias
 
 from graflo.architecture.onto_sample import ISO_DATETIME_PATTERN
 from graflo.architecture.schema.identity_uuid import validate_uuid_value
-from graflo.architecture.schema.vertex import Field, FieldType
+from graflo.architecture.schema.vertex import Property, PropertyType
 
 CoercionKind: TypeAlias = Literal["type", "unit_mismatch", "list_item", "empty"]
 
-_INT_TYPES = frozenset({FieldType.INT, FieldType.UINT})
-_FLOAT_TYPES = frozenset({FieldType.FLOAT, FieldType.DOUBLE})
+_INT_TYPES = frozenset({PropertyType.INT, PropertyType.UINT})
+_FLOAT_TYPES = frozenset({PropertyType.FLOAT, PropertyType.DOUBLE})
 _NUMERIC_TYPES = _INT_TYPES | _FLOAT_TYPES
 
 _INT_TEXT = re.compile(r"^[+-]?\d+$")
@@ -65,7 +65,7 @@ class CoercionError(ValueError):
         self.index = index
 
 
-def coerce_value(value: Any, field: Field) -> Any:
+def coerce_value(value: Any, field: Property) -> Any:
     """Return *value* as the Python value *field* declares.
 
     - ``INT`` / ``UINT``: an ``int``; integral floats and digit strings are
@@ -96,9 +96,9 @@ def coerce_value(value: Any, field: Field) -> Any:
     if field.type is None:
         return value
     unit = field.semantics.unit if field.semantics is not None else None
-    ftype = FieldType(field.type)
-    if ftype == FieldType.LIST:
-        item_type = FieldType(field.item_type or FieldType.STRING)
+    ftype = PropertyType(field.type)
+    if ftype == PropertyType.LIST:
+        item_type = PropertyType(field.item_type or PropertyType.STRING)
         items = list(value) if isinstance(value, (list, tuple)) else [value]
         out = []
         for index, item in enumerate(items):
@@ -126,7 +126,7 @@ def _is_empty(value: Any) -> bool:
     return False
 
 
-def _coerce_scalar(value: Any, ftype: FieldType, unit: str | None, name: str) -> Any:
+def _coerce_scalar(value: Any, ftype: PropertyType, unit: str | None, name: str) -> Any:
     if _is_empty(value):
         raise CoercionError(f"{name}: no value", field=name, value=value, kind="empty")
     if isinstance(value, (list, tuple, dict)):
@@ -142,13 +142,13 @@ def _coerce_scalar(value: Any, ftype: FieldType, unit: str | None, name: str) ->
         return _coerce_int(value, ftype, name)
     if ftype in _FLOAT_TYPES:
         return _coerce_float(value, ftype, name)
-    if ftype == FieldType.BOOL:
+    if ftype == PropertyType.BOOL:
         return _coerce_bool(value, name)
-    if ftype == FieldType.STRING:
+    if ftype == PropertyType.STRING:
         return _coerce_string(value, name)
-    if ftype == FieldType.DATETIME:
+    if ftype == PropertyType.DATETIME:
         return _coerce_datetime(value, name)
-    if ftype == FieldType.UUID:
+    if ftype == PropertyType.UUID:
         try:
             return validate_uuid_value(str(value).strip(), context=name).lower()
         except ValueError as error:
@@ -178,7 +178,7 @@ def _strip_unit(text: str, unit: str | None, name: str) -> str:
     )
 
 
-def _type_error(name: str, ftype: FieldType, value: Any) -> CoercionError:
+def _type_error(name: str, ftype: PropertyType, value: Any) -> CoercionError:
     return CoercionError(
         f"{name}: {value!r} is not a valid {ftype.value}",
         field=name,
@@ -187,7 +187,7 @@ def _type_error(name: str, ftype: FieldType, value: Any) -> CoercionError:
     )
 
 
-def _coerce_int(value: Any, ftype: FieldType, name: str) -> int:
+def _coerce_int(value: Any, ftype: PropertyType, name: str) -> int:
     result: int
     if isinstance(value, bool):
         raise _type_error(name, ftype, value)
@@ -207,12 +207,12 @@ def _coerce_int(value: Any, ftype: FieldType, name: str) -> int:
             raise _type_error(name, ftype, value)
     else:
         raise _type_error(name, ftype, value)
-    if ftype == FieldType.UINT and result < 0:
+    if ftype == PropertyType.UINT and result < 0:
         raise _type_error(name, ftype, value)
     return result
 
 
-def _coerce_float(value: Any, ftype: FieldType, name: str) -> float:
+def _coerce_float(value: Any, ftype: PropertyType, name: str) -> float:
     if isinstance(value, bool):
         raise _type_error(name, ftype, value)
     if isinstance(value, (int, float)):
@@ -237,7 +237,7 @@ def _coerce_bool(value: Any, name: str) -> bool:
             return True
         if text in _FALSE_TEXT:
             return False
-    raise _type_error(name, FieldType.BOOL, value)
+    raise _type_error(name, PropertyType.BOOL, value)
 
 
 def _coerce_string(value: Any, name: str) -> str:
@@ -245,14 +245,14 @@ def _coerce_string(value: Any, name: str) -> str:
         return value.strip()
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return str(value)
-    raise _type_error(name, FieldType.STRING, value)
+    raise _type_error(name, PropertyType.STRING, value)
 
 
 def _coerce_datetime(value: Any, name: str) -> str:
     if isinstance(value, (datetime, date)):
         return value.isoformat()
     if not isinstance(value, str):
-        raise _type_error(name, FieldType.DATETIME, value)
+        raise _type_error(name, PropertyType.DATETIME, value)
     text = value.strip()
     if _PARTIAL_DATE.match(text):
         return text
@@ -261,9 +261,9 @@ def _coerce_datetime(value: Any, name: str) -> str:
     if text.endswith("z"):
         text = f"{text[:-1]}Z"
     if not ISO_DATETIME_PATTERN.match(text):
-        raise _type_error(name, FieldType.DATETIME, value)
+        raise _type_error(name, PropertyType.DATETIME, value)
     try:
         datetime.fromisoformat(text)
     except ValueError:
-        raise _type_error(name, FieldType.DATETIME, value) from None
+        raise _type_error(name, PropertyType.DATETIME, value) from None
     return text

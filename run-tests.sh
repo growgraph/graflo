@@ -7,6 +7,8 @@ set -euo pipefail
 #   ./run-tests.sh tigergraphs arangos
 #   ./run-tests.sh --run-performance
 #   ./run-tests.sh --run-tigergraph --run-nebula tigergraphs nebulas
+#   ./run-tests.sh --run-all
+#   ./run-tests.sh --show-skipped arangos
 #   ./run-tests.sh --only-tigergraph
 #   ./run-tests.sh --only-tigergraph -- -k "loaded_version or imported_bundle"
 
@@ -31,12 +33,16 @@ fi
 
 # Default suites (safe-ish parallelism: backend-level only)
 suites=()
-# -rs lists every skip with its reason: a suite whose service is down, or whose
-# marker was not enabled, skips rather than fails.
-pytest_opts=(-rs)
+pytest_opts=()
+# Set by --show-skipped: list every skip with its reason (a suite whose service is
+# down, or whose marker was not enabled, skips rather than fails).
+show_skipped=0
 # Set by --only-<backend>: those suites alone, without the non-db tests and the
 # cross-backend suites.
 only=0
+# Set by --run-performance (or --run-all): the performance-marked tests run in a
+# last phase, one suite at a time, after everything else has finished.
+run_perf=0
 
 # The suite directory of the backend that --only-<backend> names.
 suite_of() {
@@ -55,8 +61,22 @@ suite_of() {
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --run-performance|--run-nebula|--run-kafka|--run-tigergraph|--reset)
+    --run-performance)
+      run_perf=1
+      shift
+      ;;
+    --run-nebula|--run-kafka|--run-tigergraph|--reset)
       pytest_opts+=("$1")
+      shift
+      ;;
+    --run-all)
+      run_perf=1
+      pytest_opts+=(--run-nebula --run-kafka --run-tigergraph)
+      shift
+      ;;
+    --show-skipped)
+      pytest_opts+=(-rs)
+      show_skipped=1
       shift
       ;;
     --only-*)
@@ -93,12 +113,16 @@ OPTIONS:
                      memgraph postgres tigergraph arango falkordb neo4j nebula
                      grafeo. --only-tigergraph and --only-nebula also turn on
                      --run-tigergraph and --run-nebula.
-  --run-performance  Include tests marked performance
+  --run-performance  Include tests marked performance. They run last, one suite
+                     at a time, so their throughput and connection-pool
+                     numbers are not measured against the other suites' load
   --run-nebula       Include tests marked nebula
   --run-kafka        Include tests marked kafka
   --run-tigergraph   Include live TigerGraph tests (adds ~4 min: GSQL schema DDL
                      costs 15-40s per graph, and every other backend runs in
                      seconds)
+  --run-all          All of the above: performance, nebula, kafka, tigergraph
+  --show-skipped     List every skipped test with its reason
   --reset            Enable reset fixture behavior
   -h, --help         Show this help
   -- PYTEST_ARGS     Passed to every pytest run, e.g. -- -k "bundle or version"
@@ -122,7 +146,10 @@ fi
 
 # Each job runs through `bash -lc`, so every option is quoted once here: a
 # passed-through argument with spaces (-k "a or b") stays one argument.
-opts=$(printf '%q ' "${pytest_opts[@]}")
+opts=""
+if [ "${#pytest_opts[@]}" -gt 0 ]; then
+  opts=$(printf '%q ' "${pytest_opts[@]}")
+fi
 
 pids=()
 names=()
@@ -160,6 +187,12 @@ fi
 
 fail=0
 
+# Run one job and wait for it.
+run_alone() {
+  run_suite "$1" "$2"
+  reap
+}
+
 reap() {
   for i in "${!pids[@]}"; do
     pid="${pids[$i]}"
@@ -169,9 +202,11 @@ reap() {
     wait "$pid" || status=$?
     if [ "$status" -eq 0 ]; then
       echo "✅ ${name} passed (log: ${log_file})"
-      skipped=$(grep '^SKIPPED' "$log_file" || true)
-      if [ -n "$skipped" ]; then
-        echo "${skipped}" | sed 's/^/    /'
+      if [ "$show_skipped" -eq 1 ]; then
+        skipped=$(grep '^SKIPPED' "$log_file" || true)
+        if [ -n "$skipped" ]; then
+          echo "${skipped}" | sed 's/^/    /'
+        fi
       fi
     else
       # 124 is GNU timeout's "the command was still running". Worth calling out
@@ -210,6 +245,23 @@ cross_backend_files=$(printf '%s ' "${ROOT}"/test_*.py)
 if [ "$only" -eq 0 ] && [ -n "${cross_backend_files// /}" ]; then
   run_suite "db-cross-backend" "uv run pytest ${cross_backend_files} ${opts}"
   reap
+fi
+
+# Performance tests measure throughput and connection-pool limits, so they run
+# by themselves: alongside the other suites they compete for the same servers
+# and the CPU, and fail their floors for reasons that are not theirs.
+# pytest exits 5 when a suite has no performance test; that is a pass here.
+if [ "$run_perf" -eq 1 ]; then
+  perf_opts="-m performance --run-performance ${opts}"
+  no_tests_ok='; rc=$?; [ "$rc" -eq 5 ] && rc=0; exit "$rc"'
+  for s in "${suites[@]}"; do
+    path="${ROOT}/${s}"
+    [ -d "$path" ] || continue
+    run_alone "perf-db-${s}" "uv run pytest $(printf '%q' "$path") ${perf_opts}${no_tests_ok}"
+  done
+  if [ "$only" -eq 0 ] && [ -d "test" ]; then
+    run_alone "perf-other-tests" "uv run pytest test --ignore=test/db ${perf_opts}${no_tests_ok}"
+  fi
 fi
 
 echo "Logs written to: ${LOG_DIR}"

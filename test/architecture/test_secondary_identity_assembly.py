@@ -115,8 +115,8 @@ class TestRenderProjection:
             edge=edge,
             vertex_config=vertex_config,
             ctx=ctx,
-            source_match_fields=["isin"],
-            target_match_fields=["lei"],
+            source_match_properties=["isin"],
+            target_match_properties=["lei"],
         )
         ((source_proj, target_proj, _),) = rendered[None]
         assert source_proj == {"isin": "US001"}
@@ -130,8 +130,8 @@ class TestRenderProjection:
             edge=edge,
             vertex_config=vertex_config,
             ctx=ctx,
-            source_match_fields=["sid"],
-            target_match_fields=["lei"],
+            source_match_properties=["sid"],
+            target_match_properties=["lei"],
         )
         ((source_proj, target_proj, _),) = rendered[None]
         assert source_proj == {"sid": "S1"}
@@ -149,15 +149,15 @@ class TestRenderProjection:
     def test_endpoints_without_the_selected_fields_are_dropped(
         self, vertex_config: VertexConfig
     ) -> None:
-        """An endpoint carrying none of the match fields cannot be located."""
+        """An endpoint carrying none of the match properties cannot be located."""
         ctx = _context(vertex_config, [{"sid": "S1"}], [{"lei": "L1"}])
         edge = Edge.from_dict({"source": "instrument", "target": "issuer"})
         rendered = render_edge(
             edge=edge,
             vertex_config=vertex_config,
             ctx=ctx,
-            source_match_fields=["isin"],
-            target_match_fields=["lei"],
+            source_match_properties=["isin"],
+            target_match_properties=["lei"],
         )
         assert not rendered[None]
 

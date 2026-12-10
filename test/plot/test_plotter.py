@@ -52,7 +52,7 @@ class _VertexConfigStub:
         self._identity_by_vertex = identity_by_vertex or {}
         self._property_names_by_vertex = property_names_by_vertex or {}
 
-    def identity_fields(self, vertex_name: str) -> list[str]:
+    def identity_properties(self, vertex_name: str) -> list[str]:
         return self._identity_by_vertex.get(vertex_name, [])
 
     def property_names(self, vertex_name: str) -> list[str]:
@@ -363,9 +363,9 @@ def test_fields_figure_legend_keys_identity_and_other_fields(monkeypatch):
 
     dot = captured.draws[0]["dot"]
     entries = dict(_legend(dot))
-    assert list(entries) == ["vertex type", "identity field", "field"]
+    assert list(entries) == ["vertex type", "identity property", "field"]
     # Told apart without colour: a square box against a rounded one.
-    assert entries["identity field"]["style"] == "filled"
+    assert entries["identity property"]["style"] == "filled"
     assert entries["field"]["style"] == "filled,rounded"
     # unflatten ran before the legend was added, so no layout edge reaches it
     legend_nodes = {n for n in dot.nodes if n.startswith("legend__")}

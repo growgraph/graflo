@@ -32,7 +32,7 @@ class CanonicalMap(ConfigBaseModel):
     A partial function on names, identity where unmapped: ``vertices`` maps
     source class names to canonical class names, ``relations`` does the same
     for relation names, and ``properties`` maps, per *source* class name,
-    source attribute names to canonical attribute names — including for
+    source property names to canonical property names — including for
     classes whose name does not change. Two sources sharing a target is a
     merge and must be accepted (``accept: [map-merge]``).
 
@@ -65,7 +65,7 @@ class CanonicalMap(ConfigBaseModel):
     properties: dict[str, dict[str, str]] = PydanticField(
         default_factory=dict,
         description=(
-            "Per-source-class attribute rename map: "
+            "Per-source-class property rename map: "
             "``{source_class: {source_attr: canonical_attr}}``."
         ),
     )
@@ -179,7 +179,7 @@ class CanonicalMap(ConfigBaseModel):
         return {t for s, t in self.relations.items() if s != t}
 
     def canonical_property_names(self, canonical_class: str) -> set[str]:
-        """Canonical attribute names the map establishes on *canonical_class*."""
+        """Canonical property names the map establishes on *canonical_class*."""
         names: set[str] = set()
         for source_class, attr_map in self.properties.items():
             if self.canonical_class(source_class) == canonical_class:
@@ -188,7 +188,7 @@ class CanonicalMap(ConfigBaseModel):
 
 
 class CanonicalizeOp(ConfigBaseModel):
-    """Relabel classes, attributes and relations by one vocabulary map, in one step.
+    """Relabel classes, properties and relations by one vocabulary map, in one step.
 
     The map is a partial function on names — identity where unmapped — applied
     simultaneously over the original schema, so a chain (``{X: Z, Z: Q}``) and
@@ -213,7 +213,7 @@ class CanonicalizeOp(ConfigBaseModel):
     properties: dict[str, dict[str, str]] = PydanticField(
         default_factory=dict,
         description=(
-            "Per-source-class attribute map: "
+            "Per-source-class property map: "
             "``{source_class: {source_attr: canonical_attr}}``."
         ),
     )
@@ -236,7 +236,7 @@ class CanonicalizeOp(ConfigBaseModel):
 
     #: The refusal kinds a relabel's ``accept`` may name.
     ACCEPTABLE: ClassVar[frozenset[RefusalKind]] = frozenset(
-        {"map-merge", "self-relation", "observation-fusion"}
+        {"map-merge", "self-relation", "observation-fusion", "key-union"}
     )
 
     @model_validator(mode="before")

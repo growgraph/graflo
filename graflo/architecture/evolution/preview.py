@@ -10,7 +10,7 @@ discover.
 This module is the other view. :func:`preview_merge` walks the same
 declarations and reports **every** problem it finds, as data:
 
-* the **declaration graph** — classes and their attributes on each side, the
+* the **declaration graph** — classes and their properties on each side, the
   clusters that collapse them, the canonical names the maps establish, and the
   edges between them. This is the ``class_A - attr_a - attr_b - class_B``
   picture the authoring model is actually about;
@@ -59,9 +59,9 @@ from graflo.architecture.refusal import (
 )
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.identity_funnel import IdentityFunnel
-from graflo.architecture.schema.vertex import FieldMergeError, Vertex
+from graflo.architecture.schema.vertex import PropertyMergeError, Vertex
 
-from .apply import relabel_vertex_fields
+from .apply import relabel_vertex_properties
 from .canonical import (
     ClusterResolution,
     Completion,
@@ -103,9 +103,9 @@ from .merge_report import (
 )
 from .merge_types import (
     MERGE_RETYPE_REMEDY,
-    FieldTypeDeclarationError,
+    PropertyTypeDeclarationError,
     UnionNames,
-    field_type_ops,
+    property_type_ops,
     union_name_map,
     with_declared_types,
 )
@@ -136,7 +136,7 @@ _SIDES: tuple[Side, ...] = ("left", "right")
 NodeKind = Literal[
     "class",
     "relation",
-    "attribute",
+    "property",
     "merged",
     "canonical",
     "ghost",
@@ -146,7 +146,7 @@ NodeKind = Literal[
 
 #: What one declaration says about a pair of names. ``suggested`` comes from a
 #: refusal's completion: the declaration that would settle it. The rest say
-#: where a merged attribute comes from: ``fusion`` is a member attribute that
+#: where a merged property comes from: ``fusion`` is a member property that
 #: keeps its name, ``demotion`` a member key renamed to ``<space>__<field>``,
 #: ``property_rename`` a ``renames`` entry on a class no group holds, and
 #: ``derivation`` a raw field a derived identity branch reads.
@@ -162,11 +162,11 @@ EdgeKind = Literal[
     "derivation",
 ]
 
-#: Which declaration put a member attribute where it lands on the merged
+#: Which declaration put a member property where it lands on the merged
 #: class; ``fusion`` when none did and it kept its name.
-AttributeLayer = Literal["equivalence", "vocabulary", "rename", "demotion", "fusion"]
+LandingLayer = Literal["equivalence", "vocabulary", "rename", "demotion", "fusion"]
 
-_LAYER_OF_KIND: dict[str, AttributeLayer] = {
+_LAYER_OF_KIND: dict[str, LandingLayer] = {
     "property_equivalence": "equivalence",
     "property_map": "vocabulary",
     "property_rename": "rename",
@@ -294,7 +294,7 @@ _KINDS_BY_TYPE: dict[type[BaseException], frozenset[FindingKind]] = {
     # Inert while the union's refusals set ``check`` -- which they all do. Kept
     # so a raise site added later without one still classifies rather than
     # silently becoming exempt.
-    FieldMergeError: frozenset({"field-type-conflict", "field-units-conflict"}),
+    PropertyMergeError: frozenset({"field-type-conflict", "field-units-conflict"}),
     VertexMergeError: frozenset(
         {
             "identity-mode-conflict",
@@ -310,7 +310,7 @@ _KINDS_BY_TYPE: dict[type[BaseException], frozenset[FindingKind]] = {
 
 
 class PreviewNode(ConfigBaseModel):
-    """One class, relation or attribute in the declaration graph."""
+    """One class, relation or property in the declaration graph."""
 
     id: str = PydanticField(
         ..., description="Stable id, as `subject()` builds it: `left:Firm.firm_id`."
@@ -322,18 +322,18 @@ class PreviewNode(ConfigBaseModel):
         description="Which manifest it comes from; merged names have none.",
     )
     owner: str | None = PydanticField(
-        default=None, description="For an attribute, the node id of its class."
+        default=None, description="For a property, the node id of its class."
     )
     identity: bool = PydanticField(
         default=False,
-        description="Whether this attribute takes part in its class's identity.",
+        description="Whether this property takes part in its class's identity.",
     )
     exists: bool = PydanticField(
         default=True,
         description="False when a declaration names it but the manifest does not.",
     )
     field_type: str | None = PydanticField(
-        default=None, description="Declared type of an attribute, when it has one."
+        default=None, description="Declared type of a property, when it has one."
     )
     identity_mode: str | None = PydanticField(
         default=None, description="natural / hash / blank / assigned, for a class."
@@ -352,13 +352,13 @@ class PreviewEdge(ConfigBaseModel):
         default="",
         description="Where it was declared: a map scope, or a cluster's merged name.",
     )
-    layer: AttributeLayer | None = PydanticField(
+    layer: LandingLayer | None = PydanticField(
         default=None,
-        description="For an attribute edge, which declaration it comes from.",
+        description="For a property edge, which declaration it comes from.",
     )
     effective: bool = PydanticField(
         default=True,
-        description="False when a later declaration sent the attribute elsewhere.",
+        description="False when a later declaration sent the property elsewhere.",
     )
 
 
@@ -494,7 +494,7 @@ class RoutingRow(ConfigBaseModel):
     key: str = PydanticField(
         ...,
         description=(
-            "The class's primary identity fields for an owner; the secondary "
+            "The class's primary identity properties for an owner; the secondary "
             "identity (key space) it finds the class by otherwise."
         ),
     )
@@ -538,8 +538,8 @@ class MergePreview(ConfigBaseModel):
         """The node with *node_id*, or ``None``."""
         return next((n for n in self.nodes if n.id == node_id), None)
 
-    def attributes_of(self, node_id: str) -> list[PreviewNode]:
-        """Attribute nodes owned by the class node *node_id*, in declared order."""
+    def properties_of(self, node_id: str) -> list[PreviewNode]:
+        """Property nodes owned by the class node *node_id*, in declared order."""
         return [n for n in self.nodes if n.owner == node_id]
 
     def edges_between(self, source: str, target: str) -> list[PreviewEdge]:
@@ -547,7 +547,7 @@ class MergePreview(ConfigBaseModel):
         return [e for e in self.edges if e.source == source and e.target == target]
 
     def focus(self, target: str | int) -> MergePreview:
-        """The part of this preview one cluster, merged attribute or ``rest`` is about.
+        """The part of this preview one cluster, merged property or ``rest`` is about.
 
         An integer names the cluster ``op.vertex_equivalences[target]`` folded into.
 
@@ -558,7 +558,7 @@ class MergePreview(ConfigBaseModel):
         return focus(self, target)
 
     def focus_targets(
-        self, attributes: Literal["nontrivial", "all"] = "nontrivial"
+        self, properties: Literal["nontrivial", "all"] = "nontrivial"
     ) -> list[str]:
         """Every target :meth:`focus` takes, in reading order.
 
@@ -566,7 +566,7 @@ class MergePreview(ConfigBaseModel):
         """
         from .preview_focus import focus_targets
 
-        return focus_targets(self, attributes)
+        return focus_targets(self, properties)
 
     def with_outcome(
         self, outcome: MergeOutcome, *, subjects: Sequence[str] = ()
@@ -827,7 +827,7 @@ class _Builder:
             )
         return node_id
 
-    def attribute(
+    def property_node(
         self,
         scope: Literal["merged", "canonical"],
         owner: str,
@@ -836,7 +836,7 @@ class _Builder:
         identity: bool = False,
         field_type: str | None = None,
     ) -> str:
-        """An attribute row on a merged or canonical class, minting both."""
+        """A property row on a merged or canonical class, minting both."""
         owner_id = self.add_node(
             PreviewNode(id=subject(scope, owner), kind=scope, name=owner)
         )
@@ -846,7 +846,7 @@ class _Builder:
             self.add_node(
                 PreviewNode(
                     id=node_id,
-                    kind="attribute",
+                    kind="property",
                     name=name,
                     owner=owner_id,
                     identity=identity,
@@ -865,7 +865,7 @@ class _Builder:
         *,
         label: str = "",
         declared_by: str = "",
-        layer: AttributeLayer | None = None,
+        layer: LandingLayer | None = None,
         qualifier: str = "",
     ) -> str:
         """Record an edge once; *qualifier* tells apart edges with the same ends."""
@@ -933,7 +933,7 @@ class _Builder:
     # ── the passes ──────────────────────────────────────────────────────────
 
     def schema_nodes(self) -> None:
-        """Every class and attribute each side declares."""
+        """Every class and property each side declares."""
         for side in _SIDES:
             schema = self.manifests[side].graph_schema
             if schema is None:
@@ -948,12 +948,12 @@ class _Builder:
                         identity_mode=vertex.identity_mode,
                     )
                 )
-                keyed = {*vertex.identity, *vertex.digest_source_fields}
+                keyed = {*vertex.identity, *vertex.digest_source_properties}
                 for prop in vertex.properties:
                     self.add_node(
                         PreviewNode(
                             id=subject(side, vertex.name, prop.name),
-                            kind="attribute",
+                            kind="property",
                             name=prop.name,
                             side=side,
                             owner=class_id,
@@ -1117,14 +1117,14 @@ class _Builder:
             )
 
     def _property_edges(self) -> None:
-        """An attribute-level edge per property equivalence and per vocabulary attribute rename."""
+        """A property-level edge per property equivalence and per vocabulary property rename."""
         for cluster in self.index.vertices:
             for side in _SIDES:
                 for member, attr_map in cluster.property_maps(side).items():
                     for old, new in attr_map.items():
                         self.add_edge(
                             subject(side, member, old),
-                            self.attribute("merged", cluster.into, new),
+                            self.property_node("merged", cluster.into, new),
                             "property_equivalence",
                             label=new,
                             declared_by=cluster.into,
@@ -1139,9 +1139,11 @@ class _Builder:
                 )
                 for old, new in attrs.items():
                     target = (
-                        self.attribute("merged", owning.into, new)
+                        self.property_node("merged", owning.into, new)
                         if owning is not None
-                        else self.attribute("canonical", cm.canonical_class(cls), new)
+                        else self.property_node(
+                            "canonical", cm.canonical_class(cls), new
+                        )
                     )
                     self.add_edge(
                         subject(side, cls, old),
@@ -1187,12 +1189,12 @@ class _Builder:
                         declared_by="completion",
                     )
 
-    def composed_attributes(self) -> None:
-        """Fill in every merged class's attribute rows.
+    def composed_properties(self) -> None:
+        """Fill in every merged class's property rows.
 
         The union of its members' properties under that side's composite
         rename -- which is what the merged vertex actually carries -- plus the
-        attributes its derived identity branches add. Marked as identity when
+        properties its derived identity branches add. Marked as identity when
         a declared branch keys on it, or, with nothing declared, when a member
         keys on it.
         """
@@ -1221,10 +1223,10 @@ class _Builder:
                         continue
                     vertex = vertex_config[member]
                     rename = renames.get(member, {})
-                    keyed = {*vertex.identity, *vertex.digest_source_fields}
+                    keyed = {*vertex.identity, *vertex.digest_source_properties}
                     for prop in vertex.properties:
                         composed_name = rename.get(prop.name, prop.name)
-                        self.attribute(
+                        self.property_node(
                             "merged",
                             cluster.into,
                             composed_name,
@@ -1235,14 +1237,14 @@ class _Builder:
                             field_type=_type_label(prop),
                         )
             for name in derived:
-                self.attribute("merged", cluster.into, name, identity=True)
+                self.property_node("merged", cluster.into, name, identity=True)
 
-    def attribute_flow(self) -> None:
-        """Where each member attribute lands on its merged class, and which declaration sent it.
+    def property_flow(self) -> None:
+        """Where each member property lands on its merged class, and which declaration sent it.
 
         Read off the composite relabel -- what merge applies -- and labelled
         by the declarations the naming pass recorded writing it. A member
-        attribute nothing renames keeps its name and fuses with every other
+        property nothing renames keeps its name and fuses with every other
         member's of that name; one a later declaration overrode keeps its
         edge, marked not effective.
         """
@@ -1265,7 +1267,7 @@ class _Builder:
                         source = subject(side, member, prop.name)
                         composed = rename.get(prop.name, prop.name)
                         writes = layers.get((side, member, prop.name), ())
-                        target = self.attribute("merged", cluster.into, composed)
+                        target = self.property_node("merged", cluster.into, composed)
                         if writes and writes[-1][0] == "demotion":
                             space = self.resolution.key_spaces.get((side, member), "")
                             self.add_edge(
@@ -1297,7 +1299,7 @@ class _Builder:
                 for old, new in attrs.items():
                     self.add_edge(
                         subject(side, cls, old),
-                        self.attribute("canonical", canonical_class, new),
+                        self.property_node("canonical", canonical_class, new),
                         "property_rename",
                         label=new,
                         declared_by=side,
@@ -1308,7 +1310,7 @@ class _Builder:
         return self.composite[side].properties if side in self.composite else {}
 
     def _mark_effective(self) -> None:
-        """Mark each attribute edge whose target is not where the attribute lands."""
+        """Mark each property edge whose target is not where the property lands."""
         for edge_id, edge in list(self.edges.items()):
             if edge.kind not in (
                 "property_equivalence",
@@ -1335,8 +1337,8 @@ class _Builder:
         """Each vertex group's identity, and an edge from every raw field a branch reads.
 
         A derivation reads raw fields of a resource's documents,
-        not a member's attributes, so its sources are drawn as the resource
-        and the fields it reads, each pointing at the branch attribute.
+        not a member's properties, so its sources are drawn as the resource
+        and the fields it reads, each pointing at the branch property.
         """
         assert self.resolution is not None
         sides = self._sides_with_union_resource_names()
@@ -1353,16 +1355,16 @@ class _Builder:
                     continue
                 if branch.kind == "own_key":
                     for name in branch.fields:
-                        self.attribute("merged", cluster.into, name, identity=True)
+                        self.property_node("merged", cluster.into, name, identity=True)
                     continue
-                target = self.attribute(
+                target = self.property_node(
                     "merged", cluster.into, branch.id, identity=True
                 )
                 for source in branch.sources:
                     self._branch_source(source, branch, target, cluster_id)
-            if block.digest_field is not None:
-                self.attribute(
-                    "merged", cluster.into, block.digest_field, identity=True
+            if block.digest_property is not None:
+                self.property_node(
+                    "merged", cluster.into, block.digest_property, identity=True
                 )
             at = position.get(cluster_id)
             if at is not None:
@@ -1420,7 +1422,7 @@ class _Builder:
         merge itself. A declared key of property branches must be one every
         member can complete; one with a derived branch is checked by its own
         lowering. A funnel must not meet a member declaring its
-        ``digest_field``.
+        ``digest_property``.
         """
         for cluster in self.index.vertices:
             declaration = cluster.declaration
@@ -1430,8 +1432,8 @@ class _Builder:
             if declaration.identity is not None:
                 raw = declaration.raw_branches()
                 if declaration.has_derivation or len(raw) > 1:
-                    self._digest_field_collision(
-                        cluster, declaration.digest_field, keys, properties
+                    self._digest_property_collision(
+                        cluster, declaration.digest_property, keys, properties
                     )
                 if not declaration.has_derivation:
                     self._identity_coverage(
@@ -1523,25 +1525,25 @@ class _Builder:
             return {side: self.manifests[side] for side in _SIDES}
         return copies
 
-    def _digest_field_collision(
+    def _digest_property_collision(
         self,
         cluster: Cluster,
-        digest_field: str,
+        digest_property: str,
         keys: Sequence[tuple[Side, str, tuple[str, ...]]],
         properties: Mapping[tuple[Side, str], set[str]],
     ) -> None:
         colliding = [
             (side, member)
             for side, member, _key in keys
-            if digest_field in properties.get((side, member), set())
+            if digest_property in properties.get((side, member), set())
         ]
         if colliding:
             self.finding(
                 "identity-collision",
                 f"merged vertex {cluster.into!r} is keyed on a funnel whose "
-                f"digest is stored in `{digest_field}`, but "
+                f"digest is stored in `{digest_property}`, but "
                 f"{', '.join(f'{s}:{m}' for s, m in colliding)} declare a "
-                f"property `{digest_field}`",
+                f"property `{digest_property}`",
                 nodes=[
                     subject("merged", cluster.into),
                     *(subject(s, m) for s, m in colliding),
@@ -1635,7 +1637,7 @@ class _Builder:
         them. One call per cluster, so a refusal on one does not hide the next.
 
         The kernel takes the merged name as an argument and never reads
-        ``Vertex.name``, so only the *attribute* renames have to be applied
+        ``Vertex.name``, so only the *property* renames have to be applied
         first -- the class relabel is irrelevant here. Applying them through
         the whole-side ``apply_canonicalize`` would be wrong twice over: it is
         all-or-nothing per side, and it runs this very kernel internally, so
@@ -1645,9 +1647,9 @@ class _Builder:
         ``_apply_derived_identities``; no case is known that refuses only
         there, and this pass would not see it if one appeared.
         """
-        declared = self.op.field_types
+        declared = self.op.property_types
         try:
-            field_type_ops(
+            property_type_ops(
                 declared,
                 self.manifests,
                 UnionNames.of(
@@ -1657,7 +1659,7 @@ class _Builder:
                     name_conflict=self.op.name_conflict,
                 ),
             )
-        except FieldTypeDeclarationError as exc:
+        except PropertyTypeDeclarationError as exc:
             self.from_refusal(exc, fallback="dangling-entry")
         declared_vertices = declared.vertices if declared is not None else {}
         for cluster in self.index.vertices:
@@ -1674,7 +1676,7 @@ class _Builder:
                     if member not in vertex_config.vertex_set:
                         continue  # reported by the existence check
                     try:
-                        relabelled = relabel_vertex_fields(
+                        relabelled = relabel_vertex_properties(
                             vertex_config[member], renames.get(member, {})
                         )
                     except ValueError as exc:
@@ -1698,11 +1700,14 @@ class _Builder:
                     members.append((side, member, relabelled))
             if len(members) < 2:
                 continue
+            declaration = cluster.declaration
             try:
                 merge_vertex_models(
                     [vertex for _s, _m, vertex in members],
                     cluster.into,
                     retype_remedy=MERGE_RETYPE_REMEDY,
+                    rekeyed=isinstance(declaration, VertexEquivalence)
+                    and declaration.identity is not None,
                 )
             except ValueError as exc:
                 # Deliberately wider than the two typed errors: this module
@@ -1738,7 +1743,7 @@ class _Builder:
         folds each group on its own -- one unit at a time, so a group that
         refuses does not hide the next.
         """
-        declared = self.op.field_types
+        declared = self.op.property_types
         declared_edges = declared.edges if declared is not None else {}
         by_id: dict[Any, list[tuple[Side, Edge]]] = {}
         for side in _SIDES:
@@ -1799,7 +1804,7 @@ class _Builder:
     ) -> list[str]:
         """The nodes a union refusal is about, most specific first.
 
-        A field conflict names the merged attribute and every member that
+        A field conflict names the merged property and every member that
         declares it -- *including* members that left it untyped, which is the
         side an author most needs to see. Anything else names the classes.
         """
@@ -1817,8 +1822,8 @@ class _Builder:
     def build(self) -> MergePreview:
         self.schema_nodes()
         self.naming()
-        self.composed_attributes()
-        self.attribute_flow()
+        self.composed_properties()
+        self.property_flow()
         self.identity_blocks()
         self.identity_checks()
         self.origin_checks()
@@ -2109,7 +2114,7 @@ def _demotion_notes(demoted: Sequence[DemotedKey]) -> list[MergeFinding]:
 
     A record keys on the first funnel branch it completes. When a member's
     records can complete two or more branches, one entity seen once with an
-    earlier branch's attribute and once without becomes two vertices -- which
+    earlier branch's property and once without becomes two vertices -- which
     its own key, now a non-unique lookup, used to prevent.
     """
     return [
@@ -2218,7 +2223,7 @@ def routing_rows(manifest: GraphManifest, report: MergeReport) -> list[RoutingRo
     def primary(vertex: str) -> str:
         if schema is None:
             return "-"
-        return ", ".join(schema.core_schema.vertex_config.identity_fields(vertex))
+        return ", ".join(schema.core_schema.vertex_config.identity_properties(vertex))
 
     rows = [
         *(
@@ -2293,10 +2298,10 @@ def routing_table(rows: Sequence[RoutingRow]) -> list[str]:
 
 
 __all__ = [
-    "AttributeLayer",
     "BranchSource",
     "EdgeKind",
     "FindingKind",
+    "LandingLayer",
     "Merge3Preview",
     "MergeFinding",
     "MergeOutcome",

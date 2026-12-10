@@ -222,7 +222,7 @@ class VersionView:
         return tables_contract(self.schema.model_copy(deep=True))
 
     def identity(self, vertex: str) -> list[str] | None:
-        """The identity fields whose typed key addresses a vertex of type *vertex*."""
+        """The identity properties whose typed key addresses a vertex of type *vertex*."""
         table = (
             self.contract.vertices.get(vertex_table_name(vertex))
             if self.contract is not None

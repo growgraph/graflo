@@ -32,11 +32,11 @@ from graflo.architecture.query.timeout import Deadline
 from graflo.architecture.schema import Schema
 from graflo.architecture.schema.derive import normal_value
 from graflo.architecture.schema.physical_keys import PhysicalKeys
-from graflo.architecture.schema.vertex import Field as SchemaField
+from graflo.architecture.schema.vertex import Property as SchemaProperty
 from graflo.architecture.schema.vertex import Vertex
 from graflo.filter.onto import ComparisonOperator, FilterExpression, conjoin
 
-#: Field semantics IRIs that mark a property as a name a text may use.
+#: Property semantics IRIs that mark a property as a name a text may use.
 LABEL_IRIS: frozenset[str] = frozenset(
     {
         "http://www.w3.org/2004/02/skos/core#prefLabel",
@@ -47,7 +47,7 @@ LABEL_IRIS: frozenset[str] = frozenset(
     }
 )
 
-#: Field semantics IRIs that mark a property as the short code a reader names a
+#: Property semantics IRIs that mark a property as the short code a reader names a
 #: vertex by (a ticket key, a channel handle), as against its label.
 NOTATION_IRIS: frozenset[str] = frozenset(
     {
@@ -145,7 +145,7 @@ class Candidate(ConfigBaseModel):
 
     Attributes:
         vertex_type: Logical type of the vertex.
-        key: Its identity fields and values.
+        key: Its identity properties and values.
         label: The label of its best label hit, if a label lane found it.
         hits: The best hit of each lane that found it, best first.
     """
@@ -203,7 +203,7 @@ def _merge(found: list[_Found]) -> list[Candidate]:
 
 
 def label_fields(vertex: Vertex) -> list[str]:
-    """Fields of *vertex* whose semantics IRI is one of :data:`LABEL_IRIS`."""
+    """Properties of *vertex* whose semantics IRI is one of :data:`LABEL_IRIS`."""
     return [
         field.name
         for field in vertex.properties
@@ -212,7 +212,7 @@ def label_fields(vertex: Vertex) -> list[str]:
 
 
 def notation_fields(vertex: Vertex) -> list[str]:
-    """Fields of *vertex* whose semantics IRI is one of :data:`NOTATION_IRIS`."""
+    """Properties of *vertex* whose semantics IRI is one of :data:`NOTATION_IRIS`."""
     return [
         field.name
         for field in vertex.properties
@@ -268,7 +268,7 @@ class _Reader:
         self.vertices = named.resolve_db_aware(db.flavor).vertex_config
 
     def identity(self, vertex_type: str) -> list[str]:
-        return list(self.vertices.identity_fields(vertex_type))
+        return list(self.vertices.identity_properties(vertex_type))
 
     def find(
         self,
@@ -296,8 +296,8 @@ class _Reader:
         found = self.db.resolve_vertices(
             self.vertices.vertex_dbname(vertex_type),
             stored_docs,
-            tuple(self.keys.vertex_fields(vertex_type, fields)),
-            tuple(self.keys.vertex_fields(vertex_type, returned)),
+            tuple(self.keys.vertex_properties(vertex_type, fields)),
+            tuple(self.keys.vertex_properties(vertex_type, returned)),
             **self.guarded,
             **self.deadline.kwargs(),
         )
@@ -318,10 +318,10 @@ class _Reader:
             return []
         if not self.db.supports_membership_read:
             raise NotImplementedError(
-                f"{type(self.db).__name__} cannot read a list field by ANY_IN, "
+                f"{type(self.db).__name__} cannot read a list property by ANY_IN, "
                 f"so {vertex_type}.{field} cannot be looked up"
             )
-        (stored,) = self.keys.vertex_fields(vertex_type, [field])
+        (stored,) = self.keys.vertex_properties(vertex_type, [field])
         match = FilterExpression(
             kind="leaf",
             field=stored,
@@ -332,7 +332,7 @@ class _Reader:
         docs = self.db.fetch_docs(
             self.vertices.vertex_dbname(vertex_type),
             filters=conjoin(match, self.guard),
-            return_keys=self.keys.vertex_fields(
+            return_keys=self.keys.vertex_properties(
                 vertex_type, list(dict.fromkeys([*returned, field]))
             ),
             **self.deadline.kwargs(),
@@ -357,14 +357,14 @@ class _Reader:
 
 def _derived(
     vertex: Vertex | None, form: str, readable: Readable
-) -> list[tuple[SchemaField, SchemaField]]:
-    """``(derived field, its source)`` pairs of *vertex* in *form*, both readable."""
+) -> list[tuple[SchemaProperty, SchemaProperty]]:
+    """``(derived property, its source)`` pairs of *vertex* in *form*, both readable."""
     if vertex is None:
         return []
     by_name = {f.name: f for f in vertex.properties}
     return [
         (field, by_name[field.derived.source])
-        for field in vertex.derived_fields
+        for field in vertex.derived_properties
         if field.derived is not None
         and field.derived.form == form
         and readable(vertex.name, field.name)
@@ -372,7 +372,7 @@ def _derived(
     ]
 
 
-def _normal_runs(source: SchemaField, runs: list[str]) -> list[tuple[str, str]]:
+def _normal_runs(source: SchemaProperty, runs: list[str]) -> list[tuple[str, str]]:
     """``(run, its normal form)`` for every run that has one, under *source*."""
     out: list[tuple[str, str]] = []
     for run in runs:
@@ -499,7 +499,7 @@ def lookup_candidates(
             vertex it hides is never a candidate, and an alias is followed
             only through elements it lets through.
         comparable: Which fields may be matched on, as ``(vertex type, field)
-            -> bool``. A label, a key pattern's field or a derived field (or
+            -> bool``. A label, a key pattern's field or a derived property (or
             its source) it refuses is never read. Default: every field.
         timeout_s: Seconds the whole lookup may run, every read included;
             ``None`` for no limit. Enforced only where the backend declares
@@ -539,7 +539,7 @@ def _lookup_candidates(
         name for name in vertex_by_name if name not in alias_types
     ]
     runs = word_runs(text, spec.max_words)
-    readable: Readable = comparable or (lambda _type, _field: True)
+    readable: Readable = comparable or (lambda _type, _property: True)
 
     def labels_of(vertex_type: str) -> list[str]:
         if vertex_type in spec.label_fields:

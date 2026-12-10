@@ -134,11 +134,11 @@ sample of each. A colour means the same thing in every figure:
 |---|---|---|
 | blue | ellipse | a vertex type; in a resource tree, a vertex step |
 | white, dashed border | ellipse | a superclass outside the schema (`hierarchy`) |
-| orange | square box | an identity field |
+| orange | square box | an identity property |
 | pale blue-grey | rounded box | any other field |
 | purple | cylinder | a resource |
 
-An identity field and any other field differ in shape as well as colour, so they
+An identity property and any other field differ in shape as well as colour, so they
 stay apart in print. Relation names are set small and grey beside their arrow,
 so the types read first.
 
@@ -222,5 +222,5 @@ dot -Tsvg figures/<schema>-v<version>.fields.dot -o fields.svg
 ## What to read next
 
 - [Creating a manifest](../getting_started/creating_manifest.md): the blocks these figures draw.
-- [Vertex identity](../concepts/schema/vertex_identity.md): what makes a field an identity field.
+- [Vertex identity](../concepts/schema/vertex_identity.md): what makes a field an identity property.
 - [Ingesting CSV files](../examples/csv-two-resources/index.md): the first example, with its figures.

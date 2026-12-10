@@ -411,7 +411,7 @@ class GraphTables:
             ValueError: No schema is given and no version is recorded for the
                 database; the database cannot export; or an edge takes its
                 relation from the data.
-            UndeclaredFieldsError: The database holds fields the schema does
+            UndeclaredPropertiesError: The database holds fields the schema does
                 not declare.
         """
         from graflo.hq.graph_engine import ensure_graph_target_namespace

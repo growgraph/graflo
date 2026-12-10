@@ -41,7 +41,7 @@ logger = logging.getLogger(__name__)
 #: step that cannot mirror says so once rather than once per document.
 _reported_unmirrored: set[EdgeId] = set()
 
-#: Per class, the match fields of its last fuse and the endpoints it gave.
+#: Per class, the match properties of its last fuse and the endpoints it gave.
 Fused = dict[str, tuple[tuple[str, ...], EndpointLocations]]
 
 
@@ -49,16 +49,18 @@ class RecordViews:
     """What edge assembly computes once per record and every edge intent reads.
 
     The fused endpoints per class, the observations by location path, and the
-    match fields per edge and step. Each would otherwise be rebuilt per intent,
+    match properties per edge and step. Each would otherwise be rebuilt per intent,
     and an edge step inside a list emits one intent per item.
     """
 
-    __slots__ = ("fused", "match_fields", "obs_by_path")
+    __slots__ = ("fused", "match_properties", "obs_by_path")
 
     def __init__(self, ctx: AssemblyContext) -> None:
         self.fused: Fused = {}
         self.obs_by_path = observations_by_path(ctx.obs_buffer)
-        self.match_fields: dict[tuple[EdgeId, int], tuple[list[str], list[str]]] = {}
+        self.match_properties: dict[
+            tuple[EdgeId, int], tuple[list[str], list[str]]
+        ] = {}
 
 
 def mirrored_edge_id(
@@ -127,7 +129,7 @@ def _fuse_vertices_for_edge(
     merged once on the union of both field-sets — conservative, and it never
     produces the keyless collapse.
 
-    A class is fused when its match fields change, not once per edge: with
+    A class is fused when its match properties change, not once per edge: with
     *fused*, a class whose last fuse used the same fields is not fused again,
     since a fuse is idempotent and nothing else changes ``ctx.acc_vertex``
     while edges are assembled.
@@ -169,7 +171,7 @@ def _fuse_vertices_for_edge(
     return endpoints
 
 
-def _match_fields(
+def _match_properties(
     vertex_config: VertexConfig,
     edge: Any,
     derivation: EdgeDerivation | None,
@@ -200,8 +202,8 @@ def _match_fields(
         if target_selector in (None, PRIMARY_IDENTITY_SELECTOR):
             target_selector = registered.target
     return (
-        vertex_config.match_fields(edge.source, source_selector),
-        vertex_config.match_fields(edge.target, target_selector),
+        vertex_config.match_properties(edge.source, source_selector),
+        vertex_config.match_properties(edge.target, target_selector),
     )
 
 
@@ -228,11 +230,11 @@ def _emit_edge_documents(
     """
     # A step's derivation lives as long as the runtime, so its id keys it here.
     key = (edge.edge_id, id(derivation))
-    cached = views.match_fields.get(key) if views is not None else None
+    cached = views.match_properties.get(key) if views is not None else None
     if cached is None:
-        cached = _match_fields(vertex_config, edge, derivation, edge_derivation)
+        cached = _match_properties(vertex_config, edge, derivation, edge_derivation)
         if views is not None:
-            views.match_fields[key] = cached
+            views.match_properties[key] = cached
     source_fields, target_fields = cached
     endpoints = _fuse_vertices_for_edge(
         ctx,
@@ -251,8 +253,8 @@ def _emit_edge_documents(
         endpoints=endpoints,
         relation_input_field=relation_input_field,
         derivation=derivation,
-        source_match_fields=source_fields,
-        target_match_fields=target_fields,
+        source_match_properties=source_fields,
+        target_match_properties=target_fields,
         obs_by_path=views.obs_by_path if views is not None else None,
     )
     vertex_rules: list = []

@@ -61,7 +61,7 @@ does, and whether it can be [undone](#undoing-ops).
 | `add_edge_properties` | Adds properties to every edge of a relation, or to one edge (`per_edge`). | yes |
 | `remove_edge_properties` | Removes properties from every edge of a relation, or from one edge (`per_edge`). | yes |
 | `rename_edge_properties` | Renames properties of a relation or of one edge (`per_edge`), in the schema, profile and edge steps. | yes |
-| `change_field_types` | Sets the type of vertex or edge properties. An `edges` entry retypes every edge of the relation that declares the property; a `per_edge` entry retypes one edge. Checked against the target database, and refuses to make a key property a `LIST`. | no |
+| `change_property_types` | Sets the type of vertex or edge properties. An `edges` entry retypes every edge of the relation that declares the property; a `per_edge` entry retypes one edge. Checked against the target database, and refuses to make a key property a `LIST`. | no |
 
 A rename map refuses an entry that renames a name onto itself, in these ops and
 in `rename_vertices`, `rename_relations` and `rename_resources`: it would
@@ -148,18 +148,18 @@ are cast or written.
 |---|---|---|
 | `set_vertex_semantics` | Grounds vertex types in an external vocabulary; `null` clears. | yes |
 | `set_edge_semantics` | Grounds edges. | yes |
-| `set_field_semantics` | Grounds properties of vertices or edges, including their `unit`. | yes |
+| `set_property_semantics` | Grounds properties of vertices or edges, including their `unit`. | yes |
 | `set_vertex_descriptions` | Sets or clears the description of vertex types. | yes |
 | `set_vertex_subclass_of` | Declares, replaces or clears the superclasses of vertex types (`subclass_of`). | yes |
 | `set_edge_descriptions` | Sets or clears the description of edges. | yes |
 | `set_edge_subproperty_of` | Declares, replaces or clears the superproperties of edges (`subproperty_of`). | yes |
-| `set_field_descriptions` | Sets or clears the description of properties of vertices or edges. | yes |
+| `set_property_descriptions` | Sets or clears the description of properties of vertices or edges. | yes |
 
 ### Whole manifest
 
 | Op | What it does | Undo |
 |---|---|---|
-| `canonicalize` | Renames types, properties and relations by one map, all at once. A group of names sent to one target merges them and needs `accept: [map-merge]`. | when it only renames |
+| `canonicalize` | Renames types, properties and relations by one map, all at once. A group of names sent to one target merges them and needs `accept: [map-merge]`; members keyed differently also need `accept: [key-union]`. | when it only renames |
 | `project_manifest` | Keeps a part of the manifest: named vertex types and edges, or the neighborhood of some types. See [Keeping part of a manifest](#keeping-part-of-a-manifest). | no |
 
 `merge_manifests` is the one op that takes two manifests. It is applied with
@@ -276,7 +276,7 @@ gone once they run:
 | Op | Why it cannot be undone |
 |---|---|
 | `merge_vertices`, `merge_edges`, `canonicalize` that merges | which source each property and key came from is lost |
-| `change_field_types` | the previous type is overwritten |
+| `change_property_types` | the previous type is overwritten |
 | `sanitize` | the storage names it replaces are not recorded |
 | `project_manifest` | it drops everything outside the part kept |
 | `add_resource_transforms`, `ensure_extracted_fields` | no op removes the steps or fields they add |

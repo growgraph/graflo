@@ -58,7 +58,7 @@ Neo4jType = Literal[
     "ZONED_TIME",
 ]
 
-#: ``GraphSchema`` property type -> graflo field type; ``None`` leaves it untyped.
+#: ``GraphSchema`` property type -> graflo property type; ``None`` leaves it untyped.
 TO_GRAFLO: dict[str, str | None] = {
     "BOOLEAN": "BOOL",
     "INTEGER": "INT",
@@ -74,7 +74,7 @@ TO_GRAFLO: dict[str, str | None] = {
     "POINT": None,
 }
 
-#: graflo field type -> ``GraphSchema`` property type.
+#: graflo property type -> ``GraphSchema`` property type.
 FROM_GRAFLO: dict[str, str] = {
     "INT": "INTEGER",
     "UINT": "INTEGER",
@@ -194,7 +194,7 @@ class _Document(_Strict):
 # -- GraphSchema -> graflo ---------------------------------------------------
 
 
-def _field_in(owner: str, prop: _Property, losses: list[str]) -> dict[str, Any]:
+def _property_in(owner: str, prop: _Property, losses: list[str]) -> dict[str, Any]:
     field: dict[str, Any] = {"name": prop.name}
     graflo_type = TO_GRAFLO[prop.type]
     if graflo_type is not None:
@@ -244,7 +244,7 @@ def from_graph_schema(data: Mapping[str, Any], name: str) -> tuple[Schema, list[
             losses.append(f"node type `{label}`: no properties, read as one `name`")
         vertex: dict[str, Any] = {
             "name": label,
-            "properties": [_field_in(label, p, losses) for p in props],
+            "properties": [_property_in(label, p, losses) for p in props],
         }
         if node.description:
             vertex["description"] = node.description
@@ -294,7 +294,7 @@ def from_graph_schema(data: Mapping[str, Any], name: str) -> tuple[Schema, list[
             edge["description"] = rel.description
         if rel.properties:
             edge["properties"] = [
-                _field_in(p.relationship, q, losses) for q in rel.properties
+                _property_in(p.relationship, q, losses) for q in rel.properties
             ]
         keys = found.get((p.relationship, "KEY"), [])
         if keys:

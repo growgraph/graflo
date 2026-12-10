@@ -14,7 +14,7 @@ from graflo.architecture.refusal import RefusalKind
 from .accept import AcceptEntry, check_acceptable, removed_key_hint
 from .canonical import CanonicalMap
 from .equivalence import RelationEquivalence, VertexEquivalence
-from .field_types import MergeFieldTypes
+from .property_types import MergePropertyTypes
 from .validation import validate_rename_map_is_injective
 
 
@@ -37,7 +37,7 @@ class SideRenames(ConfigBaseModel):
     properties: dict[str, dict[str, str]] = PydanticField(
         default_factory=dict,
         description=(
-            "Attribute renames keyed by the class's own name: ``{class: {old: new}}``."
+            "Property renames keyed by the class's own name: ``{class: {old: new}}``."
         ),
     )
     resources: dict[str, str] = PydanticField(
@@ -143,7 +143,7 @@ class MergeManifestsOp(ConfigBaseModel):
     union, subject to ``name_conflict``.
 
     A vertex equivalence's ``identity`` with a derived branch is applied to
-    the merged union before return (canonical attributes → resource
+    the merged union before return (canonical properties → resource
     derivations → priority funnel), then the members' own keys are demoted to
     secondary identities named by their key space (the side's origin unless
     ``key_spaces`` says otherwise); with ``fallback: own_key`` each kept key
@@ -162,7 +162,7 @@ class MergeManifestsOp(ConfigBaseModel):
     renames: MergeRenames = PydanticField(
         default_factory=MergeRenames,
         description=(
-            "Per-side renames of classes, relations, attributes and resources "
+            "Per-side renames of classes, relations, properties and resources "
             "that no equivalence groups."
         ),
     )
@@ -239,7 +239,7 @@ class MergeManifestsOp(ConfigBaseModel):
             "that settles none."
         ),
     )
-    field_types: MergeFieldTypes | None = PydanticField(
+    property_types: MergePropertyTypes | None = PydanticField(
         default=None,
         description=(
             "Merged property types, keyed by merged names: every member that "

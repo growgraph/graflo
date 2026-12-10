@@ -12,7 +12,7 @@ from requests import exceptions as requests_exceptions
 from suthing import batched
 
 from graflo.architecture.graph_types import EdgeDirection
-from graflo.architecture.schema.vertex import FieldType
+from graflo.architecture.schema.vertex import PropertyType
 from graflo.db.aggregation import check_aggregation
 from graflo.db.conn import (
     DEFAULT_DELETE_CHUNK_SIZE,
@@ -38,6 +38,7 @@ from graflo.db.tigergraph.document_utils import (
 from graflo.db.tigergraph.gsql_parsers import parse_restpp_response
 from graflo.db.tigergraph.values import null_value, stored_value
 from graflo.filter.onto import (
+    BoundParams,
     ComparisonOperator,
     FilterExpression,
     conjoin,
@@ -94,6 +95,73 @@ def tigergraph_edge_endpoint(
         f"/graph/{graph}/edges/{source_type}/{quote(str(source_id), safe='')}/"
         f"{edge_type}/{target_type}/{quote(str(target_id), safe='')}"
     )
+
+
+def _restpp_rows(response: dict[str, Any] | list[Any]) -> list[dict[str, Any]]:
+    """The result rows of a REST++ vertex read; an error response raises."""
+    if isinstance(response, dict):
+        if response.get("error"):
+            raise RuntimeError(f"REST++ API error: {response.get('message', response)}")
+        rows = response.get("results") or []
+    else:
+        rows = response
+    return [row for row in rows if isinstance(row, dict)]
+
+
+def _gsql_parameter_type(value: Any) -> str:
+    """The GSQL type an interpreted query declares for a bound *value*."""
+    if isinstance(value, bool):
+        return "BOOL"
+    if isinstance(value, int):
+        return "INT"
+    if isinstance(value, float):
+        return "DOUBLE"
+    if isinstance(value, str):
+        return "STRING"
+    if isinstance(value, list) and value:
+        return f"SET<{_gsql_parameter_type(value[0])}>"
+    raise ValueError(f"a {type(value).__name__} value is not a GSQL parameter")
+
+
+def _gsql_parameter_text(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return repr(value) if isinstance(value, float) else str(value)
+
+
+def interpreted_select(
+    graph_name: str,
+    class_name: str,
+    predicate: FilterExpression,
+    output: str,
+    limit: int | None = None,
+) -> tuple[str, dict[str, Any]]:
+    """An interpreted ``SELECT`` of *class_name* vertices matching *predicate*, and its parameters.
+
+    The filter's values are declared parameters of the query, passed beside
+    it (a set as one entry per member), never written into its text.
+    *output* is the ``PRINT`` statement, over the selection ``MATCHED``.
+    """
+    params = BoundParams(ExpressionFlavor.GSQL, prefix="gf_")
+    where_clause = predicate(doc_name="s", kind=ExpressionFlavor.GSQL, params=params)
+    declared = ", ".join(
+        f"{_gsql_parameter_type(v)} {name}" for name, v in params.values.items()
+    )
+    limit_clause = f" LIMIT {int(limit)}" if limit is not None else ""
+    query = (
+        f"INTERPRET QUERY ({declared}) FOR GRAPH {graph_name} {{\n"
+        f"  SEED = {{{class_name}.*}};\n"
+        f"  MATCHED = SELECT s FROM SEED:s WHERE {where_clause}{limit_clause};\n"
+        f"  {output}\n"
+        f"}}"
+    )
+    values = {
+        name: [_gsql_parameter_text(v) for v in value]
+        if isinstance(value, list)
+        else _gsql_parameter_text(value)
+        for name, value in params.values.items()
+    }
+    return query, values
 
 
 def _wrap_tg_exception(func):
@@ -582,7 +650,7 @@ class TigerGraphDataOps:
     def _render_rest_filter(
         self,
         filters: list | dict | FilterExpression | None,
-        field_types: dict[str, FieldType] | None = None,
+        property_types: dict[str, PropertyType] | None = None,
     ) -> str:
         """Convert filter expressions to REST++ filter format.
 
@@ -592,7 +660,7 @@ class TigerGraphDataOps:
 
         Args:
             filters: Filter expression to convert
-            field_types: Optional mapping of field names to FieldType enum values
+            property_types: Optional mapping of field names to PropertyType enum values
 
         Returns:
             str: REST++ filter string (empty if no filters)
@@ -604,11 +672,11 @@ class TigerGraphDataOps:
                 ff = filters
 
             # Use GSQL flavor with empty doc_name to trigger REST++ format
-            # Pass field_types to help with proper value quoting
+            # Pass property_types to help with proper value quoting
             result = ff(
                 doc_name="",
                 kind=self._conn.expression_flavor(),
-                field_types=field_types,
+                property_types=property_types,
             )
             return result if isinstance(result, str) else ""
         else:
@@ -633,10 +701,10 @@ class TigerGraphDataOps:
             return_keys: Keys to return (projection)
             unset_keys: Keys to exclude (projection)
             **kwargs: Additional parameters
-                field_types: Optional mapping of field names to FieldType enum values
+                property_types: Optional mapping of field names to PropertyType enum values
                            Used to properly quote string values in filters
                            If not provided and vertex_config is provided, will be auto-detected
-                vertex_config: Optional VertexConfig object to use for field type lookup
+                vertex_config: Optional VertexConfig object to use for property type lookup
 
         Returns:
             list: List of fetched documents
@@ -653,17 +721,19 @@ class TigerGraphDataOps:
         try:
             graph_name = self._conn._require_configured_graph_name()
 
-            # Get field_types from kwargs or auto-detect from vertex_config
-            field_types = kwargs.get("field_types")
+            # Get property_types from kwargs or auto-detect from vertex_config
+            property_types = kwargs.get("property_types")
             vertex_config = kwargs.get("vertex_config")
 
-            if field_types is None and vertex_config is not None:
-                field_types = {
+            if property_types is None and vertex_config is not None:
+                property_types = {
                     f.name: f.type for f in vertex_config.properties(class_name)
                 }
 
-            # Build REST++ filter string with field type information
-            filter_str = self._render_rest_filter(filters, field_types=field_types)
+            # Build REST++ filter string with property type information
+            filter_str = self._render_rest_filter(
+                filters, property_types=property_types
+            )
 
             # Build REST++ API endpoint with query parameters manually
             # Format: /graph/{graph_name}/vertices/{vertex_type}?filter=...&limit=...
@@ -728,18 +798,12 @@ class TigerGraphDataOps:
     ) -> list[dict[str, Any]]:
         """:meth:`fetch_docs` as an interpreted GSQL ``SELECT ... WHERE``."""
         graph_name = self._conn._require_configured_graph_name()
-        where_clause = filters(doc_name="s", kind=ExpressionFlavor.GSQL)
-        limit_clause = f" LIMIT {int(limit)}" if limit is not None else ""
-        gsql_query = (
-            f"INTERPRET QUERY () FOR GRAPH {graph_name} {{\n"
-            f"  SEED = {{{class_name}.*}};\n"
-            f"  MATCHED = SELECT s FROM SEED:s WHERE {where_clause}{limit_clause};\n"
-            f"  PRINT MATCHED;\n"
-            f"}}"
+        gsql_query, params = interpreted_select(
+            graph_name, class_name, filters, "PRINT MATCHED;", limit
         )
         docs = [
             self._vertex_payload_to_doc(item)
-            for entry in self._conn._run_interpreted_query(gsql_query)
+            for entry in self._conn._run_interpreted_query(gsql_query, params)
             for item in entry.get("MATCHED", []) or []
         ]
         if return_keys is not None:
@@ -759,19 +823,29 @@ class TigerGraphDataOps:
         response = self._conn._call_restpp_api(
             f"/graph/{graph_name}/vertices/{vertex_type}", params=params
         )
-        if isinstance(response, dict):
-            if response.get("error"):
-                raise RuntimeError(
-                    f"REST++ API error: {response.get('message', response)}"
-                )
-            rows = response.get("results") or []
-        else:
-            rows = response
         return {
             str(row.get("v_id")): dict(row.get("attributes") or {})
-            for row in rows
-            if isinstance(row, dict)
+            for row in _restpp_rows(response)
         }
+
+    def fetch_vertices_at(
+        self, class_name: str, addresses: list[str] | tuple[str, ...]
+    ) -> list[dict[str, Any]]:
+        """The vertices of *class_name* whose primary id is one of *addresses*.
+
+        One REST++ read per id: REST++ reads a vertex by id, not by a list.
+        A read that fails raises.
+        """
+        graph_name = self._conn._require_configured_graph_name()
+        docs: list[dict[str, Any]] = []
+        for address in dict.fromkeys(addresses):
+            response = self._conn._call_restpp_api(
+                tigergraph_vertex_endpoint(graph_name, class_name, address)
+            )
+            docs.extend(
+                dict(row.get("attributes") or {}) for row in _restpp_rows(response)
+            )
+        return docs
 
     def fetch_all_docs(
         self, class_name: str, *, limit: int | None = None
@@ -1136,15 +1210,10 @@ class TigerGraphDataOps:
                 continue
             predicate = conjoin(FilterExpression.from_dict(match_filter), guard)
             assert predicate is not None
-            where_clause = predicate(doc_name="s", kind=ExpressionFlavor.GSQL)
-            gsql_query = (
-                f"INTERPRET QUERY () FOR GRAPH {graph_name} {{\n"
-                f"  SEED = {{{class_name}.*}};\n"
-                f"  MATCHED = SELECT s FROM SEED:s WHERE {where_clause};\n"
-                f"  PRINT MATCHED;\n"
-                f"}}"
+            gsql_query, params = interpreted_select(
+                graph_name, class_name, predicate, "PRINT MATCHED;"
             )
-            for entry in self._conn._run_interpreted_query(gsql_query):
+            for entry in self._conn._run_interpreted_query(gsql_query, params):
                 for item in entry.get("MATCHED", []) or []:
                     doc = self._vertex_payload_to_doc(item)
                     key = key_tuple(doc, match_keys)
@@ -1241,17 +1310,13 @@ class TigerGraphDataOps:
         if filters is None:
             return int(self._conn._get_vertex_count(class_name))
         graph_name = self._conn._require_configured_graph_name()
-        where_clause = parse_filter_expression(filters)(
-            doc_name="s", kind=ExpressionFlavor.GSQL
+        gsql_query, params = interpreted_select(
+            graph_name,
+            class_name,
+            parse_filter_expression(filters),
+            "PRINT MATCHED.size() AS n;",
         )
-        gsql_query = (
-            f"INTERPRET QUERY () FOR GRAPH {graph_name} {{\n"
-            f"  SEED = {{{class_name}.*}};\n"
-            f"  MATCHED = SELECT s FROM SEED:s WHERE {where_clause};\n"
-            f"  PRINT MATCHED.size() AS n;\n"
-            f"}}"
-        )
-        rows = self._conn._run_interpreted_query(gsql_query)
+        rows = self._conn._run_interpreted_query(gsql_query, params)
         return sum(int(entry.get("n", 0)) for entry in rows)
 
     def keep_absent_documents(

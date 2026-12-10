@@ -14,8 +14,8 @@ from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.vertex import (
-    Field,
-    FieldType,
+    Property,
+    PropertyType,
     SecondaryIdentity,
     Vertex,
     VertexConfig,
@@ -32,8 +32,8 @@ def edge_endpoint_fields(
     vertex_config: VertexConfig, source: str, target: str
 ) -> set[str]:
     """Fields an edge reads from its endpoint vertices: their identities."""
-    return set(vertex_config.identity_fields(source)) | set(
-        vertex_config.identity_fields(target)
+    return set(vertex_config.identity_properties(source)) | set(
+        vertex_config.identity_properties(target)
     )
 
 
@@ -118,22 +118,22 @@ class PostgresSchemaInferencer:
             for col in columns:
                 field_name = col.name
                 raw_type, item_type = self.type_mapper.map_field(col.type)
-                if raw_type == FieldType.LIST.value:
+                if raw_type == PropertyType.LIST.value:
                     list_columns.add(field_name)
                     if item_type is None:
                         # Avoid inventing a wrong scalar; leave untyped rather than LIST without item
-                        fields.append(Field(name=field_name, type=None))
+                        fields.append(Property(name=field_name, type=None))
                     else:
                         fields.append(
-                            Field(
+                            Property(
                                 name=field_name,
-                                type=FieldType.LIST,
-                                item_type=FieldType(item_type),
+                                type=PropertyType.LIST,
+                                item_type=PropertyType(item_type),
                             )
                         )
                 else:
-                    field_type = FieldType(raw_type) if raw_type else None
-                    fields.append(Field(name=field_name, type=field_type))
+                    field_type = PropertyType(raw_type) if raw_type else None
+                    fields.append(Property(name=field_name, type=field_type))
 
             # Create vertex
             vertex = Vertex(
@@ -159,7 +159,7 @@ class PostgresSchemaInferencer:
     def _infer_type_from_samples(
         self, table_name: str, schema_name: str, column_name: str, pg_type: str
     ) -> str:
-        """Infer field type by sampling 5 rows from the table.
+        """Infer property type by sampling 5 rows from the table.
 
         Uses heuristics to determine if a column contains integers, floats, datetimes, etc.
         Falls back to PostgreSQL type mapping if sampling fails or is unavailable.
@@ -171,11 +171,11 @@ class PostgresSchemaInferencer:
             pg_type: PostgreSQL type from schema introspection
 
         Returns:
-            str: FieldType value (INT, FLOAT, DATETIME, STRING, etc.)
+            str: PropertyType value (INT, FLOAT, DATETIME, STRING, etc.)
         """
         # First try PostgreSQL type mapping
         mapped_type = self.type_mapper.map_type(pg_type)
-        if mapped_type == FieldType.LIST.value:
+        if mapped_type == PropertyType.LIST.value:
             # Sampling does not refine LIST; caller should use map_field for item_type
             return mapped_type
 
@@ -218,7 +218,7 @@ class PostgresSchemaInferencer:
                     f"Inferred INT type for column '{column_name}' in table '{table_name}' "
                     f"from samples"
                 )
-                return FieldType.INT.value
+                return PropertyType.INT.value
 
             # Check for floats (all values are floats or ints that could be floats)
             if all(isinstance(v, (int, float)) for v in values):
@@ -228,11 +228,11 @@ class PostgresSchemaInferencer:
                         f"Inferred FLOAT type for column '{column_name}' in table '{table_name}' "
                         f"from samples"
                     )
-                    return FieldType.FLOAT.value
+                    return PropertyType.FLOAT.value
                 # All integers, but might be stored as float - check PostgreSQL type
-                if mapped_type == FieldType.FLOAT.value:
-                    return FieldType.FLOAT.value
-                return FieldType.INT.value
+                if mapped_type == PropertyType.FLOAT.value:
+                    return PropertyType.FLOAT.value
+                return PropertyType.INT.value
 
             # Check for datetime/date objects
             from datetime import date, datetime, time
@@ -242,7 +242,7 @@ class PostgresSchemaInferencer:
                     f"Inferred DATETIME type for column '{column_name}' in table '{table_name}' "
                     f"from samples"
                 )
-                return FieldType.DATETIME.value
+                return PropertyType.DATETIME.value
 
             # Check for ISO format datetime strings
             if all(isinstance(v, str) for v in values):
@@ -271,7 +271,7 @@ class PostgresSchemaInferencer:
                         f"Inferred DATETIME type for column '{column_name}' in table '{table_name}' "
                         f"from ISO format strings"
                     )
-                    return FieldType.DATETIME.value
+                    return PropertyType.DATETIME.value
 
             # Default to mapped type
             logger.debug(
@@ -291,14 +291,14 @@ class PostgresSchemaInferencer:
         self,
         edge_table_info: EdgeTableInfo,
         endpoint_fields: Collection[str] = (),
-    ) -> list[Field] | None:
-        """Infer edge attributes from edge table columns with types.
+    ) -> list[Property] | None:
+        """Infer edge properties from edge table columns with types.
 
         Uses PostgreSQL column types and optionally samples data to infer accurate types.
 
         Args:
             edge_table_info: Edge table information from introspection
-            endpoint_fields: Identity fields of the edge's endpoints; a column of
+            endpoint_fields: Identity properties of the edge's endpoints; a column of
                 the same name is renamed (:func:`edge_property_names`).
 
         A primary-key column that does not name an endpoint is kept: it is what
@@ -322,20 +322,20 @@ class PostgresSchemaInferencer:
         if not weight_columns:
             return None
 
-        # Create Field objects with types for each weight column
+        # Create Property objects with types for each weight column
         direct_weights = []
         for col in weight_columns:
             raw_type, item_type = self.type_mapper.map_field(col.type)
             name = names[col.name]
-            if raw_type == FieldType.LIST.value:
+            if raw_type == PropertyType.LIST.value:
                 if item_type is None:
-                    direct_weights.append(Field(name=name, type=None))
+                    direct_weights.append(Property(name=name, type=None))
                 else:
                     direct_weights.append(
-                        Field(
+                        Property(
                             name=name,
-                            type=FieldType.LIST,
-                            item_type=FieldType(item_type),
+                            type=PropertyType.LIST,
+                            item_type=PropertyType(item_type),
                         )
                     )
                 continue
@@ -347,7 +347,7 @@ class PostgresSchemaInferencer:
                 col.type,
             )
             direct_weights.append(
-                Field(name=name, type=FieldType(refined) if refined else None)
+                Property(name=name, type=PropertyType(refined) if refined else None)
             )
 
         logger.debug(

@@ -1,7 +1,7 @@
 """Inverses for the subset of contract operations that have one.
 
 Several ops are lossy — ``merge_vertices`` discards which source each property
-came from, ``change_field_types`` discards the previous type when narrowing,
+came from, ``change_property_types`` discards the previous type when narrowing,
 ``sanitize`` and ``project_manifest`` drop material outright. There is no
 information anywhere from which to reconstruct the prior state, so a generic
 ``downgrade()`` is not achievable and pretending otherwise would produce a

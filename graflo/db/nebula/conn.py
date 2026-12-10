@@ -15,8 +15,9 @@ from suthing import retry
 
 from graflo.architecture.graph_types import EdgeDirection, Index
 from graflo.architecture.schema import Schema
+from graflo.architecture.schema.db_aware import EdgeConfigDBAware
 from graflo.architecture.schema.edge import Edge
-from graflo.architecture.schema.vertex import Field, FieldType, VertexConfig
+from graflo.architecture.schema.vertex import Property, PropertyType, VertexConfig
 from graflo.connections.bulk import BulkConfig
 from graflo.connections.onto import NebulaConfig
 from graflo.db.aggregation import (
@@ -41,12 +42,12 @@ from graflo.db.conn import (
     deletable_docs,
     deletable_endpoints,
 )
-from graflo.db.field_type_support import assert_schema_supported
 from graflo.db.nebula.adapter import (
     NebulaClientAdapter,
     NebulaResultSet,
     create_adapter,
 )
+from graflo.db.nebula.names import ngql_name
 from graflo.db.nebula.query import (
     EdgeRow,
     aggregate_gql,
@@ -70,18 +71,19 @@ from graflo.db.nebula.query import (
 from graflo.db.nebula.util import (
     edge_rank,
     escape_nebula_string,
-    field_type_from_nebula,
     fitted_vid_length,
-    is_nebula_string_field,
+    is_nebula_string_property,
     key_of_vid,
     make_vid,
+    property_type_from_nebula,
     render_filters_cypher,
     render_filters_ngql,
     tag_vid,
     vertex_key,
     wait_for_space_ready,
 )
-from graflo.filter.onto import FilterExpression, render_conjunct
+from graflo.db.property_type_support import assert_schema_supported
+from graflo.filter.onto import BoundParams, FilterExpression, render_conjunct
 from graflo.onto import AggregationType, DBType, ExpressionFlavor
 
 logger = logging.getLogger(__name__)
@@ -108,22 +110,38 @@ _JOB_ENDED = frozenset({"FINISHED", "FAILED", "STOPPED"})
 _UPSERTS_PER_REQUEST = 50
 
 
-def edge_type_name(edge: Edge) -> str:
-    """The NebulaGraph edge type an edge is stored under."""
-    return edge.relation or f"{edge.source}_{edge.target}"
+def edge_type_name(edge: Edge, stored: EdgeConfigDBAware | None = None) -> str:
+    """The NebulaGraph edge type an edge is stored under.
+
+    With *stored* (the schema's NebulaGraph edge view), its stored relation
+    name, the name the writer writes it as; without, the logical relation.
+    """
+    relation = stored.relation_dbname(edge) if stored is not None else edge.relation
+    return relation or f"{edge.source}_{edge.target}"
 
 
-def edge_types(edges: Sequence[Edge]) -> dict[str, list[Field]]:
+def _stored_edges(schema: Schema | None) -> EdgeConfigDBAware | None:
+    return (
+        schema.resolve_db_aware(DBType.NEBULA).edge_config
+        if schema is not None
+        else None
+    )
+
+
+def edge_types(
+    edges: Sequence[Edge], schema: Schema | None = None
+) -> dict[str, list[Property]]:
     """Every edge type with its fields: the union over the edges stored under it."""
-    types: dict[str, list[Field]] = {}
+    stored = _stored_edges(schema)
+    types: dict[str, list[Property]] = {}
     for edge in edges:
-        fields = types.setdefault(edge_type_name(edge), [])
+        fields = types.setdefault(edge_type_name(edge, stored), [])
         known = {f.name for f in fields}
         fields.extend(f for f in edge.properties if f.name not in known)
     return types
 
 
-def tag_fields(schema: Schema) -> dict[str, list[str]]:
+def tag_properties(schema: Schema) -> dict[str, list[str]]:
     """Every tag of *schema*, by the name it is created under, with its fields."""
     logical = schema.core_schema.vertex_config
     db_aware = schema.resolve_db_aware(DBType.NEBULA).vertex_config
@@ -156,13 +174,13 @@ def tag_index_specs(
     for vname in sorted(vertex_config.vertex_set):
         tag = db_aware.vertex_dbname(vname) if db_aware is not None else vname
         fields = vertex_config.properties(vname)
-        string_fields = {f.name for f in fields if is_nebula_string_field(f)}
+        string_fields = {f.name for f in fields if is_nebula_string_property(f)}
         declared = (
             schema.db_profile.vertex_secondary_indexes(vname)
             if schema is not None
             else []
         )
-        identity = Index(fields=vertex_config.identity_fields(vname), unique=True)
+        identity = Index(fields=vertex_config.identity_properties(vname), unique=True)
         seen: set[tuple[str, ...]] = set()
         for idx in [identity, *declared]:
             key = tuple(str(f) for f in idx.fields)
@@ -189,8 +207,9 @@ def edge_index_specs(edges: list[Edge], schema: Schema | None) -> list[IndexSpec
         if schema is not None
         else None
     )
+    stored = _stored_edges(schema)
     for edge in edges:
-        rel = edge_type_name(edge)
+        rel = edge_type_name(edge, stored)
         indexes = (
             profile.edge_secondary_indexes(edge.edge_id) if profile is not None else []
         )
@@ -200,7 +219,16 @@ def edge_index_specs(edges: list[Edge], schema: Schema | None) -> list[IndexSpec
             if name in seen:
                 continue
             seen.add(name)
-            specs.append((rel, name, create_edge_index_ngql(name, rel, key)))
+            string_fields = {
+                f.name for f in edge.properties if is_nebula_string_property(f)
+            }
+            specs.append(
+                (
+                    rel,
+                    name,
+                    create_edge_index_ngql(name, rel, key, string_fields=string_fields),
+                )
+            )
     return specs
 
 
@@ -276,8 +304,16 @@ class NebulaConnection(Connection):
     # Internal helpers
     # ------------------------------------------------------------------
 
-    def _execute(self, statement: str) -> NebulaResultSet:
-        return self._adapter.execute(statement)
+    def _execute(
+        self, statement: str, params: BoundParams | None = None
+    ) -> NebulaResultSet:
+        if params is None or not params.values:
+            return self._adapter.execute(statement)
+        return self._adapter.execute(statement, params.values)
+
+    def _filter_params(self) -> BoundParams | None:
+        """Parameters for the filter values of one query; v5 binds none."""
+        return BoundParams(ExpressionFlavor.NGQL) if self.config.is_v3 else None
 
     def _use_space(self, space_name: str) -> None:
         self._adapter.use_space(space_name)
@@ -294,14 +330,14 @@ class NebulaConnection(Connection):
         ``UPSERT VERTEX`` fails until the storage cache is warm.
         """
         self._wait_until_dml(
-            f'FETCH PROP ON `{tag_name}` "__dml_check__" YIELD properties(vertex)',
+            f'FETCH PROP ON {ngql_name(tag_name)} "__dml_check__" YIELD properties(vertex)',
             f"tag '{tag_name}'",
         )
 
     def _wait_for_edge_dml_ready(self, edge_type: str) -> None:
         """Wait until DML operations are possible on an edge type."""
         self._wait_until_dml(
-            f'FETCH PROP ON `{edge_type}` "__src__"->"__dst__" YIELD properties(edge)',
+            f'FETCH PROP ON {ngql_name(edge_type)} "__src__"->"__dst__" YIELD properties(edge)',
             f"edge '{edge_type}'",
         )
 
@@ -329,12 +365,14 @@ class NebulaConnection(Connection):
             return
         logger.debug("DML ready for %s after %d attempt(s)", what, failed + 1)
 
-    def _render_filter(self, filters: Any, doc_name: str) -> str:
+    def _render_filter(
+        self, filters: Any, doc_name: str, params: BoundParams | None = None
+    ) -> str:
         if self.config.is_v3:
-            return render_filters_ngql(filters, doc_name)
+            return render_filters_ngql(filters, doc_name, params)
         return render_filters_cypher(filters, doc_name)
 
-    def _tag_field_names(self, tag_name: str) -> list[str]:
+    def _tag_property_names(self, tag_name: str) -> list[str]:
         """The fields of *tag_name*, described on first use and then cached.
 
         Described per tag rather than for the whole space at connect, so a
@@ -345,7 +383,7 @@ class NebulaConnection(Connection):
         if fields is not None:
             return fields
         try:
-            desc = self._adapter.execute(f"DESCRIBE TAG `{tag_name}`")
+            desc = self._adapter.execute(f"DESCRIBE TAG {ngql_name(tag_name)}")
         except Exception as e:
             # Warned once per tag and connection; a write per batch retries it.
             level = logging.DEBUG if tag_name in self._undescribed else logging.WARNING
@@ -363,13 +401,13 @@ class NebulaConnection(Connection):
         self._tag_fields[tag_name] = fields
         return fields
 
-    def _edge_field_names(self, edge_type: str) -> list[str] | None:
+    def _edge_property_names(self, edge_type: str) -> list[str] | None:
         """The fields of *edge_type*, cached; ``None`` when it cannot be described."""
         fields = self._edge_fields.get(edge_type)
         if fields is not None:
             return fields
         try:
-            desc = self._adapter.execute(f"DESCRIBE EDGE `{edge_type}`")
+            desc = self._adapter.execute(f"DESCRIBE EDGE {ngql_name(edge_type)}")
         except Exception as e:
             logger.warning(
                 "Could not describe edge type '%s' in space '%s': %s",
@@ -503,7 +541,7 @@ class NebulaConnection(Connection):
         assert_schema_supported(self.flavor, schema)
         tag = self._create_tags(schema)
         edge_type = self._create_edge_types(
-            list(schema.core_schema.edge_config.values())
+            list(schema.core_schema.edge_config.values()), schema
         )
         self._wait_until_writable(tag, edge_type)
 
@@ -539,13 +577,17 @@ class NebulaConnection(Connection):
             logger.debug("Created tag '%s' for vertex '%s'", tag, vname)
         return created
 
-    def _create_edge_types(self, edges: list[Edge]) -> str | None:
+    def _create_edge_types(
+        self, edges: list[Edge], schema: Schema | None = None
+    ) -> str | None:
         """Create one edge type per relation, with every field an edge of it has.
+
+        With *schema*, each under its stored relation name, as the writer writes it.
 
         Returns:
             One edge type created, to wait on; None when there is none.
         """
-        created = edge_types(edges)
+        created = edge_types(edges, schema)
         for rel, fields in created.items():
             self._execute(create_edge_type_ngql(rel, fields))
             logger.debug("Created edge type '%s'", rel)
@@ -617,7 +659,7 @@ class NebulaConnection(Connection):
         Raises:
             RuntimeError: The job never finished.
         """
-        listed = ", ".join(f"`{name}`" for name in names)
+        listed = ", ".join(f"{ngql_name(name)}" for name in names)
         self._run_job(f"REBUILD {kind} INDEX {listed}")
 
     # ------------------------------------------------------------------
@@ -699,7 +741,7 @@ class NebulaConnection(Connection):
                     for row in rs.rows_as_dicts():
                         tag = row.get("Name", row.get("name", ""))
                         if tag:
-                            self._execute(f"DROP TAG IF EXISTS `{tag}`")
+                            self._execute(f"DROP TAG IF EXISTS {ngql_name(tag)}")
                 except Exception as e:
                     logger.warning("Failed to drop tags during recreate: %s", e)
         elif not recreate and self._schema_has_artifacts():
@@ -755,9 +797,11 @@ class NebulaConnection(Connection):
                 )
         # IF NOT EXISTS throughout: on resume only what is missing is created.
         self.define_schema(schema)
-        for tag in tag_fields(schema):
+        for tag in tag_properties(schema):
             self._wait_for_dml_ready(tag)
-        for edge_type in edge_types(list(schema.core_schema.edge_config.values())):
+        for edge_type in edge_types(
+            list(schema.core_schema.edge_config.values()), schema
+        ):
             self._wait_for_edge_dml_ready(edge_type)
         return BulkPlan()
 
@@ -768,7 +812,7 @@ class NebulaConnection(Connection):
     def bulk_write_vertices(self, schema: Schema, chunk: BulkVertexChunk) -> None:
         """``INSERT VERTEX`` the chunk; an insert overwrites, so a replay is harmless."""
         self._use_schema_space(schema)
-        columns = tag_fields(schema).get(chunk.class_name)
+        columns = tag_properties(schema).get(chunk.class_name)
         if columns is None:
             raise ValueError(
                 f"vertex chunk {chunk.chunk_id}: no tag {chunk.class_name!r}"
@@ -791,7 +835,9 @@ class NebulaConnection(Connection):
         if relation is None:
             raise ValueError(f"edge chunk {chunk.chunk_id} has no relation name")
         self._use_schema_space(schema)
-        fields = edge_types(list(schema.core_schema.edge_config.values())).get(relation)
+        fields = edge_types(list(schema.core_schema.edge_config.values()), schema).get(
+            relation
+        )
         if fields is None:
             raise ValueError(f"edge chunk {chunk.chunk_id}: no edge type {relation!r}")
         edges: list[EdgeRow] = [
@@ -876,16 +922,17 @@ class NebulaConnection(Connection):
         for row in self._execute("SHOW STATS").rows_as_dicts():
             kind = str(row.get("Type", "")).lower()
             stats[(kind, str(row.get("Name", "")))] = int(row.get("Count") or 0)
-        vertices = {tag: stats.get(("tag", tag), 0) for tag in tag_fields(schema)}
+        vertices = {tag: stats.get(("tag", tag), 0) for tag in tag_properties(schema)}
         db_aware = schema.resolve_db_aware(DBType.NEBULA).vertex_config
         pairs: dict[str, list[StoredEdgeId]] = {}
+        stored_edges = _stored_edges(schema)
         for edge in schema.core_schema.edge_config.values():
             stored = (
                 db_aware.vertex_dbname(edge.source),
                 edge.relation,
                 db_aware.vertex_dbname(edge.target),
             )
-            joined = pairs.setdefault(edge_type_name(edge), [])
+            joined = pairs.setdefault(edge_type_name(edge, stored_edges), [])
             if stored not in joined:
                 joined.append(stored)
         edges: dict[StoredEdgeId, int] = {}
@@ -895,7 +942,7 @@ class NebulaConnection(Connection):
                 continue
             for source, relation, target in stored_ids:
                 rows = self._execute(
-                    f"MATCH (:`{source}`)-[e:`{edge_type}`]->(:`{target}`) "
+                    f"MATCH (:{ngql_name(source)})-[e:{ngql_name(edge_type)}]->(:{ngql_name(target)}) "
                     "RETURN count(e) AS n"
                 ).rows_as_dicts()
                 edges[(source, relation, target)] = int(rows[0]["n"]) if rows else 0
@@ -911,7 +958,7 @@ class NebulaConnection(Connection):
             vname = vc.vertex_dbname(vertex)
             try:
                 self._execute(
-                    f"LOOKUP ON `{vname}` YIELD id(vertex) AS vid "
+                    f"LOOKUP ON {ngql_name(vname)} YIELD id(vertex) AS vid "
                     f"| DELETE VERTEX $-.vid"
                 )
             except Exception as e:
@@ -931,7 +978,7 @@ class NebulaConnection(Connection):
 
         for vt in vertex_types:
             try:
-                self._execute(f"DROP TAG IF EXISTS `{vt}`")
+                self._execute(f"DROP TAG IF EXISTS {ngql_name(vt)}")
             except Exception as e:
                 logger.warning("Failed to drop tag '%s': %s", vt, e)
 
@@ -963,7 +1010,7 @@ class NebulaConnection(Connection):
             return
         match = list(match_keys)
         rows = fold_rows((make_vid(class_name, doc, match), doc) for doc in docs)
-        fields = self._tag_field_names(class_name)
+        fields = self._tag_property_names(class_name)
         # An undescribed tag has unknown fields: an INSERT could null stored ones.
         complete = (
             [(vid, doc) for vid, doc in rows.items() if all(f in doc for f in fields)]
@@ -1029,7 +1076,7 @@ class NebulaConnection(Connection):
         if opts.dry or not rows:
             return
 
-        fields = self._edge_field_names(relation_name)
+        fields = self._edge_property_names(relation_name)
         if fields is None:
             # Undescribed: the type's fields are unknown, so write what is given.
             fields = sorted({k for props in rows.values() for k in props})
@@ -1122,15 +1169,16 @@ class NebulaConnection(Connection):
         timeout_s: float | None = None,
         **kwargs: Any,
     ) -> list[dict[str, Any]]:
+        params = self._filter_params()
         if self.config.is_v3:
-            doc_name = f"v.`{class_name}`"
-            fc = self._render_filter(filters, doc_name)
+            doc_name = f"v.{ngql_name(class_name)}"
+            fc = self._render_filter(filters, doc_name, params)
             q = fetch_docs_ngql(class_name, fc, limit, return_keys)
         else:
             fc = self._render_filter(filters, "v")
             q = fetch_docs_gql(class_name, fc, limit, return_keys)
 
-        rs = self._execute(q)
+        rs = self._execute(q, params)
         rows = rs.rows_as_dicts()
 
         if return_keys:
@@ -1160,7 +1208,7 @@ class NebulaConnection(Connection):
         """Every vertex of a tag, as its properties; needs a tag index on it."""
         lim = f" LIMIT {int(limit)}" if limit is not None else ""
         rows = self._execute(
-            f"MATCH (v:`{class_name}`) RETURN properties(v) AS props{lim}"
+            f"MATCH (v:{ngql_name(class_name)}) RETURN properties(v) AS props{lim}"
         ).rows_as_dicts()
         return [dict(row["props"] or {}) for row in rows]
 
@@ -1176,10 +1224,10 @@ class NebulaConnection(Connection):
         collection_name: str | None = None,
     ) -> list[list[dict[str, Any]]]:
         """Every edge between two tags, as ``[source, target, properties]``."""
-        rel = f"[e:`{relation_name}`]" if relation_name else "[e]"
+        rel = f"[e:{ngql_name(relation_name)}]" if relation_name else "[e]"
         lim = f" LIMIT {int(limit)}" if limit is not None else ""
         rows = self._execute(
-            f"MATCH (a:`{source_class}`)-{rel}->(b:`{target_class}`) "
+            f"MATCH (a:{ngql_name(source_class)})-{rel}->(b:{ngql_name(target_class)}) "
             f"RETURN properties(a) AS s, properties(b) AS t, properties(e) AS p{lim}"
         ).rows_as_dicts()
         return [
@@ -1189,21 +1237,21 @@ class NebulaConnection(Connection):
 
     def _describe_properties(
         self, kind: str, name: str
-    ) -> tuple[list[str], dict[str, FieldType]]:
+    ) -> tuple[list[str], dict[str, PropertyType]]:
         """Read a tag's or edge type's declared columns via ``DESCRIBE``."""
         try:
-            rows = self._execute(f"DESCRIBE {kind} `{name}`").rows_as_dicts()
+            rows = self._execute(f"DESCRIBE {kind} {ngql_name(name)}").rows_as_dicts()
         except Exception:
             logger.debug("DESCRIBE %s `%s` failed", kind, name, exc_info=True)
             return [], {}
         properties: list[str] = []
-        types: dict[str, FieldType] = {}
+        types: dict[str, PropertyType] = {}
         for row in rows:
             field = row.get("Field") or row.get("field")
             if not field:
                 continue
             properties.append(field)
-            declared = field_type_from_nebula(row.get("Type") or row.get("type"))
+            declared = property_type_from_nebula(row.get("Type") or row.get("type"))
             if declared is not None:
                 types[field] = declared
         return properties, types
@@ -1220,7 +1268,7 @@ class NebulaConnection(Connection):
         what it would connect.
         """
         query = (
-            f"MATCH (a)-[e:`{edge_type}`]->(b) "
+            f"MATCH (a)-[e:{ngql_name(edge_type)}]->(b) "
             f"RETURN DISTINCT tags(a) AS s, tags(b) AS t LIMIT {int(sample_limit)}"
         )
         try:
@@ -1258,7 +1306,7 @@ class NebulaConnection(Connection):
             GraphIntrospectionResult,
             GraphSchemaInferencer,
             GraphVertexIntrospection,
-            infer_identity_fields,
+            infer_identity_properties,
         )
 
         resolved_name = (
@@ -1281,7 +1329,7 @@ class NebulaConnection(Connection):
                 GraphVertexIntrospection(
                     name=tag,
                     properties=properties,
-                    identity=infer_identity_fields(properties),
+                    identity=infer_identity_properties(properties),
                     property_types=types,
                 )
             )
@@ -1321,7 +1369,7 @@ class NebulaConnection(Connection):
         )
 
     def vertex_address(
-        self, doc: dict[str, Any], identity_fields: Sequence[str]
+        self, doc: dict[str, Any], identity_properties: Sequence[str]
     ) -> str | None:
         """Every identity value joined as the write path joins them, without the tag.
 
@@ -1330,10 +1378,36 @@ class NebulaConnection(Connection):
         field alone — a VID that exists nowhere, so every edge query anchored
         on it returns empty instead of raising.
         """
-        keys = list(identity_fields)
+        keys = list(identity_properties)
         if not keys or any(doc.get(k) is None for k in keys):
             return None
         return vertex_key(doc, keys)
+
+    def fetch_vertices_at(
+        self,
+        class_name: str,
+        identity_properties: Sequence[str],
+        addresses: Sequence[str],
+        **kwargs: Any,
+    ) -> list[dict[str, Any]]:
+        """The vertices of *class_name* at *addresses*, in one ``FETCH PROP`` over their VIDs.
+
+        An address is a VID without its tag (:meth:`vertex_address`), so a
+        composite identity is matched on every field, not on its first one.
+        """
+        if not identity_properties or not addresses:
+            return []
+        vids = ", ".join(
+            f'"{escape_nebula_string(tag_vid(class_name, address))}"'
+            for address in dict.fromkeys(addresses)
+        )
+        rows = self._execute(
+            f"FETCH PROP ON {ngql_name(class_name)} {vids} "
+            f"YIELD properties(vertex) AS props"
+        ).rows_as_dicts()
+        return [
+            dict(row["props"]) for row in rows if isinstance(row.get("props"), dict)
+        ]
 
     def fetch_edges(
         self,
@@ -1360,13 +1434,16 @@ class NebulaConnection(Connection):
         asked for.
         """
         fc = ""
+        params = self._filter_params()
         if filters is not None:
             if not isinstance(filters, FilterExpression):
                 ff = FilterExpression.from_dict(filters)
             else:
                 ff = filters
             # Joined with the far-end predicate by AND in the query builder.
-            fc = render_conjunct(ff, doc_name="e", kind=self._expression_flavor())
+            fc = render_conjunct(
+                ff, doc_name="e", kind=self._expression_flavor(), params=params
+            )
 
         q = fetch_edges_ngql(
             from_type,
@@ -1379,7 +1456,7 @@ class NebulaConnection(Connection):
             limit=limit,
             direction=direction,
         )
-        rs = self._execute(q)
+        rs = self._execute(q, params)
         rows = rs.rows_as_dicts()
 
         result: list[dict[str, Any]] = []
@@ -1415,7 +1492,7 @@ class NebulaConnection(Connection):
             vid = make_vid(class_name, doc, match_keys)
             try:
                 rs = self._execute(
-                    f'FETCH PROP ON `{class_name}` "{escape_nebula_string(vid)}" '
+                    f'FETCH PROP ON {ngql_name(class_name)} "{escape_nebula_string(vid)}" '
                     f"YIELD properties(vertex) AS props"
                 )
                 rows = rs.rows_as_dicts()
@@ -1479,14 +1556,15 @@ class NebulaConnection(Connection):
             ValueError: If *aggregated_field* is missing where it is required.
         """
         function = check_aggregation(aggregation_function, aggregated_field)
+        params = self._filter_params()
         if self.config.is_v3:
-            fc = self._render_filter(filters, f"v.`{class_name}`")
+            fc = self._render_filter(filters, f"v.{ngql_name(class_name)}", params)
             q = aggregate_ngql(class_name, function, discriminant, aggregated_field, fc)
         else:
             fc = self._render_filter(filters, "v")
             q = aggregate_gql(class_name, function, discriminant, aggregated_field, fc)
 
-        rows = self._execute(q).rows_as_dicts()
+        rows = self._execute(q, params).rows_as_dicts()
         return aggregation_result(
             function,
             [(row.get(KEY), row[VALUE]) for row in rows],

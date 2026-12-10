@@ -98,10 +98,12 @@ class DescendActor(Actor):
 
         inferred_vertices: list[str] = []
         for vertex_name in sorted(init_ctx.vertex_config.vertex_set):
-            identity_fields = {
-                f for f in init_ctx.vertex_config.identity_fields(vertex_name)
+            identity_properties = {
+                f for f in init_ctx.vertex_config.identity_properties(vertex_name)
             }
-            if identity_fields and identity_fields.issubset(transform_output_fields):
+            if identity_properties and identity_properties.issubset(
+                transform_output_fields
+            ):
                 inferred_vertices.append(vertex_name)
 
         if not inferred_vertices:

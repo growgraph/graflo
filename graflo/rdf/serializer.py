@@ -26,7 +26,7 @@ from graflo.architecture.contract.ingestion.transform import (
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types import EdgeId
 from graflo.architecture.schema.edge import Edge
-from graflo.architecture.schema.vertex import Field, Vertex
+from graflo.architecture.schema.vertex import Property, Vertex
 from graflo.rdf import namespace as ns
 from graflo.rdf.utils import (
     actor_step_class,
@@ -247,7 +247,7 @@ class ManifestRdfSerializer:
             graph.add((vertex_uri, ns.vertexPayload, json_literal(payload)))
 
         for index, field in enumerate(vertex.properties):
-            self._emit_field(graph, vertex_uri, field, index)
+            self._emit_property(graph, vertex_uri, field, index)
 
     def _emit_identity_funnel(
         self, graph: Graph, vertex_uri: URIRef, funnel: Any
@@ -256,7 +256,7 @@ class ManifestRdfSerializer:
 
         Branch order decides which key a document gets, so it must survive the
         round-trip: ``gf:artifactIndex`` carries it, exactly as it does for
-        identity field chains.
+        identity property chains.
         """
         funnel_node = BNode()
         graph.add((vertex_uri, ns.hasIdentityFunnel, funnel_node))
@@ -360,20 +360,20 @@ class ManifestRdfSerializer:
             add_literal(graph, identity_node, ns.artifactIndex, index)
             add_literal(graph, identity_node, ns.identityName, name)
 
-    def _emit_field(
+    def _emit_property(
         self,
         graph: Graph,
         owner_uri: URIRef,
-        field: Field | str,
+        field: Property | str,
         index: int,
     ) -> None:
         if isinstance(field, str):
-            field_obj = Field(name=field)
+            field_obj = Property(name=field)
         else:
             field_obj = field
         field_uri = URIRef(join_uri(str(owner_uri), "field", field_obj.name))
-        graph.add((owner_uri, ns.hasField, field_uri))
-        graph.add((field_uri, RDF.type, ns.Field))
+        graph.add((owner_uri, ns.hasProperty, field_uri))
+        graph.add((field_uri, RDF.type, ns.Property))
         add_literal(graph, field_uri, ns.artifactIndex, index)
         add_literal(graph, field_uri, ns.name, field_obj.name)
         add_literal(graph, field_uri, ns.description, field_obj.description)
@@ -382,7 +382,7 @@ class ManifestRdfSerializer:
             add_enum_individual(
                 graph,
                 field_uri,
-                ns.fieldType,
+                ns.propertyType,
                 str(field_obj.type),
                 ns.ENUM_REGISTRIES["field_type"],
             )
@@ -398,24 +398,24 @@ class ManifestRdfSerializer:
             )
         # Emitted only when not the default, as `directed` is.
         if field_obj.reserved:
-            add_literal(graph, field_uri, ns.fieldReserved, True)
+            add_literal(graph, field_uri, ns.propertyReserved, True)
         if field_obj.merge != "replace":
-            add_literal(graph, field_uri, ns.fieldMergeMode, field_obj.merge)
+            add_literal(graph, field_uri, ns.propertyMergeMode, field_obj.merge)
         if field_obj.set_by != "stamp":
-            add_literal(graph, field_uri, ns.fieldSetBy, field_obj.set_by)
+            add_literal(graph, field_uri, ns.propertySetBy, field_obj.set_by)
         self._emit_match(graph, field_uri, field_obj)
         if field_obj.derived is not None:
             add_literal(graph, field_uri, ns.derivedSource, field_obj.derived.source)
             add_literal(graph, field_uri, ns.derivedForm, field_obj.derived.form)
 
-    def _emit_match(self, graph: Graph, field_uri: URIRef, field_obj: Field) -> None:
+    def _emit_match(self, graph: Graph, field_uri: URIRef, field_obj: Property) -> None:
         """Emit a field's ``match`` as a node of its own, so an empty one survives."""
         match = field_obj.match
         if match is None:
             return
         match_uri = URIRef(join_uri(str(field_uri), "match"))
-        graph.add((field_uri, ns.fieldMatch, match_uri))
-        graph.add((match_uri, RDF.type, ns.FieldMatch))
+        graph.add((field_uri, ns.propertyMatch, match_uri))
+        graph.add((match_uri, RDF.type, ns.PropertyMatch))
         add_literal(graph, match_uri, ns.matchNormalizer, match.normalizer)
         if match.parts is not None:
             split = match.parts.split
@@ -477,7 +477,7 @@ class ManifestRdfSerializer:
             add_literal(graph, edge_uri, ns.edgeBy, edge.by)
 
         for index, field in enumerate(edge.properties):
-            self._emit_field(graph, edge_uri, field, index)
+            self._emit_property(graph, edge_uri, field, index)
 
     def _emit_database_profile(
         self,
@@ -583,7 +583,7 @@ class ManifestRdfSerializer:
             index.exclude_edge_endpoints,
         )
         for field in index.fields:
-            add_literal(graph, index_uri, ns.indexField, field)
+            add_literal(graph, index_uri, ns.indexProperty, field)
 
     def _emit_ingestion_model(
         self,

@@ -278,7 +278,7 @@ def prepare_inference_samples(
 
 
 class IdentityInferencer:
-    """Infer vertex identity fields from flat record samples."""
+    """Infer vertex identity properties from flat record samples."""
 
     def __init__(
         self,
@@ -386,7 +386,7 @@ def apply_identity_inference_to_vertices(
     samples_by_name: dict[str, list[dict]],
     config: IdentityInferenceConfig | None = None,
 ) -> tuple[list[Vertex], dict[str, IdentityInferenceResult]]:
-    """Infer and apply identity fields for each vertex type (immutable copy)."""
+    """Infer and apply identity properties for each vertex type (immutable copy)."""
     inferencer = IdentityInferencer(config=config or IdentityInferenceConfig())
     updated_vertices: list[Vertex] = []
     results: dict[str, IdentityInferenceResult] = {}

@@ -9,7 +9,7 @@ form discriminated on ``type``. Authoring shorthands that graflo also reads on
 input (a bare string for a field, ``graph`` for ``core_schema``) are not part
 of the schema.
 
-JSON Schema covers shape only: cross-references (an identity field that exists,
+JSON Schema covers shape only: cross-references (an identity property that exists,
 an edge whose endpoints are declared) are checked by
 :meth:`GraphManifest.finish_init`.
 """

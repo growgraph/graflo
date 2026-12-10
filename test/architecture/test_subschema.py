@@ -9,7 +9,7 @@ from graflo.architecture.schema.core import CoreSchema
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.metadata import GraphMetadata
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
 
 UNBOUNDED = Budget(max_elements=None, max_tokens=None)
 
@@ -21,7 +21,7 @@ def wide_schema():
     vertices = [
         Vertex(
             name=f"v{i:02d}",
-            properties=[Field(name=f"p{j}", type="string") for j in range(8)],
+            properties=[Property(name=f"p{j}", type="string") for j in range(8)],
             identity=["p0"],
         )
         for i in range(size)
@@ -138,7 +138,7 @@ def test_identity_fields_survive_property_elision(context_schema):
 def test_protected_names_cover_every_identity_flavour():
     vertex = Vertex(
         name="thing",
-        properties=[Field(name=n, type="string") for n in ("a", "b", "c", "d")],
+        properties=[Property(name=n, type="string") for n in ("a", "b", "c", "d")],
         identity=["a"],
         secondary_identities=[{"name": "alt", "fields": ["b"]}],
         hash_identity_properties=["c"],
@@ -246,7 +246,9 @@ def _star_with_linked_seeds() -> Schema:
     """Seeds ``a`` and ``b`` share an edge; ``a`` has many one-hop neighbours."""
     names = ["a", "b", *(f"n{i}" for i in range(6))]
     vertices = [
-        Vertex(name=name, properties=[Field(name="id", type="string")], identity=["id"])
+        Vertex(
+            name=name, properties=[Property(name="id", type="string")], identity=["id"]
+        )
         for name in names
     ]
     edges = [Edge(source="a", target="b", relation="link")]
@@ -299,8 +301,10 @@ def test_a_neighbour_is_admitted_with_the_edge_that_joins_it():
 
 
 def _zoned_schema() -> Schema:
-    def zones() -> Field:
-        return Field(name="access_zones", type="LIST", item_type="INT", reserved=True)
+    def zones() -> Property:
+        return Property(
+            name="access_zones", type="LIST", item_type="INT", reserved=True
+        )
 
     return Schema(
         metadata=GraphMetadata(name="zoned", version="1.0.0"),
@@ -309,7 +313,11 @@ def _zoned_schema() -> Schema:
                 vertices=[
                     Vertex(
                         name=name,
-                        properties=[Field(name="key"), Field(name="note"), zones()],
+                        properties=[
+                            Property(name="key"),
+                            Property(name="note"),
+                            zones(),
+                        ],
                         identity=["key"],
                     )
                     for name in ("a", "b")

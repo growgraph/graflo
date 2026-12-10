@@ -20,9 +20,9 @@ from ..footprint import (
     Slot,
     _reads_nothing,
     _whole_manifest_writes,
-    edge_field_slot,
+    edge_property_slot,
     edge_slot,
-    field_slot,
+    property_slot,
     relation_slot,
     resource_slot,
     vertex_slot,
@@ -193,20 +193,20 @@ def _profile_names(profile: Any) -> set[Slot]:
     """The vertex, field, edge and relation slots a database profile names."""
     names: set[Slot] = {vertex_slot(vertex) for vertex in profile.vertex_storage_names}
     for vertex, renames in profile.vertex_property_names.items():
-        names |= {vertex_slot(vertex)} | {field_slot(vertex, f) for f in renames}
+        names |= {vertex_slot(vertex)} | {property_slot(vertex, f) for f in renames}
     for vertex, indexes in profile.vertex_indexes.items():
         names.add(vertex_slot(vertex))
-        names |= {field_slot(vertex, f) for index in indexes for f in index.fields}
+        names |= {property_slot(vertex, f) for index in indexes for f in index.fields}
     for spec in profile.edge_specs:
         edge = (spec.source, spec.target, spec.relation)
         fields = {f for index in spec.indexes for f in index.fields}
         fields |= set(spec.property_names)
         names |= {edge_slot(*edge), vertex_slot(spec.source), vertex_slot(spec.target)}
-        names |= {(*edge_field_slot(*edge), f) for f in fields}
+        names |= {(*edge_property_slot(*edge), f) for f in fields}
     defaults = profile.default_property_values
     if defaults is not None:
         for vertex, values in defaults.vertices.items():
-            names |= {vertex_slot(vertex)} | {field_slot(vertex, f) for f in values}
+            names |= {vertex_slot(vertex)} | {property_slot(vertex, f) for f in values}
         for entry in defaults.edges:
             edge = (entry.source, entry.target, entry.relation)
             names |= {
@@ -214,7 +214,7 @@ def _profile_names(profile: Any) -> set[Slot]:
                 vertex_slot(entry.source),
                 vertex_slot(entry.target),
             }
-            names |= {(*edge_field_slot(*edge), f) for f in entry.values}
+            names |= {(*edge_property_slot(*edge), f) for f in entry.values}
     names |= {relation_slot(relation) for relation in profile.native_inverses}
     return names
 

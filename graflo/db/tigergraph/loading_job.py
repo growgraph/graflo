@@ -26,9 +26,9 @@ from pydantic import BaseModel, ConfigDict
 
 from graflo.architecture.schema import Schema
 from graflo.db.bulk import StoredEdgeId
-from graflo.db.field_type_support import tigergraph_type_for_field
+from graflo.db.property_type_support import tigergraph_type_for_property
 from graflo.db.tigergraph.ddl_utils import (
-    edge_identity_discriminator_fields,
+    edge_identity_discriminator_properties,
     tigergraph_ddl_edge_projection,
 )
 from graflo.db.tigergraph.document_utils import extract_id
@@ -163,8 +163,8 @@ def loading_job(schema: Schema, graph: str) -> LoadingJob:
 
     vertices: list[VertexLoad] = []
     for vertex in schema.core_schema.vertex_config.vertices:
-        types = {f.name: tigergraph_type_for_field(f) for f in vertex.properties}
-        identity = list(vc.identity_fields(vertex.name))
+        types = {f.name: tigergraph_type_for_property(f) for f in vertex.properties}
+        identity = list(vc.identity_properties(vertex.name))
         names = [f.name for f in vertex.properties]
         if len(identity) == 1:
             # PRIMARY_ID (or a single PRIMARY KEY attribute) is declared first.
@@ -192,8 +192,8 @@ def loading_job(schema: Schema, graph: str) -> LoadingJob:
     for type_name, members in by_type.items():
         ddl_edges = [tigergraph_ddl_edge_projection(e, ec) for e, _ in members]
         attributes = SchemaDdlBuilder._edge_type_attributes(ddl_edges, type_name)
-        types = {f.name: tigergraph_type_for_field(f) for f in attributes}
-        discriminators = sorted(edge_identity_discriminator_fields(ddl_edges[0]))
+        types = {f.name: tigergraph_type_for_property(f) for f in attributes}
+        discriminators = sorted(edge_identity_discriminator_properties(ddl_edges[0]))
         columns = tuple(
             LoadColumn(name=n, gsql_type=types.get(n, "STRING"))
             for n in [

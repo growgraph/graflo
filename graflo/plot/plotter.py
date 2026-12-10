@@ -81,7 +81,7 @@ class AuxNodeType(BaseEnum):
     Attributes:
         EXTERNAL_CLASS: A superclass outside the schema, named by its IRI.
         FIELD: A field that is not part of the identity.
-        FIELD_DEFINITION: An identity field.
+        FIELD_DEFINITION: An identity property.
         RESOURCE: A resource.
         TRANSFORM: A transform.
         VERTEX: A vertex type.
@@ -96,8 +96,8 @@ class AuxNodeType(BaseEnum):
 
 
 #: Shape, fill and border of each node type; one meaning per colour in every
-#: figure. Vertex types are brand blue, identity fields orange, resources the
-#: data purple, other fields and transforms neutral. An identity field is a
+#: figure. Vertex types are brand blue, identity properties orange, resources the
+#: data purple, other properties and transforms neutral. An identity property is a
 #: square box and any other field a rounded one, so they differ without colour.
 NODE_STYLE_BY_TYPE: dict[AuxNodeType, dict[str, str]] = {
     AuxNodeType.VERTEX: {"shape": "ellipse", "fillcolor": _BRAND_200, "color": _BRAND},
@@ -135,7 +135,7 @@ NODE_STYLE_BY_TYPE: dict[AuxNodeType, dict[str, str]] = {
 NODE_LEGEND_BY_TYPE = {
     AuxNodeType.VERTEX: "vertex type",
     AuxNodeType.RESOURCE: "resource",
-    AuxNodeType.FIELD_DEFINITION: "identity field",
+    AuxNodeType.FIELD_DEFINITION: "identity property",
     AuxNodeType.FIELD: "field",
     AuxNodeType.TRANSFORM: "transform",
     AuxNodeType.EXTERNAL_CLASS: "class outside the schema",
@@ -337,7 +337,7 @@ def get_auxnode_id(
     Args:
         ntype: Type of the auxiliary node
         label: Whether to generate a label instead of an ID
-        vfield: Whether this is a vertex field
+        vfield: Whether this is a vertex property
         **kwargs: Additional parameters for node identification
 
     Returns:
@@ -902,7 +902,7 @@ class ManifestPlotter:
         return levels
 
     def plot_fields(self) -> None:
-        """Draw each vertex type with its fields, its identity fields boxed.
+        """Draw each vertex type with its fields, its identity properties boxed.
 
         One figure, or one file per vertex type (``fields.<vertex>``) when the
         schema has more than :data:`FIELDS_SPLIT_FROM_NODES` vertex types and
@@ -931,7 +931,7 @@ class ManifestPlotter:
 
         kwargs: dict[str, Any] = {"vfield": True}
         for k in vertex_types:
-            index_fields = vconf.identity_fields(k)
+            index_fields = vconf.identity_properties(k)
             fields = vconf.property_names(k)
             kwargs["vertex"] = k
             nodes_collection = [
@@ -982,7 +982,7 @@ class ManifestPlotter:
                     field=item,
                     vfield=True,
                 )
-                for item in vconf.identity_fields(k)
+                for item in vconf.identity_properties(k)
             ]
             ag.add_subgraph(
                 level_index,

@@ -6,7 +6,7 @@ entity. :func:`key_contract` states that for a :class:`Vertex`:
 
 | ``source`` | graflo declaration | Primary key comes from |
 |---|---|---|
-| ``stated`` | ``identity`` | the identity fields themselves |
+| ``stated`` | ``identity`` | the identity properties themselves |
 | ``derived`` | ``hash_identity_properties``, ``identity_funnel`` | a digest of source fields |
 | ``minted`` | ``assigned``, ``blank`` | GraFlo: a UUID (``assigned``) or a key derived from the record (``blank``); never from a producer |
 
@@ -45,8 +45,8 @@ class KeyContract(ConfigBaseModel):
 
     vertex: str
     source: KeySource
-    identity_fields: tuple[str, ...] = Field(
-        description="Stored primary identity fields (``id`` for a derived key)."
+    identity_properties: tuple[str, ...] = Field(
+        description="Stored primary identity properties (``id`` for a derived key)."
     )
     keys: tuple[KeySet, ...] = Field(
         default=(),
@@ -57,7 +57,7 @@ class KeyContract(ConfigBaseModel):
     )
 
     @property
-    def key_fields(self) -> frozenset[str]:
+    def key_properties(self) -> frozenset[str]:
         """Every field that takes part in a primary or alternate key."""
         return frozenset(
             f for key in (*self.keys, *self.alternates) for f in key.fields
@@ -106,7 +106,7 @@ def key_contract(vertex: Vertex) -> KeyContract:
         return KeyContract(
             vertex=vertex.name,
             source="minted",
-            identity_fields=identity,
+            identity_properties=identity,
             alternates=alternates,
         )
     if mode == "hash":
@@ -122,14 +122,14 @@ def key_contract(vertex: Vertex) -> KeyContract:
         return KeyContract(
             vertex=vertex.name,
             source="derived",
-            identity_fields=identity,
+            identity_properties=identity,
             keys=keys,
             alternates=alternates,
         )
     return KeyContract(
         vertex=vertex.name,
         source="stated",
-        identity_fields=identity,
+        identity_properties=identity,
         keys=(KeySet(name="identity", fields=identity),),
         alternates=alternates,
     )
@@ -150,7 +150,7 @@ def key_status(contract: KeyContract, values: Mapping[str, Any]) -> KeyStatus:
     missing = tuple(f for f in nearest.fields if _empty(values.get(f)))
     if alternates:
         return KeyStatus(state="alternate", alternates=alternates, missing=missing)
-    stated = any(not _empty(values.get(f)) for f in contract.key_fields)
+    stated = any(not _empty(values.get(f)) for f in contract.key_properties)
     return KeyStatus(state="partial" if stated else "none", missing=missing)
 
 
@@ -168,5 +168,5 @@ def primary_identity(
         return None
     if contract.source == "derived":
         digest = compute_vertex_identity(values, vertex)
-        return None if digest is None else {contract.identity_fields[0]: digest}
-    return {f: values[f] for f in contract.identity_fields}
+        return None if digest is None else {contract.identity_properties[0]: digest}
+    return {f: values[f] for f in contract.identity_properties}

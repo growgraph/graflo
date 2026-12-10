@@ -15,7 +15,7 @@ from ..footprint import (
     Slot,
     _edge_triple_writes,
     _reads_profile,
-    field_slot,
+    property_slot,
     relation_slot,
     vertex_slot,
 )
@@ -49,7 +49,7 @@ def _remove_vertex_indexes_reads(
 ) -> set[Slot]:
     """The fields each index is on: removing one of them rewrites the index."""
     return {
-        field_slot(vertex, field)
+        property_slot(vertex, field)
         for vertex, indexes in op.indexes.items()
         for fields in indexes
         for field in fields
@@ -79,7 +79,7 @@ def _add_vertex_indexes_reads(
     reads: set[Slot] = set()
     for vertex, indexes in op.indexes.items():
         for index in indexes:
-            reads |= {field_slot(vertex, field) for field in index.fields}
+            reads |= {property_slot(vertex, field) for field in index.fields}
     return reads
 
 

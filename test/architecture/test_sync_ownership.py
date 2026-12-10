@@ -152,12 +152,12 @@ def test_an_owned_edge_is_declared_and_written_by_its_owner() -> None:
 def test_an_edge_away_from_the_owned_type_names_its_owner_field() -> None:
     config = copy.deepcopy(MANIFEST)
     del _works(config)["sync"]["edges"][2]["owner_field"]
-    _refused(config, "touches no 'Work'; name the identity field")
+    _refused(config, "touches no 'Work'; name the identity property")
 
     config = copy.deepcopy(MANIFEST)
     edge = config["schema"]["core_schema"]["edge_config"]["edges"][2]
     edge["identities"] = [["source", "target", "relation"]]
-    _refused(config, "owner_field 'work' .* is not an identity field")
+    _refused(config, "owner_field 'work' .* is not an identity property")
 
 
 def test_an_edge_touching_the_owned_type_takes_no_owner_field() -> None:

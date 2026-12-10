@@ -26,7 +26,7 @@ from graflo.architecture.refusal import WriteRefusal
 from graflo.architecture.schema import Schema, SchemaDBAware
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.physical_keys import PhysicalKeys
-from graflo.architecture.schema.vertex import field_type_value, is_list_field_type
+from graflo.architecture.schema.vertex import is_list_property_type, property_type_value
 from graflo.connections.onto import DBConfig
 from graflo.db.conn import Connection, ConnectionCapability
 from graflo.db.guard import check_guard_coverage
@@ -43,15 +43,16 @@ from graflo.hq.write_prepare import (
     StoredEdges,
     StoredVertices,
     WriteContext,
-    derive_vertex_fields,
-    edge_union_fields,
+    canonical_endpoint_order,
+    derive_vertex_properties,
+    edge_union_properties,
     mint_identities,
     mirror_default_identity,
     prepare_vertices,
     project_edge_docs,
     project_edges,
     project_vertices,
-    union_fields,
+    union_properties,
 )
 from graflo.onto import DBType, EndpointAmbiguityPolicy
 
@@ -108,23 +109,23 @@ async def _gather_settled(aws: Sequence[Coroutine[Any, Any, _T]]) -> list[_T]:
 
 
 def _weight_source_fields(weight: Weight) -> list[str]:
-    """Vertex fields a weight reads: ``fields`` then ``map`` keys, deduplicated."""
+    """Vertex properties a weight reads: ``fields`` then ``map`` keys, deduplicated."""
     return list(dict.fromkeys([*weight.fields, *weight.map]))
 
 
-def _weight_attributes(weight: Weight, doc: dict[str, Any]) -> dict[str, Any]:
-    """The edge attributes *weight* derives from one vertex document.
+def _weight_properties(weight: Weight, doc: dict[str, Any]) -> dict[str, Any]:
+    """The edge properties *weight* derives from one vertex document.
 
     Same projection as the pipeline's edge render: ``fields`` are written under
-    :meth:`Weight.cfield`, ``map`` entries under the attribute they name.
+    :meth:`Weight.cfield`, ``map`` entries under the property they name.
     """
-    attributes = {weight.cfield(k): doc[k] for k in weight.fields if k in doc}
-    attributes.update({q: doc[k] for k, q in weight.map.items() if k in doc})
-    return attributes
+    props = {weight.cfield(k): doc[k] for k in weight.fields if k in doc}
+    props.update({q: doc[k] for k, q in weight.map.items() if k in doc})
+    return props
 
 
 def _document_edges(item: dict[Any, list], edge: Edge) -> list[tuple]:
-    """The ``(source, target, attributes)`` triples of *edge* one document produced.
+    """The ``(source, target, properties)`` triples of *edge* one document produced.
 
     A document keys its edges by the relation it resolved, so an *edge* that
     names none covers every relation between its endpoints.
@@ -271,7 +272,7 @@ class DBWriter:
         """Push *gc* to the database (vertices, attached records, extra weights,
         then edges).
 
-        Every reserved field of every element written is set from *stamp*,
+        Every reserved property of every element written is set from *stamp*,
         whatever value a document carries.
 
         *guard* is a trusted read guard every write-time lookup must pass —
@@ -291,12 +292,12 @@ class DBWriter:
             per kind (empty when none): ``exclusive-conflict``, for edges of an
             ``exclusive`` edge whose source already holds another target;
             ``zone-relabel``, for attached records that match a vertex whose
-            ``merge: replace`` reserved field holds another value than the
+            ``merge: replace`` reserved property holds another value than the
             stamp's. Those elements are not written; everything else in *gc*
             is. Each is also added to :attr:`stats`.
 
         Raises:
-            ValueError: If an element of a type with a reserved field and
+            ValueError: If an element of a type with a reserved property and
                 *stamp* does not set it, or a ``merge: replace`` edge goes to a
                 target that can keep it single-valued neither by deleting nor
                 by folding; nothing is written then.
@@ -352,7 +353,7 @@ class DBWriter:
             return []
         if not copy_reserved:
             check_stamp(gc, self.schema, stamp)
-        refuse_reserved_attributes(gc, self.schema)
+        refuse_reserved_properties(gc, self.schema)
         self._check_union(gc, conn_conf)
         self._check_single_valued(gc, conn_conf)
         # A container that no resource produced (``migrate_graph`` writes an
@@ -371,8 +372,8 @@ class DBWriter:
         relabels = await self._attach_vertices(gc, conn_conf, guard=guard)
         if resource is not None:
             await self._enrich_extra_weights(gc, conn_conf, resource, guard=guard)
-        # Edges last: extra weights add attributes, and the stamp must win.
-        refuse_reserved_attributes(gc, self.schema)
+        # Edges last: extra weights add properties, and the stamp must win.
+        refuse_reserved_properties(gc, self.schema)
         if not copy_reserved:
             apply_stamp(gc, self.schema, stamp, vertices=False)
         relabel_refusal = (
@@ -393,7 +394,7 @@ class DBWriter:
     ) -> None:
         """Remove vertices of *vertex*, with every edge incident to them.
 
-        *key_docs* carry the vertex's identity fields, under logical names; a
+        *key_docs* carry the vertex's identity properties, under logical names; a
         document missing one removes nothing. A key the target derives (a
         digest, ArangoDB's ``_key``) is derived from them as a write derives
         it, so a document as written finds its vertex. Nothing is removed in a
@@ -407,7 +408,9 @@ class DBWriter:
             return
         vc = self._db_aware_for(conn_conf).vertex_config
         keys = self._keys_for(conn_conf)
-        match_keys = tuple(keys.vertex_fields(vertex, vc.identity_fields(vertex)))
+        match_keys = tuple(
+            keys.vertex_properties(vertex, vc.identity_properties(vertex))
+        )
         derived = [dict(doc) for doc in key_docs]
         mint_identities(self.context(conn_conf), vertex, derived)
         with ConnectionManager(connection_config=conn_conf) as db:
@@ -423,9 +426,9 @@ class DBWriter:
     ) -> None:
         """Remove the edges *edge_id* between the given ``(source, target)`` pairs.
 
-        Endpoints carry their vertices' identity fields, under logical names.
+        Endpoints carry their vertices' identity properties, under logical names.
         A relation read from the data is named in *edge_id*, as it is written.
-        Where the target stores such a relation as an edge attribute, every
+        Where the target stores such a relation as an edge property, every
         relation's edges between a pair go. Nothing is removed in a dry run.
 
         Raises:
@@ -446,8 +449,8 @@ class DBWriter:
         _, relation_name = project_edge_docs(
             self.context(conn_conf), [], edge_id[2], runtime
         )
-        source_keys = vc.identity_fields(edge.source)
-        target_keys = vc.identity_fields(edge.target)
+        source_keys = vc.identity_properties(edge.source)
+        target_keys = vc.identity_properties(edge.target)
         stored = [
             (keys.vertex_doc(edge.source, source), keys.vertex_doc(edge.target, target))
             for source, target in endpoints
@@ -458,8 +461,8 @@ class DBWriter:
                 vc.vertex_dbname(edge.target),
                 relation_name,
                 stored,
-                tuple(keys.vertex_fields(edge.source, source_keys)),
-                tuple(keys.vertex_fields(edge.target, target_keys)),
+                tuple(keys.vertex_properties(edge.source, source_keys)),
+                tuple(keys.vertex_properties(edge.target, target_keys)),
                 collection_name=runtime.storage_name(),
             )
 
@@ -495,12 +498,12 @@ class DBWriter:
         core = self.schema.core_schema
         for vertex in vertices:
             if field not in core.vertex_config.property_names(vertex):
-                raise ValueError(f"Vertex {vertex!r} declares no field {field!r}")
+                raise ValueError(f"Vertex {vertex!r} declares no property {field!r}")
         for edge_id in edges:
             if edge_id not in core.edge_config:
                 raise ValueError(f"Edge {edge_id} is not declared in the schema")
             if field not in core.edge_config.edge_for(edge_id).property_names:
-                raise ValueError(f"Edge {edge_id} declares no field {field!r}")
+                raise ValueError(f"Edge {edge_id} declares no property {field!r}")
         if self.dry:
             return
         schema_db = self._db_aware_for(conn_conf)
@@ -517,14 +520,14 @@ class DBWriter:
                     vc.vertex_dbname(edge.source),
                     vc.vertex_dbname(edge.target),
                     relation_name,
-                    keys.edge_fields(edge_id, [field])[0],
+                    keys.edge_properties(edge_id, [field])[0],
                     value,
                     collection_name=runtime.storage_name(),
                 )
             for vertex in vertices:
                 db.delete_scoped_vertices(
                     vc.vertex_dbname(vertex),
-                    keys.vertex_fields(vertex, [field])[0],
+                    keys.vertex_properties(vertex, [field])[0],
                     value,
                 )
 
@@ -534,18 +537,18 @@ class DBWriter:
         gc: GraphContainer,
         stamp: Mapping[str, Any],
     ) -> RelabelStats:
-        """Set the reserved fields of the stored elements named in *gc* to *stamp*.
+        """Set the reserved properties of the stored elements named in *gc* to *stamp*.
 
         A trusted write: the value replaces what is stored whatever the field's
         merge mode, so a ``merge: union`` label can shrink. Nothing else is
-        written. Vertices are named by their identity fields and edges by their
+        written. Vertices are named by their identity properties and edges by their
         endpoints' (other fields are ignored), under logical names; an element
         not stored is skipped, never created. Nothing is written in a dry run.
 
         Raises:
             ValueError: *gc* holds attached or linear rows, a type with no
-                reserved field, an undeclared edge, or a stamp that does not
-                set every reserved field it names; or a ``merge: union`` field
+                reserved property, an undeclared edge, or a stamp that does not
+                set every reserved property it names; or a ``merge: union`` field
                 on a target that cannot replace one (``supports_union_replace``);
                 or edges on a target that cannot read which are
                 stored. Nothing is written then.
@@ -564,7 +567,7 @@ class DBWriter:
         ]
         bare = sorted(owner for owner in named if owner not in owners)
         if bare:
-            raise ValueError(f"{bare} have no reserved field to relabel")
+            raise ValueError(f"{bare} have no reserved property to relabel")
         values = {
             owner: _stamp_values(fields, stamp, owner)
             for owner, fields in owners.items()
@@ -589,7 +592,7 @@ class DBWriter:
             for vcol, docs in gc.vertices.items():
                 if not docs:
                     continue
-                identity = list(vc_core.identity_fields(vcol))
+                identity = list(vc_core.identity_properties(vcol))
                 label = values[f"vertex {vcol!r}"]
                 unique: dict[KeyTuple, dict[str, Any]] = {}
                 for doc in docs:
@@ -632,8 +635,8 @@ class DBWriter:
                     )
                     if f not in label
                 ]
-                source_identity = list(vc_core.identity_fields(edge.source))
-                target_identity = list(vc_core.identity_fields(edge.target))
+                source_identity = list(vc_core.identity_properties(edge.source))
+                target_identity = list(vc_core.identity_properties(edge.target))
                 docs = [
                     (
                         {f: row[0][f] for f in source_identity if f in row[0]},
@@ -671,7 +674,7 @@ class DBWriter:
                 key = "-".join(str(part) for part in edge_id)
                 stats.skipped[key] = len(stored_edges.docs) - len(kept_rows)
                 if kept_rows:
-                    replaced = stored_edges.model_copy(update={"union_fields": ()})
+                    replaced = stored_edges.model_copy(update={"union_properties": ()})
                     for chunk in statements(kept_rows, conn_conf):
                         db.insert_edges_batch(
                             docs_edges=chunk,
@@ -698,20 +701,20 @@ class DBWriter:
         ``blank`` vertices keep the key the cast derived from their record
         (a document that comes without one gets a key from its own fields);
         ``natural`` vertices upsert directly on ``identity`` fields (one or many).
-        UUID-typed natural identity fields are validated when present.
+        UUID-typed natural identity properties are validated when present.
         """
         ctx = self.context(conn_conf)
         vc = ctx.db_aware.vertex_config
 
         def _prepare(vcol: str, data: list[dict]) -> StoredVertices:
             writable = prepare_vertices(ctx, vcol, data)
-            identity_fields = vc.identity_fields(vcol)
-            if identity_fields:
+            identity_properties = vc.identity_properties(vcol)
+            if identity_properties:
                 # One row per vertex per batch, later wins: a backend that
                 # replaces a row or refuses a second touch would otherwise lose
                 # or fail on the earlier document.
                 writable = fuse_doc_basis(
-                    writable, tuple(identity_fields), union_fields(ctx, vcol)
+                    writable, tuple(identity_properties), union_properties(ctx, vcol)
                 )
             return project_vertices(ctx, vcol, writable)
 
@@ -755,7 +758,7 @@ class DBWriter:
         on_edges = any(
             rows
             and (edge := core.edge_config.declared(edge_id)) is not None
-            and edge_union_fields(edge)
+            and edge_union_properties(edge)
             for edge_id, rows in gc.edges.items()
         )
         if on_vertices or on_edges:
@@ -783,9 +786,9 @@ class DBWriter:
                 as a union, rather than writing a replace in its place.
         """
         union_kw: dict[str, Any] = {}
-        if batch.union_fields:
+        if batch.union_properties:
             ConnectionManager.require(conn_conf, ConnectionCapability.UNION_MERGE)
-            union_kw["union_fields"] = batch.union_fields
+            union_kw["union_properties"] = batch.union_properties
         for docs in statements(batch.docs, conn_conf):
             db.upsert_docs_batch(
                 docs,
@@ -915,11 +918,11 @@ class DBWriter:
         vc = self._db_aware_for(conn_conf).vertex_config
         keys = self._keys_for(conn_conf)
         stats = AttachStats(documents=len(docs))
-        match_fields = vc.match_fields(vcol, selector)
-        identity_fields = vc.identity_fields(vcol)
+        match_properties = vc.match_properties(vcol, selector)
+        identity_properties = vc.identity_properties(vcol)
         # Resolution reads the database, so it runs on stored names.
-        match_keys = tuple(keys.vertex_fields(vcol, match_fields))
-        identity_keys = tuple(keys.vertex_fields(vcol, identity_fields))
+        match_keys = tuple(keys.vertex_properties(vcol, match_properties))
+        identity_keys = tuple(keys.vertex_properties(vcol, identity_properties))
         stored_docs = keys.vertex_docs(vcol, docs)
         # Replace-mode labels: a record carries the stamp's value (applied
         # before), and is written only where the vertex already holds it.
@@ -928,7 +931,7 @@ class DBWriter:
             for field in self.schema.core_schema.vertex_config.properties(vcol)
             if field.reserved and field.set_by == "stamp" and field.merge == "replace"
         ]
-        label_keys = tuple(keys.vertex_fields(vcol, labels))
+        label_keys = tuple(keys.vertex_properties(vcol, labels))
         refused: list[str] = []
 
         resolvable = [key_tuple(doc, match_keys) is not None for doc in stored_docs]
@@ -963,7 +966,7 @@ class DBWriter:
             selected = select_matches(
                 matches,
                 policy=policy,
-                identity_fields=identity_keys,
+                identity_properties=identity_keys,
                 describe=lambda count, doc=stored_docs[position]: (
                     f"Attached '{vcol}' record matched {count} vertices on "
                     f"{selector} {list(match_keys)}={key_tuple(doc, match_keys)}."
@@ -1009,7 +1012,9 @@ class DBWriter:
         # Records landing on one vertex become one row, later records winning:
         # a batch upsert may not touch the same row twice.
         ctx = self.context(conn_conf)
-        filled = fuse_doc_basis(filled, tuple(identity_fields), union_fields(ctx, vcol))
+        filled = fuse_doc_basis(
+            filled, tuple(identity_properties), union_properties(ctx, vcol)
+        )
         # Keyed as their owners were when written.
         mirror_default_identity(ctx, vcol, filled)
         return filled, stats, refused
@@ -1019,7 +1024,7 @@ class DBWriter:
     ) -> None:
         """Upsert one class's resolved attached rows on their primary identity."""
         ctx = self.context(conn_conf)
-        derive_vertex_fields(ctx, vcol, filled)
+        derive_vertex_properties(ctx, vcol, filled)
         self._upsert(db, project_vertices(ctx, vcol, filled), conn_conf)
 
     def _record_attach(self, vcol: str, selector: str, stats: AttachStats) -> None:
@@ -1048,10 +1053,10 @@ class DBWriter:
         *,
         guard: FilterExpression | None = None,
     ) -> None:
-        """Copy stored vertex fields onto the edges of the documents that name the vertex.
+        """Copy stored vertex properties onto the edges of the documents that name the vertex.
 
         For each ``extra_weights`` rule, the weight vertex a document produced
-        is read back from the database, and its fields become attributes of
+        is read back from the database, and its fields become properties of
         that document's edges. A document that produced several takes the first
         one the database holds; one that produced none, or none the database
         holds, keeps its edges as cast. A vertex *guard* hides is not read.
@@ -1113,8 +1118,8 @@ class DBWriter:
         resolved = db.resolve_vertices(
             vc.vertex_dbname(name),
             keys.vertex_docs(name, key_docs),
-            tuple(keys.vertex_fields(name, vc.identity_fields(name))),
-            tuple(keys.vertex_fields(name, source_fields)),
+            tuple(keys.vertex_properties(name, vc.identity_properties(name))),
+            tuple(keys.vertex_properties(name, source_fields)),
             **_guard_kwargs(guard),
         )
         for index in sorted(resolved):
@@ -1125,13 +1130,13 @@ class DBWriter:
             triples = pending.pop(owners[index], None)
             if triples is None:
                 continue
-            attributes = _weight_attributes(
+            props = _weight_properties(
                 weight, keys.logical_vertex_doc(name, matches[0])
             )
             for triple in triples:
-                # The attribute dict is the one `gc.edges` holds, so the edge
+                # The property dict is the one `gc.edges` holds, so the edge
                 # write sees it.
-                triple[2].update(attributes)
+                triple[2].update(props)
 
     # ------------------------------------------------------------------
     # Edges
@@ -1171,6 +1176,12 @@ class DBWriter:
 
         endpoint_match_for = self._endpoint_match_lookup(resource)
 
+        def _ordered(edge: Edge, docs: list) -> list:
+            # After resolution, so both ends carry their primary identity.
+            return canonical_endpoint_order(
+                edge, vc.identity_properties(edge.source), docs
+            )
+
         async def _resolve_one(
             edge_id: tuple, docs: list
         ) -> tuple[tuple, Edge, list] | None:
@@ -1180,7 +1191,7 @@ class DBWriter:
                 return None
             endpoint_match = endpoint_match_for(edge_id)
             if endpoint_match is None:
-                return edge_id, edge, docs
+                return edge_id, edge, _ordered(edge, docs)
             async with self._db_semaphore(conn_conf):
 
                 def _sync() -> list:
@@ -1196,7 +1207,7 @@ class DBWriter:
                         )
 
                 edge_docs = await asyncio.to_thread(_sync)
-            return (edge_id, edge, edge_docs) if edge_docs else None
+            return (edge_id, edge, _ordered(edge, edge_docs)) if edge_docs else None
 
         async def _insert_one(edge_id: tuple, edge: Edge, edge_docs: list) -> list[str]:
             conflicts, unmatched = await _insert_rows(edge_id, edge, edge_docs)
@@ -1402,9 +1413,9 @@ class DBWriter:
                 edge_kw["relationship_merge_properties"] = merge_props
         elif flavor == DBType.ARANGO and merge_props is not None:
             edge_kw["uniq_weight_fields"] = list(merge_props)
-        if stored.union_fields:
+        if stored.union_properties:
             ConnectionManager.require(conn_conf, ConnectionCapability.UNION_MERGE)
-            edge_kw["union_fields"] = stored.union_fields
+            edge_kw["union_properties"] = stored.union_properties
         return edge_kw
 
     def _report_undeclared_edge(self, edge_id: tuple, count: int) -> None:
@@ -1444,10 +1455,10 @@ class DBWriter:
     ) -> list:
         """Map secondary-identity endpoints to primary identities before writing."""
         vertex_config = ctx.db_aware.vertex_config
-        source_fields = vertex_config.match_fields(edge.source, match.source)
-        target_fields = vertex_config.match_fields(edge.target, match.target)
-        source_identity = vertex_config.identity_fields(edge.source)
-        target_identity = vertex_config.identity_fields(edge.target)
+        source_fields = vertex_config.match_properties(edge.source, match.source)
+        target_fields = vertex_config.match_properties(edge.target, match.target)
+        source_identity = vertex_config.identity_properties(edge.source)
+        target_identity = vertex_config.identity_properties(edge.target)
         policy = match.on_ambiguous or self.ingestion_model.endpoints_on_ambiguous
         keys = ctx.keys
 
@@ -1465,17 +1476,17 @@ class DBWriter:
             ]
 
         def _stored(vertex: str, fields: list[str]) -> list[str]:
-            return keys.vertex_fields(vertex, fields)
+            return keys.vertex_properties(vertex, fields)
 
         resolved, stats = resolve_edge_endpoints(
             db,
             stored_docs,
             source_class=vertex_config.vertex_dbname(edge.source),
             target_class=vertex_config.vertex_dbname(edge.target),
-            source_match_fields=_stored(edge.source, source_fields),
-            target_match_fields=_stored(edge.target, target_fields),
-            source_identity_fields=_stored(edge.source, source_identity),
-            target_identity_fields=_stored(edge.target, target_identity),
+            source_match_properties=_stored(edge.source, source_fields),
+            target_match_properties=_stored(edge.target, target_fields),
+            source_identity_properties=_stored(edge.source, source_identity),
+            target_identity_properties=_stored(edge.target, target_identity),
             resolve_source=list(source_fields) != list(source_identity),
             resolve_target=list(target_fields) != list(target_identity),
             policy=policy,
@@ -1655,7 +1666,7 @@ class RelabelStats:
 def check_stamp(
     gc: GraphContainer, schema: Schema, stamp: Mapping[str, Any] | None
 ) -> None:
-    """Refuse a write whose stamp does not set every reserved field it needs.
+    """Refuse a write whose stamp does not set every reserved property it needs.
 
     Checked for every vertex, attached record and declared edge type in *gc*,
     before anything is written. A stamp value for a ``LIST`` field must be a
@@ -1663,7 +1674,7 @@ def check_stamp(
     an integer type.
 
     Raises:
-        ValueError: A reserved field the stamp does not set, or a stamp value
+        ValueError: A reserved property the stamp does not set, or a stamp value
             of the wrong shape.
     """
     for owner, fields in _reserved_by_owner(gc, schema):
@@ -1678,12 +1689,12 @@ def apply_stamp(
     vertices: bool = True,
     edges: bool = True,
 ) -> None:
-    """Set every reserved field of the elements of *gc* from *stamp*, in place.
+    """Set every reserved property of the elements of *gc* from *stamp*, in place.
 
     A value a document carries is overwritten: only the caller's stamp may set
-    a reserved field. A field ``set_by: sync`` is set to null: only a bulk or
+    a reserved property. A field ``set_by: sync`` is set to null: only a bulk or
     sync write knows the record's hash, and a null one makes the next sync
-    rewrite the record. Edge attribute dicts are updated in place, so every
+    rewrite the record. Edge property dicts are updated in place, so every
     reference to them (extra weights, linear rows) sees the stamp.
 
     Raises:
@@ -1724,16 +1735,16 @@ def apply_stamp(
                     rows[i] = (row[0], row[1], copy.deepcopy(values))
 
 
-def refuse_reserved_attributes(gc: GraphContainer, schema: Schema) -> None:
-    """Refuse an edge attribute that copies a reserved field onto a readable one.
+def refuse_reserved_properties(gc: GraphContainer, schema: Schema) -> None:
+    """Refuse an edge property that copies a reserved property onto a readable one.
 
-    An extra weight can carry a vertex field onto an edge as ``f`` or ``V@f``.
+    An extra weight can carry a vertex property onto an edge as ``f`` or ``V@f``.
     When ``f`` is reserved, the copy would be readable, and a read guard would
     take an unstamped ``f`` for a label. Only an edge that declares the
-    attribute reserved itself may carry it; the stamp then overwrites it.
+    property reserved itself may carry it; the stamp then overwrites it.
 
     Raises:
-        ValueError: An edge attribute named after a reserved field.
+        ValueError: An edge property named after a reserved property.
     """
     reserved = schema.reserved_fields()
     if not reserved:
@@ -1762,15 +1773,15 @@ def refuse_reserved_attributes(gc: GraphContainer, schema: Schema) -> None:
                     copied = key in reserved
                 if copied:
                     raise ValueError(
-                        f"edge {edge_id} carries attribute {key!r}, a copy of a "
-                        "reserved field; only the writer's stamp may set it"
+                        f"edge {edge_id} carries property {key!r}, a copy of a "
+                        "reserved property; only the writer's stamp may set it"
                     )
 
 
 def _reserved_by_owner(
     gc: GraphContainer, schema: Schema
 ) -> Iterator[tuple[str, list[Any]]]:
-    """``(owner label, reserved fields)`` for each type *gc* writes."""
+    """``(owner label, reserved properties)`` for each type *gc* writes."""
     core = schema.core_schema
     vc = core.vertex_config
     for docs_by_type in (gc.vertices, gc.attached):
@@ -1797,20 +1808,20 @@ def _stamp_values(
     missing = sorted(f.name for f in fields if f.name not in stamp)
     if missing:
         raise ValueError(
-            f"{owner} has reserved fields {missing}; write it with a stamp that "
+            f"{owner} has reserved properties {missing}; write it with a stamp that "
             "sets them"
         )
     values: dict[str, Any] = {}
     for field in fields:
         value = stamp[field.name]
-        if is_list_field_type(field.type):
+        if is_list_property_type(field.type):
             if not isinstance(value, (list, tuple)):
                 raise ValueError(
                     f"stamp {field.name!r} for {owner} must be a list, got "
                     f"{type(value).__name__}"
                 )
             value = list(value)
-            if field_type_value(field.item_type) in ("INT", "UINT") and not all(
+            if property_type_value(field.item_type) in ("INT", "UINT") and not all(
                 isinstance(v, int) and not isinstance(v, bool) for v in value
             ):
                 raise ValueError(f"stamp {field.name!r} for {owner} must hold integers")

@@ -1,4 +1,4 @@
-"""Keys over derived fields resolve, and an empty value keys like a missing one."""
+"""Keys over derived properties resolve, and an empty value keys like a missing one."""
 
 from __future__ import annotations
 
@@ -29,13 +29,13 @@ SCHEMA: dict[str, Any] = {
     "core_schema": {
         "vertex_config": {
             "vertices": [
-                # A natural key on a derived field.
+                # A natural key on a derived property.
                 {
                     "name": "Brand",
                     "properties": [LABEL, NORMAL],
                     "identity": ["label_n"],
                 },
-                # A secondary identity on a derived field.
+                # A secondary identity on a derived property.
                 {
                     "name": "Maker",
                     "properties": ["code", LABEL, NORMAL],

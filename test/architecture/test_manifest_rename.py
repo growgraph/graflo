@@ -14,7 +14,7 @@ from graflo.architecture.evolution import (
     AddEdgePropertiesOp,
     AddInverseEdgesOp,
     AddVertexPropertiesOp,
-    ChangeFieldTypesOp,
+    ChangePropertyTypesOp,
     DeclareEdgeInversesOp,
     MergeEdgesOp,
     RemoveEdgePropertiesOp,
@@ -301,7 +301,7 @@ def test_change_field_types_refuses_a_list_on_an_edge_identity_token() -> None:
         apply_evolution(
             manifest,
             [
-                ChangeFieldTypesOp(
+                ChangePropertyTypesOp(
                     edges={
                         "works_at": {"since": {"type": "LIST", "item_type": "STRING"}}
                     }

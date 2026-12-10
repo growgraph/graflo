@@ -1,4 +1,4 @@
-"""The schema declares every edge field a vertex weight writes, typed like its vertex field."""
+"""The schema declares every edge property a vertex weight writes, typed like its vertex property."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types import LocationIndex, VertexRep, Weight
 from graflo.architecture.pipeline.runtime.actor.edge_render import render_weights
 from graflo.architecture.schema.edge import Edge
-from graflo.architecture.schema.vertex import FieldType, VertexConfig
+from graflo.architecture.schema.vertex import PropertyType, VertexConfig
 
 VERTICES = [
     {"name": "person", "properties": ["id"], "identity": ["id"]},
@@ -62,7 +62,7 @@ def _manifest(
     return manifest
 
 
-def _edge_fields(manifest: GraphManifest) -> dict[str, FieldType | None]:
+def _edge_fields(manifest: GraphManifest) -> dict[str, PropertyType | None]:
     (edge,) = manifest.require_schema().core_schema.edge_config.edges
     return {f.name: f.type for f in edge.properties}
 
@@ -72,19 +72,19 @@ def _edge_fields(manifest: GraphManifest) -> dict[str, FieldType | None]:
     [
         (
             {"name": "badge", "fields": ["code", "level"]},
-            {"badge@code": FieldType.STRING, "badge@level": FieldType.INT},
+            {"badge@code": PropertyType.STRING, "badge@level": PropertyType.INT},
         ),
         (
             {"name": "badge", "fields": ["level"], "keep_vertex_name": False},
-            {"level": FieldType.INT},
+            {"level": PropertyType.INT},
         ),
-        ({"name": "badge", "map": {"level": "rank"}}, {"rank": FieldType.INT}),
-        ({"name": "badge"}, {"badge.code": FieldType.STRING}),
+        ({"name": "badge", "map": {"level": "rank"}}, {"rank": PropertyType.INT}),
+        ({"name": "badge"}, {"badge.code": PropertyType.STRING}),
         ({"name": "badge", "fields": ["note"]}, {"badge@note": None}),
     ],
 )
 def test_weight_fields_are_declared_with_the_vertex_type(
-    weight: dict[str, Any], declared: dict[str, FieldType | None]
+    weight: dict[str, Any], declared: dict[str, PropertyType | None]
 ) -> None:
     assert _edge_fields(_manifest([weight])) == declared
 
@@ -110,7 +110,9 @@ def test_declared_names_are_the_rendered_names() -> None:
             vertex_weights=[weight],
         )
         (written,) = [attrs for _, _, attrs in rendered[None]]
-        assert set(written) == set(weight.edge_fields(vc.identity_fields("badge")))
+        assert set(written) == set(
+            weight.edge_properties(vc.identity_properties("badge"))
+        )
 
 
 def test_a_field_the_edge_declares_keeps_its_declaration() -> None:
@@ -122,7 +124,7 @@ def test_a_field_the_edge_declares_keeps_its_declaration() -> None:
             "properties": ["badge@level", "since"],
         },
     )
-    assert _edge_fields(manifest) == {"badge@level": FieldType.INT, "since": None}
+    assert _edge_fields(manifest) == {"badge@level": PropertyType.INT, "since": None}
 
 
 def test_a_type_clash_with_the_edge_declaration_is_refused() -> None:
@@ -142,7 +144,7 @@ def test_a_step_without_relation_declares_on_the_one_relation_declared() -> None
         [{"name": "badge", "fields": ["level"]}],
         edge={"source": "person", "target": "badge", "relation": "holds"},
     )
-    assert _edge_fields(manifest) == {"badge@level": FieldType.INT}
+    assert _edge_fields(manifest) == {"badge@level": PropertyType.INT}
 
 
 def test_normalize_is_idempotent() -> None:
@@ -182,4 +184,4 @@ def test_extra_weights_declare_on_their_edge() -> None:
         }
     )
     manifest.finish_init()
-    assert _edge_fields(manifest) == {"badge@level": FieldType.INT}
+    assert _edge_fields(manifest) == {"badge@level": PropertyType.INT}

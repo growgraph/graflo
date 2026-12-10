@@ -31,7 +31,12 @@ from graflo.architecture.schema.database_features import (
     EdgePhysicalSpec,
 )
 from graflo.architecture.schema.edge import Edge, EdgeConfig
-from graflo.architecture.schema.vertex import Field, FieldType, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertyType,
+    Vertex,
+    VertexConfig,
+)
 from graflo.onto import DBType
 
 
@@ -50,12 +55,14 @@ def _schema(
                     Vertex(
                         name="route",
                         properties=[
-                            Field(name="from", type=FieldType.INT),
-                            Field(name="name"),
+                            Property(name="from", type=PropertyType.INT),
+                            Property(name="name"),
                         ],
                         identity=["from"],
                     ),
-                    Vertex(name="stop", properties=[Field(name="id")], identity=["id"]),
+                    Vertex(
+                        name="stop", properties=[Property(name="id")], identity=["id"]
+                    ),
                 ]
             ),
             edge_config=EdgeConfig(
@@ -66,7 +73,7 @@ def _schema(
                         source="route",
                         target="stop",
                         relation="serves",
-                        properties=[Field(name="type"), Field(name="since")],
+                        properties=[Property(name="type"), Property(name="since")],
                         identities=[["source", "target", "type"]],
                     )
                 ]
@@ -107,12 +114,16 @@ def test_edges_sharing_a_relation_share_stored_names():
     """TigerGraph declares one attribute list per edge type."""
     schema = _schema(
         vertices=[
-            Vertex(name="a", properties=[Field(name="id")], identity=["id"]),
-            Vertex(name="b", properties=[Field(name="id")], identity=["id"]),
+            Vertex(name="a", properties=[Property(name="id")], identity=["id"]),
+            Vertex(name="b", properties=[Property(name="id")], identity=["id"]),
         ],
         edges=[
-            Edge(source="a", target="b", relation="r", properties=[Field(name="type")]),
-            Edge(source="b", target="a", relation="r", properties=[Field(name="type")]),
+            Edge(
+                source="a", target="b", relation="r", properties=[Property(name="type")]
+            ),
+            Edge(
+                source="b", target="a", relation="r", properties=[Property(name="type")]
+            ),
         ],
     )
 
@@ -128,10 +139,10 @@ def test_a_sanitized_property_name_never_lands_on_a_declared_one():
             Vertex(
                 name="user",
                 properties=[
-                    Field(name="user-id"),
-                    Field(name="user__id"),
-                    Field(name="from"),
-                    Field(name="from_attr"),
+                    Property(name="user-id"),
+                    Property(name="user__id"),
+                    Property(name="from"),
+                    Property(name="from_attr"),
                 ],
                 identity=["user__id"],
             )
@@ -150,8 +161,8 @@ def test_a_sanitized_property_name_never_lands_on_a_declared_one():
 def test_sanitized_vertex_and_relation_names_stay_distinct():
     schema = _schema(
         vertices=[
-            Vertex(name="a-b", properties=[Field(name="id")], identity=["id"]),
-            Vertex(name="a__b", properties=[Field(name="id")], identity=["id"]),
+            Vertex(name="a-b", properties=[Property(name="id")], identity=["id"]),
+            Vertex(name="a__b", properties=[Property(name="id")], identity=["id"]),
         ],
         edges=[
             Edge(source="a-b", target="a__b", relation="a__b"),
@@ -392,7 +403,7 @@ def test_renaming_a_vertex_property_rewrites_its_filters():
         vertices=[
             Vertex(
                 name="route",
-                properties=[Field(name="from"), Field(name="name")],
+                properties=[Property(name="from"), Property(name="name")],
                 identity=["from"],
                 filters=[{"field": "name", "cmp_operator": "==", "value": "x"}],
             ),

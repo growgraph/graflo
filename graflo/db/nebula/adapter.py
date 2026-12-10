@@ -11,6 +11,7 @@ import logging
 from typing import Any
 
 from graflo.connections.onto import NebulaConfig
+from graflo.db.nebula.names import ngql_name
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +82,10 @@ class NebulaClientAdapter(abc.ABC):
     def connect(self, config: NebulaConfig) -> None: ...
 
     @abc.abstractmethod
-    def execute(self, statement: str) -> NebulaResultSet: ...
+    def execute(
+        self, statement: str, params: dict[str, Any] | None = None
+    ) -> NebulaResultSet:
+        """Run *statement*, binding *params* to its ``$name`` parameters."""
 
     @abc.abstractmethod
     def close(self) -> None: ...
@@ -123,10 +127,22 @@ class NebulaV3Adapter(NebulaClientAdapter):
         self._session = self._pool.get_session(username, password)
         logger.info("Connected to NebulaGraph 3.x at %s:%s", hostname, port)
 
-    def execute(self, statement: str) -> NebulaResultSet:
+    def execute(
+        self, statement: str, params: dict[str, Any] | None = None
+    ) -> NebulaResultSet:
         if self._session is None:
             raise RuntimeError("Not connected")
-        result = self._session.execute(statement)
+        if params:
+            from nebula3.gclient.net.base import ExecuteError
+
+            try:
+                result = self._session.execute_py(statement, params)
+            except ExecuteError as e:
+                raise RuntimeError(
+                    f"nGQL execution failed: {e.msg}\nStatement: {_excerpt(statement)}"
+                ) from e
+        else:
+            result = self._session.execute(statement)
         rs = NebulaResultSet(result, is_v3=True)
         if not rs.is_succeeded():
             raise RuntimeError(
@@ -136,7 +152,7 @@ class NebulaV3Adapter(NebulaClientAdapter):
         return rs
 
     def use_space(self, space_name: str) -> None:
-        self.execute(f"USE `{space_name}`")
+        self.execute(f"USE {ngql_name(space_name)}")
 
     def close(self) -> None:
         if self._session is not None:
@@ -188,9 +204,13 @@ class NebulaV5Adapter(NebulaClientAdapter):
             port,
         )
 
-    def execute(self, statement: str) -> NebulaResultSet:
+    def execute(
+        self, statement: str, params: dict[str, Any] | None = None
+    ) -> NebulaResultSet:
         if self._client is None:
             raise RuntimeError("Not connected")
+        if params:
+            raise NotImplementedError("the NebulaGraph 5.x adapter binds no parameters")
         result = self._client.execute(statement)
         # Without this the driver's error status is never inspected and every
         # failed statement is reported as a success.
@@ -198,7 +218,7 @@ class NebulaV5Adapter(NebulaClientAdapter):
         return NebulaResultSet(result, is_v3=False)
 
     def use_space(self, space_name: str) -> None:
-        self.execute(f"USE `{space_name}`")
+        self.execute(f"USE {ngql_name(space_name)}")
 
     def close(self) -> None:
         if self._client is not None:

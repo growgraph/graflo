@@ -104,9 +104,6 @@ cannot build. `no` means the target does not have the feature.
   by every graph in a database file, so GraFlo builds none there: identity is a
   plain index, kept unique because GraFlo writes with `MERGE`, one query at a
   time.
-- On NebulaGraph, GraFlo gives every field of an edge index a string length, and
-  the server may reject that on a non-string field. A rejected index only logs a
-  warning.
 - GraFlo builds no vector index on any target.
 
 [Backend indexes](schema/backend_indexes.md) has the statements behind each cell.
@@ -127,7 +124,7 @@ cannot build. `no` means the target does not have the feature.
 
 - **Declared types reach the schema:** where it says `no`, a value is stored as
   it arrives. PostgreSQL stores every scalar as `TEXT`. See
-  [supported field types](architecture/core_components.md#supported-field-types).
+  [supported property types](architecture/core_components.md#supported-property-types).
 - **Parallel edges:** several edges between the same two vertices, told apart by
   the properties in the edge's `identities`. NebulaGraph writes every edge at
   rank 0 and keeps the first.
@@ -188,7 +185,7 @@ change, so read the linked page and the licence before you rely on a row.
 The `Multiple databases` column is what the server allows. On Memgraph, GraFlo
 does not use more than one, whatever the edition allows.
 
-**Missing identity fields:** on [Neo4j](https://neo4j.com/docs/cypher-manual/current/schema/constraints/create-constraints/)
+**Missing identity properties:** on [Neo4j](https://neo4j.com/docs/cypher-manual/current/schema/constraints/create-constraints/)
 and [FalkorDB](https://docs.falkordb.com/commands/graph.constraint-create.html),
 a uniqueness constraint does not apply to a vertex that lacks one of its fields.
 GraFlo's identity constraint there does not catch a missing field.

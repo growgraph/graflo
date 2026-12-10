@@ -81,12 +81,12 @@ from graflo.db.cypher.sync import (
 from graflo.db.cypher.targets import relationship_targets
 from graflo.db.cypher.traversal import cypher_graph_neighbors
 from graflo.db.cypher.union import union_upsert_query, union_upsert_rows
-from graflo.db.field_type_support import assert_schema_supported
 from graflo.db.grafeo.store import GrafeoStore, open_store
 from graflo.db.graph_introspection import (
     GraphSchemaInferencer,
     strip_internal_properties,
 )
+from graflo.db.property_type_support import assert_schema_supported
 from graflo.db.sync import SyncEdgeType, SyncOwnerChunk, SyncWritten
 from graflo.filter.onto import (
     BoundParams,
@@ -313,7 +313,7 @@ class GrafeoConnection(Connection):
                 )
 
     def define_schema(self, schema: Schema):
-        """Validate field types; labels and relationship types are implicit."""
+        """Validate property types; labels and relationship types are implicit."""
         assert_schema_supported(self.flavor, schema)
 
     def define_vertex_indexes(
@@ -340,7 +340,7 @@ class GrafeoConnection(Connection):
                 else []
             )
             if db_vertex:
-                identity = db_vertex.identity_fields(vertex)
+                identity = db_vertex.identity_properties(vertex)
                 if identity and tuple(identity) not in {
                     tuple(i.fields) for i in indexes
                 }:
@@ -446,7 +446,7 @@ class GrafeoConnection(Connection):
         """Index every vertex identity, so edges find their endpoints."""
         vc = schema.resolve_db_aware(DBType.GRAFEO).vertex_config
         for vertex in vc.vertex_set:
-            fields = vc.identity_fields(vertex)
+            fields = vc.identity_properties(vertex)
             if fields:
                 self._add_index(
                     vc.vertex_dbname(vertex), Index(fields=fields, unique=True)
@@ -535,15 +535,17 @@ class GrafeoConnection(Connection):
             docs: Documents to upsert.
             class_name: Label to upsert into.
             match_keys: Properties a document is matched on.
-            **kwargs: ``dry`` (build, do not run); ``union_fields`` (list
+            **kwargs: ``dry`` (build, do not run); ``union_properties`` (list
                 properties written as the union of the stored and the given
                 members rather than replaced).
         """
         dry = kwargs.pop("dry", False)
-        union_fields: tuple[str, ...] = tuple(kwargs.pop("union_fields", ()) or ())
-        if union_fields:
-            query = union_upsert_query(class_name, match_keys, union_fields)
-            params = {"data": union_upsert_rows(docs, union_fields)}
+        union_properties: tuple[str, ...] = tuple(
+            kwargs.pop("union_properties", ()) or ()
+        )
+        if union_properties:
+            query = union_upsert_query(class_name, match_keys, union_properties)
+            params = {"data": union_upsert_rows(docs, union_properties)}
         else:
             keys = ", ".join(
                 f"{cypher_name(k)}: row.{cypher_name(k)}" for k in match_keys
@@ -591,7 +593,7 @@ class GrafeoConnection(Connection):
         if head is not None:
             rows = rows[:head]
         merge_props: tuple[str, ...] = tuple(opts.relationship_merge_properties or ())
-        union = opts.union_fields
+        union = opts.union_properties
         where = " AND ".join(
             [f"source.{k} = row[0].{k}" for k in map(cypher_name, match_keys_source)]
             + [f"target.{k} = row[1].{k}" for k in map(cypher_name, match_keys_target)]

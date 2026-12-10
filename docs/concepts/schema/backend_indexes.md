@@ -1,7 +1,7 @@
 # Backend indexes
 
 Every upsert looks up the stored vertex with the same identity, and without an
-index on the identity fields each lookup scans the whole vertex type. This page
+index on the identity properties each lookup scans the whole vertex type. This page
 is for anyone who writes to a graph database with GraFlo: it says which indexes
 GraFlo creates on each backend when it defines the schema, which ones you
 declare yourself, and how Neo4j, Memgraph, FalkorDB and Grafeo match edges. After
@@ -91,17 +91,17 @@ logs a warning, because every filtered read on that tag then fails with
 ## The key field on each backend
 
 A generated key (a hash or funnel digest, an assigned UUID, a blank id) is
-stored in the vertex's first identity field. That field is `id` unless you name
-it: `identity: [reading_key]` on the vertex, or `digest_field` on a merge. Any
+stored in the vertex's first identity property. That field is `id` unless you name
+it: `identity: [reading_key]` on the vertex, or `digest_property` on a merge. Any
 name works on every backend, and the identity index follows the identity
 fields whatever they are called.
 
 | Backend | The database keys a vertex on |
 |---|---|
-| ArangoDB | `_key`, which GraFlo derives from the identity fields; `_id` is `<collection>/<_key>` |
-| Neo4j, Memgraph, FalkorDB, Grafeo | nothing native: GraFlo finds a vertex by its identity field |
-| TigerGraph | the primary key, named after the identity fields |
-| PostgreSQL | the table's primary key, over the identity fields |
+| ArangoDB | `_key`, which GraFlo derives from the identity properties; `_id` is `<collection>/<_key>` |
+| Neo4j, Memgraph, FalkorDB, Grafeo | nothing native: GraFlo finds a vertex by its identity property |
+| TigerGraph | the primary key, named after the identity properties |
+| PostgreSQL | the table's primary key, over the identity properties |
 | NebulaGraph | the vertex ID, built from the identity values; it has no name |
 
 Off ArangoDB, a generated key stored under another name is copied into `id`
@@ -117,12 +117,12 @@ For the same limits at a glance, beside the other features of each backend, see
 
 | Backend | Identity index | Declared vertex indexes | Declared edge indexes |
 |---|---|---|---|
-| Neo4j | A uniqueness constraint over the identity fields, created with the other indexes. If the server refuses a composite constraint, a plain index with a warning | `CREATE INDEX`, or a uniqueness constraint when `unique: true`; a constraint the server refuses is an error | A relationship index, or a uniqueness constraint when `unique: true` |
-| Memgraph (3.2 or later) | One index over the identity fields and a uniqueness constraint over them, created with the other indexes | One index over the fields, plus a uniqueness constraint when `unique: true` | `CREATE EDGE INDEX ON :<relation>(<field>)`, one field only, never unique |
-| FalkorDB | Each identity field indexed and a uniqueness constraint over them, created with the other indexes | Each field indexed (FalkorDB keeps one index per label), plus a uniqueness constraint when `unique: true` | The same, on the relationship type |
-| Grafeo | Each identity field indexed, in the graph alone; no uniqueness constraint, since Grafeo's constraints are shared by every graph in a database file. `MERGE`, run one query at a time, keeps the identity unique | Each field indexed; `unique: true` is refused | None: Grafeo has no index on edge properties, so a declared one is refused |
-| NebulaGraph | A tag index over the identity fields, always created, because `LOOKUP` and filtered `MATCH` need it | A tag index; never unique | An edge index; never unique |
-| ArangoDB | A unique persistent index over the identity fields, created with the collection; none when the identity is `_key`, which ArangoDB indexes itself | As declared, with `unique` and `type` applied | As declared, on each edge collection |
+| Neo4j | A uniqueness constraint over the identity properties, created with the other indexes. If the server refuses a composite constraint, a plain index with a warning | `CREATE INDEX`, or a uniqueness constraint when `unique: true`; a constraint the server refuses is an error | A relationship index, or a uniqueness constraint when `unique: true` |
+| Memgraph (3.2 or later) | One index over the identity properties and a uniqueness constraint over them, created with the other indexes | One index over the fields, plus a uniqueness constraint when `unique: true` | `CREATE EDGE INDEX ON :<relation>(<field>)`, one field only, never unique |
+| FalkorDB | Each identity property indexed and a uniqueness constraint over them, created with the other indexes | Each field indexed (FalkorDB keeps one index per label), plus a uniqueness constraint when `unique: true` | The same, on the relationship type |
+| Grafeo | Each identity property indexed, in the graph alone; no uniqueness constraint, since Grafeo's constraints are shared by every graph in a database file. `MERGE`, run one query at a time, keeps the identity unique | Each field indexed; `unique: true` is refused | None: Grafeo has no index on edge properties, so a declared one is refused |
+| NebulaGraph | A tag index over the identity properties, always created, because `LOOKUP` and filtered `MATCH` need it | A tag index; never unique | An edge index; never unique |
+| ArangoDB | A unique persistent index over the identity properties, created with the collection; none when the identity is `_key`, which ArangoDB indexes itself | As declared, with `unique` and `type` applied | As declared, on each edge collection |
 | TigerGraph | The primary key (`PRIMARY_ID`, or `PRIMARY KEY` for a composite identity), which TigerGraph indexes itself | One field only, never unique | None |
 | PostgreSQL | The vertex table's `PRIMARY KEY` | `CREATE INDEX`, or `CREATE UNIQUE INDEX` when `unique: true` | The same, over the edge's property columns. Every edge table also gets an index on its target columns, and a unique index over its endpoint columns and the edge's identity properties, which covers its `identities` |
 | Graph tables | None | None | None |
@@ -180,7 +180,7 @@ both in line with the uniqueness you intend for the edge.
 
 ## What to read next
 
-- [Vertex identity](vertex_identity.md): what the identity fields are for each
+- [Vertex identity](vertex_identity.md): what the identity properties are for each
   identity mode.
 - [Directed, undirected, and bidirectional
   edges](../architecture/core_components.md#directed-undirected-and-bidirectional-edges):

@@ -30,11 +30,11 @@ from graflo.filter.onto import FilterExpression
 from graflo.onto import AggregationType
 
 
-class ReservedFieldError(Refusal):
+class ReservedPropertyError(Refusal):
     """A query names a field only the writer may set.
 
     The message names no field, so a refusal tells a caller nothing about which
-    reserved field exists.
+    reserved property exists.
     """
 
     def __init__(self) -> None:
@@ -102,10 +102,10 @@ class GraphQuery(ConfigBaseModel):
         """Refuse a query that names any of *reserved*.
 
         Raises:
-            ReservedFieldError: Naming none of them.
+            ReservedPropertyError: Naming none of them.
         """
         if self.named_fields() & set(reserved):
-            raise ReservedFieldError()
+            raise ReservedPropertyError()
 
     def narrowed(self, caps: QueryCaps) -> Self:
         """Return a copy fitted to *caps*, raising on anything explicitly asked for.

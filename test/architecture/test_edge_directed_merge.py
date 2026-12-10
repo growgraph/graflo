@@ -16,7 +16,7 @@ from graflo.architecture.evolution.merge_core import (
     remap_relation_and_merge_edges,
 )
 from graflo.architecture.schema.edge import Edge
-from graflo.architecture.schema.vertex import Field
+from graflo.architecture.schema.vertex import Property
 
 
 def test_merging_two_undirected_edges_stays_undirected() -> None:
@@ -26,7 +26,7 @@ def test_merging_two_undirected_edges_stays_undirected() -> None:
         target="person",
         relation="knows",
         directed=False,
-        properties=[Field(name="since")],
+        properties=[Property(name="since")],
     )
     assert merge_edge_pair(a, b).directed is False
 

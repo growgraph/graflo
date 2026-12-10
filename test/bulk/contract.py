@@ -8,7 +8,7 @@ with a factory of fresh targets for it.
 The input has, across several batches: repeated vertices whose later rows
 replace some fields, set others to null and leave others absent; ``merge:
 union`` lists holding nulls and repeats; parallel edges told apart by an edge
-identity field; and repeated edges whose properties change.
+identity property; and repeated edges whose properties change.
 
 A second input, :data:`ROWS_B`, differs from it in every way a diff between
 two graph-tables versions can (:func:`assert_apply_equals_load`).
@@ -521,11 +521,13 @@ def assert_data_relation_export_diffs_empty(
 def _with_types() -> dict[str, Any]:
     out = copy.deepcopy(MANIFEST)
     vertices = out["schema"]["core_schema"]["vertex_config"]["vertices"]
+    # Type the identity and the name in place; keep the rest as the suite's
+    # manifest has them (a backend without list properties drops ``tags``).
+    as_string = {"pid", "name"}
     vertices[0]["properties"] = [
-        {"name": "pid", "type": "STRING"},
-        {"name": "name", "type": "STRING"},
-        "nick",
-        vertices[0]["properties"][3],
+        {"name": p, "type": "STRING"} if isinstance(p, str) and p in as_string else p
+        for p in vertices[0]["properties"]
+    ] + [
         {"name": "born", "type": "DATETIME"},
         {"name": "score", "type": "FLOAT"},
     ]

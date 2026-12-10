@@ -8,16 +8,18 @@ from datetime import date, datetime
 import pytest
 
 from graflo.architecture.schema.coerce import CoercionError, coerce_value
-from graflo.architecture.schema.semantics import FieldSemantics
-from graflo.architecture.schema.vertex import Field
+from graflo.architecture.schema.semantics import PropertySemantics
+from graflo.architecture.schema.vertex import Property
 
 
-def _field(type_: str | None, *, item_type: str | None = None, unit: str | None = None):
-    return Field(
+def _property(
+    type_: str | None, *, item_type: str | None = None, unit: str | None = None
+):
+    return Property(
         name="f",
         type=type_,
         item_type=item_type,
-        semantics=FieldSemantics(unit=unit) if unit else None,
+        semantics=PropertySemantics(unit=unit) if unit else None,
     )
 
 
@@ -48,12 +50,12 @@ def _field(type_: str | None, *, item_type: str | None = None, unit: str | None 
     ],
 )
 def test_accepts(type_, raw, expected):
-    assert coerce_value(raw, _field(type_)) == expected
+    assert coerce_value(raw, _property(type_)) == expected
 
 
 @pytest.mark.parametrize("raw", ["2024", "2024-03"])
 def test_partial_dates_are_kept_as_written(raw):
-    assert coerce_value(raw, _field("datetime")) == raw
+    assert coerce_value(raw, _property("datetime")) == raw
 
 
 @pytest.mark.parametrize(
@@ -83,7 +85,7 @@ def test_partial_dates_are_kept_as_written(raw):
 )
 def test_refuses_with_kind_type(type_, raw):
     with pytest.raises(CoercionError) as info:
-        coerce_value(raw, _field(type_))
+        coerce_value(raw, _property(type_))
     assert info.value.kind == "type"
     assert info.value.field == "f"
     assert info.value.value == raw
@@ -92,29 +94,29 @@ def test_refuses_with_kind_type(type_, raw):
 @pytest.mark.parametrize("raw", [None, "", "   ", []])
 def test_empty_values_are_refused(raw):
     with pytest.raises(CoercionError) as info:
-        coerce_value(raw, _field("string"))
+        coerce_value(raw, _property("string"))
     assert info.value.kind == "empty"
 
 
 def test_uuid_is_lower_cased():
     value = str(uuid.uuid4())
-    assert coerce_value(value.upper(), _field("uuid")) == value
+    assert coerce_value(value.upper(), _property("uuid")) == value
 
 
 def test_untyped_field_passes_the_value_through():
     payload = {"nested": [1, 2]}
-    assert coerce_value(payload, _field(None)) is payload
+    assert coerce_value(payload, _property(None)) is payload
 
 
 def test_list_coerces_each_item_and_wraps_a_scalar():
-    field = _field("list", item_type="int")
+    field = _property("list", item_type="int")
     assert coerce_value(["1", 2, 3.0], field) == [1, 2, 3]
     assert coerce_value("7", field) == [7]
 
 
 def test_list_reports_the_failing_item_index():
     with pytest.raises(CoercionError) as info:
-        coerce_value(["1", "x", "3"], _field("list", item_type="int"))
+        coerce_value(["1", "x", "3"], _property("list", item_type="int"))
     assert info.value.kind == "list_item"
     assert info.value.index == 1
 
@@ -123,11 +125,11 @@ def test_list_reports_the_failing_item_index():
     ("raw", "expected"), [("200 kV", 200.0), ("200kV", 200.0), ("-1.5 kV", -1.5)]
 )
 def test_declared_unit_is_stripped(raw, expected):
-    assert coerce_value(raw, _field("float", unit="kV")) == expected
+    assert coerce_value(raw, _property("float", unit="kV")) == expected
 
 
 def test_declared_unit_is_stripped_from_list_items():
-    field = _field("list", item_type="int", unit="m")
+    field = _property("list", item_type="int", unit="m")
     assert coerce_value(["3 m", "4"], field) == [3, 4]
 
 
@@ -136,9 +138,9 @@ def test_declared_unit_is_stripped_from_list_items():
 )
 def test_other_units_are_a_unit_mismatch(raw, unit):
     with pytest.raises(CoercionError) as info:
-        coerce_value(raw, _field("float", unit=unit))
+        coerce_value(raw, _property("float", unit=unit))
     assert info.value.kind == "unit_mismatch"
 
 
 def test_unit_is_not_stripped_from_strings():
-    assert coerce_value("200 kV", _field("string", unit="kV")) == "200 kV"
+    assert coerce_value("200 kV", _property("string", unit="kV")) == "200 kV"

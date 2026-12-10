@@ -23,7 +23,7 @@ from graflo.architecture.graph_types.transform import VertexRep
 def fuse_doc_basis(
     docs: list[dict],
     index_keys: tuple[str, ...],
-    union_fields: Collection[str] = (),
+    union_properties: Collection[str] = (),
 ) -> list[dict]: ...
 
 
@@ -31,14 +31,14 @@ def fuse_doc_basis(
 def fuse_doc_basis(
     docs: list[VertexRep],
     index_keys: tuple[str, ...],
-    union_fields: Collection[str] = (),
+    union_properties: Collection[str] = (),
 ) -> list[VertexRep]: ...
 
 
 def fuse_doc_basis(
     docs: list[dict] | list[VertexRep],
     index_keys: tuple[str, ...],
-    union_fields: Collection[str] = (),
+    union_properties: Collection[str] = (),
 ) -> list[dict] | list[VertexRep]:
     """Merge documents based on common index keys, preserving order.
 
@@ -58,7 +58,7 @@ def fuse_doc_basis(
     Args:
         docs: Homogeneous list of documents (all dict or all VertexRep) to merge
         index_keys: Tuple of key names to use for merging
-        union_fields: List fields fused as :func:`union_members` of every
+        union_properties: List properties fused as :func:`union_members` of every
             document's value, the first included; every other field is
             later-wins.
 
@@ -67,7 +67,7 @@ def fuse_doc_basis(
     """
     if not docs:
         return docs
-    if len(docs) == 1 and not union_fields:
+    if len(docs) == 1 and not union_properties:
         # One document fuses with nothing: returned as it is, not copied.
         return docs[:]
     if isinstance(docs[0], VertexRep):
@@ -79,10 +79,10 @@ def fuse_doc_basis(
         fused: list[VertexRep] = []
         for group in groups.values():
             fused.extend(
-                cast(list[VertexRep], _fuse_group(group, index_keys, union_fields))
+                cast(list[VertexRep], _fuse_group(group, index_keys, union_properties))
             )
         return fused
-    return _fuse_group(docs, index_keys, union_fields)
+    return _fuse_group(docs, index_keys, union_properties)
 
 
 def union_members(stored: Any, written: Any) -> list[Any]:
@@ -103,19 +103,21 @@ def union_members(stored: Any, written: Any) -> list[Any]:
 
 
 def _union_update(
-    target: dict[str, Any], source: dict[str, Any], union_fields: Collection[str]
+    target: dict[str, Any], source: dict[str, Any], union_properties: Collection[str]
 ) -> None:
-    """``target.update(source)``, but *union_fields* take :func:`union_members`."""
+    """``target.update(source)``, but *union_properties* take :func:`union_members`."""
     for key, value in source.items():
-        if key in union_fields:
+        if key in union_properties:
             target[key] = union_members(target.get(key), value)
         else:
             target[key] = value
 
 
-def _union_first(doc: dict[str, Any], union_fields: Collection[str]) -> dict[str, Any]:
+def _union_first(
+    doc: dict[str, Any], union_properties: Collection[str]
+) -> dict[str, Any]:
     """*doc*, its union fields already as an upsert onto nothing leaves them."""
-    for key in union_fields:
+    for key in union_properties:
         if key in doc:
             doc[key] = union_members(None, doc[key])
     return doc
@@ -166,38 +168,38 @@ def _fuse_doc(
     target: dict | VertexRep,
     source: dict | VertexRep,
     is_vertexrep: bool,
-    union_fields: Collection[str],
+    union_properties: Collection[str],
 ) -> None:
     """Merge source into target."""
     if is_vertexrep:
         if not (isinstance(target, VertexRep) and isinstance(source, VertexRep)):
             raise TypeError("expected VertexRep for both target and source")
-        _union_update(target.vertex, source.vertex, union_fields)
+        _union_update(target.vertex, source.vertex, union_properties)
     else:
         if not (isinstance(target, dict) and isinstance(source, dict)):
             raise TypeError("expected dict for both target and source")
-        _union_update(target, source, union_fields)
+        _union_update(target, source, union_properties)
 
 
 def _copy_doc(
-    doc: dict | VertexRep, is_vertexrep: bool, union_fields: Collection[str]
+    doc: dict | VertexRep, is_vertexrep: bool, union_properties: Collection[str]
 ) -> dict | VertexRep:
     """Create a copy of a document."""
     if is_vertexrep:
         if not isinstance(doc, VertexRep):
             raise TypeError(f"expected VertexRep, got {type(doc).__name__}")
         # A copy keeps the observation's tags (lookup_only, find).
-        return replace(doc, vertex=_union_first(doc.vertex.copy(), union_fields))
+        return replace(doc, vertex=_union_first(doc.vertex.copy(), union_properties))
     else:
         if not isinstance(doc, dict):
             raise TypeError(f"expected dict, got {type(doc).__name__}")
-        return _union_first(doc.copy(), union_fields)
+        return _union_first(doc.copy(), union_properties)
 
 
 def _fuse_group(
     docs: list[dict] | list[VertexRep],
     index_keys: tuple[str, ...],
-    union_fields: Collection[str] = (),
+    union_properties: Collection[str] = (),
 ) -> list[dict] | list[VertexRep]:
     """:func:`fuse_doc_basis` over documents that may all fuse with one another."""
     # Check if we're working with VertexRep objects
@@ -222,11 +224,13 @@ def _fuse_group(
                 if merged_docs:
                     # Merge accumulated non-IDs into the last ID doc
                     for pending in pending_non_ids:
-                        _fuse_doc(merged_docs[-1], pending, is_vertexrep, union_fields)
+                        _fuse_doc(
+                            merged_docs[-1], pending, is_vertexrep, union_properties
+                        )
                 else:
                     # No previous ID doc, merge pending non-IDs into the current ID doc
                     for pending in pending_non_ids:
-                        _fuse_doc(doc, pending, is_vertexrep, union_fields)
+                        _fuse_doc(doc, pending, is_vertexrep, union_properties)
                 pending_non_ids.clear()
 
             # Handle the current document with index keys
@@ -236,11 +240,11 @@ def _fuse_group(
                     merged_docs[index_to_position[index_tuple]],
                     doc,
                     is_vertexrep,
-                    union_fields,
+                    union_properties,
                 )
             else:
                 # First occurrence of this index tuple, add new document
-                merged_docs.append(_copy_doc(doc, is_vertexrep, union_fields))
+                merged_docs.append(_copy_doc(doc, is_vertexrep, union_properties))
                 index_to_position[index_tuple] = len(merged_docs) - 1
         else:
             # This is a document without index keys, accumulate it
@@ -250,7 +254,7 @@ def _fuse_group(
     if pending_non_ids and merged_docs:
         # Merge into last ID doc
         for pending in pending_non_ids:
-            _fuse_doc(merged_docs[-1], pending, is_vertexrep, union_fields)
+            _fuse_doc(merged_docs[-1], pending, is_vertexrep, union_properties)
     elif pending_non_ids:
         # No documents with index keys: merge all into a single document
         if is_vertexrep:
@@ -263,7 +267,7 @@ def _fuse_group(
         else:
             merged_doc = {}
         for pending in pending_non_ids:
-            _fuse_doc(merged_doc, pending, is_vertexrep, union_fields)
+            _fuse_doc(merged_doc, pending, is_vertexrep, union_properties)
         merged_docs.append(merged_doc)
 
     # Type narrowing: return type matches input type due to homogeneous list requirement

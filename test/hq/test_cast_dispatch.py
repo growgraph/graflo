@@ -16,7 +16,7 @@ from graflo.architecture.schema.core import CoreSchema
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.metadata import GraphMetadata
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
 from graflo.hq.document_caster import DocumentCaster
 from graflo.hq.ingestion_parameters import IngestionParams
 
@@ -35,11 +35,11 @@ def manifest() -> GraphManifest:
                 vertices=[
                     Vertex(
                         name="person",
-                        properties=[Field(name="pid"), Field(name="name")],
+                        properties=[Property(name="pid"), Property(name="name")],
                         identity=["pid"],
                     ),
                     Vertex(
-                        name="org", properties=[Field(name="oid")], identity=["oid"]
+                        name="org", properties=[Property(name="oid")], identity=["oid"]
                     ),
                 ],
                 force_types={},

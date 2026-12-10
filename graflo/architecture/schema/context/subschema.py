@@ -43,14 +43,14 @@ def protected_property_names(vertex: Vertex) -> set[str]:
     protected: set[str] = set(vertex.identity)
     for entry in vertex.secondary_identities:
         protected.update(entry.fields)
-    protected.update(vertex.digest_source_fields)
+    protected.update(vertex.digest_source_properties)
     return protected
 
 
 def _drop_properties_for(vertex: Vertex, max_properties: int | None) -> list[str]:
     """Property names to omit from *vertex* under a per-vertex cap.
 
-    Reserved fields are never counted or listed: a slice leaves them out
+    Reserved properties are never counted or listed: a slice leaves them out
     whatever the cap, and does not report them as elided.
     """
     if max_properties is None:
@@ -84,7 +84,7 @@ def subschema(
     Seeds are always admitted, even when the budget cannot afford them: a slice
     that omits what the caller explicitly asked about answers a different
     question than the one posed. An edge seed admits the edge and both of its
-    endpoints, which then count as vertex seeds. Reserved fields are never in a
+    endpoints, which then count as vertex seeds. Reserved properties are never in a
     slice nor in its elision report.
 
     Admission order is: seeds, the edges between seeds, then ranked non-seed

@@ -5,7 +5,7 @@ accepts it as a key (a string of key characters, or an integer, at most 254
 characters), and otherwise the SHA-256 hex digest of the typed identity tuple
 (:func:`~graflo.util.typed_values.typed_key`), so ``1`` and ``"1"`` in a composite
 identity are two keys. An edge's ``_key`` is the digest of its endpoints'
-``_id``, its relation and the values of its identity fields. Because every key
+``_id``, its relation and the values of its identity properties. Because every key
 is a function of identity values, edges reference their endpoints without
 looking them up, and a resent document lands on the same key.
 """
@@ -113,7 +113,7 @@ def edge_documents(
     match_keys_source: Sequence[str],
     match_keys_target: Sequence[str],
     relation_name: str | None,
-    identity_fields: Sequence[str],
+    identity_properties: Sequence[str],
     *,
     strict: bool,
     fuse: bool,
@@ -130,7 +130,7 @@ def edge_documents(
     """
     if relation_name is not None:
         # The relation is matched by the one being written, never as a property.
-        identity_fields = [f for f in identity_fields if f != "relation"]
+        identity_properties = [f for f in identity_properties if f != "relation"]
     out: dict[str, dict[str, Any]] = {}
     listed: list[dict[str, Any]] = []
     dropped = 0
@@ -151,7 +151,7 @@ def edge_documents(
         from_id = f"{source_class}/{skey}"
         to_id = f"{target_class}/{tkey}"
         key = edge_key(
-            from_id, to_id, relation_name, [props.get(f) for f in identity_fields]
+            from_id, to_id, relation_name, [props.get(f) for f in identity_properties]
         )
         doc = {**props, KEY: key, "_from": from_id, "_to": to_id}
         if relation_name is not None:

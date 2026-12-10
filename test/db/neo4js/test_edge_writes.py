@@ -17,7 +17,7 @@ def test_edges_whose_endpoint_is_missing_are_counted(conn_conf, clean_db) -> Non
         kinds = {
             "plain": {},
             "merged on a property": {"relationship_merge_properties": ["w"]},
-            "unioned": {"union_fields": ["tags"]},
+            "unioned": {"union_properties": ["tags"]},
         }
         for kind, options in kinds.items():
             unmatched = db.insert_edges_batch(

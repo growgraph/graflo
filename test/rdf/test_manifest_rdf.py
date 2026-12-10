@@ -20,7 +20,7 @@ from graflo.architecture.contract.ingestion.steps import EdgeActorConfig
 from graflo.architecture.graph_types import Index
 from graflo.architecture.schema.database_features import EdgePhysicalSpec
 from graflo.architecture.schema.identity_funnel import IdentityBranch, IdentityFunnel
-from graflo.architecture.schema.vertex import FieldType
+from graflo.architecture.schema.vertex import PropertyType
 from graflo.rdf import namespace as ns
 from graflo.rdf.deserializer import ManifestRdfDeserializer
 from graflo.rdf.serializer import ManifestRdfSerializer
@@ -363,7 +363,7 @@ def test_profile_and_transform_actor_semantic_links_are_emitted() -> None:
     edge_spec_nodes = list(graph.objects(profile_node, ns.hasEdgeSpec))
     assert vertex_index_nodes
     assert edge_spec_nodes
-    assert any(graph.objects(vertex_index_nodes[0], ns.indexField))
+    assert any(graph.objects(vertex_index_nodes[0], ns.indexProperty))
     assert any(graph.objects(edge_spec_nodes[0], ns.hasIndex))
 
     transform_actor_nodes = list(graph.subjects(RDF.type, ns.TransformActorStep))
@@ -725,7 +725,7 @@ def test_naming_convention_round_trips() -> None:
 
     A block that silently disappears on the way through leaves a consumer
     believing the schema declared nothing, which is the same failure mode as
-    the field types that used to be dropped for want of an individual.
+    the property types that used to be dropped for want of an individual.
     """
     manifest = _named_manifest(
         vertex_case="pascal",
@@ -745,7 +745,7 @@ def test_every_name_case_has_an_individual(case: str) -> None:
     """Exhaustive by construction: an unmapped enum emits nothing at all.
 
     ``add_enum_individual`` is silent when a value has no individual, which is
-    how ``UUID`` and ``LIST`` came to vanish from field types unnoticed.
+    how ``UUID`` and ``LIST`` came to vanish from property types unnoticed.
     """
     assert case in ns.NAME_CASE_INDIVIDUALS
     manifest = _named_manifest(vertex_case=case, relation_case=case)
@@ -794,11 +794,11 @@ def test_ontology_declares_naming_terms() -> None:
     )
 
 
-# ── field types: the round trip must be total over FieldType ─────────────────
+# ── property types: the round trip must be total over PropertyType ─────────────────
 
 
 def test_every_field_type_has_an_individual() -> None:
-    """`FieldType` is the enum the round trip is least allowed to lose.
+    """`PropertyType` is the enum the round trip is least allowed to lose.
 
     `add_enum_individual` emits nothing for an unmapped value, so a missing
     entry does not raise -- the field simply arrives back untyped. `UUID` and
@@ -806,11 +806,11 @@ def test_every_field_type_has_an_individual() -> None:
     thing that catches the next one.
     """
     ontology = load_ontology_graph()
-    for member in FieldType:
+    for member in PropertyType:
         individual = ns.FIELD_TYPE_INDIVIDUALS.get(member.value)
         assert individual is not None, member.value
         uri = URIRef(str(individual))
-        assert (uri, RDF.type, ns.GF.FieldType) in ontology, member.value
+        assert (uri, RDF.type, ns.GF.PropertyType) in ontology, member.value
         assert (uri, ns.enumValue, Literal(member.value)) in ontology, member.value
 
 
@@ -819,8 +819,8 @@ def _manifest_with_field_types() -> GraphManifest:
     properties: list[dict[str, str]] = [{"name": "id", "type": "STRING"}]
     properties += [
         {"name": f"p_{member.value.lower()}", "type": member.value}
-        for member in FieldType
-        if member is not FieldType.LIST and member.value != "STRING"
+        for member in PropertyType
+        if member is not PropertyType.LIST and member.value != "STRING"
     ]
     properties.append(
         {"name": "p_list", "type": "LIST", "item_type": "STRING"},
@@ -868,15 +868,15 @@ def test_round_trip_preserves_list_item_type() -> None:
         v for v in schema.core_schema.vertex_config.vertices if v.name == "thing"
     )
     field = next(f for f in vertex.properties if getattr(f, "name", f) == "p_list")
-    assert str(field.type) == FieldType.LIST.value
-    assert str(field.item_type) == FieldType.STRING.value
+    assert str(field.type) == PropertyType.LIST.value
+    assert str(field.item_type) == PropertyType.STRING.value
 
 
 def test_ontology_declares_item_type() -> None:
     ontology = load_ontology_graph()
     assert (ns.itemType, RDF.type, OWL.ObjectProperty) in ontology
-    assert ns.Field in set(ontology.objects(ns.itemType, RDFS.domain))
-    assert ns.GF.FieldType in set(ontology.objects(ns.itemType, RDFS.range))
+    assert ns.Property in set(ontology.objects(ns.itemType, RDFS.domain))
+    assert ns.GF.PropertyType in set(ontology.objects(ns.itemType, RDFS.range))
 
 
 def _inverse_manifest(*, native: bool) -> GraphManifest:

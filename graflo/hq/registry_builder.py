@@ -23,6 +23,7 @@ from graflo.architecture.contract.bindings import (
     TemplatedConnector,
 )
 from graflo.architecture.contract.ingestion import IngestionModel
+from graflo.architecture.contract.ingestion.resource import iter_steps
 from graflo.architecture.contract.ingestion.routing import (
     RoutedRecordFilter,
     routed_record_filter,
@@ -429,8 +430,6 @@ class RegistryBuilder:
         table connectors, JoinClauses and IS_NOT_NULL filters are auto-generated
         on the connector before building the SQL query.
         """
-        from graflo.hq.auto_join import enrich_edge_connector_with_joins
-
         postgres_config = connector_config(
             connector, bindings, connection_provider, PostgresConfig
         )
@@ -440,25 +439,6 @@ class RegistryBuilder:
         effective_schema = schema_name or postgres_config.schema_name or "public"
 
         try:
-            resource = self.ingestion_model.fetch_resource(resource_name)
-            if connector.view is None and not connector.joins:
-                enrich_edge_connector_with_joins(
-                    resource=resource,
-                    connector=connector,
-                    bindings=bindings,
-                    vertex_config=self.schema.core_schema.vertex_config,
-                )
-
-            routed = self._routed_records(resource_name).fields
-            if routed == {}:
-                logger.warning(
-                    "Connector '%s' is not read: resource '%s' routes no value "
-                    "of its records to a class",
-                    connector.name or connector.hash,
-                    resource_name,
-                )
-                return
-
             # The run's date range is one more condition on the connector's
             # query: it applies whether the column comes from the connector or
             # from the run, beside any window the connector declares itself.
@@ -480,36 +460,23 @@ class RegistryBuilder:
                         resource_name,
                     )
 
-            if routed is not None:
-                missing = sorted(f for f in routed if connector.lacks_output(f))
-                if missing:
-                    raise ValueError(
-                        f"resource '{resource_name}' routes on {missing}, which "
-                        f"connector '{connector.name or connector.hash}' does not "
-                        "output; a vertex_router's type_field names a field of "
-                        "the source"
-                    )
-                pushed = self._routed_filter(connector, routed)
-                if pushed is not None:
-                    run_filters.append(pushed)
-                    logger.info(
-                        "Connector '%s' reads only the records resource '%s' routes: %s",
-                        connector.name or connector.hash,
-                        resource_name,
-                        _describe(routed),
-                    )
-                else:
-                    self._report_unnarrowed(resource_name, connector)
-            else:
-                self._report_unnarrowed(resource_name, connector)
-
-            query = connector.build_query(effective_schema, extra_filters=run_filters)
+            statement = self.table_statement(
+                connector,
+                resource_name,
+                bindings,
+                effective_schema,
+                run_filters=run_filters,
+            )
+            if statement is None:
+                return
+            query, params = statement
 
             connection_string = postgres_config.to_sqlalchemy_connection_string()
 
             sql_config = SQLConfig(
                 connection_string=connection_string,
                 query=query,
+                params=params,
             )
             sql_source = SQLDataSource(config=sql_config)
 
@@ -526,6 +493,73 @@ class RegistryBuilder:
                 exc_info=True,
             )
             raise
+
+    def table_statement(
+        self,
+        connector: TableConnector,
+        resource_name: str,
+        bindings: Bindings,
+        effective_schema: str,
+        *,
+        run_filters: Sequence[FilterExpression] = (),
+    ) -> tuple[str, dict[str, Any]] | None:
+        """The statement ingestion runs for *connector* feeding *resource_name*.
+
+        The connector's own query, with the joins an edge resource's
+        ``match_source`` / ``match_target`` need (added to *connector*), the
+        condition its routers keep, and *run_filters*, as
+        :meth:`TableConnector.build_statement` gives it: the query and its
+        bound values. ``None`` when the resource routes none of its records,
+        so nothing is to be read.
+
+        Raises:
+            ValueError: A router routes on a field the connector does not output.
+        """
+        from graflo.hq.auto_join import enrich_edge_connector_with_joins
+
+        if connector.view is None and not connector.joins:
+            enrich_edge_connector_with_joins(
+                resource=self.ingestion_model.fetch_resource(resource_name),
+                connector=connector,
+                bindings=bindings,
+                vertex_config=self.schema.core_schema.vertex_config,
+            )
+
+        routed = self._routed_records(resource_name).fields
+        if routed == {}:
+            logger.warning(
+                "Connector '%s' is not read: resource '%s' routes no value "
+                "of its records to a class",
+                connector.name or connector.hash,
+                resource_name,
+            )
+            return None
+
+        filters = list(run_filters)
+        if routed is not None:
+            missing = sorted(f for f in routed if connector.lacks_output(f))
+            if missing:
+                raise ValueError(
+                    f"resource '{resource_name}' routes on {missing}, which "
+                    f"connector '{connector.name or connector.hash}' does not "
+                    "output; a vertex_router's type_field names a field of "
+                    "the source"
+                )
+            pushed = self._routed_filter(connector, routed)
+            if pushed is not None:
+                filters.append(pushed)
+                logger.info(
+                    "Connector '%s' reads only the records resource '%s' routes: %s",
+                    connector.name or connector.hash,
+                    resource_name,
+                    _describe(routed),
+                )
+            else:
+                self._report_unnarrowed(resource_name, connector)
+        else:
+            self._report_unnarrowed(resource_name, connector)
+
+        return connector.build_statement(effective_schema, extra_filters=filters)
 
     def _routed_records(self, resource_name: str) -> RoutedRecordFilter:
         """Which records of *resource_name* its routers keep; see :func:`routed_record_filter`."""
@@ -554,9 +588,10 @@ class RegistryBuilder:
 
         When routing cannot narrow the resource (a step produces records
         without a router, or a routed ``type_field`` is not a field of the
-        source), the step that prevents it is named: at WARNING for a
-        router that keeps a chosen subset (closed, or bounded by
-        ``vertex_types``), at INFO otherwise. When it can, a warning is given
+        source, or the routers sit below the top level), the step that
+        prevents it is named: at WARNING when a router at any level keeps a
+        chosen subset (closed, or bounded by ``vertex_types``), at INFO
+        otherwise. When it can, a warning is given
         for a router keeping a subset whose fields the connector fixes on none
         of its requests. A table connector reaches here only when its query
         cannot carry the condition.
@@ -564,10 +599,17 @@ class RegistryBuilder:
         verdict = self._routed_records(resource_name)
         pipeline = self.ingestion_model.fetch_resource_config(resource_name).pipeline
         if verdict.fields is None:
-            if not any(isinstance(s, VertexRouterActorConfig) for s in pipeline):
+            routers = [
+                step
+                for step in iter_steps(pipeline)
+                if isinstance(step, VertexRouterActorConfig)
+            ]
+            if not routers:
                 return
             logger.log(
-                logging.WARNING if routers_keep_subset(pipeline) else logging.INFO,
+                logging.WARNING
+                if any(router.keeps_subset for router in routers)
+                else logging.INFO,
                 "Connector '%s' reads every record of resource '%s': its routers "
                 "cannot narrow the read, because %s",
                 connector.name or connector.hash,

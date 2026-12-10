@@ -28,7 +28,7 @@ from graflo.db.graph_introspection import (
     GraphEdgeIntrospection,
     GraphIntrospectionResult,
     GraphVertexIntrospection,
-    infer_identity_fields,
+    infer_identity_properties,
 )
 
 logger = logging.getLogger(__name__)
@@ -120,7 +120,7 @@ def collect_cypher_introspection(
             GraphVertexIntrospection(
                 name=label,
                 properties=properties,
-                identity=infer_identity_fields(properties),
+                identity=infer_identity_properties(properties),
             )
         )
 

@@ -252,7 +252,7 @@ def _one_work(n: int) -> dict[str, Any]:
 
 def test_endpoints_are_fused_once_per_class_and_match_fields(monkeypatch) -> None:
     """An edge step inside a list emits one intent per item; the classes it
-    joins are fused again only when the match fields change, so the fuses of
+    joins are fused again only when the match properties change, so the fuses of
     one record grow with its items, not with their square."""
     from graflo.architecture.pipeline.runtime import assemble
 

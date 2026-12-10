@@ -187,7 +187,7 @@ def build_subschema(
         drop_properties: Vertex name -> property names to omit. Callers are
             responsible for never listing an identity-bearing field; dropping one
             yields a schema that validates but is wrong.
-        drop_reserved: Leave reserved fields out of every vertex and edge, for
+        drop_reserved: Leave reserved properties out of every vertex and edge, for
             a slice a reader is shown rather than one written through.
 
     Returns:

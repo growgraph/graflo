@@ -1214,16 +1214,35 @@ class Caster:
         )
 
         self.ingestion_model = self.ingestion_model.config_copy()
-        self.ingestion_model.finish_init(
-            self.schema.core_schema,
-            strict_references=ingestion_params.strict_references,
-            dynamic_edge_feedback=ingestion_params.dynamic_edges,
-            allowed_vertex_names=self._allowed_vertex_names,
-            target_db_flavor=db_flavor,
-            # A version holds only identities the source gives: a minted UUID
-            # would differ on every run and break diffs between versions.
-            mint_assigned=not _is_tables(target_db_config),
-        )
+
+        def build_runtimes() -> None:
+            self.ingestion_model.finish_init(
+                self.schema.core_schema,
+                strict_references=ingestion_params.strict_references,
+                allowed_vertex_names=self._allowed_vertex_names,
+                target_db_flavor=db_flavor,
+                # A version holds only identities the source gives: a minted
+                # UUID would differ on every run and break diffs between versions.
+                mint_assigned=not _is_tables(target_db_config),
+            )
+
+        build_runtimes()
+        if ingestion_params.dynamic_edges:
+            discovered = self.ingestion_model.undeclared_pipeline_edges(
+                self.schema.core_schema
+            )
+            if discovered:
+                logger.info(
+                    "dynamic_edges: this run declares %s",
+                    [edge.edge_id for edge in discovered],
+                )
+                edge_config = self.schema.core_schema.edge_config
+                for edge in discovered:
+                    edge_config.update_edges(
+                        edge, vertex_config=self.schema.core_schema.vertex_config
+                    )
+                # Rebuilt, so every resource sees every discovered edge.
+                build_runtimes()
         self._document_caster = DocumentCaster(self.ingestion_model)
         if ingestion_params.mode == "bulk" and _is_tables(target_db_config):
             self._validate_tables(allowed_resource_names)
@@ -1301,11 +1320,11 @@ class Caster:
                 field the target's upsert refuses.
         """
         from graflo.hq.bulk import _deps
-        from graflo.hq.bulk.refusals import bulk_refusals, union_fields
+        from graflo.hq.bulk.refusals import bulk_refusals, union_properties
 
         _deps.require()
         ConnectionManager.require(target_db_config, ConnectionCapability.BULK_LOAD)
-        unions = union_fields(self.schema)
+        unions = union_properties(self.schema)
         if unions:
             try:
                 ConnectionManager.require(

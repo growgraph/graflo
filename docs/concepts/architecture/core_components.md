@@ -96,7 +96,7 @@ the same schema (`{vertex: Party}`) or an external class (`{iri: …}`); an edge
 assertions, and nothing is inherited. See
 [class and relation hierarchies](../schema/ontology.md).
 
-### Supported field types
+### Supported property types
 
 A property is a name and an optional type. Write the short form when you do not
 need types, and the mapping form when you do:
@@ -143,7 +143,7 @@ Rules for `LIST`, each checked when the schema loads:
 - A `LIST` property cannot be an identity, a hash or funnel field, or part of
   a secondary identity, because two lists have no stable order to compare.
 - NebulaGraph has no list property: defining a schema with a `LIST` property
-  there raises `UnsupportedFieldTypeError`. The other targets store lists
+  there raises `UnsupportedPropertyTypeError`. The other targets store lists
   (TigerGraph `LIST<T>`, PostgreSQL arrays, Cypher list properties, ArangoDB
   arrays).
 
@@ -175,7 +175,7 @@ edges:
   several edges with different relations when the same pair is connected in
   several ways (see the
   [relation field example](../../examples/csv-relation-field/index.md) (3)).
-- `properties`: attributes stored on the edge, in the same forms as vertex
+- `properties`: properties stored on the edge, in the same forms as vertex
   properties.
 - `identities`: lists of tokens that make an edge unique, so that several edges
   between the same two vertices stay distinct. `source` and `target` stand for
@@ -249,6 +249,12 @@ declaration: when the schema is applied, each logs one message per undirected
 edge saying what it does with it, and
 `Connection.edge_direction_diagnostics(schema)` returns the same messages as
 data.
+
+An undirected edge whose two ends are one type is written with its ends in
+one order: the end whose identity sorts first is the source. Writing `(a, b)`
+and `(b, a)` therefore stores one edge, and an edge identity naming `source`
+or `target` names the same end on every write. Such an edge cannot be
+`merge: replace`, which keeps one target per source.
 
 `Connection.fetch_edges(from_type, from_id, direction=...)` reads the edges of
 one vertex. `direction` is an `EdgeDirection`
@@ -558,8 +564,8 @@ ingestion model do not change.
 |---|---|
 | `vertex_storage_names` | the collection, label or tag name per vertex type |
 | `edge_specs[].relation_name` | the stored relation name per edge |
-| `vertex_property_names` | the stored attribute name per vertex property |
-| `edge_specs[].property_names` | the stored attribute name per edge property |
+| `vertex_property_names` | the stored name per vertex property |
+| `edge_specs[].property_names` | the stored name per edge property |
 
 Records keep the manifest's names from start to end. The writer translates
 every document to stored names at the database call and translates back what

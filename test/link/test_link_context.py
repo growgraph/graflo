@@ -241,7 +241,7 @@ def test_a_stated_less_specific_value_finds_its_entities_compatible(db):
     (entry,) = _gather(db, [_m("u", "Unit", "the unit", site="Berlin")])
     by_key = {c.key["serial"]: c for c in entry.candidates}
     assert set(by_key) == {"KP-1", "KP-2"}
-    assert [(a.field, a.level) for a in by_key["KP-1"].attributes] == [
+    assert [(a.name, a.level) for a in by_key["KP-1"].properties] == [
         ("site", "compatible")
     ]
     assert all(support(c) == "propose" for c in by_key.values())

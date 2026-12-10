@@ -59,7 +59,7 @@ def test_a_union_vertex_batch_is_checked_once_per_value(
 ) -> None:
     graph = _Graph()
     docs = [{**d, "zones": ["a"]} for d in _DOCS]
-    _conn(graph).upsert_docs_batch(docs, "Person", ["id"], union_fields=["zones"])
+    _conn(graph).upsert_docs_batch(docs, "Person", ["id"], union_properties=["zones"])
 
     assert len(graph.calls) == 1
     assert len(checked_values) == _LEAVES + len(docs)

@@ -1,4 +1,4 @@
-"""The writer stamps reserved fields and writes ``merge: union`` lists as a union."""
+"""The writer stamps reserved properties and writes ``merge: union`` lists as a union."""
 
 from __future__ import annotations
 
@@ -13,19 +13,25 @@ from graflo.architecture.graph_types.merge import fuse_doc_basis
 from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.edge import Edge, EdgeConfig
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
 from graflo.connections.onto import ArangoConfig, Neo4jConfig
 from graflo.db.manager import ConnectionManager
 from graflo.db.neo4j.conn import Neo4jConnection
-from graflo.hq.db_writer import DBWriter, apply_stamp, refuse_reserved_attributes
+from graflo.hq.db_writer import DBWriter, apply_stamp, refuse_reserved_properties
 from graflo.onto import DBType
 from test.reference_fold import fold_vertices
 
 ZONES = "access_zones"
 
 
-def _zones(merge: str) -> Field:
-    return Field(name=ZONES, type="LIST", item_type="INT", reserved=True, merge=merge)  # ty: ignore[invalid-argument-type]
+def _zones(merge: str) -> Property:
+    return Property(
+        name=ZONES,
+        type="LIST",
+        item_type="INT",
+        reserved=True,
+        merge=merge,  # ty: ignore[invalid-argument-type]
+    )
 
 
 def _schema() -> Schema:
@@ -36,15 +42,17 @@ def _schema() -> Schema:
                 vertices=[
                     Vertex(
                         name="Ticket",
-                        properties=[Field(name="key"), _zones("replace")],
+                        properties=[Property(name="key"), _zones("replace")],
                         identity=["key"],
                     ),
                     Vertex(
                         name="Product",
-                        properties=[Field(name="sku"), _zones("union")],
+                        properties=[Property(name="sku"), _zones("union")],
                         identity=["sku"],
                     ),
-                    Vertex(name="Note", properties=[Field(name="id")], identity=["id"]),
+                    Vertex(
+                        name="Note", properties=[Property(name="id")], identity=["id"]
+                    ),
                 ]
             ),
             edge_config=EdgeConfig(
@@ -142,7 +150,7 @@ def test_a_union_field_reaches_the_upsert_on_neo4j(monkeypatch) -> None:
 
     ((label, docs, kwargs),) = db.upserts
     assert label == "Product"
-    assert kwargs["union_fields"] == (ZONES,)
+    assert kwargs["union_properties"] == (ZONES,)
     assert docs == [{"sku": "P", ZONES: [3]}]
 
 
@@ -154,7 +162,7 @@ def test_a_replaced_field_needs_no_union(monkeypatch) -> None:
     asyncio.run(_writer(_schema()).write(gc, NEO4J, None, stamp={ZONES: [3]}))
 
     ((_, _, kwargs),) = db.upserts
-    assert "union_fields" not in kwargs
+    assert "union_properties" not in kwargs
 
 
 def test_a_union_field_is_refused_where_the_backend_cannot_write_one(
@@ -164,7 +172,7 @@ def test_a_union_field_is_refused_where_the_backend_cannot_write_one(
     monkeypatch.setattr("graflo.hq.db_writer.ConnectionManager", _manager(db))
     gc = GraphContainer(vertices={"Product": [{"sku": "P"}]})
 
-    with pytest.raises(ValueError, match="union-merged list fields"):
+    with pytest.raises(ValueError, match="union-merged list properties"):
         asyncio.run(_writer(_schema()).write(gc, ARANGO, None, stamp={ZONES: [3]}))
     assert db.upserts == []
 
@@ -237,7 +245,7 @@ def test_neo4j_writes_a_union_without_letting_the_row_overwrite_it() -> None:
         [{"sku": "P", ZONES: [3], "name": "pump"}],
         "Product",
         ["sku"],
-        union_fields=(ZONES,),
+        union_properties=(ZONES,),
     )
 
     ((query, params),) = fake.sent
@@ -314,7 +322,7 @@ def _union_edge_schema() -> Schema:
     schema = _schema()
     edge = next(iter(schema.core_schema.edge_config.values()))
     edge.properties.append(
-        Field(name="tags", type="LIST", item_type="STRING", merge="union")
+        Property(name="tags", type="LIST", item_type="STRING", merge="union")
     )
     return schema
 
@@ -336,7 +344,7 @@ def test_a_union_field_reaches_the_edge_insert_on_neo4j(monkeypatch) -> None:
 
     ((relation, _, kwargs),) = db.edges
     assert relation == "about"
-    assert kwargs["union_fields"] == ("tags",)
+    assert kwargs["union_properties"] == ("tags",)
 
 
 def test_an_edge_without_union_fields_passes_none(monkeypatch) -> None:
@@ -349,7 +357,7 @@ def test_an_edge_without_union_fields_passes_none(monkeypatch) -> None:
     asyncio.run(_writer(_schema()).write(gc, NEO4J, None, stamp={ZONES: [1]}))
 
     ((_, _, kwargs),) = db.edges
-    assert "union_fields" not in kwargs
+    assert "union_properties" not in kwargs
 
 
 def test_a_union_field_on_an_edge_is_refused_where_the_backend_cannot_write_one(
@@ -362,7 +370,7 @@ def test_a_union_field_on_an_edge_is_refused_where_the_backend_cannot_write_one(
         edges={("Ticket", "Product", "about"): [({"key": "SUP-1"}, {"sku": "P"}, {})]},
     )
 
-    with pytest.raises(ValueError, match="union-merged list fields"):
+    with pytest.raises(ValueError, match="union-merged list properties"):
         asyncio.run(
             _writer(_union_edge_schema()).write(gc, ARANGO, None, stamp={ZONES: [1]})
         )
@@ -372,7 +380,9 @@ def test_a_union_field_on_an_edge_is_refused_where_the_backend_cannot_write_one(
 def test_a_reserved_field_cannot_be_an_identity() -> None:
     with pytest.raises(ValueError, match="cannot be part of its identity"):
         Vertex(
-            name="Bad", properties=[Field(name="tag", reserved=True)], identity=["tag"]
+            name="Bad",
+            properties=[Property(name="tag", reserved=True)],
+            identity=["tag"],
         )
 
 
@@ -406,7 +416,7 @@ def test_an_edge_attribute_copying_a_reserved_field_is_refused(key) -> None:
         }
     )
 
-    with pytest.raises(ValueError, match="a copy of a reserved field"):
+    with pytest.raises(ValueError, match="a copy of a reserved property"):
         asyncio.run(_writer(schema).write(gc, NEO4J, None, stamp={ZONES: [1]}))
 
 
@@ -419,4 +429,4 @@ def test_a_lifted_edge_may_carry_its_own_reserved_attribute() -> None:
         }
     )
 
-    refuse_reserved_attributes(gc, _schema())
+    refuse_reserved_properties(gc, _schema())

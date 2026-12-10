@@ -205,7 +205,7 @@ def test_enum_classes_are_detected_structurally(payload) -> None:
     for local in ("BoundSourceKind", "TransformTarget", "TransformStrategy"):
         assert _node(payload, local)["kind"] == "enum", local
     enums = {item["local"] for item in payload["nodes"] if item["kind"] == "enum"}
-    assert "DBType" in enums and "FieldType" in enums
+    assert "DBType" in enums and "PropertyType" in enums
 
 
 def test_enum_values_are_exposed(payload) -> None:
@@ -345,7 +345,14 @@ def test_composition_ranks_the_schema_block(payload) -> None:
     packed into an arbitrary grid with no general-to-specific reading."""
     depths = _band_depths(payload, "schema")
     by_local = {_local(uri): value for uri, value in depths.items()}
-    chain = ["Schema", "CoreSchema", "VertexConfig", "Vertex", "Field", "FieldType"]
+    chain = [
+        "Schema",
+        "CoreSchema",
+        "VertexConfig",
+        "Vertex",
+        "Property",
+        "PropertyType",
+    ]
     assert [by_local[name] for name in chain] == sorted(by_local[n] for n in chain)
     assert len({by_local[name] for name in chain}) == len(chain)
     # Peers stay peers: the `edgeSource` reference between them must not push

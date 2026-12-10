@@ -7,8 +7,8 @@
 @prefix prov: <http://www.w3.org/ns/prov#> .
 
 <https://ontology.growgraph.dev/graflo> a owl:Ontology ;
-    owl:versionIRI <https://ontology.growgraph.dev/graflo/1.13.0> ;
-    owl:versionInfo "1.13.0" ;
+    owl:versionIRI <https://ontology.growgraph.dev/graflo/2.0.0> ;
+    owl:versionInfo "2.0.0" ;
     rdfs:label "GraFlo Ontology"@en ;
     skos:prefLabel "GraFlo Ontology"@en ;
     rdfs:comment "OWL vocabulary describing GraFlo GraphManifest contracts: schema, ingestion, bindings, transforms, and pipeline actors."@en .
@@ -76,15 +76,15 @@ gf:Edge a owl:Class ;
     skos:prefLabel "Edge"@en ;
     rdfs:comment "Manifest-facing edge item in edge_config.edges."@en .
 
-gf:Field a owl:Class ;
+gf:Property a owl:Class ;
     rdfs:subClassOf gf:GrafloArtifact ;
-    rdfs:label "Field"@en ;
-    skos:prefLabel "Field"@en ;
-    rdfs:comment "Manifest-facing field item used in vertex.properties and edge.properties."@en .
+    rdfs:label "Property"@en ;
+    skos:prefLabel "Property"@en ;
+    rdfs:comment "A typed value declared on a vertex or edge type: an item of vertex.properties or edge.properties."@en .
 
 gf:Identity a owl:Class ;
     rdfs:subClassOf gf:GrafloArtifact ;
-    rdfs:label "Identity field"@en ;
+    rdfs:label "Identity property"@en ;
     skos:prefLabel "Identity"@en ;
     rdfs:comment "Manifest-facing identity element (string) promoted to a first-class ontology node for traceability."@en .
 
@@ -239,9 +239,9 @@ gf:Index a owl:Class ;
     rdfs:label "Database index"@en ;
     skos:prefLabel "Index"@en .
 
-gf:FieldType a owl:Class ;
-    rdfs:label "Field type enumeration"@en ;
-    skos:prefLabel "FieldType"@en .
+gf:PropertyType a owl:Class ;
+    rdfs:label "Property type enumeration"@en ;
+    skos:prefLabel "PropertyType"@en .
 
 gf:NameCase a owl:Class ;
     rdfs:label "Name case enumeration"@en ;
@@ -332,14 +332,14 @@ gf:hasInverse a owl:ObjectProperty ;
     rdfs:range gf:EdgeInverse ;
     rdfs:comment "Declared inverse pairs of an edge config."@en .
 
-gf:hasField a owl:ObjectProperty ;
+gf:hasProperty a owl:ObjectProperty ;
     rdfs:domain gf:Vertex , gf:Edge ;
-    rdfs:range gf:Field .
+    rdfs:range gf:Property .
 
 gf:hasIdentity a owl:ObjectProperty ;
     rdfs:domain gf:Vertex , gf:Edge , gf:SecondaryIdentity ;
     rdfs:range gf:Identity ;
-    rdfs:comment "Manifest-facing identity chain node for vertex, edge and secondary-identity field lists."@en .
+    rdfs:comment "Manifest-facing identity chain node for vertex, edge and secondary-identity property lists."@en .
 
 gf:hasHashIdentity a owl:ObjectProperty ;
     rdfs:domain gf:Vertex ;
@@ -493,7 +493,7 @@ gf:unit a owl:DatatypeProperty ;
     rdfs:range xsd:string ;
     rdfs:label "unit"@en ;
     skos:prefLabel "unit"@en ;
-    rdfs:comment "Unit of measure for a field value, as a UCUM or QUDT token."@en .
+    rdfs:comment "Unit of measure for a property value, as a UCUM or QUDT token."@en .
 
 # The manifest's assertion of rdfs:subClassOf / rdfs:subPropertyOf between the
 # types these nodes describe. Not those properties themselves: a gf:Vertex or
@@ -584,73 +584,73 @@ gf:enumValue a owl:DatatypeProperty ;
     rdfs:range xsd:string ;
     rdfs:comment "Canonical string value for a named enumeration individual." .
 
-gf:fieldType a owl:ObjectProperty ;
-    rdfs:domain gf:Field ;
-    rdfs:range gf:FieldType .
+gf:propertyType a owl:ObjectProperty ;
+    rdfs:domain gf:Property ;
+    rdfs:range gf:PropertyType .
 
 gf:itemType a owl:ObjectProperty ;
-    rdfs:domain gf:Field ;
-    rdfs:range gf:FieldType ;
-    rdfs:comment "Element type of a LIST field; a scalar FieldType."@en .
+    rdfs:domain gf:Property ;
+    rdfs:range gf:PropertyType ;
+    rdfs:comment "Element type of a LIST property; a scalar PropertyType."@en .
 
-gf:fieldReserved a owl:DatatypeProperty ;
-    rdfs:domain gf:Field ;
+gf:propertyReserved a owl:DatatypeProperty ;
+    rdfs:domain gf:Property ;
     rdfs:range xsd:boolean ;
-    rdfs:comment "Whether only the writer sets the field, from the caller's stamp; a reserved field is never shown to a model or named by a query. Absent means false."@en .
+    rdfs:comment "Whether only the writer sets the property, from the caller's stamp; a reserved property is never shown to a model or named by a query. Absent means false."@en .
 
-gf:fieldMergeMode a owl:DatatypeProperty ;
-    rdfs:domain gf:Field ;
+gf:propertyMergeMode a owl:DatatypeProperty ;
+    rdfs:domain gf:Property ;
     rdfs:range xsd:string ;
-    rdfs:comment "How an upsert combines a value with the stored one: `replace` or `union` (LIST fields). Absent means `replace`."@en .
+    rdfs:comment "How an upsert combines a value with the stored one: `replace` or `union` (LIST properties). Absent means `replace`."@en .
 
-gf:fieldSetBy a owl:DatatypeProperty ;
-    rdfs:domain gf:Field ;
+gf:propertySetBy a owl:DatatypeProperty ;
+    rdfs:domain gf:Property ;
     rdfs:range xsd:string ;
-    rdfs:comment "Who writes a reserved field: `stamp`, the writer from the caller's stamp, or `sync`, the bulk and sync writers from the record's sync hash. Absent means `stamp`."@en .
+    rdfs:comment "Who writes a reserved property: `stamp`, the writer from the caller's stamp, or `sync`, the bulk and sync writers from the record's sync hash. Absent means `stamp`."@en .
 
-gf:FieldMatch a owl:Class ;
-    rdfs:label "Field match"@en ;
-    skos:prefLabel "FieldMatch"@en ;
-    rdfs:comment "How a stated value of a field is compared with a stored one: its normalizer, how it splits into parts, and whether a difference is a conflict. Structure only, never meaning."@en .
+gf:PropertyMatch a owl:Class ;
+    rdfs:label "Property match"@en ;
+    skos:prefLabel "PropertyMatch"@en ;
+    rdfs:comment "How a stated value of a property is compared with a stored one: its normalizer, how it splits into parts, and whether a difference is a conflict. Structure only, never meaning."@en .
 
-gf:fieldMatch a owl:ObjectProperty ;
-    rdfs:domain gf:Field ;
-    rdfs:range gf:FieldMatch .
+gf:propertyMatch a owl:ObjectProperty ;
+    rdfs:domain gf:Property ;
+    rdfs:range gf:PropertyMatch .
 
 gf:matchNormalizer a owl:DatatypeProperty ;
-    rdfs:domain gf:FieldMatch ;
+    rdfs:domain gf:PropertyMatch ;
     rdfs:range xsd:string ;
     rdfs:comment "A registered scalar normalizer, by versioned name (e.g. `label_v1`). Absent: values compare after type coercion alone."@en .
 
 gf:matchSplit a owl:DatatypeProperty ;
-    rdfs:domain gf:FieldMatch ;
+    rdfs:domain gf:PropertyMatch ;
     rdfs:range xsd:string ;
     rdfs:comment "How a value splits into parts: `words`, or a JSON list of separators."@en .
 
 gf:matchOrder a owl:DatatypeProperty ;
-    rdfs:domain gf:FieldMatch ;
+    rdfs:domain gf:PropertyMatch ;
     rdfs:range xsd:string ;
     rdfs:comment "Which end of a split value is the general one: `general_first`, `specific_first` or `unordered`."@en .
 
 gf:matchElide a owl:DatatypeProperty ;
-    rdfs:domain gf:FieldMatch ;
+    rdfs:domain gf:PropertyMatch ;
     rdfs:range xsd:boolean ;
     rdfs:comment "Whether a less specific form may keep any of the parts, in order, each but the last kept one whole or cut to its first word. Absent: false."@en .
 
 gf:matchExclusive a owl:DatatypeProperty ;
-    rdfs:domain gf:FieldMatch ;
+    rdfs:domain gf:PropertyMatch ;
     rdfs:range xsd:boolean ;
-    rdfs:comment "Whether two different values are evidence against a match. Absent: true on a key field, false otherwise."@en .
+    rdfs:comment "Whether two different values are evidence against a match. Absent: true on a key property, false otherwise."@en .
 
 gf:derivedSource a owl:DatatypeProperty ;
-    rdfs:domain gf:Field ;
+    rdfs:domain gf:Property ;
     rdfs:range xsd:string ;
-    rdfs:comment "The field of the same vertex a derived field is computed from."@en .
+    rdfs:comment "The property of the same vertex a derived property is computed from."@en .
 
 gf:derivedForm a owl:DatatypeProperty ;
-    rdfs:domain gf:Field ;
+    rdfs:domain gf:Property ;
     rdfs:range xsd:string ;
-    rdfs:comment "What a derived field holds: `normal` (the source's normal form) or `keys` (its less specific forms)."@en .
+    rdfs:comment "What a derived property holds: `normal` (the source's normal form) or `keys` (its less specific forms)."@en .
 
 gf:dbFlavor a owl:ObjectProperty ;
     rdfs:domain gf:DatabaseProfile ;
@@ -820,10 +820,10 @@ gf:indexName a owl:DatatypeProperty ;
     rdfs:domain gf:Index ;
     rdfs:range xsd:string .
 
-gf:indexField a owl:DatatypeProperty ;
+gf:indexProperty a owl:DatatypeProperty ;
     rdfs:domain gf:Index ;
     rdfs:range xsd:string ;
-    rdfs:comment "Ordered field list for this index; one triple per field." .
+    rdfs:comment "Ordered property list for this index; one triple per property." .
 
 gf:indexUnique a owl:DatatypeProperty ;
     rdfs:domain gf:Index ;
@@ -910,25 +910,25 @@ gf:edgeSpecs a owl:DatatypeProperty ;
 
 gf:elementName a owl:AnnotationProperty ;
     rdfs:label "element name"@en ;
-    rdfs:comment "The manifest name of the vertex, field or edge relation a domain class or property was exported from."@en .
+    rdfs:comment "The manifest name of the vertex, property or edge relation a domain class or property was exported from."@en .
 
 gf:edgeExtension a owl:AnnotationProperty ;
     rdfs:label "edge extension"@en ;
     rdfs:comment "JSON-encoded edge attributes OWL has no construct for: properties, identities, directed, type, by."@en .
 
 #################################################################
-# FieldType individuals
+# PropertyType individuals
 #################################################################
 
-gf:INT a gf:FieldType ; gf:enumValue "INT" ; rdfs:label "INT" ; skos:prefLabel "INT" .
-gf:UINT a gf:FieldType ; gf:enumValue "UINT" ; rdfs:label "UINT" ; skos:prefLabel "UINT" .
-gf:FLOAT a gf:FieldType ; gf:enumValue "FLOAT" ; rdfs:label "FLOAT" ; skos:prefLabel "FLOAT" .
-gf:DOUBLE a gf:FieldType ; gf:enumValue "DOUBLE" ; rdfs:label "DOUBLE" ; skos:prefLabel "DOUBLE" .
-gf:BOOL a gf:FieldType ; gf:enumValue "BOOL" ; rdfs:label "BOOL" ; skos:prefLabel "BOOL" .
-gf:STRING a gf:FieldType ; gf:enumValue "STRING" ; rdfs:label "STRING" ; skos:prefLabel "STRING" .
-gf:DATETIME a gf:FieldType ; gf:enumValue "DATETIME" ; rdfs:label "DATETIME" ; skos:prefLabel "DATETIME" .
-gf:UUID a gf:FieldType ; gf:enumValue "UUID" ; rdfs:label "UUID" ; skos:prefLabel "UUID" .
-gf:LIST a gf:FieldType ; gf:enumValue "LIST" ; rdfs:label "LIST" ; skos:prefLabel "LIST" .
+gf:INT a gf:PropertyType ; gf:enumValue "INT" ; rdfs:label "INT" ; skos:prefLabel "INT" .
+gf:UINT a gf:PropertyType ; gf:enumValue "UINT" ; rdfs:label "UINT" ; skos:prefLabel "UINT" .
+gf:FLOAT a gf:PropertyType ; gf:enumValue "FLOAT" ; rdfs:label "FLOAT" ; skos:prefLabel "FLOAT" .
+gf:DOUBLE a gf:PropertyType ; gf:enumValue "DOUBLE" ; rdfs:label "DOUBLE" ; skos:prefLabel "DOUBLE" .
+gf:BOOL a gf:PropertyType ; gf:enumValue "BOOL" ; rdfs:label "BOOL" ; skos:prefLabel "BOOL" .
+gf:STRING a gf:PropertyType ; gf:enumValue "STRING" ; rdfs:label "STRING" ; skos:prefLabel "STRING" .
+gf:DATETIME a gf:PropertyType ; gf:enumValue "DATETIME" ; rdfs:label "DATETIME" ; skos:prefLabel "DATETIME" .
+gf:UUID a gf:PropertyType ; gf:enumValue "UUID" ; rdfs:label "UUID" ; skos:prefLabel "UUID" .
+gf:LIST a gf:PropertyType ; gf:enumValue "LIST" ; rdfs:label "LIST" ; skos:prefLabel "LIST" .
 
 #################################################################
 # NameCase individuals

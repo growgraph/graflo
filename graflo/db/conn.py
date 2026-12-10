@@ -105,7 +105,7 @@ class InsertEdgesKwArgs:
     relationship_merge_properties: Any
     #: Stored names of the list properties written as a union with what the
     #: edge holds; only a backend that declares ``supports_union_merge`` reads it.
-    union_fields: tuple[str, ...] = ()
+    union_properties: tuple[str, ...] = ()
 
 
 def consume_insert_edges_kwargs(kwargs: dict[str, Any]) -> InsertEdgesKwArgs:
@@ -121,7 +121,7 @@ def consume_insert_edges_kwargs(kwargs: dict[str, Any]) -> InsertEdgesKwArgs:
         uniq_weight_fields=kwargs.pop("uniq_weight_fields", None),
         uniq_weight_collections=kwargs.pop("uniq_weight_collections", None),
         relationship_merge_properties=kwargs.pop("relationship_merge_properties", None),
-        union_fields=tuple(kwargs.pop("union_fields", ()) or ()),
+        union_properties=tuple(kwargs.pop("union_properties", ()) or ()),
     )
     if kwargs:
         logger.warning(
@@ -178,9 +178,9 @@ class ConnectionCapability(Enum):
             ConnectionCapability.SCHEMA_DDL: "schema migration DDL",
             ConnectionCapability.INSTANCE_DELETE: "deleting vertices and edges",
             ConnectionCapability.READ_GUARD: "a read guard on every element read",
-            ConnectionCapability.UNION_MERGE: "union-merged list fields",
+            ConnectionCapability.UNION_MERGE: "union-merged list properties",
             ConnectionCapability.SCOPED_DELETE: "deleting the elements of a scope",
-            ConnectionCapability.MEMBERSHIP_READ: "reading a list field by ANY_IN",
+            ConnectionCapability.MEMBERSHIP_READ: "reading a list property by ANY_IN",
             ConnectionCapability.BULK_LOAD: "bulk loading an empty target",
             ConnectionCapability.SYNC: "record sync into a loaded target",
             ConnectionCapability.QUERY_TIMEOUT: (
@@ -246,13 +246,13 @@ def _refuse_reserved(
     reserved: frozenset[str], *, filters: Any | None = None, key: Any = None
 ) -> None:
     """Refuse caller *filters* or a mapping anchor *key* naming any of *reserved*."""
-    from graflo.architecture.query.models import ReservedFieldError
+    from graflo.architecture.query.models import ReservedPropertyError
 
     named: set[str] = set(key) if isinstance(key, dict) else set()
     if filters is not None:
         named |= parse_filter_expression(filters).fields()
     if named & reserved:
-        raise ReservedFieldError()
+        raise ReservedPropertyError()
 
 
 def _call_deadline(conn: "Connection", timeout_s: float | None) -> Deadline:
@@ -270,7 +270,7 @@ def _hook_kwargs(guarded: dict[str, Any], deadline: Deadline) -> dict[str, Any]:
 
 
 def _reserved_names(schema: Schema, stored: Schema) -> frozenset[str]:
-    """Reserved fields under their logical and their stored names."""
+    """Reserved properties under their logical and their stored names."""
     return schema.reserved_fields() | stored.reserved_fields()
 
 
@@ -300,10 +300,10 @@ class Connection(abc.ABC):
     #: Applies a ``guard`` to every vertex and edge a traversal reads, every hop.
     #: A backend without it refuses a guard rather than reading unguarded.
     supports_read_guard: ClassVar[bool] = False
-    #: Writes ``merge: union`` list fields as the union of the stored and the
+    #: Writes ``merge: union`` list properties as the union of the stored and the
     #: written value. A writer refuses such a field on a backend without it.
     supports_union_merge: ClassVar[bool] = False
-    #: :meth:`fetch_docs` takes an ``ANY_IN`` filter on a list field. Lookup by a
+    #: :meth:`fetch_docs` takes an ``ANY_IN`` filter on a list property. Lookup by a
     #: derived keys field refuses a backend without it.
     supports_membership_read: ClassVar[bool] = False
     #: A migration emitter exists for this backend, so a non-dry-run apply can
@@ -350,7 +350,7 @@ class Connection(abc.ABC):
     #: lets a writer refuse an ``exclusive`` edge's second target.
     supports_edge_target_read: ClassVar[bool] = False
     #: An upsert replaces a ``merge: union`` field the call leaves out of
-    #: ``union_fields``, so a union field can shrink (a relabel).
+    #: ``union_properties``, so a union field can shrink (a relabel).
     supports_union_replace: ClassVar[bool] = False
     #: Most vertices or edges a writer sends in one statement; a larger write
     #: is sent as consecutive statements. Lower it where the store has a limit.
@@ -712,7 +712,7 @@ class Connection(abc.ABC):
                 - relationship_merge_properties: Property names for Cypher MERGE
                   (Neo4j, FalkorDB, Memgraph) so parallel edges differ by weights;
                   on PostgreSQL, the edge table's key columns besides the endpoints
-                - union_fields: List properties written as the union of the
+                - union_properties: List properties written as the union of the
                   stored list and the written one; only a backend that declares
                   ``supports_union_merge`` is passed them
         """
@@ -739,7 +739,7 @@ class Connection(abc.ABC):
             unset_keys: Keys to unset
             timeout_s: Seconds the read may run; ``None`` for no limit. Enforced
                 only where the backend declares ``supports_query_timeout``.
-            **kwargs: Additional database-specific parameters (e.g., field_types for TigerGraph)
+            **kwargs: Additional database-specific parameters (e.g., property_types for TigerGraph)
 
         Returns:
             list: Fetched documents
@@ -798,7 +798,7 @@ class Connection(abc.ABC):
                 the orientation of the edge as declared, whichever type answered.
                 A backend with no native vertex id (Neo4j, Memgraph, FalkorDB)
                 finds each end by a property: ``from_key`` / ``to_key`` name it,
-                the vertex's identity field, ``id`` when omitted.
+                the vertex's identity property, ``id`` when omitted.
 
         Returns:
             list: List of fetched edges
@@ -935,7 +935,7 @@ class Connection(abc.ABC):
             class_name: Stored name of the vertex type.
             key_docs: One document per vertex to remove, carrying *match_keys*.
                 A document missing a key field removes nothing.
-            match_keys: The vertex type's identity fields, as written.
+            match_keys: The vertex type's identity properties, as written.
             chunk_size: Documents per statement.
 
         Raises:
@@ -968,8 +968,8 @@ class Connection(abc.ABC):
             target_class: Stored name of the target vertex type.
             relation_name: Stored relation, as passed to :meth:`insert_edges_batch`.
             endpoints: ``(source, target)`` documents carrying the match keys.
-            match_keys_source: Identity fields of the source type.
-            match_keys_target: Identity fields of the target type.
+            match_keys_source: Identity properties of the source type.
+            match_keys_target: Identity properties of the target type.
             collection_name: Edge collection, where the backend has one.
             chunk_size: Pairs per statement.
 
@@ -1004,8 +1004,8 @@ class Connection(abc.ABC):
             relation_name: Stored relation, as passed to :meth:`insert_edges_batch`.
             sources: Source documents carrying *match_keys_source*. A document
                 missing a key field reads nothing.
-            match_keys_source: Identity fields of the source type.
-            match_keys_target: Identity fields of the target type.
+            match_keys_source: Identity properties of the source type.
+            match_keys_target: Identity properties of the target type.
             collection_name: Edge collection, where the backend has one.
             chunk_size: Sources per statement.
 
@@ -1161,7 +1161,7 @@ class Connection(abc.ABC):
                 the type's logical properties.
             guard: A trusted predicate, never taken from a request, that every
                 returned vertex satisfies. It names fields as stored, and
-                reserved fields may appear in it.
+                reserved properties may appear in it.
             limit: At most this many documents.
             timeout_s: As for :meth:`fetch_docs`.
 
@@ -1170,7 +1170,7 @@ class Connection(abc.ABC):
 
         Raises:
             KeyError: if *vertex_type* is not a vertex type of *schema*.
-            ReservedFieldError: if *filters* name a reserved field.
+            ReservedPropertyError: if *filters* name a reserved property.
             NotImplementedError: if a *guard* is given and the backend does not
                 declare ``supports_read_guard``.
             GuardCoverageError: if a type of *schema* lacks a field *guard*
@@ -1263,17 +1263,17 @@ class Connection(abc.ABC):
         """
 
     def vertex_address(
-        self, doc: dict[str, Any], identity_fields: Sequence[str]
+        self, doc: dict[str, Any], identity_properties: Sequence[str]
     ) -> str | None:
         """How this backend addresses *doc* in an edge query.
 
         Most backends key a vertex on a single value, so the first identity
         field that is present is the address. NebulaGraph composes a VID from
-        *every* identity field, so it overrides this — without which a
+        *every* identity property, so it overrides this — without which a
         composite identity resolves to a prefix that matches no edge, and the
         traversal returns empty rather than failing.
         """
-        for field in identity_fields:
+        for field in identity_properties:
             value = doc.get(field)
             if value is not None:
                 return str(value)
@@ -1282,20 +1282,20 @@ class Connection(abc.ABC):
     def fetch_vertices_at(
         self,
         class_name: str,
-        identity_fields: Sequence[str],
+        identity_properties: Sequence[str],
         addresses: Sequence[str],
         **kwargs: Any,
     ) -> list[dict[str, Any]]:
         """The documents of *class_name* at *addresses*, as :meth:`vertex_address` gives them.
 
-        The default matches the first identity field, the address of most
+        The default matches the first identity property, the address of most
         backends; a backend that composes its address from every identity
         field overrides both methods.
         """
-        if not identity_fields or not addresses:
+        if not identity_properties or not addresses:
             return []
         leaves = [
-            {"field": identity_fields[0], "cmp_operator": "==", "value": address}
+            {"field": identity_properties[0], "cmp_operator": "==", "value": address}
             for address in dict.fromkeys(addresses)
         ]
         # One value is a bare leaf: ``FilterExpression`` refuses a one-member OR.
@@ -1355,7 +1355,7 @@ class Connection(abc.ABC):
                 for anything but the simplest single-collection graphs.
             guard: A trusted predicate, never taken from a request, that every
                 vertex and edge on a path must satisfy, the anchor included.
-                It names fields as stored, and reserved fields may appear in it.
+                It names fields as stored, and reserved properties may appear in it.
             timeout_s: Seconds the whole read may run, the anchor lookup and
                 every query of the walk included; ``None`` for no limit.
                 Enforced only where the backend declares
@@ -1367,7 +1367,7 @@ class Connection(abc.ABC):
         Raises:
             UnsupportedEdgeDirectionError: if the backend cannot follow an edge
                 in the requested direction (TigerGraph without a reverse type).
-            ReservedFieldError: if *filters* name a reserved field.
+            ReservedPropertyError: if *filters* name a reserved property.
             AnchorKeyError: if *key* is not a complete key, or a secondary
                 identity names several vertices or none.
             NotImplementedError: if a *guard* is given and the backend does not
@@ -1580,7 +1580,7 @@ class Connection(abc.ABC):
             GraphContainer: everything reached from any seed, deduplicated.
 
         Raises:
-            ReservedFieldError: if the query names a reserved field.
+            ReservedPropertyError: if the query names a reserved property.
             AnchorKeyError: if a seed's key is not a complete key, or names
                 several vertices or none; ``seed`` is its position.
             NotImplementedError: if a *guard* is given and the backend does not
@@ -1670,8 +1670,8 @@ class Connection(abc.ABC):
                 edge.source,
                 edge.target,
                 edge.relation,
-                match_keys_source=tuple(vc.identity_fields(edge.source)),
-                match_keys_target=tuple(vc.identity_fields(edge.target)),
+                match_keys_source=tuple(vc.identity_properties(edge.source)),
+                match_keys_target=tuple(vc.identity_properties(edge.target)),
                 limit=limit,
             )
             if edge_docs:

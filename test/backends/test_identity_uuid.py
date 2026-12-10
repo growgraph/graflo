@@ -1,4 +1,4 @@
-"""Tests for FieldType.UUID, assigned identity mode, and UUID helpers."""
+"""Tests for PropertyType.UUID, assigned identity mode, and UUID helpers."""
 
 from __future__ import annotations
 
@@ -24,13 +24,18 @@ from graflo.architecture.schema.identity_uuid import (
     UUID_PATTERN,
     ensure_assigned_uuid,
     ensure_assigned_uuids_in_acc_vertex,
-    validate_uuid_typed_identity_fields,
+    validate_uuid_typed_identity_properties,
     validate_uuid_value,
 )
-from graflo.architecture.schema.vertex import Field, FieldType, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertyType,
+    Vertex,
+    VertexConfig,
+)
 from graflo.connections.onto import Neo4jConfig
-from graflo.db.field_type_support import tigergraph_type_for_field
 from graflo.db.nebula.util import nebula_type
+from graflo.db.property_type_support import tigergraph_type_for_property
 from graflo.hq.db_writer import DBWriter
 from graflo.hq.document_caster import filter_graph_container_drop_empty_identity_inplace
 from graflo.hq.write_prepare import mint_identities
@@ -43,32 +48,35 @@ _UUID_RE = re.compile(
 
 
 def test_field_type_uuid_is_scalar() -> None:
-    field = Field(name="id", type=FieldType.UUID)
-    assert field.type == FieldType.UUID
-    listed = Field(name="ids", type=FieldType.LIST, item_type=FieldType.UUID)
-    assert listed.item_type == FieldType.UUID
+    field = Property(name="id", type=PropertyType.UUID)
+    assert field.type == PropertyType.UUID
+    listed = Property(name="ids", type=PropertyType.LIST, item_type=PropertyType.UUID)
+    assert listed.item_type == PropertyType.UUID
 
 
 def test_tigergraph_and_nebula_map_uuid_to_string() -> None:
-    assert tigergraph_type_for_field(Field(name="id", type=FieldType.UUID)) == "STRING"
     assert (
-        tigergraph_type_for_field(
-            Field(name="ids", type=FieldType.LIST, item_type=FieldType.UUID)
+        tigergraph_type_for_property(Property(name="id", type=PropertyType.UUID))
+        == "STRING"
+    )
+    assert (
+        tigergraph_type_for_property(
+            Property(name="ids", type=PropertyType.LIST, item_type=PropertyType.UUID)
         )
         == "LIST<STRING>"
     )
-    assert nebula_type(FieldType.UUID) == "string"
+    assert nebula_type(PropertyType.UUID) == "string"
 
 
 def test_assigned_identity_mode_and_normalization() -> None:
     vertex = Vertex(name="event", properties=[], assigned=True)
     config = VertexConfig(vertices=[vertex])
     assert config.vertices[0].identity_mode == "assigned"
-    assert config.identity_fields("event") == ["id"]
+    assert config.identity_properties("event") == ["id"]
     assert "event" in config.assigned_vertices
     assert config.vertices_by_identity_mode("assigned") == ["event"]
     id_field = next(f for f in config.vertices[0].properties if f.name == "id")
-    assert id_field.type == FieldType.UUID
+    assert id_field.type == PropertyType.UUID
 
 
 def test_blank_and_assigned_mutually_exclusive() -> None:
@@ -80,7 +88,7 @@ def test_assigned_and_hash_mutually_exclusive() -> None:
     with pytest.raises(ValueError, match="mutually exclusive"):
         Vertex(
             name="x",
-            properties=[Field(name="a")],
+            properties=[Property(name="a")],
             assigned=True,
             hash_identity_properties=["a"],
         )
@@ -107,22 +115,22 @@ def test_validate_uuid_typed_natural_identity_leaves_empty() -> None:
     vertex = Vertex(
         name="user",
         properties=[
-            Field(name="external_id", type=FieldType.UUID),
-            Field(name="email", type=FieldType.STRING),
+            Property(name="external_id", type=PropertyType.UUID),
+            Property(name="email", type=PropertyType.STRING),
         ],
         identity=["external_id"],
     )
     doc: dict = {"email": "a@b.c"}
-    validate_uuid_typed_identity_fields(doc, vertex)
+    validate_uuid_typed_identity_properties(doc, vertex)
     assert "external_id" not in doc or doc.get("external_id") in (None, "")
 
     doc2 = {"external_id": "550e8400-e29b-41d4-a716-446655440000"}
-    validate_uuid_typed_identity_fields(doc2, vertex)
+    validate_uuid_typed_identity_properties(doc2, vertex)
     assert doc2["external_id"] == "550e8400-e29b-41d4-a716-446655440000"
 
     doc3 = {"external_id": "bad"}
     with pytest.raises(ValueError, match="invalid UUID"):
-        validate_uuid_typed_identity_fields(doc3, vertex)
+        validate_uuid_typed_identity_properties(doc3, vertex)
 
 
 def test_ensure_assigned_uuids_in_acc_vertex_before_edges() -> None:
@@ -131,7 +139,7 @@ def test_ensure_assigned_uuids_in_acc_vertex_before_edges() -> None:
             Vertex(name="event", properties=[], assigned=True),
             Vertex(
                 name="user",
-                properties=[Field(name="id", type=FieldType.STRING)],
+                properties=[Property(name="id", type=PropertyType.STRING)],
                 identity=["id"],
             ),
         ]
@@ -176,7 +184,7 @@ def test_actor_wrapper_assemble_mints_assigned() -> None:
             Vertex(name="event", properties=[], assigned=True),
             Vertex(
                 name="user",
-                properties=[Field(name="id")],
+                properties=[Property(name="id")],
                 identity=["id"],
             ),
         ]
@@ -289,7 +297,7 @@ def test_natural_uuid_validate_on_writer(monkeypatch) -> None:
         vertices=[
             Vertex(
                 name="user",
-                properties=[Field(name="external_id", type=FieldType.UUID)],
+                properties=[Property(name="external_id", type=PropertyType.UUID)],
                 identity=["external_id"],
             )
         ]
@@ -343,7 +351,7 @@ def test_drop_empty_identity_still_checks_the_endpoint_beside_an_assigned_one() 
     vc = VertexConfig(
         vertices=[
             Vertex(name="event", properties=[], assigned=True),
-            Vertex(name="user", properties=[Field(name="uid")], identity=["uid"]),
+            Vertex(name="user", properties=[Property(name="uid")], identity=["uid"]),
         ]
     )
     edge_id = ("user", "event", None)

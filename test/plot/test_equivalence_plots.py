@@ -192,7 +192,7 @@ def test_a_relation_equivalence_has_only_a_members_view(with_relation):
         ("left:places", "merged:activity"),
         ("right:billed", "merged:activity"),
     }
-    for view in ("attributes", "identity", "lookups"):
+    for view in ("properties", "identity", "lookups"):
         assert build_equivalence_view(with_relation, relation, view) is None
 
 
@@ -200,7 +200,7 @@ def test_a_relation_equivalence_has_only_a_members_view(with_relation):
 
 
 def test_attributes_land_on_the_merged_type_by_kind(preview):
-    graph = _view(preview, "attributes")
+    graph = _view(preview, "properties")
 
     assert _between(graph, "vocabulary") == {
         ("right:Device.serial", "merged:Machine.serial_number")
@@ -209,7 +209,7 @@ def test_attributes_land_on_the_merged_type_by_kind(preview):
 
 
 def test_attributes_sit_in_boxes_named_after_their_type(preview):
-    graph = _view(preview, "attributes")
+    graph = _view(preview, "properties")
     boxes = {label for label, _side, _members in graph.graph["boxes"].values()}
     assert boxes == {"Asset", "Machine", "Device"}
     assert _label(graph, "left:Asset.serial_number") == "serial_number"
@@ -218,12 +218,12 @@ def test_attributes_sit_in_boxes_named_after_their_type(preview):
 def test_a_declared_equivalence_that_keeps_the_name_is_drawn_as_declared(
     with_relation,
 ):
-    graph = _view(with_relation, "attributes")
+    graph = _view(with_relation, "properties")
     assert ("left:Client.email", "merged:Person.email") in _between(graph, "declared")
 
 
 def test_lookups_and_identity_rows_stay_out_of_the_attributes_view(preview):
-    ids = {d["preview_id"] for _, d in _view(preview, "attributes").nodes(data=True)}
+    ids = {d["preview_id"] for _, d in _view(preview, "properties").nodes(data=True)}
     assert "merged:Machine.maintenance__asset_id" not in ids
     assert "merged:Machine.match_key" not in ids
 
@@ -372,7 +372,7 @@ def test_every_view_is_written_with_an_index_and_a_summary(preview, tmp_path):
 def test_a_view_with_nothing_to_show_is_not_written(tmp_path):
     preview = _preview(UNION, "merge_no_identity.yaml")
     written = plot_equivalence(preview, 0, tmp_path, output_format="dot")
-    assert set(written) == {"members", "attributes"}
+    assert set(written) == {"members", "properties"}
 
 
 def test_views_can_be_chosen(preview, tmp_path):

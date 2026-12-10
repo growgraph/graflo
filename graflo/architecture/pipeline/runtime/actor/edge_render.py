@@ -303,8 +303,8 @@ def render_edge(
     *,
     relation_input_field: str | None = None,
     derivation: EdgeDerivation | None = None,
-    source_match_fields: list[str] | None = None,
-    target_match_fields: list[str] | None = None,
+    source_match_properties: list[str] | None = None,
+    target_match_properties: list[str] | None = None,
     endpoints: Mapping[str, Mapping[LocationIndex, list[VertexRep]]] | None = None,
     obs_by_path: Mapping[tuple, dict[str, Any]] | None = None,
 ) -> defaultdict[str | None, list]:
@@ -314,10 +314,10 @@ def render_edge(
         relation_input_field: Document/ctx field for per-document relationship labels when
             ``edge.relation`` is unset (e.g. TigerGraph default column).
         derivation: Ingestion-only location / field wiring (edge pipeline step).
-        source_match_fields: Fields the source endpoint is matched on. Defaults to
+        source_match_properties: Fields the source endpoint is matched on. Defaults to
             the vertex's primary identity; a secondary identity is passed when the
             edge step selects one.
-        target_match_fields: Same, for the target endpoint.
+        target_match_properties: Same, for the target endpoint.
         endpoints: Observations to read the endpoints from, per class and
             location; ``ctx.acc_vertex`` when omitted. Must hold both classes.
         obs_by_path: :func:`observations_by_path` of ``ctx.obs_buffer``, which
@@ -332,14 +332,14 @@ def render_edge(
     target = edge.target
 
     source_identity = (
-        source_match_fields
-        if source_match_fields is not None
-        else vertex_config.identity_fields(source)
+        source_match_properties
+        if source_match_properties is not None
+        else vertex_config.identity_properties(source)
     )
     target_identity = (
-        target_match_fields
-        if target_match_fields is not None
-        else vertex_config.identity_fields(target)
+        target_match_properties
+        if target_match_properties is not None
+        else vertex_config.identity_properties(target)
     )
 
     if endpoints is None:
@@ -527,8 +527,8 @@ def render_weights(
                 if all(q in doc and doc[q] == v for q, v in w.filter.items())
             ]
         if vertex_sample:
-            # The names the schema declares on the edge (Weight.edge_fields).
-            written = w.edge_fields(vertex_config.identity_fields(vertex))
+            # The names the schema declares on the edge (Weight.edge_properties).
+            written = w.edge_properties(vertex_config.identity_properties(vertex))
             for doc in vertex_sample:
                 weights.append(
                     {

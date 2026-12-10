@@ -54,7 +54,7 @@ def check_key_only(
     """Refuse a folded vertex of a type the run does not own that has properties.
 
     Such a type is only ever created by a sync run, never updated, so a
-    property on it would go stale. Identity and reserved fields are its key and
+    property on it would go stale. Identity and reserved properties are its key and
     its stamp, and may be set.
 
     Raises:
@@ -66,7 +66,7 @@ def check_key_only(
         name = str(run.type.name)
         if run.type.kind != "vertex" or name in owned or not run.folded:
             continue
-        allowed = set(vc.identity_fields(name)) | {
+        allowed = set(vc.identity_properties(name)) | {
             f.name for f in vc.properties(name) if f.reserved
         }
         for row in read_rows(folded_path(staging_dir, run.slot)):
@@ -175,7 +175,7 @@ def _edge_types(
         stored = project_edges(ctx, edge, edge.relation, [])
         assert stored.relation_name is not None, edge_id
         prop = (
-            ctx.keys.edge_fields(edge.edge_id, [how.owner_field])[0]
+            ctx.keys.edge_properties(edge.edge_id, [how.owner_field])[0]
             if how.owner_field is not None
             else None
         )
@@ -206,7 +206,7 @@ def _ensure_chunks(
     if not run.folded:
         return
     name = str(run.type.name)
-    identity = ctx.db_aware.vertex_config.identity_fields(name)
+    identity = ctx.db_aware.vertex_config.identity_properties(name)
     for index, rows in enumerate(
         _slices([folded_path(staging_dir, run.slot)], cfg.chunk_size)
     ):
@@ -240,7 +240,7 @@ def _owner_chunks(
     ec = schema.core_schema.edge_config
     position = {edge_id: i for i, (edge_id, _) in enumerate(edge_types)}
     edges = [ec.declared(edge_id) for edge_id, _ in edge_types]
-    hash_field = ctx.keys.vertex_fields(run.owner, [run.hash_field])[0]
+    hash_field = ctx.keys.vertex_properties(run.owner, [run.hash_field])[0]
     for index, rows in enumerate(
         _slices([owners_path(staging_dir, run.slot)], cfg.chunk_size)
     ):

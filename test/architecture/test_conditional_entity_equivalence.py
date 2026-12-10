@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from typing import Any
 
 import pytest
 
@@ -31,8 +32,7 @@ from graflo.architecture.evolution import (
     AddVertexPropertiesOp,
     CanonicalMap,
     DerivationSpec,
-    DerivedBranch,
-    IdentityBranchDecl,
+    DerivedKey,
     MergeManifestsOp,
     ReplaceIdentityOp,
     VertexEquivalence,
@@ -42,12 +42,12 @@ from graflo.architecture.evolution import (
 )
 from graflo.architecture.evolution.alignment import (
     AlignmentConflictError,
-    IdentityPlan,
     identity_to_ops,
 )
 from graflo.architecture.evolution.preview import preview_merge
 from graflo.hq.document_caster import DocumentCaster
 from graflo.hq.ingestion_parameters import IngestionParams
+from test.architecture.identity_decl import identity_plan, split_identity
 
 
 def _manifest_a() -> GraphManifest:
@@ -116,8 +116,8 @@ _CANONICAL = CanonicalMap(
     properties={"Firm": {"firm_id": "company_id"}},
 )
 
-_IDENTITY: list[IdentityBranchDecl] = [
-    DerivedBranch(
+_IDENTITY: list[Any] = [
+    DerivedKey(
         name="match_key",
         sources={
             # Two inputs (gate, value): the gated function, named explicitly.
@@ -140,7 +140,7 @@ def _compose_union() -> GraphManifest:
     """A merged union *without* the derived identity applied yet.
 
     Declares a throwaway identity on the cluster -- each member keyed on its
-    own key: `Company` and `Org` disagree on their raw identity field, and
+    own key: `Company` and `Org` disagree on their raw identity property, and
     nothing here promises to resolve it (callers that want the resolved
     identity use :func:`_build_union` instead, which declares the derived
     branches on the same equivalence), so an explicit placeholder is what this
@@ -164,21 +164,21 @@ def _compose_union() -> GraphManifest:
     )
 
 
-def _merge_op(identity: list[IdentityBranchDecl] = _IDENTITY) -> MergeManifestsOp:
+def _merge_op(identity: list[Any] = _IDENTITY) -> MergeManifestsOp:
     return MergeManifestsOp(
         vertex_equivalences=[
             VertexEquivalence(
                 left="Company",
                 right="Org",
                 into="Company",
-                identity=list(identity),
+                **split_identity(list(identity)),
                 fallback="own_key",
             )
         ],
     )
 
 
-def _build_union(identity: list[IdentityBranchDecl] = _IDENTITY) -> GraphManifest:
+def _build_union(identity: list[Any] = _IDENTITY) -> GraphManifest:
     canonical_a = apply_evolution(_manifest_a(), canonical_map_to_ops(_CANONICAL))
     return merge_manifests(
         canonical_a,
@@ -200,7 +200,7 @@ class TestComposedSchema:
         assert union.graph_schema is not None
         vc = union.graph_schema.core_schema.vertex_config
         assert vc.vertex_set == {"Company"}
-        assert vc.identity_fields("Company") == ["id"]
+        assert vc.identity_properties("Company") == ["id"]
         vertex = next(v for v in vc.vertex_list if v.name == "Company")
         assert vertex.identity_funnel is not None
         # The declared branch references ONLY canonical attributes; the raw
@@ -222,7 +222,7 @@ class TestComposedSchema:
         """The lowering runs validate_identity when handed the manifest."""
         union = _compose_union()
         ops = identity_to_ops(
-            IdentityPlan(vertex="Company", branches=tuple(_IDENTITY)),
+            identity_plan("Company", *_IDENTITY),
             manifest=union,
             canonical_maps=[_CANONICAL],
         )
@@ -280,13 +280,13 @@ class TestPrefixMarkerAdmission:
     same name normalize alike and fuse.
     """
 
-    def _marker_identity(self) -> list[IdentityBranchDecl]:
+    def _marker_identity(self) -> list[Any]:
         spec = DerivationSpec(
             input=["shared_raw"], foo="affix_gated_key", params={"prefix": "ABC-"}
         )
         return [
             # Literally the same call on both sides: one normal form.
-            DerivedBranch(name="match_key", sources={"r_a": spec, "r_b": spec}),
+            DerivedKey(name="match_key", sources={"r_a": spec, "r_b": spec}),
         ]
 
     def test_marked_values_fuse_across_sources(self) -> None:
@@ -314,9 +314,9 @@ class TestPrefixMarkerAdmission:
 class TestPriorityFunnel:
     """Two derived branches: priority semantics, including the known trap."""
 
-    def _two_branch_identity(self) -> list[IdentityBranchDecl]:
+    def _two_branch_identity(self) -> list[Any]:
         return [
-            DerivedBranch(
+            DerivedKey(
                 name="c1",
                 sources={
                     "r_a": DerivationSpec(
@@ -331,7 +331,7 @@ class TestPriorityFunnel:
                     ),
                 },
             ),
-            DerivedBranch(
+            DerivedKey(
                 name="c2",
                 sources={
                     "r_a": DerivationSpec(
@@ -438,7 +438,7 @@ class TestOrderingRationale:
         canonical_a = apply_evolution(_manifest_a(), canonical_map_to_ops(_CANONICAL))
         with pytest.raises(AlignmentConflictError, match="unknown resources"):
             identity_to_ops(
-                IdentityPlan(vertex="Company", branches=tuple(_IDENTITY)),
+                identity_plan("Company", *_IDENTITY),
                 manifest=canonical_a,
             )
 
@@ -455,8 +455,8 @@ _ROUTED_CANONICAL = CanonicalMap(
     properties={"Firm": {"firm_id": "company_id"}},
 )
 
-_ROUTED_IDENTITY: list[IdentityBranchDecl] = [
-    DerivedBranch(
+_ROUTED_IDENTITY: list[Any] = [
+    DerivedKey(
         name="match_key",
         sources={
             # Each member of the view carries the shared key in its own
@@ -568,12 +568,12 @@ def _routed_manifest_a() -> GraphManifest:
     return manifest
 
 
-def _member_equivalence(identity: list[IdentityBranchDecl]) -> VertexEquivalence:
+def _member_equivalence(identity: list[Any]) -> VertexEquivalence:
     return VertexEquivalence(
         left=["Company", "Shop"],
         right="Org",
         into="Company",
-        identity=list(identity),
+        **split_identity(list(identity)),
         fallback="own_key",
         key_spaces={"left": dict(_MEMBER_KEY_SPACES)},
     )
@@ -681,8 +681,8 @@ def _marker(prefix: str) -> DerivationSpec:
     )
 
 
-_MEMBER_IDENTITY: list[IdentityBranchDecl] = [
-    DerivedBranch(
+_MEMBER_IDENTITY: list[Any] = [
+    DerivedKey(
         name="match_key",
         sources={
             # One column for every kind; the member decides which marker
@@ -698,7 +698,7 @@ _MEMBER_IDENTITY: list[IdentityBranchDecl] = [
 
 
 def _build_member_union(
-    identity: list[IdentityBranchDecl] = _MEMBER_IDENTITY,
+    identity: list[Any] = _MEMBER_IDENTITY,
 ) -> GraphManifest:
     left = apply_evolution(
         _routed_manifest_a(), canonical_map_to_ops(_ROUTED_CANONICAL)
@@ -711,13 +711,11 @@ def _build_member_union(
     )
 
 
-def _map_branches(
-    identity: list[IdentityBranchDecl], rewrite: Callable[[dict], dict]
-) -> list[IdentityBranchDecl]:
+def _map_branches(identity: list[Any], rewrite: Callable[[dict], dict]) -> list[Any]:
     """*identity* with each stepped branch's per-resource entries rewritten."""
-    out: list[IdentityBranchDecl] = []
+    out: list[Any] = []
     for branch in identity:
-        if isinstance(branch, DerivedBranch):
+        if isinstance(branch, DerivedKey):
             branch = branch.model_copy(
                 update={"sources": rewrite(dict(branch.sources))}, deep=True
             )
@@ -725,9 +723,7 @@ def _map_branches(
     return out
 
 
-def _renamed_resource(
-    identity: list[IdentityBranchDecl], old: str, new: str
-) -> list[IdentityBranchDecl]:
+def _renamed_resource(identity: list[Any], old: str, new: str) -> list[Any]:
     """*identity* with resource *old* spelled *new* in every stepped branch."""
 
     def rename(entries: dict) -> dict:
@@ -852,7 +848,7 @@ class TestMemberKeyedRoutedFusion:
         assert set(_by_kept_key(view)) >= {"firm:f1", "shop:s1"}
 
 
-def _rekeyed(identity: list[IdentityBranchDecl], key: str) -> list[IdentityBranchDecl]:
+def _rekeyed(identity: list[Any], key: str) -> list[Any]:
     """*identity* with its ``Company`` member key spelled *key*."""
 
     def rekey(entries: dict) -> dict:
@@ -869,9 +865,7 @@ def _rekeyed(identity: list[IdentityBranchDecl], key: str) -> list[IdentityBranc
     return _map_branches(identity, rekey)
 
 
-def _raw_member_union(
-    identity: list[IdentityBranchDecl], company: str = "Company"
-) -> GraphManifest:
+def _raw_member_union(identity: list[Any], company: str = "Company") -> GraphManifest:
     """The member union authored against the raw left side: `Firm`, no `into`.
 
     The vocabulary renames the class only: `firm_id` is a key the union
@@ -884,7 +878,7 @@ def _raw_member_union(
             VertexEquivalence(
                 left=["Firm", "Shop"],
                 right="Org",
-                identity=list(identity),
+                **split_identity(list(identity)),
                 fallback="own_key",
                 key_spaces={"left": spaces},
             )
@@ -926,7 +920,7 @@ class TestMemberKeysResolveThroughTheMap:
     def test_two_spellings_of_one_member_are_refused(self) -> None:
         identity = _rekeyed(_MEMBER_IDENTITY, "Firm")
         derived = identity[0]
-        assert isinstance(derived, DerivedBranch)
+        assert isinstance(derived, DerivedKey)
         entry = derived.sources["r_view"]
         assert isinstance(entry, dict)
         identity[0] = derived.model_copy(
@@ -1070,7 +1064,7 @@ class TestDynamicRouterFusion:
 
 
 # --------------------------------------------------------------------------- #
-# Composite keys over derived attributes: an inventory router on one side,
+# Composite keys over derived keys: an inventory router on one side,
 # one open router for every class on the other.
 # --------------------------------------------------------------------------- #
 
@@ -1329,7 +1323,7 @@ class TestCompositeDerivedKey:
                 left="MachineA",
                 right="Press",
                 into="Machine",
-                identity=[DerivedBranch(name="machine_key", sources=sources)],
+                **split_identity([DerivedKey(name="machine_key", sources=sources)]),
                 fallback="own_key",
             )
         )

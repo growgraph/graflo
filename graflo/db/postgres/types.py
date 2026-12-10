@@ -9,7 +9,7 @@ from graflo.db.sql.types import SqlTypeMapper
 
 
 class PostgresTypeMapper(SqlTypeMapper):
-    """Maps PostgreSQL data types to graflo Field types."""
+    """Maps PostgreSQL data types to graflo property type."""
 
 
 __all__ = ["PostgresTypeMapper"]

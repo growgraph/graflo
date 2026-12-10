@@ -17,7 +17,7 @@ from ..footprint import (
     Slot,
     _edge_triple_writes,
     _reads_profile,
-    field_slot,
+    property_slot,
     relation_slot,
     vertex_slot,
 )
@@ -65,7 +65,7 @@ def _replace_identity_writes(
             slots.add((*slot, "index"))
         if replacement.retire == "drop":
             # The old key's fields are removed, cascade and all.
-            dropped = {field_slot(vertex, field) for field in current.identity}
+            dropped = {property_slot(vertex, field) for field in current.identity}
             slots |= dropped | _cascade(base, dropped)
         if replacement.endpoints == "pin_to_retired":
             # Repoints the edge steps that match the vertex on its identity.
@@ -122,22 +122,22 @@ def _remove_secondary_identities_reads(
                     if _matches_selector(entry, selector, count)
                     for field in entry.fields
                 }
-            reads |= {field_slot(name, field) for field in fields}
+            reads |= {property_slot(name, field) for field in fields}
     return reads
 
 
 _ENDPOINT_TOKENS = frozenset({"source", "target", "relation"})
 
 
-def _key_field_reads(vertex: str, fields: list[str]) -> set[Slot]:
-    """A keying field, and its type: an identity field may not become a list."""
+def _key_property_reads(vertex: str, fields: list[str]) -> set[Slot]:
+    """A keying field, and its type: an identity property may not become a list."""
     reads: set[Slot] = set()
     for field in fields:
-        reads |= {field_slot(vertex, field), (*field_slot(vertex, field), "type")}
+        reads |= {property_slot(vertex, field), (*property_slot(vertex, field), "type")}
     return reads
 
 
-def _identity_target_fields(target: Any) -> list[str]:
+def _identity_target_properties(target: Any) -> list[str]:
     if isinstance(target, ops.NaturalIdentityTarget):
         return list(target.identity)
     if isinstance(target, ops.HashIdentityTarget):
@@ -173,7 +173,9 @@ def _replace_identity_reads(
 ) -> set[Slot]:
     reads: set[Slot] = set()
     for vertex, replacement in op.replacements.items():
-        reads |= _key_field_reads(vertex, _identity_target_fields(replacement.to))
+        reads |= _key_property_reads(
+            vertex, _identity_target_properties(replacement.to)
+        )
         # Whether it drops a lookup key or an index depends on which exist, so
         # one added beside it meets it here.
         slot = vertex_slot(vertex)
@@ -190,7 +192,7 @@ def _add_secondary_identities_reads(
     reads: set[Slot] = set()
     for vertex, entries in op.additions.items():
         for entry in entries:
-            reads |= _key_field_reads(vertex, list(entry.fields))
+            reads |= _key_property_reads(vertex, list(entry.fields))
     return reads
 
 
@@ -295,7 +297,7 @@ DEFAULT_RETIRED_IDENTITY_NAME = "retired_identity"
 
 
 class _TargetState(NamedTuple):
-    """Resolved identity fields and flags for an :class:`IdentityTarget`."""
+    """Resolved identity properties and flags for an :class:`IdentityTarget`."""
 
     identity: list[str]
     blank: bool
@@ -305,7 +307,7 @@ class _TargetState(NamedTuple):
 
 
 def _target_state(target: IdentityTarget) -> _TargetState:
-    """Identity fields and mode flags for *target*."""
+    """Identity properties and mode flags for *target*."""
     if target.mode == "natural":
         return _TargetState(list(target.identity), False, False, [], None)
     if target.mode == "hash":
@@ -313,7 +315,7 @@ def _target_state(target: IdentityTarget) -> _TargetState:
             [SYNTHETIC_ID_FIELD], False, False, list(target.hash_from), None
         )
     if target.mode == "funnel":
-        return _TargetState([target.digest_field], False, False, [], target.funnel)
+        return _TargetState([target.digest_property], False, False, [], target.funnel)
     if target.mode == "assigned":
         return _TargetState([SYNTHETIC_ID_FIELD], False, True, [], None)
     return _TargetState([SYNTHETIC_ID_FIELD], True, False, [], None)
@@ -394,7 +396,7 @@ def _resolve_retire_policy(
         return "keep"
     if frozenset(old_identity) == frozenset(new_identity):
         logger.warning(
-            "replace_identity: vertex %r keeps the same identity field-set %s; "
+            "replace_identity: vertex %r keeps the same identity property-set %s; "
             "demotion skipped (it would restate the primary identity).",
             vertex.name,
             old_identity,
@@ -561,26 +563,26 @@ def apply_replace_identity(manifest: GraphManifest, op: ReplaceIdentityOp) -> No
         else:
             required_properties = hash_properties
         _require_properties_exist(vertex, required_properties)
-        digest_field = identity[0]
+        digest_property = identity[0]
         if (
             spec.to.mode in ("hash", "funnel")
             and vertex.identity_mode == "natural"
-            and digest_field in vertex.property_names
+            and digest_property in vertex.property_names
         ):
             # The digest owns its field: a record's own value there is
             # discarded at cast, so the property's values would be lost silently.
             remedy = (
                 "rename the property first, or store the digest elsewhere "
-                "with `digest_field`"
+                "with `digest_property`"
                 if spec.to.mode == "funnel"
                 else "rename the property first"
             )
             raise OpRefusal(
                 f"replace_identity: vertex '{vertex.name}' declares a property "
-                f"`{digest_field}`, which a {spec.to.mode} identity uses "
+                f"`{digest_property}`, which a {spec.to.mode} identity uses "
                 f"for its synthetic key; {remedy}",
                 check="name-collision",
-                subjects=(prop_subject(vertex.name, digest_field),),
+                subjects=(prop_subject(vertex.name, digest_property),),
             )
 
         old_identity = list(vertex.identity)
@@ -944,7 +946,7 @@ def _pin_endpoints(manifest: GraphManifest, selectors: dict[str, str]) -> None:
 def _drop_retired_properties(
     manifest: GraphManifest, dropped: dict[str, list[str]]
 ) -> None:
-    """Remove retired identity fields, reusing the property-removal cascade."""
+    """Remove retired identity properties, reusing the property-removal cascade."""
     from ..ops import RemoveVertexPropertiesOp
     from .vertices import apply_remove_vertex_properties
 

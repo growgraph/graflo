@@ -369,6 +369,6 @@
         }
     ],
     "topics": {
-        "refused": "Database type <DBType.TIGERGRAPH: 'tigergraph'> does not support union-merged list fields. Supported types: ['neo4j', 'falkordb', 'grafeo', 'graph_tables']"
+        "refused": "Database type <DBType.TIGERGRAPH: 'tigergraph'> does not support union-merged list properties. Supported types: ['neo4j', 'falkordb', 'grafeo', 'graph_tables']"
     }
 }

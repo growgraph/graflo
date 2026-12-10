@@ -151,7 +151,7 @@ class PostgresResourceMapper:
 
         apply: list[ActorConfig] = []
 
-        # A column named like an endpoint's identity field is carried under the
+        # A column named like an endpoint's identity property is carried under the
         # name the inferred edge declares for it.
         endpoint_columns = {fk.column for fk in edge_table_info.foreign_keys} | {
             source_column,

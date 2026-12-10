@@ -40,7 +40,7 @@ from graflo.architecture.schema.coerce import CoercionError, coerce_value
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.physical_keys import PhysicalKeys
-from graflo.architecture.schema.vertex import FieldType
+from graflo.architecture.schema.vertex import PropertyType
 from graflo.db.conn import Connection
 from graflo.filter.onto import FilterExpression
 from graflo.link.statements import Basis, Statement, entity_key
@@ -61,7 +61,7 @@ class Evidence(ConfigBaseModel):
     reserved: dict[str, dict[str, Any]] = Field(
         default_factory=dict,
         description=(
-            "Per statement id, the reserved fields its ``Assertion`` carries, "
+            "Per statement id, the reserved properties its ``Assertion`` carries, "
             "such as the access zones it was written in."
         ),
     )
@@ -84,7 +84,7 @@ def stated_types(schema: Schema) -> frozenset[str]:
 
 
 def _identity(schema: Schema, vertex_type: str) -> list[str]:
-    return list(schema.core_schema.vertex_config.identity_fields(vertex_type))
+    return list(schema.core_schema.vertex_config.identity_properties(vertex_type))
 
 
 def _key_doc(text: str) -> dict[str, Any]:
@@ -219,7 +219,7 @@ class _Decoder:
         if field is None or not isinstance(text, str):
             return text
         raw: Any = text
-        if field.type == FieldType.LIST:
+        if field.type == PropertyType.LIST:
             try:
                 raw = json.loads(text)
             except json.JSONDecodeError:
@@ -328,10 +328,10 @@ class _Stored:
             vc.vertex_dbname(target),
             ec.relation_dbname(edge),
             match_keys_source=tuple(
-                self._keys.vertex_fields(source, _identity(self._schema, source))
+                self._keys.vertex_properties(source, _identity(self._schema, source))
             ),
             match_keys_target=tuple(
-                self._keys.vertex_fields(target, _identity(self._schema, target))
+                self._keys.vertex_properties(target, _identity(self._schema, target))
             ),
             collection_name=ec.runtime(edge).storage_name(),
         )
@@ -349,7 +349,7 @@ class _Stored:
         self, vertex_type: str, field: str, *, timeout_s: float | None = None
     ) -> Any:
         storage = self._db_aware.vertex_config.vertex_dbname(vertex_type)
-        (stored,) = self._keys.vertex_fields(vertex_type, [field])
+        (stored,) = self._keys.vertex_properties(vertex_type, [field])
         kwargs: dict[str, Any] = {} if timeout_s is None else {"timeout_s": timeout_s}
         return self._conn.aggregate(
             storage,
@@ -399,7 +399,7 @@ def read_statements(
 
     Returns:
         Evidence: each statement with its quote, record id, said time and
-        thread, the records, and the reserved fields of each assertion.
+        thread, the records, and the reserved properties of each assertion.
     """
     if vocab.ASSERTION not in schema.core_schema.vertex_config.vertex_set:
         return Evidence()

@@ -32,7 +32,7 @@ def level_subject(steps: Sequence[ActorConfig]) -> int | None:
 
 def entity_fields(vertex_config: VertexConfig, vertex: str) -> set[str]:
     """Fields that pick out one *vertex*: its identity and every lookup key."""
-    fields = set(vertex_config.identity_fields(vertex))
+    fields = set(vertex_config.identity_properties(vertex))
     for secondary in vertex_config.secondary_identities(vertex):
         fields.update(secondary.fields)
     return fields

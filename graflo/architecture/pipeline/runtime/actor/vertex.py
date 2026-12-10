@@ -23,7 +23,12 @@ from graflo.architecture.schema.vertex import VertexConfig, VertexName
 from graflo.onto import PRIMARY_IDENTITY_SELECTOR
 from graflo.util.paths import lookup_field
 
-from .base import ActorConstants, ActorInitContext, VertexProducingActor
+from .base import (
+    ActorConstants,
+    ActorInitContext,
+    VertexProducingActor,
+    check_reference,
+)
 
 
 def _read_source_field(
@@ -39,24 +44,24 @@ def _read_source_field(
 
 
 def explode_identity_lists(
-    doc: dict[str, Any], identity_fields: Sequence[str]
+    doc: dict[str, Any], identity_properties: Sequence[str]
 ) -> list[dict[str, Any]]:
-    """One document per element when an identity field holds a list.
+    """One document per element when an identity property holds a list.
 
     A multi-valued source field names several vertices, not one vertex keyed on
     a list. ``None`` elements are dropped, so an empty list names no vertex.
 
     Raises:
-        ValueError: If more than one identity field holds a list; how their
+        ValueError: If more than one identity property holds a list; how their
             elements pair is not stated.
     """
-    listed = [name for name in identity_fields if isinstance(doc.get(name), list)]
+    listed = [name for name in identity_properties if isinstance(doc.get(name), list)]
     if not listed:
         return [doc]
     if len(listed) > 1:
         raise ValueError(
-            f"Identity fields {listed} each hold a list; a vertex step can expand "
-            "one multi-valued identity field, not several."
+            f"Identity properties {listed} each hold a list; a vertex step can expand "
+            "one multi-valued identity property, not several."
         )
     field = listed[0]
     return [{**doc, field: value} for value in doc[field] if value is not None]
@@ -85,7 +90,7 @@ def refuse_undeclared_mapping(
         )
 
 
-def find_fields(
+def find_properties(
     vertex_config: VertexConfig, vertex: str, selector: str, *, step: str
 ) -> list[str]:
     """The fields of the secondary identity *selector* that *step* finds *vertex* by.
@@ -100,7 +105,7 @@ def find_fields(
             f"got {selector!r}"
         )
     try:
-        return vertex_config.match_fields(vertex, selector)
+        return vertex_config.match_properties(vertex, selector)
     except ValueError as exc:
         raise ValueError(f"{step}: find {selector!r}: {exc}") from exc
 
@@ -109,7 +114,7 @@ class _StepShape(NamedTuple):
     """A vertex step's schema-derived constants, computed once in ``finish_init``."""
 
     vertex_keys: tuple[str, ...]
-    key_fields: tuple[str, ...]
+    key_properties: tuple[str, ...]
     buffer_vertex_keys: tuple[str, ...]
     source_keys: frozenset[str]
     names_entity: bool
@@ -134,7 +139,7 @@ class VertexActor(VertexProducingActor):
         self.identity_optional: bool = config.identity_optional
         self.vertex_config: VertexConfig
         self.allowed_vertex_names: set[VertexName] | None = None
-        self._key_fields: list[str] | None = None
+        self._key_properties: list[str] | None = None
         self._shape: _StepShape | None = None
 
     @classmethod
@@ -158,15 +163,21 @@ class VertexActor(VertexProducingActor):
     def finish_init(self, init_ctx: ActorInitContext) -> None:
         self.vertex_config = init_ctx.vertex_config
         self.allowed_vertex_names = init_ctx.allowed_vertex_names
-        if init_ctx.strict_references and self.from_doc:
-            refuse_undeclared_mapping(self.vertex_config, self.name, self.from_doc)
-        self._key_fields = None
+        if self.from_doc:
+            from_doc = self.from_doc
+            check_reference(
+                init_ctx.strict_references,
+                lambda: refuse_undeclared_mapping(
+                    self.vertex_config, self.name, from_doc
+                ),
+            )
+        self._key_properties = None
         self._shape = None
         if self.vertex_config.has_vertex(self.name):
-            self._key_fields = (
-                self.vertex_config.identity_fields(self.name)
+            self._key_properties = (
+                self.vertex_config.identity_properties(self.name)
                 if self.find is None
-                else find_fields(
+                else find_properties(
                     self.vertex_config,
                     self.name,
                     self.find,
@@ -195,7 +206,7 @@ class VertexActor(VertexProducingActor):
         names_key = names_entity(self.vertex_config, self.name, from_doc)
         return _StepShape(
             vertex_keys=vertex_keys,
-            key_fields=tuple(self._resolve_key_fields()),
+            key_properties=tuple(self._resolve_key_properties()),
             buffer_vertex_keys=tuple(k for k in vertex_keys if k not in from_doc),
             source_keys=frozenset(from_doc.values()),
             names_entity=names_key,
@@ -203,25 +214,25 @@ class VertexActor(VertexProducingActor):
                 self.extraction_scope, subject=self.subject, names_key=names_key
             ),
             minted_identity=(
-                tuple(self.vertex_config.identity_fields(self.name))
+                tuple(self.vertex_config.identity_properties(self.name))
                 if self.vertex_config.is_hash_identity(self.name)
                 else ()
             ),
             filters=tuple(self.vertex_config.filters(self.name)),
         )
 
-    def _resolve_key_fields(self) -> list[str]:
+    def _resolve_key_properties(self) -> list[str]:
         """The fields this step's documents are keyed by.
 
         A `find` document is keyed by the fields it is found by: they are what
         expands a multi-valued source field, what positional transform outputs
         land on, and what documents merge on. Otherwise the primary identity.
         """
-        if self._key_fields is not None:
-            return self._key_fields
+        if self._key_properties is not None:
+            return self._key_properties
         if self.find is None:
-            return self.vertex_config.identity_fields(self.name)
-        return self.vertex_config.match_fields(self.name, self.find)
+            return self.vertex_config.identity_properties(self.name)
+        return self.vertex_config.match_properties(self.name, self.find)
 
     def _filter_and_aggregate_vertex_docs(
         self, docs: list[dict[str, Any]], filters: Sequence[Any]
@@ -334,7 +345,7 @@ class VertexActor(VertexProducingActor):
         effective_lindex = lindex.extend((self.role, 0)) if self.role else lindex
 
         agg = []
-        key_fields = shape.key_fields
+        key_properties = shape.key_properties
         if self.from_doc:
             source_keys = shape.source_keys
             consumed_from_buffer = False
@@ -346,7 +357,7 @@ class VertexActor(VertexProducingActor):
                         v_f: item.named[d_f] for v_f, d_f in self.from_doc.items()
                     }
                     if any(v is not None for v in projected.values()):
-                        agg.extend(explode_identity_lists(projected, key_fields))
+                        agg.extend(explode_identity_lists(projected, key_properties))
                     for k in source_keys:
                         item.named.pop(k, None)
                     consumed_from_buffer = True
@@ -369,10 +380,10 @@ class VertexActor(VertexProducingActor):
                     for v_f, d_f in self.from_doc.items()
                 }
                 if any(v is not None for v in projected.values()):
-                    agg.extend(explode_identity_lists(projected, key_fields))
+                    agg.extend(explode_identity_lists(projected, key_properties))
         agg.extend(
             self._process_transformed_items(
-                ctx, lindex, shape.buffer_vertex_keys, key_fields, shape.filters
+                ctx, lindex, shape.buffer_vertex_keys, key_properties, shape.filters
             )
         )
 
@@ -399,11 +410,13 @@ class VertexActor(VertexProducingActor):
                 for field in shape.minted_identity:
                     vertex_doc.pop(field, None)
 
-        merged = fuse_doc_basis(agg, index_keys=key_fields)
-        if self.identity_optional and key_fields:
+        merged = fuse_doc_basis(agg, index_keys=key_properties)
+        if self.identity_optional and key_properties:
             # Same emptiness rule as the caster's identity filter: None or "".
             merged = [
-                m for m in merged if any(m.get(f) not in (None, "") for f in key_fields)
+                m
+                for m in merged
+                if any(m.get(f) not in (None, "") for f in key_properties)
             ]
 
         for m in merged:

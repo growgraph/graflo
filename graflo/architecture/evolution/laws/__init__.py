@@ -262,12 +262,12 @@ def _check_total() -> None:
 from . import (  # noqa: F401 - imported for their registrations
     canonical,
     edges,
-    field_types,
     identities,
     indexes,
     inverses,
     manifest,
     merge,
+    property_types,
     resources,
     semantics,
     vertices,

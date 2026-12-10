@@ -114,7 +114,9 @@ When throughput matters, use `dynamic_edges` to discover edges, not to load:
 1. Run with `dynamic_edges=True` over a representative sample; `max_items`
    caps the number of records read from each data source.
 2. Declare the edge types that run wrote in `schema.graph.edge_config`. From
-   then on they are ordinary declared edges.
+   then on they are ordinary declared edges. The ones a step names outright
+   need no run: `GraphManifest.undeclared_pipeline_edges()` lists them, and an
+   `add_edges` op declares them.
 3. Load the full data with `dynamic_edges=False`, which restores every level
    of parallelism.
 
@@ -134,7 +136,7 @@ When throughput matters, use `dynamic_edges` to discover edges, not to load:
 called with the resource name and every record before it is cast:
 
 - `stamp_for` returns the stamp for what that record casts to: the values of
-  the schema's reserved fields, as `DBWriter.write(stamp=...)` takes them.
+  the schema's reserved properties, as `DBWriter.write(stamp=...)` takes them.
 - `guard_for` returns the read guard for that record's write-time lookups
   (endpoints found by a secondary identity, attached records, extra weights).
 

@@ -637,7 +637,7 @@ class TestIrreversible:
     def test_change_field_types_has_no_inverse(self) -> None:
         op = op_from_dict(
             {
-                "op": "change_field_types",
+                "op": "change_property_types",
                 "vertices": {"party": {"name": {"type": "STRING"}}},
             }
         )

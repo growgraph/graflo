@@ -14,20 +14,20 @@ from graflo.architecture.schema.edge_direction import (
     UNDIRECTED_NATIVE_DBS,
     ReverseTraversalCost,
 )
-from graflo.architecture.schema.vertex import Field, FieldType
+from graflo.architecture.schema.vertex import Property, PropertyType
 from graflo.connections.abilities import ConnectionAbility
 from graflo.connections.kinds import flavors_with
 
 TARGET_DATABASES = flavors_with(ConnectionAbility.WRITE_GRAPH)
 from graflo.db.conn import ConnectionCapability
-from graflo.db.field_type_support import (
-    UnsupportedFieldTypeError,
+from graflo.db.manager import ConnectionManager
+from graflo.db.property_type_support import (
     UnsupportedIndexKindError,
-    assert_field_type_supported,
+    UnsupportedPropertyTypeError,
     assert_index_kind_supported,
+    assert_property_type_supported,
     index_limit,
 )
-from graflo.db.manager import ConnectionManager
 from graflo.onto import DBType
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -144,11 +144,11 @@ def test_fulltext_cell_matches_the_index_kinds(backend: str) -> None:
 
 @pytest.mark.parametrize("backend", BACKENDS)
 def test_list_cell_matches_the_field_type_check(backend: str) -> None:
-    field = Field(name="tags", type=FieldType.LIST, item_type=FieldType.STRING)
+    field = Property(name="tags", type=PropertyType.LIST, item_type=PropertyType.STRING)
     cell = _cell(TYPES, backend, "List properties")
     try:
-        assert_field_type_supported(BACKENDS[backend], field)
-    except UnsupportedFieldTypeError:
+        assert_property_type_supported(BACKENDS[backend], field)
+    except UnsupportedPropertyTypeError:
         assert cell == "refused"
     else:
         assert cell == "yes"

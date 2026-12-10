@@ -278,7 +278,7 @@ def test_a_record_whose_value_does_not_fit_its_declared_type_is_refused_whole(
     with caplog.at_level("ERROR"):
         version = _emit(tmp_path / "store", tmp_path / "staging", rows, config=config)
 
-    assert "field 'since'" in caplog.text and "'long ago'" in caplog.text
+    assert "property 'since'" in caplog.text and "'long ago'" in caplog.text
     edges = _table(tmp_path / "store", version, "edges", EDGE)
     assert "p8" not in {r["_src_pid"] for r in edges}
     persons = _table(tmp_path / "store", version, "vertices", "Person")
@@ -489,7 +489,7 @@ def test_the_neutral_flavor_keeps_every_logical_name(path: Path) -> None:
     vc = ctx.db_aware.vertex_config
     for vertex in logical.vertex_set:
         assert vc.vertex_dbname(vertex) == vertex
-        assert vc.identity_fields(vertex) == logical.identity_fields(vertex)
+        assert vc.identity_properties(vertex) == logical.identity_properties(vertex)
         assert [f.name for f in vc.properties(vertex)] == logical.property_names(vertex)
     ec = ctx.db_aware.edge_config
     for edge in schema.core_schema.edge_config.edges:

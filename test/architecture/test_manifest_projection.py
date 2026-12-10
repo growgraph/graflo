@@ -16,7 +16,7 @@ from graflo.architecture.schema.core import CoreSchema
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.metadata import GraphMetadata
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
 from graflo.migrate.io import manifest_hash
 from test.architecture.test_manifest_rename import _sample_manifest_payload
 
@@ -25,9 +25,9 @@ def _three_vertex_manifest() -> GraphManifest:
     meta = GraphMetadata(name="three_vertex", version="1.0.0")
     vc = VertexConfig(
         vertices=[
-            Vertex(name="a", properties=[Field(name="id")], identity=["id"]),
-            Vertex(name="b", properties=[Field(name="id")], identity=["id"]),
-            Vertex(name="c", properties=[Field(name="id")], identity=["id"]),
+            Vertex(name="a", properties=[Property(name="id")], identity=["id"]),
+            Vertex(name="b", properties=[Property(name="id")], identity=["id"]),
+            Vertex(name="c", properties=[Property(name="id")], identity=["id"]),
         ],
         force_types={},
     )
@@ -56,9 +56,11 @@ def _same_relation_two_dyads_manifest() -> GraphManifest:
     meta = GraphMetadata(name="dyads", version="1.0.0")
     vc = VertexConfig(
         vertices=[
-            Vertex(name="person", properties=[Field(name="id")], identity=["id"]),
-            Vertex(name="company", properties=[Field(name="id")], identity=["id"]),
-            Vertex(name="department", properties=[Field(name="id")], identity=["id"]),
+            Vertex(name="person", properties=[Property(name="id")], identity=["id"]),
+            Vertex(name="company", properties=[Property(name="id")], identity=["id"]),
+            Vertex(
+                name="department", properties=[Property(name="id")], identity=["id"]
+            ),
         ],
         force_types={},
     )
@@ -229,7 +231,7 @@ def test_a_projection_leaving_no_resource_drops_the_block() -> None:
                         vertices=[
                             Vertex(
                                 name="only",
-                                properties=[Field(name="id")],
+                                properties=[Property(name="id")],
                                 identity=["id"],
                             )
                         ]
@@ -286,7 +288,7 @@ def _neighborhood_manifest() -> GraphManifest:
     meta = GraphMetadata(name="neighborhood", version="1.0.0")
     vc = VertexConfig(
         vertices=[
-            Vertex(name=name, properties=[Field(name="id")], identity=["id"])
+            Vertex(name=name, properties=[Property(name="id")], identity=["id"])
             for name in ("hub", "left", "right", "far")
         ],
         force_types={},

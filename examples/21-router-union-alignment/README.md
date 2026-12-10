@@ -77,9 +77,9 @@ vertex_equivalences:
 -   left: Machine
     right: Device
     into: Machine
-    identity:
-    -   name: match_key
-        sources:
+    identity: [match_key]
+    derive:
+        match_key:
             register: {input: [serial_number]}
             devices: {input: [serial]}
     fallback: own_key
@@ -194,9 +194,9 @@ canonical_maps:
 vertex_equivalences:
 -   left: Machine
     right: Device
-    identity:
-    -   name: match_key
-        sources:
+    identity: [match_key]
+    derive:
+        match_key:
             register: {Machine: {input: [serial_number]}}
             devices: {input: [serial]}
     fallback: own_key

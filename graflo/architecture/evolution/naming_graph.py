@@ -60,8 +60,8 @@ from .canonical import (
     SideMaps,
     SideNames,
     canonical_near_collisions,
-    check_attribute_fixed_points,
-    check_property_fields_exist,
+    check_properties_exist,
+    check_property_fixed_points,
     check_property_maps_against_manifest,
     dangling_refusal,
     fold_declared_maps,
@@ -77,7 +77,7 @@ from .equivalence import (
 from .ops import (
     CanonicalizeOp,
     CanonicalMap,
-    DerivedBranch,
+    DerivedKey,
     IdentityBranchDecl,
     MergeManifestsOp,
     PropertyEquivalence,
@@ -1310,15 +1310,15 @@ class _Naming:
                 if component is not None and component.grouped:
                     self.finding(
                         "double-home",
-                        f"double home: renames.{side}.properties renames attributes of {side}:{cls}, "
+                        f"double home: renames.{side}.properties renames properties of {side}:{cls}, "
                         f"a member of the group {component.name!r}; align a member's "
-                        "attributes with the equivalence's `properties`",
+                        "properties with the equivalence's `properties`",
                         subjects=(subject(side, cls),),
                         check="double-home",
                     )
 
     def _property_vocabulary(self, components: Sequence[_Component]) -> None:
-        """Every vocabulary attribute map is keyed by a class its side declares."""
+        """Every vocabulary property map is keyed by a class its side declares."""
         group_names = {c.name for c in components if c.grouped and c.name}
         for side in _SIDES:
             other: Side = "right" if side == "left" else "left"
@@ -1339,9 +1339,9 @@ class _Naming:
                     self.finding(
                         "dangling-entry",
                         f"dangling entry: the "
-                        f"canonical map's {side} attribute map is keyed by {cls!r}, a "
+                        f"canonical map's {side} property map is keyed by {cls!r}, a "
                         "merged name. `properties` is keyed by the source class: key "
-                        "the attribute map by the member it applies to.",
+                        "the property map by the member it applies to.",
                         subjects=(subject("merged", cls),),
                         check="dangling-entry",
                     )
@@ -1500,16 +1500,14 @@ class _Naming:
         derive = source.derive if identity is not None else None
         key_spaces = self._group_key_spaces(component, declarations)
         repair = self._fallback_repair(keyed[0] if keyed else None)
-        if identity is not None and (
-            derive or any(isinstance(b, DerivedBranch) for b in identity)
-        ):
+        if identity is not None and derive:
             self._derived_key_coverage(
                 component,
                 identity,
                 ordered,
                 aliases,
                 derive_at,
-                derive=source.derive_attributes(),
+                derive=source.derived_keys(),
                 fallback=source.fallback is not None,
                 repair=repair,
             )
@@ -1531,7 +1529,7 @@ class _Naming:
                 properties=properties,
                 identity=identity,
                 derive=derive,
-                digest_field=source.digest_field,
+                digest_property=source.digest_property,
                 derive_at=derive_at if identity is not None else {},
                 retire=source.retire,
                 fallback=source.fallback if identity is not None else None,
@@ -1790,7 +1788,7 @@ class _Naming:
         aliases: Mapping[Side, Mapping[str, str]],
         derive_at: Mapping[str, Sequence[int]],
         *,
-        derive: Sequence[DerivedBranch] = (),
+        derive: Sequence[DerivedKey] = (),
         fallback: bool,
         repair: tuple[Completion, ...],
     ) -> None:
@@ -1809,7 +1807,7 @@ class _Naming:
         """
         assert component.name is not None
         resource_names = self._resource_names()
-        stepped = [*derive, *(b for b in identity if isinstance(b, DerivedBranch))]
+        stepped = list(derive)
         declared = {
             side: {m for d in component.declarations for m in d.members[side]}
             for side in _SIDES
@@ -1905,7 +1903,8 @@ class _Naming:
             properties = self._side_properties(side, index)
             try:
                 # Each group's self-relations and fused observations were
-                # judged against its own acceptance in _consequences.
+                # judged against its own acceptance in _consequences; its key,
+                # by the merge's identity checks after the relabel.
                 maps[side] = CanonicalizeOp(
                     vertices=mappings["vertex"],
                     relations=mappings["relation"],
@@ -1914,6 +1913,7 @@ class _Naming:
                         *(("map-merge",) if merges else ()),
                         "self-relation",
                         "observation-fusion",
+                        "key-union",
                     ),
                 )
             except ValueError as exc:
@@ -2041,7 +2041,7 @@ class _Naming:
     def _side_properties(
         self, side: Side, index: ClusterIndex
     ) -> dict[str, dict[str, str]]:
-        """Attribute renames keyed by source class: the groups', the vocabulary's, then ``renames``."""
+        """Property renames keyed by source class: the groups', the vocabulary's, then ``renames``."""
         properties: dict[str, dict[str, str]] = {}
         for cluster in index.vertices:
             for member, attr_map in cluster.property_maps(side).items():
@@ -2061,7 +2061,7 @@ class _Naming:
                         f"property disagreement: "
                         f"the canonical map says {side}:{cls}.{old} -> {new!r}, but the "
                         f"equivalence maps it to {existing!r}. The two declarations "
-                        "must agree on where an attribute goes; fix one of them.",
+                        "must agree on where a property goes; fix one of them.",
                         subjects=(subject(side, cls, old),),
                         check="property-disagreement",
                     )
@@ -2097,7 +2097,7 @@ class _Naming:
 
         A member's own plain key is demoted when its cluster declares
         ``identity`` (with ``retire: demote``) that does not restate it: its
-        field-set is neither the whole primary nor a funnel's digest field. A
+        field-set is neither the whole primary nor a funnel's digest property. A
         key that is also a property branch is demoted all the same -- it finds
         the node whichever branch keyed it -- but a field a property branch
         names keeps its spelling, since the identity declares it. Any other
@@ -2128,7 +2128,7 @@ class _Naming:
                     frozenset(f for b in declaration.identity for f in branch_fields(b))
                 )
             if not declaration.is_natural_key:
-                restated.add(frozenset({declaration.digest_field}))
+                restated.add(frozenset({declaration.digest_property}))
             equated: dict[str, set[str]] = {}
             for pe in declaration.properties:
                 spec = pe.left if side == "left" else pe.right
@@ -2361,7 +2361,7 @@ class _Naming:
         for cluster in index.vertices:
             for side in _SIDES:
                 try:
-                    check_property_fields_exist(
+                    check_properties_exist(
                         self.manifests[side],
                         cluster,
                         side=side,
@@ -2370,7 +2370,7 @@ class _Naming:
                 except MergeCanonicalConflictError as exc:
                     self.from_refusal(exc, kind="unknown-property")
                 try:
-                    check_attribute_fixed_points(
+                    check_property_fixed_points(
                         cluster, side=side, declared=self.declared[side]
                     )
                 except MergeCanonicalConflictError as exc:

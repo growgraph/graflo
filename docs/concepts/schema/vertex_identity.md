@@ -43,7 +43,7 @@ suit a type that carries measurements, where a changed value would create a
 new vertex. Set `identity_from_all_properties: false` to make an omitted
 `identity` an error when the manifest is loaded.
 
-A `LIST`-typed property cannot be part of an identity. A natural identity field
+A `LIST`-typed property cannot be part of an identity. A natural identity property
 typed `UUID` is checked when the graph is written: a value that is not a UUID
 raises an error. GraFlo does not generate a value for it.
 
@@ -178,7 +178,7 @@ resources:
         target_match: by_tag
 ```
 
-A selector is a declared name, a field list equal to a declared field set, or
+A selector is a declared name, a field list equal to a declared property set, or
 `secondary` when the vertex declares exactly one. Omitted, or `identity`, means
 the primary identity. An unknown selector is refused when the manifest is
 initialized, before any record is read, and the error lists the declared names.

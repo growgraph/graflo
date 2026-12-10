@@ -27,31 +27,31 @@ from typing import TypeVar
 
 from graflo.architecture.schema.core import CoreSchema
 from graflo.architecture.schema.edge import Edge
-from graflo.architecture.schema.semantics import FieldSemantics, Semantics
-from graflo.architecture.schema.vertex import Field, SuperClass, Vertex
+from graflo.architecture.schema.semantics import PropertySemantics, Semantics
+from graflo.architecture.schema.vertex import Property, SuperClass, Vertex
 
 from ..ops import (
     AddEdgePropertiesOp,
     AddEdgesOp,
     AddVertexPropertiesOp,
     AddVerticesOp,
-    ChangeFieldTypesOp,
-    EdgeFieldSemanticsTarget,
-    EdgeFieldTypes,
+    ChangePropertyTypesOp,
     EdgePropertyAdditions,
+    EdgePropertySemanticsTarget,
+    EdgePropertyTypes,
     EdgeSubpropertyTarget,
-    FieldSemanticsTarget,
-    FieldTypeSpec,
     ManifestOp,
+    PropertySemanticsTarget,
+    PropertyTypeSpec,
     SetEdgeSemanticsOp,
     SetEdgeSubpropertyOfOp,
-    SetFieldSemanticsOp,
+    SetPropertySemanticsOp,
     SetVertexSemanticsOp,
     SetVertexSubclassOfOp,
 )
 from .base import LiftError
 
-_S = TypeVar("_S", Semantics, FieldSemantics)
+_S = TypeVar("_S", Semantics, PropertySemantics)
 
 
 def _key(vertex: Vertex) -> tuple[object, ...]:
@@ -103,7 +103,7 @@ def _join_semantics(
         "close_match": _union(have.close_match, want.close_match),
         "broader": _union(have.broader, want.broader),
     }
-    if isinstance(have, FieldSemantics) and isinstance(want, FieldSemantics):
+    if isinstance(have, PropertySemantics) and isinstance(want, PropertySemantics):
         if have.unit is not None and want.unit is not None and have.unit != want.unit:
             conflicts.append(f"{where} is in {have.unit!r}, not {want.unit!r}")
             return None
@@ -112,19 +112,19 @@ def _join_semantics(
     return None if joined == have else joined
 
 
-class _Fields:
+class _Properties:
     """What joining one element's properties needs: additions, retypes, groundings."""
 
     def __init__(self) -> None:
-        self.added: list[Field] = []
-        self.retyped: dict[str, FieldTypeSpec] = {}
-        self.grounded: dict[str, FieldSemantics] = {}
+        self.added: list[Property] = []
+        self.retyped: dict[str, PropertyTypeSpec] = {}
+        self.grounded: dict[str, PropertySemantics] = {}
 
 
-def _join_fields(
-    have: Sequence[Field], want: Sequence[Field], where: str, conflicts: list[str]
-) -> _Fields:
-    out = _Fields()
+def _join_properties(
+    have: Sequence[Property], want: Sequence[Property], where: str, conflicts: list[str]
+) -> _Properties:
+    out = _Properties()
     by_name = {field.name: field for field in have}
     for field in want:
         present = by_name.get(field.name)
@@ -133,7 +133,7 @@ def _join_fields(
             continue
         at = f"{where}.{field.name}"
         if present.type is None and field.type is not None:
-            out.retyped[field.name] = FieldTypeSpec(
+            out.retyped[field.name] = PropertyTypeSpec(
                 type=field.type, item_type=field.item_type
             )
         elif field.type is not None and (present.type, present.item_type) != (
@@ -164,10 +164,11 @@ def join(
     core: CoreSchema,
     *,
     vertices: Sequence[Vertex] = (),
-    vertex_fields: Mapping[str, Sequence[Field]] | None = None,
+    vertex_properties: Mapping[str, Sequence[Property]] | None = None,
     edges: Sequence[Edge] = (),
-    relation_fields: Mapping[str, Sequence[Field]] | None = None,
-    edge_fields: Mapping[tuple[str, str, str | None], Sequence[Field]] | None = None,
+    relation_fields: Mapping[str, Sequence[Property]] | None = None,
+    edge_properties: Mapping[tuple[str, str, str | None], Sequence[Property]]
+    | None = None,
 ) -> list[ManifestOp]:
     """The ops that join *core* with a vocabulary.
 
@@ -175,12 +176,12 @@ def join(
         core: the manifest's schema, as the earlier aspects of the same lift
             left it.
         vertices: vocabulary types, joined by name.
-        vertex_fields: vocabulary properties for types *core* must declare.
+        vertex_properties: vocabulary properties for types *core* must declare.
         edges: vocabulary edges, joined by ``(source, target, relation)``. A
             new edge's ends must exist in *core* or among *vertices*.
         relation_fields: vocabulary properties for every edge of each
             relation, which *core* must declare.
-        edge_fields: vocabulary properties for single edges, keyed by
+        edge_properties: vocabulary properties for single edges, keyed by
             ``(source, target, relation)``, which *core* must declare; the one
             way to address an edge with no relation.
 
@@ -193,16 +194,16 @@ def join(
     """
     vertex_config = core.vertex_config
     edge_config = core.edge_config
-    vertex_fields = vertex_fields or {}
+    vertex_properties = vertex_properties or {}
     relation_fields = relation_fields or {}
-    edge_fields = edge_fields or {}
+    edge_properties = edge_properties or {}
     declared_relations = {edge.relation for edge in edge_config.values()}
     unknown = (
-        sorted(set(vertex_fields) - set(vertex_config.vertex_set))
+        sorted(set(vertex_properties) - set(vertex_config.vertex_set))
         + sorted(set(relation_fields) - declared_relations)
         + sorted(
             "-".join(str(part) for part in edge_id)
-            for edge_id in edge_fields
+            for edge_id in edge_properties
             if edge_id not in edge_config
         )
     )
@@ -214,12 +215,12 @@ def join(
     conflicts: list[str] = []
     new_vertices: list[Vertex] = []
     vertex_semantics: dict[str, Semantics] = {}
-    added_fields: dict[str, list[Field]] = {}
-    retypes: dict[str, dict[str, FieldTypeSpec]] = {}
-    groundings: list[FieldSemanticsTarget | EdgeFieldSemanticsTarget] = []
+    added_fields: dict[str, list[Property]] = {}
+    retypes: dict[str, dict[str, PropertyTypeSpec]] = {}
+    groundings: list[PropertySemanticsTarget | EdgePropertySemanticsTarget] = []
     vertex_parents: dict[str, list[SuperClass]] = {}
 
-    wanted: dict[str, list[Field]] = {}
+    wanted: dict[str, list[Property]] = {}
     for vertex in vertices:
         if vertex.name not in vertex_config.vertex_set:
             new_vertices.append(vertex)
@@ -239,16 +240,18 @@ def join(
         if parents != present.subclass_of:
             vertex_parents[vertex.name] = parents
         wanted.setdefault(vertex.name, []).extend(vertex.properties)
-    for name, fields in vertex_fields.items():
+    for name, fields in vertex_properties.items():
         wanted.setdefault(name, []).extend(fields)
     for name, fields in wanted.items():
-        joined = _join_fields(vertex_config[name].properties, fields, name, conflicts)
+        joined = _join_properties(
+            vertex_config[name].properties, fields, name, conflicts
+        )
         if joined.added:
             added_fields[name] = joined.added
         if joined.retyped:
             retypes[name] = joined.retyped
         groundings += [
-            FieldSemanticsTarget(vertex=name, field=field, semantics=semantics)
+            PropertySemanticsTarget(vertex=name, field=field, semantics=semantics)
             for field, semantics in joined.grounded.items()
         ]
 
@@ -256,8 +259,8 @@ def join(
     edge_semantics: list[SetEdgeSemanticsOp] = []
     edge_parents: list[EdgeSubpropertyTarget] = []
     edge_additions: list[EdgePropertyAdditions] = []
-    edge_retypes: list[EdgeFieldTypes] = []
-    wanted_on_edges: dict[tuple[str, str, str | None], list[Field]] = {}
+    edge_retypes: list[EdgePropertyTypes] = []
+    wanted_on_edges: dict[tuple[str, str, str | None], list[Property]] = {}
     for edge in edges:
         if edge.edge_id not in edge_config:
             new_edges.append(edge)
@@ -298,13 +301,13 @@ def join(
         for present in edge_config.values():
             if present.relation == relation:
                 wanted_on_edges.setdefault(present.edge_id, []).extend(fields)
-    for edge_id, fields in edge_fields.items():
+    for edge_id, fields in edge_properties.items():
         wanted_on_edges.setdefault(edge_id, []).extend(fields)
     for edge_id, fields in wanted_on_edges.items():
         source, target, relation = edge_id
         where = "-".join(str(part) for part in edge_id)
         present = edge_config.edge_for(edge_id)
-        joined = _join_fields(present.properties, fields, where, conflicts)
+        joined = _join_properties(present.properties, fields, where, conflicts)
         if joined.added:
             edge_additions.append(
                 EdgePropertyAdditions(
@@ -316,7 +319,7 @@ def join(
             )
         if joined.retyped:
             edge_retypes.append(
-                EdgeFieldTypes(
+                EdgePropertyTypes(
                     source=source,
                     target=target,
                     relation=relation,
@@ -324,7 +327,7 @@ def join(
                 )
             )
         groundings += [
-            EdgeFieldSemanticsTarget(
+            EdgePropertySemanticsTarget(
                 source=source,
                 target=target,
                 relation=relation,
@@ -349,7 +352,7 @@ def join(
     if vertex_parents:
         ops.append(SetVertexSubclassOfOp(subclass_of=vertex_parents))
     if retypes or edge_retypes:
-        ops.append(ChangeFieldTypesOp(vertices=retypes, per_edge=edge_retypes))
+        ops.append(ChangePropertyTypesOp(vertices=retypes, per_edge=edge_retypes))
     if added_fields:
         ops.append(AddVertexPropertiesOp(additions=dict(added_fields)))
     if new_edges:
@@ -360,7 +363,7 @@ def join(
     if edge_additions:
         ops.append(AddEdgePropertiesOp(per_edge=edge_additions))
     if groundings:
-        ops.append(SetFieldSemanticsOp(targets=groundings))
+        ops.append(SetPropertySemanticsOp(targets=groundings))
     return ops
 
 

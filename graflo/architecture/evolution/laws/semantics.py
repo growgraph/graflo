@@ -14,24 +14,24 @@ from ..footprint import (
     Slot,
     _edge_selector_reads,
     _reads_nothing,
-    edge_field_slot,
+    edge_property_slot,
     edge_slot,
-    field_slot,
+    property_slot,
     vertex_slot,
 )
 from ..ops import (
     EdgeDescriptionTarget,
-    EdgeFieldDescriptionTarget,
-    EdgeFieldSemanticsTarget,
+    EdgePropertyDescriptionTarget,
+    EdgePropertySemanticsTarget,
     EdgeSubpropertyTarget,
-    FieldDescriptionTarget,
-    FieldSemanticsTarget,
     ManifestOp,
+    PropertyDescriptionTarget,
+    PropertySemanticsTarget,
     SetEdgeDescriptionsOp,
     SetEdgeSemanticsOp,
     SetEdgeSubpropertyOfOp,
-    SetFieldDescriptionsOp,
-    SetFieldSemanticsOp,
+    SetPropertyDescriptionsOp,
+    SetPropertySemanticsOp,
     SetVertexDescriptionsOp,
     SetVertexSemanticsOp,
     SetVertexSubclassOfOp,
@@ -77,16 +77,17 @@ def _set_vertex_subclass_of_writes(
     return {(*vertex_slot(name), "subclass_of") for name in op.subclass_of}
 
 
-def _field_part_writes(part: str) -> Any:
+def _property_part_writes(part: str) -> Any:
     """The writes of an op setting *part* (``semantics``, ``description``) per property."""
 
     def writes(
-        op: SetFieldSemanticsOp | SetFieldDescriptionsOp, base: GraphManifest | None
+        op: SetPropertySemanticsOp | SetPropertyDescriptionsOp,
+        base: GraphManifest | None,
     ) -> set[Slot]:
         slots: set[Slot] = set()
         for target in op.targets:
-            if isinstance(target, (FieldSemanticsTarget, FieldDescriptionTarget)):
-                slots.add((*field_slot(target.vertex, target.field), part))
+            if isinstance(target, (PropertySemanticsTarget, PropertyDescriptionTarget)):
+                slots.add((*property_slot(target.vertex, target.field), part))
             else:
                 slots.add((*edge_slot(*target.edge_id()), "field", target.field, part))
         return slots
@@ -117,17 +118,19 @@ def _set_edge_subproperty_of_reads(
     return reads
 
 
-def _field_targets_reads(
-    op: SetFieldSemanticsOp | SetFieldDescriptionsOp,
+def _property_targets_reads(
+    op: SetPropertySemanticsOp | SetPropertyDescriptionsOp,
     base: GraphManifest | None,
     aliases: RelationAliases | None,
 ) -> set[Slot]:
     reads: set[Slot] = set()
     for target in op.targets:
-        if isinstance(target, (EdgeFieldSemanticsTarget, EdgeFieldDescriptionTarget)):
+        if isinstance(
+            target, (EdgePropertySemanticsTarget, EdgePropertyDescriptionTarget)
+        ):
             reads |= {vertex_slot(target.source), vertex_slot(target.target)}
             # The property it addresses, which lives under the relation.
-            reads.add((*edge_field_slot(*target.edge_id()), target.field))
+            reads.add((*edge_property_slot(*target.edge_id()), target.field))
     return reads
 
 
@@ -306,11 +309,11 @@ def _invert_set_edge_semantics(
     return SetEdgeSemanticsOp(edges=list(op.edges), semantics=first)
 
 
-def _invert_field_part(part: str) -> Any:
+def _invert_property_part(part: str) -> Any:
     """The inverse of an op setting *part* per property: each prior value back."""
 
     def invert(
-        op: SetFieldSemanticsOp | SetFieldDescriptionsOp, manifest: GraphManifest
+        op: SetPropertySemanticsOp | SetPropertyDescriptionsOp, manifest: GraphManifest
     ) -> ManifestOp | None:
         schema = manifest.graph_schema
         if schema is None:
@@ -321,7 +324,9 @@ def _invert_field_part(part: str) -> Any:
         for target in op.targets:
             holder = (
                 by_name.get(target.vertex)
-                if isinstance(target, (FieldSemanticsTarget, FieldDescriptionTarget))
+                if isinstance(
+                    target, (PropertySemanticsTarget, PropertyDescriptionTarget)
+                )
                 else by_edge_id.get(target.edge_id())
             )
             if holder is None:
@@ -534,7 +539,7 @@ def apply_set_edge_semantics(manifest: GraphManifest, op: SetEdgeSemanticsOp) ->
 
 
 def _target_fields(
-    manifest: GraphManifest, op: SetFieldSemanticsOp | SetFieldDescriptionsOp
+    manifest: GraphManifest, op: SetPropertySemanticsOp | SetPropertyDescriptionsOp
 ) -> list[tuple[Any, Any]]:
     """Each target of *op* with the property it addresses; refuses an unknown one."""
     kind = op.op
@@ -547,7 +552,7 @@ def _target_fields(
         )
 
     vertex_config = schema.core_schema.vertex_config
-    vertex_kinds = (FieldSemanticsTarget, FieldDescriptionTarget)
+    vertex_kinds = (PropertySemanticsTarget, PropertyDescriptionTarget)
     vertex_targets = [t for t in op.targets if isinstance(t, vertex_kinds)]
     edge_targets = [t for t in op.targets if not isinstance(t, vertex_kinds)]
 
@@ -606,7 +611,9 @@ def _target_fields(
     return found
 
 
-def apply_set_field_semantics(manifest: GraphManifest, op: SetFieldSemanticsOp) -> None:
+def apply_set_property_semantics(
+    manifest: GraphManifest, op: SetPropertySemanticsOp
+) -> None:
     """Attach, replace or clear the grounding on selected vertex or edge properties."""
     for target, field in _target_fields(manifest, op):
         field.semantics = (
@@ -617,8 +624,8 @@ def apply_set_field_semantics(manifest: GraphManifest, op: SetFieldSemanticsOp) 
     manifest.require_schema().finish_init()
 
 
-def apply_set_field_descriptions(
-    manifest: GraphManifest, op: SetFieldDescriptionsOp
+def apply_set_property_descriptions(
+    manifest: GraphManifest, op: SetPropertyDescriptionsOp
 ) -> None:
     """Set or clear the description of selected vertex or edge properties."""
     for target, field in _target_fields(manifest, op):
@@ -689,20 +696,20 @@ register(
 
 
 register(
-    ops.SetFieldSemanticsOp,
-    apply=apply_set_field_semantics,
-    writes=_field_part_writes("semantics"),
-    reads=_field_targets_reads,
-    invert=_invert_field_part("semantics"),
+    ops.SetPropertySemanticsOp,
+    apply=apply_set_property_semantics,
+    writes=_property_part_writes("semantics"),
+    reads=_property_targets_reads,
+    invert=_invert_property_part("semantics"),
     split=(("targets", "items"),),
 )
 
 
 register(
-    ops.SetFieldDescriptionsOp,
-    apply=apply_set_field_descriptions,
-    writes=_field_part_writes("description"),
-    reads=_field_targets_reads,
-    invert=_invert_field_part("description"),
+    ops.SetPropertyDescriptionsOp,
+    apply=apply_set_property_descriptions,
+    writes=_property_part_writes("description"),
+    reads=_property_targets_reads,
+    invert=_invert_property_part("description"),
     split=(("targets", "items"),),
 )

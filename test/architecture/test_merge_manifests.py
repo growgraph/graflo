@@ -30,9 +30,15 @@ from graflo.architecture.schema.database_features import (
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.metadata import GraphMetadata
-from graflo.architecture.schema.semantics import FieldSemantics, Semantics
-from graflo.architecture.schema.vertex import Field, FieldType, Vertex, VertexConfig
+from graflo.architecture.schema.semantics import PropertySemantics, Semantics
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertyType,
+    Vertex,
+    VertexConfig,
+)
 from graflo.migrate.io import manifest_hash
+from test.architecture.identity_decl import split_identity
 
 
 def _manifest(
@@ -68,14 +74,14 @@ def _left_client_manifest() -> GraphManifest:
             Vertex(
                 name="Client",
                 properties=[
-                    Field(name="client_id", type=FieldType.STRING),
-                    Field(name="email", type=FieldType.STRING),
+                    Property(name="client_id", type=PropertyType.STRING),
+                    Property(name="email", type=PropertyType.STRING),
                 ],
                 identity=["client_id"],
             ),
             Vertex(
                 name="Order",
-                properties=[Field(name="id", type=FieldType.STRING)],
+                properties=[Property(name="id", type=PropertyType.STRING)],
                 identity=["id"],
             ),
         ],
@@ -99,14 +105,14 @@ def _right_customer_manifest() -> GraphManifest:
             Vertex(
                 name="Customer",
                 properties=[
-                    Field(name="customer_id", type=FieldType.STRING),
-                    Field(name="email_addr", type=FieldType.STRING),
+                    Property(name="customer_id", type=PropertyType.STRING),
+                    Property(name="email_addr", type=PropertyType.STRING),
                 ],
                 identity=["customer_id"],
             ),
             Vertex(
                 name="Invoice",
-                properties=[Field(name="id", type=FieldType.STRING)],
+                properties=[Property(name="id", type=PropertyType.STRING)],
                 identity=["id"],
             ),
         ],
@@ -129,7 +135,7 @@ def test_disjoint_union_keeps_resources_and_bindings() -> None:
     left = _manifest(
         name="a",
         vertices=[
-            Vertex(name="A", properties=[Field(name="id")], identity=["id"]),
+            Vertex(name="A", properties=[Property(name="id")], identity=["id"]),
         ],
         edges=[],
         resources=[{"name": "r_a", "apply": [{"vertex": "A"}]}],
@@ -145,7 +151,7 @@ def test_disjoint_union_keeps_resources_and_bindings() -> None:
     right = _manifest(
         name="b",
         vertices=[
-            Vertex(name="B", properties=[Field(name="id")], identity=["id"]),
+            Vertex(name="B", properties=[Property(name="id")], identity=["id"]),
         ],
         edges=[],
         resources=[{"name": "r_b", "apply": [{"vertex": "B"}]}],
@@ -246,7 +252,7 @@ def test_incompatible_property_types_raise() -> None:
         vertices=[
             Vertex(
                 name="A",
-                properties=[Field(name="x", type=FieldType.STRING)],
+                properties=[Property(name="x", type=PropertyType.STRING)],
                 identity=["x"],
             )
         ],
@@ -258,7 +264,7 @@ def test_incompatible_property_types_raise() -> None:
         vertices=[
             Vertex(
                 name="B",
-                properties=[Field(name="y", type=FieldType.INT)],
+                properties=[Property(name="y", type=PropertyType.INT)],
                 identity=["y"],
             )
         ],
@@ -281,7 +287,7 @@ def test_incompatible_property_types_raise() -> None:
     # spellings: by the time the merge runs, both sides have been renamed onto
     # the cluster's `into`, and pointing at 'A.x' would name something the
     # merged manifest does not contain.
-    with pytest.raises(ValueError, match="Conflicting field types") as excinfo:
+    with pytest.raises(ValueError, match="Conflicting property types") as excinfo:
         merge_manifests(left, right, op, bump_version=False)
     message = str(excinfo.value)
     assert "vertex 'C'" in message
@@ -290,14 +296,14 @@ def test_incompatible_property_types_raise() -> None:
     # The source spellings are listed as origins, and the remedy is keyed by
     # the merged names the heading carries.
     assert "left A.x" in message and "right B.y" in message
-    assert "field_types: {vertices: {C: {z:" in message
+    assert "property_types: {vertices: {C: {z:" in message
 
 
 def test_resource_name_collision_error_and_rename() -> None:
     left = _manifest(
         name="l",
         vertices=[
-            Vertex(name="A", properties=[Field(name="id")], identity=["id"]),
+            Vertex(name="A", properties=[Property(name="id")], identity=["id"]),
         ],
         edges=[],
         resources=[{"name": "shared", "apply": [{"vertex": "A"}]}],
@@ -305,7 +311,7 @@ def test_resource_name_collision_error_and_rename() -> None:
     right = _manifest(
         name="r",
         vertices=[
-            Vertex(name="B", properties=[Field(name="id")], identity=["id"]),
+            Vertex(name="B", properties=[Property(name="id")], identity=["id"]),
         ],
         edges=[],
         resources=[{"name": "shared", "apply": [{"vertex": "B"}]}],
@@ -340,8 +346,8 @@ def test_relation_equivalence_and_self_loop_after_boundary() -> None:
     left = _manifest(
         name="l",
         vertices=[
-            Vertex(name="A", properties=[Field(name="id")], identity=["id"]),
-            Vertex(name="B", properties=[Field(name="id")], identity=["id"]),
+            Vertex(name="A", properties=[Property(name="id")], identity=["id"]),
+            Vertex(name="B", properties=[Property(name="id")], identity=["id"]),
         ],
         edges=[Edge(source="A", target="B", relation="link")],
         resources=[
@@ -352,8 +358,8 @@ def test_relation_equivalence_and_self_loop_after_boundary() -> None:
     right = _manifest(
         name="r",
         vertices=[
-            Vertex(name="X", properties=[Field(name="id")], identity=["id"]),
-            Vertex(name="Y", properties=[Field(name="id")], identity=["id"]),
+            Vertex(name="X", properties=[Property(name="id")], identity=["id"]),
+            Vertex(name="Y", properties=[Property(name="id")], identity=["id"]),
         ],
         edges=[Edge(source="X", target="Y", relation="link")],
         resources=[
@@ -388,7 +394,7 @@ def test_apply_evolution_rejects_compose_op() -> None:
     m = _manifest(
         name="only",
         vertices=[
-            Vertex(name="A", properties=[Field(name="id")], identity=["id"]),
+            Vertex(name="A", properties=[Property(name="id")], identity=["id"]),
         ],
         edges=[],
         resources=[{"name": "r", "apply": [{"vertex": "A"}]}],
@@ -411,7 +417,7 @@ def _named(
     """A one-vertex manifest, optionally with a self-edge under *relation*."""
     vertex = Vertex(
         name=name,
-        properties=[Field(name="id", type=FieldType.STRING)],
+        properties=[Property(name="id", type=PropertyType.STRING)],
         identity=["id"],
     )
     edges = (
@@ -549,13 +555,13 @@ def test_resources_that_key_alike_still_compose() -> None:
     """
     left = _manifest(
         name="l",
-        vertices=[Vertex(name="A", properties=[Field(name="id")], identity=["id"])],
+        vertices=[Vertex(name="A", properties=[Property(name="id")], identity=["id"])],
         edges=[],
         resources=[{"name": "orders", "apply": [{"vertex": "A"}]}],
     )
     right = _manifest(
         name="r",
-        vertices=[Vertex(name="B", properties=[Field(name="id")], identity=["id"])],
+        vertices=[Vertex(name="B", properties=[Property(name="id")], identity=["id"])],
         edges=[],
         resources=[{"name": "order", "apply": [{"vertex": "B"}]}],
     )
@@ -575,7 +581,7 @@ def test_properties_that_key_alike_are_not_fused() -> None:
         vertices=[
             Vertex(
                 name="Party",
-                properties=[Field(name="id"), Field(name="customer_email")],
+                properties=[Property(name="id"), Property(name="customer_email")],
                 identity=["id"],
             )
         ],
@@ -587,7 +593,7 @@ def test_properties_that_key_alike_are_not_fused() -> None:
         vertices=[
             Vertex(
                 name="Party",
-                properties=[Field(name="id"), Field(name="customerEmail")],
+                properties=[Property(name="id"), Property(name="customerEmail")],
                 identity=["id"],
             )
         ],
@@ -617,8 +623,8 @@ def test_exact_name_properties_fuse_without_equivalence() -> None:
             Vertex(
                 name="A",
                 properties=[
-                    Field(name="id", type=FieldType.STRING),
-                    Field(name="email", type=FieldType.STRING),
+                    Property(name="id", type=PropertyType.STRING),
+                    Property(name="email", type=PropertyType.STRING),
                 ],
                 identity=["id"],
             )
@@ -632,8 +638,8 @@ def test_exact_name_properties_fuse_without_equivalence() -> None:
             Vertex(
                 name="B",
                 properties=[
-                    Field(name="id", type=FieldType.STRING),
-                    Field(name="email", type=FieldType.STRING),
+                    Property(name="id", type=PropertyType.STRING),
+                    Property(name="email", type=PropertyType.STRING),
                 ],
                 identity=["id"],
             )
@@ -664,8 +670,8 @@ def test_disagreeing_into_on_shared_node_raises() -> None:
     left = _manifest(
         name="l",
         vertices=[
-            Vertex(name="CA1", properties=[Field(name="id")], identity=["id"]),
-            Vertex(name="CA2", properties=[Field(name="id")], identity=["id"]),
+            Vertex(name="CA1", properties=[Property(name="id")], identity=["id"]),
+            Vertex(name="CA2", properties=[Property(name="id")], identity=["id"]),
         ],
         edges=[],
         resources=[
@@ -676,8 +682,8 @@ def test_disagreeing_into_on_shared_node_raises() -> None:
     right = _manifest(
         name="r",
         vertices=[
-            Vertex(name="CB1", properties=[Field(name="id")], identity=["id"]),
-            Vertex(name="CB2", properties=[Field(name="id")], identity=["id"]),
+            Vertex(name="CB1", properties=[Property(name="id")], identity=["id"]),
+            Vertex(name="CB2", properties=[Property(name="id")], identity=["id"]),
         ],
         edges=[],
         resources=[
@@ -703,7 +709,7 @@ def test_disagreeing_into_on_shared_node_raises() -> None:
 
 
 def test_a_derived_identity_applies_inside_compose() -> None:
-    from graflo.architecture.evolution import DerivationSpec, DerivedBranch
+    from graflo.architecture.evolution import DerivationSpec, DerivedKey
 
     left = _manifest(
         name="l",
@@ -711,8 +717,8 @@ def test_a_derived_identity_applies_inside_compose() -> None:
             Vertex(
                 name="Company",
                 properties=[
-                    Field(name="company_id", type=FieldType.STRING),
-                    Field(name="shared_raw", type=FieldType.STRING),
+                    Property(name="company_id", type=PropertyType.STRING),
+                    Property(name="shared_raw", type=PropertyType.STRING),
                 ],
                 identity=["company_id"],
             )
@@ -726,8 +732,8 @@ def test_a_derived_identity_applies_inside_compose() -> None:
             Vertex(
                 name="Org",
                 properties=[
-                    Field(name="org_id", type=FieldType.STRING),
-                    Field(name="shared_raw", type=FieldType.STRING),
+                    Property(name="org_id", type=PropertyType.STRING),
+                    Property(name="shared_raw", type=PropertyType.STRING),
                 ],
                 identity=["org_id"],
             )
@@ -736,7 +742,7 @@ def test_a_derived_identity_applies_inside_compose() -> None:
         resources=[{"name": "r_b", "apply": [{"vertex": "Org"}]}],
     )
     identity = [
-        DerivedBranch(
+        DerivedKey(
             name="match_key",
             sources={
                 "r_a": DerivationSpec(input=["shared_raw"]),
@@ -753,7 +759,7 @@ def test_a_derived_identity_applies_inside_compose() -> None:
                     left="Company",
                     right="Org",
                     into="Company",
-                    identity=identity,
+                    **split_identity(identity),
                     fallback="own_key",
                     key_spaces={"left": {"Company": "a"}, "right": {"Org": "b"}},
                 )
@@ -766,7 +772,7 @@ def test_a_derived_identity_applies_inside_compose() -> None:
     props = set(vc.property_names("Company"))
     assert {"match_key", "a__company_id", "b__org_id"} <= props
     assert "local_key" not in props
-    assert vc.identity_fields("Company") == ["id"]
+    assert vc.identity_properties("Company") == ["id"]
     # Each member's own key, demoted beside the funnel, named by its key
     # space: the `key_spaces` name (``a``, ``b``), not the origin (``l``, ``r``).
     assert {s.name for s in vc.secondary_identities("Company")} == {"a", "b"}
@@ -795,12 +801,12 @@ def test_nary_cluster_composes_schema_and_ingestion() -> None:
         vertices=[
             Vertex(
                 name="Company",
-                properties=[Field(name="company_id"), Field(name="shared")],
+                properties=[Property(name="company_id"), Property(name="shared")],
                 identity=["company_id"],
             ),
             Vertex(
                 name="Shop",
-                properties=[Field(name="shop_id"), Field(name="shared")],
+                properties=[Property(name="shop_id"), Property(name="shared")],
                 identity=["shop_id"],
             ),
         ],
@@ -815,12 +821,12 @@ def test_nary_cluster_composes_schema_and_ingestion() -> None:
         vertices=[
             Vertex(
                 name="Org",
-                properties=[Field(name="org_id"), Field(name="shared")],
+                properties=[Property(name="org_id"), Property(name="shared")],
                 identity=["org_id"],
             ),
             Vertex(
                 name="Branch",
-                properties=[Field(name="branch_id"), Field(name="shared")],
+                properties=[Property(name="branch_id"), Property(name="shared")],
                 identity=["branch_id"],
             ),
         ],
@@ -890,11 +896,13 @@ def test_per_member_property_equivalence_maps() -> None:
         vertices=[
             Vertex(
                 name="Company",
-                properties=[Field(name="company_key")],
+                properties=[Property(name="company_key")],
                 identity=["company_key"],
             ),
             Vertex(
-                name="Shop", properties=[Field(name="shop_key")], identity=["shop_key"]
+                name="Shop",
+                properties=[Property(name="shop_key")],
+                identity=["shop_key"],
             ),
         ],
         edges=[],
@@ -906,7 +914,9 @@ def test_per_member_property_equivalence_maps() -> None:
     right = _manifest(
         name="r",
         vertices=[
-            Vertex(name="Org", properties=[Field(name="org_key")], identity=["org_key"])
+            Vertex(
+                name="Org", properties=[Property(name="org_key")], identity=["org_key"]
+            )
         ],
         edges=[],
         resources=[{"name": "r_org", "apply": [{"vertex": "Org"}]}],
@@ -944,8 +954,8 @@ def test_relation_nary_collapse() -> None:
     left = _manifest(
         name="l",
         vertices=[
-            Vertex(name="P", properties=[Field(name="id")], identity=["id"]),
-            Vertex(name="Q", properties=[Field(name="id")], identity=["id"]),
+            Vertex(name="P", properties=[Property(name="id")], identity=["id"]),
+            Vertex(name="Q", properties=[Property(name="id")], identity=["id"]),
         ],
         edges=[
             Edge(source="P", target="Q", relation="signs"),
@@ -959,8 +969,8 @@ def test_relation_nary_collapse() -> None:
     right = _manifest(
         name="r",
         vertices=[
-            Vertex(name="X", properties=[Field(name="id")], identity=["id"]),
-            Vertex(name="Y", properties=[Field(name="id")], identity=["id"]),
+            Vertex(name="X", properties=[Property(name="id")], identity=["id"]),
+            Vertex(name="Y", properties=[Property(name="id")], identity=["id"]),
         ],
         edges=[Edge(source="X", target="Y", relation="has")],
         resources=[
@@ -990,8 +1000,8 @@ def test_union_right_unions_relations_of_the_same_name() -> None:
     left = _manifest(
         name="l",
         vertices=[
-            Vertex(name="A", properties=[Field(name="id")], identity=["id"]),
-            Vertex(name="B", properties=[Field(name="id")], identity=["id"]),
+            Vertex(name="A", properties=[Property(name="id")], identity=["id"]),
+            Vertex(name="B", properties=[Property(name="id")], identity=["id"]),
         ],
         edges=[Edge(source="A", target="B", relation="placedBy")],
         resources=[
@@ -1002,8 +1012,8 @@ def test_union_right_unions_relations_of_the_same_name() -> None:
     right = _manifest(
         name="r",
         vertices=[
-            Vertex(name="AR", properties=[Field(name="id")], identity=["id"]),
-            Vertex(name="BR", properties=[Field(name="id")], identity=["id"]),
+            Vertex(name="AR", properties=[Property(name="id")], identity=["id"]),
+            Vertex(name="BR", properties=[Property(name="id")], identity=["id"]),
         ],
         edges=[Edge(source="AR", target="BR", relation="placedBy")],
         resources=[
@@ -1033,7 +1043,7 @@ def test_undeclared_identity_disagreement_raises() -> None:
         vertices=[
             Vertex(
                 name="Company",
-                properties=[Field(name="company_id")],
+                properties=[Property(name="company_id")],
                 identity=["company_id"],
             )
         ],
@@ -1043,7 +1053,9 @@ def test_undeclared_identity_disagreement_raises() -> None:
     right = _manifest(
         name="r",
         vertices=[
-            Vertex(name="Org", properties=[Field(name="org_id")], identity=["org_id"])
+            Vertex(
+                name="Org", properties=[Property(name="org_id")], identity=["org_id"]
+            )
         ],
         edges=[],
         resources=[{"name": "r_r", "apply": [{"vertex": "Org"}]}],
@@ -1063,7 +1075,7 @@ def test_property_branches_lower_to_one_funnel_in_declared_order() -> None:
         vertices=[
             Vertex(
                 name="Company",
-                properties=[Field(name="tax_id"), Field(name="company_id")],
+                properties=[Property(name="tax_id"), Property(name="company_id")],
                 identity=["company_id"],
             )
         ],
@@ -1075,7 +1087,7 @@ def test_property_branches_lower_to_one_funnel_in_declared_order() -> None:
         vertices=[
             Vertex(
                 name="Org",
-                properties=[Field(name="tax_id"), Field(name="org_id")],
+                properties=[Property(name="tax_id"), Property(name="org_id")],
                 identity=["org_id"],
             )
         ],
@@ -1120,7 +1132,7 @@ def test_a_property_branch_no_member_declares_is_refused() -> None:
         vertices=[
             Vertex(
                 name="Company",
-                properties=[Field(name="company_id")],
+                properties=[Property(name="company_id")],
                 identity=["company_id"],
             )
         ],
@@ -1130,7 +1142,9 @@ def test_a_property_branch_no_member_declares_is_refused() -> None:
     right = _manifest(
         name="r",
         vertices=[
-            Vertex(name="Org", properties=[Field(name="org_id")], identity=["org_id"])
+            Vertex(
+                name="Org", properties=[Property(name="org_id")], identity=["org_id"]
+            )
         ],
         edges=[],
         resources=[{"name": "r_r", "apply": [{"vertex": "Org"}]}],
@@ -1155,8 +1169,8 @@ def test_occupied_into_raises_through_compose() -> None:
     left = _manifest(
         name="l",
         vertices=[
-            Vertex(name="A", properties=[Field(name="id")], identity=["id"]),
-            Vertex(name="Person", properties=[Field(name="id")], identity=["id"]),
+            Vertex(name="A", properties=[Property(name="id")], identity=["id"]),
+            Vertex(name="Person", properties=[Property(name="id")], identity=["id"]),
         ],
         edges=[],
         resources=[
@@ -1166,7 +1180,7 @@ def test_occupied_into_raises_through_compose() -> None:
     )
     right = _manifest(
         name="r",
-        vertices=[Vertex(name="B", properties=[Field(name="id")], identity=["id"])],
+        vertices=[Vertex(name="B", properties=[Property(name="id")], identity=["id"])],
         edges=[],
         resources=[{"name": "r_b", "apply": [{"vertex": "B"}]}],
     )
@@ -1189,7 +1203,11 @@ def test_a_demoted_key_keeps_its_declared_field_order() -> None:
         vertices=[
             Vertex(
                 name="Company",
-                properties=[Field(name="company_id"), Field(name="b"), Field(name="a")],
+                properties=[
+                    Property(name="company_id"),
+                    Property(name="b"),
+                    Property(name="a"),
+                ],
                 identity=["b", "a"],
             )
         ],
@@ -1201,7 +1219,7 @@ def test_a_demoted_key_keeps_its_declared_field_order() -> None:
         vertices=[
             Vertex(
                 name="Org",
-                properties=[Field(name="company_id"), Field(name="org_id")],
+                properties=[Property(name="company_id"), Property(name="org_id")],
                 identity=["org_id"],
             )
         ],
@@ -1233,7 +1251,7 @@ def test_compose_deduplicates_a_vertex_index_declared_on_both_sides() -> None:
             vertices=[
                 Vertex(
                     name=vertex,
-                    properties=[Field(name="id"), Field(name="label")],
+                    properties=[Property(name="id"), Property(name="label")],
                     identity=["id"],
                 )
             ],
@@ -1266,7 +1284,7 @@ def test_a_merge_chain_through_an_occupied_into_composes() -> None:
     def _v(name: str, key: str) -> Vertex:
         return Vertex(
             name=name,
-            properties=[Field(name=key, type=FieldType.STRING)],
+            properties=[Property(name=key, type=PropertyType.STRING)],
             identity=[key],
         )
 
@@ -1324,7 +1342,7 @@ def test_role_separated_members_compose_without_the_fusion_flag() -> None:
     def _v(name: str, key: str) -> Vertex:
         return Vertex(
             name=name,
-            properties=[Field(name=key, type=FieldType.STRING)],
+            properties=[Property(name=key, type=PropertyType.STRING)],
             identity=[key],
         )
 
@@ -1375,7 +1393,7 @@ def test_a_rename_chain_through_an_occupied_into_composes() -> None:
     def _v(name: str) -> Vertex:
         return Vertex(
             name=name,
-            properties=[Field(name="id", type=FieldType.STRING)],
+            properties=[Property(name="id", type=PropertyType.STRING)],
             identity=["id"],
         )
 
@@ -1417,7 +1435,9 @@ def test_prefix_right_terminates_when_the_right_name_is_already_prefixed() -> No
     """
     left = _manifest(
         name="a",
-        vertices=[Vertex(name="r_A", properties=[Field(name="id")], identity=["id"])],
+        vertices=[
+            Vertex(name="r_A", properties=[Property(name="id")], identity=["id"])
+        ],
         edges=[],
         resources=[{"name": "r_a", "apply": [{"vertex": "r_A"}]}],
     )
@@ -1443,7 +1463,9 @@ def _with_connector(connector: str, *, side: str) -> GraphManifest:
     resource = f"r_{side}"
     return _manifest(
         name=side,
-        vertices=[Vertex(name=vertex, properties=[Field(name="id")], identity=["id"])],
+        vertices=[
+            Vertex(name=vertex, properties=[Property(name="id")], identity=["id"])
+        ],
         edges=[],
         resources=[{"name": resource, "apply": [{"vertex": vertex}]}],
         bindings={
@@ -1493,7 +1515,9 @@ def _kit(side: str, connectors: list[dict]) -> GraphManifest:
     vertex = f"A_{side}"
     return _manifest(
         name=side,
-        vertices=[Vertex(name=vertex, properties=[Field(name="id")], identity=["id"])],
+        vertices=[
+            Vertex(name=vertex, properties=[Property(name="id")], identity=["id"])
+        ],
         edges=[],
         resources=[{"name": f"{side}_records", "apply": [{"vertex": vertex}]}],
         bindings={
@@ -1608,12 +1632,14 @@ class TestComposedPropertyAttributes:
     """
 
     @staticmethod
-    def _side(name: str, vertex: str, field: Field) -> GraphManifest:
+    def _side(name: str, vertex: str, field: Property) -> GraphManifest:
         return _manifest(
             name=name,
             vertices=[
                 Vertex(
-                    name=vertex, properties=[Field(name="id"), field], identity=["id"]
+                    name=vertex,
+                    properties=[Property(name="id"), field],
+                    identity=["id"],
                 )
             ],
             edges=[],
@@ -1627,7 +1653,9 @@ class TestComposedPropertyAttributes:
         )
 
     def test_a_list_property_declared_on_both_sides_composes(self) -> None:
-        tags = Field(name="tags", type=FieldType.LIST, item_type=FieldType.STRING)
+        tags = Property(
+            name="tags", type=PropertyType.LIST, item_type=PropertyType.STRING
+        )
         merged = merge_manifests(
             self._side("l", "A", tags),
             self._side("r", "B", tags.model_copy(deep=True)),
@@ -1640,16 +1668,19 @@ class TestComposedPropertyAttributes:
             if v.name == "C"
         )
         merged = next(f for f in vertex.properties if f.name == "tags")
-        assert (merged.type, merged.item_type) == (FieldType.LIST, FieldType.STRING)
+        assert (merged.type, merged.item_type) == (
+            PropertyType.LIST,
+            PropertyType.STRING,
+        )
 
     @pytest.mark.parametrize("grounded_side", ["left", "right"])
     def test_a_composed_property_keeps_its_grounding(self, grounded_side: str) -> None:
-        grounded = Field(
+        grounded = Property(
             name="email",
-            type=FieldType.STRING,
-            semantics=FieldSemantics(iri="https://schema.org/email", unit=None),
+            type=PropertyType.STRING,
+            semantics=PropertySemantics(iri="https://schema.org/email", unit=None),
         )
-        plain = Field(name="email", type=FieldType.STRING)
+        plain = Property(name="email", type=PropertyType.STRING)
         left_field, right_field = (
             (grounded, plain) if grounded_side == "left" else (plain, grounded)
         )
@@ -1675,7 +1706,7 @@ class TestComposedPropertyAttributes:
                 vertices=[
                     Vertex(
                         name=vertex,
-                        properties=[Field(name="id")],
+                        properties=[Property(name="id")],
                         identity=["id"],
                         semantics=Semantics(
                             iri="https://schema.org/Person", synonyms=[synonym]
@@ -1714,7 +1745,7 @@ class TestComposedProfileFold:
                     vertices=[
                         Vertex(
                             name=vertex,
-                            properties=[Field(name="id"), Field(name="email")],
+                            properties=[Property(name="id"), Property(name="email")],
                             identity=["id"],
                         )
                     ],
@@ -1847,8 +1878,8 @@ def test_union_right_unions_the_right_model_rather_than_dropping_it() -> None:
             Vertex(
                 name="OrderLine",
                 properties=[
-                    Field(name="id", type=FieldType.STRING),
-                    Field(name="qty", type=FieldType.INT),
+                    Property(name="id", type=PropertyType.STRING),
+                    Property(name="qty", type=PropertyType.INT),
                 ],
                 identity=["id"],
             )

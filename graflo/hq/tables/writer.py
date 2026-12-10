@@ -212,7 +212,7 @@ class VersionWriter:
 
         *unioned* names, per vertex type or edge id, the ``merge: union``
         fields this write joins to what is stored; the type's other union
-        fields replace it, as an upsert's ``union_fields`` says. Without it,
+        fields replace it, as an upsert's ``union_properties`` says. Without it,
         every union field joins.
         """
         with self._lock:

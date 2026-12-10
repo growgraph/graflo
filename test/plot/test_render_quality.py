@@ -107,7 +107,7 @@ def _dot_sources(out: Path) -> dict[str, str]:
         load_manifest(union / "manifest_sensors.yaml"),
         MergeManifestsOp.model_validate(load_mapping(union / "merge.yaml")),
     )
-    # Writes merge_view.members.dot, .attributes, .identity and .lookups.
+    # Writes merge_view.members.dot, .properties, .identity and .lookups.
     plot_equivalence(lineage, 0, out, output_format="dot", stem="merge_view")
     findings = conflict._preview(
         findings=[

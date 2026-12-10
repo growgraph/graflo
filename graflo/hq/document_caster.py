@@ -23,7 +23,7 @@ from graflo.architecture.pipeline.runtime.resource import (
     ResourceRuntime,
     resolve_effective_vertex_names,
 )
-from graflo.architecture.schema.derive import derive_fields
+from graflo.architecture.schema.derive import derive_properties
 from graflo.architecture.schema.vertex import VertexConfig
 from graflo.hq.cast_pool import (
     CastSpec,
@@ -90,11 +90,13 @@ def _identity_value_is_empty(value: Any) -> bool:
 
 
 def _vertex_doc_has_empty_identity(
-    doc: dict[str, Any], identity_fields: list[str]
+    doc: dict[str, Any], identity_properties: list[str]
 ) -> bool:
-    if not identity_fields:
+    if not identity_properties:
         return False
-    return all(_identity_value_is_empty(doc.get(field)) for field in identity_fields)
+    return all(
+        _identity_value_is_empty(doc.get(field)) for field in identity_properties
+    )
 
 
 def filter_graph_container_drop_empty_identity_inplace(
@@ -123,16 +125,16 @@ def filter_graph_container_drop_empty_identity_inplace(
     for vcol, docs in list(gc.vertices.items()):
         if vcol in skip_minted or vcol not in vertex_set:
             continue
-        id_fields = vertex_config.identity_fields(vcol)
+        id_fields = vertex_config.identity_properties(vcol)
         vertex = vertex_config[vcol]
-        if vertex.derived_fields and set(id_fields) & {
-            f.name for f in vertex.derived_fields
+        if vertex.derived_properties and set(id_fields) & {
+            f.name for f in vertex.derived_properties
         }:
-            # A key on a derived field exists only once it is derived; the
-            # writer derives again, which changes nothing (derive_fields is
+            # A key on a derived property exists only once it is derived; the
+            # writer derives again, which changes nothing (derive_properties is
             # idempotent).
             for doc in docs:
-                derive_fields(vertex, doc)
+                derive_properties(vertex, doc)
         kept_docs = [
             d for d in docs if not _vertex_doc_has_empty_identity(d, id_fields)
         ]
@@ -152,9 +154,9 @@ def filter_graph_container_drop_empty_identity_inplace(
         selector = gc.attached_by.get(vcol)
         if vcol not in vertex_set or selector is None:
             continue
-        find_fields = vertex_config.match_fields(vcol, selector)
+        find_properties = vertex_config.match_properties(vcol, selector)
         kept_docs = [
-            d for d in docs if not _vertex_doc_has_empty_identity(d, find_fields)
+            d for d in docs if not _vertex_doc_has_empty_identity(d, find_properties)
         ]
         if len(kept_docs) < len(docs):
             logger.warning(
@@ -163,7 +165,7 @@ def filter_graph_container_drop_empty_identity_inplace(
                 len(docs) - len(kept_docs),
                 vcol,
                 selector,
-                find_fields,
+                find_properties,
             )
         gc.attached[vcol] = kept_docs
 
@@ -177,11 +179,11 @@ def filter_graph_container_drop_empty_identity_inplace(
             else None
         )
         if match is not None:
-            src_ids = vertex_config.match_fields(vfrom, match.source)
-            tgt_ids = vertex_config.match_fields(vto, match.target)
+            src_ids = vertex_config.match_properties(vfrom, match.source)
+            tgt_ids = vertex_config.match_properties(vto, match.target)
         else:
-            src_ids = vertex_config.identity_fields(vfrom)
-            tgt_ids = vertex_config.identity_fields(vto)
+            src_ids = vertex_config.identity_properties(vfrom)
+            tgt_ids = vertex_config.identity_properties(vto)
         # An assigned endpoint may still be minted; the other is checked.
         check_src = vfrom not in skip_minted
         check_tgt = vto not in skip_minted

@@ -33,9 +33,9 @@ from graflo.architecture.refusal import OpRefusal
 from .footprint import (
     FIELD_NAMES,
     Slot,
-    edge_field_slot,
+    edge_property_slot,
     edge_slot,
-    field_slot,
+    property_slot,
     relation_slot,
     resource_slot,
     vertex_slot,
@@ -152,7 +152,7 @@ def _slots(
         elif owner is None:
             continue
         elif kind is Kind.FIELD:
-            out.add(field_slot(owner, name))
+            out.add(property_slot(owner, name))
         else:
             out.add((*vertex_slot(owner), SECONDARY))
     return out
@@ -325,7 +325,7 @@ def _inner_refs(
 ) -> Iterator[Ref]:
     if inner == "field-keys" and isinstance(held, dict):
         for name in held:
-            yield Ref(Kind.FIELD, name, owner, frozenset({field_slot(owner, name)}))
+            yield Ref(Kind.FIELD, name, owner, frozenset({property_slot(owner, name)}))
     elif inner == "secondary" and isinstance(held, str):
         yield Ref(Kind.SECONDARY, held, owner, frozenset())
     elif inner == "selector":
@@ -811,7 +811,7 @@ _ENDPOINT_TOKENS = frozenset({"source", "target", "relation"})
 
 def _edge_identity_reads(edge: Any, ctx: Context) -> set[Slot]:
     """The edge properties an edge's identities key on."""
-    fields = edge_field_slot(edge.source, edge.target, edge.relation)
+    fields = edge_property_slot(edge.source, edge.target, edge.relation)
     return {
         (*fields, token)
         for key in edge.identities
@@ -827,7 +827,7 @@ def _edge_ref_reads(ref: Any, ctx: Context) -> set[Slot]:
 
 def _edge_spec_reads(spec: Any, ctx: Context) -> set[Slot]:
     """A physical spec reads its edge, and the properties it indexes or stores."""
-    fields = edge_field_slot(spec.source, spec.target, spec.relation)
+    fields = edge_property_slot(spec.source, spec.target, spec.relation)
     return (
         _edge_ref_reads(spec, ctx)
         | {(*fields, f) for index in spec.indexes for f in index.fields}
@@ -837,7 +837,7 @@ def _edge_spec_reads(spec: Any, ctx: Context) -> set[Slot]:
 
 def _edge_defaults_reads(entry: Any, ctx: Context) -> set[Slot]:
     """Default edge values read their edge, and the properties they fill."""
-    fields = edge_field_slot(entry.source, entry.target, entry.relation)
+    fields = edge_property_slot(entry.source, entry.target, entry.relation)
     return _edge_ref_reads(entry, ctx) | {(*fields, f) for f in entry.values}
 
 
@@ -886,8 +886,8 @@ def _declare_schema() -> None:
         IdentityFunnel,
     )
     from graflo.architecture.schema.vertex import (
-        Field,
-        FieldDerived,
+        Property,
+        PropertyDerived,
         SecondaryIdentity,
         SuperClass,
         Vertex,
@@ -932,8 +932,10 @@ def _declare_schema() -> None:
             ),
         ),
     )
-    declare(Field, Entry(models=(Models("derived", owner="context"),)))
-    declare(FieldDerived, Entry(places=(One("source", Kind.FIELD, owner="context"),)))
+    declare(Property, Entry(models=(Models("derived", owner="context"),)))
+    declare(
+        PropertyDerived, Entry(places=(One("source", Kind.FIELD, owner="context"),))
+    )
     declare(
         FilterExpression,
         Entry(
@@ -1056,8 +1058,8 @@ def _declare_rest() -> None:
     from graflo.architecture.schema.metadata import GraphMetadata
     from graflo.architecture.schema.naming import NamingConvention
     from graflo.architecture.schema.provenance import Provenance
-    from graflo.architecture.schema.semantics import FieldSemantics, Semantics
-    from graflo.architecture.schema.vertex import FieldMatch, FieldParts
+    from graflo.architecture.schema.semantics import PropertySemantics, Semantics
+    from graflo.architecture.schema.vertex import PropertyMatch, PropertyParts
     from graflo.filter.select import JoinClause
 
     declare(
@@ -1098,10 +1100,10 @@ def _declare_rest() -> None:
         GraphMetadata,
         NamingConvention,
         Provenance,
-        FieldSemantics,
+        PropertySemantics,
         Semantics,
-        FieldMatch,
-        FieldParts,
+        PropertyMatch,
+        PropertyParts,
         JoinClause,
     ):
         declare(cls)

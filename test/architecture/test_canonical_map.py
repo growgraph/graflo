@@ -31,7 +31,12 @@ from graflo.architecture.schema.core import CoreSchema
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.metadata import GraphMetadata
-from graflo.architecture.schema.vertex import Field, FieldType, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertyType,
+    Vertex,
+    VertexConfig,
+)
 
 
 def _manifest(
@@ -64,14 +69,14 @@ def _source_a_manifest() -> GraphManifest:
             Vertex(
                 name="Firm",
                 properties=[
-                    Field(name="firm_id", type=FieldType.STRING),
-                    Field(name="firm_label", type=FieldType.STRING),
+                    Property(name="firm_id", type=PropertyType.STRING),
+                    Property(name="firm_label", type=PropertyType.STRING),
                 ],
                 identity=["firm_id"],
             ),
             Vertex(
                 name="Deal",
-                properties=[Field(name="id", type=FieldType.STRING)],
+                properties=[Property(name="id", type=PropertyType.STRING)],
                 identity=["id"],
             ),
         ],
@@ -86,8 +91,8 @@ def _right_b_manifest() -> GraphManifest:
             Vertex(
                 name="Org",
                 properties=[
-                    Field(name="org_id", type=FieldType.STRING),
-                    Field(name="org_label", type=FieldType.STRING),
+                    Property(name="org_id", type=PropertyType.STRING),
+                    Property(name="org_label", type=PropertyType.STRING),
                 ],
                 identity=["org_id"],
             ),
@@ -207,7 +212,7 @@ class TestCanonicalMapToOps:
         vc = canonical_a.graph_schema.core_schema.vertex_config
         assert vc.vertex_set == {"Company", "Deal"}
         assert set(vc.property_names("Company")) == {"company_id", "label"}
-        assert vc.identity_fields("Company") == ["company_id"]
+        assert vc.identity_properties("Company") == ["company_id"]
         edges = canonical_a.graph_schema.core_schema.edge_config.edges
         assert [(e.source, e.target) for e in edges] == [("Company", "Deal")]
 
@@ -255,7 +260,7 @@ class TestCanonicalizeAppliesInOneStep:
         def _v(name: str, key: str) -> Vertex:
             return Vertex(
                 name=name,
-                properties=[Field(name=key, type=FieldType.STRING)],
+                properties=[Property(name=key, type=PropertyType.STRING)],
                 identity=[key],
             )
 
@@ -266,7 +271,8 @@ class TestCanonicalizeAppliesInOneStep:
     def test_a_merge_landing_on_a_name_that_moves_builds_a_fresh_class(self) -> None:
         """{X, X2} -> Z while Z -> Q: Q is the old Z alone, Z is X and X2 alone."""
         op = CanonicalizeOp(
-            vertices={"X": "Z", "X2": "Z", "Z": "Q"}, accept=accept_of("map-merge")
+            vertices={"X": "Z", "X2": "Z", "Z": "Q"},
+            accept=accept_of("map-merge", "key-union"),
         )
         out = apply_evolution(self._three(), [op])
         assert out.graph_schema is not None
@@ -282,14 +288,17 @@ class TestCanonicalizeAppliesInOneStep:
             vertices=[
                 Vertex(
                     name=n,
-                    properties=[Field(name=f"{n.lower()}_id", type=FieldType.STRING)],
+                    properties=[
+                        Property(name=f"{n.lower()}_id", type=PropertyType.STRING)
+                    ],
                     identity=[f"{n.lower()}_id"],
                 )
                 for n in ("A", "X", "X2")
             ],
         )
         op = CanonicalizeOp(
-            vertices={"A": "X", "X": "Z", "X2": "Z"}, accept=accept_of("map-merge")
+            vertices={"A": "X", "X": "Z", "X2": "Z"},
+            accept=accept_of("map-merge", "key-union"),
         )
         out = apply_evolution(m, [op])
         assert out.graph_schema is not None
@@ -489,7 +498,7 @@ class TestValidateAndCompleteCanonicalMap:
         right = _manifest(
             name="b3",
             vertices=[
-                Vertex(name="Deal", properties=[Field(name="id")], identity=["id"])
+                Vertex(name="Deal", properties=[Property(name="id")], identity=["id"])
             ],
         )
         side_maps = validate_and_complete_canonical_map(
@@ -673,8 +682,8 @@ class TestValidateAndCompleteCanonicalMap:
         right = _manifest(
             name="b4",
             vertices=[
-                Vertex(name="Org", properties=[Field(name="id")], identity=["id"]),
-                Vertex(name="Deal", properties=[Field(name="id")], identity=["id"]),
+                Vertex(name="Org", properties=[Property(name="id")], identity=["id"]),
+                Vertex(name="Deal", properties=[Property(name="id")], identity=["id"]),
             ],
             edges=[Edge(source="Org", target="Deal", relation="inks")],
         )
@@ -696,8 +705,8 @@ class TestValidateAndCompleteCanonicalMap:
         right = _manifest(
             name="b4",
             vertices=[
-                Vertex(name="Org", properties=[Field(name="id")], identity=["id"]),
-                Vertex(name="Deal", properties=[Field(name="id")], identity=["id"]),
+                Vertex(name="Org", properties=[Property(name="id")], identity=["id"]),
+                Vertex(name="Deal", properties=[Property(name="id")], identity=["id"]),
             ],
             edges=[Edge(source="Org", target="Deal", relation="inks")],
         )
@@ -777,12 +786,12 @@ class TestValidateAndCompleteCanonicalMap:
             vertices=[
                 Vertex(
                     name="Firm",
-                    properties=[Field(name="firm_id")],
+                    properties=[Property(name="firm_id")],
                     identity=["firm_id"],
                 ),
                 Vertex(
                     name="Shop",
-                    properties=[Field(name="company_id")],
+                    properties=[Property(name="company_id")],
                     identity=["company_id"],
                 ),
             ],
@@ -791,7 +800,9 @@ class TestValidateAndCompleteCanonicalMap:
             name="retarget-right",
             vertices=[
                 Vertex(
-                    name="Org", properties=[Field(name="org_id")], identity=["org_id"]
+                    name="Org",
+                    properties=[Property(name="org_id")],
+                    identity=["org_id"],
                 )
             ],
         )
@@ -831,11 +842,13 @@ class TestValidateAndCompleteCanonicalMap:
             name="b2",
             vertices=[
                 Vertex(
-                    name="Org", properties=[Field(name="org_id")], identity=["org_id"]
+                    name="Org",
+                    properties=[Property(name="org_id")],
+                    identity=["org_id"],
                 ),
                 Vertex(
                     name="Branch",
-                    properties=[Field(name="branch_id")],
+                    properties=[Property(name="branch_id")],
                     identity=["branch_id"],
                 ),
             ],
@@ -1022,7 +1035,7 @@ class TestTheTwoChecksDoNotOverlap:
                     vertices=[
                         Vertex(
                             name=name,
-                            properties=[Field(name="id", type=FieldType.STRING)],
+                            properties=[Property(name="id", type=PropertyType.STRING)],
                             identity=["id"],
                         )
                     ],
@@ -1080,7 +1093,7 @@ class TestCaseTable:
             vertices=[
                 Vertex(
                     name=n,
-                    properties=[Field(name="id", type=FieldType.STRING)],
+                    properties=[Property(name="id", type=PropertyType.STRING)],
                     identity=["id"],
                 )
                 for n in names
@@ -1235,14 +1248,14 @@ class TestCaseTable:
             vertices=[
                 Vertex(
                     name="Org",
-                    properties=[Field(name="org_id", type=FieldType.STRING)],
+                    properties=[Property(name="org_id", type=PropertyType.STRING)],
                     identity=["org_id"],
                 ),
                 Vertex(
                     name="Deal",
                     properties=[
-                        Field(name="id", type=FieldType.STRING),
-                        Field(name="amount", type=FieldType.FLOAT),
+                        Property(name="id", type=PropertyType.STRING),
+                        Property(name="amount", type=PropertyType.FLOAT),
                     ],
                     identity=["id"],
                 ),
@@ -1285,7 +1298,7 @@ class TestCaseTable:
             vertices=[
                 Vertex(
                     name="Deal",
-                    properties=[Field(name="code", type=FieldType.STRING)],
+                    properties=[Property(name="code", type=PropertyType.STRING)],
                     identity=["code"],
                 )
             ],

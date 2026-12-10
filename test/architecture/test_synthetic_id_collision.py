@@ -1,6 +1,6 @@
 """A digest identity keys on a synthetic field; a real property there would be lost.
 
-The field is ``id`` unless a funnel names its own ``digest_field``. The cast
+The field is ``id`` unless a funnel names its own ``digest_property``. The cast
 discards a record's own value there for the digest, so a declared column of
 that name would never be stored. Each way of arriving at a digest identity over
 such a column is refused.
@@ -136,7 +136,9 @@ def test_a_funnel_stored_in_digest_field_keeps_a_declared_id() -> None:
     manifest = _manifest(
         {"name": "person", "properties": ["id", "email"], "identity": ["email"]}
     )
-    out = _rekey(manifest, {"mode": "funnel", "funnel": _FUNNEL, "digest_field": "pid"})
+    out = _rekey(
+        manifest, {"mode": "funnel", "funnel": _FUNNEL, "digest_property": "pid"}
+    )
     vertex = out.require_schema().core_schema.vertex_config["person"]
     assert vertex.identity == ["pid"]
     assert "id" in vertex.property_names
@@ -145,12 +147,12 @@ def test_a_funnel_stored_in_digest_field_keeps_a_declared_id() -> None:
 def test_a_funnel_target_storing_its_digest_in_a_branch_field_is_refused() -> None:
     with pytest.raises(ValueError, match="also a branch field"):
         FunnelIdentityTarget.model_validate(
-            {"funnel": _FUNNEL, "digest_field": "email"}
+            {"funnel": _FUNNEL, "digest_property": "email"}
         )
 
 
 def test_a_funnel_vertex_keyed_on_a_branch_field_is_refused() -> None:
-    """The cast drops identity fields from records, so that branch never fires."""
+    """The cast drops identity properties from records, so that branch never fires."""
     with pytest.raises(ValueError, match="also identity_funnel branch fields"):
         VertexConfig.model_validate(
             {

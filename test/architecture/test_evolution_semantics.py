@@ -17,16 +17,16 @@ from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import (
     AddEdgePropertiesOp,
     AddVertexPropertiesOp,
-    EdgeFieldSemanticsTarget,
-    FieldSemanticsTarget,
+    EdgePropertySemanticsTarget,
+    PropertySemanticsTarget,
     SetEdgeSemanticsOp,
-    SetFieldSemanticsOp,
+    SetPropertySemanticsOp,
     SetVertexSemanticsOp,
     apply_evolution,
     invert_ops,
 )
-from graflo.architecture.schema.semantics import FieldSemantics, Semantics
-from graflo.architecture.schema.vertex import Field, FieldType
+from graflo.architecture.schema.semantics import PropertySemantics, Semantics
+from graflo.architecture.schema.vertex import Property, PropertyType
 
 PROV_ENTITY = "http://www.w3.org/ns/prov#Entity"
 SOSA_FOI = "http://www.w3.org/ns/sosa/FeatureOfInterest"
@@ -72,7 +72,7 @@ def _vertex(manifest: GraphManifest, name: str):
     return manifest.require_schema().core_schema.vertex_config[name]
 
 
-def _field(manifest: GraphManifest, vertex: str, field: str) -> Field:
+def _property(manifest: GraphManifest, vertex: str, field: str) -> Property:
     return next(f for f in _vertex(manifest, vertex).properties if f.name == field)
 
 
@@ -136,7 +136,7 @@ def test_grounding_an_unknown_edge_names_it() -> None:
 
 
 def test_a_property_carries_a_unit_which_a_type_may_not() -> None:
-    """The whole reason ``FieldSemantics`` is a separate model and op.
+    """The whole reason ``PropertySemantics`` is a separate model and op.
 
     ``unit`` is meaningful on a measurement and meaningless on a type, and the
     models are kept apart so the mistake is a validation error rather than a
@@ -145,18 +145,18 @@ def test_a_property_carries_a_unit_which_a_type_may_not() -> None:
     out = apply_evolution(
         _manifest(),
         [
-            SetFieldSemanticsOp(
+            SetPropertySemanticsOp(
                 targets=[
-                    FieldSemanticsTarget(
+                    PropertySemanticsTarget(
                         vertex="Asset",
                         field="temp_c",
-                        semantics=FieldSemantics(unit="Cel"),
+                        semantics=PropertySemantics(unit="Cel"),
                     )
                 ]
             )
         ],
     )
-    semantics = _field(out, "Asset", "temp_c").semantics
+    semantics = _property(out, "Asset", "temp_c").semantics
     assert semantics is not None
     assert semantics.unit == "Cel"
 
@@ -165,20 +165,20 @@ def test_a_property_carries_a_unit_which_a_type_may_not() -> None:
 
 
 def test_an_edge_property_can_be_grounded_and_inverted() -> None:
-    """Edge properties carry `FieldSemantics` too; the op now reaches them."""
+    """Edge properties carry `PropertySemantics` too; the op now reaches them."""
     manifest = apply_evolution(
         _manifest(),
         [AddEdgePropertiesOp(additions={"partOf": ["since"]})],
         bump_version=False,
     )
-    target = EdgeFieldSemanticsTarget(
+    target = EdgePropertySemanticsTarget(
         source="Asset",
         target="Site",
         relation="partOf",
         field="since",
-        semantics=FieldSemantics(iri=PROV_GENERATED, unit="s"),
+        semantics=PropertySemantics(iri=PROV_GENERATED, unit="s"),
     )
-    op = SetFieldSemanticsOp(targets=[target])
+    op = SetPropertySemanticsOp(targets=[target])
     out = apply_evolution(manifest, [op], bump_version=False)
     edge = out.require_schema().core_schema.edge_config.edges[0]
     since = next(f for f in edge.properties if f.name == "since")
@@ -192,9 +192,9 @@ def test_an_edge_property_can_be_grounded_and_inverted() -> None:
 
 
 def test_grounding_an_unknown_edge_property_names_the_edge() -> None:
-    op = SetFieldSemanticsOp(
+    op = SetPropertySemanticsOp(
         targets=[
-            EdgeFieldSemanticsTarget(
+            EdgePropertySemanticsTarget(
                 source="Asset", target="Site", relation="partOf", field="ghost"
             )
         ]
@@ -212,12 +212,12 @@ def test_grounding_a_missing_property_names_the_property_not_the_vertex() -> Non
         apply_evolution(
             _manifest(),
             [
-                SetFieldSemanticsOp(
+                SetPropertySemanticsOp(
                     targets=[
-                        FieldSemanticsTarget(
+                        PropertySemanticsTarget(
                             vertex="Asset",
                             field="gone",
-                            semantics=FieldSemantics(unit="Cel"),
+                            semantics=PropertySemantics(unit="Cel"),
                         )
                     ]
                 )
@@ -227,10 +227,10 @@ def test_grounding_a_missing_property_names_the_property_not_the_vertex() -> Non
 
 def test_the_same_property_cannot_be_targeted_twice() -> None:
     with pytest.raises(ValueError, match="unique by"):
-        SetFieldSemanticsOp(
+        SetPropertySemanticsOp(
             targets=[
-                FieldSemanticsTarget(vertex="Asset", field="temp_c"),
-                FieldSemanticsTarget(vertex="Asset", field="temp_c"),
+                PropertySemanticsTarget(vertex="Asset", field="temp_c"),
+                PropertySemanticsTarget(vertex="Asset", field="temp_c"),
             ]
         )
 
@@ -247,18 +247,18 @@ def test_a_property_can_arrive_typed_and_grounded_in_one_op() -> None:
             AddVertexPropertiesOp(
                 additions={
                     "Asset": [
-                        Field(
+                        Property(
                             name="valid_from",
-                            type=FieldType.DATETIME,
-                            semantics=FieldSemantics(iri=PROV_GENERATED),
+                            type=PropertyType.DATETIME,
+                            semantics=PropertySemantics(iri=PROV_GENERATED),
                         )
                     ]
                 }
             )
         ],
     )
-    field = _field(out, "Asset", "valid_from")
-    assert field.type == FieldType.DATETIME
+    field = _property(out, "Asset", "valid_from")
+    assert field.type == PropertyType.DATETIME
     assert field.semantics is not None
     assert field.semantics.iri == PROV_GENERATED
 
@@ -269,13 +269,13 @@ def test_both_shapes_mix_in_one_op() -> None:
         [
             AddVertexPropertiesOp(
                 additions={
-                    "Asset": ["note", Field(name="reading", type=FieldType.FLOAT)]
+                    "Asset": ["note", Property(name="reading", type=PropertyType.FLOAT)]
                 }
             )
         ],
     )
-    assert _field(out, "Asset", "note").type is None
-    assert _field(out, "Asset", "reading").type == FieldType.FLOAT
+    assert _property(out, "Asset", "note").type is None
+    assert _property(out, "Asset", "reading").type == PropertyType.FLOAT
 
 
 # ── reversibility ───────────────────────────────────────────────────────────
@@ -290,10 +290,12 @@ def test_grounding_inverts_back_to_ungrounded() -> None:
             edges=[{"source": "Asset", "target": "Site", "relation": "partOf"}],
             semantics=Semantics(iri=DCT_PART_OF),
         ),
-        SetFieldSemanticsOp(
+        SetPropertySemanticsOp(
             targets=[
-                FieldSemanticsTarget(
-                    vertex="Asset", field="temp_c", semantics=FieldSemantics(unit="Cel")
+                PropertySemanticsTarget(
+                    vertex="Asset",
+                    field="temp_c",
+                    semantics=PropertySemantics(unit="Cel"),
                 )
             ]
         ),
@@ -305,7 +307,7 @@ def test_grounding_inverts_back_to_ungrounded() -> None:
     back = apply_evolution(grounded, inverses)
     assert _vertex(back, "Asset").semantics is None
     assert back.require_schema().core_schema.edge_config.edges[0].semantics is None
-    assert _field(back, "Asset", "temp_c").semantics is None
+    assert _property(back, "Asset", "temp_c").semantics is None
 
 
 def test_an_edge_selection_with_differing_priors_has_no_single_inverse() -> None:

@@ -1,9 +1,9 @@
 """Normal forms, parts and keys of field values, and the fields derived from them.
 
 A field's ``match`` declares how its values split into parts and which
-normalizer they go through (:class:`~graflo.architecture.schema.vertex.FieldMatch`);
+normalizer they go through (:class:`~graflo.architecture.schema.vertex.PropertyMatch`);
 a ``derived`` field stores one form of another field's value
-(:class:`~graflo.architecture.schema.vertex.FieldDerived`). Everything here is
+(:class:`~graflo.architecture.schema.vertex.PropertyDerived`). Everything here is
 pure and reads no database.
 """
 
@@ -13,7 +13,7 @@ import itertools
 from collections.abc import Mapping
 from typing import Any
 
-from graflo.architecture.schema.vertex import Field, Vertex
+from graflo.architecture.schema.vertex import Property, Vertex
 from graflo.util.transform import NORMALIZERS
 
 
@@ -21,7 +21,7 @@ def _empty(value: Any) -> bool:
     return value is None or value == ""
 
 
-def normal_value(field: Field, value: Any) -> Any:
+def normal_value(field: Property, value: Any) -> Any:
     """*value* through the field's ``match.normalizer``, or unchanged without one.
 
     Returns ``None`` for a missing value or one that normalizes to nothing.
@@ -34,7 +34,7 @@ def normal_value(field: Field, value: Any) -> Any:
     return NORMALIZERS[match.normalizer](value)
 
 
-def value_parts(field: Field, value: Any) -> list[str] | None:
+def value_parts(field: Property, value: Any) -> list[str] | None:
     """The normalized parts of *value*, as the field's ``match.parts`` splits it.
 
     Separators split the raw value and each part is then normalized; ``words``
@@ -60,7 +60,7 @@ def value_parts(field: Field, value: Any) -> list[str] | None:
     return parts or None
 
 
-def value_keys(field: Field, value: Any) -> list[str]:
+def value_keys(field: Property, value: Any) -> list[str]:
     """Every less specific form of *value*, joined by spaces, general first (``keys_v1``).
 
     The runs of its parts that keep the general end: leading runs for
@@ -106,7 +106,7 @@ def elided_forms(parts: list[str]) -> list[str]:
     return list(dict.fromkeys(forms))
 
 
-def derived_value(vertex: Vertex, field: Field, doc: Mapping[str, Any]) -> Any:
+def derived_value(vertex: Vertex, field: Property, doc: Mapping[str, Any]) -> Any:
     """The value of derived *field* for *doc*, from its source's value."""
     derived = field.derived
     if derived is None:
@@ -118,17 +118,17 @@ def derived_value(vertex: Vertex, field: Field, doc: Mapping[str, Any]) -> Any:
     return value_keys(source, value) or None
 
 
-def derive_fields(vertex: Vertex, doc: dict[str, Any]) -> dict[str, Any]:
-    """Set every derived field of *vertex* on *doc* from its source, in place.
+def derive_properties(vertex: Vertex, doc: dict[str, Any]) -> dict[str, Any]:
+    """Set every derived property of *vertex* on *doc* from its source, in place.
 
-    Idempotent. A stated value is always overwritten, and a derived field whose
+    Idempotent. A stated value is always overwritten, and a derived property whose
     source is missing is removed: core computes these, a document never supplies
     them.
 
     Returns:
         *doc*.
     """
-    for field in vertex.derived_fields:
+    for field in vertex.derived_properties:
         value = derived_value(vertex, field, doc)
         if value is None:
             doc.pop(field.name, None)
@@ -138,13 +138,13 @@ def derive_fields(vertex: Vertex, doc: dict[str, Any]) -> dict[str, Any]:
 
 
 def complete_derived(vertex: Vertex, values: Mapping[str, Any]) -> dict[str, Any]:
-    """*values* with each derived field its source states set from that source.
+    """*values* with each derived property its source states set from that source.
 
     For reads: a derived value stated without its source is kept, so a stored
-    normal form can address a vertex. Writes use :func:`derive_fields`.
+    normal form can address a vertex. Writes use :func:`derive_properties`.
     """
     out = dict(values)
-    for field in vertex.derived_fields:
+    for field in vertex.derived_properties:
         derived = field.derived
         if derived is None or _empty(values.get(derived.source)):
             continue
@@ -157,7 +157,7 @@ def complete_derived(vertex: Vertex, values: Mapping[str, Any]) -> dict[str, Any
 
 
 def derived_sources(vertex: Vertex, names: list[str]) -> list[str]:
-    """*names* with each derived field replaced by its source, order kept."""
+    """*names* with each derived property replaced by its source, order kept."""
     by_name = {f.name: f for f in vertex.properties}
     out: list[str] = []
     for name in names:

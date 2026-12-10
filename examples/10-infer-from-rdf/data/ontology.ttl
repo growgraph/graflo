@@ -15,7 +15,7 @@ ex:Publication  a owl:Class ;
 ex:Institution  a owl:Class ;
     rdfs:label "Institution" .
 
-# --- Datatype properties (vertex fields) -----------------------------------
+# --- Datatype properties (vertex properties) -----------------------------------
 
 ex:fullName     a owl:DatatypeProperty ;
     rdfs:domain ex:Researcher ;

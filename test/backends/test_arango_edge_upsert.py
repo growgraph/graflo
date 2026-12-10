@@ -65,7 +65,7 @@ def test_identity_fields_tell_parallel_edges_apart_and_others_do_not() -> None:
 
 def test_a_relation_identity_token_is_keyed_once_as_the_relation() -> None:
     """``identities: [[source, target, relation]]`` adds ``relation`` to the
-    identity fields; the key takes it once, as the relation being written."""
+    identity properties; the key takes it once, as the relation being written."""
     _, (a,) = _write([ROW], relation_name="works_at", uniq_weight_fields=["relation"])
     _, (b,) = _write([ROW], relation_name="works_at")
 

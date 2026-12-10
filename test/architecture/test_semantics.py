@@ -7,8 +7,8 @@ from graflo.architecture.schema.core import CoreSchema
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.metadata import GraphMetadata
-from graflo.architecture.schema.semantics import FieldSemantics, Semantics
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.semantics import PropertySemantics, Semantics
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
 
 PERSON_IRI = "https://schema.org/Person"
 
@@ -26,11 +26,11 @@ def _schema_with_semantics() -> Schema:
                     Vertex(
                         name="person",
                         properties=[
-                            Field(name="email", type="string"),
-                            Field(
+                            Property(name="email", type="string"),
+                            Property(
                                 name="speed",
                                 type="float",
-                                semantics=FieldSemantics(unit="m/s"),
+                                semantics=PropertySemantics(unit="m/s"),
                             ),
                         ],
                         identity=["email"],
@@ -42,7 +42,7 @@ def _schema_with_semantics() -> Schema:
                     ),
                     Vertex(
                         name="company",
-                        properties=[Field(name="tax_id", type="string")],
+                        properties=[Property(name="tax_id", type="string")],
                         identity=["tax_id"],
                     ),
                 ]
@@ -62,7 +62,7 @@ def _schema_with_semantics() -> Schema:
 
 
 def test_semantics_defaults_to_absent():
-    vertex = Vertex(name="plain", properties=[Field(name="a")], identity=["a"])
+    vertex = Vertex(name="plain", properties=[Property(name="a")], identity=["a"])
     assert vertex.semantics is None
     assert "semantics" not in vertex.to_minimal_canonical_dict()
 
@@ -96,7 +96,7 @@ def test_unit_is_rejected_outside_a_field():
     """
     with pytest.raises(ValidationError):
         Semantics.model_validate({"unit": "m/s"})
-    assert FieldSemantics.model_validate({"unit": "m/s"}).unit == "m/s"
+    assert PropertySemantics.model_validate({"unit": "m/s"}).unit == "m/s"
 
 
 def test_unknown_vertex_key_is_rejected_not_dropped():

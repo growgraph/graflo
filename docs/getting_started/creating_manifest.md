@@ -100,7 +100,7 @@ Properties can carry a type. Write a mapping instead of a bare name:
 The types are `INT`, `UINT`, `FLOAT`, `DOUBLE`, `BOOL`, `STRING`, `DATETIME`,
 `UUID` and `LIST`. `LIST` needs a scalar `item_type`, and a list property
 cannot be part of an identity. Types are optional; TigerGraph, which needs a
-type for every attribute, gets `STRING` for a property without one.
+type for every property, gets `STRING` for a property without one.
 
 ## `ingestion_model`: how a record becomes vertices and edges
 
@@ -188,10 +188,12 @@ manifest.bindings = Bindings(
 Loading the file checks each block: an edge that names an undeclared vertex
 type, two edges with the same source, target and relation, or two resources
 with the same name are rejected. `finish_init()` then connects the resources to
-the schema. It does not check the steps against the schema unless you call it as
+the schema. It refuses steps that break the schema only when you call it as
 `finish_init(strict_references=True)`, which ingestion does by default
-(`IngestionParams.strict_references`). Then a step may write only what the
-schema declares:
+(`IngestionParams.strict_references`). Left unset, it accepts them with a
+`FutureWarning` naming each one; graflo 2.0 refuses them. Pass `False` to accept
+them without the warning. Under strict references a step may write only what
+the schema declares:
 
 - every vertex type it names;
 - every edge it writes: the declared edge, or, for a relation read from the

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Sequence
-from typing import Literal
+from typing import Any, Literal
 
 import pytest
 
@@ -22,8 +22,7 @@ from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import (
     CanonicalMap,
     DerivationSpec,
-    DerivedBranch,
-    IdentityBranchDecl,
+    DerivedKey,
     MergeIdentityError,
     MergeManifestsOp,
     PropertyEquivalence,
@@ -46,6 +45,7 @@ from graflo.architecture.evolution.preview import preview_merge
 from graflo.architecture.refusal import RefusalKind
 from graflo.hq.document_caster import DocumentCaster
 from graflo.hq.ingestion_parameters import IngestionParams
+from test.architecture.identity_decl import split_identity
 
 # --------------------------------------------------------------------------- #
 # A vocabulary merging several classes, and an equivalence naming only some.
@@ -148,8 +148,8 @@ _VOCABULARY = CanonicalMap(
 
 #: Class-specific triage: each member derives its match key from its own
 #: column, and keeps its own key in its own key space. Bench is named nowhere.
-_TRIAGE: list[IdentityBranchDecl] = [
-    DerivedBranch(
+_TRIAGE: list[Any] = [
+    DerivedKey(
         name="match_key",
         sources={
             "register": {
@@ -180,7 +180,7 @@ _SERIALS = [
 
 
 def _engineer_op(**equivalence: object) -> MergeManifestsOp:
-    fields: dict[str, object] = {
+    fields: dict[str, Any] = {
         "left": ["Press", "Lathe"],
         "right": "Device",
         "identity": _TRIAGE,
@@ -188,6 +188,7 @@ def _engineer_op(**equivalence: object) -> MergeManifestsOp:
         **_OWN_KEYS,
     }
     fields.update(equivalence)
+    fields.update(split_identity(fields.pop("identity"), fields.pop("derive", None)))
     return MergeManifestsOp(
         vertex_equivalences=[VertexEquivalence.model_validate(fields)],
         canonical_maps={"left": _VOCABULARY},
@@ -450,7 +451,7 @@ class TestVocabularyGroupWithPartialEquivalence:
         assert repair.replaces == 0
         (payload,) = repair.vertex_equivalences
         assert payload["fallback"] == "own_key"
-        assert VertexEquivalence.model_validate(payload).identity == _TRIAGE
+        assert VertexEquivalence.model_validate(payload).identity == ["match_key"]
 
     def test_the_fallback_key_space_is_the_op_origin(self) -> None:
         op = _engineer_op().model_copy(
@@ -469,7 +470,7 @@ class TestVocabularyGroupWithPartialEquivalence:
 
     def test_a_derive_attribute_is_keyed_like_the_derived_branch(self) -> None:
         (derived,) = _TRIAGE
-        assert isinstance(derived, DerivedBranch)
+        assert isinstance(derived, DerivedKey)
         op = _engineer_op(derive={"match_key": derived.sources}, identity=["match_key"])
 
         refused = build_naming(
@@ -527,7 +528,7 @@ class TestVocabularyGroupWithPartialEquivalence:
 
     def test_triage_may_key_a_member_the_equivalence_does_not_list(self) -> None:
         triage = [
-            DerivedBranch(
+            DerivedKey(
                 name="match_key",
                 sources={
                     "register": {
@@ -605,7 +606,7 @@ class TestVocabularyGroupWithPartialEquivalence:
                     {
                         "left": "Press",
                         "right": "Device",
-                        "identity": _TRIAGE,
+                        **split_identity(_TRIAGE),
                         "properties": _SERIALS,
                         **_OWN_KEYS,
                     }
@@ -629,7 +630,7 @@ class TestVocabularyGroupWithPartialEquivalence:
                     {
                         "left": "Press",
                         "right": "Device",
-                        "identity": _TRIAGE,
+                        **split_identity(_TRIAGE),
                         **_OWN_KEYS,
                     }
                 ),
@@ -1206,7 +1207,7 @@ _LINKS_VOCABULARY = CanonicalMap(
 
 
 #: Devices derive a match key from their serial; presses and benches have none.
-_LINKS_MATCH = DerivedBranch(
+_LINKS_MATCH = DerivedKey(
     name="match_key", sources={"devices": DerivationSpec(input=["serial"])}
 )
 
@@ -1219,7 +1220,7 @@ def _links_op(
     key_spaces: dict[str, dict[str, str]] | None = None,
 ) -> MergeManifestsOp:
     """``Press, Bench -> Machine``; ``[Press] ~ Device``, each in its own key space."""
-    fields: dict[str, object] = {
+    fields: dict[str, Any] = {
         "left": list(left),
         "right": "Device",
         "into": "Machine",
@@ -1233,6 +1234,7 @@ def _links_op(
     }
     if fallback is not None:
         fields["fallback"] = fallback
+    fields.update(split_identity(fields.pop("identity")))
     return MergeManifestsOp(
         vertex_equivalences=[VertexEquivalence.model_validate(fields)],
         canonical_maps={"left": _LINKS_VOCABULARY},

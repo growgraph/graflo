@@ -157,8 +157,9 @@ def test_nebula_counts_into_an_int() -> None:
         (),
         {
             "config": type("C", (), {"is_v3": True})(),
-            "_render_filter": lambda _self, filters, doc_name: "",
-            "_execute": lambda _self, q: type(
+            "_filter_params": lambda _self: None,
+            "_render_filter": lambda _self, filters, doc_name, params=None: "",
+            "_execute": lambda _self, q, params=None: type(
                 "RS", (), {"rows_as_dicts": lambda _s: rows}
             )(),
         },

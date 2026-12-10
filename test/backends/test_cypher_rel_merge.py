@@ -114,7 +114,7 @@ def test_neo4j_writes_a_row_without_its_merge_property_apart(mock_driver):
     assert calls[1].kwargs["batch"] == [[*undated, None, 0]]
 
 
-# -- union-merged edge fields --------------------------------------------------
+# -- union-merged edge properties --------------------------------------------------
 
 TAGS_UNION = (
     "r.`tags` = reduce(acc = [], x IN [y IN coalesce(r.`tags`, []) "
@@ -218,7 +218,7 @@ def test_neo4j_writes_union_edges_deduplicated_with_a_union_slot(mock_driver):
         relation_name="duplicates",
         match_keys_source=("key",),
         match_keys_target=("key",),
-        union_fields=("access_zones",),
+        union_properties=("access_zones",),
     )
 
     ((call,),) = [session.run.call_args_list]
@@ -250,7 +250,7 @@ def test_falkordb_writes_union_edges_deduplicated_with_a_union_slot():
         relation_name="duplicates",
         match_keys_source=("key",),
         match_keys_target=("key",),
-        union_fields=("access_zones",),
+        union_properties=("access_zones",),
     )
 
     ((query, params),) = conn.sent

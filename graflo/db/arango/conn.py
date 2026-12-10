@@ -72,15 +72,15 @@ from graflo.db.conn import (
     deletable_docs,
     deletable_endpoints,
 )
-from graflo.db.field_type_support import assert_schema_supported
 from graflo.db.graph_introspection import (
     GraphEdgeIntrospection,
     GraphIntrospectionResult,
     GraphSchemaInferencer,
     GraphVertexIntrospection,
-    infer_identity_fields,
+    infer_identity_properties,
     strip_internal_properties,
 )
+from graflo.db.property_type_support import assert_schema_supported
 from graflo.db.util import get_data_from_cursor, json_serializer
 from graflo.filter.onto import BoundParams, FilterExpression
 from graflo.onto import AggregationType, DBType, ExpressionFlavor
@@ -812,7 +812,8 @@ class ArangoConnection(Connection):
     def _add_index(self, general_collection: Any, index: Index) -> Any | None:
         """Add an index to an ArangoDB collection.
 
-        Supports persistent, hash, skiplist, and fulltext indexes.
+        ``persistent`` and its old aliases ``hash`` and ``skiplist`` are all
+        built as a persistent index; ``fulltext`` as a full-text one.
 
         Args:
             general_collection: ArangoDB collection to add index to
@@ -823,12 +824,8 @@ class ArangoConnection(Connection):
         """
         data = index.db_form(DBType.ARANGO)
         ih: Any | None = None
-        if index.type == IndexType.PERSISTENT or index.type == IndexType.HASH:
-            ih = general_collection.add_index(data)
-        elif index.type == IndexType.SKIPLIST:
-            ih = general_collection.add_skiplist_index(
-                fields=index.fields, unique=index.unique
-            )
+        if index.type in (IndexType.PERSISTENT, IndexType.HASH, IndexType.SKIPLIST):
+            ih = general_collection.add_index({**data, "type": "persistent"})
         elif index.type == IndexType.FULLTEXT:
             ih = general_collection.add_index(
                 data={"fields": index.fields, "type": "fulltext"}
@@ -1154,7 +1151,7 @@ class ArangoConnection(Connection):
     ) -> None:
         """Upsert a batch of edges on their ``_key``.
 
-        An edge is its endpoints, relation and identity fields, digested into
+        An edge is its endpoints, relation and identity properties, digested into
         its ``_key``; a row with the same identity updates the edge's other
         properties. ``_from`` and ``_to`` are built from the endpoints' match
         key values, so no vertex is looked up and an absent endpoint is not
@@ -1165,15 +1162,15 @@ class ArangoConnection(Connection):
             source_class: Source vertex collection
             target_class: Target vertex collection
             relation_name: Relation stored on each edge, if any
-            match_keys_source: The source's identity fields, in identity order
-            match_keys_target: The target's identity fields, in identity order
+            match_keys_source: The source's identity properties, in identity order
+            match_keys_target: The target's identity properties, in identity order
             filter_uniques: If True, filter duplicate rows
             head: Optional limit on number of edges to insert
             **kwargs: Additional options:
                 - dry: If True, don't execute the query
                 - collection_name: Edge collection name (defaults to {source_class}_{target_class}_edges if not provided)
-                - uniq_weight_fields: The edge's identity fields (parallel edges)
-                - uniq_weight_collections: Extra identity fields (legacy; list of names)
+                - uniq_weight_fields: The edge's identity properties (parallel edges)
+                - uniq_weight_collections: Extra identity properties (legacy; list of names)
                 - relationship_merge_properties: Ignored (Cypher backends only)
         """
         opts = consume_insert_edges_kwargs(kwargs)
@@ -1778,7 +1775,7 @@ class ArangoConnection(Connection):
                 GraphVertexIntrospection(
                     name=coll_name,
                     properties=properties,
-                    identity=infer_identity_fields(properties),
+                    identity=infer_identity_properties(properties),
                 )
             )
 
@@ -1872,7 +1869,7 @@ class ArangoConnection(Connection):
             _edge_direction_for,
             _row_marker,
             _vertex_identity_value,
-            check_anchor_fields,
+            check_anchor_properties,
             edge_query_name,
             select_edges,
         )
@@ -1894,15 +1891,17 @@ class ArangoConnection(Connection):
         anchor_collection = _arango_safe_collection_name(
             db_aware.vertex_config.vertex_dbname(vertex_type)
         )
-        identity_fields = db_aware.vertex_config.identity_fields(vertex_type)
+        identity_properties = db_aware.vertex_config.identity_properties(vertex_type)
         # The anchor's field names and values travel as bind parameters, and a
         # field name must be one the schema declares: both arrive with the
         # request, so neither may become query text.
         if isinstance(key, dict):
             anchor_fields = list(key.items())
-            check_anchor_fields(schema, db_aware, vertex_type, key)
+            check_anchor_properties(schema, db_aware, vertex_type, key)
         else:
-            anchor_fields = [(identity_fields[0] if identity_fields else "_key", key)]
+            anchor_fields = [
+                (identity_properties[0] if identity_properties else "_key", key)
+            ]
         bind_vars: dict[str, Any] = {}
         clauses: list[str] = []
         for position, (field, value) in enumerate(anchor_fields):

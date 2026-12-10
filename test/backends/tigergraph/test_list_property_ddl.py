@@ -4,8 +4,13 @@ from __future__ import annotations
 
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.db_aware import VertexConfigDBAware
-from graflo.architecture.schema.vertex import Field, FieldType, Vertex, VertexConfig
-from graflo.db.field_type_support import tigergraph_type_for_field
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertyType,
+    Vertex,
+    VertexConfig,
+)
+from graflo.db.property_type_support import tigergraph_type_for_property
 from graflo.db.tigergraph.conn import TigerGraphConnection
 from graflo.onto import DBType
 
@@ -15,8 +20,8 @@ def _bare_tg_conn() -> TigerGraphConnection:
 
 
 def test_tigergraph_type_for_list_field() -> None:
-    field = Field(name="tags", type=FieldType.LIST, item_type=FieldType.STRING)
-    assert tigergraph_type_for_field(field) == "LIST<STRING>"
+    field = Property(name="tags", type=PropertyType.LIST, item_type=PropertyType.STRING)
+    assert tigergraph_type_for_property(field) == "LIST<STRING>"
 
 
 def test_vertex_add_statement_emits_list_string() -> None:
@@ -24,8 +29,10 @@ def test_vertex_add_statement_emits_list_string() -> None:
     vertex = Vertex(
         name="Article",
         properties=[
-            Field(name="id", type=FieldType.STRING),
-            Field(name="tags", type=FieldType.LIST, item_type=FieldType.STRING),
+            Property(name="id", type=PropertyType.STRING),
+            Property(
+                name="tags", type=PropertyType.LIST, item_type=PropertyType.STRING
+            ),
         ],
         identity=["id"],
     )

@@ -26,8 +26,8 @@ from .edge import (
     _normalize_direct_item,
 )
 from .vertex import (
-    Field,
-    FieldType,
+    Property,
+    PropertyType,
     SecondaryIdentity,
     VertexConfig,
 )
@@ -224,10 +224,10 @@ class VertexConfigDBAware:
 
     def index(self, vertex_name: str) -> Index:
         """Get primary index for a vertex (DB layer needs Index for collection setup)."""
-        return Index(fields=self.identity_fields(vertex_name), unique=True)
+        return Index(fields=self.identity_properties(vertex_name), unique=True)
 
-    def identity_fields(self, vertex_name: str) -> list[str]:
-        identity = self.logical.identity_fields(vertex_name)
+    def identity_properties(self, vertex_name: str) -> list[str]:
+        identity = self.logical.identity_properties(vertex_name)
         if identity:
             return identity
         if self.logical.is_blank(vertex_name):
@@ -241,23 +241,23 @@ class VertexConfigDBAware:
         """Register a lookup index for every declared secondary identity."""
         compile_secondary_identity_indexes(self.logical, self.db_profile)
 
-    def match_fields(
+    def match_properties(
         self, vertex_name: str, selector: str | list[str] | None
     ) -> list[str]:
         """Fields an edge endpoint is matched on, with DB-aware identity fallback."""
         if selector is None or selector == PRIMARY_IDENTITY_SELECTOR:
-            return self.identity_fields(vertex_name)
-        return self.logical.match_fields(vertex_name, selector)
+            return self.identity_properties(vertex_name)
+        return self.logical.match_properties(vertex_name, selector)
 
-    def properties(self, vertex_name: str) -> list[Field]:
+    def properties(self, vertex_name: str) -> list[Property]:
         props = self.logical.properties(vertex_name)
         if self.db_profile.db_flavor != DBType.TIGERGRAPH:
             return props
         # TigerGraph needs explicit scalar defaults for schema definition.
         return [
-            Field(
+            Property(
                 name=f.name,
-                type=FieldType.STRING if f.type is None else f.type,
+                type=PropertyType.STRING if f.type is None else f.type,
                 item_type=f.item_type,
                 description=f.description,
             )
@@ -276,18 +276,18 @@ class WeightConfig(ConfigBaseModel):
 
     Attributes:
         vertices: List of weight configurations
-        direct: List of direct field mappings. Can be specified as strings, Field objects, or dicts.
-               Will be normalized to Field objects by the validator.
-               After initialization, this is always list[Field] (type checker sees this).
+        direct: List of direct field mappings. Can be specified as strings, Property objects, or dicts.
+               Will be normalized to Property objects by the validator.
+               After initialization, this is always list[Property] (type checker sees this).
 
     Examples:
         >>> # List of strings
         >>> wc1 = WeightConfig(direct=["date", "weight"])
 
-        >>> # Typed fields: list of Field objects
+        >>> # Typed properties: list of Property objects
         >>> wc2 = WeightConfig(direct=[
-        ...     Field(name="date", type="DATETIME"),
-        ...     Field(name="weight", type="FLOAT")
+        ...     Property(name="date", type="DATETIME"),
+        ...     Property(name="weight", type="FLOAT")
         ... ])
 
         >>> # From dicts (e.g., from YAML/JSON)
@@ -299,11 +299,11 @@ class WeightConfig(ConfigBaseModel):
 
     vertices: list[Weight] = PydanticField(
         default_factory=list,
-        description="List of weight definitions for vertex-based edge attributes.",
+        description="List of weight definitions for vertex-based edge properties.",
     )
-    direct: list[Field] = PydanticField(
+    direct: list[Property] = PydanticField(
         default_factory=list,
-        description="Direct edge attributes (field names, Field objects, or dicts). Normalized to Field objects.",
+        description="Direct edge properties (field names, Property objects, or dicts). Normalized to Property objects.",
     )
 
     @field_validator("direct", mode="before")
@@ -390,8 +390,9 @@ class EdgeConfigDBAware:
         base = _as_weight_config() or WeightConfig()
         if DEFAULT_TIGERGRAPH_RELATION_WEIGHTNAME not in base.direct_names:
             base.direct.append(
-                Field(
-                    name=DEFAULT_TIGERGRAPH_RELATION_WEIGHTNAME, type=FieldType.STRING
+                Property(
+                    name=DEFAULT_TIGERGRAPH_RELATION_WEIGHTNAME,
+                    type=PropertyType.STRING,
                 )
             )
         return base

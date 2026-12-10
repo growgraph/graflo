@@ -168,7 +168,7 @@
   // Schema band has *no* internal subClassOf edge at all, and its 17 classes
   // would fall into an arbitrary grid. Its hierarchy is real, it is just written
   // as composition — `Schema hasCoreSchema CoreSchema hasVertexConfig
-  // VertexConfig hasVertex Vertex hasField Field` — so an object property's
+  // VertexConfig hasVertex Vertex hasProperty Property` — so an object property's
   // range points back at its domain and ranks one step to its right.
   //
   // Cross-band edges are excluded, exactly as `componentsOf` already excludes

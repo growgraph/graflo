@@ -50,7 +50,7 @@ def _iris(semantics) -> list[str]:
 
 
 def _field_type(field) -> str:
-    """``Field.type`` as a plain string.
+    """``Property.type`` as a plain string.
 
     ``ConfigBaseModel`` sets ``use_enum_values``, so this is usually already a
     string -- but a model built in Python may hold the enum, and both must read
@@ -316,12 +316,12 @@ def check_declared_units(context: CheckContext) -> AssertionResult:
     findings: list[Finding] = []
     checked = 0
     for vertex in _vertices(context):
-        key_fields = set(vertex.identity) | set(vertex.digest_source_fields)
+        key_properties = set(vertex.identity) | set(vertex.digest_source_properties)
         row_unit = _has_row_level_unit(vertex)
         for field in vertex.properties:
             if _field_type(field) not in ("FLOAT", "DOUBLE"):
                 continue
-            if field.name in key_fields:
+            if field.name in key_properties:
                 continue
             checked += 1
             address = f"vertex:{vertex.name}.{field.name}"

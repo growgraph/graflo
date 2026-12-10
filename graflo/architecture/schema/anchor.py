@@ -7,7 +7,7 @@ sets do that, so an anchor is one of:
 | Form | Given as | Resolved by |
 |---|---|---|
 | ``bare`` | a scalar, for a type whose primary identity is one field | nothing: it is that field's value |
-| ``identity`` | a mapping naming exactly the primary identity fields | nothing |
+| ``identity`` | a mapping naming exactly the primary identity properties | nothing |
 | ``key_set`` | a mapping naming exactly one source field set of a derived key | the digest |
 | ``alternate`` | a mapping naming exactly one secondary identity | a lookup, which may find one, several or none |
 
@@ -88,7 +88,7 @@ def _scalar(value: Any) -> bool:
 
 
 def _keys_text(contract: KeyContract) -> str:
-    sets = [("identity", contract.identity_fields)]
+    sets = [("identity", contract.identity_properties)]
     if contract.source == "derived":
         sets += [(k.name, k.fields) for k in contract.keys]
     sets += [(a.name, a.fields) for a in contract.alternates]
@@ -155,7 +155,7 @@ def classify_anchor(
     """
     vertex_type = contract.vertex
     check_anchor_shape(vertex_type, key)
-    identity = tuple(contract.identity_fields)
+    identity = tuple(contract.identity_properties)
     if not isinstance(key, Mapping):
         if len(identity) == 1:
             return "bare", None

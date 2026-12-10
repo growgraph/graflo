@@ -122,11 +122,11 @@ from graflo.db.cypher.bulk import (
 from graflo.db.cypher.delete import delete_nodes, delete_relationships
 from graflo.db.cypher.scan import all_relationships_query
 from graflo.db.cypher.targets import relationship_targets
-from graflo.db.field_type_support import assert_schema_supported, index_limit
 from graflo.db.graph_introspection import (
     GraphSchemaInferencer,
     strip_internal_properties,
 )
+from graflo.db.property_type_support import assert_schema_supported, index_limit
 from graflo.filter.onto import (
     BoundParams,
     FilterExpression,
@@ -582,7 +582,7 @@ class MemgraphConnection(Connection):
         """Create indexes for vertex labels based on configuration.
 
         Iterates through all vertices defined in the configuration and creates
-        indexes for each declared field group. Memgraph supports composite node
+        indexes for each declared property group. Memgraph supports composite node
         property indexes for faster lookups. Identity index is prepended when schema
         is provided (Memgraph has no implicit identity index).
 
@@ -617,9 +617,9 @@ class MemgraphConnection(Connection):
                 else []
             )
             if db_vertex:
-                identity_fields = db_vertex.identity_fields(label)
-                if identity_fields:
-                    identity_idx = Index(fields=identity_fields, unique=True)
+                identity_properties = db_vertex.identity_properties(label)
+                if identity_properties:
+                    identity_idx = Index(fields=identity_properties, unique=True)
                     seen = {tuple(ix.fields) for ix in index_list}
                     if tuple(identity_idx.fields) not in seen:
                         index_list = [identity_idx, *index_list]
@@ -699,8 +699,17 @@ class MemgraphConnection(Connection):
             if schema is not None
             else None
         )
+        stored = (
+            schema.resolve_db_aware(DBType.MEMGRAPH).edge_config
+            if schema is not None
+            else None
+        )
         for edge in edges:
-            if edge.relation is None:
+            # Indexed under the name the writer writes it as.
+            relation = (
+                stored.relation_dbname(edge) if stored is not None else edge.relation
+            )
+            if relation is None:
                 continue
             index_list = (
                 profile.edge_secondary_indexes(edge.edge_id)
@@ -711,25 +720,23 @@ class MemgraphConnection(Connection):
                 limit = index_limit(DBType.MEMGRAPH, idx, on_edge=True)
                 if limit is not None:
                     logger.warning(
-                        f"Skipping the {limit} index on {edge.relation}{idx.fields}: "
+                        f"Skipping the {limit} index on {relation}{idx.fields}: "
                         "Memgraph cannot build it"
                     )
                     continue
                 (field,) = idx.fields
                 try:
-                    query = edge_property_index_query(edge.relation, field)
+                    query = edge_property_index_query(relation, field)
                     cursor = self.conn.cursor()
                     cursor.execute(query)
                     cursor.close()
-                    logger.debug(
-                        f"Created index on relationship {edge.relation}.{field}"
-                    )
+                    logger.debug(f"Created index on relationship {relation}.{field}")
                 except Exception as e:
                     if "already exists" in str(e).lower():
-                        logger.debug(f"Index on {edge.relation}.{field} already exists")
+                        logger.debug(f"Index on {relation}.{field} already exists")
                     else:
                         logger.warning(
-                            f"Could not create index on {edge.relation}.{field}: {e}"
+                            f"Could not create index on {relation}.{field}: {e}"
                         )
 
     def delete_graph_structure(
@@ -1380,7 +1387,7 @@ class MemgraphConnection(Connection):
             return_keys: Keys to return (projection) - not fully supported
             unset_keys: Keys to exclude (projection) - not fully supported
             direction: Orientations to follow from the anchor
-            from_key: Property the anchor is matched on, its identity field;
+            from_key: Property the anchor is matched on, its identity property;
                 also the one reported as ``from_id``
             to_key: Property the other endpoint is matched on and reported as
                 ``to_id``
@@ -1580,7 +1587,7 @@ class MemgraphConnection(Connection):
         """Define collections based on schema.
 
         Note: Labels/relationship types are implicit in Memgraph.
-        Field types are still validated (LIST is storable; unsupported types raise).
+        Property types are still validated (LIST is storable; unsupported types raise).
 
         Parameters
         ----------

@@ -45,9 +45,9 @@ canonical_maps:
 vertex_equivalences:
 -   left: Asset
     right: Device
-    identity:
-    -   name: match_key
-        sources:
+    identity: [match_key]
+    derive:
+        match_key:
             assets: {input: [serial_number]}
             devices: {input: [serial]}
     fallback: own_key
@@ -97,7 +97,7 @@ first:
 | `--dry-run` | Run the union, print every finding, the [naming table](#the-naming-table) and the [routing table](#the-routing-table), and write nothing. |
 | `--suggest FILE` | Write an op that settles every problem a rename or an `into` can settle, and exit. See [Suggesting the declarations](#suggesting-the-declarations). |
 | `--plot FILE`, `--preview-json FILE` | Draw the declarations and every conflict, or write them as JSON. Both are written even when the union refuses. See [Previewing every conflict](#previewing-every-conflict). |
-| `--plot-dir DIR` | Draw each equivalence as four small figures, with `summary.md` and `index.json`. With `--plot-format svg\|png\|pdf\|dot`, `--plot-dpi N`, `--unit NAME` and `--view members\|attributes\|identity\|lookups`. See [How do I see one equivalence in detail?](#how-do-i-see-one-equivalence-in-detail). |
+| `--plot-dir DIR` | Draw each equivalence as four small figures, with `summary.md` and `index.json`. With `--plot-format svg\|png\|pdf\|dot`, `--plot-dpi N`, `--unit NAME` and `--view members\|properties\|identity\|lookups`. See [How do I see one equivalence in detail?](#how-do-i-see-one-equivalence-in-detail). |
 | `--declared` | Draw the `--op` declarations alone, without the two manifests. |
 | `--canonical-map SIDE=PATH` | Add a vocabulary for `left`, `right` or `both`, on top of the maps in the op. Repeatable. |
 | `--name-conflict error\|union_right\|prefix_right` | Override the op's policy for a name both sides carry. See [Names both sides carry](#names-both-sides-carry). |
@@ -430,8 +430,8 @@ branch is one of these:
 | Branch | Written as | Keys a record on |
 |---|---|---|
 | a property | `serial_number`, or `[plant, tag]` for a composite | the value of a property the members carry, under its canonical name |
-| a derived branch | `{name: match_key, sources: {...}}` | an attribute each resource computes from its own columns; see [Deriving the key per source](#deriving-the-key-per-source) |
-| derived attributes | `[machine_key, group_key]`, with both in `derive` | several attributes each resource computes, all required; see [A key over several columns](#a-key-over-several-columns) |
+| a derived branch | `match_key`, with `match_key` in `derive` | a property each resource computes from its own columns; see [Deriving the key per source](#deriving-the-key-per-source) |
+| a composite derived branch | `[machine_key, group_key]`, with both in `derive` | several properties each resource computes, all required; see [A key over several columns](#a-key-over-several-columns) |
 
 After the declared branches, `fallback: own_key` adds one branch per member,
 over that member's own key; see
@@ -439,14 +439,14 @@ over that member's own key; see
 
 One property branch is a plain natural key. Any other list is an
 [identity funnel](../glossary.md#identity-funnel), whose digest is stored in
-`digest_field` (`id` unless you set it):
+`digest_property` (`id` unless you set it):
 
 | `identity:` | The merged type is keyed on | Use it when |
 |---|---|---|
 | `[serial_number]` | that natural key | every member carries the field, under its canonical name |
 | `[asset_id, device_id]` | a funnel, one branch per member's own key | the members stay distinct records under one type |
-| a derived branch | a funnel over derived attributes | the key must be normalized or filtered per source |
-| `[machine_key, group_key]` from `derive` | a funnel over a composite of derived attributes | that key spans several columns |
+| a derived branch | a funnel over derived keys | the key must be normalized or filtered per source |
+| `[machine_key, group_key]` from `derive` | a funnel over a composite of derived keys | that key spans several columns |
 | any of these, with `fallback: own_key` | a funnel, ending with one branch per member's own key | records that complete no declared branch must still be written |
 
 For example, keying on a property the sensor feed spells differently:
@@ -466,16 +466,16 @@ every required field of one funnel branch, declared on the member under its
 canonical name. A member that cannot would lose all its records, so the union
 refuses and names it (`identity coverage`); it refuses a branch no member
 declares for the same reason. A funnel also refuses a member that declares a
-property named like its `digest_field`: the digest would replace that column's
+property named like its `digest_property`: the digest would replace that column's
 values, so they would be lost (`identity collision`). To keep a member's own
 `id`, store the digest in another field:
 
 ```yaml
     identity: [asset_id, device_id]
-    digest_field: machine_key
+    digest_property: machine_key
 ```
 
-`digest_field` must not be a field of any branch, since the digest would
+`digest_property` must not be a field of any branch, since the digest would
 replace the value that branch is computed from. Any other name works on every
 backend; see
 [The key field on each backend](backend_indexes.md#the-key-field-on-each-backend).
@@ -618,27 +618,27 @@ records then key on it and no longer fuse with the other source.
 
 ## Deriving the key per source
 
-A derived branch says how each resource computes an attribute from its own
+A derived branch keys on a property that each resource computes from its own
 columns, so that records from both sources that describe the same thing compute
-the same value:
+the same value. `derive` says how; `identity` names the property:
 
 ```yaml
-    identity:
-    -   name: match_key
-        sources:
+    identity: [match_key]
+    derive:
+        match_key:
             assets: {input: [serial_number]}
             devices: {input: [serial]}
     fallback: own_key
 ```
 
-- `name` is the attribute the branch keys on; the union adds it to the merged
-  type. It is the digest's input, not where the key is stored: that is
-  `digest_field`.
-- `sources` is keyed by resource name, because each resource derives the
-  attribute from its own columns. `input` names those columns as they appear in
+- `derive` is keyed by property name. The union adds each property to the
+  merged type. It is the digest's input, not where the key is stored: that is
+  `digest_property`.
+- Each property's entry is keyed by resource name, because each resource derives the
+  property from its own columns. `input` names those columns as they appear in
   the resource's records: `serial` for the sensor feed, even though the merged
   property is `serial_number`.
-- `fallback: own_key` keys a record with no derived attribute on its own key,
+- `fallback: own_key` keys a record with no derived key on its own key,
   so `A2` from the maintenance system is keyed on `maintenance__asset_id`; see
   [Records that complete no branch](#records-that-complete-no-branch).
 - `when` (optional, on a derivation) runs it only for
@@ -661,7 +661,7 @@ not joined with records from the other source. Use `gated_normalized_key` when
 another column decides whether a record takes part, and `affix_gated_key` when
 the key value carries its own marker, such as `ext_A42`.
 
-The union adds the derived attributes to the merged type, appends the
+The union adds the derived keys to the merged type, appends the
 derivation steps to each resource, and re-keys the type on an identity funnel
 over the branches, in the order declared. Each member's own key becomes a
 secondary identity, as described in
@@ -686,14 +686,12 @@ branch:
     fallback: own_key
 ```
 
-- `derive` is keyed by attribute name, and each entry has the shape of a derived
-  branch's `sources`: per resource, one derivation or one per member.
-- A branch lists the attributes it keys on. It fires only when every part is
+- `derive` is keyed by property name, and each entry gives, per resource, one
+  derivation or one per member.
+- A branch lists the properties or derived keys it keys on. It fires only when every part is
   derived, and the digest joins the parts, so no function has to glue them.
 - A filter on one part is a function that returns nothing for that part, such
   as `affix_gated_key` above. The record then falls through to the next branch.
-- A derived branch `{name, sources}` is the same as `derive: {name: sources}`
-  with the branch `name`.
 
 A property branch `[machine_name, group_id]` keys on the same columns without
 normalizing them, and only when every member carries them under one name.
@@ -701,19 +699,20 @@ normalizing them, and only when every member carries them under one name.
 ### A resource that produces several members
 
 When one resource produces several members of the merged type, for example
-through a [vertex router](../glossary.md#vertex-router), its entry in `sources`
-says how each member derives the attribute:
+through a [vertex router](../glossary.md#vertex-router), its entry under the
+property in `derive` says how each member derives it:
 
-| `sources[resource]` | Use it when |
+| `derive[property][resource]` | Use it when |
 |---|---|
 | one derivation | the members share the key column and its format |
 | a mapping from member type to derivation | which member a record is must decide: each carries its key in its own column, or its own marker |
 
 ```yaml
-sources:
-    registry:
-        Asset: {foo: affix_gated_key, input: [external_ref], params: {prefix: "ast_"}}
-        Equipment: {foo: affix_gated_key, input: [external_ref], params: {prefix: "eq_"}}
+derive:
+    match_key:
+        registry:
+            Asset: {foo: affix_gated_key, input: [external_ref], params: {prefix: "ast_"}}
+            Equipment: {foo: affix_gated_key, input: [external_ref], params: {prefix: "eq_"}}
 ```
 
 You do not write which rows belong to which member. The union reads how the
@@ -732,7 +731,7 @@ The union refuses a derived branch (`AlignmentConflictError`) when:
 
 - a derivation's `input` or `when` names a canonical property instead of the
   resource's own column;
-- a derived attribute has the name of a member's own key field (to key on that
+- a derived key has the name of a member's own key field (to key on that
   field, list it as a property branch);
 - a resource it names does not produce the type, or produces it at more than one
   level without `derive_at`;
@@ -742,20 +741,20 @@ The union refuses a derived branch (`AlignmentConflictError`) when:
   level, such as a link table whose source and target routers both reach it:
   one level's transform buffer cannot hold a derived value per role;
 - a function does not accept its `input` and `params`;
-- a `derive` attribute is keyed on by no branch, shares its name with a derived
-  branch, or sits in a composite beside a property: derive that property too.
+- a `derive` property is keyed on by no branch, or sits in a composite beside a
+  property: derive that property too.
 
 Every resource that writes a re-keyed type is one of two kinds:
 
 | Kind | Which resources | Its records |
 |---|---|---|
-| key owner | named in a derived branch's `sources`, or completing a property branch | compute the new key, and create and fuse vertices |
+| key owner | named under a `derive` property, or completing a property branch | compute the new key, and create and fuse vertices |
 | attached | every other resource that writes the type | find the vertex by their side's demoted key and write their properties onto it |
 
 The union marks an attached resource's steps with `find: maintenance`, or
 `find: {Machine: maintenance}` on a router, in every role it produces the type
 in. Its edges follow the same key. If the resource was meant to own records of
-the type, add it to a derived branch's `sources`.
+the type, add it under the property in `derive`.
 
 The rules:
 
@@ -794,7 +793,7 @@ combined:
   (`m/s` and `km/h`) conflict too, because one property would then hold values
   that cannot be compared. The union refuses both, naming every conflicting
   property at once and, for a type, every member on each side that carries
-  each type; declare the merged type with `field_types` (below). Descriptions
+  each type; declare the merged type with `property_types` (below). Descriptions
   from both sides are kept. Grounding unions its `exact_match` and `synonyms`; two
   different `iri` values are cleared rather than choosing one.
 - **Edges** of the same source, target and relation combine by the same rules.
@@ -815,7 +814,7 @@ Declare the merged type on the op, keyed by the merged type (or relation) and
 the merged property name:
 
 ```yaml
-field_types:
+property_types:
   vertices:
     Machine: {ram: {type: INT}}
   edges:
@@ -963,7 +962,7 @@ declarations that would settle it, safest first. The refusal also prints the
 | `near-collision` | two spellings of one name | declare an equivalence, or `prefix_right` |
 | `identity-disagreement`, `identity-coverage` | two equivalences of one group declaring `identity`, or a member no key can be derived for | keep one `identity`; add the key source the repair carries |
 | `self-relation`, `observation-fusion` | a group's merge turns an edge into a self-relation, or fuses two members one record produces | accept it with `accept` on the equivalence, or on the map; see [Several types on one side](#several-types-on-one-side) |
-| `unknown-property`, `property-rename-collision`, `property-disagreement`, `property-retarget` | a property rename naming a missing field, folding two, disagreeing with the map, or renaming an attribute the map established | fix the rename |
+| `unknown-property`, `property-rename-collision`, `property-disagreement`, `property-retarget` | a property rename naming a missing field, folding two, disagreeing with the map, or renaming a property the map established | fix the rename |
 
 A finding that an addition settles, such as a name both sides carry, is
 `incomplete`; when every finding is, the error is `MergeNamingIncompleteError`.
@@ -973,7 +972,7 @@ The schema union refuses on its own after the names are settled:
 
 | Refusal | Cause | What to do |
 |---|---|---|
-| `MergeIdentityError` | members disagree on their key, a declared key some member cannot fill, or a funnel over a member declaring its `digest_field` | [declare the key](#keying-the-merged-type), or set `digest_field` |
+| `MergeIdentityError` | members disagree on their key, a declared key some member cannot fill, or a funnel over a member declaring its `digest_property` | [declare the key](#keying-the-merged-type), or set `digest_property` |
 | `MergeIdentityError` (`origin`) | an origin that is not a valid name, two sides with one origin, or an origin a member's secondary identity already uses | set `origins` on the op |
 | `MergeIdentityError` (`key space`) | a member given two key spaces, a key space that is not a valid name or names a member's secondary identity, or one key space on both sides | give the member one key space, or another one |
 | `MergeNamingError` (`key space`) | under `fallback: own_key`, two members of one side that would share a fallback branch | name both in `key_spaces`: alike for one registry, differently for two |
@@ -1087,7 +1086,7 @@ graflo merge manifest_maintenance.yaml manifest_sensors.yaml \
 | View | File | Shows |
 |---|---|---|
 | members | `vertex-Machine.members.png` | The types that become the merged type. A dashed edge marks a member a vocabulary joins rather than one the equivalence names. |
-| attributes | `vertex-Machine.attributes.png` | Where each member property lands on the merged type: a dark edge for a declared equivalence, blue for a vocabulary rename, thin grey for a name kept as it is, dotted for a mapping a later declaration overrode. |
+| properties | `vertex-Machine.properties.png` | Where each member property lands on the merged type: a dark edge for a declared equivalence, blue for a vocabulary rename, thin grey for a name kept as it is, dotted for a mapping a later declaration overrode. |
 | identity | `vertex-Machine.identity.png` | The raw fields each derived branch reads, labelled with the transform; the member key each own-key branch reads; the branches as one column in the order a record tries them, `#1` on top; and the key they feed. |
 | lookups | `vertex-Machine.lookups.png` | Each member's own key, kept on the merged type as a lookup; the edge names the key space. |
 
@@ -1132,7 +1131,7 @@ plot_equivalences(
     preview, "figures", output_format="png"
 )  # all, with index.json and summary.md
 plot_equivalences(declared_preview(op), "declared")  # the op alone
-graph = build_equivalence_view(preview, 0, "attributes")  # networkx, no Graphviz
+graph = build_equivalence_view(preview, 0, "properties")  # networkx, no Graphviz
 ```
 
 `preview.focus(target)` returns the part of a preview one equivalence is about.

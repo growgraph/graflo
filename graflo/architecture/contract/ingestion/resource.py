@@ -403,7 +403,7 @@ class ResourceConfig(ConfigBaseModel):
     )
     extra_weights: list[ResourceExtraWeightEntry] = PydanticField(
         default_factory=list,
-        description="Additional edge attribute / vertex-weight enrichment for this resource.",
+        description="Additional edge property / vertex-weight enrichment for this resource.",
     )
     types: dict[str, str] = PydanticField(
         default_factory=dict,

@@ -13,9 +13,9 @@ The merge goes through.
 
 *Members. The types that become the merged type; a dashed edge marks a member a vocabulary joins rather than one the equivalence names.*
 
-![attributes](vertex-Machine.attributes.svg)
+![properties](vertex-Machine.properties.svg)
 
-*Attributes. Where each member attribute lands on the merged type: dark, a declared equivalence; blue, a vocabulary rename; thin grey, the name kept as it is; dotted, a mapping a later declaration overrode.*
+*Properties. Where each member property lands on the merged type: dark, a declared equivalence; blue, a vocabulary rename; thin grey, the name kept as it is; dotted, a mapping a later declaration overrode.*
 
 ![identity](vertex-Machine.identity.svg)
 

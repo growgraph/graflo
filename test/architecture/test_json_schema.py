@@ -76,7 +76,7 @@ def _pipeline(document: dict) -> list:
             lambda d: _first_vertex(d)["properties"].append(
                 {"name": "x", "type": "TEXT"}
             ),
-            id="unknown field type",
+            id="unknown property type",
         ),
         pytest.param(
             lambda d: _pipeline(d).append(

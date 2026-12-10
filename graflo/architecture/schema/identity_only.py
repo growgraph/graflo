@@ -2,7 +2,7 @@
 
 A reserved label that merges by ``union`` lets every writer that names an
 element add its own value. That is safe only where the element carries nothing
-a writer did not state itself: every non-reserved field is part of a key, is
+a writer did not state itself: every non-reserved property is part of a key, is
 derived from one, or is the source of a derived key field. Any other field is
 written last-writer-wins, so a union label would expose a value first written
 under another label.
@@ -19,9 +19,9 @@ _ENDPOINTS = frozenset({"source", "target"})
 
 
 def identity_only_vertex(vertex: Vertex) -> bool:
-    """Whether every non-reserved field of *vertex* is, or follows from, a key."""
+    """Whether every non-reserved property of *vertex* is, or follows from, a key."""
     contract = key_contract(vertex)
-    identity = set(contract.identity_fields) | {
+    identity = set(contract.identity_properties) | {
         name for key in contract.keys for name in key.fields
     }
     sources = {

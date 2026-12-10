@@ -93,7 +93,7 @@ LIST_ORDER: dict[tuple[str, str], ListOrder] = {
     # its own order, which the sort does not touch.
     ("Edge", "identities"): SORTED,
     # A value is split on every separator, so their order changes no part.
-    ("FieldParts", "split"): SORTED,
+    ("PropertyParts", "split"): SORTED,
     # ── Identity ────────────────────────────────────────────────────────────
     # `Vertex.identity` order is load-bearing: a backend's `vertex_address`
     # resolves an endpoint through the *first* identity field present, a
@@ -127,10 +127,10 @@ LIST_ORDER: dict[tuple[str, str], ListOrder] = {
     ("Semantics", "synonyms"): SORTED,
     ("Semantics", "close_match"): SORTED,
     ("Semantics", "broader"): SORTED,
-    ("FieldSemantics", "exact_match"): SORTED,
-    ("FieldSemantics", "synonyms"): SORTED,
-    ("FieldSemantics", "close_match"): SORTED,
-    ("FieldSemantics", "broader"): SORTED,
+    ("PropertySemantics", "exact_match"): SORTED,
+    ("PropertySemantics", "synonyms"): SORTED,
+    ("PropertySemantics", "close_match"): SORTED,
+    ("PropertySemantics", "broader"): SORTED,
     # Sets of parents: rdfs:subClassOf and rdfs:subPropertyOf have no order.
     ("Vertex", "subclass_of"): SORTED,
     ("Edge", "subproperty_of"): SORTED,

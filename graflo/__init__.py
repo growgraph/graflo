@@ -7,7 +7,7 @@ generation while abstracting away database-specific details.
 
 Key Features:
     - Database-agnostic graph operations
-    - Flexible schema management with typed fields
+    - Flexible schema management with typed properties
     - Automatic schema inference from PostgreSQL databases
     - Query generation and execution
     - Data transformation utilities
@@ -50,9 +50,9 @@ _EXPORTS: dict[str, str] = {
     "Edge": "graflo.architecture",
     "EdgeConfig": "graflo.architecture",
     "EdgeInverse": "graflo.architecture.schema.edge",
-    "Field": "graflo.architecture.schema.vertex",
+    "Property": "graflo.architecture.schema.vertex",
     "GraphContainer": "graflo.architecture.graph_types.container",
-    "FieldType": "graflo.architecture",
+    "PropertyType": "graflo.architecture",
     "FileConnector": "graflo.architecture",
     "GraphManifest": "graflo.architecture",
     "ProfileReport": "graflo.architecture",
@@ -131,8 +131,6 @@ __all__ = [
     "Edge",
     "EdgeConfig",
     "EdgeInverse",
-    "Field",
-    "FieldType",
     "FileConnector",
     "FileDataSource",
     "FilterExpression",
@@ -155,6 +153,8 @@ __all__ = [
     "ParentRequest",
     "ProfileReport",
     "ProfileWaivers",
+    "Property",
+    "PropertyType",
     "PushConnector",
     "ResourceConfig",
     "ResourceConnector",

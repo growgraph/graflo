@@ -2,7 +2,7 @@
 
 An optional way in. GraFlo's own schema (or manifest) stays the complete
 format; the compact notation covers what a first schema needs: types with
-descriptions, other names, keys, alternate keys and typed fields, and
+descriptions, other names, keys, alternate keys and typed properties, and
 relations with fields. :func:`from_compact` turns it into a GraFlo
 ``Schema``; :func:`to_compact` turns a schema back, and refuses one that uses
 anything the notation cannot say.
@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 
 TypeName = Literal["str", "int", "float", "bool", "datetime", "uuid", "any"]
 
-#: Compact type name → GraFlo field type; ``any`` leaves the field untyped.
+#: Compact type name → GraFlo property type; ``any`` leaves the field untyped.
 FIELD_TYPES: dict[str, str | None] = {
     "str": "STRING",
     "int": "INT",
@@ -67,7 +67,7 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
 
-class CompactField(_Strict):
+class CompactProperty(_Strict):
     """A field: its type name alone, or this long form."""
 
     type: TypeName
@@ -92,7 +92,7 @@ class CompactType(_Strict):
     aka: list[str] = Field(default_factory=list)
     key: str | list[str] | None = Field(
         default=None,
-        description="The identity fields; none: each mention is a new entity.",
+        description="The identity properties; none: each mention is a new entity.",
     )
     hashed: bool = Field(
         default=False, description="The identity is a digest of the key fields."
@@ -101,7 +101,7 @@ class CompactType(_Strict):
         default_factory=list,
         description="Other keys: a list (named ``by_<fields>``) or a mapping name → fields.",
     )
-    fields: dict[str, CompactField] = Field(default_factory=dict)
+    fields: dict[str, CompactProperty] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _keys_are_fields(self) -> CompactType:
@@ -131,7 +131,7 @@ class CompactRelation(_Strict):
     target: str = Field(alias="to")
     about: str | None = None
     aka: list[str] = Field(default_factory=list)
-    fields: dict[str, CompactField] = Field(default_factory=dict)
+    fields: dict[str, CompactProperty] = Field(default_factory=dict)
 
     @model_validator(mode="before")
     @classmethod
@@ -189,7 +189,7 @@ def _described(target: dict[str, Any], about: str | None, semantics: Any) -> Non
         target["semantics"] = semantics
 
 
-def _field(name: str, long: CompactField) -> dict[str, Any]:
+def _property(name: str, long: CompactProperty) -> dict[str, Any]:
     field: dict[str, Any] = {"name": name}
     graflo_type = FIELD_TYPES[long.type]
     if graflo_type is not None:
@@ -201,7 +201,7 @@ def _field(name: str, long: CompactField) -> dict[str, Any]:
 def _vertex(name: str, spec: CompactType) -> dict[str, Any]:
     vertex: dict[str, Any] = {
         "name": name,
-        "properties": [_field(f, s) for f, s in spec.fields.items()],
+        "properties": [_property(f, s) for f, s in spec.fields.items()],
     }
     _described(vertex, spec.about, _semantics(spec.aka))
     if spec.key is None:
@@ -226,7 +226,7 @@ def _edge(spec: CompactRelation) -> dict[str, Any]:
     }
     _described(edge, spec.about, _semantics(spec.aka))
     if spec.fields:
-        edge["properties"] = [_field(f, s) for f, s in spec.fields.items()]
+        edge["properties"] = [_property(f, s) for f, s in spec.fields.items()]
     return edge
 
 
@@ -269,7 +269,7 @@ def from_compact(data: Any) -> Schema:
 # -- back to the compact notation -------------------------------------------
 
 
-def _compact_field(field: dict[str, Any]) -> Any:
+def _compact_property(field: dict[str, Any]) -> Any:
     type_name = _TYPE_NAMES.get(field.get("type"), field.get("type"))
     semantics = field.get("semantics") or {}
     if "description" not in field and not semantics:
@@ -313,7 +313,7 @@ def _compact_type(vertex: dict[str, Any]) -> dict[str, Any]:
             spec["alt_keys"] = {n: f[0] if len(f) == 1 else f for n, f in named.items()}
     # The ``id`` a minted type carries is GraFlo's, not the notation's.
     spec["fields"] = {
-        f["name"]: _compact_field(f)
+        f["name"]: _compact_property(f)
         for f in vertex.get("properties", [])
         if not (minted and f["name"] == "id" and "type" not in f)
     }
@@ -331,7 +331,7 @@ def _compact_relation(edge: dict[str, Any]) -> Any:
     }
     _compact_about(edge, spec)
     if edge.get("properties"):
-        spec["fields"] = {p["name"]: _compact_field(p) for p in edge["properties"]}
+        spec["fields"] = {p["name"]: _compact_property(p) for p in edge["properties"]}
     return spec
 
 
@@ -370,7 +370,7 @@ def to_compact(schema: Schema) -> dict[str, Any]:
 
     Raises:
         CompactUnsupported: when the schema uses anything the notation cannot
-            say (inverses, edge identities, filters, IRIs, other field types…);
+            say (inverses, edge identities, filters, IRIs, other property types…);
             the error names each part that would be lost.
     """
     from graflo.architecture.evolution.canonicalize import canonical_payload

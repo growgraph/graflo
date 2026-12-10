@@ -22,7 +22,7 @@ from graflo.architecture.graph_types import EdgeDirection, GraphContainer
 from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.edge import Edge, EdgeConfig
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
 from graflo.db.guard import GuardCoverageError
 from graflo.db.manager import ConnectionManager
 from graflo.filter.onto import ComparisonOperator, FilterExpression
@@ -44,8 +44,8 @@ def zones_guard(zones: set[int]) -> FilterExpression:
     )
 
 
-def _zones(merge: str) -> Field:
-    return Field(
+def _zones(merge: str) -> Property:
+    return Property(
         name="access_zones",
         type="LIST",
         item_type="INT",
@@ -65,8 +65,8 @@ def access_schema(conn_conf, zones_merge: str) -> Schema:
                     Vertex(
                         name="Node",
                         properties=[
-                            Field(name="key"),
-                            Field(name="installation"),
+                            Property(name="key"),
+                            Property(name="installation"),
                             _zones(zones_merge),
                         ],
                         identity=["key"],
@@ -79,13 +79,13 @@ def access_schema(conn_conf, zones_merge: str) -> Schema:
                         source="Node",
                         target="Node",
                         relation="next",
-                        properties=[Field(name="installation"), _zones(zones_merge)],
+                        properties=[Property(name="installation"), _zones(zones_merge)],
                     ),
                     Edge(
                         source="Node",
                         target="Node",
                         relation="rated",
-                        properties=[Field(name="kind"), _zones(zones_merge)],
+                        properties=[Property(name="kind"), _zones(zones_merge)],
                         identities=[["kind"]],
                     ),
                 ]

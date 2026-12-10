@@ -62,6 +62,31 @@ _RECORDED_ACKNOWLEDGEMENTS: dict[str, RefusalKind] = {
 }
 
 
+def _lift_inline_derivations(entry: dict[str, Any]) -> dict[str, Any]:
+    """*entry* with each inline ``{name, sources}`` identity branch moved to ``derive``.
+
+    The branch keeps its place in ``identity`` under its name; its derivation
+    follows the ``derive`` entries already declared, the order the pipelines
+    ran them in.
+    """
+    identity = entry.get("identity")
+    if not isinstance(identity, list):
+        return entry
+    inline = [b for b in identity if isinstance(b, dict) and "sources" in b]
+    if not inline:
+        return entry
+    derive = dict(entry.get("derive") or {})
+    for branch in inline:
+        derive[branch["name"]] = branch["sources"]
+    return {
+        **entry,
+        "identity": [
+            b["name"] if isinstance(b, dict) and "sources" in b else b for b in identity
+        ],
+        "derive": derive,
+    }
+
+
 def lift_recorded_merge_op(payload: dict[str, Any]) -> dict[str, Any]:
     """A recorded merge declaration in the current op vocabulary.
 
@@ -70,7 +95,8 @@ def lift_recorded_merge_op(payload: dict[str, Any]) -> dict[str, Any]:
     translated: ``vertices`` / ``relations`` to the ``*_equivalences`` lists,
     ``resource_renames`` to ``renames.right.resources``, an op-level
     acknowledgement onto every vertex equivalence's ``accept``, ``fuse_right``
-    to ``union_right``, ``allow_merges`` dropped, and every ``allow``,
+    to ``union_right``, ``allow_merges`` dropped, an inline ``{name, sources}``
+    identity branch to a ``derive`` entry named in ``identity``, and every ``allow``,
     ``allow_*`` flag and ``override_relation_semantics`` -- on the op, its
     equivalences and its canonical maps -- to ``accept``.
     """
@@ -98,7 +124,7 @@ def lift_recorded_merge_op(payload: dict[str, Any]) -> dict[str, Any]:
     )
     equivalences = []
     for entry in out.get("vertex_equivalences", []):
-        lifted = lift_removed_keys(dict(entry))
+        lifted = _lift_inline_derivations(lift_removed_keys(dict(entry)))
         accept = list(lifted.get("accept", []))
         accept += [kind for kind in acknowledged if kind not in accept]
         if accept:
@@ -124,7 +150,7 @@ def left_relabel_ops(
 
     ``merge_manifests`` resolves its declared clusters and canonical maps into
     one composite ``canonicalize`` per side and applies it before the union,
-    preceded by the retype its ``field_types`` declare for that side.
+    preceded by the retype its ``property_types`` declare for that side.
     The left one is part of how the merged manifest came from the left, so a
     merge commit records it first. Resolved from the recorded declaration --
     the whole op, canonical maps included -- against both sides, exactly as
@@ -132,7 +158,7 @@ def left_relabel_ops(
     """
     from .canonical import canonicalize_ops, resolve_clusters
     from .equivalence import Side
-    from .merge_types import UnionNames, field_type_ops
+    from .merge_types import UnionNames, property_type_ops
     from .ops import MergeManifestsOp
 
     if recipe.kind != "merge":
@@ -151,8 +177,8 @@ def left_relabel_ops(
             op, left=left.model_copy(deep=True), right=right.model_copy(deep=True)
         )
         manifests: dict[Side, GraphManifest] = {"left": left, "right": right}
-        retypes = field_type_ops(
-            op.field_types,
+        retypes = property_type_ops(
+            op.property_types,
             manifests,
             UnionNames.of(
                 manifests,

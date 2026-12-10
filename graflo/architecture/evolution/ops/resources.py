@@ -189,7 +189,7 @@ class EnsureExtractedFieldsOp(ConfigBaseModel):
     Needed because a ``vertex_router`` delivers differently from a ``vertex``
     step. The router builds its child ``VertexActor`` at
     ``lindex.extend((role, 0))``, where the transform buffer is empty, so
-    derived fields reach the child only through the merged observation — that
+    derived properties reach the child only through the merged observation — that
     is, through passthrough or ``from``. A plain ``vertex`` step instead reads
     the buffer directly, which bypasses ``keep_fields`` and
     ``extraction_scope`` entirely.

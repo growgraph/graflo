@@ -368,7 +368,7 @@ def parse_multi_item(s: str, mapper: dict, direct: list) -> defaultdict[str, lis
 
             for n_final in direct:
                 # Use field.name for dictionary keys (JSON serialization requires strings)
-                # Handle both Field objects and strings for backward compatibility
+                # Handle both Property objects and strings for backward compatibility
                 key = n_final.name if hasattr(n_final, "name") else str(n_final)
                 try:
                     r[key] += [doc0_dict[key]]
@@ -377,7 +377,7 @@ def parse_multi_item(s: str, mapper: dict, direct: list) -> defaultdict[str, lis
         else:
             for key, value in zip(direct, doc0):
                 # Use field.name for dictionary keys (JSON serialization requires strings)
-                # Handle both Field objects and strings for backward compatibility
+                # Handle both Property objects and strings for backward compatibility
                 key_str = key.name if hasattr(key, "name") else str(key)
                 r[key_str] += [value]
 

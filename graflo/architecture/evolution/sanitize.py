@@ -9,8 +9,8 @@ the other physical choices:
 
 - ``vertex_storage_names`` -- vertex collection / label / tag names
 - ``edge_specs[].relation_name`` -- relation (edge type) names
-- ``vertex_property_names`` -- vertex attribute names
-- ``edge_specs[].property_names`` -- edge attribute names
+- ``vertex_property_names`` -- vertex property names
+- ``edge_specs[].property_names`` -- edge property names
 
 :func:`assign_physical_names` computes those names. The write path needs two
 views of a schema, and this module builds both:
@@ -337,7 +337,7 @@ def materialize_physical_schema(schema: Schema) -> Schema:
     if not schema.db_profile.has_property_names():
         return schema
 
-    from .apply import relabel_vertex_fields
+    from .apply import relabel_vertex_properties
 
     view = schema.model_copy(deep=True)
     profile = view.db_profile
@@ -352,7 +352,7 @@ def materialize_physical_schema(schema: Schema) -> Schema:
 
     vertex_config = view.core_schema.vertex_config
     vertex_config.vertices = tuple(
-        relabel_vertex_fields(vertex, vertex_maps.get(vertex.name, {}))
+        relabel_vertex_properties(vertex, vertex_maps.get(vertex.name, {}))
         for vertex in vertex_config.vertices
     )
     for edge in view.core_schema.edge_config.edges:

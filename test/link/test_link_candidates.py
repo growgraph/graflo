@@ -191,7 +191,7 @@ def _lanes(candidate: EntityCandidate) -> list[str]:
 
 
 def _attributes(candidate: EntityCandidate) -> list[tuple[str, str, bool]]:
-    return [(a.field, a.level, a.exclusive) for a in candidate.attributes]
+    return [(a.name, a.level, a.exclusive) for a in candidate.properties]
 
 
 def test_a_stated_label_finds_its_entity_exactly(db):

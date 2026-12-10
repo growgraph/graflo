@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from graflo.architecture.contract.manifest import GraphManifest
     from graflo.architecture.schema.database_features import DatabaseProfile
     from graflo.architecture.schema.edge import Edge
-    from graflo.architecture.schema.vertex import Field, Vertex
+    from graflo.architecture.schema.vertex import Property, Vertex
 
 
 class BaseCard(ConfigBaseModel):
@@ -49,7 +49,7 @@ class EntryPoint(ConfigBaseModel):
 
     name: str = PydanticField(..., description="Vertex type name.")
     identity: list[str] = PydanticField(
-        ..., description="Primary identity field names."
+        ..., description="Primary identity property names."
     )
     identity_mode: str = PydanticField(
         ..., description="natural / hash / assigned / blank."
@@ -80,7 +80,7 @@ class SchemaCard(BaseCard):
     edge_count: int = PydanticField(..., description="Declared edges.")
     total_property_count: int = PydanticField(
         ...,
-        description="Declared properties across all vertex types, reserved fields excluded.",
+        description="Declared properties across all vertex types, reserved properties excluded.",
     )
     hub_types: list[VertexSignals] = PydanticField(
         default_factory=list, description="Highest-ranked types, most central first."
@@ -194,13 +194,13 @@ class VertexCard(BaseCard):
         ..., description="natural / hash / blank / assigned."
     )
     property_count: int = PydanticField(
-        ..., description="Declared properties, reserved fields excluded."
+        ..., description="Declared properties, reserved properties excluded."
     )
-    identity_fields: list[str] = PydanticField(
-        default_factory=list, description="Primary identity field names."
+    identity_properties: list[str] = PydanticField(
+        default_factory=list, description="Primary identity property names."
     )
     secondary_identity_count: int = PydanticField(
-        default=0, description="Number of secondary identity field-sets."
+        default=0, description="Number of secondary identity property-sets."
     )
     description: str | None = PydanticField(
         default=None, description="Authored description."
@@ -242,7 +242,7 @@ class EdgeCard(BaseCard):
         default=0, description="Number of logical uniqueness keys."
     )
     property_count: int = PydanticField(
-        default=0, description="Declared properties, reserved fields excluded."
+        default=0, description="Declared properties, reserved properties excluded."
     )
     description: str | None = PydanticField(
         default=None, description="Authored description."
@@ -331,8 +331,8 @@ class ManifestCard(BaseCard):
     )
 
 
-def _visible_count(properties: list[Field]) -> int:
-    """Properties a reader may know of: all but reserved fields."""
+def _visible_count(properties: list[Property]) -> int:
+    """Properties a reader may know of: all but reserved properties."""
     return sum(1 for field in properties if not field.reserved)
 
 
@@ -343,7 +343,7 @@ def build_vertex_card(vertex: Vertex, id: str | None = None) -> VertexCard:
         name=vertex.name,
         identity_mode=vertex.identity_mode,
         property_count=_visible_count(vertex.properties),
-        identity_fields=list(vertex.identity),
+        identity_properties=list(vertex.identity),
         secondary_identity_count=len(vertex.secondary_identities),
         description=vertex.description,
     )

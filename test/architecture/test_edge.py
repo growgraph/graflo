@@ -60,7 +60,7 @@ def test_edge_rejects_legacy_indexes_field():
 
 
 def test_edge_identities_merge_undeclared_tokens_into_properties(vertex_config_kg):
-    """Identity fields not listed under ``properties`` are added like vertex identity."""
+    """Identity properties not listed under ``properties`` are added like vertex identity."""
     vertex_config = VertexConfig.from_dict(vertex_config_kg)
     edge = Edge.from_dict(
         {

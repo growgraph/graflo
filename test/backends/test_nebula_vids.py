@@ -43,15 +43,18 @@ class _Nebula:
         self.statements: list[str] = []
         self._rows = rows or []
 
-    def _tag_field_names(self, tag: str) -> list[str]:
+    def _tag_property_names(self, tag: str) -> list[str]:
         return ["id"]
 
-    def _edge_field_names(self, edge_type: str) -> list[str]:
+    def _edge_property_names(self, edge_type: str) -> list[str]:
         return []
 
-    def _execute(self, statement: str) -> _Rows:
+    def _execute(self, statement: str, params: Any = None) -> _Rows:
         self.statements.append(statement)
         return _Rows(self._rows)
+
+    def _filter_params(self) -> Any:
+        return NebulaConnection._filter_params(cast(Any, self))
 
 
 def test_edges_join_tagged_vids() -> None:

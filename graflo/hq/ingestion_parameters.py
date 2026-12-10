@@ -250,9 +250,11 @@ class IngestionParams(BaseModel):
             "order-dependent, the resource runs fully serial — casting stays "
             "in-process single-threaded, and batches and sources are processed "
             "one at a time (automatic; logged at INFO). Per-batch DB writes and "
-            "batch prefetch stay concurrent. For throughput, use dynamic_edges "
-            "as a discovery pass on a sample, add the discovered edges to the "
-            "schema, then re-ingest with dynamic_edges off and full parallelism."
+            "batch prefetch stay concurrent. The run declares the edges its "
+            "pipelines emit on its own copy of the schema; the caller's is "
+            "unchanged. For throughput, declare them in the schema instead "
+            "(GraphManifest.undeclared_pipeline_edges, applied with an add_edges "
+            "op) and ingest with dynamic_edges off and full parallelism."
         ),
     )
     on_doc_error: Literal["skip", "fail"] = "skip"
@@ -269,7 +271,7 @@ class IngestionParams(BaseModel):
         default=True,
         description=(
             "After casting, remove vertex docs and edge tuples where all schema "
-            "identity fields for that vertex type are missing, null, or empty string."
+            "identity properties for that vertex type are missing, null, or empty string."
         ),
     )
     stamp_for: SkipJsonSchema[StampFor | None] = Field(

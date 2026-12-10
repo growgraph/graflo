@@ -25,7 +25,7 @@ from graflo.architecture.schema.core import CoreSchema
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.metadata import GraphMetadata
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
 from graflo.hq.document_caster import DocumentCaster
 from graflo.hq.ingestion_parameters import IngestionParams
 
@@ -55,20 +55,20 @@ def _manifest(
             vertex_config=VertexConfig(
                 vertices=[
                     Vertex(
-                        name="A", properties=[Field(name="a_id")], identity=["a_id"]
+                        name="A", properties=[Property(name="a_id")], identity=["a_id"]
                     ),
                     Vertex(
                         name="B",
-                        properties=[Field(name="b_id")]
+                        properties=[Property(name="b_id")]
                         + (
-                            [Field(name="a_id")]
+                            [Property(name="a_id")]
                             if b_declares_a_id or b_keyed_like_a
                             else []
                         ),
                         identity=["a_id"] if b_keyed_like_a else ["b_id"],
                     ),
                     Vertex(
-                        name="C", properties=[Field(name="c_id")], identity=["c_id"]
+                        name="C", properties=[Property(name="c_id")], identity=["c_id"]
                     ),
                 ],
                 force_types={},
@@ -305,7 +305,10 @@ class TestFusionIsJudgedPerSlot:
                             vertices=[
                                 Vertex(
                                     name="D",
-                                    properties=[Field(name="d_id"), Field(name="a_id")],
+                                    properties=[
+                                        Property(name="d_id"),
+                                        Property(name="a_id"),
+                                    ],
                                     identity=["d_id"],
                                 )
                             ],
@@ -617,14 +620,14 @@ class TestAttachedVertices:
         assert _endpoints(graph) == [({"k": "K1"}, {"d_id": "d1"})]
 
     @pytest.mark.parametrize(
-        ("weight", "attribute"),
+        ("weight", "edge_property"),
         [
             ({"name": "C", "fields": ["name"]}, "C@name"),
             ({"name": "C", "map": {"name": "c_name"}}, "c_name"),
         ],
     )
     def test_a_vertex_weight_beside_a_reference_reads_the_endpoint_once(
-        self, weight: dict, attribute: str, caplog: pytest.LogCaptureFixture
+        self, weight: dict, edge_property: str, caplog: pytest.LogCaptureFixture
     ) -> None:
         """A weight from a class both referenced and written at one level."""
         reference = {**_C_FINDS, "from": {"k": "k"}, "lookup_only": True}
@@ -636,8 +639,8 @@ class TestAttachedVertices:
         with caplog.at_level(logging.WARNING):
             graph = _attach_cast(manifest)
 
-        [(_, _, attributes)] = graph.edges[("C", "D", "cd")]
-        assert attributes[attribute] == "n1"
+        [(_, _, properties)] = graph.edges[("C", "D", "cd")]
+        assert properties[edge_property] == "n1"
         assert "weight vertices" not in caplog.text
 
     def test_a_positional_transform_output_lands_on_the_find_field(self) -> None:

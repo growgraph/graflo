@@ -9,8 +9,8 @@ conventions are stated in :mod:`graflo.architecture.evolution.aspects.iris`.
 from __future__ import annotations
 
 from graflo.architecture.schema.edge import Edge
-from graflo.architecture.schema.semantics import FieldSemantics, Semantics
-from graflo.architecture.schema.vertex import Field, FieldType, Vertex
+from graflo.architecture.schema.semantics import PropertySemantics, Semantics
+from graflo.architecture.schema.vertex import Property, PropertyType, Vertex
 
 from ..iris import (
     PROV_ENTITY,
@@ -49,22 +49,24 @@ def observation_type_name(vertex: str) -> str:
     return f"{vertex}{OBSERVATION_SUFFIX}"
 
 
-def _validity_fields() -> list[Field]:
+def _validity_properties() -> list[Property]:
     return [
-        Field(
+        Property(
             name=VALID_FROM,
-            type=FieldType.DATETIME,
-            semantics=FieldSemantics(iri=PROV_GENERATED_AT),
+            type=PropertyType.DATETIME,
+            semantics=PropertySemantics(iri=PROV_GENERATED_AT),
         ),
-        Field(
+        Property(
             name=VALID_TO,
-            type=FieldType.DATETIME,
-            semantics=FieldSemantics(iri=PROV_INVALIDATED_AT),
+            type=PropertyType.DATETIME,
+            semantics=PropertySemantics(iri=PROV_INVALIDATED_AT),
         ),
     ]
 
 
-def state_vertex(subject: str, key_fields: list[Field], moved: list[Field]) -> Vertex:
+def state_vertex(
+    subject: str, key_properties: list[Property], moved: list[Property]
+) -> Vertex:
     """The ``State`` type for one subject: its key, its mutable facts, a validity interval.
 
     Keyed on the subject's own key *plus* ``valid_from``: the same property of
@@ -83,15 +85,15 @@ def state_vertex(subject: str, key_fields: list[Field], moved: list[Field]) -> V
             iri=PROV_ENTITY, exact_match=[PROV_ENTITY, TIME_PROPER_INTERVAL]
         ),
         properties=[
-            *(field.model_copy(deep=True) for field in key_fields),
+            *(field.model_copy(deep=True) for field in key_properties),
             *(field.model_copy(deep=True) for field in moved),
-            *_validity_fields(),
+            *_validity_properties(),
         ],
-        hash_identity_properties=[*(f.name for f in key_fields), VALID_FROM],
+        hash_identity_properties=[*(f.name for f in key_properties), VALID_FROM],
     )
 
 
-def observation_vertex(subject: str, key_fields: list[Field]) -> Vertex:
+def observation_vertex(subject: str, key_properties: list[Property]) -> Vertex:
     """The ``Observation`` type for one subject: a measurement at a time.
 
     ``result_unit`` is a property rather than a contract-level declaration
@@ -103,32 +105,32 @@ def observation_vertex(subject: str, key_fields: list[Field]) -> Vertex:
         description=f"A measurement of `{subject}` at a time.",
         semantics=Semantics(iri=SOSA_OBSERVATION, exact_match=[SOSA_OBSERVATION]),
         properties=[
-            *(field.model_copy(deep=True) for field in key_fields),
-            Field(
+            *(field.model_copy(deep=True) for field in key_properties),
+            Property(
                 name=OBSERVED_PROPERTY,
-                type=FieldType.STRING,
-                semantics=FieldSemantics(
+                type=PropertyType.STRING,
+                semantics=PropertySemantics(
                     exact_match=[SOSA_OBSERVED_PROPERTY, SSN_PROPERTY]
                 ),
             ),
-            Field(
+            Property(
                 name=RESULT_VALUE,
-                type=FieldType.FLOAT,
-                semantics=FieldSemantics(exact_match=[SOSA_HAS_SIMPLE_RESULT]),
+                type=PropertyType.FLOAT,
+                semantics=PropertySemantics(exact_match=[SOSA_HAS_SIMPLE_RESULT]),
             ),
-            Field(
+            Property(
                 name=RESULT_UNIT,
-                type=FieldType.STRING,
-                semantics=FieldSemantics(iri=QUDT_UCUM_CODE),
+                type=PropertyType.STRING,
+                semantics=PropertySemantics(iri=QUDT_UCUM_CODE),
             ),
-            Field(
+            Property(
                 name=RESULT_TIME,
-                type=FieldType.DATETIME,
-                semantics=FieldSemantics(iri=SOSA_RESULT_TIME),
+                type=PropertyType.DATETIME,
+                semantics=PropertySemantics(iri=SOSA_RESULT_TIME),
             ),
         ],
         hash_identity_properties=[
-            *(f.name for f in key_fields),
+            *(f.name for f in key_properties),
             OBSERVED_PROPERTY,
             RESULT_TIME,
         ],

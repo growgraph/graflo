@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from graflo.connections.sources import ApiAuth, KafkaConnConfig
     from graflo.data_source.api import APIConfig
     from graflo.data_source.kafka import KafkaConfig
-    from graflo.filter.onto import FilterExpression
+    from graflo.filter.onto import BoundParams, FilterExpression
 
 
 class BoundSourceKind(BaseEnum):
@@ -562,12 +562,14 @@ class TableConnector(ResourceConnector):
         self,
         base_alias: str | None = None,
         extra_filters: Sequence[FilterExpression] = (),
+        params: BoundParams | None = None,
     ) -> list[str]:
         """The connector's SQL conditions, each safe as one operand of ``AND``.
 
         In order: the time filter, the declared ``filters``, then
         *extra_filters* (conditions supplied for one run). With *base_alias*,
-        unqualified columns are qualified with it.
+        unqualified columns are qualified with it. With *params*, values are
+        its placeholders; without it, literals.
         """
         from graflo.filter.onto import render_conjunct
         from graflo.onto import ExpressionFlavor
@@ -583,7 +585,9 @@ class TableConnector(ResourceConnector):
             filt_expr = self._coerce_filter_expression(item, base_alias)
             if filt_expr is None:
                 continue
-            rendered = render_conjunct(filt_expr, kind=ExpressionFlavor.SQL)
+            rendered = render_conjunct(
+                filt_expr, kind=ExpressionFlavor.SQL, params=params
+            )
             if rendered:
                 conditions.append(rendered)
         return conditions
@@ -592,13 +596,14 @@ class TableConnector(ResourceConnector):
         self,
         base_alias: str | None = None,
         extra_filters: Sequence[FilterExpression] = (),
+        params: BoundParams | None = None,
     ) -> str:
         """Build SQL WHERE clause from time filter **and** general filters.
 
         Returns:
             WHERE clause string (without the WHERE keyword) or empty string if no filters
         """
-        return " AND ".join(self.where_conditions(base_alias, extra_filters))
+        return " AND ".join(self.where_conditions(base_alias, extra_filters, params))
 
     def build_query(
         self,
@@ -606,11 +611,12 @@ class TableConnector(ResourceConnector):
         *,
         extra_filters: Sequence[FilterExpression] = (),
     ) -> str:
-        """Build a complete SQL SELECT query.
+        """Build a complete SQL SELECT query, its filter values as literals.
 
         When ``view`` is set, delegates to ``view.build_sql()``. Otherwise
         incorporates the base table, any JoinClauses, explicit select_columns,
-        time_filter, and FilterExpression filters.
+        time_filter, and FilterExpression filters. For display; a query to run
+        comes from :meth:`build_statement`.
 
         Args:
             effective_schema: Schema to use if ``self.schema_name`` is None.
@@ -621,6 +627,32 @@ class TableConnector(ResourceConnector):
         Returns:
             Complete SQL query string.
         """
+        return self._build(effective_schema, extra_filters, None)
+
+    def build_statement(
+        self,
+        effective_schema: str | None = None,
+        *,
+        extra_filters: Sequence[FilterExpression] = (),
+    ) -> tuple[str, dict[str, Any]]:
+        """The query :meth:`build_query` builds, its filter values bound.
+
+        Returns:
+            The query, with ``:name`` placeholders as a SQLAlchemy ``text()``
+            statement reads them, and the values by name.
+        """
+        from graflo.filter.onto import BoundParams
+        from graflo.onto import ExpressionFlavor
+
+        params = BoundParams(ExpressionFlavor.SQL, placeholder=":{}")
+        return self._build(effective_schema, extra_filters, params), params.values
+
+    def _build(
+        self,
+        effective_schema: str | None,
+        extra_filters: Sequence[FilterExpression],
+        params: BoundParams | None,
+    ) -> str:
         schema = self.schema_name or effective_schema or "public"
         if self.view is not None:
             from graflo.filter.select import SelectSpec
@@ -632,7 +664,9 @@ class TableConnector(ResourceConnector):
                     extra_conditions=self.where_conditions(
                         base_alias=self.view.effective_base_alias(),
                         extra_filters=extra_filters,
+                        params=params,
                     ),
+                    params=params,
                 )
         base_alias = self.base_alias if self.joins else None
         base_ref = f'"{schema}"."{self.table_name}"'
@@ -678,7 +712,7 @@ class TableConnector(ResourceConnector):
 
         # --- WHERE ---
         where = self.build_where_clause(
-            base_alias=base_alias, extra_filters=extra_filters
+            base_alias=base_alias, extra_filters=extra_filters, params=params
         )
         if where:
             query += f" WHERE {where}"

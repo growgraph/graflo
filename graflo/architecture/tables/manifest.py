@@ -205,7 +205,7 @@ class EdgeTable(TableEntry):
     key: list[str] = PydanticField(
         ...,
         description="The columns that identify an edge: both endpoints' keys, "
-        "then the edge's own identity fields, which key parallel edges.",
+        "then the edge's own identity properties, which key parallel edges.",
     )
 
     @model_validator(mode="after")

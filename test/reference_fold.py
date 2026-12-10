@@ -1,7 +1,7 @@
 """A reference fold in plain Python: upserts applied in write order, by identity.
 
 The test oracle for the bulk fold: a later record's fields replace earlier
-ones, except ``merge: union`` list fields, which take the union of every
+ones, except ``merge: union`` list properties, which take the union of every
 record's members in first-seen order, nulls dropped. The folded entity sits
 where its first record was. A record whose identity is incomplete is not an
 upsert target and is kept as written.
@@ -83,7 +83,7 @@ def fold_edges(
     records: Iterable[list[Any]],
     source_identity: Sequence[str],
     target_identity: Sequence[str],
-    key_fields: Sequence[str] = (),
+    key_properties: Sequence[str] = (),
     union: Collection[str] = (),
     single: SingleValued | None = None,
     replaces: Sequence[Collection[str]] | None = None,
@@ -91,7 +91,7 @@ def fold_edges(
     """One ``[source, target, properties]`` record per edge of *records*.
 
     An edge is keyed by its endpoints' identities and the values of
-    *key_fields* among its properties (the relation is the collection's own).
+    *key_properties* among its properties (the relation is the collection's own).
     With *single*, by its source alone: one edge per source, folded as the
     module says. *replaces*, one per record, names the union fields a record
     replaces.
@@ -113,7 +113,7 @@ def fold_edges(
             out.append(record)
             continue
         if single is None:
-            extra = tuple(str(properties.get(field)) for field in key_fields)
+            extra = tuple(str(properties.get(field)) for field in key_properties)
             key: tuple[Any, ...] = (source_key, target_key, extra)
         else:
             key = (source_key,)

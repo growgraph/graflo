@@ -28,7 +28,7 @@ class TestRdfInferenceManager:
     """Unit tests for ontology-based schema inference."""
 
     def test_infer_schema_fields(self, sample_ontology_path: Path):
-        """Datatype properties should become vertex fields."""
+        """Datatype properties should become vertex properties."""
         mgr = RdfInferenceManager()
         schema, _ = mgr.infer_schema(sample_ontology_path, schema_name="test_rdf")
 
@@ -555,4 +555,6 @@ ex:mentor a owl:ObjectProperty , owl:InverseFunctionalProperty ;
 
     def test_the_uri_stays_the_primary_identity(self, tmp_path: Path) -> None:
         schema, _ = _infer_all(tmp_path, self._BODY)
-        assert schema.core_schema.vertex_config.identity_fields("Person") == ["_uri"]
+        assert schema.core_schema.vertex_config.identity_properties("Person") == [
+            "_uri"
+        ]

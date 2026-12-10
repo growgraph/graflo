@@ -30,4 +30,7 @@ def test_an_edge_with_an_endpoint_outside_the_vertex_set_is_skipped_and_named(
     assert [e.edge_id for e in schema.core_schema.edge_config.edges] == [
         ("person", "person", "knows")
     ]
-    assert "Skipping edge node -> node: source vertex undefined" in caplog.text
+    assert (
+        "Dropped 1 edge type(s) whose endpoint is not one of the vertex types "
+        "['person']: node -> node (links): 'node' is no vertex type"
+    ) in caplog.text

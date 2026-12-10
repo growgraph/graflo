@@ -15,7 +15,7 @@ from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.edge import EdgeConfig
 from graflo.architecture.schema.graflo_output import GraFloOutput
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
 from graflo.connections.onto import ArangoConfig
 from graflo.db.identity_inference import (
     DEFAULT_MIN_SAMPLE_SIZE,
@@ -91,17 +91,17 @@ def test_bootstrap_is_stable_accepts_stable_column() -> None:
 def test_vertex_identity_mode_natural_hash_and_blank() -> None:
     natural_unary = Vertex(
         name="a",
-        properties=[Field(name="code")],
+        properties=[Property(name="code")],
         identity=["code"],
     )
     natural_composite = Vertex(
         name="b",
-        properties=[Field(name="org"), Field(name="slug")],
+        properties=[Property(name="org"), Property(name="slug")],
         identity=["org", "slug"],
     )
     hash_vertex = Vertex(
         name="c",
-        properties=[Field(name="org"), Field(name="slug")],
+        properties=[Property(name="org"), Property(name="slug")],
         hash_identity_properties=["org", "slug"],
     )
     blank_vertex = Vertex(name="d", properties=[], blank=True)
@@ -117,10 +117,10 @@ def test_vertex_identity_mode_natural_hash_and_blank() -> None:
 def test_vertex_config_vertices_by_identity_mode() -> None:
     config = VertexConfig(
         vertices=[
-            Vertex(name="n", properties=[Field(name="id")], identity=["id"]),
+            Vertex(name="n", properties=[Property(name="id")], identity=["id"]),
             Vertex(
                 name="h",
-                properties=[Field(name="a"), Field(name="b")],
+                properties=[Property(name="a"), Property(name="b")],
                 hash_identity_properties=["a", "b"],
             ),
             Vertex(name="b", properties=[], blank=True),
@@ -143,14 +143,14 @@ def test_apply_identity_inference_to_vertices() -> None:
         Vertex(
             name="product",
             properties=[
-                Field(name="org"),
-                Field(name="slug"),
-                Field(name="status"),
+                Property(name="org"),
+                Property(name="slug"),
+                Property(name="status"),
             ],
         ),
         Vertex(
             name="supplier",
-            properties=[Field(name="supplier_code")],
+            properties=[Property(name="supplier_code")],
         ),
     ]
     config = _small_sample_config()
@@ -249,7 +249,7 @@ def test_vertex_config_hash_identity_normalization() -> None:
         vertices=[
             Vertex(
                 name="product",
-                properties=[Field(name="org"), Field(name="slug")],
+                properties=[Property(name="org"), Property(name="slug")],
                 hash_identity_properties=["org", "slug"],
             )
         ]
@@ -284,7 +284,7 @@ def test_assign_hash_identity_ids_writes_deterministic_key(monkeypatch) -> None:
         vertices=[
             Vertex(
                 name="product",
-                properties=[Field(name="org"), Field(name="slug")],
+                properties=[Property(name="org"), Property(name="slug")],
                 hash_identity_properties=["org", "slug"],
             )
         ]
@@ -318,7 +318,11 @@ def test_infer_identities_from_snapshot_returns_new_object(tmp_path: Path) -> No
     samples = _person_samples()
     vertex = Vertex(
         name="person",
-        properties=[Field(name="name"), Field(name="email"), Field(name="user_id")],
+        properties=[
+            Property(name="name"),
+            Property(name="email"),
+            Property(name="user_id"),
+        ],
     )
     vertex_config = VertexConfig(vertices=[vertex])
     schema = Schema(

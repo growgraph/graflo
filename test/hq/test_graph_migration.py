@@ -9,7 +9,7 @@ import pytest
 from graflo.architecture.graph_types import GraphContainer
 from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.edge import Edge, EdgeConfig
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
 from graflo.connections.onto import DBConfig
 from graflo.db.conn import Connection, ConnectionCapability
 from graflo.hq.graph_engine import GraphEngine
@@ -24,7 +24,7 @@ def _sample_schema() -> Schema:
                 vertices=[
                     Vertex(
                         name="person",
-                        properties=[Field(name="id"), Field(name="name")],
+                        properties=[Property(name="id"), Property(name="name")],
                         identity=["id"],
                     )
                 ]
@@ -53,7 +53,7 @@ def test_the_default_export_reads_every_vertex_type_and_edge() -> None:
     assert gc.vertices["person"][0]["name"] == "Alice"
     assert ("person", "person", "knows") in gc.edges
     conn.fetch_all_docs.assert_called_once_with("person", limit=None)
-    # Endpoint identity fields travel with the request so backends that store
+    # Endpoint identity properties travel with the request so backends that store
     # an endpoint as a bare identity value can key the exported doc correctly.
     conn.fetch_all_edges.assert_called_once_with(
         "person",

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Literal
+from typing import Any, Literal
 
 import pytest
 
@@ -26,8 +26,7 @@ from graflo.architecture.evolution import (
     AlignmentConflictError,
     CanonicalMap,
     DerivationSpec,
-    DerivedBranch,
-    IdentityBranchDecl,
+    DerivedKey,
     IdentityReplacement,
     MergeIdentityError,
     MergeManifestsOp,
@@ -43,6 +42,7 @@ from graflo.architecture.evolution.preview import preview_merge
 from graflo.architecture.evolution.rewrite import collect_endpoint_selectors
 from graflo.hq.document_caster import DocumentCaster
 from graflo.hq.ingestion_parameters import IngestionParams
+from test.architecture.identity_decl import identity_plan, split_identity
 
 NAME_EQUIVALENCE = PropertyEquivalence(left="name", right="cname", into="name")
 
@@ -127,9 +127,9 @@ def _side_b(*, properties: list[str] | None = None) -> GraphManifest:
     return manifest
 
 
-def _name_key(name: str = "name_key", **sources: DerivationSpec) -> DerivedBranch:
+def _name_key(name: str = "name_key", **sources: DerivationSpec) -> DerivedKey:
     """A derived branch each side computes from its own raw name column."""
-    return DerivedBranch(
+    return DerivedKey(
         name=name,
         sources=sources
         or {
@@ -139,7 +139,7 @@ def _name_key(name: str = "name_key", **sources: DerivationSpec) -> DerivedBranc
     )
 
 
-def _derived_identity(name: str = "name_key") -> list[IdentityBranchDecl]:
+def _derived_identity(name: str = "name_key") -> list[Any]:
     """``Z`` keyed on a normalized name; ``fallback: own_key`` adds the members' keys."""
     return [_name_key(name)]
 
@@ -293,7 +293,7 @@ class TestDerivedIdentityDemotesMemberKeys:
                 left="X",
                 right="Y",
                 into="Z",
-                identity=_derived_identity(),
+                **split_identity(_derived_identity()),
                 fallback="own_key",
             )
         )
@@ -307,7 +307,7 @@ class TestDerivedIdentityDemotesMemberKeys:
                 right="Y",
                 into="Z",
                 retire="keep",
-                identity=_derived_identity(),
+                **split_identity(_derived_identity()),
             )
         )
         assert _secondaries(merged) == {}
@@ -320,7 +320,7 @@ class TestDerivedIdentityDemotesMemberKeys:
                     left="X",
                     right="Y",
                     into="Z",
-                    identity=_derived_identity(name="x_id"),
+                    **split_identity(_derived_identity(name="x_id")),
                     fallback="own_key",
                 )
             )
@@ -332,7 +332,7 @@ class TestDerivedIdentityDemotesMemberKeys:
                 left="X",
                 right="Y",
                 into="Z",
-                identity=[_name_key("match_key"), "x_id", "y_id"],
+                **split_identity([_name_key("match_key"), "x_id", "y_id"]),
             )
         )
         funnel = _z(merged).identity_funnel
@@ -349,7 +349,7 @@ class TestDerivedIdentityDemotesMemberKeys:
                 right="Y",
                 into="Z",
                 properties=[NAME_EQUIVALENCE],
-                identity=_derived_identity(),
+                **split_identity(_derived_identity()),
                 fallback="own_key",
             )
         )
@@ -357,7 +357,7 @@ class TestDerivedIdentityDemotesMemberKeys:
 
 
 class TestDigestField:
-    """Where a funnel stores its digest: ``id`` by default, or ``digest_field``."""
+    """Where a funnel stores its digest: ``id`` by default, or ``digest_property``."""
 
     def test_a_member_keeps_id_when_the_digest_is_stored_elsewhere(self) -> None:
         merged = _merge(
@@ -366,7 +366,7 @@ class TestDigestField:
                 right="Y",
                 into="Z",
                 identity=["x_id", "y_id"],
-                digest_field="cid",
+                digest_property="cid",
             ),
             right=_side_b(properties=["y_id", "cname", "id"]),
         )
@@ -381,9 +381,9 @@ class TestDigestField:
                 left="X",
                 right="Y",
                 into="Z",
-                identity=_derived_identity(name="new_id"),
+                **split_identity(_derived_identity(name="new_id")),
                 fallback="own_key",
-                digest_field="cid",
+                digest_property="cid",
             ),
             right=_side_b(properties=["y_id", "cname", "id"]),
         )
@@ -408,7 +408,7 @@ class TestDigestField:
                     right="Y",
                     into="Z",
                     identity=["x_id", "y_id"],
-                    digest_field="cname",
+                    digest_property="cname",
                 )
             )
         assert excinfo.value.check == "identity-collision"
@@ -419,23 +419,23 @@ class TestDigestField:
         ids=["derived", "property", "composite"],
     )
     def test_a_digest_field_named_like_a_branch_is_refused(
-        self, identity: list[IdentityBranchDecl]
+        self, identity: list[Any]
     ) -> None:
-        """The cast drops the digest field from records: that branch could not fire."""
+        """The cast drops the digest property from records: that branch could not fire."""
         with pytest.raises(ValueError, match="not where it is stored"):
             VertexEquivalence(
-                left="X", right="Y", identity=identity, digest_field="cid"
+                left="X", right="Y", **split_identity(identity), digest_property="cid"
             )
 
     @pytest.mark.parametrize(
         "identity", [None, ["name"], [["name", "x_id"]]], ids=["none", "one", "pair"]
     )
     def test_digest_field_without_a_funnel_is_refused(
-        self, identity: list[IdentityBranchDecl] | None
+        self, identity: list[Any] | None
     ) -> None:
-        with pytest.raises(ValueError, match="digest_field 'cid'"):
+        with pytest.raises(ValueError, match="digest_property 'cid'"):
             VertexEquivalence(
-                left="X", right="Y", identity=identity, digest_field="cid"
+                left="X", right="Y", **split_identity(identity), digest_property="cid"
             )
 
     def test_the_default_digest_field_is_id(self) -> None:
@@ -445,12 +445,12 @@ class TestDigestField:
         assert _z(merged).identity == ["id"]
 
     @pytest.mark.parametrize(
-        ("digest_field", "colliding"),
+        ("digest_property", "colliding"),
         [("id", True), ("cid", False)],
         ids=["default", "elsewhere"],
     )
     def test_the_preview_tests_the_declared_digest_field(
-        self, digest_field: str, colliding: bool
+        self, digest_property: str, colliding: bool
     ) -> None:
         preview = preview_merge(
             _side_a(),
@@ -462,7 +462,7 @@ class TestDigestField:
                         right="Y",
                         into="Z",
                         identity=["x_id", "y_id"],
-                        digest_field=digest_field,
+                        digest_property=digest_property,
                         accept=accept_of("self-relation"),
                     )
                 ],
@@ -497,7 +497,7 @@ class TestResourcesOutsideTheDerivedBranches:
         with caplog.at_level(logging.INFO):
             merged = _merge(
                 VertexEquivalence(
-                    left="X", right="Y", into="Z", identity=_derived_identity()
+                    left="X", right="Y", into="Z", **split_identity(_derived_identity())
                 ),
                 left=_side_a(reference_step={"vertex": "X"}),
             )
@@ -518,7 +518,7 @@ class TestResourcesOutsideTheDerivedBranches:
                 left="X",
                 right="Y",
                 into="Z",
-                identity=[_name_key("match_key"), "x_id", "y_id"],
+                **split_identity([_name_key("match_key"), "x_id", "y_id"]),
             ),
             left=_side_a(reference_step={"vertex": "X"}),
         )
@@ -535,7 +535,7 @@ class TestResourcesOutsideTheDerivedBranches:
                 left="X",
                 right="Y",
                 into="Z",
-                identity=_derived_identity(),
+                **split_identity(_derived_identity()),
                 fallback="own_key",
             ),
             left=_side_a(reference_step={"vertex": "X"}),
@@ -550,7 +550,7 @@ class TestResourcesOutsideTheDerivedBranches:
     def test_an_attached_record_and_its_edge_use_the_prefixed_key(self) -> None:
         merged = _merge(
             VertexEquivalence(
-                left="X", right="Y", into="Z", identity=_derived_identity()
+                left="X", right="Y", into="Z", **split_identity(_derived_identity())
             ),
             left=_side_a(reference_step={"vertex": "X"}),
         )
@@ -564,18 +564,15 @@ class TestResourcesOutsideTheDerivedBranches:
 
     def test_a_resource_that_finds_the_class_creates_none_of_it(self) -> None:
         """Re-reading the union: an attached resource is not an uncovered producer."""
-        from graflo.architecture.evolution.alignment import (
-            IdentityPlan,
-            uncovered_producers,
-        )
+        from graflo.architecture.evolution.alignment import uncovered_producers
 
         merged = _merge(
             VertexEquivalence(
-                left="X", right="Y", into="Z", identity=_derived_identity()
+                left="X", right="Y", into="Z", **split_identity(_derived_identity())
             ),
             left=_side_a(reference_step={"vertex": "X"}),
         )
-        plan = IdentityPlan(vertex="Z", branches=tuple(_derived_identity()))
+        plan = identity_plan("Z", *_derived_identity())
         assert uncovered_producers(plan, merged) == []
 
     def test_retire_keep_leaves_an_uncovered_producer_nothing_to_attach_by(
@@ -588,7 +585,7 @@ class TestResourcesOutsideTheDerivedBranches:
                     right="Y",
                     into="Z",
                     retire="keep",
-                    identity=_derived_identity(),
+                    **split_identity(_derived_identity()),
                 ),
                 left=_side_a(reference_step={"vertex": "X"}),
             )
@@ -610,13 +607,15 @@ class TestResourcesOutsideTheDerivedBranches:
                             left=["X", "C"],
                             right="Y",
                             into="Z",
-                            identity=[
-                                _name_key(
-                                    r_x=DerivationSpec(input=["name"]),
-                                    r_c=DerivationSpec(input=["name"]),
-                                    r_y=DerivationSpec(input=["cname"]),
-                                ),
-                            ],
+                            **split_identity(
+                                [
+                                    _name_key(
+                                        r_x=DerivationSpec(input=["name"]),
+                                        r_c=DerivationSpec(input=["name"]),
+                                        r_y=DerivationSpec(input=["cname"]),
+                                    ),
+                                ]
+                            ),
                             accept=accept_of("self-relation"),
                         )
                     ]
@@ -632,7 +631,7 @@ class TestResourcesOutsideTheDerivedBranches:
                 left="X",
                 right="Y",
                 into="Z",
-                identity=_derived_identity(),
+                **split_identity(_derived_identity()),
                 fallback="own_key",
             )
         )
@@ -644,7 +643,7 @@ class TestResourcesOutsideTheDerivedBranches:
                 left="X",
                 right="Y",
                 into="Z",
-                identity=_derived_identity(),
+                **split_identity(_derived_identity()),
                 fallback="own_key",
             )
         )
@@ -834,7 +833,7 @@ def _asset_op(
                     "left": ["L1", "L2"],
                     "right": "R",
                     "into": "Asset",
-                    "digest_field": "asset_key",
+                    "digest_property": "asset_key",
                     "accept": ["observation-fusion"],
                     "derive": {
                         "phys_a": {
@@ -1153,7 +1152,7 @@ def _merge_routed(
                         left="X",
                         right="Y",
                         into="Z",
-                        identity=_derived_identity(),
+                        **split_identity(_derived_identity()),
                         accept=accept_of("self-relation"),
                     )
                 ],
@@ -1253,7 +1252,7 @@ class TestOpenRoutersInResourceOrder:
                             left="X",
                             right="Y",
                             into="Z",
-                            identity=_derived_identity(),
+                            **split_identity(_derived_identity()),
                             accept=accept_of("self-relation"),
                         )
                     ],
@@ -1470,7 +1469,7 @@ def test_a_link_table_attaches_the_merged_class_in_both_roles() -> None:
                     left="X",
                     right="Y",
                     into="Z",
-                    identity=_derived_identity(),
+                    **split_identity(_derived_identity()),
                     accept=accept_of("self-relation"),
                 )
             ]
@@ -1513,12 +1512,14 @@ class TestDerivedBranchDerivations:
                     left="X",
                     right="Y",
                     into="Z",
-                    identity=[
-                        _name_key(
-                            r_x=DerivationSpec(input=["name", "x_id"]),
-                            r_y=DerivationSpec(input=["cname"]),
-                        ),
-                    ],
+                    **split_identity(
+                        [
+                            _name_key(
+                                r_x=DerivationSpec(input=["name", "x_id"]),
+                                r_y=DerivationSpec(input=["cname"]),
+                            ),
+                        ]
+                    ),
                     fallback="own_key",
                 )
             )
@@ -1529,7 +1530,7 @@ class TestDerivedBranchDerivations:
                 left="X",
                 right="Y",
                 into="Z",
-                identity=_derived_identity(),
+                **split_identity(_derived_identity()),
                 fallback="own_key",
             )
         )
@@ -1602,9 +1603,7 @@ def test_pin_to_retired_rewrites_flat_edge_steps() -> None:
     ]
 
 
-def _preview(
-    identity: list[IdentityBranchDecl], *, fallback: Literal["own_key"] | None = None
-):
+def _preview(identity: list[Any], *, fallback: Literal["own_key"] | None = None):
     from graflo.architecture.evolution.preview import preview_merge
 
     return preview_merge(
@@ -1616,7 +1615,7 @@ def _preview(
                     left="X",
                     right="Y",
                     into="Z",
-                    identity=identity,
+                    **split_identity(identity),
                     fallback=fallback,
                     accept=accept_of("self-relation"),
                 )
@@ -1658,7 +1657,7 @@ def test_a_merge_that_pins_a_left_reference_is_recordable() -> None:
                 left="X",
                 right="Y",
                 into="Z",
-                identity=_derived_identity(),
+                **split_identity(_derived_identity()),
                 fallback="own_key",
                 accept=accept_of("self-relation"),
             )
@@ -1854,6 +1853,7 @@ def _rekey(**updates) -> VertexEquivalence:
         "properties": [NAME_EQUIVALENCE],
         **updates,
     }
+    payload.update(split_identity(payload.pop("identity"), payload.pop("derive", None)))
     return VertexEquivalence(**payload)
 
 
@@ -2066,9 +2066,9 @@ class TestOriginNaming:
         The primary digest it would compute from the ``x_id`` branch misses an
         owner keyed on the earlier branch; the unprefixed secondary finds it.
         """
-        identity: list[IdentityBranchDecl] = [_name_key("match_key"), "x_id", "y_id"]
+        identity: list[Any] = [_name_key("match_key"), "x_id", "y_id"]
         merged = _merge(
-            VertexEquivalence(left="X", right="Y", into="Z", identity=identity)
+            VertexEquivalence(left="X", right="Y", into="Z", **split_identity(identity))
         )
 
         assert _secondaries(merged) == {"a": ["x_id"], "b": ["y_id"]}
@@ -2373,7 +2373,7 @@ class TestOriginNaming:
                 left="X",
                 right="Y",
                 into="Z",
-                identity=[_name_key()],
+                **split_identity([_name_key()]),
                 fallback="own_key",
                 key_spaces={"right": {"Y": "legacy"}},
             )
@@ -2405,3 +2405,83 @@ class TestOriginNaming:
         assert x_doc["a__x_id"] == "x1"
         assert y_doc["legacy__y_id"] == "y1"
         assert "local_key" not in x_doc and "local_key" not in y_doc
+
+
+def _funnel_side(name: str, vertex: str, branch_order: list[str]) -> GraphManifest:
+    """*vertex* keyed by a funnel over ``email`` and ``phone``, in *branch_order*."""
+    manifest = GraphManifest.from_config(
+        {
+            "schema": {
+                "metadata": {"name": name, "version": "1.0.0"},
+                "graph": {
+                    "vertex_config": {
+                        "vertices": [
+                            {
+                                "name": vertex,
+                                "properties": ["email", "phone"],
+                                "identity_funnel": {
+                                    "branches": [
+                                        {"id": f, "fields": [f]} for f in branch_order
+                                    ]
+                                },
+                            }
+                        ]
+                    },
+                    "edge_config": {"edges": []},
+                },
+            },
+            "ingestion_model": {
+                "resources": [{"name": f"r_{name}", "pipeline": [{"vertex": vertex}]}]
+            },
+        }
+    )
+    manifest.finish_init()
+    return manifest
+
+
+class TestADeclaredIdentitySettlesMemberFunnels:
+    """Members keyed by different funnels: the declared identity replaces both."""
+
+    def _op(self) -> MergeManifestsOp:
+        return MergeManifestsOp(
+            vertex_equivalences=[
+                VertexEquivalence(
+                    left="P", right="Q", into="Z", identity=["email", "phone"]
+                )
+            ]
+        )
+
+    def test_the_merge_keys_on_the_declared_funnel(self) -> None:
+        merged = merge_manifests(
+            _funnel_side("a", "P", ["email", "phone"]),
+            _funnel_side("b", "Q", ["phone", "email"]),
+            self._op(),
+            bump_version=False,
+        )
+
+        funnel = _z(merged).identity_funnel
+        assert funnel is not None
+        assert [b.id for b in funnel.branches] == ["email", "phone"]
+
+    def test_the_preview_reports_no_funnel_conflict(self) -> None:
+        preview = preview_merge(
+            _funnel_side("a", "P", ["email", "phone"]),
+            _funnel_side("b", "Q", ["phone", "email"]),
+            self._op(),
+        )
+
+        assert preview.outcome.status == "merged"
+        assert not [f for f in preview.findings if f.kind == "identity-funnel-conflict"]
+
+    def test_without_a_declared_identity_the_funnels_still_conflict(self) -> None:
+        with pytest.raises(ValueError, match="identity funnels"):
+            merge_manifests(
+                _funnel_side("a", "P", ["email", "phone"]),
+                _funnel_side("b", "Q", ["phone", "email"]),
+                MergeManifestsOp(
+                    vertex_equivalences=[
+                        VertexEquivalence(left="P", right="Q", into="Z")
+                    ]
+                ),
+                bump_version=False,
+            )

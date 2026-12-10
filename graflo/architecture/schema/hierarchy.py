@@ -428,7 +428,7 @@ def _schema_iris(
                 yield owner, parent.iri
         for field in vertex.properties:
             for iri in _semantics_iris(field.semantics):
-                yield f"{owner} field {field.name!r}", iri
+                yield f"{owner} property {field.name!r}", iri
     for edge in core.edge_config.edges:
         owner = f"edge {edge.edge_id}"
         for iri in _semantics_iris(edge.semantics):
@@ -438,7 +438,7 @@ def _schema_iris(
                 yield owner, parent.iri
         for field in edge.properties:
             for iri in _semantics_iris(field.semantics):
-                yield f"{owner} field {field.name!r}", iri
+                yield f"{owner} property {field.name!r}", iri
 
 
 def _own_superclasses(name: str, parents: Iterable[SuperClass]) -> list[SuperClass]:

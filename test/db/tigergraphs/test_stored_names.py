@@ -3,7 +3,7 @@
 Two contracts:
 
 - A relation may span vertices whose identities differ in name and type.
-  TigerGraph edge DDL (``FROM A, TO B``) names no identity field, and the writer
+  TigerGraph edge DDL (``FROM A, TO B``) names no identity property, and the writer
   passes each edge's own endpoint keys, so graflo does not rename identities to
   make them agree.
 - A property TigerGraph cannot store under its logical name (a reserved word) is
@@ -23,7 +23,12 @@ from graflo.architecture.graph_types import GraphContainer
 from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.edge import Edge, EdgeConfig
-from graflo.architecture.schema.vertex import Field, FieldType, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertyType,
+    Vertex,
+    VertexConfig,
+)
 from graflo.db.manager import ConnectionManager
 from graflo.hq.db_writer import DBWriter
 from graflo.hq.graph_engine import GraphEngine
@@ -60,17 +65,17 @@ def test_relation_spanning_different_identities_ingests(conn_conf, test_graph_na
                 vertices=[
                     Vertex(
                         name="parcel",
-                        properties=[Field(name="id", type=FieldType.INT)],
+                        properties=[Property(name="id", type=PropertyType.INT)],
                         identity=["id"],
                     ),
                     Vertex(
                         name="box",
-                        properties=[Field(name="id", type=FieldType.INT)],
+                        properties=[Property(name="id", type=PropertyType.INT)],
                         identity=["id"],
                     ),
                     Vertex(
                         name="container",
-                        properties=[Field(name="name", type=FieldType.STRING)],
+                        properties=[Property(name="name", type=PropertyType.STRING)],
                         identity=["name"],
                     ),
                 ]
@@ -116,14 +121,14 @@ def test_reserved_names_are_stored_under_profile_names(conn_conf, test_graph_nam
                     Vertex(
                         name="route",
                         properties=[
-                            Field(name="from", type=FieldType.STRING),
-                            Field(name="name", type=FieldType.STRING),
+                            Property(name="from", type=PropertyType.STRING),
+                            Property(name="name", type=PropertyType.STRING),
                         ],
                         identity=["from"],
                     ),
                     Vertex(
                         name="stop",
-                        properties=[Field(name="id", type=FieldType.STRING)],
+                        properties=[Property(name="id", type=PropertyType.STRING)],
                         identity=["id"],
                     ),
                 ]
@@ -134,7 +139,7 @@ def test_reserved_names_are_stored_under_profile_names(conn_conf, test_graph_nam
                         source="route",
                         target="stop",
                         relation="serves",
-                        properties=[Field(name="type", type=FieldType.STRING)],
+                        properties=[Property(name="type", type=PropertyType.STRING)],
                     )
                 ]
             ),

@@ -90,7 +90,7 @@ class ComparisonOperator(BaseEnum):
         GT: Greater than (>)
         LT: Less than (<)
         IN: Membership test (IN)
-        ANY_IN: A list field shares at least one member with the value list.
+        ANY_IN: A list property shares at least one member with the value list.
             Rendered for Cypher and evaluated in Python; other flavors refuse it.
         IS_NULL: Null check (IS NULL)
         IS_NOT_NULL: Non-null check (IS NOT NULL)
@@ -165,33 +165,78 @@ class BoundParams:
 
     Pass one instance per query as ``params=`` to every filter rendered into
     it, and the query's :attr:`values` to the driver: placeholder names run on
-    across filters. Only flavors whose drivers bind parameters take one; nGQL
-    and GSQL filters are written as escaped literals.
+    across filters. nGQL and GSQL bind only the values their drivers take (a
+    string, a finite number, a boolean, a list of those; GSQL a non-empty list
+    of strings or of integers) and write any other as an escaped literal; a
+    REST++ filter binds nothing. *placeholder* overrides the flavor's form, as
+    a format string taking the name: ``":{}"`` for a SQLAlchemy ``text()``
+    statement.
     """
 
     _PLACEHOLDERS: Mapping[ExpressionFlavor, str] = MappingProxyType(
         {
             ExpressionFlavor.AQL: "@{}",
             ExpressionFlavor.CYPHER: "${}",
+            ExpressionFlavor.NGQL: "${}",
+            # A GSQL query parameter is named bare.
+            ExpressionFlavor.GSQL: "{}",
             ExpressionFlavor.SQL: "%({})s",
         }
     )
 
-    def __init__(self, kind: ExpressionFlavor, prefix: str = "f") -> None:
+    def __init__(
+        self,
+        kind: ExpressionFlavor,
+        prefix: str = "f",
+        *,
+        placeholder: str | None = None,
+    ) -> None:
         if kind not in self._PLACEHOLDERS:
-            raise ValueError(
-                f"{kind} filters take no bound parameters; they are written as "
-                "escaped literals"
-            )
+            raise ValueError(f"{kind} filters take no bound parameters")
         self.kind = kind
         self._prefix = prefix
+        self._placeholder = placeholder or self._PLACEHOLDERS[kind]
         self.values: dict[str, Any] = {}
 
     def bind(self, value: Any) -> str:
         """Record *value* and return the placeholder that names it."""
         name = f"{self._prefix}{len(self.values)}"
         self.values[name] = value
-        return self._PLACEHOLDERS[self.kind].format(name)
+        return self._placeholder.format(name)
+
+
+_INT64 = range(-(2**63), 2**63)
+
+
+def _graph_bindable(value: Any, kind: ExpressionFlavor) -> bool:
+    """Whether the nGQL or GSQL driver binds *value* as it is."""
+    if isinstance(value, (bool, str)):
+        return True
+    if isinstance(value, int):
+        return value in _INT64
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, (list, tuple)):
+        if kind == ExpressionFlavor.NGQL:
+            return all(_graph_bindable(v, kind) for v in value)
+        # A GSQL SET parameter has one element type and is declared from it.
+        return bool(value) and (
+            all(isinstance(v, str) for v in value)
+            or all(
+                isinstance(v, int) and not isinstance(v, bool) and v in _INT64
+                for v in value
+            )
+        )
+    return False
+
+
+def _iso(value: Any) -> Any:
+    """A date or time as its ISO text, as a literal writes it; lists element-wise."""
+    if isinstance(value, (datetime, date, time)):
+        return value.isoformat()
+    if isinstance(value, (list, tuple)):
+        return [_iso(v) for v in value]
+    return value
 
 
 class FilterExpression(ConfigBaseModel):
@@ -418,7 +463,10 @@ class FilterExpression(ConfigBaseModel):
         """Render or evaluate the expression in the target language.
 
         With ``params=`` a :class:`BoundParams`, values are written as its
-        placeholders; without it, as literals.
+        placeholders; without it, as literals. For SQL, ``columns=`` the
+        columns of the one table read: a field outside it reads as NULL, as a
+        missing property does on a graph backend, so a comparison on it is
+        unknown, ``IS NULL`` true and ``IS NOT NULL`` false.
         """
         if self.kind == "leaf":
             return self._call_leaf(doc_name=doc_name, kind=kind, **kwargs)
@@ -455,14 +503,16 @@ class FilterExpression(ConfigBaseModel):
         elif kind == ExpressionFlavor.CYPHER:
             return self._cast_cypher(doc_name, params)
         elif kind == ExpressionFlavor.NGQL:
-            return self._cast_ngql(doc_name)
+            return self._cast_ngql(doc_name, params)
         elif kind == ExpressionFlavor.GSQL:
             if doc_name == "":
-                field_types = kwargs.get("field_types")
-                return self._cast_restpp(field_types=field_types)
-            return self._cast_tigergraph(doc_name)
+                if params is not None:
+                    raise ValueError("a REST++ filter takes no bound parameters")
+                property_types = kwargs.get("property_types")
+                return self._cast_restpp(property_types=property_types)
+            return self._cast_tigergraph(doc_name, params)
         elif kind == ExpressionFlavor.SQL:
-            return self._cast_sql(params)
+            return self._cast_sql(params, kwargs.get("columns"))
         elif kind == ExpressionFlavor.PYTHON:
             return self._cast_python(kwargs)
         raise ValueError(f"kind {kind} not implemented")
@@ -481,7 +531,10 @@ class FilterExpression(ConfigBaseModel):
             ExpressionFlavor.SQL,
         ):
             return self._cast_generic(
-                doc_name=doc_name, kind=kind, params=_params_for(kind, kwargs)
+                doc_name=doc_name,
+                kind=kind,
+                params=_params_for(kind, kwargs),
+                columns=kwargs.get("columns"),
             )
         elif kind == ExpressionFlavor.PYTHON:
             return self._cast_python_composite(kwargs)
@@ -555,6 +608,17 @@ class FilterExpression(ConfigBaseModel):
             return params.bind(operand)
         return self._graph_literal(operand)
 
+    def _cast_graph_value(self, params: BoundParams | None) -> str:
+        """The compared value in nGQL or GSQL: bound when the driver takes it, else a literal."""
+        if self.cmp_operator in (ComparisonOperator.IN, ComparisonOperator.ANY_IN):
+            operand: Any = self._in_members()
+        else:
+            operand = self.value[0] if len(self.value) == 1 else list(self.value)
+        operand = _iso(operand)
+        if params is not None and _graph_bindable(operand, params.kind):
+            return params.bind(operand)
+        return self._cast_value()
+
     def _query_unary_op(self) -> str | None:
         """``unary_op`` as query text, or ``None`` when it only spells ``cmp_operator``.
 
@@ -569,14 +633,19 @@ class FilterExpression(ConfigBaseModel):
         """``doc.field`` for the dot-access languages, the field never as query text.
 
         An identifier is written as is; any other name is backtick-quoted
-        (Cypher, nGQL) or refused (GSQL, which has no quoting), so a field name
-        can never close the property access and add a condition of its own.
+        (Cypher, nGQL) or refused (GSQL, which has no quoting; nGQL for a name
+        holding a backtick, which it cannot escape), so a field name can never
+        close the property access and add a condition of its own.
         """
         field = self.field or ""
         if _IDENTIFIER.fullmatch(field):
             return f"{doc_name}.{field}"
         if flavor == "gsql":
             raise ValueError(f"field {field!r} cannot be written in GSQL")
+        if flavor == "ngql" and "`" in field:
+            raise ValueError(
+                f"field {field!r} holds a backtick, which nGQL cannot quote"
+            )
         return f"{doc_name}.`{field.replace('`', '``')}`"
 
     def _cast_arango(self, doc_name: str, params: BoundParams | None = None) -> str:
@@ -622,7 +691,7 @@ class FilterExpression(ConfigBaseModel):
             lemma = f"{self._dotted(doc_name, 'cypher')} {lemma}"
         return lemma
 
-    def _cast_ngql(self, doc_name: str) -> str:
+    def _cast_ngql(self, doc_name: str, params: BoundParams | None = None) -> str:
         """Render leaf as nGQL expression (NebulaGraph 3.x).
 
         Uses dot-access like Cypher but keeps ``==`` for equality (nGQL standard).
@@ -633,7 +702,7 @@ class FilterExpression(ConfigBaseModel):
             return f"{self._dotted(doc_name, 'ngql')} IS EMPTY"
         if self.cmp_operator == ComparisonOperator.IS_NOT_NULL:
             return f"{self._dotted(doc_name, 'ngql')} IS NOT EMPTY"
-        const = self._cast_value()
+        const = self._cast_graph_value(params)
         lemma = f"{self.cmp_operator} {const}"
         if self._query_unary_op() is not None:
             lemma = f"{self._query_unary_op()} {lemma}"
@@ -641,10 +710,9 @@ class FilterExpression(ConfigBaseModel):
             lemma = f"{self._dotted(doc_name, 'ngql')} {lemma}"
         return lemma
 
-    def _cast_tigergraph(self, doc_name: str) -> str:
+    def _cast_tigergraph(self, doc_name: str, params: BoundParams | None = None) -> str:
         if self.cmp_operator == ComparisonOperator.ANY_IN:
-            # GSQL binds no parameters, so members are written as literals:
-            # integers only, which need no escaping.
+            # Written as integer literals, which need no escaping.
             members = self._in_members()
             if not all(isinstance(v, int) and not isinstance(v, bool) for v in members):
                 raise ValueError(
@@ -661,7 +729,7 @@ class FilterExpression(ConfigBaseModel):
             return f"{self._dotted(doc_name, 'gsql')} IS NULL"
         if self.cmp_operator == ComparisonOperator.IS_NOT_NULL:
             return f"{self._dotted(doc_name, 'gsql')} IS NOT NULL"
-        const = self._cast_value()
+        const = self._cast_graph_value(params)
         cmp_op = (
             "==" if self.cmp_operator == ComparisonOperator.EQ else self.cmp_operator
         )
@@ -684,11 +752,16 @@ class FilterExpression(ConfigBaseModel):
             return f'{alias}."{col}"'
         return f'"{field}"'
 
-    def _cast_sql(self, params: BoundParams | None = None) -> str:
+    def _cast_sql(
+        self,
+        params: BoundParams | None = None,
+        columns: frozenset[str] | None = None,
+    ) -> str:
         """Render leaf as SQL WHERE fragment: \"column\" op value.
 
         Values are placeholders of *params*, or without it literals with
-        strings and dates single-quoted.
+        strings and dates single-quoted. A field outside *columns* reads as
+        NULL.
         """
         if not self.field:
             # An empty fragment would be dropped from the WHERE clause, and the
@@ -696,6 +769,12 @@ class FilterExpression(ConfigBaseModel):
             raise ValueError(
                 f"a SQL condition needs a field: {self.cmp_operator} {self.value}"
             )
+        if columns is not None and self.field not in columns:
+            if self.cmp_operator == ComparisonOperator.IS_NULL:
+                return "TRUE"
+            if self.cmp_operator == ComparisonOperator.IS_NOT_NULL:
+                return "FALSE"
+            return "NULL"
         quoted = self._quote_sql_field(self.field)
         if self.cmp_operator == ComparisonOperator.IS_NULL:
             return f"{quoted} IS NULL"
@@ -747,11 +826,13 @@ class FilterExpression(ConfigBaseModel):
                 f"not {members!r}"
             )
         if params is not None:
-            return f"{params.bind(list(members))}::{cast}"
+            # CAST, not ``::``: a ``:name`` placeholder followed by ``::`` is
+            # not read as a parameter.
+            return f"CAST({params.bind(list(members))} AS {cast})"
         rendered = ", ".join(self._sql_literal(v) for v in members)
         return f"ARRAY[{rendered}]::{cast}"
 
-    def _cast_restpp(self, field_types: dict[str, Any] | None = None) -> str:
+    def _cast_restpp(self, property_types: dict[str, Any] | None = None) -> str:
         if not self.field:
             return ""
         if self.cmp_operator == ComparisonOperator.IS_NULL:
@@ -791,8 +872,8 @@ class FilterExpression(ConfigBaseModel):
                     f"{value!r} cannot be written in a TigerGraph REST filter"
                 )
             is_string_field = True
-            if field_types and self.field in field_types:
-                field_type = field_types[self.field]
+            if property_types and self.field in property_types:
+                field_type = property_types[self.field]
                 field_type_str = (
                     field_type.value
                     if hasattr(field_type, "value")
@@ -867,12 +948,18 @@ class FilterExpression(ConfigBaseModel):
         doc_name: str,
         kind: ExpressionFlavor,
         params: BoundParams | None = None,
+        columns: frozenset[str] | None = None,
     ) -> str:
-        rendered = str(dep(kind=kind, doc_name=doc_name, params=params))
+        extra = {} if columns is None else {"columns": columns}
+        rendered = str(dep(kind=kind, doc_name=doc_name, params=params, **extra))
         return self._wrap_composite_operand(dep, rendered, kind)
 
     def _cast_generic(
-        self, doc_name: str, kind: ExpressionFlavor, params: BoundParams | None = None
+        self,
+        doc_name: str,
+        kind: ExpressionFlavor,
+        params: BoundParams | None = None,
+        columns: frozenset[str] | None = None,
     ) -> str:
         if self.operator is None:
             raise ValueError("composite expression requires operator")
@@ -882,12 +969,12 @@ class FilterExpression(ConfigBaseModel):
         ):
             if len(self.deps) != 2:
                 raise ValueError("IF_THEN composite requires exactly 2 deps")
-            antecedent = self._render_dep(self.deps[0], doc_name, kind, params)
-            consequent = self._render_dep(self.deps[1], doc_name, kind, params)
+            antecedent = self._render_dep(self.deps[0], doc_name, kind, params, columns)
+            consequent = self._render_dep(self.deps[1], doc_name, kind, params, columns)
             return f"(NOT ({antecedent}) OR ({consequent}))"
         if len(self.deps) == 1:
             if self.operator == LogicalOperator.NOT:
-                result = self._render_dep(self.deps[0], doc_name, kind, params)
+                result = self._render_dep(self.deps[0], doc_name, kind, params, columns)
                 if doc_name == "" and kind == ExpressionFlavor.GSQL:
                     return f"!{result}"
                 return f"NOT {result}"
@@ -895,7 +982,7 @@ class FilterExpression(ConfigBaseModel):
                 f" length of deps = {len(self.deps)} but operator is not {LogicalOperator.NOT}"
             )
         deps_str_cast = [
-            self._render_dep(dep, doc_name, kind, params) for dep in self.deps
+            self._render_dep(dep, doc_name, kind, params, columns) for dep in self.deps
         ]
         if doc_name == "" and kind == ExpressionFlavor.GSQL:
             if self.operator == LogicalOperator.AND:

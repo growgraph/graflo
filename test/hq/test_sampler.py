@@ -22,7 +22,7 @@ from graflo.architecture.onto_sample import (
     profile_sample,
     profile_source,
 )
-from graflo.architecture.schema.vertex import FieldType
+from graflo.architecture.schema.vertex import PropertyType
 from graflo.connections.provider import (
     EmptyConnectionProvider,
     InMemoryConnectionProvider,
@@ -205,14 +205,14 @@ def test_iter_paths_reports_depth():
 @pytest.mark.parametrize(
     "values,expected",
     [
-        ([True, False], FieldType.BOOL),
-        ([1, 2, 3], FieldType.INT),
-        ([1.5, 2], FieldType.FLOAT),
-        (["a", "b"], FieldType.STRING),
-        ([datetime(2026, 1, 1)], FieldType.DATETIME),
-        (["2026-07-30", "2026-07-31"], FieldType.DATETIME),
-        (["4f8c1d2e-1111-4222-8333-abcdefabcdef"], FieldType.UUID),
-        ([None, None], FieldType.STRING),
+        ([True, False], PropertyType.BOOL),
+        ([1, 2, 3], PropertyType.INT),
+        ([1.5, 2], PropertyType.FLOAT),
+        (["a", "b"], PropertyType.STRING),
+        ([datetime(2026, 1, 1)], PropertyType.DATETIME),
+        (["2026-07-30", "2026-07-31"], PropertyType.DATETIME),
+        (["4f8c1d2e-1111-4222-8333-abcdefabcdef"], PropertyType.UUID),
+        ([None, None], PropertyType.STRING),
     ],
 )
 def test_infer_field_type(values, expected):
@@ -222,8 +222,8 @@ def test_infer_field_type(values, expected):
 
 def test_infer_field_type_lists_carry_item_type():
     field_type, item_type = infer_field_type([["a", "b"], ["c"]])
-    assert field_type == FieldType.LIST
-    assert item_type == FieldType.STRING
+    assert field_type == PropertyType.LIST
+    assert item_type == PropertyType.STRING
 
 
 # ----------------------------------------------------------------------
@@ -236,8 +236,8 @@ def test_profile_sample_types_tabular_columns(sampler):
     assert profile.max_depth == 0
     assert profile.nested is False
     types = {field.path: field.type for field in profile.fields}
-    assert types["id"] == FieldType.STRING
-    assert types["customer_id"] == FieldType.STRING
+    assert types["id"] == PropertyType.STRING
+    assert types["customer_id"] == PropertyType.STRING
 
 
 def test_profile_sample_describes_nesting(sampler):
@@ -260,8 +260,8 @@ def test_profile_sample_tracks_nulls_and_cardinality(sampler):
 def test_profile_sample_types_scalar_lists(sampler):
     profile = profile_sample(sample_one(sampler, SOURCE_DIR / "api_orders.json"))
     tags = next(field for field in profile.fields if field.path == "tags")
-    assert tags.type == FieldType.LIST
-    assert tags.item_type == FieldType.STRING
+    assert tags.type == PropertyType.LIST
+    assert tags.item_type == PropertyType.STRING
 
 
 def test_profile_carries_declared_keys_not_guesses():
@@ -381,7 +381,7 @@ def test_bindings_sample_each_table_through_its_own_connection(
 
     seen: dict[str, str | None] = {}
 
-    def _fake(connector, *, resource_name, bindings, connection_provider):
+    def _fake(connector, *, resource_name, bindings, connection_provider, manifest):
         proxy = bindings.get_conn_proxy_for_connector(connector)
         seen[resource_name] = connection_provider.get_config(proxy).database
         return ResourceSample(
@@ -420,9 +420,6 @@ class _DeclaringPostgres:
     def __exit__(self, *exc) -> None:
         return None
 
-    def get_table_sample_rows(self, table_name, schema_name=None, limit=None):
-        return [{"id": 1, "user_id": 7, "total": 9.5}]
-
     def get_tables(self, schema_name=None):
         return [
             {"table_name": "users", "description": ""},
@@ -451,25 +448,55 @@ class _DeclaringPostgres:
         return 1200
 
 
-def test_a_table_connector_carries_what_the_table_declares(
-    sampler: ResourceSampler, monkeypatch
-) -> None:
-    from graflo.architecture.contract.bindings import TableConnector
+def _sqlite_tables(monkeypatch, path: Path, **tables: list[dict]) -> None:
+    """Serve *tables* from a sqlite file wherever a Postgres table is read."""
+    import sqlite3
+
+    from graflo.connections.onto import PostgresConfig
     from graflo.db.postgres import conn as pg_conn
 
+    with sqlite3.connect(path) as db:
+        for name, rows in tables.items():
+            columns = list(rows[0])
+            db.execute(f"CREATE TABLE {name} ({', '.join(columns)})")
+            db.executemany(
+                f"INSERT INTO {name} VALUES ({', '.join('?' for _ in columns)})",
+                [tuple(row.values()) for row in rows],
+            )
     monkeypatch.setattr(pg_conn, "PostgresConnection", _DeclaringPostgres)
-    connector = TableConnector(
-        table_name="orders", schema_name="public", name="orders_c"
+    monkeypatch.setattr(
+        PostgresConfig,
+        "to_sqlalchemy_connection_string",
+        lambda self: f"sqlite:///{path}",
     )
-    sample = sampler.sample_connector(
+
+
+def _sample_table(connector, resource: str, **kw) -> ResourceSample:
+    return ResourceSampler(max_docs=kw.pop("max_docs", 10)).sample_connector(
         connector,
-        resource_name="orders",
+        resource_name=resource,
         bindings=Bindings(
             connectors=[connector],
-            connector_connection=[{"connector": "orders_c", "conn_proxy": "shop"}],
+            resource_connector=[{"resource": resource, "connector": connector.name}],
+            connector_connection=[{"connector": connector.name, "conn_proxy": "shop"}],
         ),
         connection_provider=InMemoryConnectionProvider({"shop": _pg("shop")}),
+        **kw,
     )
+
+
+def test_a_table_connector_carries_what_the_table_declares(
+    monkeypatch, tmp_path: Path
+) -> None:
+    from graflo.architecture.contract.bindings import TableConnector
+
+    _sqlite_tables(
+        monkeypatch,
+        tmp_path / "shop.db",
+        orders=[{"id": 1, "user_id": 7, "total": 9.5}],
+    )
+    connector = TableConnector(table_name="orders", schema_name="main", name="orders_c")
+    sample = _sample_table(connector, "orders")
     assert sample.docs == [{"id": 1, "user_id": 7, "total": 9.5}]
     assert sample.description == "What customers bought"
     assert sample.field_descriptions == {"total": "Gross, in cents"}
@@ -480,6 +507,113 @@ def test_a_table_connector_carries_what_the_table_declares(
         )
     ]
     assert sample.total_estimate == 1200
+
+
+_ITEMS = [
+    {"id": i, "kind": kind}
+    for i, kind in [
+        (6, "mch"),
+        (1, "sen"),
+        (4, "mch"),
+        (2, "ln"),
+        (5, "ln"),
+        (3, "mch"),
+    ]
+]
+
+
+def _items_manifest(*pipeline: dict):
+    from graflo.architecture.contract.manifest import GraphManifest
+
+    manifest = GraphManifest.model_validate(
+        {
+            "schema": {
+                "metadata": {"name": "kg"},
+                "core_schema": {
+                    "vertex_config": {
+                        "vertices": [
+                            {"name": name, "properties": ["id"], "identity": ["id"]}
+                            for name in ("machine", "sensor", "line")
+                        ]
+                    },
+                    "edge_config": {"edges": []},
+                },
+            },
+            "ingestion_model": {
+                "resources": [{"name": "items", "pipeline": list(pipeline)}]
+            },
+        }
+    )
+    manifest.finish_init()
+    return manifest
+
+
+def test_a_table_sample_reads_the_connector_query(monkeypatch, tmp_path: Path) -> None:
+    from graflo.architecture.contract.bindings import TableConnector
+    from graflo.filter.onto import ComparisonOperator, FilterExpression
+
+    _sqlite_tables(monkeypatch, tmp_path / "shop.db", items=_ITEMS)
+    connector = TableConnector(
+        name="items",
+        table_name="items",
+        schema_name="main",
+        filters=[
+            FilterExpression(
+                kind="leaf", field="id", cmp_operator=ComparisonOperator.GT, value=[2]
+            )
+        ],
+    )
+
+    sample = _sample_table(connector, "items", max_docs=3)
+
+    assert [doc["id"] for doc in sample.docs] == [3, 4, 5]
+    assert sample.truncated is True
+
+
+def test_a_table_sample_with_a_manifest_reads_only_routed_rows(
+    monkeypatch, tmp_path: Path
+) -> None:
+    from graflo.architecture.contract.bindings import TableConnector
+
+    _sqlite_tables(monkeypatch, tmp_path / "shop.db", items=_ITEMS)
+    connector = TableConnector(name="items", table_name="items", schema_name="main")
+    router = {
+        "vertex_router": {
+            "type_field": "kind",
+            "type_map": {"mch": "machine"},
+            "type_map_only": True,
+        }
+    }
+
+    sample = _sample_table(connector, "items", manifest=_items_manifest(router))
+
+    assert sample.docs == [
+        {"id": 3, "kind": "mch"},
+        {"id": 4, "kind": "mch"},
+        {"id": 6, "kind": "mch"},
+    ]
+    assert sample.truncated is False
+    assert connector.joins == []
+
+
+def test_a_table_sample_of_a_resource_routing_nothing_is_empty(
+    monkeypatch, tmp_path: Path
+) -> None:
+    from graflo.architecture.contract.bindings import TableConnector
+
+    _sqlite_tables(monkeypatch, tmp_path / "shop.db", items=_ITEMS)
+    connector = TableConnector(name="items", table_name="items", schema_name="main")
+    router = {
+        "vertex_router": {
+            "type_field": "kind",
+            "type_map": {"valve": "valve"},
+            "type_map_only": True,
+        }
+    }
+
+    sample = _sample_table(connector, "items", manifest=_items_manifest(router))
+
+    assert sample.docs == []
 
 
 def _api_provider(base_url: str):

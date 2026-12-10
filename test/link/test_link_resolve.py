@@ -9,7 +9,7 @@ import pytest
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.identity_uuid import mint_uuid
-from graflo.architecture.schema.vertex import FieldMerge
+from graflo.architecture.schema.vertex import PropertyMerge
 from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.db.guard import GuardCoverageError
 from graflo.db.manager import ConnectionManager
@@ -284,7 +284,7 @@ def test_write_record_graphs_resolves_then_writes(schema, tmp_path):
         assert len(db.fetch_all_edges("Customer", "Ticket", "RAISED")) == 1
 
 
-def _zoned_schema(merge: FieldMerge = "replace") -> Schema:
+def _zoned_schema(merge: PropertyMerge = "replace") -> Schema:
     """The schema lifted for access; ``union`` on ``Ticket`` is set by hand.
 
     The lift refuses ``union`` on a type that is not identity-only; resolution

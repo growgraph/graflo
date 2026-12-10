@@ -124,7 +124,7 @@ def test_vertex_actor_without_role_stores_at_bare_lindex() -> None:
 def test_two_role_steps_same_type_occupy_distinct_slots() -> None:
     """Two vertex: person steps with different roles accumulate at distinct slots."""
     vc = _vc("person")
-    # from_doc is {vertex_field: doc_field}: vertex field 'id' comes from doc field 'person'
+    # from_doc is {vertex_field: doc_field}: vertex property 'id' comes from doc field 'person'
     va_self = _make_vertex_actor("person", role="self", from_doc={"id": "person"})
     va_parent = _make_vertex_actor("person", role="parent", from_doc={"id": "parent"})
     init = _init(vc)

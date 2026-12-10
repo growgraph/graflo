@@ -228,7 +228,7 @@ class GsqlAttribute:
 
     name: str
     #: Raw GSQL type token, uppercased -- e.g. ``STRING``, ``INT``, ``LIST<INT>``.
-    #: Left raw so mapping to a ``FieldType`` stays out of this pure parser.
+    #: Left raw so mapping to a ``PropertyType`` stays out of this pure parser.
     declared_type: str
 
 

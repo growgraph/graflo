@@ -160,7 +160,7 @@ To compare the targets feature by feature, see
 Properties may carry a type: `INT`, `UINT`, `FLOAT`, `DOUBLE`, `BOOL`,
 `STRING`, `DATETIME`, `UUID`, and `LIST` of one of those. Types are optional
 on every target; TigerGraph and NebulaGraph use them when they create the
-schema. See [supported field types](architecture/core_components.md#supported-field-types).
+schema. See [supported property types](architecture/core_components.md#supported-property-types).
 
 ## Concept pages
 

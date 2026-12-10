@@ -196,11 +196,11 @@ def _rewrite_index_fields(indexes: list[Index], renames: dict[str, str]) -> list
     return new_indexes
 
 
-def apply_field_rename_to_db_profile(
+def apply_property_rename_to_db_profile(
     profile: DatabaseProfile,
     renames: dict[str, dict[str, str]],
 ) -> None:
-    """Rewrite vertex field names referenced by a :class:`DatabaseProfile`.
+    """Rewrite vertex property names referenced by a :class:`DatabaseProfile`.
 
     ``renames`` maps each vertex name to a per-vertex ``{old_field: new_field}``
     map. Updates:
@@ -210,7 +210,7 @@ def apply_field_rename_to_db_profile(
     - ``profile.default_property_values.vertices[vertex_name]`` keys.
 
     Edge specs are left alone: their index fields name *edge* attributes, and
-    renaming a vertex property does not rename an edge attribute -- not even
+    renaming a vertex property does not rename an edge property -- not even
     one copied from that property by ``vertex_weights``, which keeps its name.
     """
     if not renames:
@@ -248,15 +248,15 @@ def apply_field_rename_to_db_profile(
     object.__setattr__(dpv, "vertices", new_dpv_vertices)
 
 
-def apply_field_removal_to_db_profile(
+def apply_property_removal_to_db_profile(
     profile: DatabaseProfile,
     removals: dict[str, set[str]],
 ) -> None:
-    """Drop what *profile* holds for removed vertex fields.
+    """Drop what *profile* holds for removed vertex properties.
 
     ``removals`` maps each vertex name to the fields removed from it. Index
     fields, stored names and defaults go; an index left with no field goes too.
-    Edge specs are left alone, as in :func:`apply_field_rename_to_db_profile`.
+    Edge specs are left alone, as in :func:`apply_property_rename_to_db_profile`.
     """
     if not removals:
         return

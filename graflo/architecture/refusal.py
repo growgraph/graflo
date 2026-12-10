@@ -77,6 +77,7 @@ RefusalKind = Literal[
     "observation-fusion",
     "semantics-conflict",
     "map-merge",
+    "key-union",
     # ── merge: identity ─────────────────────────────────────────────────────
     "identity-disagreement",
     "identity-coverage",
@@ -354,6 +355,12 @@ REFUSAL_KINDS: dict[RefusalKind, RefusalRule] = {
         ("acknowledge",),
         "a canonical map sends several names to one, merging their types",
     ),
+    "key-union": RefusalRule(
+        "op",
+        ("acknowledge",),
+        "merged members key their records differently, so the merged type keys "
+        "on the union of their keys",
+    ),
     "identity-disagreement": RefusalRule(
         "merge-identity",
         ("declare",),
@@ -417,9 +424,11 @@ REFUSAL_KINDS: dict[RefusalKind, RefusalRule] = {
     "field-type-declaration": RefusalRule(
         "schema-union",
         ("fix",),
-        "a field type declaration names a field that does not exist",
+        "a property type declaration names a field that does not exist",
     ),
-    "reserved-field": RefusalRule("query", ("fix",), "a reserved field name is used"),
+    "reserved-field": RefusalRule(
+        "query", ("fix",), "a reserved property name is used"
+    ),
     "exclusive-conflict": RefusalRule(
         "write",
         ("fix",),

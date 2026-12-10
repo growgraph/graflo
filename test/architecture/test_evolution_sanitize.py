@@ -24,7 +24,12 @@ from graflo.architecture.schema.core import CoreSchema
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.metadata import GraphMetadata
-from graflo.architecture.schema.vertex import Field, FieldType, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertyType,
+    Vertex,
+    VertexConfig,
+)
 from graflo.hq.sanitizer import Sanitizer
 from graflo.onto import DBType
 
@@ -33,20 +38,20 @@ def _build_manifest(
     *,
     pipeline_a: list[dict] | None = None,
     pipeline_b: list[dict] | None = None,
-    user_properties: list[Field] | None = None,
+    user_properties: list[Property] | None = None,
     user_identity: list[str] | None = None,
     extra_weights_users: list[dict] | None = None,
 ) -> GraphManifest:
     meta = GraphMetadata(name="rename_fields", version="1.0.0")
     user_props = user_properties or [
-        Field(name="id"),
-        Field(name="user-name"),
+        Property(name="id"),
+        Property(name="user-name"),
     ]
     identity = user_identity or ["id"]
     vc = VertexConfig(
         vertices=[
             Vertex(name="users", properties=user_props, identity=identity),
-            Vertex(name="orders", properties=[Field(name="id")], identity=["id"]),
+            Vertex(name="orders", properties=[Property(name="id")], identity=["id"]),
         ],
         force_types={},
     )
@@ -127,7 +132,7 @@ def test_rename_vertex_fields_rewrites_existing_from_keys():
 
 def test_rename_vertex_fields_rewrites_identity():
     manifest = _build_manifest(
-        user_properties=[Field(name="user-id"), Field(name="user-name")],
+        user_properties=[Property(name="user-id"), Property(name="user-name")],
         user_identity=["user-id"],
     )
 
@@ -155,9 +160,12 @@ def test_rename_vertex_fields_validates_unknown_vertex():
 
 
 def test_rename_vertex_fields_does_not_add_old_identity_as_type_none():
-    """Renaming an identity field should not reintroduce the old name as a ghost."""
+    """Renaming an identity property should not reintroduce the old name as a ghost."""
     manifest = _build_manifest(
-        user_properties=[Field(name="id", type=FieldType.STRING), Field(name="name")],
+        user_properties=[
+            Property(name="id", type=PropertyType.STRING),
+            Property(name="name"),
+        ],
         user_identity=["id"],
     )
 
@@ -172,13 +180,13 @@ def test_rename_vertex_fields_does_not_add_old_identity_as_type_none():
 
     assert users.identity == ["user_id"]
     assert "id" not in by_name
-    assert by_name["user_id"].type == FieldType.STRING
+    assert by_name["user_id"].type == PropertyType.STRING
 
 
 def test_rename_vertex_fields_refuses_a_fold_nobody_wrote_down():
     """``{a: b}`` onto a declared ``b`` would turn the key ``[a, b]`` into ``[b]``."""
     manifest = _build_manifest(
-        user_properties=[Field(name="a"), Field(name="b")],
+        user_properties=[Property(name="a"), Property(name="b")],
         user_identity=["a", "b"],
     )
 
@@ -192,7 +200,7 @@ def test_rename_vertex_fields_refuses_a_fold_nobody_wrote_down():
 def test_rename_vertex_fields_dedupes_identity_when_names_collide():
     """A fold the map spells out is applied, and leaves no duplicate names."""
     manifest = _build_manifest(
-        user_properties=[Field(name="a"), Field(name="b")],
+        user_properties=[Property(name="a"), Property(name="b")],
         user_identity=["a", "b"],
     )
 
@@ -343,7 +351,7 @@ def test_rename_vertex_fields_updates_edge_actor_vertex_weights_in_pipeline():
     assert isinstance(edge_step, EdgeActorConfig)
     vw = edge_step.vertex_weights[0]
     # The edge attribute belongs to the edge: it keeps its name, read from the
-    # renamed vertex field.
+    # renamed vertex property.
     assert vw.fields == []
     assert vw.map == {"user_name": "users@user-name"}
 
@@ -353,10 +361,10 @@ def test_rename_vertex_fields_leaves_edge_indexes_alone():
     from graflo.architecture.schema.database_features import EdgePhysicalSpec
 
     manifest = _build_manifest(
-        user_properties=[Field(name="id"), Field(name="since")],
+        user_properties=[Property(name="id"), Property(name="since")],
     )
     schema = manifest.require_schema()
-    schema.core_schema.edge_config.edges[0].properties = [Field(name="since")]
+    schema.core_schema.edge_config.edges[0].properties = [Property(name="since")]
     schema.db_profile.edge_specs = [
         EdgePhysicalSpec(
             source="users", target="orders", indexes=[Index(fields=["since"])]
@@ -390,7 +398,7 @@ def test_apply_sanitize_no_reserved_words_is_noop():
 def test_apply_sanitize_with_explicit_reserved_words_records_physical_name():
     """A reserved property gets a stored name in the profile, and only there."""
     manifest = _build_manifest(
-        user_properties=[Field(name="id"), Field(name="package")],
+        user_properties=[Property(name="id"), Property(name="package")],
     )
     pipeline_before = manifest.require_ingestion_model().resources[0].pipeline
 
@@ -412,7 +420,7 @@ def test_apply_sanitize_with_explicit_reserved_words_records_physical_name():
 def test_apply_sanitize_preserves_call_transform_without_rename():
     """Reserved-word field rename must not add ``rename`` to ``transform.call`` steps."""
     manifest = _build_manifest(
-        user_properties=[Field(name="id"), Field(name="package")],
+        user_properties=[Property(name="id"), Property(name="package")],
         pipeline_a=[
             {
                 "type": "transform",
@@ -468,9 +476,9 @@ def test_sanitizer_leaves_logical_names_and_pipeline_alone_for_tigergraph():
     """
     manifest = _build_manifest(
         user_properties=[
-            Field(name="id"),
+            Property(name="id"),
             # 'package' is a TigerGraph reserved word
-            Field(name="package"),
+            Property(name="package"),
         ],
     )
     pipeline_before = manifest.require_ingestion_model().resources[0].pipeline
@@ -491,9 +499,9 @@ def test_sanitize_preserves_merged_duplicate_vertex_fields():
     """Duplicate logical fields are merged, then given one stored name."""
     manifest = _build_manifest(
         user_properties=[
-            Field(name="id"),
-            Field(name="package"),
-            Field(name="package", type=FieldType.STRING),
+            Property(name="id"),
+            Property(name="package"),
+            Property(name="package", type=PropertyType.STRING),
         ],
     )
 
@@ -513,7 +521,7 @@ def test_sanitize_preserves_merged_duplicate_vertex_fields():
 
 def _build_multi_relation_manifest(
     *,
-    vertex_a_properties: list[Field] | None = None,
+    vertex_a_properties: list[Property] | None = None,
     vertex_a_identity: list[str] | None = None,
     vertex_indexes: dict | None = None,
 ) -> GraphManifest:
@@ -530,7 +538,7 @@ def _build_multi_relation_manifest(
 
     meta = GraphMetadata(name="tg_normalize", version="1.0.0")
 
-    a_props = vertex_a_properties or [Field(name="source_id", type=FieldType.INT)]
+    a_props = vertex_a_properties or [Property(name="source_id", type=PropertyType.INT)]
     a_identity = vertex_a_identity or ["source_id"]
 
     vc = VertexConfig(
@@ -538,17 +546,17 @@ def _build_multi_relation_manifest(
             Vertex(name="UserA", properties=a_props, identity=a_identity),
             Vertex(
                 name="UserB",
-                properties=[Field(name="id", type=FieldType.STRING)],
+                properties=[Property(name="id", type=PropertyType.STRING)],
                 identity=["id"],
             ),
             Vertex(
                 name="UserC",
-                properties=[Field(name="id", type=FieldType.STRING)],
+                properties=[Property(name="id", type=PropertyType.STRING)],
                 identity=["id"],
             ),
             Vertex(
                 name="Target",
-                properties=[Field(name="tid", type=FieldType.INT)],
+                properties=[Property(name="tid", type=PropertyType.INT)],
                 identity=["tid"],
             ),
         ],
@@ -589,7 +597,7 @@ def _build_multi_relation_manifest(
 def test_sanitize_leaves_identities_alone_across_a_shared_relation():
     """Vertices on one relation keep their own identities.
 
-    TigerGraph edge DDL (``FROM A, TO B``) names no identity field, and the writer
+    TigerGraph edge DDL (``FROM A, TO B``) names no identity property, and the writer
     passes each edge's own source and target keys, so nothing needs a relation's
     endpoints to share identity names. Renaming them was also lossy: identities of
     different lengths gained untyped fields no document fills.
@@ -603,7 +611,9 @@ def test_sanitize_leaves_identities_alone_across_a_shared_relation():
     schema = manifest.require_schema()
     user_a = schema.core_schema.vertex_config["UserA"]
     assert user_a.identity == ["source_id"]
-    assert {f.name: f.type for f in user_a.properties} == {"source_id": FieldType.INT}
+    assert {f.name: f.type for f in user_a.properties} == {
+        "source_id": PropertyType.INT
+    }
     assert schema.db_profile.vertex_indexes["UserA"][0].fields == ["source_id"]
     assert schema.db_profile.vertex_property_names == {}
 
@@ -675,7 +685,7 @@ def _build_tigergraph_manifest(
     vertex_list = vertices or [
         Vertex(
             name="my-entity",
-            properties=[Field(name="id")],
+            properties=[Property(name="id")],
             identity=["id"],
         ),
     ]
@@ -745,7 +755,7 @@ def test_apply_sanitize_tigergraph_field_invalid_chars_records_stored_name():
         vertices=[
             Vertex(
                 name="users",
-                properties=[Field(name="id"), Field(name="user-name")],
+                properties=[Property(name="id"), Property(name="user-name")],
                 identity=["id"],
             ),
         ],
@@ -770,7 +780,7 @@ def test_apply_sanitize_tigergraph_forbidden_prefix():
         vertices=[
             Vertex(
                 name="gsql_sys_foo",
-                properties=[Field(name="id")],
+                properties=[Property(name="id")],
                 identity=["id"],
             ),
         ],
@@ -787,7 +797,7 @@ def test_apply_sanitize_tigergraph_reserved_word_vertex_storage_name():
         vertices=[
             Vertex(
                 name="package",
-                properties=[Field(name="id")],
+                properties=[Property(name="id")],
                 identity=["id"],
             ),
         ],

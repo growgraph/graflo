@@ -3,7 +3,7 @@
 Each node file and relationship file gets a header file with Neo4j's
 ``name:type`` columns. Every node carries an ``:ID(<label>)`` column that is
 not stored: the canonical text of its identity values, which relationships
-name in ``:START_ID`` and ``:END_ID``. Identity fields stay ordinary
+name in ``:START_ID`` and ``:END_ID``. Identity properties stay ordinary
 properties, as the online load stores them, so a composite identity needs
 nothing more. Types come from the values the online load would send, so a
 column holding two types is refused.
@@ -276,7 +276,7 @@ def index_rules(schema: Schema) -> list[tuple[str, Index, bool, bool]]:
     rules: list[tuple[str, Index, bool, bool]] = []
     for vertex in (v.name for v in schema.core_schema.vertex_config.vertices):
         indexes = list(schema.db_profile.vertex_secondary_indexes(vertex))
-        identity = tuple(vc.identity_fields(vertex))
+        identity = tuple(vc.identity_properties(vertex))
         if identity and identity not in {tuple(ix.fields) for ix in indexes}:
             indexes.insert(0, Index(fields=list(identity), unique=True))
         label = vc.vertex_dbname(vertex)

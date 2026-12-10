@@ -2,17 +2,17 @@
 
 import pytest
 
-from graflo.architecture.schema.vertex import Field, FieldType
-from graflo.db.field_type_support import UnsupportedFieldTypeError
+from graflo.architecture.schema.vertex import Property, PropertyType
 from graflo.db.nebula.util import (
     escape_nebula_string,
     make_vid,
     nebula_type,
-    nebula_type_for_field,
+    nebula_type_for_property,
     render_filters_cypher,
     render_filters_ngql,
     serialize_nebula_value,
 )
+from graflo.db.property_type_support import UnsupportedPropertyTypeError
 from graflo.filter.onto import FilterExpression
 from graflo.onto import ExpressionFlavor
 
@@ -20,19 +20,19 @@ from graflo.onto import ExpressionFlavor
 
 
 def test_nebula_type_int():
-    assert nebula_type(FieldType.INT) == "int64"
+    assert nebula_type(PropertyType.INT) == "int64"
 
 
 def test_nebula_type_string():
-    assert nebula_type(FieldType.STRING) == "string"
+    assert nebula_type(PropertyType.STRING) == "string"
 
 
 def test_nebula_type_bool():
-    assert nebula_type(FieldType.BOOL) == "bool"
+    assert nebula_type(PropertyType.BOOL) == "bool"
 
 
 def test_nebula_type_double():
-    assert nebula_type(FieldType.DOUBLE) == "double"
+    assert nebula_type(PropertyType.DOUBLE) == "double"
 
 
 def test_nebula_type_none_defaults_to_string():
@@ -40,22 +40,22 @@ def test_nebula_type_none_defaults_to_string():
 
 
 def test_nebula_type_float():
-    assert nebula_type(FieldType.FLOAT) == "float"
+    assert nebula_type(PropertyType.FLOAT) == "float"
 
 
 def test_nebula_type_datetime():
-    assert nebula_type(FieldType.DATETIME) == "string"
+    assert nebula_type(PropertyType.DATETIME) == "string"
 
 
 def test_nebula_type_list_raises():
-    with pytest.raises(UnsupportedFieldTypeError, match="LIST"):
-        nebula_type(FieldType.LIST)
+    with pytest.raises(UnsupportedPropertyTypeError, match="LIST"):
+        nebula_type(PropertyType.LIST)
 
 
 def test_nebula_type_for_field_list_raises():
-    field = Field(name="tags", type=FieldType.LIST, item_type=FieldType.STRING)
-    with pytest.raises(UnsupportedFieldTypeError, match="tags"):
-        nebula_type_for_field(field)
+    field = Property(name="tags", type=PropertyType.LIST, item_type=PropertyType.STRING)
+    with pytest.raises(UnsupportedPropertyTypeError, match="tags"):
+        nebula_type_for_property(field)
 
 
 # ── Value serialisation ──────────────────────────────────────────────────

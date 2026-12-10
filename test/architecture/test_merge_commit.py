@@ -392,6 +392,30 @@ class TestARecordedDeclarationStillLoads:
         assert op.renames.right.resources == {"r": "r_right"}
         assert op.name_conflict == "union_right"
 
+    def test_an_inline_derivation_moves_to_derive_in_its_place(self) -> None:
+        from graflo.architecture.evolution import MergeManifestsOp
+        from graflo.architecture.evolution.merge_commit import lift_recorded_merge_op
+
+        parts = {"r_a": {"input": ["serial"]}}
+        recorded = {
+            "op": "merge_manifests",
+            "vertex_equivalences": [
+                {
+                    "left": "A",
+                    "right": "B",
+                    "into": "C",
+                    "identity": [["k1", "k2"], {"name": "match_key", "sources": parts}],
+                    "derive": {"k1": parts, "k2": parts},
+                }
+            ],
+        }
+
+        op = MergeManifestsOp.model_validate(lift_recorded_merge_op(recorded))
+
+        (equivalence,) = op.vertex_equivalences
+        assert equivalence.identity == [["k1", "k2"], "match_key"]
+        assert [d.name for d in equivalence.derivations()] == ["k1", "k2", "match_key"]
+
     def test_every_acknowledgement_becomes_an_accept_entry(self) -> None:
         from graflo.architecture.evolution import MergeManifestsOp
         from graflo.architecture.evolution.merge_commit import lift_recorded_merge_op

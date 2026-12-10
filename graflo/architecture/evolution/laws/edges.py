@@ -19,7 +19,7 @@ from graflo.architecture.schema.edge import (
 from graflo.architecture.schema.hierarchy import (
     rewrite_edge_refs,
 )
-from graflo.architecture.schema.vertex import Field
+from graflo.architecture.schema.vertex import Property
 
 from .. import ops
 from ..apply import (
@@ -40,7 +40,7 @@ from ..footprint import (
     _edge_selector_reads,
     _edge_triple_writes,
     _relation_members,
-    edge_field_slot,
+    edge_property_slot,
     edge_slot,
     relation_slot,
     vertex_slot,
@@ -414,7 +414,7 @@ def apply_rename_edge_properties(
         if not renames:
             continue
         seen: set[str] = set()
-        new_properties: list[Field] = []
+        new_properties: list[Property] = []
         for field in edge.properties:
             new_name = renames.get(field.name, field.name)
             if new_name in seen:
@@ -475,7 +475,7 @@ def apply_remove_edge_properties(
         overlap = sorted(blocked_tokens & remove_fields)
         if overlap:
             raise OpRefusal(
-                "remove_edge_properties cannot remove identity fields "
+                "remove_edge_properties cannot remove identity properties "
                 f"for edge {edge.edge_id}: {overlap}",
                 check="identity-field",
                 subjects=tuple(
@@ -537,7 +537,7 @@ def apply_add_edge_properties(manifest: GraphManifest, op: AddEdgePropertiesOp) 
             continue
         existing = {field.name: field for field in edge.properties}
         for entry in additions:
-            field = Field(name=entry, type=None) if isinstance(entry, str) else entry
+            field = Property(name=entry, type=None) if isinstance(entry, str) else entry
             prior = existing.get(field.name)
             if prior is not None:
                 _refuse_redeclaration(
@@ -604,7 +604,7 @@ def _add_edge_properties_writes(
     op: ops.AddEdgePropertiesOp, base: GraphManifest | None
 ) -> set[Slot]:
     slots: set[Slot] = {(*relation_slot(rel), "field") for rel in op.additions}
-    slots |= {edge_field_slot(*entry.edge_id()) for entry in op.per_edge}
+    slots |= {edge_property_slot(*entry.edge_id()) for entry in op.per_edge}
     return slots
 
 
@@ -613,7 +613,7 @@ def _remove_edge_properties_writes(
     op: ops.RemoveEdgePropertiesOp, base: GraphManifest | None
 ) -> set[Slot]:
     slots: set[Slot] = {(*relation_slot(rel), "field") for rel in op.removals}
-    slots |= {edge_field_slot(*entry.edge_id()) for entry in op.per_edge}
+    slots |= {edge_property_slot(*entry.edge_id()) for entry in op.per_edge}
     return slots
 
 
@@ -622,7 +622,7 @@ def _rename_edge_properties_writes(
     op: ops.RenameEdgePropertiesOp, base: GraphManifest | None
 ) -> set[Slot]:
     slots: set[Slot] = {(*relation_slot(rel), "field") for rel in op.renames}
-    slots |= {edge_field_slot(*entry.edge_id()) for entry in op.per_edge}
+    slots |= {edge_property_slot(*entry.edge_id()) for entry in op.per_edge}
     return slots
 
 

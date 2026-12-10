@@ -18,7 +18,7 @@ from graflo.architecture.schema.metadata import GraphMetadata
 from graflo.architecture.schema.naming import NameCase, NamingConvention
 from graflo.architecture.schema.provenance import Provenance
 from graflo.architecture.schema.semantics import Semantics
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
 from graflo.migrate.io import manifest_hash
 
 
@@ -33,7 +33,9 @@ def _manifest(
         core_schema=CoreSchema(
             vertex_config=VertexConfig(
                 vertices=[
-                    Vertex(name=vertex, properties=[Field(name="id")], identity=["id"])
+                    Vertex(
+                        name=vertex, properties=[Property(name="id")], identity=["id"]
+                    )
                 ],
                 force_types={},
             ),

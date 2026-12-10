@@ -185,7 +185,7 @@ class ActorWrapper:
         else:
             assembly_ctx = AssemblyContext.from_extraction(ctx)
         # Synthetic identities must exist before edges are assembled and before
-        # docs are deduplicated on their identity fields: a hash/funnel vertex
+        # docs are deduplicated on their identity properties: a hash/funnel vertex
         # keys on ``id``, so an empty ``id`` gives edges no endpoint key and
         # fuse_doc_basis no basis (it would fold the batch into one doc).
         # Blank keys digest the record's other keys, so they follow the hash
@@ -234,7 +234,7 @@ class ActorWrapper:
                 if writable:
                     vertex_list_updated = fuse_doc_basis(
                         writable,
-                        tuple(self.vertex_config.identity_fields(vertex_name)),
+                        tuple(self.vertex_config.identity_properties(vertex_name)),
                     )
                     vertex_list_updated = pick_unique_dict(vertex_list_updated)
                     assembly_ctx.acc_global[vertex_name] += vertex_list_updated
@@ -257,7 +257,7 @@ class ActorWrapper:
         return assembly_ctx.acc_global
 
     def _stored_forms(self) -> StoredForms:
-        """The typed fields of this cast's schema, kept per vertex config."""
+        """The typed properties of this cast's schema, kept per vertex config."""
         vertex_config = self.init_ctx.vertex_config
         cached = self.__dict__.get("_stored_forms_cache")
         if cached is None or cached.vertex_config is not vertex_config:
@@ -272,23 +272,25 @@ class ActorWrapper:
         attached = [x for x in vertex_list if x.find is not None and not x.lookup_only]
         if not attached:
             return []
-        fields = self._find_fields(vertex_name, attached[0].find)
+        fields = self._find_properties(vertex_name, attached[0].find)
         return fuse_doc_basis([x.vertex for x in attached], fields)
 
-    def _find_fields(self, vertex_name: str, selector: str | None) -> tuple[str, ...]:
+    def _find_properties(
+        self, vertex_name: str, selector: str | None
+    ) -> tuple[str, ...]:
         """The fields *selector* finds *vertex_name* by, resolved once per pair.
 
         Keyed by the vertex config object, like :meth:`_inverse_pairs`.
         """
         vertex_config = self.init_ctx.vertex_config
-        cached = self.__dict__.get("_find_fields_cache")
+        cached = self.__dict__.get("_find_properties_cache")
         if cached is None or cached[0] is not vertex_config:
             cached = (vertex_config, {})
-            self.__dict__["_find_fields_cache"] = cached
+            self.__dict__["_find_properties_cache"] = cached
         by_pair: dict[tuple[str, str | None], tuple[str, ...]] = cached[1]
         fields = by_pair.get((vertex_name, selector))
         if fields is None:
-            fields = tuple(vertex_config.match_fields(vertex_name, selector))
+            fields = tuple(vertex_config.match_properties(vertex_name, selector))
             by_pair[vertex_name, selector] = fields
         return fields
 

@@ -21,7 +21,7 @@ from graflo.architecture.graph_types import (
     TransformPayload,
 )
 
-from .base import Actor, ActorInitContext
+from .base import Actor, ActorInitContext, check_reference
 
 logger = logging.getLogger(__name__)
 
@@ -135,11 +135,14 @@ class TransformActor(Actor):
             return
         pt = self.transforms.get(self.call_use, None)
         if pt is None:
-            if init_ctx.strict_references:
+
+            def refuse() -> None:
                 raise ValueError(
                     f"Transform '{self.call_use}' referenced by transform.call.use "
                     "was not found in ingestion_model.transforms."
                 )
+
+            check_reference(init_ctx.strict_references, refuse)
             self._refresh_missing_key_guard(init_ctx)
             return
         self.t = Transform(**self._call_config.transform_kwargs(pt))

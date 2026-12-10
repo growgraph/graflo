@@ -24,7 +24,7 @@ from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.naming import canonical_key
-from graflo.architecture.schema.vertex import Field, Vertex
+from graflo.architecture.schema.vertex import Property, Vertex
 
 from .autogenerate import RenameHints, _edges, _identity_target, _vertices
 from .canonicalize import canonical_payload
@@ -33,7 +33,7 @@ from .footprint import (
     covers,
     describe_slot,
     edge_slot,
-    field_slot,
+    property_slot,
     relation_slot,
     vertex_slot,
 )
@@ -44,7 +44,7 @@ CompareStatus = Literal["unchanged", "added", "removed", "renamed", "changed"]
 Side = Literal["left", "right"]
 
 
-class FieldSide(ConfigBaseModel):
+class PropertySide(ConfigBaseModel):
     """One side of a field row."""
 
     name: str
@@ -57,12 +57,12 @@ class FieldSide(ConfigBaseModel):
     )
 
 
-class FieldRow(ConfigBaseModel):
+class PropertyRow(ConfigBaseModel):
     """A field (vertex property or edge property) on both sides."""
 
     id: str
-    left: FieldSide | None = None
-    right: FieldSide | None = None
+    left: PropertySide | None = None
+    right: PropertySide | None = None
     status: CompareStatus
     aspects: list[str] = PydanticField(
         default_factory=list,
@@ -98,7 +98,7 @@ class VertexRow(ConfigBaseModel):
         default_factory=list,
         description="What differs: name, description, identity, secondary, fields.",
     )
-    fields: list[FieldRow] = PydanticField(default_factory=list)
+    fields: list[PropertyRow] = PydanticField(default_factory=list)
     changed_on: list[Side] = PydanticField(default_factory=list)
     slots: list[list[str]] = PydanticField(default_factory=list)
 
@@ -131,7 +131,7 @@ class RelationRow(ConfigBaseModel):
         default_factory=list,
         description="What differs: name, description, directed, identity, fields.",
     )
-    fields: list[FieldRow] = PydanticField(default_factory=list)
+    fields: list[PropertyRow] = PydanticField(default_factory=list)
     changed_on: list[Side] = PydanticField(default_factory=list)
     slots: list[list[str]] = PydanticField(default_factory=list)
 
@@ -325,7 +325,7 @@ def _slot_lists(slots: set[Slot]) -> list[list[str]]:
 # ── fields ──────────────────────────────────────────────────────────────────
 
 
-def _type_label(prop: Field) -> str | None:
+def _type_label(prop: Property) -> str | None:
     if prop.type is None:
         return None
     if prop.item_type is not None:
@@ -339,28 +339,28 @@ class _Owner:
     *renames* carries the ancestor's field names to this side's.
     """
 
-    __slots__ = ("fields", "key_fields", "renames")
+    __slots__ = ("fields", "key_properties", "renames")
 
     def __init__(
-        self, fields: list[Field], key_fields: set[str], renames: dict[str, str]
+        self, fields: list[Property], key_properties: set[str], renames: dict[str, str]
     ):
         self.fields = {f.name: f for f in fields}
-        self.key_fields = key_fields
+        self.key_properties = key_properties
         self.renames = renames
 
-    def side(self, name: str | None) -> FieldSide | None:
+    def side(self, name: str | None) -> PropertySide | None:
         if name is None:
             return None
         prop = self.fields[name]
-        return FieldSide(
+        return PropertySide(
             name=prop.name,
             type=_type_label(prop),
             description=prop.description,
-            in_identity=prop.name in self.key_fields,
+            in_identity=prop.name in self.key_properties,
         )
 
 
-def _field_aspects(a: FieldSide, b: FieldSide) -> list[str]:
+def _property_aspects(a: PropertySide, b: PropertySide) -> list[str]:
     aspects: list[str] = []
     if a.name != b.name:
         aspects.append("name")
@@ -373,7 +373,7 @@ def _field_aspects(a: FieldSide, b: FieldSide) -> list[str]:
     return aspects
 
 
-def _field_rows(
+def _property_rows(
     *,
     base: _Owner | None,
     left: _Owner | None,
@@ -382,7 +382,7 @@ def _field_rows(
     cross_renames: dict[str, str],
     row_slot: Slot,
     slot_for: Callable[[str, str], Slot | None],
-) -> list[FieldRow]:
+) -> list[PropertyRow]:
     """The field rows of one vertex or edge row.
 
     ``slot_for(side, field)`` is a field's merge slot on that side, or None
@@ -402,16 +402,16 @@ def _field_rows(
         pairs = _align(left_names, right_names, cross_renames=cross_renames)
     ids = _row_ids([(*row_slot, "field", _canon(p.anchor)) for p in pairs])
 
-    rows: list[FieldRow] = []
+    rows: list[PropertyRow] = []
     for pair, row_id in zip(pairs, ids):
         anc = base.side(pair.base) if base else None
         lhs = left.side(pair.left) if left else None
         rhs = right.side(pair.right) if right else None
-        aspects = _field_aspects(lhs, rhs) if lhs and rhs else []
+        aspects = _property_aspects(lhs, rhs) if lhs and rhs else []
         if anc is not None:
             changed = _sides(
-                lhs is None or bool(_field_aspects(anc, lhs)),
-                rhs is None or bool(_field_aspects(anc, rhs)),
+                lhs is None or bool(_property_aspects(anc, lhs)),
+                rhs is None or bool(_property_aspects(anc, rhs)),
             )
         elif has_base:
             changed = _sides(lhs is not None, rhs is not None)
@@ -426,7 +426,7 @@ def _field_rows(
             if name is not None and (slot := slot_for(side, name)) is not None:
                 slots.add(slot)
         rows.append(
-            FieldRow(
+            PropertyRow(
                 id=row_id,
                 left=lhs,
                 right=rhs,
@@ -439,7 +439,7 @@ def _field_rows(
     return rows
 
 
-def _field_map(rows: list[FieldRow]) -> dict[str, str]:
+def _property_map(rows: list[PropertyRow]) -> dict[str, str]:
     """Left field name → right field name, over the paired rows."""
     return {r.left.name: r.right.name for r in rows if r.left and r.right}
 
@@ -491,7 +491,7 @@ def _vertex_changed(
     base: Vertex,
     vertex: Vertex | None,
     renames: dict[str, str],
-    fields: list[FieldRow],
+    fields: list[PropertyRow],
     side: Side,
 ) -> bool:
     """Whether *side* removed or changed *base* (its fields included)."""
@@ -576,9 +576,9 @@ def _vertex_rows(ctx: _Context) -> list[VertexRow]:
         right_renames = rh.vertex_properties.get(pair.right or "", {})
 
         def slot_for(side: str, field: str, names: dict = names) -> Slot | None:
-            return field_slot(names[side], field) if names[side] else None
+            return property_slot(names[side], field) if names[side] else None
 
-        fields = _field_rows(
+        fields = _property_rows(
             base=_vertex_owner(b, {}),
             left=_vertex_owner(lvx, left_renames),
             right=_vertex_owner(rvx, right_renames),
@@ -591,7 +591,7 @@ def _vertex_rows(ctx: _Context) -> list[VertexRow]:
             _vertex_aspects(
                 lvx,
                 rvx,
-                _field_map(fields),
+                _property_map(fields),
                 any(f.status != "unchanged" for f in fields),
             )
             if lvx is not None and rvx is not None
@@ -655,7 +655,7 @@ def _edge_changed(
     base: Edge,
     edge: Edge | None,
     renames: dict[str, str],
-    fields: list[FieldRow],
+    fields: list[PropertyRow],
     side: Side,
 ) -> bool:
     """Whether *side* removed or changed *base* (its properties included)."""
@@ -723,7 +723,7 @@ def _relation_rows(ctx: _Context) -> list[RelationRow]:
                 return {}
             return ctx.hints[side].edge_properties.get(e.relation, {})
 
-        fields = _field_rows(
+        fields = _property_rows(
             base=_edge_owner(b, {}),
             left=_edge_owner(le, renames("left", le)),
             right=_edge_owner(re, renames("right", re)),
@@ -738,7 +738,10 @@ def _relation_rows(ctx: _Context) -> list[RelationRow]:
         )
         aspects = (
             _edge_aspects(
-                le, re, _field_map(fields), any(f.status != "unchanged" for f in fields)
+                le,
+                re,
+                _property_map(fields),
+                any(f.status != "unchanged" for f in fields),
             )
             if le is not None and re is not None
             else []
@@ -857,8 +860,8 @@ def compare_schemas(
 __all__ = [
     "CompareFocus",
     "CompareStatus",
-    "FieldRow",
-    "FieldSide",
+    "PropertyRow",
+    "PropertySide",
     "RelationRow",
     "RelationSide",
     "SchemaComparison",

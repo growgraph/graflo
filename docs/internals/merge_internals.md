@@ -35,7 +35,7 @@ the position matters.
    router's `type_map` values to the merged name, after which nothing says
    which router key produced which member. A derived identity needs that.
 7. **Apply the composite rename** to each side, one `CanonicalizeOp` per side,
-   preceded by the `change_field_types` the op's `field_types` lower to on that
+   preceded by the `change_property_types` the op's `property_types` lower to on that
    side's own names. Every property type clash no declaration settles is
    refused before this step, naming the members that carry each type. The
    rename already holds each demoted key's `<key space>__<field>` name, which
@@ -144,8 +144,8 @@ Each finding carries the names it is about and its repairs, safest first:
 `add_key_source`, `acknowledge`, `declare_equivalences`. `suggest_merge_op`
 applies the first repair an op edit can express, repeatedly; it never applies
 `add_key_source` or `acknowledge`, because each decides which records fuse.
-The attribute-level checks (`check_property_fields_exist`,
-`check_attribute_fixed_points`, `check_property_maps_against_manifest` in
+The property-level checks (`check_properties_exist`,
+`check_property_fixed_points`, `check_property_maps_against_manifest` in
 `canonical.py`) run per group, and their refusals are collected as findings.
 
 Every finding's message starts with its `check` phrase. A `MergeNamingError`
@@ -201,7 +201,7 @@ translated on read by `lift_recorded_merge_op` in `merge_commit.py`.
 | dangling | one finding per entry; dropped and logged when `accept` lists `dangling-entry` |
 | `properties` keyed by a merged name | refused; the map is keyed by the source type |
 | `properties` renaming a field the member does not declare, or onto a field it keeps | refused; a property rename cannot merge two fields |
-| a property equivalence renaming a canonical attribute | `property-retarget` |
+| a property equivalence renaming a canonical property | `property-retarget` |
 | chain or swap inside one `CanonicalMap` | refused when the map is built; written with `renames` instead |
 
 Two declared maps chaining (`{Z: Q}` and `{X: Z}`) are refused by
@@ -293,7 +293,7 @@ any other refusal is classified by the `check` phrase every `Refusal` in the
 union path carries, mapped to a finding kind in `preview.py`.
 
 **A figure is a projection of one preview.** `MergePreview.focus(target)`
-(`preview_focus.py`) keeps the nodes of one cluster, one merged attribute, or
+(`preview_focus.py`) keeps the nodes of one cluster, one merged property, or
 the findings no other target holds, and every edge between them. It selects by
 node id, because `PreviewEdge.declared_by` is a cluster id for some edge kinds
 and a merged name, a side or a key space for others. Every focus is closed, and
@@ -303,10 +303,10 @@ builds a preview from the op alone, with the same ids, so the plots take either.
 ## How a derived identity is lowered
 
 `identity_to_ops` (`graflo/architecture/evolution/alignment.py`) turns an
-`IdentityPlan` -- the equivalence's branches, its `derive` attributes, and
+`IdentityPlan` -- the equivalence's branches, its `derive` properties, and
 `derive_at` -- into basic ops, in this order:
 
-1. `AddVertexPropertiesOp`: declare the derived attributes (`derive` entries,
+1. `AddVertexPropertiesOp`: declare the derived keys (`derive` entries,
    then derived branches).
 2. `AddResourceTransformsOp`: the derivation steps per resource, with inline
    calls.
@@ -328,17 +328,17 @@ nothing. A resource producing the type at several levels raises unless
 
 **Behind a router, delivery goes through the merged observation.** A router
 builds its child `VertexActor` at `lindex.extend((role, 0))`, where the transform
-buffer is empty, so derived attributes arrive by passthrough or `from`, subject
+buffer is empty, so derived keys arrive by passthrough or `from`, subject
 to `keep_fields` and `extraction_scope`. Because that observation reaches
 whichever type the router picks, every derivation behind a router is guarded:
 member-keyed ones per member, an unkeyed one on the discriminator values that
 route onto the type (the `type_map` keys, or its own name for pass-through).
-A sibling type declaring the same attribute name is then never handed the
+A sibling type declaring the same property name is then never handed the
 derived value. A refusal remains where no guard can be derived and the spec
 sets none: a plain `vertex` step producing the type beside the router. Routers
 reading different discriminators at one level, the roles of an edge resource,
 are refused outright, `when` or not: the level's transform buffer is shared by
-every router at it, so one derived attribute cannot hold a different value per
+every router at it, so one derived key cannot hold a different value per
 role. Such a resource stays out of the sources and is attached (step 12).
 
 **The guard is derived from the sides.** After the per-side rename, the union
@@ -350,8 +350,8 @@ the member, or the member's own name for a router with no entry for it. An
 explicit `when` on an unkeyed spec replaces the derived guard, so an author's
 narrower guard is never widened; a member-keyed spec may not set one.
 
-**One writer per attribute.** A guarded step that does not fire writes nothing,
-so each spec's step is the only writer of the attribute for the records its
+**One writer per property.** A guarded step that does not fire writes nothing,
+so each spec's step is the only writer of the property for the records its
 guard admits, with no scratch fields and no coalesce. The guard cannot be a
 function returning `None`: behind a router, a later `None` overwrites an earlier
 real value in the merged observation.

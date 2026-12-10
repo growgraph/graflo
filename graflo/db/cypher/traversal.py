@@ -166,12 +166,12 @@ def _anchor_key(
     arbitrary ones from a request would be an injection point. Which field sets
     form a key is decided above the backend, by ``Connection.graph_neighbors``.
     """
-    identity_fields = db_aware.vertex_config.identity_fields(vertex_type)
+    identity_properties = db_aware.vertex_config.identity_properties(vertex_type)
     if not isinstance(key, dict):
-        return [(identity_fields[0] if identity_fields else "id", key)]
-    from graflo.db.traversal import check_anchor_fields
+        return [(identity_properties[0] if identity_properties else "id", key)]
+    from graflo.db.traversal import check_anchor_properties
 
-    check_anchor_fields(schema, db_aware, vertex_type, list(key))
+    check_anchor_properties(schema, db_aware, vertex_type, list(key))
     return list(key.items())
 
 
@@ -406,7 +406,7 @@ def cypher_graph_neighbors(
             address = _vertex_identity_value(conn, schema, row_type, doc)
             if address is None:
                 continue
-            fields = db_aware.vertex_config.identity_fields(row_type)
+            fields = db_aware.vertex_config.identity_properties(row_type)
             at = _doc_anchor(fields, doc, address)
             if (row_type, _frozen(at)) in seen:
                 continue

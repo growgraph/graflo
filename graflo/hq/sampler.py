@@ -31,6 +31,7 @@ from graflo.architecture.contract.bindings.connectors import (
     TableConnector,
 )
 from graflo.architecture.contract.bindings.core import Bindings
+from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.onto_sample import (
     DEFAULT_MAX_DOCS,
     ForeignKeyHint,
@@ -102,6 +103,23 @@ def _jsonable(value: Any, *, max_cell_chars: int) -> tuple[Any, bool]:
         except Exception:
             pass
     return str(value), False
+
+
+_SAMPLE_ALIAS = "graflo_sample"
+
+
+def _sample_order(connector: TableConnector, primary_key: list[str]) -> str:
+    """An ORDER BY over a table sample that repeats while the data is unchanged.
+
+    The primary key when the query outputs each key column under its own
+    name, otherwise the whole row's text, which sorts the result in full.
+    """
+    if primary_key and all(connector.source_column(c) == c for c in primary_key):
+        return ", ".join(
+            f'{_SAMPLE_ALIAS}."{column.replace(chr(34), chr(34) * 2)}"'
+            for column in primary_key
+        )
+    return f"{_SAMPLE_ALIAS}::text"
 
 
 def _declared_table_facts(
@@ -193,6 +211,36 @@ class ResourceSampler:
             data_source.close()
         return self._normalize_docs(docs)
 
+    def _read_table(
+        self,
+        query: str,
+        params: dict[str, Any],
+        *,
+        connection_string: str,
+        order: str,
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """The first rows of *query* in *order*, one past the cap to tell truncation."""
+        from graflo.data_source.sql import SQLConfig, SQLDataSource
+
+        # Ordered and bounded inside the statement: a sample that feeds a
+        # prompt must return the same rows while the data is unchanged.
+        bounded = (
+            f"SELECT * FROM ({query}) AS {_SAMPLE_ALIAS} "
+            f"ORDER BY {order} LIMIT {self.max_docs + 1}"
+        )
+        source = SQLDataSource(
+            config=SQLConfig(
+                connection_string=connection_string, query=bounded, params=params
+            )
+        )
+        docs: list[dict[str, Any]] = []
+        try:
+            for batch in source.iter_batches(batch_size=self.max_docs + 1):
+                docs.extend(batch)
+        finally:
+            source.close()
+        return self._normalize_docs(docs)
+
     # ------------------------------------------------------------------
     # Connectors
     # ------------------------------------------------------------------
@@ -204,6 +252,7 @@ class ResourceSampler:
         resource_name: str,
         bindings: Bindings,
         connection_provider: ConnectionProvider,
+        manifest: GraphManifest | None = None,
     ) -> ResourceSample:
         """Sample one resource through *connector*.
 
@@ -211,6 +260,11 @@ class ResourceSampler:
         resolved by *connection_provider*, as for ingestion. A file connector
         without one reads its local ``sub_path``; a SPARQL connector without
         one, its own ``endpoint_url`` or ``rdf_file``.
+
+        A table connector is read through its own query (filters, view,
+        joins). Given the *manifest* that ingests *resource_name*, the query
+        is the one ingestion runs: it also keeps only the rows the resource's
+        routers keep, and a resource that routes none yields an empty sample.
         """
         connector_name = connector.name or resource_name
 
@@ -221,15 +275,32 @@ class ResourceSampler:
             from graflo.db.postgres.conn import PostgresConnection
 
             with PostgresConnection(config) as conn:
-                rows = conn.get_table_sample_rows(
-                    connector.table_name,
-                    schema_name=connector.schema_name,
-                    limit=self.max_docs,
-                )
                 declared = _declared_table_facts(
                     conn, connector.table_name, connector.schema_name
                 )
-            docs, truncated = self._normalize_docs(rows)
+            effective_schema = connector.schema_name or config.schema_name or "public"
+            if manifest is None:
+                statement = connector.build_statement(effective_schema)
+            else:
+                # Ingestion adds an edge resource's joins to the connector;
+                # a sample leaves the caller's connector as it was.
+                statement = RegistryBuilder(
+                    manifest.require_schema(), manifest.require_ingestion_model()
+                ).table_statement(
+                    connector.model_copy(deep=True),
+                    resource_name,
+                    bindings,
+                    effective_schema,
+                )
+            docs, truncated = (
+                ([], False)
+                if statement is None
+                else self._read_table(
+                    *statement,
+                    connection_string=config.to_sqlalchemy_connection_string(),
+                    order=_sample_order(connector, declared["primary_key"]),
+                )
+            )
             return ResourceSample(
                 resource_name=resource_name,
                 connector=connector_name,
@@ -330,6 +401,7 @@ class ResourceSampler:
         connection_provider: ConnectionProvider,
         resources: list[str] | None = None,
         source_name: str = "bindings",
+        manifest: GraphManifest | None = None,
     ) -> SourceSample:
         """Sample every resource wired up in *bindings*.
 
@@ -344,6 +416,9 @@ class ResourceSampler:
                 the way ingestion does.
             resources: Restrict sampling to these resource names.
             source_name: Logical name recorded on the sample.
+            manifest: The manifest that ingests these resources, when there
+                is one; table samples then read what ingestion reads (see
+                :meth:`sample_connector`).
 
         Raises:
             ValueError: When no resource could be sampled; the message names
@@ -383,6 +458,7 @@ class ResourceSampler:
                         resource_name=str(resource),
                         bindings=bindings,
                         connection_provider=connection_provider,
+                        manifest=manifest,
                     )
                 )
             except (ValueError, OSError) as exc:

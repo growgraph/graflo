@@ -4,7 +4,7 @@ from graflo.architecture.graph_types import ActionContext
 from graflo.architecture.pipeline.runtime.actor import ActorInitContext, ActorWrapper
 from graflo.architecture.schema.db_aware import WeightConfig
 from graflo.architecture.schema.edge import EdgeConfig
-from graflo.architecture.schema.vertex import Field, FieldType
+from graflo.architecture.schema.vertex import Property, PropertyType
 from graflo.plot.plotter import assemble_tree
 
 logger = logging.getLogger(__name__)
@@ -50,7 +50,7 @@ def test_weight_config_direct_strings():
     """Test WeightConfig.direct with string inputs (backward compatibility)."""
     wc = WeightConfig.model_validate({"direct": ["date", "weight", "confidence"]})
     assert len(wc.direct) == 3
-    assert all(isinstance(f, Field) for f in wc.direct)
+    assert all(isinstance(f, Property) for f in wc.direct)
     assert wc.direct[0].name == "date"
     assert wc.direct[0].type is None
     assert wc.direct[1].name == "weight"
@@ -65,16 +65,16 @@ def test_weight_config_direct_field_objects():
     """Test WeightConfig.direct with Field objects."""
     wc = WeightConfig(
         direct=[
-            Field(name="date", type=FieldType.DATETIME),
-            Field(name="weight", type=FieldType.FLOAT),
-            Field(name="confidence", type=None),
+            Property(name="date", type=PropertyType.DATETIME),
+            Property(name="weight", type=PropertyType.FLOAT),
+            Property(name="confidence", type=None),
         ]
     )
     assert len(wc.direct) == 3
     assert wc.direct[0].name == "date"
-    assert wc.direct[0].type == FieldType.DATETIME
+    assert wc.direct[0].type == PropertyType.DATETIME
     assert wc.direct[1].name == "weight"
-    assert wc.direct[1].type == FieldType.FLOAT
+    assert wc.direct[1].type == PropertyType.FLOAT
     assert wc.direct[2].name == "confidence"
     assert wc.direct[2].type is None
     # Field objects behave like strings
@@ -95,9 +95,9 @@ def test_weight_config_direct_dicts():
     )
     assert len(wc.direct) == 3
     assert wc.direct[0].name == "date"
-    assert wc.direct[0].type == FieldType.DATETIME
+    assert wc.direct[0].type == PropertyType.DATETIME
     assert wc.direct[1].name == "weight"
-    assert wc.direct[1].type == FieldType.FLOAT
+    assert wc.direct[1].type == PropertyType.FLOAT
     assert wc.direct[2].name == "confidence"
     assert wc.direct[2].type is None
 
@@ -108,19 +108,19 @@ def test_weight_config_direct_mixed():
         {
             "direct": [
                 "date",
-                Field(name="weight", type=FieldType.FLOAT),
+                Property(name="weight", type=PropertyType.FLOAT),
                 {"name": "confidence", "type": "FLOAT"},
             ]
         }
     )
     assert len(wc.direct) == 3
-    assert all(isinstance(f, Field) for f in wc.direct)
+    assert all(isinstance(f, Property) for f in wc.direct)
     assert wc.direct[0].name == "date"
     assert wc.direct[0].type is None
     assert wc.direct[1].name == "weight"
-    assert wc.direct[1].type == FieldType.FLOAT
+    assert wc.direct[1].type == PropertyType.FLOAT
     assert wc.direct[2].name == "confidence"
-    assert wc.direct[2].type == FieldType.FLOAT
+    assert wc.direct[2].type == PropertyType.FLOAT
 
 
 def test_weight_config_direct_names_property():
@@ -139,7 +139,7 @@ def test_weight_config_direct_field_string_like_behavior():
     # Test iteration (used in actor_util.py)
     field_names = [field for field in wc.direct]
     assert len(field_names) == 2
-    assert all(isinstance(f, Field) for f in field_names)
+    assert all(isinstance(f, Property) for f in field_names)
 
     # Test membership (used in actor_util.py: `if field in u_.ctx`)
     ctx = {"date": "2023-01-01", "weight": 1.5}
@@ -166,7 +166,7 @@ def test_weight_config_direct_invalid_dict():
     """Test WeightConfig.direct with invalid dict (missing 'name' key)."""
     import pytest
 
-    with pytest.raises(ValueError, match="Field dict must have 'name' key"):
+    with pytest.raises(ValueError, match="Property dict must have 'name' key"):
         WeightConfig.model_validate({"direct": [{"type": "STRING"}]})
 
 
@@ -174,5 +174,5 @@ def test_weight_config_direct_invalid_type():
     """Test WeightConfig.direct with invalid type."""
     import pytest
 
-    with pytest.raises(TypeError, match="Field must be str, Field, or dict"):
+    with pytest.raises(TypeError, match="Property must be str, Property, or dict"):
         WeightConfig(direct=[123])

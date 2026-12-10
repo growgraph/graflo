@@ -109,7 +109,7 @@ On a PostgreSQL target each vertex type becomes a table. Each edge type
 becomes a table named `{source}_{target}_{relation}_edges` (`relates` when the
 edge has no relation) with the endpoint columns, one column per edge property,
 and an `id` key so that parallel edges can coexist. An endpoint whose vertex
-type has one identity field is stored in `source_id` or `target_id`. One with
+type has one identity property is stored in `source_id` or `target_id`. One with
 a composite identity is stored in a column per field, `source__<field>` or
 `target__<field>`; edge queries (`graph_neighbors`) refuse such a table,
 because they address a vertex by one value.

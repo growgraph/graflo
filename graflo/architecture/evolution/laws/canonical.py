@@ -24,13 +24,14 @@ from ..db_profile import (
 from ..footprint import (
     RelationAliases,
     Slot,
-    field_slot,
+    property_slot,
     relation_slot,
     vertex_slot,
 )
 from ..merge_core import (
     merge_vertex_models,
     redirect_and_merge_edges,
+    refuse_disagreeing_keys,
     remap_relation_and_merge_edges,
 )
 from ..ops import CanonicalizeOp, ManifestOp, RenameVertexPropertiesOp
@@ -155,7 +156,7 @@ def _canonicalize_vertex_config(
 def _check_property_renames(
     vc: VertexConfig, renames: dict[str, dict[str, str]]
 ) -> None:
-    """Refuse an attribute rename whose source is absent or whose target collides.
+    """Refuse a property rename whose source is absent or whose target collides.
 
     ``apply_rename_vertex_properties`` keeps the first field on a collision and
     drops the other, so this pre-check turns that into an error instead of a
@@ -217,7 +218,7 @@ def _rewrite_ingestion_for_canonicalize(
 def apply_canonicalize(manifest: GraphManifest, op: CanonicalizeOp) -> None:
     """Mutate *manifest* in place: relabel by *op*'s vocabulary map in one step.
 
-    Every refusal — unknown names, an undeclared occupied target, an attribute
+    Every refusal — unknown names, an undeclared occupied target, a property
     collision, an unacknowledged self-relation or observation fusion — leaves
     *manifest* untouched: the work happens on a copy that is swapped in only
     once it is accepted.
@@ -274,6 +275,19 @@ def apply_canonicalize(manifest: GraphManifest, op: CanonicalizeOp) -> None:
         or bool(merged_targets)
         or any(len(members) > 1 for members in relation_groups.values())
     )
+    for target in merged_targets:
+        if not accepts(op.accept, "key-union", (target,)):
+            refuse_disagreeing_keys(
+                [
+                    core.vertex_config[member]
+                    for member in _ordered_members(target, vertex_groups[target])
+                ],
+                target,
+                check="key-union",
+                remedy="add `accept: [key-union]` to key the merged type on the "
+                "union of their keys",
+            )
+
     if relabels:
         before_edges = list(core.edge_config.edges)
         new_vc = _canonicalize_vertex_config(
@@ -374,7 +388,7 @@ def _canonicalize_writes(
         slots |= {vertex_slot(old), vertex_slot(new)}
     for vertex, renames in op.properties.items():
         for old, new in renames.items():
-            slots |= {field_slot(vertex, old), field_slot(vertex, new)}
+            slots |= {property_slot(vertex, old), property_slot(vertex, new)}
     for old, new in op.relations.items():
         slots |= {relation_slot(old), relation_slot(new)}
     return slots
@@ -393,7 +407,7 @@ def _canonicalize_reads(
 
 
 def _invert_canonicalize(op: CanonicalizeOp, _manifest: GraphManifest) -> ManifestOp:
-    """Reverse every rename; attribute maps re-key onto the renamed class."""
+    """Reverse every rename; property maps re-key onto the renamed class."""
     return CanonicalizeOp(
         vertices={new: old for old, new in op.vertices.items() if old != new},
         relations={new: old for old, new in op.relations.items() if old != new},

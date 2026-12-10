@@ -12,8 +12,8 @@ from graflo.onto import SECONDARY_IDENTITY_SUGAR
 logger = logging.getLogger(__name__)
 
 
-#: Synthetic identity field of every non-natural identity mode, unless a funnel
-#: target names its own ``digest_field``.
+#: Synthetic identity property of every non-natural identity mode, unless a funnel
+#: target names its own ``digest_property``.
 SYNTHETIC_ID_FIELD = "id"
 
 

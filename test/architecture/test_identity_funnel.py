@@ -26,7 +26,12 @@ from graflo.architecture.schema.identity_digest import (
     ensure_digest_identities_in_acc_vertex,
 )
 from graflo.architecture.schema.identity_funnel import IdentityBranch, IdentityFunnel
-from graflo.architecture.schema.vertex import Field, FieldType, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertyType,
+    Vertex,
+    VertexConfig,
+)
 from graflo.hq.document_caster import filter_graph_container_drop_empty_identity_inplace
 
 PARTY_PROPERTIES = ["name", "email", "phone", "country", "dob"]
@@ -125,7 +130,11 @@ class TestFunnelOnVertex:
             Vertex(
                 name="party",
                 properties=[
-                    Field(name="email", type=FieldType.LIST, item_type=FieldType.STRING)
+                    Property(
+                        name="email",
+                        type=PropertyType.LIST,
+                        item_type=PropertyType.STRING,
+                    )
                 ],
                 identity_funnel=IdentityFunnel(
                     branches=[IdentityBranch(id="email", fields=["email"])]
@@ -284,7 +293,7 @@ class TestCastPathMaterialization:
                     properties=["email", "country"],
                     hash_identity_properties=["email", "country"],
                 ),
-                Vertex(name="order", properties=[Field(name="id")], identity=["id"]),
+                Vertex(name="order", properties=[Property(name="id")], identity=["id"]),
             ]
         )
         edge = Edge(source="party", target="order", relation="placed")

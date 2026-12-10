@@ -7,14 +7,13 @@ structured filter parameters.
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
-from typing import Any, cast
+from typing import Any
 
 from graflo.filter.onto import (
     ComparisonOperator,
     FilterExpression,
     LogicalOperator,
 )
-from graflo.onto import ExpressionFlavor
 
 
 def datetime_range_filter(
@@ -86,18 +85,3 @@ def values_in_filter(
     if len(parts) == 1:
         return parts[0]
     return FilterExpression(kind="composite", operator=LogicalOperator.OR, deps=parts)
-
-
-def datetime_range_where_sql(
-    datetime_after: str | None,
-    datetime_before: str | None,
-    date_column: str,
-) -> str:
-    """Build SQL WHERE fragment for [datetime_after, datetime_before) via FilterExpression.
-
-    Returns empty string if both bounds are None; otherwise uses column with >= and <.
-    """
-    expr = datetime_range_filter(datetime_after, datetime_before, date_column)
-    if expr is None:
-        return ""
-    return cast(str, expr(kind=ExpressionFlavor.SQL))

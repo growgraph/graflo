@@ -19,7 +19,7 @@ relationships. The mapping:
   relationships plus its identity attributes, so graflo's edge key survives.
 
 The semantic model and the mapping cover only resources bound to one SQL
-table whose pipeline is plain vertex and edge steps, with every identity field
+table whose pipeline is plain vertex and edge steps, with every identity property
 read straight from a column. Everything Ossie cannot express (transforms,
 other connectors, ``symmetric``, indirect edges, filters, the database
 profile, ...) is listed in :attr:`OssieExport.losses`; where it is
@@ -46,25 +46,30 @@ from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types.enums import EdgeType
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge
-from graflo.architecture.schema.vertex import Field, FieldType, Vertex, field_type_value
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertyType,
+    Vertex,
+    property_type_value,
+)
 from graflo.rdf.iri import _Minter
 
 #: The Ossie specification version these documents declare.
 OSSIE_VERSION = "0.3.0.dev0"
 
 _BUILTIN: dict[str, str] = {
-    FieldType.INT.value: "Integer",
-    FieldType.UINT.value: "Integer",
-    FieldType.FLOAT.value: "Float",
-    FieldType.DOUBLE.value: "Float",
-    FieldType.BOOL.value: "Boolean",
-    FieldType.STRING.value: "String",
-    FieldType.DATETIME.value: "DateTime",
+    PropertyType.INT.value: "Integer",
+    PropertyType.UINT.value: "Integer",
+    PropertyType.FLOAT.value: "Float",
+    PropertyType.DOUBLE.value: "Float",
+    PropertyType.BOOL.value: "Boolean",
+    PropertyType.STRING.value: "String",
+    PropertyType.DATETIME.value: "DateTime",
 }
 
 _DATATYPE: dict[str, str] = {
     **_BUILTIN,
-    FieldType.UUID.value: "String",
+    PropertyType.UUID.value: "String",
 }
 
 Doc = dict[str, Any]
@@ -125,13 +130,13 @@ class _OntologyBuilder:
         self.value_types: dict[str, Doc] = {}
         self.edge_names: dict[tuple[str, str, str | None], str] = {}
 
-    def value_type(self, owner: str, field: Field) -> str:
-        type_value = field_type_value(field.type)
-        if type_value == FieldType.LIST.value:
-            type_value = field_type_value(field.item_type)
+    def value_type(self, owner: str, field: Property) -> str:
+        type_value = property_type_value(field.type)
+        if type_value == PropertyType.LIST.value:
+            type_value = property_type_value(field.item_type)
         if type_value is None:
             name = "Any"
-        elif type_value == FieldType.UUID.value:
+        elif type_value == PropertyType.UUID.value:
             name = "UUID"
             self.value_types.setdefault(
                 name, {"concept": name, "type": "ValueType", "extends": ["String"]}
@@ -150,8 +155,8 @@ class _OntologyBuilder:
             name = declared
         return name
 
-    def field_relationship(
-        self, owner: str, field: Field, *, sole_identity: bool
+    def property_relationship(
+        self, owner: str, field: Property, *, sole_identity: bool
     ) -> Doc:
         value_type = self.value_type(owner, field)
         relationship: Doc = {
@@ -161,11 +166,11 @@ class _OntologyBuilder:
         }
         if sole_identity:
             relationship["multiplicity"] = "OneToOne"
-        elif field_type_value(field.type) != FieldType.LIST.value:
+        elif property_type_value(field.type) != PropertyType.LIST.value:
             relationship["multiplicity"] = "ManyToOne"
         if field.description:
             relationship["description"] = field.description
-        relationship["iri"] = self.mint.field(owner, field)
+        relationship["iri"] = self.mint.vertex_property(owner, field)
         return relationship
 
     def vertex(self, vertex: Vertex) -> Doc:
@@ -180,7 +185,7 @@ class _OntologyBuilder:
         concept["iri"] = self.mint.vertex(vertex)
         sole = vertex.identity[0] if len(vertex.identity) == 1 else None
         concept["relationships"] = [
-            self.field_relationship(vertex.name, f, sole_identity=f.name == sole)
+            self.property_relationship(vertex.name, f, sole_identity=f.name == sole)
             for f in vertex.properties
         ]
         annotations = self._vertex_annotations(vertex)
@@ -259,7 +264,7 @@ class _OntologyBuilder:
                 }
             )
         relationships += [
-            self.field_relationship(name, f, sole_identity=False)
+            self.property_relationship(name, f, sole_identity=False)
             for f in edge.properties
         ]
         attributes = {f.name for f in edge.properties}
@@ -337,7 +342,7 @@ _STEP_KIND = {
 
 
 def _column_map(step: VertexActorConfig, vertex: Vertex) -> dict[str, str]:
-    """Vertex field -> column, for a plain vertex step."""
+    """Vertex property -> column, for a plain vertex step."""
     if step.from_doc:
         return dict(step.from_doc)
     return {f.name: f.name for f in vertex.properties}
@@ -388,7 +393,7 @@ class _MappingBuilder:
             ]
         }
 
-    def _value(self, owner: str, field: Field, dataset: str, column: str) -> Doc:
+    def _value(self, owner: str, field: Property, dataset: str, column: str) -> Doc:
         return {
             "object_mapping": {
                 "concept": self.ontology.value_type(owner, field),
@@ -400,7 +405,7 @@ class _MappingBuilder:
     def resource(self, resource: ResourceConfig, table: TableConnector) -> None:
         dataset = resource.name
         steps: dict[str, list[dict[str, str]]] = {}
-        columns: dict[str, Field | None] = {}
+        columns: dict[str, Property | None] = {}
         for step in resource.pipeline:
             if not isinstance(step, VertexActorConfig):
                 continue
@@ -465,7 +470,7 @@ class _MappingBuilder:
         fields_doc: list[Doc] = []
         for column, field in columns.items():
             entry: Doc = {"name": column, "expression": {"sql": column}}
-            type_value = field_type_value(field.type) if field is not None else None
+            type_value = property_type_value(field.type) if field is not None else None
             if type_value in _DATATYPE:
                 entry["datatype"] = _DATATYPE[type_value]
             fields_doc.append(entry)
@@ -492,7 +497,7 @@ class _MappingBuilder:
         dataset: str,
         source_om: Doc,
         target_om: Doc,
-        columns: dict[str, Field | None],
+        columns: dict[str, Property | None],
     ) -> None:
         name = _reified_name(edge)
         identity_attributes = {t for group in edge.identities for t in group}

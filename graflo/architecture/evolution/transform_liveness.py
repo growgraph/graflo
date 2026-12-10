@@ -74,7 +74,7 @@ def edge_read_fields(
     return fields
 
 
-def _vertex_fields(vertex_config: VertexConfig, vertex: str) -> set[str] | None:
+def _vertex_properties(vertex_config: VertexConfig, vertex: str) -> set[str] | None:
     if not vertex_config.has_vertex(vertex):
         return _ANY
     return {f.name for f in vertex_config[vertex].properties}
@@ -83,7 +83,7 @@ def _vertex_fields(vertex_config: VertexConfig, vertex: str) -> set[str] | None:
 def _step_reads(step: ActorConfig, vertex_config: VertexConfig) -> set[str] | None:
     """What a non-transform step of a level reads from the level's buffer."""
     if isinstance(step, VertexActorConfig):
-        fields = _vertex_fields(vertex_config, step.vertex)
+        fields = _vertex_properties(vertex_config, step.vertex)
         if fields is None:
             return _ANY
         return fields | set((step.from_doc or {}).values())
@@ -92,7 +92,7 @@ def _step_reads(step: ActorConfig, vertex_config: VertexConfig) -> set[str] | No
         for mapping in (step.vertex_from_map or {}).values():
             fields |= set(mapping.values())
         for vertex in vertex_config.vertex_set:
-            fields |= _vertex_fields(vertex_config, vertex) or set()
+            fields |= _vertex_properties(vertex_config, vertex) or set()
         return fields
     if isinstance(step, DescendActorConfig | EdgeActorConfig):
         # A descend reads the raw sub-document; edges are counted resource-wide.
@@ -104,11 +104,11 @@ def _level_dead(
     level: Sequence[ActorConfig],
     *,
     vertex_config: VertexConfig,
-    edge_fields: Collection[str],
+    edge_properties: Collection[str],
     registry: Mapping[str, ProtoTransform],
 ) -> set[int]:
     """Positions in *level* of its dead transforms."""
-    read: set[str] = set(edge_fields)
+    read: set[str] = set(edge_properties)
     for step in level:
         if isinstance(step, TransformActorConfig):
             continue
@@ -150,7 +150,7 @@ def prune_dead_transforms(
     pipeline: Sequence[ActorConfig],
     *,
     vertex_config: VertexConfig,
-    edge_fields: Collection[str],
+    edge_properties: Collection[str],
     registry: Mapping[str, ProtoTransform],
     producing: Collection[str] | None = None,
 ) -> list[ActorConfig]:
@@ -180,7 +180,7 @@ def prune_dead_transforms(
         dead = _level_dead(
             out,
             vertex_config=vertex_config,
-            edge_fields=edge_fields,
+            edge_properties=edge_properties,
             registry=registry,
         )
         return [step for i, step in enumerate(out) if i not in dead]
@@ -206,7 +206,7 @@ def prune_manifest_transforms(
             pipeline=prune_dead_transforms(
                 resource.pipeline,
                 vertex_config=core.vertex_config,
-                edge_fields=edge_read_fields(
+                edge_properties=edge_read_fields(
                     resource.pipeline,
                     vertex_config=core.vertex_config,
                     edge_config=core.edge_config,

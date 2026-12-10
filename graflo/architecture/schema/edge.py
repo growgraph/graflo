@@ -51,11 +51,11 @@ from graflo.architecture.graph_types import (
 )
 from graflo.architecture.schema.semantics import Semantics, check_iri
 from graflo.architecture.schema.vertex import (
-    Field,
-    FieldMerge,
+    Property,
+    PropertyMerge,
     VertexConfig,
     VertexName,
-    union_field_lists,
+    union_property_lists,
 )
 
 if TYPE_CHECKING:
@@ -68,23 +68,23 @@ DEFAULT_TIGERGRAPH_RELATION = "relates"
 DEFAULT_TIGERGRAPH_RELATION_WEIGHTNAME = "relation"
 
 
-def _normalize_direct_item(item: str | Field | dict[str, Any]) -> Field:
-    """Convert a single direct field item (str, Field, or dict) to Field.
+def _normalize_direct_item(item: str | Property | dict[str, Any]) -> Property:
+    """Convert a single direct field item (str, Property, or dict) to Property.
 
     A dict is handed to the model whole rather than copied key by key: an
     enumerated constructor silently drops every field it was not written for
     (``item_type`` and ``semantics`` were lost that way), and ``extra="forbid"``
     only protects what actually reaches validation.
     """
-    if isinstance(item, Field):
+    if isinstance(item, Property):
         return item
     if isinstance(item, str):
-        return Field(name=item, type=None)
+        return Property(name=item, type=None)
     if isinstance(item, dict):
         if item.get("name") is None:
-            raise ValueError(f"Field dict must have 'name' key: {item}")
-        return Field.model_validate(item)
-    raise TypeError(f"Field must be str, Field, or dict, got {type(item)}")
+            raise ValueError(f"Property dict must have 'name' key: {item}")
+        return Property.model_validate(item)
+    raise TypeError(f"Property must be str, Property, or dict, got {type(item)}")
 
 
 class EdgeRef(ConfigBaseModel):
@@ -143,12 +143,10 @@ class Edge(ConfigBaseModel):
     in pipeline edge steps, not on this model.
 
     .. note::
-       ``identities`` keys are endpoint-order-sensitive even when ``directed``
-       is false: the ``source`` and ``target`` tokens resolve positionally, so
-       ``(a, b)`` and ``(b, a)`` count as two identities on an edge whose whole
-       premise is that they are one. Canonical endpoint ordering for undirected
-       identity keys is not implemented — declare such edges from a consistent
-       side until it is.
+       An undirected edge between one type is written with its ends in
+       canonical order (the end whose identity key sorts first is the
+       source), so ``(a, b)`` and ``(b, a)`` are one edge and its ``source``
+       and ``target`` identity tokens name the same end on every write.
     """
 
     # Frozen: together they are the edge id `EdgeConfig` indexes edges by, so
@@ -209,7 +207,7 @@ class Edge(ConfigBaseModel):
             ":meth:`normalize` if not already declared (same idea as vertex identity)."
         ),
     )
-    merge: FieldMerge = PydanticField(
+    merge: PropertyMerge = PydanticField(
         default="union",
         description=(
             "How many targets one source holds in this relation. ``union`` "
@@ -225,7 +223,7 @@ class Edge(ConfigBaseModel):
             "model."
         ),
     )
-    properties: list[Field] = PydanticField(
+    properties: list[Property] = PydanticField(
         default_factory=list,
         description=(
             "Edge property names/types (relationship properties). "
@@ -286,21 +284,21 @@ class Edge(ConfigBaseModel):
         owner = f"edge ({self.source!r}, {self.target!r}, {self.relation!r})"
         declared = [f.name for f in self.properties if f.match or f.derived]
         if declared:
-            # Linking compares and derives vertex fields only.
+            # Linking compares and derives vertex properties only.
             raise ValueError(
-                f"{owner}: match and derived are vertex field declarations, "
+                f"{owner}: match and derived are vertex property declarations, "
                 f"found on {declared}"
             )
         synced = [f.name for f in self.properties if f.set_by == "sync"]
         if synced:
             # A sync hash describes an owner record, which is a vertex.
             raise ValueError(
-                f"{owner}: set_by 'sync' is a vertex field, found on {synced}"
+                f"{owner}: set_by 'sync' is a vertex property, found on {synced}"
             )
         object.__setattr__(
             self,
             "properties",
-            union_field_lists(self.properties, owner=owner),
+            union_property_lists(self.properties, owner=owner),
         )
         return self
 
@@ -335,6 +333,11 @@ class Edge(ConfigBaseModel):
             )
         if self.exclusive and self.merge != "replace":
             raise ValueError(f"{owner}: exclusive needs merge 'replace'")
+        if self.merge == "replace" and not self.directed and self.source == self.target:
+            raise ValueError(
+                f"{owner}: merge 'replace' holds one target per source, and an "
+                "undirected edge between one type has no source"
+            )
         return self
 
     def finish_init(self, vertex_config: VertexConfig) -> None:
@@ -357,25 +360,25 @@ class Edge(ConfigBaseModel):
                 if token in endpoint_tokens:
                     continue
                 if token not in seen_names:
-                    augmented.append(Field(name=token, type=None))
+                    augmented.append(Property(name=token, type=None))
                     seen_names.add(token)
         if len(augmented) != len(self.properties):
             object.__setattr__(self, "properties", augmented)
 
-    def declare_fields(self, fields: Iterable[Field]) -> None:
+    def declare_properties(self, fields: Iterable[Property]) -> None:
         """Declare *fields* as properties, folding each into a same-named one. Idempotent.
 
         Raises:
             ValueError: A field disagrees with the same-named declared one.
         """
-        merged = union_field_lists(
+        merged = union_property_lists(
             [*self.properties, *fields], owner=f"edge {self.edge_id}"
         )
         # Assigned unconditionally: fields compare equal by name alone.
         object.__setattr__(self, "properties", merged)
 
     def validate(self) -> None:  # ty: ignore[incompatible-method-override]
-        """Refuse an identity token that is neither reserved nor a declared field.
+        """Refuse an identity token that is neither reserved nor a declared property.
 
         Pure: reads a normalized edge and never changes it.
         """
@@ -394,7 +397,7 @@ class Edge(ConfigBaseModel):
             raise ValueError(
                 "Edge identity key fields must use reserved tokens "
                 "('source', 'target', 'relation') or declared edge property / relation fields. "
-                f"Edge ({self.source}, {self.target}, {self.relation}) has unknown identity fields: {unknown_by_key}"
+                f"Edge ({self.source}, {self.target}, {self.relation}) has unknown identity properties: {unknown_by_key}"
             )
 
     @property

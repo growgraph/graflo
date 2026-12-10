@@ -1,4 +1,4 @@
-"""Tests for Vertex and Field classes with typed fields."""
+"""Tests for Vertex and Field classes with typed properties."""
 
 import logging
 
@@ -6,8 +6,13 @@ import pytest
 
 from graflo.architecture.schema import VertexConfigDBAware
 from graflo.architecture.schema.database_features import DatabaseProfile
-from graflo.architecture.schema.semantics import FieldSemantics
-from graflo.architecture.schema.vertex import Field, FieldType, Vertex, VertexConfig
+from graflo.architecture.schema.semantics import PropertySemantics
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertyType,
+    Vertex,
+    VertexConfig,
+)
 from graflo.onto import DBType
 
 logger = logging.getLogger(__name__)
@@ -15,43 +20,45 @@ logger = logging.getLogger(__name__)
 
 def test_field_with_none_type():
     """Test Field creation with None type (default, for ArangoDB etc)."""
-    field = Field(name="name")
+    field = Property(name="name")
     assert field.name == "name"
     assert field.type is None
 
 
 def test_field_with_explicit_type():
     """Test Field creation with explicit scalar types."""
-    for field_type in FieldType:
-        if field_type == FieldType.LIST:
-            field = Field(name="test", type=field_type, item_type=FieldType.STRING)
+    for field_type in PropertyType:
+        if field_type == PropertyType.LIST:
+            field = Property(
+                name="test", type=field_type, item_type=PropertyType.STRING
+            )
             assert field.type == field_type.value
-            assert field.item_type == FieldType.STRING.value
+            assert field.item_type == PropertyType.STRING.value
             continue
-        field = Field(name="test", type=field_type)
+        field = Property(name="test", type=field_type)
         assert field.name == "test"
         assert field.type == field_type.value
 
     # Test case insensitive
-    field = Field(name="test", type=FieldType.INT)
+    field = Property(name="test", type=PropertyType.INT)
     assert field.type == "INT"
 
-    field = Field(name="test", type=FieldType.STRING)
+    field = Property(name="test", type=PropertyType.STRING)
     assert field.type == "STRING"
 
 
 def test_field_type_validation():
-    """Test that invalid field types raise errors."""
+    """Test that invalid property types raise errors."""
     with pytest.raises(ValueError, match="not allowed"):
-        Field.from_dict({"name": "test", "type": "INVALID_TYPE"})
+        Property.from_dict({"name": "test", "type": "INVALID_TYPE"})
 
     with pytest.raises(ValueError, match="not allowed"):
-        Field.from_dict({"name": "test", "type": "invalid"})
+        Property.from_dict({"name": "test", "type": "invalid"})
 
 
 def test_field_string_behavior():
     """Test that Field objects behave like strings."""
-    field = Field(name="test_field", type=FieldType.INT)
+    field = Property(name="test_field", type=PropertyType.INT)
 
     # String conversion
     assert str(field) == "test_field"
@@ -62,7 +69,7 @@ def test_field_string_behavior():
     # strings don't know about Field objects, but Field.__eq__ handles the comparison
 
     # Hashable for sets and dict keys
-    field_set = {field, Field(name="other")}
+    field_set = {field, Property(name="other")}
     assert len(field_set) == 2
 
     # Can work as dict key (by hash)
@@ -80,7 +87,7 @@ def test_vertex_with_string_fields_backward_compatible():
     )
 
     assert len(vertex.properties) == 3
-    assert all(isinstance(f, Field) for f in vertex.properties)
+    assert all(isinstance(f, Property) for f in vertex.properties)
     assert vertex.properties[0].name == "id"
     assert vertex.properties[0].type is None  # Defaults to None
     assert vertex.properties[1].name == "name"
@@ -96,18 +103,18 @@ def test_vertex_with_string_fields_backward_compatible():
 def test_vertex_with_field_objects():
     """Test Vertex creation with list of Field objects."""
     fields = [
-        Field(name="id", type=FieldType.INT),
-        Field(name="name", type=FieldType.STRING),
-        Field(name="age", type=FieldType.INT),
-        Field(name="active", type=FieldType.BOOL),
+        Property(name="id", type=PropertyType.INT),
+        Property(name="name", type=PropertyType.STRING),
+        Property(name="age", type=PropertyType.INT),
+        Property(name="active", type=PropertyType.BOOL),
     ]
     vertex = Vertex(name="user", properties=fields)
 
     assert len(vertex.properties) == 4
     assert vertex.properties[0].name == "id"
-    assert vertex.properties[0].type == FieldType.INT
-    assert vertex.properties[1].type == FieldType.STRING
-    assert vertex.properties[3].type == FieldType.BOOL
+    assert vertex.properties[0].type == PropertyType.INT
+    assert vertex.properties[1].type == PropertyType.STRING
+    assert vertex.properties[3].type == PropertyType.BOOL
 
 
 def test_vertex_with_dict_fields():
@@ -121,29 +128,29 @@ def test_vertex_with_dict_fields():
 
     assert len(vertex.properties) == 3
     assert vertex.properties[0].name == "id"
-    assert vertex.properties[0].type == FieldType.INT
-    assert vertex.properties[1].type == FieldType.STRING
+    assert vertex.properties[0].type == PropertyType.INT
+    assert vertex.properties[1].type == PropertyType.STRING
     assert vertex.properties[2].name == "email"
     assert vertex.properties[2].type is None
 
 
 def test_vertex_mixed_field_inputs():
-    """Test Vertex creation with mixed field types."""
+    """Test Vertex creation with mixed property types."""
     fields = [
         "id",  # string
-        Field(name="name", type=FieldType.STRING),  # Field object
+        Property(name="name", type=PropertyType.STRING),  # Field object
         {"name": "email", "type": "STRING"},  # dict
     ]
     vertex = Vertex.model_validate({"name": "user", "properties": fields})
 
     assert len(vertex.properties) == 3
-    assert all(isinstance(f, Field) for f in vertex.properties)
+    assert all(isinstance(f, Property) for f in vertex.properties)
     assert vertex.properties[0].name == "id"
     assert vertex.properties[0].type is None
     assert vertex.properties[1].name == "name"
-    assert vertex.properties[1].type == FieldType.STRING
+    assert vertex.properties[1].type == PropertyType.STRING
     assert vertex.properties[2].name == "email"
-    assert vertex.properties[2].type == FieldType.STRING
+    assert vertex.properties[2].type == PropertyType.STRING
 
 
 def test_vertex_config_property_names():
@@ -165,17 +172,17 @@ def test_vertex_config_properties_with_objects():
     vertex = Vertex(
         name="user",
         properties=[
-            Field(name="id", type=FieldType.INT),
-            Field(name="name", type=FieldType.STRING),
+            Property(name="id", type=PropertyType.INT),
+            Property(name="name", type=PropertyType.STRING),
         ],
     )
     config = VertexConfig(vertices=[vertex], identity_from_all_properties=True)
 
     props = config.properties("user")
     assert len(props) == 2
-    assert all(isinstance(f, Field) for f in props)
-    assert props[0].type == FieldType.INT
-    assert props[1].type == FieldType.STRING
+    assert all(isinstance(f, Property) for f in props)
+    assert props[0].type == PropertyType.INT
+    assert props[1].type == PropertyType.STRING
 
     assert config.property_names("user") == ["id", "name"]
 
@@ -185,8 +192,8 @@ def test_vertex_identity_defaults_to_fields():
     vertex = Vertex(
         name="user",
         properties=[
-            Field(name="id", type=FieldType.INT),
-            Field(name="email", type=FieldType.STRING),
+            Property(name="id", type=PropertyType.INT),
+            Property(name="email", type=PropertyType.STRING),
         ],
     )
 
@@ -194,11 +201,11 @@ def test_vertex_identity_defaults_to_fields():
 
     # Field objects should still be accessible
     assert len(vertex.properties) == 2
-    assert vertex.properties[0].type == FieldType.INT
+    assert vertex.properties[0].type == PropertyType.INT
 
 
 def test_vertex_with_explicit_identity():
-    """Test vertex with explicit identity fields."""
+    """Test vertex with explicit identity properties."""
     vertex = Vertex.model_validate(
         {
             "name": "user",
@@ -216,24 +223,24 @@ def test_vertex_with_explicit_identity():
 
 def test_list_field_requires_item_type():
     with pytest.raises(ValueError, match="requires item_type"):
-        Field(name="tags", type=FieldType.LIST)
+        Property(name="tags", type=PropertyType.LIST)
 
 
 def test_list_field_rejects_non_scalar_item_type():
     with pytest.raises(ValueError, match="must be a scalar"):
-        Field(name="tags", type=FieldType.LIST, item_type=FieldType.LIST)
+        Property(name="tags", type=PropertyType.LIST, item_type=PropertyType.LIST)
 
 
 def test_item_type_forbidden_on_non_list():
     with pytest.raises(ValueError, match="only allowed when type is LIST"):
-        Field(name="name", type=FieldType.STRING, item_type=FieldType.STRING)
+        Property(name="name", type=PropertyType.STRING, item_type=PropertyType.STRING)
 
 
 def test_list_field_round_trip():
-    field = Field(name="tags", type=FieldType.LIST, item_type=FieldType.STRING)
+    field = Property(name="tags", type=PropertyType.LIST, item_type=PropertyType.STRING)
     dumped = field.to_dict()
     assert dumped == {"name": "tags", "type": "LIST", "item_type": "STRING"}
-    restored = Field.model_validate(dumped)
+    restored = Property.model_validate(dumped)
     assert restored.type == "LIST"
     assert restored.item_type == "STRING"
 
@@ -273,7 +280,7 @@ def test_list_field_cannot_be_identity():
 
 
 def test_invalid_field_type_in_dict():
-    """Test that invalid field types in dict raise error."""
+    """Test that invalid property types in dict raise error."""
     with pytest.raises(ValueError, match="not allowed"):
         Vertex.model_validate(
             {
@@ -290,7 +297,7 @@ def test_init(vertex_pub):
     # Fields are now Field objects, so check count
     assert len(vc.properties) == 4
     # Verify they're Field objects
-    assert all(isinstance(f, Field) for f in vc.properties)
+    assert all(isinstance(f, Property) for f in vc.properties)
 
 
 def test_get_properties_with_defaults_tigergraph():
@@ -300,9 +307,9 @@ def test_get_properties_with_defaults_tigergraph():
         {
             "name": "user",
             "properties": [
-                Field(name="id", type=FieldType.INT),
-                Field(name="name"),
-                Field(name="email", type=FieldType.STRING),
+                Property(name="id", type=PropertyType.INT),
+                Property(name="name"),
+                Property(name="email", type=PropertyType.STRING),
                 "address",
             ],
         }
@@ -330,8 +337,8 @@ def test_get_properties_with_defaults_other_db():
     vertex = Vertex(
         name="user",
         properties=[
-            Field(name="id", type=FieldType.INT),
-            Field(name="name"),  # None type
+            Property(name="id", type=PropertyType.INT),
+            Property(name="name"),  # None type
         ],
     )
 
@@ -359,8 +366,8 @@ def test_get_properties_with_defaults_none():
     vertex = Vertex(
         name="user",
         properties=[
-            Field(name="id", type=FieldType.INT),
-            Field(name="name"),  # None type
+            Property(name="id", type=PropertyType.INT),
+            Property(name="name"),  # None type
         ],
     )
 
@@ -389,14 +396,14 @@ def test_vertex_config_identity_fallback_when_flag_enabled():
     """Compatibility flag enables identity fallback to all property names."""
     vertex = Vertex.model_validate({"name": "user", "properties": ["id", "name"]})
     config = VertexConfig(vertices=[vertex], identity_from_all_properties=True)
-    assert config.identity_fields("user") == ["id", "name"]
+    assert config.identity_properties("user") == ["id", "name"]
 
 
 def test_blank_vertex_defaults_to_id_identity():
     """Blank vertices still default to id identity when omitted."""
     blank = Vertex(name="placeholder", properties=[], blank=True)
     cfg = VertexConfig(vertices=[blank])
-    assert cfg.identity_fields("placeholder") == ["id"]
+    assert cfg.identity_properties("placeholder") == ["id"]
     assert cfg.property_names("placeholder") == ["id"]
 
 
@@ -416,12 +423,12 @@ def test_vertex_properties_merge_duplicate_typed_and_untyped():
     )
     assert vertex.property_names == ["id", "name"]
     assert vertex.identity == ["id"]
-    assert vertex.properties[0].type == FieldType.INT
+    assert vertex.properties[0].type == PropertyType.INT
 
 
 def test_vertex_properties_conflicting_duplicate_types_raise():
     """Duplicate field names with different non-null types must fail."""
-    with pytest.raises(ValueError, match="Conflicting field types"):
+    with pytest.raises(ValueError, match="Conflicting property types"):
         Vertex.model_validate(
             {
                 "name": "user",
@@ -465,7 +472,7 @@ def test_resource_runtime_vertex_config_excludes_unreferenced_blank_vertices():
 class TestDuplicatePropertyMerge:
     """One property declared twice on one vertex: what fuses and what refuses.
 
-    ``union_field_lists`` is the single policy behind both this validator and
+    ``union_property_lists`` is the single policy behind both this validator and
     the merge kernel, so these cases pin the behavior every merge inherits.
     """
 
@@ -473,24 +480,24 @@ class TestDuplicatePropertyMerge:
         vertex = Vertex(
             name="user",
             properties=[
-                Field(name="id"),
-                Field(name="tags", type="LIST", item_type="STRING"),
-                Field(name="tags", type="LIST", item_type="STRING"),
+                Property(name="id"),
+                Property(name="tags", type="LIST", item_type="STRING"),
+                Property(name="tags", type="LIST", item_type="STRING"),
             ],
             identity=["id"],
         )
         tags = [f for f in vertex.properties if f.name == "tags"]
         assert len(tags) == 1
-        assert tags[0].item_type == FieldType.STRING
+        assert tags[0].item_type == PropertyType.STRING
 
     def test_conflicting_list_item_types_raise_naming_both(self) -> None:
         with pytest.raises(ValueError) as excinfo:
             Vertex(
                 name="user",
                 properties=[
-                    Field(name="id"),
-                    Field(name="tags", type="LIST", item_type="STRING"),
-                    Field(name="tags", type="LIST", item_type="INT"),
+                    Property(name="id"),
+                    Property(name="tags", type="LIST", item_type="STRING"),
+                    Property(name="tags", type="LIST", item_type="INT"),
                 ],
                 identity=["id"],
             )
@@ -505,14 +512,14 @@ class TestDuplicatePropertyMerge:
         vertex = Vertex(
             name="user",
             properties=[
-                Field(name="id"),
-                Field(name="tags"),
-                Field(name="tags", type="LIST", item_type="STRING"),
+                Property(name="id"),
+                Property(name="tags"),
+                Property(name="tags", type="LIST", item_type="STRING"),
             ],
             identity=["id"],
         )
         tags = next(f for f in vertex.properties if f.name == "tags")
-        assert (tags.type, tags.item_type) == (FieldType.LIST, FieldType.STRING)
+        assert (tags.type, tags.item_type) == (PropertyType.LIST, PropertyType.STRING)
 
     @pytest.mark.parametrize("grounded_first", [True, False])
     @pytest.mark.parametrize("typed", [True, False])
@@ -522,15 +529,15 @@ class TestDuplicatePropertyMerge:
         # Parametrised over both axes because the loss was order-dependent
         # *within* a branch, and which branch ran depended on typedness.
         field_type = "STRING" if typed else None
-        grounded = Field(
+        grounded = Property(
             name="email",
             type=field_type,
-            semantics=FieldSemantics(iri="https://schema.org/email", unit=None),
+            semantics=PropertySemantics(iri="https://schema.org/email", unit=None),
         )
-        plain = Field(name="email", type=field_type)
+        plain = Property(name="email", type=field_type)
         pair = [grounded, plain] if grounded_first else [plain, grounded]
         vertex = Vertex(
-            name="user", properties=[Field(name="id"), *pair], identity=["id"]
+            name="user", properties=[Property(name="id"), *pair], identity=["id"]
         )
         email = next(f for f in vertex.properties if f.name == "email")
         assert email.semantics is not None
@@ -541,9 +548,9 @@ class TestDuplicatePropertyMerge:
             Vertex(
                 name="reading",
                 properties=[
-                    Field(name="id"),
-                    Field(name="speed", semantics=FieldSemantics(unit="m/s")),
-                    Field(name="speed", semantics=FieldSemantics(unit="km/h")),
+                    Property(name="id"),
+                    Property(name="speed", semantics=PropertySemantics(unit="m/s")),
+                    Property(name="speed", semantics=PropertySemantics(unit="km/h")),
                 ],
                 identity=["id"],
             )
@@ -556,11 +563,11 @@ class TestDuplicatePropertyMerge:
             Vertex(
                 name="user",
                 properties=[
-                    Field(name="id"),
-                    Field(name="age", type="INT"),
-                    Field(name="age", type="STRING"),
-                    Field(name="tags", type="LIST", item_type="STRING"),
-                    Field(name="tags", type="LIST", item_type="INT"),
+                    Property(name="id"),
+                    Property(name="age", type="INT"),
+                    Property(name="age", type="STRING"),
+                    Property(name="tags", type="LIST", item_type="STRING"),
+                    Property(name="tags", type="LIST", item_type="INT"),
                 ],
                 identity=["id"],
             )
@@ -572,9 +579,9 @@ class TestDuplicatePropertyMerge:
         vertex = Vertex(
             name="user",
             properties=[
-                Field(name="id"),
-                Field(name="email", description="Work address."),
-                Field(name="email", description="Login handle."),
+                Property(name="id"),
+                Property(name="email", description="Work address."),
+                Property(name="email", description="Login handle."),
             ],
             identity=["id"],
         )

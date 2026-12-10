@@ -1,4 +1,4 @@
-"""Column types of graph tables: the ``FieldType`` map and inference for untyped fields.
+"""Column types of graph tables: the ``PropertyType`` map and inference for untyped fields.
 
 A column type is written as text: a scalar name (``int64``, ``string``, …) or
 ``list<scalar>``. Every column has one; there is no JSON column. A UUID is
@@ -23,7 +23,11 @@ from uuid import UUID
 from pydantic import AfterValidator
 
 from graflo.architecture.schema.coerce import CoercionError, coerce_value
-from graflo.architecture.schema.vertex import Field, FieldType, field_type_value
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertyType,
+    property_type_value,
+)
 
 
 class ScalarType(StrEnum):
@@ -44,24 +48,24 @@ _UINT64_MAX = 2**64 - 1
 #: Integers beyond this lose precision as doubles, so they never widen to one.
 _EXACT_IN_DOUBLE = 2**53
 
-_FROM_FIELD: dict[FieldType, ScalarType] = {
-    FieldType.INT: ScalarType.INT64,
-    FieldType.UINT: ScalarType.UINT64,
-    FieldType.FLOAT: ScalarType.DOUBLE,
-    FieldType.DOUBLE: ScalarType.DOUBLE,
-    FieldType.BOOL: ScalarType.BOOL,
-    FieldType.STRING: ScalarType.STRING,
-    FieldType.DATETIME: ScalarType.TIMESTAMP,
-    FieldType.UUID: ScalarType.STRING,
+_FROM_FIELD: dict[PropertyType, ScalarType] = {
+    PropertyType.INT: ScalarType.INT64,
+    PropertyType.UINT: ScalarType.UINT64,
+    PropertyType.FLOAT: ScalarType.DOUBLE,
+    PropertyType.DOUBLE: ScalarType.DOUBLE,
+    PropertyType.BOOL: ScalarType.BOOL,
+    PropertyType.STRING: ScalarType.STRING,
+    PropertyType.DATETIME: ScalarType.TIMESTAMP,
+    PropertyType.UUID: ScalarType.STRING,
 }
 
-_TO_FIELD: dict[ScalarType, FieldType] = {
-    ScalarType.INT64: FieldType.INT,
-    ScalarType.UINT64: FieldType.UINT,
-    ScalarType.DOUBLE: FieldType.DOUBLE,
-    ScalarType.BOOL: FieldType.BOOL,
-    ScalarType.STRING: FieldType.STRING,
-    ScalarType.TIMESTAMP: FieldType.DATETIME,
+_TO_FIELD: dict[ScalarType, PropertyType] = {
+    ScalarType.INT64: PropertyType.INT,
+    ScalarType.UINT64: PropertyType.UINT,
+    ScalarType.DOUBLE: PropertyType.DOUBLE,
+    ScalarType.BOOL: PropertyType.BOOL,
+    ScalarType.STRING: PropertyType.STRING,
+    ScalarType.TIMESTAMP: PropertyType.DATETIME,
 }
 
 _DUCKDB: dict[ScalarType, str] = {
@@ -106,12 +110,14 @@ def list_of(scalar: ScalarType) -> str:
     return f"list<{scalar.value}>"
 
 
-def column_type(field: Field) -> str | None:
+def column_type(field: Property) -> str | None:
     """The column type of a declared *field*; None while it is untyped.
 
-    A LIST field always names its ``item_type``; the schema refuses one without.
+    A LIST property always names its ``item_type``; the schema refuses one without.
     """
-    return _column_type(field_type_value(field.type), field_type_value(field.item_type))
+    return _column_type(
+        property_type_value(field.type), property_type_value(field.item_type)
+    )
 
 
 @cache
@@ -119,16 +125,16 @@ def _column_type(type_val: str | None, item_val: str | None) -> str | None:
     """:func:`column_type` by the field's type values, worked out once per pair."""
     if type_val is None:
         return None
-    if type_val == FieldType.LIST.value:
-        return list_of(_FROM_FIELD[FieldType(item_val)])
-    return _FROM_FIELD[FieldType(type_val)].value
+    if type_val == PropertyType.LIST.value:
+        return list_of(_FROM_FIELD[PropertyType(item_val)])
+    return _FROM_FIELD[PropertyType(type_val)].value
 
 
-def field_type(text: str) -> tuple[FieldType, FieldType | None]:
+def property_type(text: str) -> tuple[PropertyType, PropertyType | None]:
     """``(type, item_type)`` that declares a field of column type *text*."""
     scalar, is_list = parse_column_type(text)
     if is_list:
-        return FieldType.LIST, _TO_FIELD[scalar]
+        return PropertyType.LIST, _TO_FIELD[scalar]
     return _TO_FIELD[scalar], None
 
 
@@ -333,7 +339,7 @@ def infer_column_type(field: str, values: Iterable[Any]) -> str | None:
     return inference.result()
 
 
-def stored_value(value: Any, field: Field) -> Any:
+def stored_value(value: Any, field: Property) -> Any:
     """*value* as a column of *field*'s declared type stores it; untyped, unchanged.
 
     The field's coercion (:func:`~graflo.architecture.schema.coerce.coerce_value`),
@@ -367,7 +373,7 @@ def stored_value(value: Any, field: Field) -> Any:
     return canonical_value(coerced, text)
 
 
-def _stored_member(value: Any, field: Field) -> Any:
+def _stored_member(value: Any, field: Property) -> Any:
     """One member of a list *field*, coerced; a null or blank member is null."""
     if value is None:
         return None

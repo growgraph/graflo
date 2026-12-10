@@ -4,10 +4,10 @@ Tables hold neutral rows: logical names and values, staged under
 :data:`NEUTRAL_FLAVOR`, the flavor with no database conventions. A loader
 derives every database-specific value from them.
 
-A vertex table holds the vertex's identity fields, then its other declared
+A vertex table holds the vertex's identity properties, then its other declared
 properties, then ``_key`` and ``_hash``. An edge table holds ``_src_<f>`` for
-each identity field of its source, ``_dst_<f>`` for each of its target, the
-edge's identity fields and other declared properties, then ``_key`` and
+each identity property of its source, ``_dst_<f>`` for each of its target, the
+edge's identity properties and other declared properties, then ``_key`` and
 ``_hash``. Field names a schema declares may not take a reserved name.
 """
 
@@ -24,9 +24,9 @@ from graflo.architecture.graph_types.identifiers import EdgeId
 from graflo.architecture.schema.db_aware import relationship_merge_properties
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge
-from graflo.architecture.schema.vertex import Field, IdentityMode
+from graflo.architecture.schema.vertex import IdentityMode, Property
 from graflo.architecture.tables.layout import edge_table_name, vertex_table_name
-from graflo.architecture.tables.types import canonical_value, column_type, field_type
+from graflo.architecture.tables.types import canonical_value, column_type, property_type
 from graflo.onto import DBType
 from graflo.util.typed_values import edge_key, encode, typed_key
 
@@ -51,7 +51,7 @@ def version_schema_hash(schema: Schema) -> str:
     )
 
 
-def edge_identity_fields(edge: Edge) -> list[str]:
+def edge_identity_properties(edge: Edge) -> list[str]:
     """The fields that, with its endpoints, key a row of *edge*'s table.
 
     The edge's first ``identities`` key less ``relation``: a table holds the
@@ -64,7 +64,7 @@ def edge_identity_fields(edge: Edge) -> list[str]:
     ]
 
 
-class ReservedFieldError(ValueError):
+class ReservedPropertyError(ValueError):
     """A schema field whose name graph tables reserve."""
 
 
@@ -83,7 +83,7 @@ class Column(ConfigBaseModel):
     role: ColumnRole
     field: str | None = PydanticField(
         default=None,
-        description="For an endpoint column, the endpoint vertex's identity field.",
+        description="For an endpoint column, the endpoint vertex's identity property.",
     )
 
 
@@ -117,7 +117,7 @@ class EdgeTableContract(ConfigBaseModel):
     source_identity: list[str]
     target_identity: list[str]
     identity: list[str] = PydanticField(
-        ..., description="The edge's own identity fields, keying parallel edges."
+        ..., description="The edge's own identity properties, keying parallel edges."
     )
     columns: list[Column]
 
@@ -165,7 +165,7 @@ class TablesContract(ConfigBaseModel):
 
 
 def row_hash(row: Mapping[str, Any], columns: Mapping[str, str]) -> str:
-    """``_hash`` of a row: SHA-256 of its non-null, non-reserved fields as stored.
+    """``_hash`` of a row: SHA-256 of its non-null, non-reserved properties as stored.
 
     Each value is first put in the canonical form of its column type
     (:func:`~graflo.architecture.tables.types.canonical_value`), so a row
@@ -198,14 +198,14 @@ def tables_contract(schema: Schema) -> TablesContract:
     """The tables a version written under *schema* holds. *schema* is not changed.
 
     Raises:
-        ReservedFieldError: A vertex or edge declares a field with a reserved name.
+        ReservedPropertyError: A vertex or edge declares a field with a reserved name.
     """
     db_aware = schema.resolve_db_aware(NEUTRAL_FLAVOR)
     vc = db_aware.vertex_config
     ec = db_aware.edge_config
     vertices: dict[str, VertexTableContract] = {}
     for vertex in vc.vertices:
-        identity = list(vc.identity_fields(vertex.name))
+        identity = list(vc.identity_properties(vertex.name))
         declared = {f.name: f for f in vertex.properties}
         _refuse_reserved(f"vertex {vertex.name!r}", [*declared, *identity])
         generated = vertex.identity_mode != "natural"
@@ -232,7 +232,7 @@ def tables_contract(schema: Schema) -> TablesContract:
         vertices[contract.name] = contract
     edges: dict[str, EdgeTableContract] = {}
     for edge in ec.edges:
-        contract = _edge_contract(edge, vertices, edge_identity_fields(edge))
+        contract = _edge_contract(edge, vertices, edge_identity_properties(edge))
         edges[contract.name] = contract
     return TablesContract(vertices=vertices, edges=edges)
 
@@ -370,8 +370,8 @@ def _edge_contract(
     )
 
 
-def _identity_type(field: Field | None, generated: bool) -> str | None:
-    """A declared identity field's type; a generated identity is text."""
+def _identity_type(field: Property | None, generated: bool) -> str | None:
+    """A declared identity property's type; a generated identity is text."""
     if field is not None and field.type is not None:
         return column_type(field)
     return "string" if generated else None
@@ -387,14 +387,14 @@ def _reserved_columns() -> list[Column]:
 def _refuse_reserved(owner: str, names: list[str]) -> None:
     reserved = sorted({n for n in names if is_reserved(n)})
     if reserved:
-        raise ReservedFieldError(
+        raise ReservedPropertyError(
             f"{owner} declares {reserved}; graph tables reserve `_key`, `_hash` "
             "and names beginning `_src_` or `_dst_`"
         )
 
 
 def _pin(
-    owner: str, fields: list[Field], types: Mapping[str, str], *, strict: bool
+    owner: str, fields: list[Property], types: Mapping[str, str], *, strict: bool
 ) -> None:
     """Replace each named field of *fields*, in place, by its typed copy."""
     index = {f.name: i for i, f in enumerate(fields)}
@@ -402,13 +402,13 @@ def _pin(
         if name not in index:
             if not strict:
                 continue
-            raise ValueError(f"{owner} declares no field {name!r} to pin")
+            raise ValueError(f"{owner} declares no property {name!r} to pin")
         field = fields[index[name]]
         if column_type(field) is not None:
             if not strict:
                 continue
-            raise ValueError(f"{owner} field {name!r} is already typed")
-        type_, item_type = field_type(text)
-        fields[index[name]] = Field.model_validate(
+            raise ValueError(f"{owner} property {name!r} is already typed")
+        type_, item_type = property_type(text)
+        fields[index[name]] = Property.model_validate(
             {**field.model_dump(), "type": type_, "item_type": item_type}
         )

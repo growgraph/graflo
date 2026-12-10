@@ -23,6 +23,9 @@ def conn_conf():
 def create_db(conn_conf, test_db_name):
     with ConnectionManager(connection_config=conn_conf) as db_client:
         db_client.create_database(test_db_name)
+    # Clear the test database itself, not the one the config named.
+    test_conf = conn_conf.model_copy(update={"database": test_db_name})
+    with ConnectionManager(connection_config=test_conf) as db_client:
         db_client.delete_graph_structure([], [], delete_all=True)
 
 

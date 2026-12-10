@@ -187,7 +187,7 @@ def _vertex_table_info(
         )
     connector = table_connectors[0]
     try:
-        pk_fields = vertex_config.identity_fields(vertex_name)
+        pk_fields = vertex_config.identity_properties(vertex_name)
     except (KeyError, IndexError):
         return None
     if not pk_fields:

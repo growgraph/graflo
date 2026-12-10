@@ -2,7 +2,7 @@
 
 Introspection needs eight facts about a schema. Everything downstream —
 classifying a table as an entity or a relationship, recovering edge endpoints,
-mapping columns onto typed fields — is derived from those and is the same for
+mapping columns onto typed properties — is derived from those and is the same for
 every dialect. Naming them as a protocol is what lets PostgreSQL keep its
 ``pg_catalog`` fast path while any other engine arrives through SQLAlchemy
 reflection, with one implementation of the logic between them.

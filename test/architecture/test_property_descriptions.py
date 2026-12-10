@@ -1,4 +1,4 @@
-"""Describing a property: ``set_field_descriptions``, its inverse, and the differ."""
+"""Describing a property: ``set_property_descriptions``, its inverse, and the differ."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import pytest
 
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import (
-    SetFieldDescriptionsOp,
+    SetPropertyDescriptionsOp,
     apply_evolution,
     invert_ops,
 )
@@ -56,8 +56,8 @@ def _manifest(
     return manifest
 
 
-def _describe(**targets: Any) -> SetFieldDescriptionsOp:
-    return SetFieldDescriptionsOp.model_validate({"targets": list(targets.values())})
+def _describe(**targets: Any) -> SetPropertyDescriptionsOp:
+    return SetPropertyDescriptionsOp.model_validate({"targets": list(targets.values())})
 
 
 def _descriptions(manifest: GraphManifest) -> tuple[str | None, str | None]:
@@ -116,7 +116,7 @@ def test_the_differ_expresses_a_described_property(
     base, target = _manifest(*before), _manifest(*after)
     ops, warnings = diff_manifests_verified(base, target)
     assert warnings == []
-    assert [op.op for op in ops] == ["set_field_descriptions"]
+    assert [op.op for op in ops] == ["set_property_descriptions"]
     applied = apply_evolution(base, ops, bump_version=False, finish_init=False)
     assert manifest_hash(applied) == manifest_hash(target)
 

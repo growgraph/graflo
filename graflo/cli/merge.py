@@ -18,7 +18,7 @@ type vocabulary, and merging it is the point of the overlay shape.
 and every conflict in it, rather than only the one merge raised. Both are
 written even when merge refuses -- which is the case they are for.
 ``--plot-dir`` draws each equivalence as four small figures -- members,
-attributes, identity, lookups -- with their text in ``summary.md`` and
+properties, identity, lookups -- with their text in ``summary.md`` and
 ``index.json``; with ``--declared`` it draws the op alone, without the
 manifests.
 """
@@ -212,7 +212,7 @@ def _fold_canonical_maps(
     type=click.Path(file_okay=False, path_type=Path),
     default=None,
     help=(
-        "Draw each equivalence here as four small figures (members, attributes, "
+        "Draw each equivalence here as four small figures (members, properties, "
         "identity, lookups), plus index.json and summary.md. Written even when "
         "merge refuses."
     ),
@@ -243,7 +243,7 @@ def _fold_canonical_maps(
     "--view",
     "view_names",
     multiple=True,
-    type=click.Choice(["members", "attributes", "identity", "lookups"]),
+    type=click.Choice(["members", "properties", "identity", "lookups"]),
     help="Draw only these views, repeatable. [default: all four]",
 )
 @click.option(
@@ -270,7 +270,7 @@ def _fold_canonical_maps(
     type=click.IntRange(min=0),
     default=12,
     show_default=True,
-    help="Attribute rows to draw per class before the rest are summarised.",
+    help="Property rows to draw per class before the rest are summarised.",
 )
 @click.option(
     "--check-profile",

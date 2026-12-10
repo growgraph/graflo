@@ -14,7 +14,7 @@ from graflo.architecture.graph_types import ExtractionContext, LocationIndex
 from graflo.architecture.pipeline.runtime.actor.base import ActorInitContext
 from graflo.architecture.pipeline.runtime.actor.wrapper import ActorWrapper
 from graflo.architecture.schema.edge import EdgeConfig
-from graflo.architecture.schema.vertex import Field as VertexField
+from graflo.architecture.schema.vertex import Property as VertexProperty
 from graflo.architecture.schema.vertex import Vertex, VertexConfig
 from graflo.connections.onto import PostgresConfig
 from graflo.data_source.sql import SQLConfig, SQLDataSource
@@ -96,7 +96,7 @@ def _fetch_rows(conn_str: str, sql: str) -> list[dict[str, object]]:
 
 
 def _vertex_config_fixture() -> VertexConfig:
-    id_field = VertexField(name="id")
+    id_field = VertexProperty(name="id")
     return VertexConfig(
         vertices=[
             Vertex(name="project", properties=[id_field], identity=["id"]),

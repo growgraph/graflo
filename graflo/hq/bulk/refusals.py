@@ -51,7 +51,7 @@ def bulk_refusals(
     return reasons
 
 
-def union_fields(schema: Schema) -> list[str]:
+def union_properties(schema: Schema) -> list[str]:
     """Every ``merge: union`` field of the schema, as ``type.field``.
 
     A bulk run refuses them where the target's upsert does, so a later upsert

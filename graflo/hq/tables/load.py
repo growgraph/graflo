@@ -13,7 +13,7 @@ database-specific value is derived there as it is for a cast:
 - **upsert**, into a target that may hold a graph: the rows are written as a
   copy (``DBWriter``), vertices first.
 
-Reserved fields are written as the version holds them, never stamped anew: a
+Reserved properties are written as the version holds them, never stamped anew: a
 version is GraFlo's own output, stamped when each run was emitted.
 
 The schema is the version's own, or a given one whose tables equal the

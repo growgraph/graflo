@@ -63,7 +63,7 @@ publications:
     fields:
     -   datetime_review
     sparse: false
-    type: hash
+    type: persistent
     unique: false
 -   cacheEnabled: false
     deduplicate: true
@@ -71,7 +71,7 @@ publications:
     fields:
     -   datetime_announce
     sparse: false
-    type: hash
+    type: persistent
     unique: false
 publications_recommendations_edges:
 -   fields:

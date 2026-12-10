@@ -19,12 +19,12 @@ from graflo.architecture.graph_types.identifiers import EdgeId
 from graflo.architecture.schema.context.graph import edge_sort_key
 from graflo.architecture.schema.derive import derived_sources
 from graflo.architecture.schema.semantics import Semantics
-from graflo.architecture.schema.vertex import format_field_type_label
+from graflo.architecture.schema.vertex import format_property_type_label
 
 if TYPE_CHECKING:
     from graflo.architecture.schema.document import Schema
     from graflo.architecture.schema.edge import Edge
-    from graflo.architecture.schema.vertex import Field, Vertex
+    from graflo.architecture.schema.vertex import Property, Vertex
 
 #: Version of the rendering. Anything fingerprinting element text (an embedding
 #: contract, a persisted index) must include it; any change to the output bumps it.
@@ -92,15 +92,15 @@ def _semantic_parts(semantics: Semantics | None) -> list[str]:
     return parts
 
 
-def field_unit(field: Field) -> str | None:
+def property_unit(field: Property) -> str | None:
     """The field's declared unit, if any."""
     return field.semantics.unit if field.semantics is not None else None
 
 
-def field_label(field: Field) -> str:
+def property_label(field: Property) -> str:
     """``name (TYPE, unit) "description"``, parts omitted when absent."""
-    type_parts = [format_field_type_label(field)] if field.type is not None else []
-    unit = field_unit(field)
+    type_parts = [format_property_type_label(field)] if field.type is not None else []
+    unit = property_unit(field)
     if unit:
         type_parts.append(unit)
     label = field.name
@@ -112,7 +112,7 @@ def field_label(field: Field) -> str:
     return label
 
 
-def minted_key_fields(vertex: Vertex) -> set[str]:
+def minted_key_properties(vertex: Vertex) -> set[str]:
     """Key properties minted or derived by graflo, never read from a document.
 
     Empty for ``natural`` identity; the synthetic key of an ``assigned``,
@@ -120,16 +120,16 @@ def minted_key_fields(vertex: Vertex) -> set[str]:
     """
     if vertex.identity_mode == "natural":
         return set()
-    return set(vertex.identity) - set(vertex.digest_source_fields)
+    return set(vertex.identity) - set(vertex.digest_source_properties)
 
 
-def extractable_properties(vertex: Vertex) -> list[Field]:
+def extractable_properties(vertex: Vertex) -> list[Property]:
     """The vertex's properties a document can supply, in declared order.
 
-    Minted key fields, derived fields and reserved fields are left out: no text
+    Minted key fields, derived properties and reserved properties are left out: no text
     supplies them, and core overwrites a stated derived value.
     """
-    minted = minted_key_fields(vertex)
+    minted = minted_key_properties(vertex)
     return [
         field
         for field in vertex.properties
@@ -137,15 +137,15 @@ def extractable_properties(vertex: Vertex) -> list[Field]:
     ]
 
 
-def extractable_edge_properties(edge: Edge) -> list[Field]:
-    """The edge's properties a document can supply: all but reserved fields."""
+def extractable_edge_properties(edge: Edge) -> list[Property]:
+    """The edge's properties a document can supply: all but reserved properties."""
     return [field for field in edge.properties if not field.reserved]
 
 
-def key_fields(vertex: Vertex) -> list[str]:
+def key_properties(vertex: Vertex) -> list[str]:
     """The fields a text states to identify the vertex, in identity order, no repeats.
 
-    The primary identity first (each funnel branch in turn; a derived field
+    The primary identity first (each funnel branch in turn; a derived property
     named by its source, as in :func:`identity_label`), then each secondary
     identity. Empty for ``assigned`` and ``none``.
     """
@@ -176,7 +176,7 @@ def identity_label(vertex: Vertex) -> str:
             ", ".join(branch.fields) for branch in vertex.identity_funnel.branches
         )
         return f"hash(first of: {branches})"
-    # A derived field is named by its source, the field a text states.
+    # A derived property is named by its source, the field a text states.
     if mode == "hash":
         return f"hash({', '.join(derived_sources(vertex, vertex.hash_identity_properties))})"
     return ", ".join(derived_sources(vertex, vertex.identity))
@@ -194,13 +194,15 @@ def edge_name(edge: Edge) -> str:
 
 
 def vertex_text(vertex: Vertex) -> str:
-    """Render a vertex: name, description, anchors, typed fields, identity."""
+    """Render a vertex: name, description, anchors, typed properties, identity."""
     parts = [f"Vertex | name: {vertex.name}"]
     description = _clean(vertex.description)
     if description:
         parts.append(f'description: "{description}"')
     parts.extend(_semantic_parts(vertex.semantics))
-    fields = ", ".join(field_label(field) for field in extractable_properties(vertex))
+    fields = ", ".join(
+        property_label(field) for field in extractable_properties(vertex)
+    )
     parts.append(f"fields: {fields or 'none'}")
     parts.append(f"identity: {identity_label(vertex)}")
     for secondary in vertex.secondary_identities:
@@ -224,17 +226,17 @@ def edge_text(edge: Edge) -> str:
     properties = extractable_edge_properties(edge)
     if properties:
         parts.append(
-            f"properties: {', '.join(field_label(field) for field in properties)}"
+            f"properties: {', '.join(property_label(field) for field in properties)}"
         )
     return " | ".join(parts)
 
 
-def field_text(field: Field, owner: str) -> str:
+def property_text(field: Property, owner: str) -> str:
     """Render a property of *owner* (a vertex name, or an edge pattern)."""
     parts = [f"Property | name: {field.name}", f"of: {owner}"]
     if field.type is not None:
-        parts.append(f"type: {format_field_type_label(field)}")
-    unit = field_unit(field)
+        parts.append(f"type: {format_property_type_label(field)}")
+    unit = property_unit(field)
     if unit:
         parts.append(f"unit: {unit}")
     description = _clean(field.description)
@@ -245,7 +247,7 @@ def field_text(field: Field, owner: str) -> str:
 
 
 def _property_rows(
-    fields: list[Field],
+    fields: list[Property],
     owner: str,
     *,
     vertex: str | None = None,
@@ -259,8 +261,8 @@ def _property_rows(
             edge_id=edge_id,
             terms=_terms(field.name, field.semantics),
             anchors=_anchors(field.semantics),
-            unit=field_unit(field),
-            text=field_text(field, owner),
+            unit=property_unit(field),
+            text=property_text(field, owner),
         )
 
 
@@ -269,7 +271,7 @@ def iter_elements(schema: Schema, *, properties: bool = True) -> Iterator[Elemen
 
     Vertices by name, then edges by ``(source, target, relation)``; with
     *properties*, each owner's property rows follow it in declared order.
-    Minted key properties (:func:`minted_key_fields`) are left out throughout.
+    Minted key properties (:func:`minted_key_properties`) are left out throughout.
     """
     core = schema.core_schema
     for vertex in sorted(core.vertex_config.vertices, key=lambda v: v.name):

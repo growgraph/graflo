@@ -248,7 +248,7 @@ def test_neo4j_paths(neo4j: tuple[Neo4jConnection, list[str]]) -> None:
     conn, sent = neo4j
     conn.fetch_docs(LABEL, filters=["==", "x", "key"], return_keys=[FIELD])
     conn.upsert_docs_batch([{"key": "a"}], LABEL, [FIELD])
-    conn.upsert_docs_batch([{"key": "a"}], LABEL, [FIELD], union_fields=[FIELD])
+    conn.upsert_docs_batch([{"key": "a"}], LABEL, [FIELD], union_properties=[FIELD])
     for merge in ((), (FIELD,)):
         conn.insert_edges_batch(
             [[{"key": "a"}, {"key": "b"}, {FIELD: 1}]],
@@ -441,7 +441,7 @@ def test_falkordb_paths() -> None:
 
     conn.fetch_docs(LABEL, filters=["==", "x", "key"], return_keys=[FIELD])
     conn.upsert_docs_batch([{"key": "a"}], LABEL, ["key"])
-    conn.upsert_docs_batch([{"key": "a"}], LABEL, ["key"], union_fields=[FIELD])
+    conn.upsert_docs_batch([{"key": "a"}], LABEL, ["key"], union_properties=[FIELD])
     for merge in ((), ("since",)):
         conn.insert_edges_batch(
             [[{"key": "a"}, {"key": "b"}, {"since": 1}]],

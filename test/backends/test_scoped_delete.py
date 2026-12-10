@@ -10,7 +10,7 @@ from graflo.architecture.contract.ingestion import IngestionModel
 from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.edge import Edge, EdgeConfig
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
 from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.connections.onto import Neo4jConfig
 from graflo.db.conn import ConnectionCapability
@@ -106,11 +106,14 @@ def _schema() -> Schema:
                 vertices=[
                     Vertex(
                         name="account",
-                        properties=[Field(name="aid"), Field(name="installation")],
+                        properties=[
+                            Property(name="aid"),
+                            Property(name="installation"),
+                        ],
                         identity=["aid"],
                     ),
                     Vertex(
-                        name="zone", properties=[Field(name="zid")], identity=["zid"]
+                        name="zone", properties=[Property(name="zid")], identity=["zid"]
                     ),
                 ]
             ),
@@ -120,7 +123,7 @@ def _schema() -> Schema:
                         source="account",
                         target="zone",
                         relation="holds",
-                        properties=[Field(name="installation")],
+                        properties=[Property(name="installation")],
                     )
                 ]
             ),
@@ -190,7 +193,7 @@ def test_edges_go_first_under_their_stored_names(recorded: _Recorder) -> None:
 
 
 def test_a_type_without_the_field_is_refused(recorded: _Recorder) -> None:
-    with pytest.raises(ValueError, match="declares no field"):
+    with pytest.raises(ValueError, match="declares no property"):
         _writer().delete_scoped(NEO4J, "installation", "T1", vertices=["zone"])
     assert recorded.calls == []
 

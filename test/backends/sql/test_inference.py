@@ -179,7 +179,7 @@ def test_a_full_manifest_is_inferred(sqlite_provider) -> None:
 
     vertex_config = schema.core_schema.vertex_config
     assert {v.name for v in vertex_config.vertices} == {"author", "field"}
-    assert vertex_config.identity_fields("author") == ["id"]
+    assert vertex_config.identity_properties("author") == ["id"]
 
     fields = {f.name: f.type for f in vertex_config.vertices[0].properties}
     assert str(fields["hindex"]) == "INT", "declared INTEGER should not degrade"

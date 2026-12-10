@@ -496,7 +496,7 @@ def test_re_keying_onto_a_field_conflicts_with_removing_it() -> None:
     merged, result = merge_three_way(base, rekeyed, trimmed)
 
     assert merged is None
-    assert footprint.field_slot("person", "email") in {
+    assert footprint.property_slot("person", "email") in {
         tuple(c.slot) for c in result.conflicts
     }
 
@@ -669,7 +669,7 @@ def test_slot_values_for_the_edge_addressed_ops() -> None:
         ops_module.SetEdgeSemanticsOp(edges=[KNOWS], semantics={"iri": "x:y"})
     ) == {(*edge, "semantics")}
     assert op_slots(
-        ops_module.ChangeFieldTypesOp(
+        ops_module.ChangePropertyTypesOp(
             vertices={"person": {"age": {"type": "INT"}}},
             edges={"knows": {"since": {"type": "INT"}}},
         )
@@ -678,7 +678,7 @@ def test_slot_values_for_the_edge_addressed_ops() -> None:
         (*relation, "field", "since", "type"),
     }
     assert op_slots(
-        ops_module.SetFieldSemanticsOp(
+        ops_module.SetPropertySemanticsOp(
             targets=[{"vertex": "person", "field": "age", "semantics": {"iri": "x:y"}}]
         )
     ) == {("vertex", "person", "field", "age", "semantics")}
@@ -1053,7 +1053,7 @@ def test_two_branches_retyping_one_field_conflict() -> None:
     """A field's type is its own slot, so two branches retyping it must collide.
 
     A regression guard rather than a fix: ``op_slots`` already narrows
-    ``ChangeFieldTypesOp`` to ``(vertex, field, "type")``. It is asserted here
+    ``ChangePropertyTypesOp`` to ``(vertex, field, "type")``. It is asserted here
     because the field-merge policy now refuses this disagreement everywhere
     else, and the three-way plane must keep refusing it too.
     """
@@ -1188,7 +1188,7 @@ def test_a_resource_reads_the_fields_it_maps() -> None:
         ]
     )
 
-    assert footprint.field_slot("person", "email") in op_reads(op)
+    assert footprint.property_slot("person", "email") in op_reads(op)
 
 
 def test_adding_a_resource_conflicts_with_removing_a_field_it_maps() -> None:
@@ -1205,7 +1205,7 @@ def test_adding_a_resource_conflicts_with_removing_a_field_it_maps() -> None:
     merged, result = merge_three_way(base, added, trimmed)
 
     assert merged is None
-    assert footprint.field_slot("person", "email") in {
+    assert footprint.property_slot("person", "email") in {
         tuple(c.slot) for c in result.conflicts
     }
 
@@ -1657,7 +1657,9 @@ def test_a_conflict_on_a_named_slot_marks_nothing_cascaded() -> None:
     )
     right = _applied(
         base,
-        ops_module.ChangeFieldTypesOp(vertices={"person": {"name": {"type": "INT"}}}),
+        ops_module.ChangePropertyTypesOp(
+            vertices={"person": {"name": {"type": "INT"}}}
+        ),
     )
 
     _merged, result = merge_three_way(base, left, right)
@@ -1734,12 +1736,14 @@ def test_an_op_held_by_two_conflicts_follows_both_decisions() -> None:
     )
     left = _applied(
         base,
-        ops_module.ChangeFieldTypesOp(vertices={"order": {"name": {"type": "STRING"}}}),
+        ops_module.ChangePropertyTypesOp(
+            vertices={"order": {"name": {"type": "STRING"}}}
+        ),
         ops_module.RemoveVerticesOp(names=["city"]),
     )
     right = _applied(
         base,
-        ops_module.ChangeFieldTypesOp(
+        ops_module.ChangePropertyTypesOp(
             vertices={
                 "order": {"name": {"type": "INT"}},
                 "city": {"name": {"type": "INT"}},

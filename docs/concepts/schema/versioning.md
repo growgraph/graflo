@@ -17,7 +17,7 @@ described on [Merging manifests](merging_manifests.md).
 History moves forward, like a git log, not like a migration script with an
 `upgrade()` and a `downgrade()` for every step. A reversible pair per step is
 not possible here: `merge_vertices` discards which source each property came
-from, `change_field_types` discards the previous type, `sanitize` overwrites the
+from, `change_property_types` discards the previous type, `sanitize` overwrites the
 storage names it replaces, and `project_manifest` drops material outright. A
 `downgrade` that produces a different manifest from the one you started with is
 worse than none. So going back means replaying from an earlier version.
@@ -182,7 +182,7 @@ reason. Checking out the parent commit is always exact.
 | Reversible | Irreversible |
 |---|---|
 | add and remove: vertices, edges, vertex and edge properties, indexes | `merge_vertices`, `merge_edges` |
-| rename: vertices, relations, resources, properties; `canonicalize` that only renames | `change_field_types`, `canonicalize` that merges |
+| rename: vertices, relations, resources, properties; `canonicalize` that only renames | `change_property_types`, `canonicalize` that merges |
 | `set_edge_directed`, `retarget_edges`, `add_inverse_edges`, `set_native_inverses`, `set_inverse_emission`; `declare_edge_inverses` and `retract_edge_inverses` | `sanitize`, `project_manifest` |
 | `replace_identity` (with `retire: keep`), secondary identities, `replace_edge_identities` | `add_resource_transforms`, `ensure_extracted_fields`, `merge_manifests` |
 | add, remove and replace resources; `set_bindings`, `set_db_profile`; grounding, superclasses, superproperties and descriptions | |
@@ -314,12 +314,12 @@ apply. So an op also has a read set (`op_reads`):
 |---|---|
 | `add_edges`, `retarget_edges`, and every op addressed by edge triple | the endpoint types (old and new, for a retarget) |
 | ops addressed by relation: edge properties, `remove_edges`, `rename_relations`, `merge_edges`, the inverse ops | the types that relation connects in the base, or, after a rename on the op's own side, the types the renamed relation connects; the op names only the relation |
-| the relation-wide forms of the edge property ops and of `change_field_types` | also the relation's edge set (`relation/feeds/edges`): they reach every edge the relation has when they run |
+| the relation-wide forms of the edge property ops and of `change_property_types` | also the relation's edge set (`relation/feeds/edges`): they reach every edge the relation has when they run |
 | `replace_identity`, `add_secondary_identities` | the fields they key on, and those fields' types |
 | `add_vertex_indexes`; edge index and identity ops | the fields they index or key on |
 | `add_resources`, `replace_resources` | the types the pipeline names, the relations its edge steps write, and the properties it maps from a named column (a vertex step's `from`, a router's `vertex_from_map`); not a property a step fills under its own name |
 | `set_edge_directed`, `declare_edge_inverses` | also the edge set of each relation they name |
-| `set_field_semantics`, `set_field_descriptions` on an edge property | the property they address |
+| `set_property_semantics`, `set_property_descriptions` on an edge property | the property they address |
 | `set_db_profile` | every type, property, edge and relation its profile names |
 | the index ops, `set_native_inverses`, the identity ops | also the database profile (`db_profile`), which `set_db_profile` and `sanitize` replace or rewrite whole |
 | `set_bindings` | the resources it wires |
@@ -404,11 +404,11 @@ order carries meaning:
 - `IdentityFunnel.branches`: branch order is the key's fallback order;
 - secondary identities named automatically (`secondary_0`, `secondary_1`), by
   position;
-- `Vertex`, `Edge` and `Field` descriptions, joined in side order.
+- `Vertex`, `Edge` and `Property` descriptions, joined in side order.
 
 Where a value is a claim rather than an order, the union refuses instead of
 choosing a side: two declared `db_flavor` values raise, a disputed `iri` is
-cleared, and conflicting storage names, field types and units raise.
+cleared, and conflicting storage names, property types and units raise.
 
 ### A union is recorded too
 

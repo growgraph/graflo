@@ -18,11 +18,11 @@ from graflo.architecture.schema.edge import (
 )
 from graflo.architecture.schema.hierarchy import Hierarchy, spliced_superproperties
 from graflo.architecture.schema.vertex import (
-    Field,
-    FieldMergeConflict,
+    Property,
+    PropertyMergeConflict,
     SuperClass,
-    format_field_type_label,
-    merge_fields,
+    format_property_type_label,
+    merge_properties,
 )
 
 from .. import ops
@@ -443,15 +443,6 @@ def _describe_merge_impact(
     advisories: list[str] = []
     schema = manifest.graph_schema
     if schema is not None:
-        vertex_config = schema.core_schema.vertex_config
-        if merged in vertex_config.vertex_set:
-            identity = list(vertex_config[merged].identity)
-            if len(identity) > 1:
-                advisories.append(
-                    f"merged identity for {merged!r} is the union {identity}; if no "
-                    "source document carries all of these, observations will not "
-                    "collide and the types merge without the entities merging"
-                )
         pairs: dict[tuple[str, str], list[str | None]] = {}
         for edge in schema.core_schema.edge_config.edges:
             pairs.setdefault((edge.source, edge.target), []).append(edge.relation)
@@ -498,7 +489,7 @@ def _refuse_folding_renames(
 
 
 def _refuse_redeclaration(
-    prior: Field, incoming: Field, *, owner: str, subject_owner: str
+    prior: Property, incoming: Property, *, owner: str, subject_owner: str
 ) -> None:
     """Accept an addition that restates an existing property, refuse one that changes it.
 
@@ -508,23 +499,23 @@ def _refuse_redeclaration(
     also *retype* or *reground* an existing property would need a second op to
     restore the old value, so the inverse would silently stop reconstructing the
     pre-state -- a worse failure than the silent skip this replaces, because it
-    corrupts revert rather than one apply. Retyping is ``change_field_types``,
-    regrounding ``set_field_semantics`` and rewording ``set_field_descriptions``;
+    corrupts revert rather than one apply. Retyping is ``change_property_types``,
+    regrounding ``set_property_semantics`` and rewording ``set_property_descriptions``;
     each is inverted properly.
 
     A bare name over an existing property stays a no-op: it declares nothing the
     property does not already say.
     """
     try:
-        merged = merge_fields(prior, incoming, owner=owner)
-    except FieldMergeConflict as conflict:
+        merged = merge_properties(prior, incoming, owner=owner)
+    except PropertyMergeConflict as conflict:
         # Re-raised in the caller's vocabulary: the author wrote an addition,
         # not a merge, so "retype one side before merging" names a step they
         # never took.
         raise OpRefusal(
             f"add_properties: {owner} already declares property {prior.name!r} as "
-            f"{format_field_type_label(prior)}, which the addition contradicts "
-            f"({conflict.reason}). Use change_field_types to retype it.",
+            f"{format_property_type_label(prior)}, which the addition contradicts "
+            f"({conflict.reason}). Use change_property_types to retype it.",
             check="definition-conflict",
             subjects=(prop_subject(subject_owner, prior.name),),
         ) from None
@@ -532,9 +523,9 @@ def _refuse_redeclaration(
         return
     raise OpRefusal(
         f"add_properties: {owner} already declares property {prior.name!r} as "
-        f"{format_field_type_label(prior)}; the addition would change it to "
-        f"{format_field_type_label(incoming)}. Use change_field_types to retype "
-        "it, set_field_semantics to reground it and set_field_descriptions to "
+        f"{format_property_type_label(prior)}; the addition would change it to "
+        f"{format_property_type_label(incoming)}. Use change_property_types to retype "
+        "it, set_property_semantics to reground it and set_property_descriptions to "
         "reword it.",
         check="definition-conflict",
         subjects=(prop_subject(subject_owner, prior.name),),

@@ -9,7 +9,7 @@ duplicate and two versions of a graph agree on it. Two records with the same
 keyed vertices and the same blank fields give one vertex; editing a field the
 key covers gives a new one.
 
-A blank document that carries a value in its identity field keeps it.
+A blank document that carries a value in its identity property keeps it.
 """
 
 from __future__ import annotations
@@ -72,7 +72,7 @@ def record_neighbours(
     for name, by_location in acc_vertex.items():
         if vertex_config.is_blank(name):
             continue
-        fields = vertex_config.identity_fields(name)
+        fields = vertex_config.identity_properties(name)
         for reps in by_location.values():
             for rep in reps:
                 if rep.find is not None:
@@ -100,7 +100,7 @@ def ensure_blank_identities_in_acc_vertex(
     for name, by_location in acc_vertex.items():
         if not by_location or not vertex_config.is_blank(name):
             continue
-        fields = vertex_config.identity_fields(name)
+        fields = vertex_config.identity_properties(name)
         field = fields[0] if fields else "id"
         for location, reps in by_location.items():
             for rep in reps:

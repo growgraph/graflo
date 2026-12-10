@@ -13,7 +13,7 @@ from graflo.architecture.schema.context.element_text import (
     extractable_properties,
     identity_label,
 )
-from graflo.architecture.schema.derive import derive_fields, value_keys, value_parts
+from graflo.architecture.schema.derive import derive_properties, value_keys, value_parts
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.identity_digest import (
     compute_hash_identity,
@@ -21,11 +21,11 @@ from graflo.architecture.schema.identity_digest import (
 )
 from graflo.architecture.schema.key_contract import key_contract, primary_identity
 from graflo.architecture.schema.vertex import (
-    Field,
-    FieldMergeConflict,
+    Property,
+    PropertyMergeConflict,
     Vertex,
     VertexConfig,
-    merge_fields,
+    merge_properties,
 )
 from graflo.hq.identify import identify
 from graflo.rdf import ManifestRdfDeserializer, ManifestRdfSerializer
@@ -49,8 +49,8 @@ WORDS: dict[str, Any] = {
 }
 
 
-def _field(name: str = "f", **kwargs: Any) -> Field:
-    return Field.model_validate({"name": name, **kwargs})
+def _property(name: str = "f", **kwargs: Any) -> Property:
+    return Property.model_validate({"name": name, **kwargs})
 
 
 def _unit() -> Vertex:
@@ -93,10 +93,10 @@ def _alias() -> Vertex:
 
 
 def test_a_field_without_match_or_derived_dumps_as_before():
-    assert Field(name="f").model_dump() == Field(name="f").model_dump(
+    assert Property(name="f").model_dump() == Property(name="f").model_dump(
         exclude={"match", "derived"}
     )
-    assert "match" not in Field(name="f").model_dump()
+    assert "match" not in Property(name="f").model_dump()
 
 
 @pytest.mark.parametrize(
@@ -111,7 +111,7 @@ def test_a_field_without_match_or_derived_dumps_as_before():
 )
 def test_a_match_states_its_structure_completely(declaration, message):
     with pytest.raises(ValidationError, match=message):
-        _field(match=declaration)
+        _property(match=declaration)
 
 
 @pytest.mark.parametrize(
@@ -134,7 +134,7 @@ def test_a_match_states_its_structure_completely(declaration, message):
 )
 def test_a_derived_field_is_computed_never_compared_or_stamped(field, message):
     with pytest.raises(ValidationError, match=message):
-        _field(**field)
+        _property(**field)
 
 
 @pytest.mark.parametrize(
@@ -180,7 +180,7 @@ def test_a_derived_field_reads_a_plain_field_that_says_how(properties, message):
 
 
 def test_an_edge_field_declares_neither():
-    with pytest.raises(ValidationError, match="vertex field declarations"):
+    with pytest.raises(ValidationError, match="vertex property declarations"):
         Edge.model_validate(
             {
                 "source": "a",
@@ -191,10 +191,14 @@ def test_an_edge_field_declares_neither():
 
 
 def test_a_merge_carries_one_sides_declaration_and_refuses_two():
-    plain, declared = _field(name="site"), _field(name="site", match=SITE)
-    assert merge_fields(plain, declared, owner="vertex 'Unit'").match == declared.match
-    with pytest.raises(FieldMergeConflict, match="match"):
-        merge_fields(declared, _field(name="site", match=LABEL), owner="vertex 'Unit'")
+    plain, declared = _property(name="site"), _property(name="site", match=SITE)
+    assert (
+        merge_properties(plain, declared, owner="vertex 'Unit'").match == declared.match
+    )
+    with pytest.raises(PropertyMergeConflict, match="match"):
+        merge_properties(
+            declared, _property(name="site", match=LABEL), owner="vertex 'Unit'"
+        )
 
 
 # -- parts and keys -----------------------------------------------------------
@@ -220,11 +224,11 @@ def test_a_merge_carries_one_sides_declaration_and_refuses_two():
     ],
 )
 def test_keys_are_the_runs_that_keep_the_general_end(match, value, keys):
-    assert value_keys(_field(match=match), value) == keys
+    assert value_keys(_property(match=match), value) == keys
 
 
 def test_elided_keys_keep_parts_in_order_and_the_last_kept_one_whole():
-    keys = value_keys(_field(match=ELIDED), "Northfield, East depot, bay 3")
+    keys = value_keys(_property(match=ELIDED), "Northfield, East depot, bay 3")
     assert keys[0] == "northfield east depot bay 3"
     assert {
         "northfield",
@@ -245,17 +249,19 @@ def test_elided_keys_keep_parts_in_order_and_the_last_kept_one_whole():
 
 
 def test_without_a_normalizer_parts_are_kept_as_written():
-    field = _field(match={"parts": {"split": ["/"], "order": "general_first"}})
+    field = _property(match={"parts": {"split": ["/"], "order": "general_first"}})
     assert value_parts(field, "Lab/ Bay 3") == ["Lab", "Bay 3"]
 
 
 def test_derivation_overwrites_a_stated_value_and_drops_one_without_its_source():
     unit = _unit()
-    assert derive_fields(unit, {"site": "Berlin, hall 2", "site_keys": ["x"]}) == {
+    assert derive_properties(unit, {"site": "Berlin, hall 2", "site_keys": ["x"]}) == {
         "site": "Berlin, hall 2",
         "site_keys": ["berlin", "berlin hall 2"],
     }
-    assert derive_fields(unit, {"serial": "S", "site_keys": ["x"]}) == {"serial": "S"}
+    assert derive_properties(unit, {"serial": "S", "site_keys": ["x"]}) == {
+        "serial": "S"
+    }
 
 
 # -- comparison ---------------------------------------------------------------
@@ -296,16 +302,16 @@ def test_derivation_overwrites_a_stated_value_and_drops_one_without_its_source()
     ],
 )
 def test_a_level_follows_the_declared_structure(match, stated, stored, keyed, level):
-    field = _field(match=match) if match is not None else _field()
+    field = _property(match=match) if match is not None else _property()
     assert compare_value(field, stated, stored, keyed=keyed) == level
 
 
 def test_a_list_takes_its_best_members_level():
-    field = _field(type="LIST", item_type="STRING", match=SITE)
+    field = _property(type="LIST", item_type="STRING", match=SITE)
     assert compare_value(field, "Berlin", ["Lyon", "Berlin, hall 2"], keyed=False) == (
         "compatible"
     )
-    assert not is_exclusive(_field(type="LIST", item_type="STRING"), keyed=True)
+    assert not is_exclusive(_property(type="LIST", item_type="STRING"), keyed=True)
 
 
 # -- derived identity -----------------------------------------------------------
@@ -339,7 +345,7 @@ def test_a_cast_alias_stating_only_its_label_is_identified():
     assert found.outcome == "identified"
     contract = key_contract(alias)
     assert found.identity == primary_identity(
-        alias, contract, derive_fields(alias, {"label": "berlin  PUMP"})
+        alias, contract, derive_properties(alias, {"label": "berlin  PUMP"})
     )
 
 

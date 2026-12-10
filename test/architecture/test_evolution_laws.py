@@ -171,7 +171,7 @@ KINDS = [
     "add_vertex_properties",
     "remove_vertex_properties",
     "rename_vertex_properties",
-    "change_field_types",
+    "change_property_types",
     "set_vertex_descriptions",
     "set_vertex_subclass_of",
     "add_edges",
@@ -186,7 +186,7 @@ KINDS = [
     "add_edge_properties:edge",
     "remove_edge_properties:edge",
     "rename_edge_properties:edge",
-    "change_field_types:edge",
+    "change_property_types:edge",
     # ingestion
     "add_resources",
     "remove_resources",
@@ -215,10 +215,10 @@ KINDS = [
     # semantics, profile, bindings
     "set_vertex_semantics",
     "set_edge_semantics",
-    "set_field_semantics",
-    "set_field_semantics:edge",
-    "set_field_descriptions",
-    "set_field_descriptions:edge",
+    "set_property_semantics",
+    "set_property_semantics:edge",
+    "set_property_descriptions",
+    "set_property_descriptions:edge",
     "set_bindings",
     "set_db_profile",
     "sanitize",
@@ -300,7 +300,7 @@ def _vertices(draw: st.DrawFn, name: str, extras: bool) -> dict[str, Any]:
 def _profiles(
     draw: st.DrawFn,
     fields: dict[str, list[str]],
-    edge_fields: dict[Triple, list[str]],
+    edge_properties: dict[Triple, list[str]],
     native: list[str],
     flavor: str | None = None,
 ) -> dict[str, Any]:
@@ -319,7 +319,7 @@ def _profiles(
     if indexable and draw(st.booleans()):
         vertex, field = draw(st.sampled_from(indexable))
         defaults["vertices"] = {vertex: {field: "x"}}
-    weighted = [(e, f) for e, names in edge_fields.items() for f in names]
+    weighted = [(e, f) for e, names in edge_properties.items() for f in names]
     if weighted and draw(st.booleans()):
         edge, field = draw(st.sampled_from(weighted))
         profile["edge_specs"] = [{**_selector(edge), "indexes": [{"fields": [field]}]}]
@@ -341,7 +341,7 @@ def _pipelines(
     emitting: set[str],
     tagged: bool,
     fields: dict[str, list[str]],
-    edge_fields: dict[Triple, list[str]],
+    edge_properties: dict[Triple, list[str]],
     keys: dict[str, str],
 ) -> list[dict[str, Any]]:
     """A small pipeline over *vertices* and the *edges* between what it produces.
@@ -349,7 +349,7 @@ def _pipelines(
     Vertex steps, sometimes projecting, mapping document keys onto *fields* or
     found by a lookup key from *keys*; sometimes a router, bounded or open to
     every declared class; the registry transform; edge steps, sometimes with
-    properties from *edge_fields*, a relation read through a map, an endpoint
+    properties from *edge_properties*, a relation read through a map, an endpoint
     selector, or mirrored into an inverse where *emitting* has one, or one
     step holding its edges as links; and a
     nested level -- so every place a step names a class, a field, a relation
@@ -408,7 +408,7 @@ def _pipelines(
                 del edge["relation"]
                 edge["relation_field"] = "rel"
                 edge["relation_map"] = {"R": relation}
-            fields_on = edge_fields[(source, target, relation)]
+            fields_on = edge_properties[(source, target, relation)]
             if not linked and fields_on and draw(st.booleans()):
                 edge["properties"] = [draw(st.sampled_from(fields_on))]
             if source in keys and draw(st.booleans()):
@@ -677,7 +677,7 @@ def _payloads(manifest: GraphManifest) -> Payloads:
     """A payload strategy for each op kind that has something to address here.
 
     Mostly well-addressed, deliberately not always applicable: removing an
-    identity field, renaming onto a name already taken, removing the last
+    identity property, renaming onto a name already taken, removing the last
     vertex, a resource the manifest does not have, a pair nothing declared are
     all drawn, because the laws are about refusals as much as about results.
     """
@@ -729,11 +729,11 @@ def _element_payloads(manifest: GraphManifest) -> Payloads:
     out["rename_vertex_properties"] = st.tuples(vertex, field, field).map(
         lambda t: {"op": "rename_vertex_properties", "renames": {t[0]: {t[1]: t[2]}}}
     )
-    out["change_field_types"] = st.tuples(
+    out["change_property_types"] = st.tuples(
         vertex, st.sampled_from(["STRING", "INT"])
     ).map(
         lambda t: {
-            "op": "change_field_types",
+            "op": "change_property_types",
             "vertices": {t[0]: {fields[t[0]][-1]: {"type": t[1]}}},
         }
     )
@@ -848,11 +848,11 @@ def _element_payloads(manifest: GraphManifest) -> Payloads:
             "per_edge": _on(t[0], renames={t[1]: t[2]}),
         }
     )
-    out["change_field_types:edge"] = st.tuples(
+    out["change_property_types:edge"] = st.tuples(
         edge, edge_field, st.sampled_from(["STRING", "INT"])
     ).map(
         lambda t: {
-            "op": "change_field_types",
+            "op": "change_property_types",
             "per_edge": _on(t[0], fields={t[1]: {"type": t[2]}}),
         }
     )
@@ -892,7 +892,7 @@ class _View:
             for e in core.edge_config.edges
             if e.relation is not None
         ]
-        self.edge_fields: dict[Triple, list[str]] = {
+        self.edge_properties: dict[Triple, list[str]] = {
             (e.source, e.target, e.relation): [f.name for f in e.properties]
             for e in core.edge_config.edges
             if e.relation is not None
@@ -959,7 +959,7 @@ def _ingestion_payloads(view: _View) -> Payloads:
         _emitting(view.edges, view.pairs),
         True,
         view.fields,
-        view.edge_fields,
+        view.edge_properties,
         view.keys,
     )
     # Whether the op registers the transform its steps may name: when it does
@@ -1181,7 +1181,7 @@ def _semantics_payloads(view: _View) -> Payloads:
         ).map(lambda b: {"op": "set_bindings", "bindings": b}),
         "set_db_profile": _profiles(
             view.fields,
-            view.edge_fields,
+            view.edge_properties,
             [r for r in view.relations if r in view.pairs],
         ).map(lambda p: {"op": "set_db_profile", "profile": p}),
         "sanitize": st.tuples(
@@ -1207,15 +1207,15 @@ def _semantics_payloads(view: _View) -> Payloads:
                 st.just(v), st.sampled_from([*view.fields[v], *FIELD_POOL])
             )
         )
-        out["set_field_semantics"] = st.tuples(property_of, unit).map(
+        out["set_property_semantics"] = st.tuples(property_of, unit).map(
             lambda t: {
-                "op": "set_field_semantics",
+                "op": "set_property_semantics",
                 "targets": [{"vertex": t[0][0], "field": t[0][1], "semantics": t[1]}],
             }
         )
-        out["set_field_descriptions"] = st.tuples(property_of, wording).map(
+        out["set_property_descriptions"] = st.tuples(property_of, wording).map(
             lambda t: {
-                "op": "set_field_descriptions",
+                "op": "set_property_descriptions",
                 "targets": [{"vertex": t[0][0], "field": t[0][1], "description": t[1]}],
             }
         )
@@ -1230,19 +1230,19 @@ def _semantics_payloads(view: _View) -> Payloads:
                 "semantics": t[1],
             }
         )
-        out["set_field_semantics:edge"] = st.tuples(
+        out["set_property_semantics:edge"] = st.tuples(
             edge, st.sampled_from(EDGE_FIELD_POOL), unit
         ).map(
             lambda t: {
-                "op": "set_field_semantics",
+                "op": "set_property_semantics",
                 "targets": [{**_selector(t[0]), "field": t[1], "semantics": t[2]}],
             }
         )
-        out["set_field_descriptions:edge"] = st.tuples(
+        out["set_property_descriptions:edge"] = st.tuples(
             edge, st.sampled_from(EDGE_FIELD_POOL), wording
         ).map(
             lambda t: {
-                "op": "set_field_descriptions",
+                "op": "set_property_descriptions",
                 "targets": [{**_selector(t[0]), "field": t[1], "description": t[2]}],
             }
         )
@@ -1990,11 +1990,13 @@ def test_a_pinned_diff_replays_to_its_target(case) -> None:
     _diff_replays(GraphManifest.from_dict(base), GraphManifest.from_dict(target))
 
 
-def _keyed(key_fields: list[str] | None, *steps: dict[str, Any]) -> GraphManifest:
-    """``person`` with a lookup key ``email_key`` on *key_fields*, read by *steps*."""
+def _keyed(key_properties: list[str] | None, *steps: dict[str, Any]) -> GraphManifest:
+    """``person`` with a lookup key ``email_key`` on *key_properties*, read by *steps*."""
     person = _type("person", "email", "phone")
-    if key_fields is not None:
-        person["secondary_identities"] = [{"name": "email_key", "fields": key_fields}]
+    if key_properties is not None:
+        person["secondary_identities"] = [
+            {"name": "email_key", "fields": key_properties}
+        ]
     return GraphManifest.from_dict(
         _doc(
             _ingesting(("intake", list(steps))),
@@ -2279,7 +2281,7 @@ GROUNDING_BESIDE_ITS_PROPERTY = (
     op_from_dict({"op": "add_edge_properties", "additions": {"knows": ["weight"]}}),
     op_from_dict(
         {
-            "op": "set_field_semantics",
+            "op": "set_property_semantics",
             "targets": [{**_edge("person", "person", "knows"), "field": "weight"}],
         }
     ),
@@ -2882,7 +2884,10 @@ def _describe_vertex(vertex: str, text: str) -> dict[str, Any]:
 
 
 def _retype(vertex: str, field: str, type_: str) -> dict[str, Any]:
-    return {"op": "change_field_types", "vertices": {vertex: {field: {"type": type_}}}}
+    return {
+        "op": "change_property_types",
+        "vertices": {vertex: {field: {"type": type_}}},
+    }
 
 
 def _triple(edge: tuple[str, str, str]) -> dict[str, str]:

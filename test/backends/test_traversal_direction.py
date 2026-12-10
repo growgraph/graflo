@@ -79,9 +79,9 @@ class _TigerGraphLike:
         self.calls: list[dict[str, Any]] = []
 
     def vertex_address(
-        self, doc: dict[str, Any], identity_fields: Sequence[str]
+        self, doc: dict[str, Any], identity_properties: Sequence[str]
     ) -> str | None:
-        for field in identity_fields:
+        for field in identity_properties:
             if doc.get(field) is not None:
                 return str(doc[field])
         return None

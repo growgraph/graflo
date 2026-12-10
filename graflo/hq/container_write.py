@@ -127,8 +127,8 @@ def _resolve_pending(
             db.check_guard_coverage(schema, guard)
         for (edge_id, source_match, target_match), edges in groups.items():
             source, target = edge_id[0], edge_id[1]
-            source_identity = list(vertex_config.identity_fields(source))
-            target_identity = list(vertex_config.identity_fields(target))
+            source_identity = list(vertex_config.identity_properties(source))
+            target_identity = list(vertex_config.identity_properties(target))
             docs = [
                 (
                     keys.vertex_doc(source, e.source.match or e.source.identity or {}),
@@ -142,14 +142,18 @@ def _resolve_pending(
                 docs,
                 source_class=vertex_config.vertex_dbname(source),
                 target_class=vertex_config.vertex_dbname(target),
-                source_match_fields=keys.vertex_fields(
+                source_match_properties=keys.vertex_properties(
                     source, list(source_match) or source_identity
                 ),
-                target_match_fields=keys.vertex_fields(
+                target_match_properties=keys.vertex_properties(
                     target, list(target_match) or target_identity
                 ),
-                source_identity_fields=keys.vertex_fields(source, source_identity),
-                target_identity_fields=keys.vertex_fields(target, target_identity),
+                source_identity_properties=keys.vertex_properties(
+                    source, source_identity
+                ),
+                target_identity_properties=keys.vertex_properties(
+                    target, target_identity
+                ),
                 resolve_source=bool(source_match),
                 resolve_target=bool(target_match),
                 policy=ambiguity,
@@ -191,9 +195,9 @@ async def write_container(
         recreate_schema: Drop and redefine the schema instead of reusing it.
         ambiguity: What a secondary identity matching several vertices does.
             ``skip`` (the default) drops the edge rather than guess.
-        stamp: Values of the schema's reserved fields, set on everything
+        stamp: Values of the schema's reserved properties, set on everything
             written, pending edges included (``DBWriter.write``). Required when
-            the container holds a type with a reserved field.
+            the container holds a type with a reserved property.
         guard: A trusted read guard every *pending* lookup must pass, so an
             endpoint is never resolved to a vertex the guard hides; refused,
             before anything is written, by a backend without read guards.
@@ -207,7 +211,7 @@ async def write_container(
         ValueError: *container* holds ``attached`` or ``linear`` rows, which
             this write does not carry; refused before anything is written
             rather than dropped.
-        FieldValueError: A value does not fit its field's declared type;
+        PropertyValueError: A value does not fit its field's declared type;
             refused before anything is written. Typed values are written in
             their stored form (:mod:`graflo.architecture.pipeline.runtime.stored_values`).
     """

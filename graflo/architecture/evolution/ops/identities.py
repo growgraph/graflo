@@ -37,7 +37,7 @@ class HashIdentityTarget(ConfigBaseModel):
 
 
 class FunnelIdentityTarget(ConfigBaseModel):
-    """Target an identity funnel: fallback branches digested into ``digest_field``.
+    """Target an identity funnel: fallback branches digested into ``digest_property``.
 
     The general form of :class:`HashIdentityTarget` — a flat hash key is a funnel
     with one branch. Both resolve to identity mode ``hash``.
@@ -48,19 +48,19 @@ class FunnelIdentityTarget(ConfigBaseModel):
         ...,
         description="Ordered fallback branches; the first complete one wins.",
     )
-    digest_field: str = PydanticField(
+    digest_property: str = PydanticField(
         default="id",
         min_length=1,
-        description="Property the digest is stored in; the vertex's identity field.",
+        description="Property the digest is stored in; the vertex's identity property.",
     )
 
     @model_validator(mode="after")
-    def _digest_field_is_no_branch_field(self) -> FunnelIdentityTarget:
-        # The cast drops a digest vertex's identity field from each record, so
+    def _digest_property_is_no_branch_field(self) -> FunnelIdentityTarget:
+        # The cast drops a digest vertex's identity property from each record, so
         # a branch reading the same field could never complete.
-        if self.digest_field in self.funnel.field_names:
+        if self.digest_property in self.funnel.field_names:
             raise ValueError(
-                f"funnel identity: digest_field {self.digest_field!r} is also a "
+                f"funnel identity: digest_property {self.digest_property!r} is also a "
                 "branch field; the digest would replace that branch's input"
             )
         return self
@@ -98,7 +98,7 @@ class IdentityReplacement(ConfigBaseModel):
     retire: Literal["demote", "keep", "drop"] = PydanticField(
         default="demote",
         description=(
-            "What happens to the old identity field-set. ``demote`` turns it into a "
+            "What happens to the old identity property-set. ``demote`` turns it into a "
             "secondary identity (lookup index follows automatically), ``keep`` leaves "
             "the fields as plain properties, ``drop`` removes them. Demotion is "
             "downgraded to ``keep`` when the old identity was synthetic (hash / "
@@ -163,7 +163,7 @@ class AddSecondaryIdentitiesOp(ConfigBaseModel):
     """Declare alternate lookup keys on existing vertices.
 
     Secondary identities are lookup-only: upserts keep using the primary identity.
-    Each declared field-set automatically gains a non-unique index at
+    Each declared property-set automatically gains a non-unique index at
     :meth:`Schema.finish_init`, so this op is how an edge-only source gains a way to
     reference endpoints by a business key without touching the primary identity.
     """

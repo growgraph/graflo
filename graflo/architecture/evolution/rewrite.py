@@ -31,7 +31,7 @@ from graflo.architecture.contract.ingestion.steps import (
 )
 from graflo.architecture.graph_types.index_config import Weight
 from graflo.architecture.refusal import OpRefusal
-from graflo.architecture.schema.vertex import Field
+from graflo.architecture.schema.vertex import Property
 
 from .pipeline_fold import Scope, StepResult, fold_pipeline, revised
 from .references import Context, Kind, renamed
@@ -65,20 +65,20 @@ def _with_links(
 # --- vertex weights ----------------------------------------------------------
 
 
-def rewrite_vertex_weights_vertex_field_names(
+def rewrite_vertex_weights_vertex_property_names(
     weights: Sequence[Weight],
     renames_by_vertex: dict[str, dict[str, str]],
 ) -> list[Weight]:
-    """Rewrite :class:`~graflo.architecture.graph_types.Weight` references to vertex fields.
+    """Rewrite :class:`~graflo.architecture.graph_types.Weight` references to vertex properties.
 
     Each weight's ``name`` selects the logical vertex whose ``renames_by_vertex[name]``
     map applies (old field name -> new field name). ``filter`` and ``map`` keys
-    name vertex fields and follow the rename.
+    name vertex properties and follow the rename.
 
-    The edge attribute a weight writes does **not** follow it: that name belongs
+    The edge property a weight writes does **not** follow it: that name belongs
     to the edge, and renaming it is ``rename_edge_properties``' job. A renamed
-    entry of ``fields`` -- whose attribute name *is* the vertex field's name -- is
-    therefore moved to ``map`` as ``{new_field: old_attribute}`` -- unless ``map``
+    entry of ``fields`` -- whose attribute name *is* the vertex property's name -- is
+    therefore moved to ``map`` as ``{new_field: old_property}`` -- unless ``map``
     already uses that key, in which case it cannot name a second attribute and the
     ``fields`` entry is renamed instead (with a warning).
     """
@@ -119,17 +119,17 @@ def rewrite_vertex_weights_vertex_field_names(
     return out
 
 
-def rewrite_extra_weights_vertex_field_names(
+def rewrite_extra_weights_vertex_property_names(
     entries: Sequence[ResourceExtraWeightEntry],
     renames_by_vertex: dict[str, dict[str, str]],
 ) -> list[ResourceExtraWeightEntry]:
-    """``extra_weights`` with each entry's ``vertex_weights`` following vertex field renames."""
+    """``extra_weights`` with each entry's ``vertex_weights`` following vertex property renames."""
     if not renames_by_vertex:
         return list(entries)
     return [
         revised(
             entry,
-            vertex_weights=rewrite_vertex_weights_vertex_field_names(
+            vertex_weights=rewrite_vertex_weights_vertex_property_names(
                 entry.vertex_weights, renames_by_vertex
             ),
         )
@@ -1019,13 +1019,13 @@ def rewrite_edge_endpoints_in_pipeline(
     return fold_pipeline(pipeline, rewrite)
 
 
-# --- vertex fields ------------------------------------------------------------
+# --- vertex properties ------------------------------------------------------------
 
 
-def _apply_vertex_field_rename_to_from_doc(
+def _apply_vertex_property_rename_to_from_doc(
     from_doc: dict[str, Any] | None, renames: dict[str, str]
 ) -> dict[str, str]:
-    """Update a VertexActor ``from`` map for a per-vertex field rename.
+    """Update a VertexActor ``from`` map for a per-vertex property rename.
 
     ``from_doc`` is ``{vertex_field: doc_field}`` (alias ``from``).
 
@@ -1050,17 +1050,17 @@ def _apply_vertex_field_rename_to_from_doc(
     return out
 
 
-def _apply_vertex_field_rename_to_transform_rename(
+def _apply_vertex_property_rename_to_transform_rename(
     rename_map: dict[str, Any] | None,
     in_scope_renames: dict[str, str],
 ) -> dict[str, str]:
-    """Update a TransformActor ``rename`` map for in-scope vertex field renames.
+    """Update a TransformActor ``rename`` map for in-scope vertex property renames.
 
     ``rename`` is ``{input_key: output_key}`` (doc-side -> vertex-side).
 
-    Rewrites existing entry *values* that match old vertex field names in scope.
+    Rewrites existing entry *values* that match old vertex property names in scope.
     Injection of entirely new mappings is delegated to ``vertex`` ``from:`` /
-    `_apply_vertex_field_rename_to_from_doc` so pipelines without a rename step
+    `_apply_vertex_property_rename_to_from_doc` so pipelines without a rename step
     still map renamed fields from raw doc columns correctly.
     """
     out: dict[str, str] = {}
@@ -1101,14 +1101,14 @@ def _rewrite_router_projections(
     return revised(router, vertex_from_map=vertex_from_map) if changed else router
 
 
-def rewrite_vertex_field_names_in_pipeline(
+def rewrite_vertex_property_names_in_pipeline(
     pipeline: Sequence[ActorConfig],
     renames: dict[str, dict[str, str]],
     *,
     available_vertices: set[str] | None = None,
     declared: Collection[str] | None = None,
 ) -> list[ActorConfig]:
-    """Rewrite vertex field names across a resource pipeline.
+    """Rewrite vertex property names across a resource pipeline.
 
     - ``vertex`` steps: ensure ``from:`` covers the rename. Existing
       ``{old_field: doc_col}`` becomes ``{new_field: doc_col}``; missing entries
@@ -1129,7 +1129,7 @@ def rewrite_vertex_field_names_in_pipeline(
     if not renames:
         return list(pipeline)
     router_rewrites = {
-        vertex: partial(_apply_vertex_field_rename_to_from_doc, renames=per)
+        vertex: partial(_apply_vertex_property_rename_to_from_doc, renames=per)
         for vertex, per in renames.items()
         if per
     }
@@ -1142,7 +1142,7 @@ def rewrite_vertex_field_names_in_pipeline(
             if not per_vertex:
                 return step
             changes: dict[str, Any] = {
-                "from_doc": _apply_vertex_field_rename_to_from_doc(
+                "from_doc": _apply_vertex_property_rename_to_from_doc(
                     step.from_doc, per_vertex
                 )
             }
@@ -1159,7 +1159,7 @@ def rewrite_vertex_field_names_in_pipeline(
             if in_scope and step.rename:
                 return revised(
                     step,
-                    rename=_apply_vertex_field_rename_to_transform_rename(
+                    rename=_apply_vertex_property_rename_to_transform_rename(
                         step.rename, in_scope
                     ),
                 )
@@ -1167,7 +1167,7 @@ def rewrite_vertex_field_names_in_pipeline(
         if isinstance(step, EdgeActorConfig):
             return revised(
                 step,
-                vertex_weights=rewrite_vertex_weights_vertex_field_names(
+                vertex_weights=rewrite_vertex_weights_vertex_property_names(
                     step.vertex_weights, renames
                 ),
             )
@@ -1197,7 +1197,7 @@ def rewrite_remove_vertex_properties_in_pipeline(
     *,
     declared: Collection[str] | None = None,
 ) -> list[ActorConfig]:
-    """Remove references to dropped vertex fields from pipeline steps.
+    """Remove references to dropped vertex properties from pipeline steps.
 
     A router stops mapping them for each class it reaches -- *declared* is the
     schema's classes, the ones an unbounded router reaches -- in that class's
@@ -1334,13 +1334,13 @@ def rewrite_remove_edge_ids_in_pipeline(
 
 
 def _rewrite_edge_properties(
-    properties: Sequence[Field],
+    properties: Sequence[Property],
     *,
     renames: dict[str, str],
     removals: set[str],
-) -> list[Field]:
+) -> list[Property]:
     """*properties* renamed, without the removed and the repeated names."""
-    rewritten: list[Field] = []
+    rewritten: list[Property] = []
     seen: set[str] = set()
     for prop in properties:
         new_name = renames.get(prop.name, prop.name)

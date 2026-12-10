@@ -106,7 +106,7 @@ Check the draft for these cases, which inference gets wrong by construction:
   describes a thing of its own. A `work_order` table that references both
   `machine` and `technician` becomes an edge from machine to technician. Its
   own primary key keys the edge and is kept as a property; a key column named
-  like an endpoint's identity field is renamed after the table
+  like an endpoint's identity property is renamed after the table
   (`work_order.id` becomes `work_order_id`). The schema cannot tell the two
   cases apart (`graflo.db.sql.table_shape` calls such a table `either`). If it
   should be a vertex type, name it when you infer; its foreign keys then become

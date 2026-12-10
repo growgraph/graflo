@@ -33,7 +33,7 @@ from graflo.architecture.schema.core import CoreSchema
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.metadata import GraphMetadata
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
 
 
 def _manifest(
@@ -44,8 +44,8 @@ def _manifest(
     db_profile: dict | None = None,
 ) -> GraphManifest:
     vertices = vertices or [
-        Vertex(name="a", properties=[Field(name="a_id")], identity=["a_id"]),
-        Vertex(name="b", properties=[Field(name="b_id")], identity=["b_id"]),
+        Vertex(name="a", properties=[Property(name="a_id")], identity=["a_id"]),
+        Vertex(name="b", properties=[Property(name="b_id")], identity=["b_id"]),
     ]
     edges = (
         edges if edges is not None else [Edge(source="a", target="b", relation="ab")]
@@ -215,8 +215,8 @@ class TestDuplicateNamesAreRejectedAtTheSchema:
         with pytest.raises(ValueError, match="duplicate vertex names"):
             VertexConfig(
                 vertices=[
-                    Vertex(name="a", properties=[Field(name="x")], identity=["x"]),
-                    Vertex(name="a", properties=[Field(name="y")], identity=["y"]),
+                    Vertex(name="a", properties=[Property(name="x")], identity=["x"]),
+                    Vertex(name="a", properties=[Property(name="y")], identity=["y"]),
                 ],
                 force_types={},
             )

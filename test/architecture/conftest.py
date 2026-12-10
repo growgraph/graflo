@@ -523,40 +523,40 @@ def context_schema():
     from graflo.architecture.schema.document import Schema
     from graflo.architecture.schema.edge import Edge
     from graflo.architecture.schema.metadata import GraphMetadata
-    from graflo.architecture.schema.vertex import Field, Vertex
+    from graflo.architecture.schema.vertex import Property, Vertex
 
     vertices = [
         Vertex(
             name="person",
             properties=[
-                Field(name="email", type="string"),
-                Field(name="name", type="string"),
-                Field(name="age", type="int"),
-                Field(name="bio", type="string"),
+                Property(name="email", type="string"),
+                Property(name="name", type="string"),
+                Property(name="age", type="int"),
+                Property(name="bio", type="string"),
             ],
             identity=["email"],
         ),
         Vertex(
             name="company",
             properties=[
-                Field(name="tax_id", type="string"),
-                Field(name="title", type="string"),
+                Property(name="tax_id", type="string"),
+                Property(name="title", type="string"),
             ],
             identity=["tax_id"],
         ),
         Vertex(
             name="city",
-            properties=[Field(name="code", type="string")],
+            properties=[Property(name="code", type="string")],
             identity=["code"],
         ),
         Vertex(
             name="doc",
-            properties=[Field(name="body", type="string")],
+            properties=[Property(name="body", type="string")],
             blank=True,
         ),
         Vertex(
             name="orphan",
-            properties=[Field(name="tag", type="string")],
+            properties=[Property(name="tag", type="string")],
             identity=["tag"],
         ),
     ]
@@ -595,8 +595,8 @@ def extraction_schema():
     from graflo.architecture.schema.document import Schema
     from graflo.architecture.schema.edge import Edge
     from graflo.architecture.schema.metadata import GraphMetadata
-    from graflo.architecture.schema.semantics import FieldSemantics, Semantics
-    from graflo.architecture.schema.vertex import Field, SecondaryIdentity, Vertex
+    from graflo.architecture.schema.semantics import PropertySemantics, Semantics
+    from graflo.architecture.schema.vertex import Property, SecondaryIdentity, Vertex
 
     vertices = [
         Vertex(
@@ -606,34 +606,34 @@ def extraction_schema():
                 iri="https://schema.org/Person", synonyms=["employee", "staff"]
             ),
             properties=[
-                Field(name="email", type="string"),
-                Field(name="phone", type="string"),
-                Field(name="name", type="string", description="Full name."),
-                Field(name="tags", type="list", item_type="string"),
+                Property(name="email", type="string"),
+                Property(name="phone", type="string"),
+                Property(name="name", type="string", description="Full name."),
+                Property(name="tags", type="list", item_type="string"),
             ],
             identity=["email"],
             secondary_identities=[SecondaryIdentity(fields=["phone"])],
         ),
         Vertex(
             name="Company",
-            properties=[Field(name="tax_id", type="string"), Field(name="title")],
+            properties=[Property(name="tax_id", type="string"), Property(name="title")],
             identity=["tax_id"],
         ),
         Vertex(
             name="Substation",
             properties=[
-                Field(name="code", type="string"),
-                Field(
+                Property(name="code", type="string"),
+                Property(
                     name="voltage",
                     type="float",
-                    semantics=FieldSemantics(unit="kV", synonyms=["rating"]),
+                    semantics=PropertySemantics(unit="kV", synonyms=["rating"]),
                 ),
             ],
             hash_identity_properties=["code"],
         ),
         Vertex(
             name="Machine",
-            properties=[Field(name="serial"), Field(name="plate_no")],
+            properties=[Property(name="serial"), Property(name="plate_no")],
             identity_funnel={
                 "branches": [
                     {"id": "by_serial", "fields": ["serial"]},
@@ -643,12 +643,12 @@ def extraction_schema():
         ),
         Vertex(
             name="WorkOrder",
-            properties=[Field(name="summary", type="string")],
+            properties=[Property(name="summary", type="string")],
             assigned=True,
         ),
         Vertex(
             name="Note",
-            properties=[Field(name="body", type="string")],
+            properties=[Property(name="body", type="string")],
             blank=True,
         ),
     ]
@@ -658,7 +658,7 @@ def extraction_schema():
             target="Company",
             relation="WORKS_AT",
             description="Employment.",
-            properties=[Field(name="since", type="datetime")],
+            properties=[Property(name="since", type="datetime")],
         ),
         Edge(
             source="Company", target="Substation", relation="OPERATES", directed=False

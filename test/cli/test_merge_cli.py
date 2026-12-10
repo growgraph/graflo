@@ -668,7 +668,7 @@ def test_plot_dir_writes_each_view_an_index_and_a_summary(tmp_path):
     assert result.exit_code == 0, result.output
     index = json.loads((tmp_path / "figs" / "index.json").read_text())
     (entry,) = index["equivalences"]
-    assert set(entry["views"]) == {"members", "attributes", "identity", "lookups"}
+    assert set(entry["views"]) == {"members", "properties", "identity", "lookups"}
     assert entry["findings"], "the merge notes reach the index"
     assert index["outcome"]["status"] == "merged"
     assert (tmp_path / "figs" / "summary.md").is_file()

@@ -234,7 +234,7 @@ class TestEntityTables:
         )
 
         vertex_config = artifacts.schema.core_schema.vertex_config
-        assert vertex_config.identity_fields("purchases") == ["id"]
+        assert vertex_config.identity_properties("purchases") == ["id"]
         assert "quantity" in vertex_config.property_names("purchases")
         edges = _edge_ids(artifacts)
         assert ("purchases", "customers", "customer") in edges
@@ -330,7 +330,7 @@ class TestTableShape:
             engine.dispose()
 
         vertex_config = artifacts.schema.core_schema.vertex_config
-        assert vertex_config.identity_fields("orders") == ["order_no"]
+        assert vertex_config.identity_properties("orders") == ["order_no"]
         edges = _edge_ids(artifacts)
         assert ("shipments", "orders", "order_no") in edges
         assert ("orders", "clients", "client_no") in edges

@@ -90,12 +90,15 @@ where = parse_filter_expression(filters)(doc_name="n", kind=params.kind, params=
 self.execute(f"MATCH (n:{label}) WHERE {where} RETURN n", **params.values)
 ```
 
-`BoundParams` writes `@name` for AQL, `$name` for Cypher and `%(name)s` for
-PostgreSQL. nGQL and GSQL filters are written as literals: strings escaped,
-dates quoted, and a value with no safe literal (a control character other than
-newline, carriage return or tab, a non-finite number, an object of another
-type) refused. If your flavor binds parameters, add its placeholder to
-`BoundParams`.
+`BoundParams` writes `@name` for AQL, `$name` for Cypher and nGQL, a bare
+`name` for GSQL (a declared parameter of an interpreted query) and `%(name)s`
+for PostgreSQL. nGQL and GSQL bind only what their drivers take: a string, a
+finite number, a boolean, a list of those (GSQL: a non-empty list of strings or
+of integers); dates are bound as ISO text. Any other value, and every value of
+a REST++ filter or of NebulaGraph 5, is written as a literal: strings escaped,
+and a value with no safe literal (a control character other than newline,
+carriage return or tab, a non-finite number, an object of another type)
+refused. If your flavor binds parameters, add its placeholder to `BoundParams`.
 
 #### Capability flags
 
@@ -136,7 +139,7 @@ recovered schema.
 | 1 | `graflo/onto.py`: a `DBType` member | The flavor itself |
 | 2 | `graflo/onto.py`: `DB_TYPE_TO_EXPRESSION_FLAVOR` | `Connection.expression_flavor()` raises `KeyError` without it |
 | 3 | `graflo/architecture/schema/edge_direction.py`: `REVERSE_TRAVERSAL_COST` | `reverse_traversal_cost()` raises `KeyError` without it |
-| 4 | `graflo/db/field_type_support.py`: `_LIST_NATIVE_DBS`, `_INDEX_KINDS_BUILT` and `_INDEX_LIMITS` | Say whether `LIST` is native, which index kinds beyond a plain index your DDL builds, and which index shapes (several fields, unique, any edge index) it cannot build; DDL refuses the rest with `UnsupportedFieldTypeError`, `UnsupportedIndexKindError` or `UnsupportedIndexError`. A multi-field index is one index over its fields, in order |
+| 4 | `graflo/db/property_type_support.py`: `_LIST_NATIVE_DBS`, `_INDEX_KINDS_BUILT` and `_INDEX_LIMITS` | Say whether `LIST` is native, which index kinds beyond a plain index your DDL builds, and which index shapes (several fields, unique, any edge index) it cannot build; DDL refuses the rest with `UnsupportedPropertyTypeError`, `UnsupportedIndexKindError` or `UnsupportedIndexError`. A multi-field index is one index over its fields, in order |
 | 5 | `graflo/connections/onto.py`: a `DBConfig` subclass with `from_docker_env` | The config, and the test wiring |
 | 6 | The same subclass: its `abilities` (`ConnectionAbility`) | What the flavor can be used for; `ConnectionManager` opens only a flavor that reads or writes a graph, and `test/architecture/test_connection_abilities.py` checks the declaration against the connection class |
 | 7 | `graflo/connections/mapping.py`: `DB_TYPE_MAPPING` | Flavor to config class, used by `DBConfig.from_dict` |
@@ -150,9 +153,9 @@ recovered schema.
 #### Addressing a vertex
 
 `Connection.vertex_address` says how your backend names a vertex in an edge
-query. The default, the first identity field present, is right for a backend
+query. The default, the first identity property present, is right for a backend
 that keys a vertex on one value. If yours composes an address from several
-fields (NebulaGraph joins every identity field with `::`), override it to
+fields (NebulaGraph joins every identity property with `::`), override it to
 match your write path exactly. A mismatch does not raise: the anchor resolves
 to an address that exists nowhere, and traversal returns an empty result that
 looks like a vertex without neighbors.

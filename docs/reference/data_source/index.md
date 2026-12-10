@@ -139,7 +139,7 @@ Runtime **`bootstrap_servers`** and optional SASL/SSL settings in **`graflo.conn
 
 **Env wiring** — each `conn_proxy` reads env vars with its prefix (`kafka_local` → `KAFKA_LOCAL_BOOTSTRAP_SERVERS`, …): **`InMemoryConnectionProvider.from_env(bindings)`** for every label, **`KafkaConnConfig.from_env(prefix)`** for one.
 
-Local broker fixture: **`docker/kafka`** (`localhost:9092`). Live tests: `uv run pytest test -m kafka --run-kafka`.
+Local broker fixture: **`docker/kafka`** (`127.0.0.1:9092`). Live tests: `uv run pytest test -m kafka --run-kafka`.
 
 ## SQL Data Sources
 
