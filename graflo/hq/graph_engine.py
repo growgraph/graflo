@@ -35,6 +35,7 @@ from graflo.db.postgres.conn import PostgresConnection
 from graflo.hq.caster import Caster, IngestionParams
 from graflo.hq.db_writer import DBWriter
 from graflo.hq.discovery import DEFAULT_DISCOVERY_LIMIT
+from graflo.hq.endpoint_resolve import WriteStats
 from graflo.hq.resource_mapper import ResourceMapper
 from graflo.hq.sanitizer import Sanitizer
 from graflo.hq.sql_inferencer import SQLInferenceManager
@@ -520,7 +521,7 @@ class GraphEngine:
         data_source_registry: DataSourceRegistry | None = None,
         *,
         recreate_schema: bool = False,
-    ) -> None:
+    ) -> WriteStats:
         """Ingest data into the graph database.
 
         If ingestion_params.clear_data is True, removes all existing data
@@ -538,6 +539,10 @@ class GraphEngine:
                 ones the manifest's bindings declare.
             recreate_schema: Bulk mode only: drop the target's schema before the
                 run defines it, instead of refusing an existing one.
+
+        Returns:
+            The writer's stats for an upsert run (``refused``, ``unmatched``);
+            empty for bulk, sync and graph-tables runs.
         """
         schema = manifest.require_schema()
         bindings = manifest.bindings
@@ -560,7 +565,7 @@ class GraphEngine:
                         "after data clearing has completed."
                     )
 
-        caster.ingest(
+        return caster.ingest(
             target_db_config=target_db_config,
             bindings=bindings or Bindings(),
             ingestion_params=ingestion_params,

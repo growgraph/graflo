@@ -38,6 +38,7 @@ from graflo.hq.concurrency_gate import SerialReason, WriteTurns, effective_in_fl
 from graflo.hq.db_writer import DBWriter, check_stamp, require_read_guard
 from graflo.hq.doc_error_sink import failure_sinks_from_ingestion_params
 from graflo.hq.document_caster import DocumentCaster
+from graflo.hq.endpoint_resolve import WriteStats
 from graflo.hq.ingestion_parameters import (
     CastBatchResult,
     DocCastFailure,
@@ -816,7 +817,13 @@ class Caster:
         conn_conf: DBConfig | None,
         ingestion_params: IngestionParams | None = None,
         allowed_resource_names: set[str] | None = None,
-    ):
+    ) -> WriteStats:
+        """Cast and write every allowed resource's sources; the writer's stats.
+
+        Returns:
+            What the run's writer resolved and refused (``refused``,
+            ``unmatched``, …); empty when nothing was written.
+        """
         if ingestion_params is None:
             ingestion_params = IngestionParams()
 
@@ -861,11 +868,15 @@ class Caster:
                     )
             logger.info(f"Processing took {klepsidra.elapsed:.1f} sec")
         finally:
-            if self._db_writer is not None and not self._db_writer.stats.is_empty():
-                logger.info("Write resolution:\n%s", self._db_writer.stats.summary())
+            stats = (
+                self._db_writer.stats if self._db_writer is not None else WriteStats()
+            )
+            if not stats.is_empty():
+                logger.info("Write resolution:\n%s", stats.summary())
             # The cast pool and the writer's connections outlive individual
             # batches on purpose; the run is where they stop.
             self.close()
+        return stats
 
     def ingest(
         self,
@@ -876,7 +887,7 @@ class Caster:
         data_source_registry: DataSourceRegistry | None = None,
         *,
         recreate_schema: bool = False,
-    ):
+    ) -> WriteStats:
         """Cast and write every resource's sources into *target_db_config*.
 
         The sources are built from *bindings*, unless *data_source_registry*
@@ -886,6 +897,12 @@ class Caster:
         the parent's rows; an upsert or sync run commits its writes, and a
         streaming one also every ``commit_every_batches`` batches or
         ``commit_every_seconds`` seconds).
+
+        Returns:
+            The writer's stats for an upsert run: what it refused
+            (``refused``) and what it could not attach (``unmatched``).
+            Empty for bulk, sync and graph-tables runs, which do not
+            write through the writer.
 
         Raises:
             ValueError: No target, or ``rebuild`` into a database.
@@ -917,7 +934,7 @@ class Caster:
                 allowed_resource_names,
                 rebuild=ingestion_params.rebuild or recreate_schema,
             )
-            return
+            return WriteStats()
         if ingestion_params.mode == "bulk":
             self._ingest_bulk(
                 registry,
@@ -926,7 +943,7 @@ class Caster:
                 allowed_resource_names,
                 recreate_schema=recreate_schema,
             )
-            return
+            return WriteStats()
         scope = _run_scope(registry, self._in_scope(allowed_resource_names))
         if ingestion_params.mode == "sync":
             if recreate_schema:
@@ -935,11 +952,11 @@ class Caster:
                 self._ingest_sync(
                     registry, target_db_config, ingestion_params, allowed_resource_names
                 )
-            return
+            return WriteStats()
         if recreate_schema:
             raise ValueError("recreate_schema is for a bulk run; call define_schema")
         with self._target_run(target_db_config, ingestion_params, scope):
-            asyncio.run(
+            return asyncio.run(
                 self.ingest_data_sources(
                     data_source_registry=registry,
                     conn_conf=target_db_config,

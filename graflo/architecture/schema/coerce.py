@@ -31,7 +31,6 @@ _FLOAT_TEXT = re.compile(rf"^{_NUMBER}$")
 _NUMBER_WITH_UNIT = re.compile(
     rf"^(?P<number>{_NUMBER})\s*(?P<unit>(?:[^\W\d_]|[%°‰$€£¥])\S*)$"
 )
-_PARTIAL_DATE = re.compile(r"^\d{4}(?:-(?:0[1-9]|1[0-2]))?$")
 
 _TRUE_TEXT = frozenset({"true", "yes", "1"})
 _FALSE_TEXT = frozenset({"false", "no", "0"})
@@ -75,8 +74,8 @@ def coerce_value(value: Any, field: Property) -> Any:
     - ``BOOL``: a ``bool``; ``true/false/yes/no/1/0`` in any case.
     - ``STRING``: a stripped ``str``; numbers are stringified.
     - ``DATETIME``: an ISO 8601 **string**, not a ``datetime``. A space
-      separator becomes ``T`` and ``z`` becomes ``Z``. The partial dates
-      ``YYYY`` and ``YYYY-MM`` are kept as written, never padded.
+      separator becomes ``T`` and ``z`` becomes ``Z``. A partial date
+      (``YYYY``, ``YYYY-MM``) is refused, as the store refuses it.
     - ``UUID``: a lower-cased UUID string.
     - ``LIST``: a list of ``item_type`` values; a bare scalar becomes a
       one-item list.
@@ -254,8 +253,6 @@ def _coerce_datetime(value: Any, name: str) -> str:
     if not isinstance(value, str):
         raise _type_error(name, PropertyType.DATETIME, value)
     text = value.strip()
-    if _PARTIAL_DATE.match(text):
-        return text
     if len(text) > 10 and text[10] == " ":
         text = f"{text[:10]}T{text[11:]}"
     if text.endswith("z"):

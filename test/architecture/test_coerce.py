@@ -54,8 +54,9 @@ def test_accepts(type_, raw, expected):
 
 
 @pytest.mark.parametrize("raw", ["2024", "2024-03"])
-def test_partial_dates_are_kept_as_written(raw):
-    assert coerce_value(raw, _property("datetime")) == raw
+def test_a_partial_date_is_refused(raw):
+    with pytest.raises(CoercionError):
+        coerce_value(raw, _property("datetime"))
 
 
 @pytest.mark.parametrize(

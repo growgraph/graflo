@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.31.1] - 2026-12-10
+
+### Changed
+
+- `GraphEngine.ingest` and `Caster.ingest` return the run's `WriteStats` (`refused`,
+  `unmatched`); it is empty for bulk, sync and graph-tables runs.
+
+### Fixed
+
+- `coerce_value` refuses a partial date (`YYYY`, `YYYY-MM`) for a `DATETIME` property, as the
+  write path does, instead of passing it to a write that then fails.
+
 ## [1.31.0] - 2026-12-10
 
 ### Breaking
