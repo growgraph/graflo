@@ -219,3 +219,52 @@ def test_reimport_keeps_vertices_and_relations(tmp_path: pathlib.Path) -> None:
     assert relations == {
         (e.source, e.target, e.relation) for e in schema.core_schema.edge_config.edges
     }
+
+
+def _dated() -> Schema:
+    schema = Schema.model_validate(
+        {
+            "metadata": {"name": "hr", "version": "2.0.0", "base_iri": BASE},
+            "core_schema": {
+                "vertex_config": {
+                    "vertices": [
+                        {
+                            "name": "Person",
+                            "properties": [
+                                {"name": "id", "type": "STRING"},
+                                {"name": "hired", "type": "DATE"},
+                            ],
+                            "identity": ["id"],
+                        }
+                    ]
+                },
+                "edge_config": {"edges": []},
+            },
+        }
+    )
+    schema.finish_init()
+    return schema
+
+
+def test_a_date_ranges_over_the_union_of_its_precisions() -> None:
+    owl = schema_to_owl(_dated())
+    [union] = owl.objects(URIRef(BASE + "Person_hired"), RDFS.range)
+    assert (union, RDF.type, RDFS.Datatype) in owl
+    head = owl.value(union, OWL.unionOf)
+    assert head is not None
+    members = Collection(owl, head)
+    assert list(members) == [XSD.date, XSD.gYearMonth, XSD.gYear]
+
+
+def test_a_date_shape_accepts_any_of_its_precisions() -> None:
+    shapes = schema_to_shacl(_dated())
+    hired = URIRef(BASE + "PersonShape_hired")
+    assert not list(shapes.objects(hired, SH.datatype))
+    head = shapes.value(hired, SH["or"])
+    assert head is not None
+    alternatives = Collection(shapes, head)
+    assert [shapes.value(a, SH.datatype) for a in alternatives] == [
+        XSD.date,
+        XSD.gYearMonth,
+        XSD.gYear,
+    ]

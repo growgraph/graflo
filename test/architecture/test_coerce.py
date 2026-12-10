@@ -59,6 +59,32 @@ def test_a_partial_date_is_refused(raw):
         coerce_value(raw, _property("datetime"))
 
 
+@pytest.mark.parametrize("raw", ["2010", "2010-03", "2010-03-15", " 2010-03 "])
+def test_a_date_keeps_its_precision(raw):
+    assert coerce_value(raw, _property("date")) == raw.strip()
+
+
+def test_a_date_object_gives_its_day():
+    assert coerce_value(date(2010, 3, 15), _property("date")) == "2010-03-15"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "March 2010",
+        "2010-3",
+        "2010-13",
+        "2010-02-30",
+        "2010-03-15T10:00",
+        datetime(2010, 3, 15, 10, 0),
+        2010,
+    ],
+)
+def test_a_date_refuses_anything_else(raw):
+    with pytest.raises(CoercionError):
+        coerce_value(raw, _property("date"))
+
+
 @pytest.mark.parametrize(
     ("type_", "raw"),
     [
@@ -145,3 +171,25 @@ def test_other_units_are_a_unit_mismatch(raw, unit):
 
 def test_unit_is_not_stripped_from_strings():
     assert coerce_value("200 kV", _property("string", unit="kV")) == "200 kV"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [(["A2", "", None, " ", "A1"], ["A2", "A1"]), (["", None], [])],
+)
+def test_a_list_drops_a_null_or_blank_member(raw, expected):
+    assert coerce_value(raw, _property("list", item_type="string")) == expected
+
+
+def test_a_strict_list_refuses_a_null_or_blank_member():
+    strict = Property(name="f", type="LIST", item_type="STRING", strict=True)
+    assert coerce_value(["A2", "A1"], strict) == ["A2", "A1"]
+    for raw in (["A2", "", "A1"], ["A2", None]):
+        with pytest.raises(CoercionError) as caught:
+            coerce_value(raw, strict)
+        assert caught.value.kind == "list_item"
+
+
+def test_strict_needs_a_list():
+    with pytest.raises(ValueError, match="strict needs type LIST"):
+        Property(name="f", type="STRING", strict=True)

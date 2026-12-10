@@ -256,6 +256,7 @@
         "Property.reserved": false,
         "Property.semantics": null,
         "Property.set_by": "stamp",
+        "Property.strict": false,
         "Property.type": null,
         "PropertyDerived.form": "<required>",
         "PropertyDerived.source": "<required>",

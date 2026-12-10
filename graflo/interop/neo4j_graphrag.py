@@ -83,6 +83,7 @@ FROM_GRAFLO: dict[str, str] = {
     "BOOL": "BOOLEAN",
     "STRING": "STRING",
     "DATETIME": "ZONED_DATETIME",
+    "DATE": "STRING",
     "UUID": "STRING",
     "LIST": "LIST",
 }

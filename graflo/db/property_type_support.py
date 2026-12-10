@@ -24,6 +24,12 @@ class UnsupportedPropertyTypeError(ValueError):
         super().__init__(message)
 
 
+# Logical types TigerGraph stores as STRING: it has no native UUID, and a DATE may be
+# a year or a month, which its DATETIME cannot hold.
+_STRING_STORED: frozenset[str] = frozenset(
+    {PropertyType.UUID.value, PropertyType.DATE.value}
+)
+
 # Homogeneous LIST of scalars is storable as a property / column.
 _LIST_NATIVE_DBS: frozenset[DBType] = frozenset(
     {
@@ -86,15 +92,15 @@ def tigergraph_type_for_property(field: Property) -> str:
     if is_list_property_type(field.type):
         item = field.item_type
         item_val = item.value if isinstance(item, PropertyType) else str(item).upper()
-        if item_val == PropertyType.UUID.value:
+        if item_val in _STRING_STORED:
             item_val = PropertyType.STRING.value
         return f"LIST<{item_val}>"
     if isinstance(field.type, PropertyType):
-        if field.type == PropertyType.UUID:
+        if field.type.value in _STRING_STORED:
             return PropertyType.STRING.value
         return field.type.value
     type_upper = str(field.type).upper()
-    if type_upper == PropertyType.UUID.value:
+    if type_upper in _STRING_STORED:
         return PropertyType.STRING.value
     return type_upper
 

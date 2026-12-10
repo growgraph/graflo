@@ -109,8 +109,9 @@ The JSON Schema of one extraction. It is flat:
 | `BOOL` | `bool`. Also accepts `true/false/yes/no/1/0` in any case |
 | `STRING` | Stripped `str`. Numbers are stringified |
 | `DATETIME` | ISO 8601 **string**; a partial date (`YYYY`, `YYYY-MM`) is refused |
+| `DATE` | ISO 8601 date **string** at year, month or day precision (`2010`, `2010-03`, `2010-03-15`); a time of day is refused |
 | `UUID` | Lower-cased UUID string |
-| `LIST` | List of `item_type` values. A bare scalar becomes a one-item list |
+| `LIST` | List of `item_type` values. A bare scalar becomes a one-item list. A null or blank member is dropped; with `strict: true` it is refused |
 | untyped | The value unchanged |
 
 On a numeric field with a declared unit, `"200 kV"` becomes `200.0` when the

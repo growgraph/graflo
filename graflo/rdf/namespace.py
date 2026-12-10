@@ -159,6 +159,7 @@ propertyType = GF.propertyType
 itemType = GF.itemType
 propertyReserved = GF.propertyReserved
 propertyMergeMode = GF.propertyMergeMode
+propertyStrict = GF.propertyStrict
 propertySetBy = GF.propertySetBy
 PropertyMatch = GF.PropertyMatch
 propertyMatch = GF.propertyMatch
@@ -262,6 +263,7 @@ FIELD_TYPE_INDIVIDUALS: dict[str, object] = {
     "BOOL": GF.BOOL,
     "STRING": GF.STRING,
     "DATETIME": GF.DATETIME,
+    "DATE": GF.DATE,
     "UUID": GF.UUID,
     "LIST": GF.LIST,
 }

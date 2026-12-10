@@ -83,7 +83,7 @@ it, because GraFlo finds TigerGraph endpoints with an interpreted GSQL query.
 
 NebulaGraph refuses a tag index on a string column unless the index gives a
 length. GraFlo gives every string column in a tag index a length of 256. That
-includes untyped properties and `DATETIME` and `UUID` properties, which
+includes untyped properties and `DATETIME`, `DATE` and `UUID` properties, which
 NebulaGraph stores as strings. When NebulaGraph rejects an index anyway, GraFlo
 logs a warning, because every filtered read on that tag then fails with
 `IndexNotFound`.

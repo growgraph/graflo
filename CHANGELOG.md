@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.31.1] - 2026-12-10
 
+### Added
+
+- `PropertyType.DATE`: a calendar date known to the year, month or day (`2010`, `2010-03`,
+  `2010-03-15`), stored as ISO 8601 text on every backend; `date` in the compact notation. RDF
+  export ranges it over `xsd:date`, `xsd:gYearMonth` and `xsd:gYear`; Ossie and GraphSchema
+  export write it as a string.
+
 ### Changed
 
 - `GraphEngine.ingest` and `Caster.ingest` return the run's `WriteStats` (`refused`,
@@ -16,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A null or blank member of a typed `LIST` is dropped instead of stored as null, which Neo4j
+  and Memgraph refuse; a property with `strict: true` refuses such a list instead.
 - `coerce_value` refuses a partial date (`YYYY`, `YYYY-MM`) for a `DATETIME` property, as the
   write path does, instead of passing it to a write that then fails.
 

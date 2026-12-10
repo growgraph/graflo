@@ -116,8 +116,9 @@ properties:
 | `BOOL` | booleans; `true`/`false`, `yes`/`no`, `1`/`0` in any case |
 | `STRING` | text, without leading or trailing whitespace |
 | `DATETIME` | a full date and time, stored in UTC: `2020-01-02 03:04:05+02:00` is `01:04:05` UTC, and a time with no offset is read as UTC |
+| `DATE` | a calendar date known to the year, month or day, as ISO 8601 text: `2010`, `2010-03`, `2010-03-15`; stored as text on every backend |
 | `UUID` | a UUID, as lower-case text |
-| `LIST` | a list of values of one scalar type, given by `item_type` |
+| `LIST` | a list of values of one scalar type, given by `item_type`; a null or blank member is dropped, or refused when the property sets `strict: true` |
 
 A typed value is stored in this one form on every write path (upsert, bulk,
 sync, a graph-tables version, `write_container`), so the same input gives the

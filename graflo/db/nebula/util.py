@@ -47,6 +47,7 @@ FIELD_TYPE_TO_NEBULA: dict[PropertyType, str] = {
     PropertyType.BOOL: "bool",
     PropertyType.STRING: "string",
     PropertyType.DATETIME: "string",
+    PropertyType.DATE: "string",
     PropertyType.UUID: "string",
 }
 
@@ -208,6 +209,7 @@ _VALUE_LENGTH: dict[PropertyType, int] = {
     PropertyType.BOOL: 5,
     PropertyType.UUID: 36,
     PropertyType.DATETIME: 40,
+    PropertyType.DATE: 10,
 }
 
 #: Tag-name bytes assumed for a space created without a schema.

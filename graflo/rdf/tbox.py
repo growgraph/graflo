@@ -10,7 +10,9 @@ Schema                                    OWL
 vertex                                    ``owl:Class``
 ``subclass_of``                           ``rdfs:subClassOf``
 field                                     ``owl:DatatypeProperty``, one domain,
-                                          XSD range; ``owl:FunctionalProperty``
+                                          XSD range (a ``DATE``: the union of
+                                          ``xsd:date``, ``xsd:gYearMonth``,
+                                          ``xsd:gYear``); ``owl:FunctionalProperty``
                                           unless a ``LIST``
 ``identity``, ``secondary_identities``    ``owl:hasKey``, one axiom each
 edge                                      ``owl:ObjectProperty``, domain x range
@@ -34,7 +36,8 @@ IRIs come from :mod:`graflo.rdf.iri`.
 
 from __future__ import annotations
 
-from rdflib import RDF, RDFS, BNode, Graph, Literal, URIRef
+from rdflib import RDF, RDFS, BNode, Graph, Literal, Node, URIRef
+from rdflib.collection import Collection
 from rdflib.namespace import OWL, SH, XSD
 from suthing import slugify
 
@@ -64,11 +67,31 @@ XSD_BY_FIELD_TYPE: dict[str, URIRef] = {
 }
 
 
-def _datatype(field: Property) -> URIRef | None:
+#: The XSD datatypes a ``DATE`` value takes, one per precision.
+DATE_DATATYPES: tuple[URIRef, ...] = (XSD.date, XSD.gYearMonth, XSD.gYear)
+
+
+def _datatypes(field: Property) -> tuple[URIRef, ...]:
+    """The XSD datatypes *field*'s values take; empty when it is untyped."""
     type_value = property_type_value(field.type)
     if type_value == PropertyType.LIST.value:
         type_value = property_type_value(field.item_type)
-    return None if type_value is None else XSD_BY_FIELD_TYPE[type_value]
+    if type_value is None:
+        return ()
+    if type_value == PropertyType.DATE.value:
+        return DATE_DATATYPES
+    return (XSD_BY_FIELD_TYPE[type_value],)
+
+
+def _range(graph: Graph, datatypes: tuple[URIRef, ...]) -> URIRef | BNode:
+    """One datatype, or an ``rdfs:Datatype`` that is the union of several."""
+    if len(datatypes) == 1:
+        return datatypes[0]
+    union, members = BNode(), BNode()
+    Collection(graph, members, list[Node](datatypes))
+    graph.add((union, RDF.type, RDFS.Datatype))
+    graph.add((union, OWL.unionOf, members))
+    return union
 
 
 def _is_list(field: Property) -> bool:
@@ -191,9 +214,9 @@ def schema_to_owl(schema: Schema, base_iri: str | None = None) -> Graph:
                 field.semantics,
             )
             graph.add((prop, RDFS.domain, cls))
-            datatype = _datatype(field)
-            if datatype is not None:
-                graph.add((prop, RDFS.range, datatype))
+            datatypes = _datatypes(field)
+            if datatypes:
+                graph.add((prop, RDFS.range, _range(graph, datatypes)))
             if not _is_list(field):
                 graph.add((prop, RDF.type, OWL.FunctionalProperty))
 
@@ -277,9 +300,18 @@ def schema_to_shacl(schema: Schema, base_iri: str | None = None) -> Graph:
             graph.add(
                 (prop_shape, SH.path, URIRef(mint.vertex_property(vertex.name, field)))
             )
-            datatype = _datatype(field)
-            if datatype is not None:
-                graph.add((prop_shape, SH.datatype, datatype))
+            datatypes = _datatypes(field)
+            if len(datatypes) == 1:
+                graph.add((prop_shape, SH.datatype, datatypes[0]))
+            elif datatypes:
+                alternatives: list[Node] = []
+                for datatype in datatypes:
+                    alternative = BNode()
+                    graph.add((alternative, SH.datatype, datatype))
+                    alternatives.append(alternative)
+                members = BNode()
+                Collection(graph, members, alternatives)
+                graph.add((prop_shape, SH["or"], members))
             if field.name in identity:
                 graph.add((prop_shape, SH.minCount, Literal(1)))
             if field.name in identity or not _is_list(field):
