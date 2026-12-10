@@ -6,8 +6,8 @@ connection, once per flavor. The recorded ``upsert_docs_batch`` and
 refactor of the writer that changes what reaches a backend fails here.
 
 The fixture covers natural, hash (digest), assigned and UUID-typed identities, a
-derived field, a document with no identity value, a repeated identity within a
-batch, a ``merge: union`` list holding a null, and reserved fields set by the
+derived property, a document with no identity value, a repeated identity within a
+batch, a ``merge: union`` list holding a null, and reserved properties set by the
 stamp. Generated UUIDs come from a counter, so the goldens are stable.
 
 Regenerate after an intended change with
@@ -346,7 +346,7 @@ def _handmade() -> GraphContainer:
     """A container no cast produced, as a resource-less write receives it.
 
     Nothing is minted or dropped yet, so the writer's own steps do it: the
-    digest and assigned ids, the derived field, and dropping the document with
+    digest and assigned ids, the derived property, and dropping the document with
     no identity value. Edge endpoints are separate dicts, as in a container
     loaded from JSON.
     """

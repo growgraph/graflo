@@ -2,7 +2,7 @@
 
 Schema sanitization for the target DB flavor is intentionally not performed
 here. Use :class:`graflo.hq.sanitizer.Sanitizer` (or
-:func:`graflo.architecture.evolution.apply_sanitize`) on the produced
+:func:`graflo.architecture.evolution.apply.apply_sanitize`) on the produced
 :class:`GraphManifest` a posteriori.
 """
 

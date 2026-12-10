@@ -56,12 +56,12 @@ does, and whether it can be [undone](#undoing-ops).
 | Op | What it does | Undo |
 |---|---|---|
 | `add_vertex_properties` | Adds properties to vertex types, as bare names or with `type` and grounding. | yes |
-| `remove_vertex_properties` | Removes properties and the indexes, `from` mappings and `keep_fields` entries that name them. Refuses a property the type does not declare. | yes; the property comes back with its type and grounding |
+| `remove_vertex_properties` | Removes properties and the indexes, `from` mappings and `keep_fields` entries that name them, and each transform, at a level producing the type, that no other step then reads. Refuses a property the type does not declare. | yes; the property comes back with its type and grounding |
 | `rename_vertex_properties` | Renames properties per type. Resources keep reading the old column name, through a `from` mapping. Refuses a new name the type already declares, unless the map sends both names there on purpose (`{a: c, b: c}`). | yes, unless it folded two properties into one |
 | `add_edge_properties` | Adds properties to every edge of a relation, or to one edge (`per_edge`). | yes |
 | `remove_edge_properties` | Removes properties from every edge of a relation, or from one edge (`per_edge`). | yes |
 | `rename_edge_properties` | Renames properties of a relation or of one edge (`per_edge`), in the schema, profile and edge steps. | yes |
-| `change_field_types` | Sets the type of vertex or edge properties. An `edges` entry retypes every edge of the relation that declares the property; a `per_edge` entry retypes one edge. Checked against the target database, and refuses to make a key property a `LIST`. | no |
+| `change_property_types` | Sets the type of vertex or edge properties. An `edges` entry retypes every edge of the relation that declares the property; a `per_edge` entry retypes one edge. Checked against the target database, and refuses to make a key property a `LIST`. | no |
 
 A rename map refuses an entry that renames a name onto itself, in these ops and
 in `rename_vertices`, `rename_relations` and `rename_resources`: it would
@@ -131,7 +131,7 @@ A declared inverse is a second name for reading a relation backwards, such as
 | Op | What it does | Undo |
 |---|---|---|
 | `add_resources` | Adds resources, with any named transforms their steps use. Creating the ingestion block refuses bindings that would name a resource it does not declare. | yes, unless it registered a transform the manifest did not hold |
-| `remove_resources` | Removes resources and the bindings that served only them: their `resource_connector` entries, and each connector that served only removed resources, with its `connector_connection` entry. | yes, unless bindings wired them |
+| `remove_resources` | Removes resources and the bindings that served only them: their `resource_connector` entries, and each connector that served only removed resources, with its `connector_connection` entry. Removing the last resource drops the ingestion block unless it holds transforms or settings. | yes, unless bindings wired them |
 | `replace_resources` | Replaces the definitions of existing resources, keeping their positions and bindings. Any edit to a pipeline is written this way. | yes, unless it registered a transform the manifest did not hold |
 | `rename_resources` | Renames resources and every bindings reference to them. | yes |
 | `reorder_resources` | Puts the named resources in the given order, in the positions they hold; resources not named keep theirs. Resources run in declaration order, so the order is part of the manifest. | yes |
@@ -148,17 +148,18 @@ are cast or written.
 |---|---|---|
 | `set_vertex_semantics` | Grounds vertex types in an external vocabulary; `null` clears. | yes |
 | `set_edge_semantics` | Grounds edges. | yes |
-| `set_field_semantics` | Grounds properties of vertices or edges, including their `unit`. | yes |
+| `set_property_semantics` | Grounds properties of vertices or edges, including their `unit`. | yes |
 | `set_vertex_descriptions` | Sets or clears the description of vertex types. | yes |
 | `set_vertex_subclass_of` | Declares, replaces or clears the superclasses of vertex types (`subclass_of`). | yes |
 | `set_edge_descriptions` | Sets or clears the description of edges. | yes |
 | `set_edge_subproperty_of` | Declares, replaces or clears the superproperties of edges (`subproperty_of`). | yes |
+| `set_property_descriptions` | Sets or clears the description of properties of vertices or edges. | yes |
 
 ### Whole manifest
 
 | Op | What it does | Undo |
 |---|---|---|
-| `canonicalize` | Renames types, properties and relations by one map, all at once. A group of names sent to one target merges them and needs `accept: [map-merge]`. | when it only renames |
+| `canonicalize` | Renames types, properties and relations by one map, all at once. A group of names sent to one target merges them and needs `accept: [map-merge]`; members keyed differently also need `accept: [key-union]`. | when it only renames |
 | `project_manifest` | Keeps a part of the manifest: named vertex types and edges, or the neighborhood of some types. See [Keeping part of a manifest](#keeping-part-of-a-manifest). | no |
 
 `merge_manifests` is the one op that takes two manifests. It is applied with
@@ -275,7 +276,7 @@ gone once they run:
 | Op | Why it cannot be undone |
 |---|---|
 | `merge_vertices`, `merge_edges`, `canonicalize` that merges | which source each property and key came from is lost |
-| `change_field_types` | the previous type is overwritten |
+| `change_property_types` | the previous type is overwritten |
 | `sanitize` | the storage names it replaces are not recorded |
 | `project_manifest` | it drops everything outside the part kept |
 | `add_resource_transforms`, `ensure_extracted_fields` | no op removes the steps or fields they add |
@@ -572,6 +573,11 @@ kept part and keeps reading its source; the projection logs a warning naming
 each one. `partial_resources: drop` removes those resources instead, keeping
 only the resources the projection leaves whole. A link resource whose edges
 were all removed goes without a warning when it can (see [Link resources](#link-resources)).
+
+A transform whose output no kept step reads is dropped, with a `descend` left
+holding only such transforms. A transform's output is read at its own pipeline
+level, by a later transform, a vertex step or a router, and by edges as weights.
+Vertices of kept types are still written, with or without an edge.
 
 ### Link resources
 

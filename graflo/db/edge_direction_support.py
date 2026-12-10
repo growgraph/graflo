@@ -11,7 +11,7 @@ The matrix itself lives in :mod:`graflo.architecture.schema.edge_direction`,
 below every backend, and is re-exported here. This module adds what needs a
 backend in view: the read-path assertion and the per-edge diagnostics.
 
-Unlike :mod:`graflo.db.field_type_support`, nothing here raises.
+Unlike :mod:`graflo.db.property_type_support`, nothing here raises.
 ``directed=False`` is already expressible in shipped manifests and is silently
 ignored by seven of the eight targets; refusing it now would reject working
 schemas. Callers get diagnostics and decide.

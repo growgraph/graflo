@@ -1333,7 +1333,7 @@ def test_infer_edge_except_filters_greedy_edges():
     assert ("a", "c", "ac") not in acc
 
 
-def test_extraction_context_records_observations(
+def test_extraction_keeps_vertices_transform_outputs_and_edge_intents(
     resource_openalex_works, schema_vc_openalex
 ):
     doc = {
@@ -1352,15 +1352,12 @@ def test_extraction_context_records_observations(
     ctx = ActionContext()
     ctx = anw(ctx, doc=doc)
 
-    assert len(ctx.vertex_observations) > 0
-    assert len(ctx.transform_observations) > 0
-    assert len(ctx.edge_intents) > 0
+    assert any(reps for by_loc in ctx.acc_vertex.values() for reps in by_loc.values())
+    assert ctx.transformed
     assert all(
-        obs.provenance.path == obs.location.path for obs in ctx.vertex_observations
+        isinstance(outputs, dict) and outputs for outputs in ctx.transformed.values()
     )
-    assert all(
-        obs.provenance.path == obs.location.path for obs in ctx.transform_observations
-    )
+    assert ctx.edge_intents
 
 
 def test_vertex_from_doc_does_not_steal_other_vertex_buffer_payloads() -> None:

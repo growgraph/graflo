@@ -12,10 +12,10 @@ from graflo.architecture.schema import Schema
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.db_aware import EdgeConfigDBAware
 from graflo.architecture.schema.edge import Edge
-from graflo.architecture.schema.vertex import Field, FieldType, Vertex
-from graflo.db.field_type_support import tigergraph_type_for_field
+from graflo.architecture.schema.vertex import Property, PropertyType, Vertex
+from graflo.db.property_type_support import tigergraph_type_for_property
 from graflo.db.tigergraph.ddl_utils import (
-    edge_identity_discriminator_fields,
+    edge_identity_discriminator_properties,
     tigergraph_ddl_edge_projection,
 )
 from graflo.db.tigergraph.gsql_literals import gsql_default_literal
@@ -75,7 +75,7 @@ class SchemaDdlBuilder:
             raise RuntimeError("this SchemaDdlBuilder has no connection")
         return self._conn
 
-    def _gsql_vertex_field_def(
+    def _gsql_vertex_property_def(
         self,
         *,
         logical_vertex_name: str,
@@ -118,29 +118,29 @@ class SchemaDdlBuilder:
 
         vertex_dbname = vertex_config.vertex_dbname(vertex.name)
         logical = vertex.name
-        index_fields = vertex_config.identity_fields(vertex.name)
+        index_fields = vertex_config.identity_properties(vertex.name)
 
         if len(index_fields) == 0:
             raise ValueError(
                 f"Vertex '{vertex_dbname}' must have at least one index field"
             )
 
-        # Get field type for primary key field(s) - convert FieldType enum to string
+        # Get property type for primary key field(s) - convert PropertyType enum to string
         field_type_map = {}
         for f in vertex.properties:
-            field_type_map[f.name] = tigergraph_type_for_field(f)
+            field_type_map[f.name] = tigergraph_type_for_property(f)
 
         # Format all fields
         all_fields = []
         for field in vertex.properties:
-            all_fields.append((field.name, tigergraph_type_for_field(field)))
+            all_fields.append((field.name, tigergraph_type_for_property(field)))
 
         if len(index_fields) == 1:
             # Single field: PRIMARY_ID when no DEFAULT on the id; otherwise PRIMARY KEY
             # (GSQL does not allow DEFAULT on the PRIMARY_ID id_name id_type fragment).
             primary_field_name = index_fields[0]
             primary_field_type = field_type_map.get(
-                primary_field_name, FieldType.STRING.value
+                primary_field_name, PropertyType.STRING.value
             )
 
             other_fields = [
@@ -149,7 +149,7 @@ class SchemaDdlBuilder:
                 if name != primary_field_name
             ]
 
-            primary_attr = self._gsql_vertex_field_def(
+            primary_attr = self._gsql_vertex_property_def(
                 logical_vertex_name=logical,
                 field_name=primary_field_name,
                 tg_type=primary_field_type,
@@ -157,7 +157,7 @@ class SchemaDdlBuilder:
             )
             # PRIMARY_ID form is `PRIMARY_ID id_name id_type` — DEFAULT is only valid on
             # attributes in attribute_list, not on the PRIMARY_ID fragment (GSQL parse error).
-            # When the identity field needs DEFAULT, use PRIMARY KEY form instead:
+            # When the identity property needs DEFAULT, use PRIMARY KEY form instead:
             # `name TYPE [DEFAULT ...] PRIMARY KEY`.
             primary_default_val = (
                 profile.vertex_property_default(logical, primary_field_name)
@@ -174,7 +174,7 @@ class SchemaDdlBuilder:
                 )
             for name, ftype in other_fields:
                 field_parts.append(
-                    self._gsql_vertex_field_def(
+                    self._gsql_vertex_property_def(
                         logical_vertex_name=logical,
                         field_name=name,
                         tg_type=ftype,
@@ -192,7 +192,7 @@ class SchemaDdlBuilder:
         else:
             # Composite key: use PRIMARY KEY syntax
             field_parts = [
-                self._gsql_vertex_field_def(
+                self._gsql_vertex_property_def(
                     logical_vertex_name=logical,
                     field_name=name,
                     tg_type=ftype,
@@ -226,7 +226,7 @@ class SchemaDdlBuilder:
         """Reject reserved or invalid names on edge attributes and discriminators."""
         ddl_edge = self._edge_for_tigergraph_ddl(edge, edge_config_db)
         names: set[str] = {f.name for f in ddl_edge.properties}
-        names.update(edge_identity_discriminator_fields(ddl_edge))
+        names.update(edge_identity_discriminator_properties(ddl_edge))
         for attr in names:
             validate_tigergraph_schema_name(attr, "edge attribute")
 
@@ -261,7 +261,7 @@ class SchemaDdlBuilder:
         for field in edge.properties:
             field_name = field.name
             if field_name not in exclude_fields:
-                field_type = tigergraph_type_for_field(field)
+                field_type = tigergraph_type_for_property(field)
                 segment = f"{field_name} {field_type}"
                 if db_profile is not None and db_profile.has_edge_property_default(
                     eid, field_name
@@ -275,7 +275,7 @@ class SchemaDdlBuilder:
         return ",\n".join(attr_parts)
 
     @staticmethod
-    def _edge_type_attributes(edges: list[Edge], relation_name: str) -> list[Field]:
+    def _edge_type_attributes(edges: list[Edge], relation_name: str) -> list[Property]:
         """The attribute list of one TigerGraph edge type: the union over its edges.
 
         GSQL declares attributes and the discriminator once per edge type, for
@@ -285,23 +285,23 @@ class SchemaDdlBuilder:
         name with two types, or pairs that disagree on the discriminator, which
         is what makes their edges unique.
         """
-        attributes: dict[str, Field] = {}
+        attributes: dict[str, Property] = {}
         for edge in edges:
             for field in edge.properties:
                 seen = attributes.get(field.name)
                 if seen is None:
                     attributes[field.name] = field
-                elif tigergraph_type_for_field(seen) != tigergraph_type_for_field(
+                elif tigergraph_type_for_property(seen) != tigergraph_type_for_property(
                     field
                 ):
                     raise ValueError(
                         f"TigerGraph edge type {relation_name!r} declares attribute "
-                        f"{field.name!r} as {tigergraph_type_for_field(seen)} and as "
-                        f"{tigergraph_type_for_field(field)}; edges stored as one "
+                        f"{field.name!r} as {tigergraph_type_for_property(seen)} and as "
+                        f"{tigergraph_type_for_property(field)}; edges stored as one "
                         "type must agree on its type."
                     )
         discriminators = {
-            tuple(sorted(edge_identity_discriminator_fields(edge))): edge
+            tuple(sorted(edge_identity_discriminator_properties(edge))): edge
             for edge in edges
         }
         if len(discriminators) > 1:
@@ -366,7 +366,7 @@ class SchemaDdlBuilder:
         # so defining a schema never rewrites the caller's edge.
         edge = edge.model_copy(deep=True)
         # TigerGraph discriminators are derived from logical edge identity.
-        indexed_field_names = edge_identity_discriminator_fields(edge)
+        indexed_field_names = edge_identity_discriminator_properties(edge)
 
         # IMPORTANT: In TigerGraph, discriminator fields MUST also be edge attributes.
         # If an indexed field is not in attributes, we need to add it.
@@ -375,9 +375,11 @@ class SchemaDdlBuilder:
         # Add any indexed fields that are missing from attributes
         for field_name in indexed_field_names:
             if field_name not in existing_weight_names:
-                from graflo.architecture.schema.edge import Field
+                from graflo.architecture.schema.edge import Property
 
-                edge.properties.append(Field(name=field_name, type=FieldType.STRING))
+                edge.properties.append(
+                    Property(name=field_name, type=PropertyType.STRING)
+                )
                 existing_weight_names.add(field_name)
                 logger.info(
                     f"Added indexed field '{field_name}' to edge attributes for discriminator compatibility"
@@ -395,11 +397,11 @@ class SchemaDdlBuilder:
         # DISCRIMINATOR goes INSIDE parentheses, on same line as FROM/TO, with types
         # Format: FROM company, TO company, DISCRIMINATOR(relation STRING), date STRING, ...
 
-        # Get field types for discriminator fields
-        field_types = {}
+        # Get property types for discriminator fields
+        property_types = {}
         if edge.properties:
             for field in edge.properties:
-                field_types[field.name] = tigergraph_type_for_field(field)
+                property_types[field.name] = tigergraph_type_for_property(field)
 
         # Use sanitized dbname for schema names when available
         relation_db = relation_name
@@ -414,7 +416,9 @@ class SchemaDdlBuilder:
             # Format discriminator with types: DISCRIMINATOR(field1 TYPE1, field2 TYPE2)
             discriminator_parts = []
             for field_name in sorted(indexed_field_names):
-                field_type = field_types.get(field_name, "STRING")  # Default to STRING
+                field_type = property_types.get(
+                    field_name, "STRING"
+                )  # Default to STRING
                 discriminator_parts.append(f"{field_name} {field_type}")
 
             discriminator_str = f"DISCRIMINATOR({', '.join(discriminator_parts)})"
@@ -486,17 +490,17 @@ class SchemaDdlBuilder:
         relation = relation_name
 
         # Collect identity discriminator fields (same logic as _get_edge_add_statement)
-        indexed_field_names = edge_identity_discriminator_fields(first_edge)
+        indexed_field_names = edge_identity_discriminator_properties(first_edge)
 
         # Ensure indexed fields are in attributes (same logic as _get_edge_add_statement)
         existing_weight_names = {f.name for f in first_edge.properties}
 
         for field_name in indexed_field_names:
             if field_name not in existing_weight_names:
-                from graflo.architecture.schema.edge import Field
+                from graflo.architecture.schema.edge import Property
 
                 first_edge.properties.append(
-                    Field(name=field_name, type=FieldType.STRING)
+                    Property(name=field_name, type=PropertyType.STRING)
                 )
                 existing_weight_names.add(field_name)
 
@@ -508,11 +512,11 @@ class SchemaDdlBuilder:
             edge_id=first_edge.edge_id,
         )
 
-        # Get field types for discriminator fields
-        field_types = {}
+        # Get property types for discriminator fields
+        property_types = {}
         if first_edge.properties:
             for field in first_edge.properties:
-                field_types[field.name] = tigergraph_type_for_field(field)
+                property_types[field.name] = tigergraph_type_for_property(field)
 
         # Build FROM/TO pairs for all edges, separated by |
         from_to_lines = []
@@ -527,7 +531,7 @@ class SchemaDdlBuilder:
             if indexed_field_names:
                 discriminator_parts = []
                 for field_name in sorted(indexed_field_names):
-                    field_type = field_types.get(field_name, "STRING")
+                    field_type = property_types.get(field_name, "STRING")
                     discriminator_parts.append(f"{field_name} {field_type}")
 
                 discriminator_str = f"DISCRIMINATOR({', '.join(discriminator_parts)})"
@@ -655,7 +659,7 @@ class SchemaDdlBuilder:
                 declared both directed and undirected, or a native inverse
                 collides with a type name.
         """
-        from graflo.db.field_type_support import assert_schema_supported
+        from graflo.db.property_type_support import assert_schema_supported
 
         assert_schema_supported(DBType.TIGERGRAPH, schema)
         vertex_config = schema.core_schema.vertex_config
@@ -963,15 +967,15 @@ class SchemaDdlBuilder:
                 f"Schema verified: {len(vertex_types)} vertex types, {len(edge_types)} edge types created"
             )
 
-    def _format_vertex_fields(self, vertex: Vertex) -> str:
+    def _format_vertex_properties(self, vertex: Vertex) -> str:
         """
-        Format vertex fields for GSQL CREATE VERTEX statement.
+        Format vertex properties for GSQL CREATE VERTEX statement.
 
-        Uses Field objects with types, applying TigerGraph defaults (STRING for None types).
+        Uses Property objects with types, applying TigerGraph defaults (STRING for None types).
         Formats fields as: field_name TYPE
 
         Args:
-            vertex: Vertex object with Field definitions
+            vertex: Vertex object with Property definitions
 
         Returns:
             str: Formatted field definitions for GSQL CREATE VERTEX statement
@@ -985,7 +989,7 @@ class SchemaDdlBuilder:
         field_list = []
         for field in fields:
             # Format as: field_name TYPE (DEFAULT clauses live in schema.db_profile.default_property_values)
-            field_list.append(f"{field.name} {tigergraph_type_for_field(field)}")
+            field_list.append(f"{field.name} {tigergraph_type_for_property(field)}")
 
         return ",\n    ".join(field_list)
 
@@ -993,7 +997,7 @@ class SchemaDdlBuilder:
         """
         Format edge attributes for GSQL CREATE EDGE statement.
 
-        Edge properties come from edge.properties (list of Field objects).
+        Edge properties come from edge.properties (list of Property objects).
         Each attribute field needs to be included in the CREATE EDGE statement with its type.
         """
         attrs = []
@@ -1001,25 +1005,25 @@ class SchemaDdlBuilder:
         if edge.properties:
             for field in edge.properties:
                 field_name = field.name
-                tg_type = tigergraph_type_for_field(field)
+                tg_type = tigergraph_type_for_property(field)
                 attrs.append(f"{field_name} {tg_type}")
 
         return ",\n    " + ",\n    ".join(attrs) if attrs else ""
 
-    def _get_tigergraph_type(self, field_type: FieldType | str | None) -> str:
+    def _get_tigergraph_type(self, field_type: PropertyType | str | None) -> str:
         """
-        Convert a scalar field type to TigerGraph type string.
+        Convert a scalar property type to TigerGraph type string.
 
-        Prefer :func:`tigergraph_type_for_field` when a full ``Field`` is available
+        Prefer :func:`tigergraph_type_for_property` when a full ``Property`` is available
         (required for ``LIST<item>`` composition).
         """
         if field_type is None:
-            return FieldType.STRING.value
+            return PropertyType.STRING.value
 
-        if isinstance(field_type, FieldType):
-            if field_type == FieldType.LIST:
+        if isinstance(field_type, PropertyType):
+            if field_type == PropertyType.LIST:
                 raise ValueError(
-                    "Bare LIST is not a TigerGraph type; use tigergraph_type_for_field "
+                    "Bare LIST is not a TigerGraph type; use tigergraph_type_for_property "
                     "with item_type to emit LIST<item>"
                 )
             return field_type.value
@@ -1034,4 +1038,4 @@ class SchemaDdlBuilder:
         if field_type_str in VALID_TIGERGRAPH_TYPES:
             return field_type_str
 
-        return TIGERGRAPH_TYPE_ALIASES.get(field_type_str, FieldType.STRING.value)
+        return TIGERGRAPH_TYPE_ALIASES.get(field_type_str, PropertyType.STRING.value)

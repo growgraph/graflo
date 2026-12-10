@@ -59,7 +59,7 @@ def _rows() -> list[dict[str, Any]]:
         score=1.5,
         vip=True,
     )
-    # A friend role takes the row's fields too: p3, not p1, so p1 keeps its own.
+    # A friend takes only its key: the row's other fields describe the row's person.
     rows[1].update(friend="p3", tags=[], score=2.0, vip=False)
     return rows
 

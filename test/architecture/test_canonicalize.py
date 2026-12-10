@@ -60,7 +60,7 @@ def _unwrap(annotation: typing.Any) -> typing.Iterator[typing.Any]:
 
 
 def _is_sequence(annotation: typing.Any) -> bool:
-    """True for list- or tuple-typed fields, including inside a union.
+    """True for list- or tuple-typed properties, including inside a union.
 
     Tuples count: ``ProtoTransform.input`` is ``tuple[str, ...]`` and renders as
     a JSON array like any list, so it needs a classification exactly as much.
@@ -266,7 +266,7 @@ def test_reordering_properties_does_not_change_the_hash() -> None:
 def test_reordering_identity_fields_does_change_the_hash() -> None:
     """The PRESERVED half of the table, asserted rather than assumed.
 
-    A backend resolves an edge endpoint through the *first* identity field
+    A backend resolves an edge endpoint through the *first* identity property
     present, so `["x", "y"]` and `["y", "x"]` are different contracts and must
     not share a content address.
     """

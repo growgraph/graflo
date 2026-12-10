@@ -10,10 +10,14 @@ relation's ``field`` slot, as the footprints address them.
 Content also *names* other slots: an edge names its endpoint types, an
 identity or an index its key fields, a subproperty its parent edge, a declared
 pair its relations' edges, a resource what its pipeline names, the bindings
-the resources they wire, and every part of the database profile the profile. Renaming or removing a named thing changes the
-content that names it, though that content lies under another slot. A write
-therefore accounts for a change to the slots it covers and to every slot whose
-content names one of them (:func:`changes_outside`). That is the same rule the
+the resources they wire. What a part names is what its fields read
+(:func:`.references.reads`); this module only lays the parts out. Two layout
+rules add names: every part of an edge names the edge's endpoints, and a
+property of an edge names the edge; every part of the database profile names
+the profile. Renaming or removing a named thing changes the content that
+names it, though that content lies under another slot. A write therefore
+accounts for a change to the slots it covers and to every slot whose content
+names one of them (:func:`changes_outside`). That is the same rule the
 three-way merge applies through reads: an op on an edge reads its endpoints,
 so a rename of an endpoint on the other side is a conflict.
 
@@ -27,6 +31,8 @@ import json
 from collections import defaultdict
 from typing import Any, NamedTuple
 
+from pydantic import BaseModel
+
 from graflo.architecture.contract.manifest import GraphManifest
 
 from .footprint import (
@@ -34,18 +40,15 @@ from .footprint import (
     PROFILE,
     SPEC,
     Slot,
-    _pipeline_reads,
     covers,
-    edge_field_slot,
+    edge_property_slot,
     edge_slot,
-    field_slot,
+    property_slot,
     relation_slot,
     resource_slot,
     vertex_slot,
-    wired_resources,
 )
-
-_ENDPOINT_TOKENS = frozenset({"source", "target", "relation"})
+from .references import Context, Kind, reads, references
 
 
 class SlotContent(NamedTuple):
@@ -67,6 +70,10 @@ def _without(payload: dict[str, Any], *keys: str) -> dict[str, Any]:
     return {key: value for key, value in payload.items() if key not in keys}
 
 
+def _other_fields(model: BaseModel, *excluded: str) -> set[str]:
+    return set(type(model).model_fields) - set(excluded)
+
+
 class _Projection:
     def __init__(self) -> None:
         self.parts: dict[Slot, list[Any]] = defaultdict(list)
@@ -86,26 +93,42 @@ class _Projection:
         }
 
 
+#: The parts of a vertex kept under slots of their own.
+_VERTEX_PARTS = (
+    "properties",
+    "identity",
+    "hash_identity_properties",
+    "identity_funnel",
+    "assigned",
+    "blank",
+    "secondary_identities",
+    "semantics",
+    "description",
+    "subclass_of",
+)
+_IDENTITY_PARTS = (
+    "identity",
+    "hash_identity_properties",
+    "identity_funnel",
+    "assigned",
+    "blank",
+)
+
+
 def _project_vertices(out: _Projection, manifest: GraphManifest) -> None:
     assert manifest.graph_schema is not None
     vertex_config = manifest.graph_schema.core_schema.vertex_config
+    ctx = Context(base=manifest)
     for vertex in vertex_config.vertices:
         slot = vertex_slot(vertex.name)
+
+        def named(*fields: str, vertex: Any = vertex) -> set[Slot]:
+            return reads(vertex, ctx, fields=fields)
+
         out.put(
             slot,
-            _without(
-                _dump(vertex),
-                "properties",
-                "identity",
-                "hash_identity_properties",
-                "identity_funnel",
-                "assigned",
-                "blank",
-                "secondary_identities",
-                "semantics",
-                "description",
-                "subclass_of",
-            ),
+            _without(_dump(vertex), *_VERTEX_PARTS),
+            named(*_other_fields(vertex, *_VERTEX_PARTS)),
         )
         if vertex.name in vertex_config.force_types:
             out.put(
@@ -120,17 +143,13 @@ def _project_vertices(out: _Projection, manifest: GraphManifest) -> None:
                 "assigned": vertex.assigned,
                 "blank": vertex.blank,
             },
-            {field_slot(vertex.name, name) for name in vertex.identity},
+            named(*_IDENTITY_PARTS),
         )
         if vertex.secondary_identities:
             out.put(
                 (*slot, "secondary"),
                 [_dump(entry) for entry in vertex.secondary_identities],
-                {
-                    field_slot(vertex.name, name)
-                    for entry in vertex.secondary_identities
-                    for name in entry.fields
-                },
+                named("secondary_identities"),
             )
         if vertex.semantics is not None:
             out.put((*slot, "semantics"), _dump(vertex.semantics))
@@ -140,143 +159,139 @@ def _project_vertices(out: _Projection, manifest: GraphManifest) -> None:
             out.put(
                 (*slot, "subclass_of"),
                 [_dump(parent) for parent in vertex.subclass_of],
-                {
-                    vertex_slot(parent.vertex)
-                    for parent in vertex.subclass_of
-                    if parent.vertex is not None
-                },
+                named("subclass_of"),
             )
         for prop in vertex.properties:
-            field = field_slot(vertex.name, prop.name)
+            field = property_slot(vertex.name, prop.name)
             payload = _dump(prop)
-            out.put(field, _without(payload, "type", "item_type", "semantics"))
+            out.put(
+                field,
+                _without(payload, "type", "item_type", *_FIELD_PARTS),
+                reads(
+                    prop,
+                    ctx.under(vertex.name),
+                    fields=_other_fields(prop, "type", "item_type", *_FIELD_PARTS),
+                ),
+            )
             typed = {k: payload[k] for k in ("type", "item_type") if k in payload}
             if typed:
                 out.put((*field, "type"), typed)
-            if "semantics" in payload:
-                out.put((*field, "semantics"), payload["semantics"])
+            for part in _FIELD_PARTS:
+                if part in payload:
+                    out.put((*field, part), payload[part])
+
+
+#: The parts of a property kept under slots of their own, besides its type.
+_FIELD_PARTS = ("semantics", "description")
+
+
+#: The parts of an edge kept under slots of their own.
+_EDGE_PARTS = ("properties", "directed", "semantics", "description", "subproperty_of")
 
 
 def _project_edges(out: _Projection, manifest: GraphManifest) -> None:
     assert manifest.graph_schema is not None
     edge_config = manifest.graph_schema.core_schema.edge_config
+    ctx = Context(base=manifest)
     for edge in edge_config.edges:
         slot = edge_slot(edge.source, edge.target, edge.relation)
-        ends = {vertex_slot(edge.source), vertex_slot(edge.target)}
-        fields = edge_field_slot(edge.source, edge.target, edge.relation)
-        keyed = {
-            (*fields, token)
-            for key in edge.identities
-            for token in key
-            if token not in _ENDPOINT_TOKENS
-        }
+
+        def named(*fields: str, edge: Any = edge) -> set[Slot]:
+            # Every part of an edge names the edge's endpoints.
+            return reads(edge, ctx, fields=("source", "target", *fields))
+
+        fields = edge_property_slot(edge.source, edge.target, edge.relation)
         out.put(
             slot,
-            _without(
-                _dump(edge),
-                "properties",
-                "directed",
-                "semantics",
-                "description",
-                "subproperty_of",
-            ),
-            ends | keyed | ({vertex_slot(edge.by)} if edge.by is not None else set()),
+            _without(_dump(edge), *_EDGE_PARTS),
+            named(*_other_fields(edge, *_EDGE_PARTS)),
         )
-        out.put((*slot, "directed"), edge.directed, ends)
+        out.put((*slot, "directed"), edge.directed, named())
         if edge.semantics is not None:
-            out.put((*slot, "semantics"), _dump(edge.semantics), ends)
+            out.put((*slot, "semantics"), _dump(edge.semantics), named())
         if edge.description is not None:
-            out.put((*slot, "description"), edge.description, ends)
+            out.put((*slot, "description"), edge.description, named())
         if edge.subproperty_of:
-            parents = {
-                edge_slot(parent.edge.source, parent.edge.target, parent.edge.relation)
-                for parent in edge.subproperty_of
-                if parent.edge is not None
-            }
             out.put(
                 (*slot, "subproperty_of"),
                 [_dump(parent) for parent in edge.subproperty_of],
-                ends | parents,
+                named("subproperty_of"),
             )
         # A property of an edge lives under its relation's property slot, keyed
         # by the edge, and names the edge it belongs to.
         key = json.dumps([edge.source, edge.target, edge.relation])
         for prop in edge.properties:
             payload = _dump(prop)
+            prop_names = named() | {slot} | reads(prop, ctx.under(None))
             out.put(
                 (*fields, prop.name),
-                {key: _without(payload, "type", "item_type", "semantics")},
-                ends | {slot},
+                {key: _without(payload, "type", "item_type", *_FIELD_PARTS)},
+                prop_names,
             )
             typed = {k: payload[k] for k in ("type", "item_type") if k in payload}
             if typed:
-                out.put((*fields, prop.name, "type"), {key: typed}, ends | {slot})
-            if "semantics" in payload:
-                out.put((*slot, "field", prop.name, "semantics"), payload["semantics"])
+                out.put((*fields, prop.name, "type"), {key: typed}, prop_names)
+            # A part names its property, which a removal of it writes.
+            part_names = prop_names | {(*fields, prop.name)}
+            for part in _FIELD_PARTS:
+                if part in payload:
+                    out.put(
+                        (*slot, "field", prop.name, part), payload[part], part_names
+                    )
 
     # A declaration lasts while its relations have edges, so it names their
     # edges and endpoints; a pair also names its partner's side of itself.
-    def declared(relations: list[str]) -> set[Slot]:
-        wanted = {relation_slot(name) for name in relations}
-        names = set(wanted)
-        for edge in edge_config.edges:
-            if edge.relation is not None and relation_slot(edge.relation) in wanted:
-                names |= {
-                    edge_slot(edge.source, edge.target, edge.relation),
-                    vertex_slot(edge.source),
-                    vertex_slot(edge.target),
-                }
-        return names
-
     for pair in edge_config.inverses:
         payload = _dump(pair)
-        relations = [value for value in payload.values() if isinstance(value, str)]
-        names = declared(relations) | {
-            (*relation_slot(other), "inverse") for other in relations
-        }
-        for relation in relations:
-            out.put((*relation_slot(relation), "inverse"), payload, names)
+        for relation in (pair.relation, pair.inverse):
+            out.put((*relation_slot(relation), "inverse"), payload, reads(pair, ctx))
+    symmetric = {
+        ref.name: ref.reads
+        for ref in references(edge_config, ctx, fields=("symmetric",))
+        if ref.kind is Kind.RELATION
+    }
     for relation in edge_config.symmetric:
         out.put(
             (*relation_slot(relation), "inverse"),
             {"symmetric": relation},
-            declared([relation]),
+            set(symmetric.get(relation, ())),
         )
+
+
+#: The parts of the database profile kept under their elements' slots.
+_PROFILE_PARTS = ("native_inverses", "vertex_indexes", "edge_specs")
 
 
 def _project_profile(out: _Projection, manifest: GraphManifest) -> None:
     assert manifest.graph_schema is not None
     profile = manifest.graph_schema.db_profile
+    ctx = Context(base=manifest)
+    # Every part of the profile names the profile.
     whole = {PROFILE}
+    native: dict[str, set[Slot]] = {}
+    for ref in references(profile, ctx, fields=("native_inverses",)):
+        native.setdefault(ref.name, set()).update(ref.reads)
     for relation in profile.native_inverses:
-        out.put((*relation_slot(relation), "native_inverse"), True, whole)
-    for vertex, indexes in profile.vertex_indexes.items():
         out.put(
-            (*vertex_slot(vertex), "index"),
-            [_dump(index) for index in indexes],
-            whole | {field_slot(vertex, f) for index in indexes for f in index.fields},
+            (*relation_slot(relation), "native_inverse"),
+            True,
+            whole | native.get(relation, set()),
+        )
+    for vertex, indexes in profile.vertex_indexes.items():
+        named: set[Slot] = set(whole)
+        for index in indexes:
+            named |= reads(index, ctx.under(vertex))
+        out.put(
+            (*vertex_slot(vertex), "index"), [_dump(index) for index in indexes], named
         )
     for spec in profile.edge_specs:
         edge = edge_slot(spec.source, spec.target, spec.relation)
-        fields = edge_field_slot(spec.source, spec.target, spec.relation)
-        out.put(
-            (*edge, SPEC),
-            _dump(spec),
-            whole
-            | {edge, vertex_slot(spec.source), vertex_slot(spec.target)}
-            | {(*fields, f) for index in spec.indexes for f in index.fields}
-            | {(*fields, f) for f in spec.property_names},
-        )
+        out.put((*edge, SPEC), _dump(spec), whole | reads(spec, ctx))
+    rest = _other_fields(profile, *_PROFILE_PARTS)
     out.put(
         PROFILE,
-        _without(_dump(profile), "native_inverses", "vertex_indexes", "edge_specs"),
-        {
-            vertex_slot(vertex)
-            for vertex in [
-                *profile.vertex_storage_names,
-                *profile.vertex_property_names,
-            ]
-        },
+        _without(_dump(profile), *_PROFILE_PARTS),
+        reads(profile, ctx, fields=rest),
     )
 
 
@@ -286,25 +301,28 @@ def slot_contents(manifest: GraphManifest) -> dict[Slot, SlotContent]:
     Metadata (name, version) is left out, as the content hash leaves it out.
     """
     out = _Projection()
+    ctx = Context(base=manifest)
     if manifest.graph_schema is not None:
         _project_vertices(out, manifest)
         _project_edges(out, manifest)
         _project_profile(out, manifest)
     if manifest.bindings is not None:
-        out.put(
-            ("bindings",),
-            _dump(manifest.bindings),
-            {resource_slot(name) for name in wired_resources(manifest.bindings)},
-        )
+        out.put(("bindings",), _dump(manifest.bindings), reads(manifest.bindings, ctx))
     if manifest.ingestion_model is not None:
         for resource in manifest.ingestion_model.resources:
+            out.put(resource_slot(resource.name), _dump(resource), reads(resource, ctx))
+        # Absent when empty: a block exists exactly when it holds something,
+        # so a block of resources alone says nothing they do not.
+        if rest := _without(_dump(manifest.ingestion_model), "resources"):
             out.put(
-                resource_slot(resource.name), _dump(resource), _pipeline_reads(resource)
+                INGESTION,
+                rest,
+                reads(
+                    manifest.ingestion_model,
+                    ctx,
+                    fields=_other_fields(manifest.ingestion_model, "resources"),
+                ),
             )
-        out.put(
-            INGESTION,
-            _without(_dump(manifest.ingestion_model), "resources"),
-        )
     return out.result()
 
 

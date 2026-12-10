@@ -1,0 +1,162 @@
+[
+    {
+        "attached": {},
+        "entities": {
+            "person": [
+                {
+                    "address": "12 Rue de Paris",
+                    "age": 34.0,
+                    "birth_date": "1991-02-14",
+                    "email": "alice@example.com",
+                    "id": "ec3cd5f9-8a75-49af-adc8-654eab637ebc",
+                    "name": "Alice Martin",
+                    "salary": 85000.0
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "person": [
+                {
+                    "address": "45 Avenue Victor Hugo",
+                    "age": 45.0,
+                    "birth_date": "1980-09-03",
+                    "email": "bob@example.com",
+                    "id": "01dbf082-514a-4c6b-ae05-b0ec66c30f35",
+                    "name": "Bob Smith",
+                    "salary": 95000.0
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "person": [
+                {
+                    "address": "7 Via Milano",
+                    "age": 29.0,
+                    "birth_date": "1996-06-21",
+                    "email": "clara.rossi@example.com",
+                    "id": "0d1c97b4-2be6-4f9c-af45-1e3a18d1513b",
+                    "name": "Clara Rossi",
+                    "salary": 72000.0
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "person": [
+                {
+                    "address": "88 Market Street",
+                    "age": 38.0,
+                    "birth_date": "1987-11-12",
+                    "email": "david.nguyen@example.com",
+                    "id": "446a4f33-c041-4a02-8fe6-534fb93236ed",
+                    "name": "David Nguyen",
+                    "salary": 105000.0
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "vehicle": [
+                {
+                    "color": "Blue",
+                    "fuel_type": "Petrol",
+                    "id": "4a4bc6ca-7a1d-49b4-954b-c45a135a4cfa",
+                    "license_plate": "AB-123-CD",
+                    "name": "Toyota Corolla",
+                    "num_wheels": 4.0,
+                    "weight_kg": 1300.0
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "vehicle": [
+                {
+                    "color": "Black",
+                    "fuel_type": "Petrol",
+                    "id": "73b1ceba-925d-44f0-91bc-2f452a550978",
+                    "license_plate": "EF-456-GH",
+                    "name": "Yamaha MT-07",
+                    "num_wheels": 2.0,
+                    "weight_kg": 184.0
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "vehicle": [
+                {
+                    "color": "White",
+                    "fuel_type": "Electric",
+                    "id": "42aff834-909e-4a96-841d-6589ae1db546",
+                    "license_plate": "EV-789-ZZ",
+                    "name": "Tesla Model 3",
+                    "num_wheels": 4.0,
+                    "weight_kg": 1625.0
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "institution": [
+                {
+                    "address": "1 Innovation Drive",
+                    "email": "contact@technova-europe.com",
+                    "founded_year": 2012.0,
+                    "id": "eb463fbc-423c-4f82-a532-b21430325f15",
+                    "industry": "Biotechnology",
+                    "name": "TechNova Labs Europe",
+                    "num_employees": 120.0
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "institution": [
+                {
+                    "address": "99 Civic Center Plaza",
+                    "email": "info@greencity.gov",
+                    "founded_year": 1978.0,
+                    "id": "b4dc8ede-2875-4d8b-bfd6-3f07d5eddf5e",
+                    "industry": "Public Administration",
+                    "name": "GreenCity Council",
+                    "num_employees": 350.0
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "institution": [
+                {
+                    "address": "500 Wall Street",
+                    "email": "contact@finedge-capital.com",
+                    "founded_year": 2005.0,
+                    "id": "10c79d87-0954-4478-9dc4-e87810eb6dfd",
+                    "industry": "Finance",
+                    "name": "FinEdge Capital",
+                    "num_employees": 80.0
+                }
+            ]
+        }
+    }
+]

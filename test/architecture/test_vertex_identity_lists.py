@@ -1,4 +1,4 @@
-"""A list under an identity field names several vertices."""
+"""A list under an identity property names several vertices."""
 
 from __future__ import annotations
 

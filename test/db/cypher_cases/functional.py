@@ -28,6 +28,46 @@ class DataCoherenceCases:
     data update patterns that commonly occur in production systems.
     """
 
+    def test_edges_whose_endpoint_is_missing_are_counted(
+        self, conn_conf, test_graph_name, clean_db
+    ):
+        """An edge row matching no source or target is reported, not dropped silently."""
+        _ = clean_db
+        with ConnectionManager(connection_config=conn_conf) as db:
+            db.upsert_docs_batch([{"id": "a"}, {"id": "b"}], "Node", match_keys=["id"])
+            rows = [
+                [{"id": "a"}, {"id": "b"}, {"w": 1}],
+                [{"id": "a"}, {"id": "ghost"}, {"w": 2}],
+                [{"id": "ghost"}, {"id": "b"}, {"w": 3}],
+            ]
+            kinds = {
+                "plain": {},
+                "merged on a property": {"relationship_merge_properties": ["w"]},
+            }
+            for kind, options in kinds.items():
+                unmatched = db.insert_edges_batch(
+                    rows,
+                    source_class="Node",
+                    target_class="Node",
+                    relation_name="LINKS",
+                    match_keys_source=["id"],
+                    match_keys_target=["id"],
+                    **options,
+                )
+                assert unmatched == 2, kind
+
+            # A row without the merge property takes the other upsert path.
+            unmatched = db.insert_edges_batch(
+                [[{"id": "a"}, {"id": "b"}, {}], [{"id": "a"}, {"id": "ghost"}, {}]],
+                source_class="Node",
+                target_class="Node",
+                relation_name="LINKS",
+                match_keys_source=["id"],
+                match_keys_target=["id"],
+                relationship_merge_properties=["w"],
+            )
+            assert unmatched == 1
+
     def test_composite_key_partial_collision(
         self, conn_conf, test_graph_name, clean_db
     ):

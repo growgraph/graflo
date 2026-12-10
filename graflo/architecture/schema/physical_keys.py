@@ -69,7 +69,7 @@ class PhysicalKeys:
 
     # -- vertices ---------------------------------------------------------
 
-    def vertex_fields(self, vertex: str, fields: Iterable[str]) -> list[str]:
+    def vertex_properties(self, vertex: str, fields: Iterable[str]) -> list[str]:
         """Stored names for logical *fields* of *vertex*."""
         names = self._vertex.get(vertex, {})
         return [names.get(field, field) for field in fields]
@@ -98,7 +98,7 @@ class PhysicalKeys:
 
     # -- edges ------------------------------------------------------------
 
-    def edge_fields(self, edge_id: EdgeId, fields: Iterable[str]) -> list[str]:
+    def edge_properties(self, edge_id: EdgeId, fields: Iterable[str]) -> list[str]:
         """Stored names for logical property *fields* of the schema edge *edge_id*."""
         names = self._edge.get(edge_id, {})
         return [names.get(field, field) for field in fields]

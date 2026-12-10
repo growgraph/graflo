@@ -149,7 +149,7 @@ who works where, joined in SQL:
 Both files mention each person, and a version holds one row per identity:
 `person` has three rows, merged as a database merges them. The second run
 changes nothing, so its tables hold the same rows as the first's. An edge
-table names its endpoints by their identity fields (`_src_id`, `_dst_name`).
+table names its endpoints by their identity properties (`_src_id`, `_dst_name`).
 After `migrate.py`, ArangoDB holds three `person` vertices, three
 `department` vertices and three edges, as after example 01.
 

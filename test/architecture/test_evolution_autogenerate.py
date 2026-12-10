@@ -277,7 +277,7 @@ class TestEdgePropertiesAreAddressedPerRelation:
             ],
         )
         ops = _assert_replays(base, target)
-        assert [op.op for op in ops] == ["change_field_types"]
+        assert [op.op for op in ops] == ["change_property_types"]
         assert ops[0].edges == {}
         assert [e.edge_id() for e in ops[0].per_edge] == [("party", "order", "places")]
 
@@ -382,7 +382,7 @@ class TestTypedAndGroundedFieldsReplay:
             edges=[{**PLACES, "properties": [{"name": "when", "type": "INT"}]}],
         )
         ops = _assert_replays(base, target)
-        assert [op.op for op in ops] == ["change_field_types"]
+        assert [op.op for op in ops] == ["change_property_types"]
         assert ops[0].edges["places"]["when"].type == "INT"
 
     def test_a_vertex_grounding_change_replays_and_clears(self) -> None:
@@ -402,7 +402,7 @@ class TestTypedAndGroundedFieldsReplay:
             ],
         }
         ops = _assert_replays(_manifest([PARTY]), _manifest([grounded]))
-        assert [op.op for op in ops] == ["set_field_semantics"]
+        assert [op.op for op in ops] == ["set_property_semantics"]
 
     def test_an_edge_property_grounding_change_replays(self) -> None:
         base = _manifest([PARTY, ORDER], edges=[{**PLACES, "properties": ["when"]}])
@@ -416,7 +416,7 @@ class TestTypedAndGroundedFieldsReplay:
             ],
         )
         ops = _assert_replays(base, target)
-        assert [op.op for op in ops] == ["set_field_semantics"]
+        assert [op.op for op in ops] == ["set_property_semantics"]
         assert ops[0].targets[0].edge_id() == ("party", "order", "places")
 
     def test_edge_groundings_are_grouped_by_value(self) -> None:

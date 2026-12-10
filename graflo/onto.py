@@ -17,10 +17,8 @@ Example:
     >>> "invalid" in MyEnum  # False
 """
 
-from enum import EnumMeta
+from enum import EnumMeta, StrEnum
 from typing import Literal, TypeAlias
-
-from strenum import StrEnum
 
 
 class MetaEnum(EnumMeta):

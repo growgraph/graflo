@@ -30,7 +30,7 @@ from graflo.architecture.evolution.ops import (
     AddVertexPropertiesOp,
     CanonicalMap,
     DerivationSpec,
-    DerivedBranch,
+    DerivedKey,
     EnsureExtractedFieldsOp,
     FunnelIdentityTarget,
     IdentityBranchDecl,
@@ -38,6 +38,7 @@ from graflo.architecture.evolution.ops import (
     ReplaceIdentityOp,
     VertexEquivalence,
 )
+from test.architecture.identity_decl import identity_plan, split_identity
 
 
 def _when(field: str, *values: str) -> TransformGuardConfig:
@@ -101,8 +102,8 @@ def _union_manifest() -> GraphManifest:
     return manifest
 
 
-def _match_key() -> DerivedBranch:
-    return DerivedBranch(
+def _match_key() -> DerivedKey:
+    return DerivedKey(
         name="match_key",
         sources={
             "r_a": DerivationSpec(
@@ -120,22 +121,18 @@ def _match_key() -> DerivedBranch:
 
 
 def _plan(
-    *branches: IdentityBranchDecl,
+    *branches: IdentityBranchDecl | DerivedKey,
     vertex: str = "Company",
     at: dict[str, list[int]] | None = None,
 ) -> IdentityPlan:
     """The union's plan: *branches*, or the default derived branch."""
-    return IdentityPlan(
-        vertex=vertex,
-        branches=branches or (_match_key(),),
-        at=at or {},
-    )
+    return identity_plan(vertex, *(branches or (_match_key(),)), at=at)
 
 
 def _equivalence(identity: list, **kwargs) -> VertexEquivalence:
+    declared = split_identity(identity, kwargs.pop("derive", None))
     return VertexEquivalence.model_validate(
-        {"left": "Firm", "right": "Org", "into": "Company", "identity": identity}
-        | kwargs
+        {"left": "Firm", "right": "Org", "into": "Company"} | declared | kwargs
     )
 
 
@@ -158,7 +155,7 @@ class TestModel:
         ) in str(excinfo.value)
 
     def test_duplicate_branch_ids_are_refused(self) -> None:
-        clashing = DerivedBranch(
+        clashing = DerivedKey(
             name="match_key",
             sources={"r_a": DerivationSpec(input=["firm_id"])},
         )
@@ -173,7 +170,7 @@ class TestModel:
     def test_a_derived_name_equal_to_a_property_branch_field_is_refused(
         self,
     ) -> None:
-        with pytest.raises(ValueError, match="named like properties"):
+        with pytest.raises(ValueError, match="mixes derived keys"):
             _equivalence([["match_key", "org_id"], _match_key()])
 
     def test_derive_at_needs_a_derived_branch(self) -> None:
@@ -183,35 +180,44 @@ class TestModel:
             VertexEquivalence(left="Firm", right="Org", derive_at={"r_a": [0]})
 
     @pytest.mark.parametrize("entry", [{"field": "x"}, 3, ["a", 1]])
-    def test_a_bad_branch_shape_names_the_three_shapes(self, entry) -> None:
+    def test_a_bad_branch_shape_names_the_shapes(self, entry) -> None:
         with pytest.raises(ValueError, match="no known shape") as excinfo:
             _equivalence([entry])
 
         message = str(excinfo.value)
-        assert "a property name, a list of names, or `{name, sources}`" in message
+        assert "a branch is a name or a list of names" in message
         assert "local_key" not in message
+
+    def test_an_inline_derivation_is_refused_and_points_to_derive(self) -> None:
+        inline = {"name": "match_key", "sources": {"r_a": {"input": ["shared_raw"]}}}
+        with pytest.raises(ValueError) as excinfo:
+            VertexEquivalence.model_validate(
+                {"left": "Firm", "right": "Org", "identity": ["company_id", inline]}
+            )
+
+        assert (
+            "identity branch 'match_key' derives its key inline; declare the "
+            "derivation as `derive: {match_key: <sources>}`"
+        ) in str(excinfo.value)
 
     def test_the_dict_form_parses_and_round_trips(self) -> None:
         equivalence = _equivalence(
-            [
-                "company_id",
-                ["org_id", "shared_raw"],
-                {
-                    "name": "match_key",
-                    "sources": {
-                        "r_a": {"input": ["shared_raw"]},
-                        "r_b": {"Org": {"input": ["org_id"], "foo": "affix_gated_key"}},
-                    },
+            ["company_id", ["org_id", "shared_raw"], "match_key"],
+            derive={
+                "match_key": {
+                    "r_a": {"input": ["shared_raw"]},
+                    "r_b": {"Org": {"input": ["org_id"], "foo": "affix_gated_key"}},
                 },
-            ],
+            },
             derive_at={"r_a": []},
         )
 
-        assert equivalence.identity is not None
-        raw, composite, derived = equivalence.identity
-        assert raw == "company_id"
-        assert composite == ["org_id", "shared_raw"]
-        assert isinstance(derived, DerivedBranch)
+        assert equivalence.identity == [
+            "company_id",
+            ["org_id", "shared_raw"],
+            "match_key",
+        ]
+        (derived,) = equivalence.derivations()
         assert derived.members_for("r_b") == ["Org"]
         assert derived.specs_for("r_a")[0].foo == "normalized_key"
 
@@ -236,7 +242,7 @@ def _parts() -> dict:
 class TestDeriveModel:
     """``derive``: attributes each source computes, keyed on by name or composite."""
 
-    def test_a_composite_over_derived_attributes_is_a_funnel(self) -> None:
+    def test_a_composite_over_derived_keys_is_a_funnel(self) -> None:
         equivalence = _equivalence([["machine_key", "group_key"]], derive=_parts())
 
         assert equivalence.has_derivation
@@ -250,7 +256,7 @@ class TestDeriveModel:
         equivalence = _equivalence([["machine_key", "group_key"]], derive=_parts())
         assert VertexEquivalence.model_validate(equivalence.to_dict()) == equivalence
 
-        plain = _equivalence([_match_key()])
+        plain = _equivalence(["company_id"])
         assert "derive" not in plain.to_dict()
 
     def test_derive_without_identity_is_refused(self) -> None:
@@ -260,7 +266,7 @@ class TestDeriveModel:
             )
 
     def test_an_empty_derive_is_refused(self) -> None:
-        with pytest.raises(ValueError, match="derive lists no attribute"):
+        with pytest.raises(ValueError, match="derive lists no key"):
             _equivalence(["company_id"], derive={})
 
     def test_an_attribute_no_branch_keys_on_is_refused(self) -> None:
@@ -272,13 +278,8 @@ class TestDeriveModel:
     ) -> None:
         parts = _parts()
         del parts["group_key"]
-        with pytest.raises(ValueError, match=r"mixes derived attributes"):
+        with pytest.raises(ValueError, match=r"mixes derived keys"):
             _equivalence([["machine_key", "group_id"]], derive=parts)
-
-    def test_an_attribute_named_like_a_derived_branch_is_refused(self) -> None:
-        parts = {**_parts(), "match_key": _parts()["machine_key"]}
-        with pytest.raises(ValueError, match="both name"):
-            _equivalence([["machine_key", "group_key"], _match_key()], derive=parts)
 
     def test_a_guard_on_a_member_keyed_attribute_is_refused(self) -> None:
         parts = _parts()
@@ -294,7 +295,7 @@ class TestDeriveModel:
         plan = IdentityPlan(
             vertex="Company",
             branches=tuple(equivalence.identity),
-            derive=tuple(equivalence.derive_attributes()),
+            derive=tuple(equivalence.derived_keys()),
         )
 
         ops = identity_to_ops(plan)
@@ -364,7 +365,7 @@ class TestComposedOps:
             identity_to_ops(_plan(), manifest=_union_manifest()),
         )
         vc = _vertex_config(manifest)
-        assert vc.identity_fields("Company") == ["id"]
+        assert vc.identity_properties("Company") == ["id"]
         assert "match_key" in vc.property_names("Company")
         # Secondaries are merge's job, against the final funnel.
         assert list(vc.secondary_identities("Company")) == []
@@ -375,7 +376,7 @@ class TestIdentityPlan:
 
     def test_a_plan_built_directly_checks_its_branches(self) -> None:
         """The rules an equivalence enforces hold for a plan built without one."""
-        with pytest.raises(AlignmentConflictError, match="named like properties"):
+        with pytest.raises(AlignmentConflictError, match="mixes derived keys"):
             _plan(["match_key", "org_id"], _match_key())
         with pytest.raises(AlignmentConflictError, match="repeats the branches"):
             _plan("company_id", "company_id")
@@ -440,7 +441,7 @@ class TestValidation:
     def test_unknown_resource_raises(self) -> None:
         plan = _plan(
             _match_key(),
-            DerivedBranch(
+            DerivedKey(
                 name="ghost_key", sources={"ghost": DerivationSpec(input=["x"])}
             ),
         )
@@ -449,7 +450,7 @@ class TestValidation:
 
     def test_target_colliding_with_current_identity_raises(self) -> None:
         plan = _plan(
-            DerivedBranch(
+            DerivedKey(
                 name="company_id",
                 sources={"r_a": DerivationSpec(input=["firm_id"])},
             ),
@@ -472,7 +473,7 @@ class TestValidation:
             properties={"Firm": {"firm_id": "company_id"}},
         )
         plan = _plan(
-            DerivedBranch(
+            DerivedKey(
                 name="match_key",
                 sources={
                     # WRONG: company_id is the canonical rename target; the
@@ -484,8 +485,9 @@ class TestValidation:
         )
         with pytest.raises(
             AlignmentConflictError, match="canonical name as derivation input"
-        ):
+        ) as excinfo:
             self._validate(plan, canonical_maps=[cm])
+        assert "'company_id' is renamed from ['firm_id']" in str(excinfo.value)
 
     def test_a_plan_without_a_property_branch_warns(self, caplog) -> None:
         with caplog.at_level(logging.WARNING):
@@ -561,9 +563,9 @@ def _routed_manifest(
     return manifest
 
 
-def _routed_match_key() -> DerivedBranch:
+def _routed_match_key() -> DerivedKey:
     """One unguarded spec per resource: the router supplies the class guard."""
-    return DerivedBranch(
+    return DerivedKey(
         name="match_key",
         sources={
             "r_view": DerivationSpec(
@@ -577,13 +579,10 @@ def _routed_match_key() -> DerivedBranch:
 
 
 def _routed_plan(
-    *branches: IdentityBranchDecl, at: dict[str, list[int]] | None = None
+    *branches: IdentityBranchDecl | DerivedKey,
+    at: dict[str, list[int]] | None = None,
 ) -> IdentityPlan:
-    return IdentityPlan(
-        vertex="Company",
-        branches=branches or (_routed_match_key(),),
-        at=at or {},
-    )
+    return identity_plan("Company", *(branches or (_routed_match_key(),)), at=at)
 
 
 def _vertex_config(manifest: GraphManifest):
@@ -625,7 +624,9 @@ class TestLevelResolution:
         manifest = _union_manifest()
         manifest.require_ingestion_model().resources[0].pipeline = [
             as_actor_step(step)
-            for step in [{"descend": {"key": "rows", "apply": [{"vertex": "Company"}]}}]
+            for step in [
+                {"descend": {"key": "items", "apply": [{"vertex": "Company"}]}}
+            ]
         ]
         manifest.finish_init()
 
@@ -639,8 +640,9 @@ class TestLevelResolution:
             as_actor_step(step) for step in [{"vertex": "Person"}]
         ]
         vertex_config = _vertex_config(manifest)
-        vertex_config.vertices.append(
-            vertex_config["Company"].model_copy(update={"name": "Person"})
+        vertex_config.vertices = (
+            *vertex_config.vertices,
+            vertex_config["Company"].model_copy(update={"name": "Person"}),
         )
         manifest.finish_init()
 
@@ -655,7 +657,7 @@ class TestLevelResolution:
             as_actor_step(step)
             for step in [
                 {"vertex": "Company"},
-                {"descend": {"key": "rows", "apply": [{"vertex": "Company"}]}},
+                {"descend": {"key": "items", "apply": [{"vertex": "Company"}]}},
             ]
         ]
         manifest.finish_init()
@@ -671,7 +673,7 @@ class TestLevelResolution:
             as_actor_step(step)
             for step in [
                 {"vertex": "Company"},
-                {"descend": {"key": "rows", "apply": [{"vertex": "Company"}]}},
+                {"descend": {"key": "items", "apply": [{"vertex": "Company"}]}},
             ]
         ]
         manifest.finish_init()
@@ -713,7 +715,7 @@ class TestSpecLowering:
     def test_an_affix_gated_spec_lowers_to_a_single_input_call(self) -> None:
         """The marker idiom reads one field: the value gates itself."""
         plan = _routed_plan(
-            DerivedBranch(
+            DerivedKey(
                 name="match_key",
                 sources={
                     "r_view": DerivationSpec(
@@ -747,7 +749,7 @@ class TestExplicitGuard:
 
     def test_an_explicit_when_lowers_onto_the_step(self) -> None:
         plan = _plan(
-            DerivedBranch(
+            DerivedKey(
                 name="match_key",
                 sources={
                     "r_a": DerivationSpec(
@@ -756,7 +758,7 @@ class TestExplicitGuard:
                     "r_b": DerivationSpec(input=["shared_raw"]),
                 },
             ),
-            DerivedBranch(
+            DerivedKey(
                 name="other_key",
                 sources={
                     "r_a": DerivationSpec(
@@ -785,7 +787,7 @@ class TestExplicitGuard:
     def test_an_explicit_when_wins_over_the_class_guard(self) -> None:
         """The router routes firm and shop onto Company; the spec narrows it."""
         plan = _routed_plan(
-            DerivedBranch(
+            DerivedKey(
                 name="match_key",
                 sources={
                     "r_view": DerivationSpec(
@@ -794,7 +796,7 @@ class TestExplicitGuard:
                     "r_b": DerivationSpec(input=["shared_raw"]),
                 },
             ),
-            DerivedBranch(
+            DerivedKey(
                 name="other_key",
                 sources={
                     "r_view": DerivationSpec(input=["record_id"]),
@@ -816,7 +818,7 @@ class TestExplicitGuard:
 
     def test_a_member_keyed_spec_may_not_carry_when(self) -> None:
         with pytest.raises(ValueError, match="the member already decides"):
-            DerivedBranch(
+            DerivedKey(
                 name="match_key",
                 sources={
                     "r_view": {
@@ -833,7 +835,7 @@ class TestExplicitGuard:
 
         def plan(when: TransformGuardConfig | None) -> IdentityPlan:
             return _plan(
-                DerivedBranch(
+                DerivedKey(
                     name="match_key",
                     sources={
                         "r_a": DerivationSpec(input=["shared_raw"], when=when),
@@ -1119,8 +1121,8 @@ def _member_spec(prefix: str) -> DerivationSpec:
     )
 
 
-def _member_match_key_with(r_view: dict[str, DerivationSpec]) -> DerivedBranch:
-    return DerivedBranch(
+def _member_match_key_with(r_view: dict[str, DerivationSpec]) -> DerivedKey:
+    return DerivedKey(
         name="match_key",
         sources={
             "r_view": r_view,
@@ -1133,20 +1135,17 @@ def _member_match_key_with(r_view: dict[str, DerivationSpec]) -> DerivedBranch:
     )
 
 
-def _member_match_key() -> DerivedBranch:
+def _member_match_key() -> DerivedKey:
     return _member_match_key_with(
         {"Company": _member_spec("abc_"), "Shop": _member_spec("def_")}
     )
 
 
 def _member_plan(
-    *branches: IdentityBranchDecl, at: dict[str, list[int]] | None = None
+    *branches: IdentityBranchDecl | DerivedKey,
+    at: dict[str, list[int]] | None = None,
 ) -> IdentityPlan:
-    return IdentityPlan(
-        vertex="Company",
-        branches=branches or (_member_match_key(),),
-        at=at or {},
-    )
+    return identity_plan("Company", *(branches or (_member_match_key(),)), at=at)
 
 
 def _member_ops(plan: IdentityPlan | None = None, **kwargs):
@@ -1162,7 +1161,7 @@ def _member_ops(plan: IdentityPlan | None = None, **kwargs):
 class TestMemberKeyedModel:
     def test_a_member_dict_is_told_apart_from_a_spec(self) -> None:
         """A spec is ``extra="forbid"``, so a dict of specs never parses as one."""
-        branch = DerivedBranch.model_validate(
+        branch = DerivedKey.model_validate(
             {
                 "name": "match_key",
                 "sources": {
@@ -1179,7 +1178,7 @@ class TestMemberKeyedModel:
     def test_the_dict_form_round_trips_through_to_dict(self) -> None:
         derived = _member_match_key()
 
-        reloaded = DerivedBranch.model_validate(derived.to_dict())
+        reloaded = DerivedKey.model_validate(derived.to_dict())
 
         assert reloaded == derived
         assert reloaded.members_for("r_view") == ["Company", "Shop"]
@@ -1261,7 +1260,7 @@ class TestMemberKeyedValidation:
 
     def test_partial_coverage_warns(self, caplog) -> None:
         plan = _member_plan(
-            DerivedBranch(
+            DerivedKey(
                 name="match_key",
                 sources={
                     "r_view": {"Company": _member_spec("abc_")},

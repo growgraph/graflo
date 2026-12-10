@@ -58,15 +58,15 @@ def test_connecting_reads_no_tag_catalogue(adapter: _Adapter) -> None:
 def test_a_tag_is_described_once_when_first_needed(adapter: _Adapter) -> None:
     db = _connect()
 
-    assert db._tag_field_names("t1") == ["id", "name"]
-    assert db._tag_field_names("t1") == ["id", "name"]
+    assert db._tag_property_names("t1") == ["id", "name"]
+    assert db._tag_property_names("t1") == ["id", "name"]
     assert adapter.statements == ["USE g", "DESCRIBE TAG `t1`"]
 
 
 def test_a_tag_that_does_not_exist_has_no_fields(adapter: _Adapter) -> None:
     db = _connect()
 
-    assert db._tag_field_names("missing") == []
+    assert db._tag_property_names("missing") == []
 
 
 def test_a_tag_that_cannot_be_described_warns_once(adapter: _Adapter, caplog) -> None:
@@ -75,8 +75,8 @@ def test_a_tag_that_cannot_be_described_warns_once(adapter: _Adapter, caplog) ->
     db = _connect()
 
     with caplog.at_level(logging.DEBUG, logger="graflo.db.nebula.conn"):
-        db._tag_field_names("missing")
-        db._tag_field_names("missing")
+        db._tag_property_names("missing")
+        db._tag_property_names("missing")
 
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 1

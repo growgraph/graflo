@@ -23,6 +23,7 @@ from graflo.db.resolve import key_tuple
 from graflo.onto import EndpointAmbiguityPolicy
 
 if TYPE_CHECKING:
+    from graflo.architecture.refusal import Refusal
     from graflo.filter.onto import FilterExpression
 
 logger = logging.getLogger(__name__)
@@ -137,6 +138,10 @@ class WriteStats:
     """By vertex class."""
     endpoints: dict[EdgeId, EndpointResolutionStats] = field(default_factory=dict)
     """By edge, for edges whose endpoints were resolved by a secondary identity."""
+    refused: list[str] = field(default_factory=list)
+    """Elements the stored graph refused, one line each."""
+    unmatched: dict[EdgeId, int] = field(default_factory=dict)
+    """By edge, the rows not written because an endpoint matched no stored vertex."""
     _lock: threading.Lock = field(
         default_factory=threading.Lock, repr=False, compare=False
     )
@@ -149,8 +154,22 @@ class WriteStats:
         with self._lock:
             self.endpoints.setdefault(edge_id, EndpointResolutionStats()).merge(stats)
 
+    def add_refusals(self, refusals: Sequence[Refusal]) -> None:
+        with self._lock:
+            for refusal in refusals:
+                self.refused.extend(refusal.subjects)
+
+    def add_unmatched(self, edge_id: EdgeId, rows: int) -> None:
+        with self._lock:
+            self.unmatched[edge_id] = self.unmatched.get(edge_id, 0) + rows
+
     def is_empty(self) -> bool:
-        return not self.attached and not self.endpoints
+        return (
+            not self.attached
+            and not self.endpoints
+            and not self.refused
+            and not self.unmatched
+        )
 
     def summary(self) -> str:
         """One line per attached class and per resolved edge."""
@@ -163,16 +182,22 @@ class WriteStats:
                 f"edge {edge_id}: {stats.summary()}"
                 for edge_id, stats in self.endpoints.items()
             )
+            lines.extend(f"refused: {line}" for line in self.refused)
+            lines.extend(
+                f"edge {edge_id}: {rows} rows not written, an endpoint matched "
+                "no stored vertex"
+                for edge_id, rows in self.unmatched.items()
+            )
         return "\n".join(lines)
 
 
 def _sorted_candidates(
-    matches: list[dict[str, Any]], identity_fields: Sequence[str]
+    matches: list[dict[str, Any]], identity_properties: Sequence[str]
 ) -> list[dict[str, Any]]:
     """Order matches by primary identity so ``first`` is reproducible."""
     return sorted(
         matches,
-        key=lambda doc: tuple(str(doc.get(f, "")) for f in identity_fields),
+        key=lambda doc: tuple(str(doc.get(f, "")) for f in identity_properties),
     )
 
 
@@ -182,10 +207,10 @@ def resolve_edge_endpoints(
     *,
     source_class: str,
     target_class: str,
-    source_match_fields: Sequence[str],
-    target_match_fields: Sequence[str],
-    source_identity_fields: Sequence[str],
-    target_identity_fields: Sequence[str],
+    source_match_properties: Sequence[str],
+    target_match_properties: Sequence[str],
+    source_identity_properties: Sequence[str],
+    target_identity_properties: Sequence[str],
     resolve_source: bool,
     resolve_target: bool,
     policy: EndpointAmbiguityPolicy,
@@ -225,16 +250,16 @@ def resolve_edge_endpoints(
         source_matches = db.resolve_vertices(
             source_class,
             [doc[0] for doc in docs],
-            tuple(source_match_fields),
-            tuple(source_identity_fields),
+            tuple(source_match_properties),
+            tuple(source_identity_properties),
             **guarded,
         )
     if resolve_target:
         target_matches = db.resolve_vertices(
             target_class,
             [doc[1] for doc in docs],
-            tuple(target_match_fields),
-            tuple(target_identity_fields),
+            tuple(target_match_properties),
+            tuple(target_identity_properties),
             **guarded,
         )
 
@@ -247,8 +272,8 @@ def resolve_edge_endpoints(
             position=position,
             projection=source_doc,
             matches=source_matches,
-            match_fields=source_match_fields,
-            identity_fields=source_identity_fields,
+            match_properties=source_match_properties,
+            identity_properties=source_identity_properties,
             resolve=resolve_source,
             stats=stats,
             side="source",
@@ -259,8 +284,8 @@ def resolve_edge_endpoints(
             position=position,
             projection=target_doc,
             matches=target_matches,
-            match_fields=target_match_fields,
-            identity_fields=target_identity_fields,
+            match_properties=target_match_properties,
+            identity_properties=target_identity_properties,
             resolve=resolve_target,
             stats=stats,
             side="target",
@@ -285,8 +310,8 @@ def _candidates_for(
     position: int,
     projection: dict[str, Any],
     matches: dict[int, list[dict[str, Any]]],
-    match_fields: Sequence[str],
-    identity_fields: Sequence[str],
+    match_properties: Sequence[str],
+    identity_properties: Sequence[str],
     resolve: bool,
     stats: EndpointResolutionStats,
     side: str,
@@ -297,7 +322,7 @@ def _candidates_for(
     if not resolve:
         return [projection]
 
-    if key_tuple(projection, match_fields) is None:
+    if key_tuple(projection, match_properties) is None:
         # A partial composite key must never be partially matched.
         stats.unresolvable += 1
         return []
@@ -312,10 +337,10 @@ def _candidates_for(
     return select_matches(
         found,
         policy=policy,
-        identity_fields=identity_fields,
+        identity_properties=identity_properties,
         describe=lambda count: (
             f"{side} endpoint of '{source_class}' matched {count} vertices "
-            f"on {list(match_fields)}={key_tuple(projection, match_fields)}."
+            f"on {list(match_properties)}={key_tuple(projection, match_properties)}."
         ),
     )
 
@@ -324,7 +349,7 @@ def select_matches(
     found: list[dict[str, Any]],
     *,
     policy: EndpointAmbiguityPolicy,
-    identity_fields: Sequence[str],
+    identity_properties: Sequence[str],
     describe: Callable[[int], str],
 ) -> list[dict[str, Any]]:
     """The vertices a key's matches resolve to under *policy*.
@@ -334,14 +359,14 @@ def select_matches(
     always kept. Callers check for a partial key before looking it up.
 
     Args:
-        found: Every vertex the key matched, carrying *identity_fields*
+        found: Every vertex the key matched, carrying *identity_properties*
         policy: What to do when there are several matches
-        identity_fields: Primary identity fields to project the matches onto
+        identity_properties: Primary identity properties to project the matches onto
         describe: Given the match count, the sentence naming what matched,
             for the ``error`` message
 
     Returns:
-        list: The selected matches, projected onto *identity_fields*.
+        list: The selected matches, projected onto *identity_properties*.
 
     Raises:
         AmbiguousEndpointError: on several matches under the ``error`` policy.
@@ -355,9 +380,9 @@ def select_matches(
         if policy == "skip":
             return []
         if policy == "first":
-            found = _sorted_candidates(found, identity_fields)[:1]
+            found = _sorted_candidates(found, identity_properties)[:1]
 
     return [
-        {field_name: doc.get(field_name) for field_name in identity_fields}
+        {field_name: doc.get(field_name) for field_name in identity_properties}
         for doc in found
     ]

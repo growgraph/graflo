@@ -13,7 +13,7 @@ from graflo.architecture.onto_sql import (
     VertexTableInfo,
 )
 from graflo.architecture.schema.edge import EdgeConfig
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
 from graflo.db.postgres.resource_mapping import PostgresResourceMapper
 from graflo.util.fuzzy_matcher import FuzzyMatcher
 
@@ -24,18 +24,18 @@ def _build_vertex_config() -> VertexConfig:
             Vertex(
                 name="users",
                 properties=[
-                    Field(name="id"),
-                    Field(name="name"),
-                    Field(name="user_name"),
+                    Property(name="id"),
+                    Property(name="name"),
+                    Property(name="user_name"),
                 ],
                 identity=["id"],
             ),
             Vertex(
                 name="products",
                 properties=[
-                    Field(name="product_code"),
-                    Field(name="name"),
-                    Field(name="product_name"),
+                    Property(name="product_code"),
+                    Property(name="name"),
+                    Property(name="product_name"),
                 ],
                 identity=["product_code"],
             ),

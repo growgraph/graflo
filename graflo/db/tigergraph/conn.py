@@ -11,12 +11,15 @@ import contextlib
 import logging
 import re
 from collections.abc import Sequence
+from http.cookiejar import DefaultCookiePolicy
 from typing import Any
+
+import requests
 
 from graflo.architecture.graph_types import EdgeDirection, GraphContainer, Index
 from graflo.architecture.schema import Schema
 from graflo.architecture.schema.edge import Edge
-from graflo.architecture.schema.vertex import FieldType, VertexConfig
+from graflo.architecture.schema.vertex import PropertyType, VertexConfig
 from graflo.connections.bulk import BulkConfig
 from graflo.connections.onto import TigergraphConfig
 from graflo.db.bulk import BulkCounts, BulkEdgeChunk, BulkPlan, BulkVertexChunk
@@ -27,7 +30,7 @@ from graflo.db.tigergraph import (
 from graflo.db.tigergraph.auth import TigerGraphAuth
 from graflo.db.tigergraph.bulk import TigerGraphBulkWriter
 from graflo.db.tigergraph.data_ops import TigerGraphDataOps
-from graflo.db.tigergraph.document_utils import clean_document
+from graflo.db.tigergraph.document_utils import clean_document, extract_id
 from graflo.db.tigergraph.graph_admin import GraphAdmin
 from graflo.db.tigergraph.gsql_client import TigerGraphGsqlClient
 from graflo.db.tigergraph.name_validation import (
@@ -209,6 +212,20 @@ class TigerGraphConnection(Connection):
         object.__setattr__(self, "_auth_impl", value)
 
     @property
+    def _http(self) -> requests.Session:
+        """The HTTP session every request of this connection goes through.
+
+        Its TCP and TLS connections are kept alive and reused; it keeps no
+        cookie, so each request carries only what its caller sets.
+        """
+        session = getattr(self, "_http_impl", None)
+        if session is None:
+            session = requests.Session()
+            session.cookies.set_policy(DefaultCookiePolicy(allowed_domains=[]))
+            object.__setattr__(self, "_http_impl", session)
+        return session
+
+    @property
     def _rest(self) -> TigerGraphRestClient:
         client = getattr(self, "_rest_impl", None)
         if client is None:
@@ -273,8 +290,10 @@ class TigerGraphConnection(Connection):
     def _execute_gsql(self, gsql_command: str) -> str:
         return self._gsql._execute_gsql(gsql_command)
 
-    def _run_interpreted_query(self, gsql_query: str) -> list[dict[str, Any]]:
-        return self._gsql._run_interpreted_query(gsql_query)
+    def _run_interpreted_query(
+        self, gsql_query: str, params: dict[str, Any] | None = None
+    ) -> list[dict[str, Any]]:
+        return self._gsql._run_interpreted_query(gsql_query, params)
 
     def _get_vertex_types(self, graph_name: str | None = None) -> list[str]:
         return self._gsql._get_vertex_types(graph_name)
@@ -388,8 +407,8 @@ class TigerGraphConnection(Connection):
     def _get_edge_group_create_statement(self, *args, **kwargs) -> str:
         return self._ddl._get_edge_group_create_statement(*args, **kwargs)
 
-    def _gsql_vertex_field_def(self, *args, **kwargs) -> str:
-        return self._ddl._gsql_vertex_field_def(*args, **kwargs)
+    def _gsql_vertex_property_def(self, *args, **kwargs) -> str:
+        return self._ddl._gsql_vertex_property_def(*args, **kwargs)
 
     def _parse_show_graph_output(self, result_str: str) -> list[str]:
         from graflo.db.tigergraph.gsql_parsers import parse_show_graph_output
@@ -440,7 +459,10 @@ class TigerGraphConnection(Connection):
         raise TypeError(f"Unsupported query type: {type(query)}")
 
     def close(self):
-        pass
+        session = getattr(self, "_http_impl", None)
+        if session is not None:
+            object.__setattr__(self, "_http_impl", None)
+            session.close()
 
     # Every schema change drops the attribute types the writers read from the
     # server, so a write after it reads them again.
@@ -510,14 +532,36 @@ class TigerGraphConnection(Connection):
     def insert_edges_batch(self, *args, **kwargs):
         return self._data.insert_edges_batch(*args, **kwargs)
 
-    def insert_return_batch(self, docs, class_name):
-        return self._data.insert_return_batch(docs, class_name)
-
     def fetch_docs(self, *args, timeout_s: float | None = None, **kwargs):
         return self._data.fetch_docs(*args, **kwargs)
 
     def fetch_edges(self, *args, timeout_s: float | None = None, **kwargs):
         return self._data.fetch_edges(*args, **kwargs)
+
+    def vertex_address(
+        self, doc: dict[str, Any], identity_properties: Sequence[str]
+    ) -> str | None:
+        """The vertex's primary id as the write path builds it.
+
+        A composite identity joins its values with ``_``; the base
+        implementation would address it by its first field, an id no vertex has.
+        """
+        keys = list(identity_properties)
+        if not keys or any(doc.get(k) is None for k in keys):
+            return None
+        return extract_id({k: doc[k] for k in keys}, keys)
+
+    def fetch_vertices_at(
+        self,
+        class_name: str,
+        identity_properties: Sequence[str],
+        addresses: Sequence[str],
+        **kwargs: Any,
+    ) -> list[dict[str, Any]]:
+        """The vertices of *class_name* at *addresses*, read by primary id."""
+        if not identity_properties or not addresses:
+            return []
+        return self._data.fetch_vertices_at(class_name, list(addresses))
 
     def fetch_all_docs(
         self,
@@ -654,14 +698,14 @@ class TigerGraphConnection(Connection):
             parse_show_edge_ddl,
             parse_show_vertex_ddl,
         )
-        from graflo.db.tigergraph.onto import field_type_from_gsql
+        from graflo.db.tigergraph.onto import property_type_from_gsql
 
         graph_name = schema_name or self._require_configured_graph_name()
 
-        def _types(attributes) -> dict[str, FieldType]:
+        def _types(attributes) -> dict[str, PropertyType]:
             resolved = {}
             for attribute in attributes:
-                declared = field_type_from_gsql(attribute.declared_type)
+                declared = property_type_from_gsql(attribute.declared_type)
                 if declared is not None:
                     resolved[attribute.name] = declared
             return resolved

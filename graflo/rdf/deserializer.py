@@ -157,8 +157,8 @@ class ManifestRdfDeserializer:
             "properties": self._ordered_nodes(
                 graph,
                 vertex_uri,
-                ns.hasField,
-                self._parse_field,
+                ns.hasProperty,
+                self._parse_property,
             ),
         }
         description = self._literal(graph, vertex_uri, ns.description)
@@ -281,19 +281,19 @@ class ManifestRdfDeserializer:
             secondary["name"] = name
         return secondary
 
-    def _parse_field(
+    def _parse_property(
         self, graph: Graph, field_uri: URIRef | BNode
     ) -> dict[str, Any] | str:
         name = self._literal(graph, field_uri, ns.name)
         if name is None:
             return {}
-        field_type_uri = self._object(graph, field_uri, ns.fieldType)
+        field_type_uri = self._object(graph, field_uri, ns.propertyType)
         item_type_uri = self._object(graph, field_uri, ns.itemType)
         description = self._literal(graph, field_uri, ns.description)
         semantics = self._read_semantics(graph, field_uri)
-        reserved = self._literal(graph, field_uri, ns.fieldReserved)
-        merge_mode = self._literal(graph, field_uri, ns.fieldMergeMode)
-        set_by = self._literal(graph, field_uri, ns.fieldSetBy)
+        reserved = self._literal(graph, field_uri, ns.propertyReserved)
+        merge_mode = self._literal(graph, field_uri, ns.propertyMergeMode)
+        set_by = self._literal(graph, field_uri, ns.propertySetBy)
         match = self._read_match(graph, field_uri)
         derived_source = self._literal(graph, field_uri, ns.derivedSource)
         derived_form = self._literal(graph, field_uri, ns.derivedForm)
@@ -341,7 +341,7 @@ class ManifestRdfDeserializer:
         self, graph: Graph, field_uri: URIRef | BNode
     ) -> dict[str, Any] | None:
         """Mirror of ``ManifestRdfSerializer._emit_match``."""
-        match_uri = self._object(graph, field_uri, ns.fieldMatch)
+        match_uri = self._object(graph, field_uri, ns.propertyMatch)
         if match_uri is None:
             return None
         match: dict[str, Any] = {}
@@ -478,8 +478,8 @@ class ManifestRdfDeserializer:
         properties = self._ordered_nodes(
             graph,
             edge_uri,
-            ns.hasField,
-            self._parse_field,
+            ns.hasProperty,
+            self._parse_property,
         )
         if properties:
             edge["properties"] = properties
@@ -580,7 +580,7 @@ class ManifestRdfDeserializer:
 
     def _parse_index(self, graph: Graph, index_node: URIRef | BNode) -> dict[str, Any]:
         index: dict[str, Any] = {
-            "fields": self._literals(graph, index_node, ns.indexField)
+            "fields": self._literals(graph, index_node, ns.indexProperty)
         }
         name = self._literal(graph, index_node, ns.indexName)
         if name is not None:

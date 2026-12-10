@@ -25,17 +25,17 @@ from pydantic import Field as PydanticField
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.schema.edge import Edge
-from graflo.architecture.schema.semantics import FieldSemantics, Semantics
-from graflo.architecture.schema.vertex import Field, FieldType, Vertex
+from graflo.architecture.schema.semantics import PropertySemantics, Semantics
+from graflo.architecture.schema.vertex import Property, PropertyType, Vertex
 
 from ...ops import (
-    FieldSemanticsTarget,
     ManifestOp,
+    PropertySemanticsTarget,
     RemoveVertexPropertiesOp,
     ReplaceIdentityOp,
     SetEdgeDirectedOp,
     SetEdgeSemanticsOp,
-    SetFieldSemanticsOp,
+    SetPropertySemanticsOp,
     SetVertexSemanticsOp,
 )
 from ..base import LiftError
@@ -68,7 +68,7 @@ def _semantics(grounding: Any) -> Semantics:
     )
 
 
-def _key_fields(vertex: Vertex) -> list[Field]:
+def _key_properties(vertex: Vertex) -> list[Property]:
     """The properties that identify *vertex*, as fields a scaffold can carry."""
     names = list(vertex.identity or vertex.hash_identity_properties or [])
     by_name = {field.name: field for field in vertex.properties}
@@ -250,7 +250,7 @@ def _directionality_ops(core: Any) -> list[ManifestOp]:
 
 
 def _unit_ops(spec: LiftSpec, by_name: dict[str, Vertex]) -> list[ManifestOp]:
-    targets: list[FieldSemanticsTarget] = []
+    targets: list[PropertySemanticsTarget] = []
     missing: list[str] = []
     for address, unit in sorted(spec.measured.items()):
         vertex_name, field_name = address.split(".", 1)
@@ -260,7 +260,7 @@ def _unit_ops(spec: LiftSpec, by_name: dict[str, Vertex]) -> list[ManifestOp]:
             continue
         existing = next(f for f in vertex.properties if f.name == field_name).semantics
         targets.append(
-            FieldSemanticsTarget(
+            PropertySemanticsTarget(
                 vertex=vertex_name,
                 field=field_name,
                 # Preserve any grounding already on the property: a unit is an
@@ -268,13 +268,13 @@ def _unit_ops(spec: LiftSpec, by_name: dict[str, Vertex]) -> list[ManifestOp]:
                 semantics=(
                     existing.model_copy(update={"unit": unit}, deep=True)
                     if existing
-                    else FieldSemantics(unit=unit)
+                    else PropertySemantics(unit=unit)
                 ),
             )
         )
     if missing:
         raise LiftError(f"`measured` names properties that do not exist: {missing}")
-    return [SetFieldSemanticsOp(targets=targets)] if targets else []
+    return [SetPropertySemanticsOp(targets=targets)] if targets else []
 
 
 # --- temporal validity, and the attachment points -----------------------------
@@ -293,34 +293,36 @@ def _scaffold_ops(
 
     for subject in sorted(spec.stateful):
         vertex = by_name[subject]
-        key_fields = _key_fields(vertex)
-        if not key_fields:
+        key_properties = _key_properties(vertex)
+        if not key_properties:
             raise LiftError(
-                f"{subject!r} has no identity fields, so its state rows would have "
+                f"{subject!r} has no identity properties, so its state rows would have "
                 "nothing to point back to"
             )
         name = vocab.state_type_name(subject)
         names = spec.stateful[subject]
         relations = _single_relations(subject, names, core)
-        moved = _moved_fields(
+        moved = _moved_properties(
             subject,
             [n for n in names if n not in relations],
             vertex,
-            key_fields,
+            key_properties,
             by_name.get(name),
-        ) + [Field(name=relation, type=FieldType.STRING) for relation in relations]
-        vertices.append(vocab.state_vertex(subject, key_fields, moved))
+        ) + [
+            Property(name=relation, type=PropertyType.STRING) for relation in relations
+        ]
+        vertices.append(vocab.state_vertex(subject, key_properties, moved))
         edges.append(vocab.specialization_edge(subject))
 
     for subject in sorted(spec.observed):
         vertex = by_name[subject]
-        key_fields = _key_fields(vertex)
-        if not key_fields:
+        key_properties = _key_properties(vertex)
+        if not key_properties:
             raise LiftError(
-                f"{subject!r} has no identity fields, so its observations would "
+                f"{subject!r} has no identity properties, so its observations would "
                 "have nothing to point back to"
             )
-        vertices.append(vocab.observation_vertex(subject, key_fields))
+        vertices.append(vocab.observation_vertex(subject, key_properties))
         edges.append(vocab.feature_of_interest_edge(subject))
 
     return join(core, vertices=vertices, edges=edges), [v.name for v in vertices]
@@ -348,13 +350,13 @@ def _single_relations(subject: str, names: list[str], core: Any) -> list[str]:
     return relations
 
 
-def _moved_fields(
+def _moved_properties(
     subject: str,
     names: list[str],
     vertex: Vertex,
-    key_fields: list[Field],
+    key_properties: list[Property],
     state: Vertex | None,
-) -> list[Field]:
+) -> list[Property]:
     """The fields *names* moves to *state*: from the entity, or already moved.
 
     A field gone from the entity and present on its ``State`` was moved by an
@@ -365,7 +367,7 @@ def _moved_fields(
     unknown = sorted(set(names) - set(on_entity) - set(on_state))
     if unknown:
         raise LiftError(f"{subject!r} has no properties {unknown}")
-    key_names = {field.name for field in key_fields}
+    key_names = {field.name for field in key_properties}
     keyed = sorted(set(names) & key_names)
     if keyed:
         raise LiftError(

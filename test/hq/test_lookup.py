@@ -11,14 +11,14 @@ import pytest
 
 from graflo.architecture.graph_types import GraphContainer
 from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
-from graflo.architecture.schema.derive import derive_fields
+from graflo.architecture.schema.derive import derive_properties
 from graflo.architecture.schema.edge import Edge, EdgeConfig
-from graflo.architecture.schema.semantics import FieldSemantics
+from graflo.architecture.schema.semantics import PropertySemantics
 from graflo.architecture.schema.vertex import (
-    Field,
-    FieldDerived,
-    FieldMatch,
-    FieldParts,
+    Property,
+    PropertyDerived,
+    PropertyMatch,
+    PropertyParts,
     Vertex,
     VertexConfig,
 )
@@ -43,9 +43,9 @@ from test.tables_seed import seed
 
 NAME = "https://schema.org/name"
 ALT_LABEL = "http://www.w3.org/2004/02/skos/core#altLabel"
-LABEL_MATCH = FieldMatch(normalizer="label_v1")
-NORMAL_OF_NAME = FieldDerived(source="name", form="normal")
-NORMAL_OF_LABEL = FieldDerived(source="label", form="normal")
+LABEL_MATCH = PropertyMatch(normalizer="label_v1")
+NORMAL_OF_NAME = PropertyDerived(source="name", form="normal")
+NORMAL_OF_LABEL = PropertyDerived(source="label", form="normal")
 
 
 def zones_guard(zones: set[int]) -> FilterExpression:
@@ -67,31 +67,31 @@ def _schema() -> Schema:
                     Vertex(
                         name="Product",
                         properties=[
-                            Field(name="sku"),
-                            Field(
+                            Property(name="sku"),
+                            Property(
                                 name="name",
-                                semantics=FieldSemantics(iri=NAME),
+                                semantics=PropertySemantics(iri=NAME),
                                 match=LABEL_MATCH,
                             ),
-                            Field(name="name_norm", derived=NORMAL_OF_NAME),
+                            Property(name="name_norm", derived=NORMAL_OF_NAME),
                         ],
                         identity=["sku"],
                     ),
                     Vertex(
                         name="Alias",
                         properties=[
-                            Field(
+                            Property(
                                 name="label",
-                                semantics=FieldSemantics(iri=ALT_LABEL),
+                                semantics=PropertySemantics(iri=ALT_LABEL),
                                 match=LABEL_MATCH,
                             ),
-                            Field(name="label_norm", derived=NORMAL_OF_LABEL),
+                            Property(name="label_norm", derived=NORMAL_OF_LABEL),
                         ],
                         identity=["label"],
                     ),
                     Vertex(
                         name="Ticket",
-                        properties=[Field(name="number"), Field(name="title")],
+                        properties=[Property(name="number"), Property(name="title")],
                         identity=["number"],
                     ),
                 ]
@@ -190,16 +190,16 @@ class TestNotationFields:
         ticket = Vertex(
             name="Ticket",
             properties=[
-                Field(name="issue_id"),
-                Field(
+                Property(name="issue_id"),
+                Property(
                     name="key",
-                    semantics=FieldSemantics(
+                    semantics=PropertySemantics(
                         iri="http://www.w3.org/2004/02/skos/core#notation"
                     ),
                 ),
-                Field(
+                Property(
                     name="summary",
-                    semantics=FieldSemantics(iri="https://schema.org/name"),
+                    semantics=PropertySemantics(iri="https://schema.org/name"),
                 ),
             ],
             identity=["issue_id"],
@@ -375,23 +375,23 @@ def test_a_guard_is_refused_where_the_backend_cannot_apply_it(
 
 # -- the compatible lane ------------------------------------------------------
 
-SITE = FieldMatch(
+SITE = PropertyMatch(
     normalizer="label_v1",
-    parts=FieldParts(split=[",", "/"], order="general_first"),
+    parts=PropertyParts(split=[",", "/"], order="general_first"),
 )
 
 
-def _sites(match: FieldMatch = SITE) -> Schema:
+def _sites(match: PropertyMatch = SITE) -> Schema:
     unit = Vertex(
         name="Unit",
         properties=[
-            Field(name="serial", semantics=FieldSemantics(iri=NAME)),
-            Field(name="site", match=match),
-            Field(
+            Property(name="serial", semantics=PropertySemantics(iri=NAME)),
+            Property(name="site", match=match),
+            Property(
                 name="site_keys",
                 type="LIST",
                 item_type="STRING",
-                derived=FieldDerived(source="site", form="keys"),
+                derived=PropertyDerived(source="site", form="keys"),
             ),
         ],
         identity=["serial"],
@@ -417,7 +417,9 @@ def sites(tmp_path: Path) -> Iterator[Any]:
     seed(
         tmp_path,
         schema,
-        GraphContainer(vertices={"Unit": [derive_fields(unit, dict(r)) for r in rows]}),
+        GraphContainer(
+            vertices={"Unit": [derive_properties(unit, dict(r)) for r in rows]}
+        ),
     )
     with ConnectionManager(
         connection_config=GraphTablesConfig(root=tmp_path)
@@ -443,9 +445,9 @@ def test_the_most_specific_run_matched_ranks_first(sites: Any) -> None:
     ]
 
 
-ELIDED = FieldMatch(
+ELIDED = PropertyMatch(
     normalizer="label_v1",
-    parts=FieldParts(split=[","], order="general_first", elide=True),
+    parts=PropertyParts(split=[","], order="general_first", elide=True),
 )
 
 
@@ -460,7 +462,9 @@ def test_an_elided_form_finds_the_one_value_it_shortens(tmp_path: Path) -> None:
     seed(
         tmp_path,
         schema,
-        GraphContainer(vertices={"Unit": [derive_fields(unit, dict(r)) for r in rows]}),
+        GraphContainer(
+            vertices={"Unit": [derive_properties(unit, dict(r)) for r in rows]}
+        ),
     )
     with ConnectionManager(
         connection_config=GraphTablesConfig(root=tmp_path)

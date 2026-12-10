@@ -24,6 +24,7 @@ from graflo.architecture.evolution import (
 from graflo.architecture.evolution.merge_core import VertexMergeError
 from graflo.architecture.evolution.naming_graph import MergeNamingError
 from graflo.architecture.evolution.ops.accept import accept_of
+from graflo.architecture.refusal import RefusalKind
 
 NATURAL = {"name": "X", "properties": ["k", "x", "y"], "identity": ["k"]}
 OTHER_NATURAL = {"name": "W", "properties": ["w", "x", "y"], "identity": ["w"]}
@@ -254,3 +255,41 @@ class TestAFindKeepsItsFieldSet:
         out = merge_manifests(left, right, op)
 
         assert _finds(out) == {"r_X": ["email"], "r_Y": ["phone"]}
+
+
+class TestCanonicalize:
+    @staticmethod
+    def _canonicalize(manifest: GraphManifest, *accept: RefusalKind) -> GraphManifest:
+        from graflo.architecture.evolution import CanonicalizeOp
+
+        return apply_evolution(
+            manifest,
+            [
+                CanonicalizeOp(
+                    vertices={"X": "X", "W": "X"},
+                    accept=accept_of("map-merge", *accept),
+                )
+            ],
+            bump_version=False,
+        )
+
+    def test_members_keyed_differently_are_refused(self) -> None:
+        with pytest.raises(VertexMergeError, match="accept: \\[key-union\\]") as info:
+            self._canonicalize(_manifest("a", NATURAL, OTHER_NATURAL))
+
+        assert info.value.check == "key-union"
+
+    def test_an_accepted_key_union_merges(self) -> None:
+        out = self._canonicalize(_manifest("a", NATURAL, OTHER_NATURAL), "key-union")
+
+        assert out.require_schema().core_schema.vertex_config["X"].identity == [
+            "k",
+            "w",
+        ]
+
+    def test_members_with_one_key_merge(self) -> None:
+        same = {**SAME_KEY, "name": "W"}
+
+        out = self._canonicalize(_manifest("a", NATURAL, same))
+
+        assert out.require_schema().core_schema.vertex_config["X"].identity == ["k"]

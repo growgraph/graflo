@@ -74,7 +74,7 @@ def _kinds(manifest: GraphManifest) -> list[str]:
 
 class TestRealizationAcrossPlanes:
     def test_a_pair_that_is_only_declared_is_clean(self) -> None:
-        report = audit_inverses(_manifest({"rows": {"pipeline": [*VERTICES]}}))
+        report = audit_inverses(_manifest({"intake": {"pipeline": [*VERTICES]}}))
         (pair,) = report.pairs
         assert pair.state == "declared"
         assert pair.feeding == {}
@@ -84,33 +84,33 @@ class TestRealizationAcrossPlanes:
         step = {"edge": {**FORWARD_STEP["edge"], "emit_inverse": True}}
         report = audit_inverses(
             _manifest(
-                {"rows": {"pipeline": [*VERTICES, step]}}, edges=[FORWARD, INVERSE]
+                {"intake": {"pipeline": [*VERTICES, step]}}, edges=[FORWARD, INVERSE]
             )
         )
         (pair,) = report.pairs
         assert pair.state == "materialized"
-        assert pair.feeding == {"rows": "emit_inverse"}
+        assert pair.feeding == {"intake": "emit_inverse"}
         assert report.findings == []
 
     def test_a_materialized_pair_fed_by_a_step_of_its_own(self) -> None:
         """A source that reports both readings needs no mirroring."""
         report = audit_inverses(
             _manifest(
-                {"rows": {"pipeline": [*VERTICES, FORWARD_STEP, INVERSE_STEP]}},
+                {"intake": {"pipeline": [*VERTICES, FORWARD_STEP, INVERSE_STEP]}},
                 edges=[FORWARD, INVERSE],
             )
         )
-        assert report.pairs[0].feeding == {"rows": "step"}
+        assert report.pairs[0].feeding == {"intake": "step"}
         assert report.findings == []
 
     def test_a_materialized_pair_fed_by_inference(self) -> None:
         report = audit_inverses(
             _manifest(
-                {"rows": {"pipeline": [*VERTICES, FORWARD_STEP]}},
+                {"intake": {"pipeline": [*VERTICES, FORWARD_STEP]}},
                 edges=[FORWARD, INVERSE],
             )
         )
-        assert report.pairs[0].feeding == {"rows": "inference"}
+        assert report.pairs[0].feeding == {"intake": "inference"}
         assert report.findings == []
 
     def test_native_eligibility_names_the_side_that_has_edges(self) -> None:
@@ -144,7 +144,7 @@ class TestUnderReporting:
 
     def test_a_resource_that_writes_forward_and_feeds_nothing(self) -> None:
         manifest = _manifest(
-            {"rows": {"pipeline": [*VERTICES, FORWARD_STEP], "infer_edges": False}},
+            {"intake": {"pipeline": [*VERTICES, FORWARD_STEP], "infer_edges": False}},
             edges=[FORWARD, INVERSE],
         )
         report = audit_inverses(manifest)
@@ -152,9 +152,9 @@ class TestUnderReporting:
         (finding,) = report.repairable()
         assert finding.kind == "unfed-inverse"
         assert finding.relations == ["employed_by", "employs"]
-        assert [str(step) for step in finding.steps] == ["rows:2"]
+        assert [str(step) for step in finding.steps] == ["intake:2"]
         assert finding.detail == {"certain": True}
-        assert report.pairs[0].feeding == {"rows": "none"}
+        assert report.pairs[0].feeding == {"intake": "none"}
 
     def test_two_sources_merged_where_only_one_reported_both_readings(self) -> None:
         manifest = _manifest(
@@ -181,7 +181,7 @@ class TestUnderReporting:
             "edge": {"from": "person", "to": "institution", "relation_field": "rel"}
         }
         manifest = _manifest(
-            {"rows": {"pipeline": [*VERTICES, step], "infer_edges": False}},
+            {"intake": {"pipeline": [*VERTICES, step], "infer_edges": False}},
             edges=[FORWARD, INVERSE],
         )
         (finding,) = audit_inverses(manifest).repairable()
@@ -192,7 +192,7 @@ class TestUnderReporting:
         nested = {"key": "jobs", "pipeline": [{"vertex": "institution"}, FORWARD_STEP]}
         manifest = _manifest(
             {
-                "rows": {
+                "intake": {
                     "pipeline": [{"vertex": "person"}, nested],
                     "infer_edges": False,
                 }
@@ -200,7 +200,7 @@ class TestUnderReporting:
             edges=[FORWARD, INVERSE],
         )
         (finding,) = audit_inverses(manifest).repairable()
-        assert [str(step) for step in finding.steps] == ["rows:1/1"]
+        assert [str(step) for step in finding.steps] == ["intake:1/1"]
 
     def test_a_flag_that_mirrors_nothing(self) -> None:
         step = {
@@ -215,7 +215,7 @@ class TestUnderReporting:
         }
         advises = {"source": "person", "target": "institution", "relation": "advises"}
         manifest = _manifest(
-            {"rows": {"pipeline": [step]}}, edges=[FORWARD, INVERSE, advises]
+            {"intake": {"pipeline": [step]}}, edges=[FORWARD, INVERSE, advises]
         )
         assert "idle-emit-inverse" in _kinds(manifest)
 
@@ -225,11 +225,11 @@ class TestContradictions:
 
     def test_a_step_writing_an_inverse_that_labels_no_edge(self) -> None:
         manifest = _manifest(
-            {"rows": {"pipeline": [*VERTICES, FORWARD_STEP, INVERSE_STEP]}},
+            {"intake": {"pipeline": [*VERTICES, FORWARD_STEP, INVERSE_STEP]}},
         )
         (finding,) = audit_inverses(manifest).conflicts()
         assert finding.kind == "orphan-inverse-step"
-        assert [str(step) for step in finding.steps] == ["rows:3"]
+        assert [str(step) for step in finding.steps] == ["intake:3"]
 
     def test_a_pair_touched_by_a_conflict_is_reported_conflicting(self) -> None:
         same_side = {**FORWARD, "relation": "employs"}
@@ -242,7 +242,7 @@ class TestNotes:
     def test_mirroring_next_to_a_step_of_its_own(self) -> None:
         step = {"edge": {**FORWARD_STEP["edge"], "emit_inverse": True}}
         manifest = _manifest(
-            {"rows": {"pipeline": [*VERTICES, step, INVERSE_STEP]}},
+            {"intake": {"pipeline": [*VERTICES, step, INVERSE_STEP]}},
             edges=[FORWARD, INVERSE],
         )
         (note,) = audit_inverses(manifest).notes()
@@ -262,13 +262,18 @@ class TestTheReport:
     def test_what_a_change_introduced(self) -> None:
         before = audit_inverses(
             _manifest(
-                {"rows": {"pipeline": [*VERTICES, FORWARD_STEP]}},
+                {"intake": {"pipeline": [*VERTICES, FORWARD_STEP]}},
                 edges=[FORWARD, INVERSE],
             )
         )
         after = audit_inverses(
             _manifest(
-                {"rows": {"pipeline": [*VERTICES, FORWARD_STEP], "infer_edges": False}},
+                {
+                    "intake": {
+                        "pipeline": [*VERTICES, FORWARD_STEP],
+                        "infer_edges": False,
+                    }
+                },
                 edges=[FORWARD, INVERSE],
             )
         )
@@ -277,23 +282,23 @@ class TestTheReport:
 
     def test_the_text_report_groups_findings_by_severity(self) -> None:
         manifest = _manifest(
-            {"rows": {"pipeline": [*VERTICES, FORWARD_STEP], "infer_edges": False}},
+            {"intake": {"pipeline": [*VERTICES, FORWARD_STEP], "infer_edges": False}},
             edges=[FORWARD, INVERSE],
         )
         lines = audit_inverses(manifest).to_lines()
         assert lines[0] == "employed_by <-> employs: materialized (2/2 mirrored)"
-        assert "    fed in rows: none" in lines
+        assert "    fed in intake: none" in lines
         assert "repairable (1):" in lines
-        assert "      at rows:2" in lines
+        assert "      at intake:2" in lines
 
     def test_a_manifest_without_a_schema_has_nothing_to_report(self) -> None:
         manifest = GraphManifest.from_dict(
-            {"ingestion_model": {"resources": [{"name": "rows", "pipeline": []}]}}
+            {"ingestion_model": {"resources": [{"name": "intake", "pipeline": []}]}}
         )
         assert audit_inverses(manifest).to_lines() == ["no declared inverses"]
 
     def test_a_manifest_that_loads_is_audited_as_loaded(self) -> None:
-        payload = _payload({"rows": {"pipeline": [*VERTICES]}})
+        payload = _payload({"intake": {"pipeline": [*VERTICES]}})
         assert audit_inverses(manifest_for_audit(payload)).pairs[0].state == "declared"
 
 
@@ -315,7 +320,12 @@ class TestTheProfile:
 
         warned = check_manifest(
             _manifest(
-                {"rows": {"pipeline": [*VERTICES, FORWARD_STEP], "infer_edges": False}},
+                {
+                    "intake": {
+                        "pipeline": [*VERTICES, FORWARD_STEP],
+                        "infer_edges": False,
+                    }
+                },
                 edges=[FORWARD, INVERSE],
             ),
             profile="inverses",

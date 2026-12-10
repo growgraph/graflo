@@ -70,11 +70,11 @@ properties:
 
 - `form: normal` stores the source's normal form: "Berlin  Pump!" gives `berlin pump`.
 - `form: keys` stores every run of the source's parts that keeps the general end: "Berlin, pump hall 2" gives `berlin` and `berlin pump hall 2`; with `elide`, every elided form. It needs a `LIST` of `STRING` and ordered `parts` on its source.
-- The normalizer and the split are read from the source's `match`, so the source must declare a `normalizer`. A derived field declares no `match`, is never `reserved` and never merges by `union`.
+- The normalizer and the split are read from the source's `match`, so the source must declare a `normalizer`. A derived property declares no `match`, is never `reserved` and never merges by `union`.
 
-GraFlo sets derived fields before every vertex write and every digest, and overwrites a value a document states. A type sheet, element text and instance schema never show them: a model is never asked for a field GraFlo computes.
+GraFlo sets derived properties before every vertex write and every digest, and overwrites a value a document states. A type sheet, element text and instance schema never show them: a model is never asked for a field GraFlo computes.
 
-## What if a derived field is part of an identity?
+## What if a derived property is part of an identity?
 
 A `form: normal` field may be a key or a `hash_identity_properties` field. One alias per normal form, whatever its spelling:
 
@@ -93,11 +93,11 @@ A record that states only `label` is identified, and its type sheet reads `hash(
 
 - A normalizer's name never changes meaning; a new behaviour is a new name.
 - `label_v1` separates words by whitespace, so a script written without spaces gives one word per run of letters.
-- Only vertex fields declare `match` or `derived`; an edge field that does is refused.
-- An `identity_funnel` branch cannot read a derived field.
+- Only vertex properties declare `match` or `derived`; an edge property that does is refused.
+- An `identity_funnel` branch cannot read a derived property.
 - Changing a field's `parts` changes no id. Stored keys are recomputed on each element's next write.
 
 ## What to read next
 
-- [Finding the vertices a text names](../operations/finding_vertices_from_text.md): the lookup lanes that read derived fields.
+- [Finding the vertices a text names](../operations/finding_vertices_from_text.md): the lookup lanes that read derived properties.
 - [Vertex identity](vertex_identity.md): keys, hashes and alternate identities.

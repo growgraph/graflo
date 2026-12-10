@@ -144,7 +144,7 @@ def decode(value: Any) -> Any:
 
 
 def identity_member(value: Any) -> Any:
-    """An edge identity field's value as part of the edge key; absent is null.
+    """An edge identity property's value as part of the edge key; absent is null.
 
     A value that cannot key a vertex keys an edge by its encoded form.
     """

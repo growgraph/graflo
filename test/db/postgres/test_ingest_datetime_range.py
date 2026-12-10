@@ -6,9 +6,9 @@ filter rows correctly.
 """
 
 from graflo.architecture.contract.bindings import ColumnTimeFilter, TableConnector
-from graflo.filter.sql import datetime_range_where_sql
+from graflo.filter.sql import datetime_range_filter
 from graflo.hq.graph_engine import GraphEngine
-from graflo.onto import DBType
+from graflo.onto import DBType, ExpressionFlavor
 
 
 def _set_purchase_dates(postgres_conn):
@@ -64,13 +64,16 @@ def test_ingest_datetime_range_postgres(postgres_conn, load_mock_schema):
         schema_name="public",
         time_filter=ColumnTimeFilter(column="purchase_date"),
     )
-    datetime_where = datetime_range_where_sql(
+    date_range = datetime_range_filter(
         "2020-02-01",
         "2020-06-01",
         pattern.date_field or "purchase_date",
     )
-    assert datetime_where
-    query = f'SELECT * FROM "public"."purchases" WHERE {datetime_where}'
+    assert date_range is not None
+    query = (
+        'SELECT * FROM "public"."purchases" WHERE '
+        f"{date_range(kind=ExpressionFlavor.SQL)}"
+    )
 
     rows = postgres_conn.read(query)
     # Range [2020-02-01, 2020-06-01): only id 2 (2020-03-15) and id 3 (2020-05-20)

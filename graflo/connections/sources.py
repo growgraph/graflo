@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import os
 from pathlib import Path, PurePosixPath
-from typing import Literal, cast
+from typing import ClassVar, Literal, cast
 
 from pydantic import BaseModel, Field, model_validator
 
+from graflo.connections.abilities import ConnectionAbility
 from graflo.connections.onto import PostgresConfig, SparqlEndpointConfig
 
 AuthType = Literal["bearer", "basic", "digest", "api_key"]
@@ -48,6 +49,9 @@ class RestApiConnConfig(BaseModel):
     """Runtime REST API connection settings (base URL and credentials)."""
 
     kind: Literal["api"] = "api"
+    abilities: ClassVar[frozenset[ConnectionAbility]] = frozenset(
+        {ConnectionAbility.READ_RECORDS}
+    )
     base_url: str
     auth: ApiAuth | None = None
     default_headers: dict[str, str] = Field(default_factory=dict)
@@ -150,6 +154,9 @@ class KafkaConnConfig(BaseModel):
     """Runtime Kafka broker connection settings (bootstrap and auth)."""
 
     kind: Literal["stream"] = "stream"
+    abilities: ClassVar[frozenset[ConnectionAbility]] = frozenset(
+        {ConnectionAbility.READ_RECORDS}
+    )
     bootstrap_servers: str
     security_protocol: KafkaSecurityProtocol = "PLAINTEXT"
     client_id: str | None = None
@@ -225,6 +232,9 @@ class FilesConnConfig(BaseModel):
     """
 
     kind: Literal["files"] = "files"
+    abilities: ClassVar[frozenset[ConnectionAbility]] = frozenset(
+        {ConnectionAbility.READ_RECORDS, ConnectionAbility.WRITE_RECORDS}
+    )
     root: str = Field(min_length=1)
     endpoint_url: str | None = Field(
         default=None, description="For S3-compatible endpoints (MinIO, SeaweedFS)."

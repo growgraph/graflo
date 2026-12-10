@@ -1,4 +1,4 @@
-"""A PostgreSQL edge table stores every identity field of each endpoint."""
+"""A PostgreSQL edge table stores every identity property of each endpoint."""
 
 from __future__ import annotations
 
@@ -8,7 +8,11 @@ import pytest
 
 from graflo.architecture.graph_types import EdgeDirection
 from graflo.db.postgres.conn import PostgresConnection
-from graflo.db.postgres.target_write import edge_endpoint_columns, edge_table_ddl
+from graflo.db.postgres.target_write import (
+    composite_address,
+    edge_endpoint_columns,
+    edge_table_ddl,
+)
 
 PAIR = ("a", "b")
 TABLE = "pair_org_owns_edges"
@@ -176,18 +180,18 @@ def test_an_exported_edge_carries_the_whole_identity() -> None:
     ]
 
 
-def test_a_traversal_over_a_composite_endpoint_is_refused() -> None:
+def test_a_composite_endpoint_is_matched_and_reported_on_every_field() -> None:
     fake = _Pg(columns=["id", "source__a", "source__b", "target_id"])
+    anchor = composite_address({"a": "x", "b": 1})
 
-    with pytest.raises(NotImplementedError, match="composite identity"):
-        PostgresConnection.fetch_edges(
-            cast(Any, fake),
-            "pair",
-            "x",
-            edge_type=TABLE,
-            direction=EdgeDirection.OUT,
-        )
-    assert fake.reads == []
+    rows = PostgresConnection.fetch_edges(
+        cast(Any, fake), "pair", anchor, edge_type=TABLE, direction=EdgeDirection.OUT
+    )
+
+    [query] = fake.reads
+    assert '"source__a" = %(source_from_id_0)s' in query
+    assert '"source__b" = %(source_from_id_1)s' in query
+    assert rows == [{"id": 1, "target_id": "o1", "since": "2020", "source_id": anchor}]
 
 
 def test_endpoint_columns_are_not_read_as_edge_properties() -> None:

@@ -382,7 +382,7 @@ MIRRORED = {
         },
     ],
 }
-ROWS = {"name": "rows", "pipeline": [{"vertex": "person"}]}
+INTAKE = {"name": "intake", "pipeline": [{"vertex": "person"}]}
 INDEXED = {"edge_specs": [{**SELF_EMPLOYS, "indexes": [{"fields": ["weight"]}]}]}
 
 
@@ -526,9 +526,9 @@ class TestPhaseOrder:
                     [_type("person")],
                     edges=KNOWS_PAIR,
                     inverses=[{"relation": "knows", "inverse": "known_by"}],
-                    resources=[ROWS, MIRRORED],
+                    resources=[INTAKE, MIRRORED],
                 ),
-                _schema([_type("person")], resources=[ROWS]),
+                _schema([_type("person")], resources=[INTAKE]),
                 id="dropped-resource-before-a-retraction-its-flag-holds-up",
             ),
             pytest.param(

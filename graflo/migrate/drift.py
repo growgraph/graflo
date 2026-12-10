@@ -155,7 +155,7 @@ def compare_live_schema(
         if present is None:
             continue
         declared_names = set(declared_vertices[name].property_names) | set(
-            db_aware.vertex_config.identity_fields(name)
+            db_aware.vertex_config.identity_properties(name)
         )
         extra = sorted(present - declared_names)
         absent = sorted(set(declared_vertices[name].property_names) - present)

@@ -25,7 +25,7 @@ from graflo.connections.onto import DBConfig
 from graflo.db.manager import ConnectionManager
 from graflo.hq.graph_engine import GraphEngine
 from graflo.hq.tables.diff import diff_versions
-from graflo.hq.tables.export import UndeclaredFieldsError
+from graflo.hq.tables.export import UndeclaredPropertiesError
 from graflo.hq.tables.store import TablesStore, target_identity
 from graflo.hq.write_prepare import UnnamedRelationError
 from test.bulk.contract import (
@@ -181,7 +181,7 @@ def test_a_field_the_schema_does_not_declare_refuses_the_export(
     with ConnectionManager(connection_config=conf) as db:
         db.execute("MATCH (p:Person) SET p.shoe_size = 42")
 
-    with pytest.raises(UndeclaredFieldsError, match=r"Person: \['shoe_size'\]"):
+    with pytest.raises(UndeclaredPropertiesError, match=r"Person: \['shoe_size'\]"):
         GraphEngine().tables(store).export(conf, tmp_path / "export")
     assert TablesStore(store).latest() == loaded
 

@@ -11,7 +11,12 @@ from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.edge import Edge, EdgeConfig, EdgeInverse
-from graflo.architecture.schema.vertex import Field, FieldType, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertyType,
+    Vertex,
+    VertexConfig,
+)
 from graflo.onto import DBType
 
 logger = logging.getLogger(__name__)
@@ -29,7 +34,7 @@ class GraphVertexIntrospection(ConfigBaseModel):
     #: (``DESCRIBE TAG``, GSQL DDL, ``information_schema``). Sampling backends
     #: leave this empty rather than guess, and the inferencer falls back to
     #: ``STRING`` only for what is genuinely unknown.
-    property_types: dict[str, FieldType] = PydanticField(default_factory=dict)
+    property_types: dict[str, PropertyType] = PydanticField(default_factory=dict)
 
 
 class GraphEdgeIntrospection(ConfigBaseModel):
@@ -46,7 +51,7 @@ class GraphEdgeIntrospection(ConfigBaseModel):
     #: the default: an unproven ``directed: false`` would silently widen every
     #: query built on the recovered schema.
     directed: bool = True
-    property_types: dict[str, FieldType] = PydanticField(default_factory=dict)
+    property_types: dict[str, PropertyType] = PydanticField(default_factory=dict)
     #: Name of the reverse type the database maintains for this edge's relation,
     #: when the backend *states* one -- today TigerGraph's ``WITH REVERSE_EDGE``.
     #: Recovered as a declared inverse pair realized natively; never guessed from
@@ -67,8 +72,8 @@ class GraphIntrospectionResult(ConfigBaseModel):
     sample_limit: int | None = None
 
 
-def infer_identity_fields(properties: list[str]) -> list[str]:
-    """Pick identity fields from sampled property names."""
+def infer_identity_properties(properties: list[str]) -> list[str]:
+    """Pick identity properties from sampled property names."""
     for candidate in _IDENTITY_CANDIDATES:
         if candidate in properties:
             return [candidate]
@@ -77,10 +82,12 @@ def infer_identity_fields(properties: list[str]) -> list[str]:
     return ["id"]
 
 
-def _field(name: str, types: dict[str, FieldType]) -> Field:
-    """Build a ``Field``, typed when the backend reported a type for it."""
+def _property(name: str, types: dict[str, PropertyType]) -> Property:
+    """Build a ``Property``, typed when the backend reported a type for it."""
     declared = types.get(name)
-    return Field(name=name) if declared is None else Field(name=name, type=declared)
+    return (
+        Property(name=name) if declared is None else Property(name=name, type=declared)
+    )
 
 
 def merge_property_names(existing: list[str], sampled: list[str]) -> list[str]:
@@ -108,13 +115,13 @@ class GraphSchemaInferencer:
             identity = (
                 vertex_info.identity
                 if vertex_info.identity
-                else infer_identity_fields(vertex_info.properties)
+                else infer_identity_properties(vertex_info.properties)
             )
             types = vertex_info.property_types
-            fields = [_field(p, types) for p in vertex_info.properties]
+            fields = [_property(p, types) for p in vertex_info.properties]
             for ident in identity:
                 if ident not in vertex_info.properties:
-                    fields.insert(0, _field(ident, types))
+                    fields.insert(0, _property(ident, types))
             vertices.append(
                 Vertex(
                     name=vertex_info.name,
@@ -131,23 +138,27 @@ class GraphSchemaInferencer:
     ) -> EdgeConfig:
         vertex_names = vertex_config.vertex_set
         edges: list[Edge] = []
+        dropped: list[str] = []
         for edge_info in introspection.edges:
-            if edge_info.source not in vertex_names:
-                logger.warning(
-                    "Skipping edge %s -> %s: source vertex undefined",
-                    edge_info.source,
-                    edge_info.target,
+            outside = [
+                end
+                for end in dict.fromkeys((edge_info.source, edge_info.target))
+                if end not in vertex_names
+            ]
+            if outside:
+                stored = (
+                    f" in {edge_info.collection_name!r}"
+                    if edge_info.collection_name
+                    else ""
                 )
-                continue
-            if edge_info.target not in vertex_names:
-                logger.warning(
-                    "Skipping edge %s -> %s: target vertex undefined",
-                    edge_info.source,
-                    edge_info.target,
+                dropped.append(
+                    f"{edge_info.source} -> {edge_info.target}"
+                    f"{f' ({edge_info.relation})' if edge_info.relation else ''}"
+                    f"{stored}: {', '.join(map(repr, outside))} is no vertex type"
                 )
                 continue
             weight_fields = [
-                _field(p, edge_info.property_types) for p in edge_info.properties
+                _property(p, edge_info.property_types) for p in edge_info.properties
             ]
             edges.append(
                 Edge(
@@ -157,6 +168,16 @@ class GraphSchemaInferencer:
                     properties=weight_fields,
                     directed=edge_info.directed,
                 )
+            )
+        if dropped:
+            # Every edge of such a type is left out of anything built on the
+            # recovered schema, a graph-to-graph copy included.
+            logger.warning(
+                "Dropped %d edge type(s) whose endpoint is not one of the vertex "
+                "types %s: %s",
+                len(dropped),
+                sorted(vertex_names),
+                "; ".join(dropped),
             )
         kept = {edge.edge_id for edge in edges}
         pairs = {

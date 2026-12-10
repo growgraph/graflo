@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Sequence
 from functools import reduce
 
 from graflo.architecture.graph_types import EdgeId
@@ -16,7 +17,7 @@ from graflo.architecture.schema.vertex import (
     SecondaryIdentity,
     SuperClass,
     Vertex,
-    union_field_lists,
+    union_property_lists,
 )
 from graflo.filter.onto import FilterExpression
 
@@ -180,13 +181,20 @@ def _plain_key(vertex: Vertex) -> tuple[str, ...] | None:
     return tuple(vertex.identity)
 
 
-def refuse_disagreeing_keys(vertices: list[Vertex], into_name: str) -> None:
+def refuse_disagreeing_keys(
+    vertices: list[Vertex],
+    into_name: str,
+    *,
+    check: RefusalKind = "identity-disagreement",
+    remedy: str = "declare the merged identity in a merge_manifests equivalence",
+) -> None:
     """Refuse merging *vertices* whose keys no merged key can serve.
 
     Two members with different natural keys would merge onto the union of the
     keys, which no record carries; a member with a natural key and one keyed by
     a digest would merge onto the digest, which the first member's records
     cannot compute. Either way the merged type keys on fields its records lack.
+    The refusal carries *check*, and its message ends with *remedy*.
     """
     plain = {v.name: key for v in vertices if (key := _plain_key(v))}
     digest = sorted(
@@ -201,14 +209,18 @@ def refuse_disagreeing_keys(vertices: list[Vertex], into_name: str) -> None:
             f"Cannot merge into vertex '{into_name}': its sources key their "
             f"records differently ({keyed}{hashed}), so the merged key would "
             "need fields some records lack. Give the sources one key first, or "
-            "declare the merged identity in a merge_manifests equivalence.",
-            check="identity-disagreement",
+            f"{remedy}.",
+            check=check,
             into_name=into_name,
         )
 
 
 def merge_vertex_models(
-    vertices: list[Vertex], into_name: str, *, retype_remedy: str | None = None
+    vertices: list[Vertex],
+    into_name: str,
+    *,
+    retype_remedy: str | None = None,
+    rekeyed: bool = False,
 ) -> Vertex:
     """Merge vertex definitions into a single :class:`Vertex`.
 
@@ -217,11 +229,28 @@ def merge_vertex_models(
     are unioned. The mutual exclusions enforced by :meth:`Vertex.set_identity` are
     checked here so the failure names the merge rather than surfacing from pydantic.
     ``retype_remedy`` replaces the fix a property type clash suggests.
+
+    ``rekeyed``: the caller replaces the merged identity with one it declares,
+    so the sources' own key modes (funnel, hash properties, ``blank``,
+    ``assigned``) are set aside rather than reconciled; their disagreement
+    cannot reach the result.
     """
     if not vertices:
         raise ValueError("merge_vertex_models requires at least one vertex")
+    if rekeyed:
+        vertices = [
+            v.model_copy(
+                update={
+                    "identity_funnel": None,
+                    "hash_identity_properties": [],
+                    "blank": False,
+                    "assigned": False,
+                }
+            )
+            for v in vertices
+        ]
 
-    props = union_field_lists(
+    props = union_property_lists(
         (f for v in vertices for f in v.properties),
         owner=f"vertex {into_name!r}",
         retype_remedy=retype_remedy,
@@ -380,7 +409,7 @@ def merge_edge_pair(a: Edge, b: Edge, *, retype_remedy: str | None = None) -> Ed
             check="edge-type-disagreement",
             edge_id=a.edge_id,
         )
-    props = union_field_lists(
+    props = union_property_lists(
         a.properties + b.properties,
         owner=f"edge {a.edge_id!r}",
         retype_remedy=retype_remedy,
@@ -426,7 +455,9 @@ def merge_edge_pair(a: Edge, b: Edge, *, retype_remedy: str | None = None) -> Ed
     )
 
 
-def redirect_and_merge_edges(edges: list[Edge], mapping: dict[str, str]) -> list[Edge]:
+def redirect_and_merge_edges(
+    edges: Sequence[Edge], mapping: dict[str, str]
+) -> list[Edge]:
     """Apply vertex *mapping* to endpoints, then merge duplicate edge identities."""
 
     def _map_endpoint(n: str) -> str:
@@ -454,7 +485,7 @@ def redirect_and_merge_edges(edges: list[Edge], mapping: dict[str, str]) -> list
 
 
 def remap_relation_and_merge_edges(
-    edges: list[Edge], relation_map: dict[str, str]
+    edges: Sequence[Edge], relation_map: dict[str, str]
 ) -> list[Edge]:
     """Remap edge relation names and merge duplicate edge identities."""
     if not relation_map:

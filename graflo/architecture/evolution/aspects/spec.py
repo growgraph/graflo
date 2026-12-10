@@ -21,7 +21,7 @@ from pydantic import Field as PydanticField
 from pydantic import model_validator
 
 from graflo.architecture.base import ConfigBaseModel
-from graflo.architecture.schema.vertex import FieldMerge
+from graflo.architecture.schema.vertex import PropertyMerge
 
 
 class Grounding(ConfigBaseModel):
@@ -118,7 +118,7 @@ class LiftSpec(ConfigBaseModel):
             "``mentions`` edge to each."
         ),
     )
-    access_for: dict[str, FieldMerge] = PydanticField(
+    access_for: dict[str, PropertyMerge] = PydanticField(
         default_factory=dict,
         description=(
             "The access aspect labels every vertex type with ``access_zones``; "
@@ -126,7 +126,7 @@ class LiftSpec(ConfigBaseModel):
             "not ``replace``: ``union``."
         ),
     )
-    access_edges: dict[str, FieldMerge] = PydanticField(
+    access_edges: dict[str, PropertyMerge] = PydanticField(
         default_factory=dict,
         description=(
             "The access aspect labels every edge with ``access_zones``; this "

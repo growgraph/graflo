@@ -74,5 +74,5 @@ class CoreSchema(ConfigBaseModel):
         connected |= {p for v in list(connected) for p in hierarchy.superclasses(v)}
         disconnected = self.vertex_config.vertex_set - connected
         if disconnected:
-            self.vertex_config.remove_vertices(disconnected)
+            self.vertex_config = self.vertex_config.without_vertices(disconnected)
         return disconnected

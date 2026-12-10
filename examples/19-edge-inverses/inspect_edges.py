@@ -23,7 +23,7 @@ from graflo.hq.ingestion_parameters import IngestionParams
 EXAMPLE_DIR = Path(__file__).resolve().parent
 RESOURCES = ["hr", "registry", "alumni"]
 MANIFESTS = ["manifest.yaml", "artifacts/manifest_repaired.yaml"]
-#: The identity field of each vertex type, used to print an edge's endpoints.
+#: The identity property of each vertex type, used to print an edge's endpoints.
 KEYS = {"person": "person_id", "institution": "institution_id"}
 
 

@@ -254,7 +254,7 @@ def test_relabel_refuses_what_it_cannot_set(tmp_path) -> None:
     with pytest.raises(ValueError, match="write it with a stamp"):
         writer.relabel(conf, unit, {})
     plain = _manifest().require_schema()
-    with pytest.raises(ValueError, match="no reserved field"):
+    with pytest.raises(ValueError, match="no reserved property"):
         _writer(plain, conf).relabel(conf, unit, {ZONE: [1]})
 
 

@@ -67,7 +67,7 @@ DERIVED_EDGE_FIELDS: dict[DBType, frozenset[str]] = {
 }
 
 
-class UndeclaredFieldsError(ValueError):
+class UndeclaredPropertiesError(ValueError):
     """The database holds fields the schema does not declare."""
 
 
@@ -106,7 +106,7 @@ class DatabaseReader:
                 for c in self.contract.vertices[table].columns
                 if not is_reserved(c.name)
             }
-            vertex_derived = derived | set(vc.identity_fields(name))
+            vertex_derived = derived | set(vc.identity_properties(name))
             for page in db.iter_docs(vc.vertex_dbname(name), page_size=page_size):
                 docs = [
                     self._keep(
@@ -201,14 +201,14 @@ class DatabaseReader:
         """Refuse an export that met fields the schema does not declare.
 
         Raises:
-            UndeclaredFieldsError: Naming each table and its fields.
+            UndeclaredPropertiesError: Naming each table and its fields.
         """
         if self.undeclared:
             listed = "; ".join(
                 f"{table}: {sorted(fields)}"
                 for table, fields in sorted(self.undeclared.items())
             )
-            raise UndeclaredFieldsError(
+            raise UndeclaredPropertiesError(
                 f"the database holds fields the schema does not declare ({listed}); "
                 "declare them to export them"
             )
@@ -284,7 +284,7 @@ class _DatabaseSource:
         """Stage every page; refuse fields the schema does not declare once all are read.
 
         Raises:
-            UndeclaredFieldsError: The database holds undeclared fields.
+            UndeclaredPropertiesError: The database holds undeclared fields.
         """
         from graflo.db.conn import ConnectionCapability
         from graflo.db.manager import ConnectionManager
@@ -322,7 +322,7 @@ def export_version(
     Raises:
         ValueError: The source cannot export, an edge takes its relation from
             the data, or the staging directory holds another run.
-        UndeclaredFieldsError: The database holds undeclared fields.
+        UndeclaredPropertiesError: The database holds undeclared fields.
     """
     from graflo.hq.tables.writer import VersionWriter
 
@@ -354,7 +354,7 @@ __all__ = [
     "DERIVED_EDGE_FIELDS",
     "DERIVED_VERTEX_FIELDS",
     "DatabaseReader",
-    "UndeclaredFieldsError",
+    "UndeclaredPropertiesError",
     "export_schema",
     "export_version",
 ]

@@ -29,6 +29,7 @@ from graflo.filter import JoinClause
 from graflo.filter.onto import ComparisonOperator, FilterExpression, LogicalOperator
 from graflo.hq.ingestion_parameters import IngestionParams
 from graflo.hq.registry_builder import RegistryBuilder
+from test.hq.test_registry_routed import inlined
 
 
 def _schema() -> Schema:
@@ -85,7 +86,7 @@ def _query(connector: TableConnector, params: IngestionParams) -> str:
     )
     (source,) = registry.get_data_sources("events")
     assert isinstance(source, SQLDataSource)
-    return source.config.query
+    return inlined(source.config)
 
 
 def _june(datetime_column: str | None = None) -> IngestionParams:
@@ -460,3 +461,94 @@ class TestNestedFiles:
             FileConnector(regex="^a", sub_path=tree, file_type="jsonl").hash
             != plain.hash
         )
+
+
+class TestFilterValuesAreBound:
+    QUOTED = "O'Brien'); DROP TABLE events; --"
+
+    def _leaf(self, field: str, value: object) -> FilterExpression:
+        return FilterExpression(
+            kind="leaf", field=field, cmp_operator=ComparisonOperator.EQ, value=[value]
+        )
+
+    def _config(self, connector: TableConnector, params: IngestionParams):
+        bindings = Bindings(
+            connectors=[connector],
+            resource_connector=[{"resource": "events", "connector": "events"}],
+            connector_connection=[{"connector": "events", "conn_proxy": "events_db"}],
+        )
+        registry = RegistryBuilder(_schema(), _ingestion_model()).build(
+            bindings, params, _provider(), strict=True
+        )
+        (source,) = registry.get_data_sources("events")
+        assert isinstance(source, SQLDataSource)
+        return source.config
+
+    def test_declared_filters_and_the_run_range_reach_the_query_as_placeholders(
+        self,
+    ) -> None:
+        connector = TableConnector(
+            name="events",
+            table_name="events",
+            filters=[self._leaf("who", self.QUOTED)],
+        )
+
+        config = self._config(connector, _june(datetime_column="dt"))
+
+        assert config.query == (
+            'SELECT * FROM "public"."events" '
+            'WHERE "who" = :f0 AND "dt" >= :f1 AND "dt" < :f2'
+        )
+        assert config.params == {
+            "f0": self.QUOTED,
+            "f1": "2020-06-01",
+            "f2": "2020-07-01",
+        }
+
+    def test_a_view_where_is_bound_beside_the_connector_filters(self) -> None:
+        from graflo.filter.select import SelectSpec
+
+        view = SelectSpec.model_validate(
+            {
+                "select": [{"base": "id"}, {"base": "who"}],
+                "where": self._leaf("who", "ann").model_dump(),
+            }
+        )
+        connector = TableConnector(
+            name="events",
+            table_name="events",
+            view=view,
+            filters=[self._leaf("id", 7)],
+        )
+
+        config = self._config(connector, IngestionParams())
+
+        assert "'ann'" not in config.query and "7" not in config.query
+        assert sorted(config.params.values(), key=str) == [7, "ann"]
+
+    def test_a_quoted_value_reads_its_rows(self, tmp_path: pathlib.Path) -> None:
+        import sqlite3
+
+        path = tmp_path / "events.db"
+        with sqlite3.connect(path) as db:
+            db.execute("CREATE TABLE events (id INTEGER, who TEXT)")
+            db.executemany(
+                "INSERT INTO events VALUES (?, ?)", [(1, self.QUOTED), (2, "ann")]
+            )
+        connector = TableConnector(
+            name="events",
+            table_name="events",
+            schema_name="main",
+            filters=[self._leaf("who", self.QUOTED)],
+        )
+        config = self._config(connector, IngestionParams()).model_copy(
+            update={"connection_string": f"sqlite:///{path}"}
+        )
+
+        rows = [
+            row
+            for batch in SQLDataSource(config=config).iter_batches()
+            for row in batch
+        ]
+
+        assert rows == [{"id": 1, "who": self.QUOTED}]

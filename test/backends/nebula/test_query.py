@@ -2,8 +2,7 @@
 
 import pytest
 
-from graflo.architecture.schema.vertex import Field, FieldType
-from graflo.db.field_type_support import UnsupportedFieldTypeError
+from graflo.architecture.schema.vertex import Property, PropertyType
 from graflo.db.nebula.query import (
     aggregate_gql,
     aggregate_ngql,
@@ -21,6 +20,7 @@ from graflo.db.nebula.query import (
     insert_vertices_ngql,
     upsert_vertex_gql,
 )
+from graflo.db.property_type_support import UnsupportedPropertyTypeError
 from graflo.onto import AggregationType
 
 # ── DDL: space management ────────────────────────────────────────────────
@@ -52,8 +52,8 @@ def test_drop_space():
 
 def test_create_tag():
     fields = [
-        Field(name="name", type=FieldType.STRING),
-        Field(name="age", type=FieldType.INT),
+        Property(name="name", type=PropertyType.STRING),
+        Property(name="age", type=PropertyType.INT),
     ]
     q = create_tag_ngql("Person", fields)
     assert "CREATE TAG IF NOT EXISTS `Person`" in q
@@ -63,9 +63,9 @@ def test_create_tag():
 
 def test_create_tag_list_raises():
     fields = [
-        Field(name="tags", type=FieldType.LIST, item_type=FieldType.STRING),
+        Property(name="tags", type=PropertyType.LIST, item_type=PropertyType.STRING),
     ]
-    with pytest.raises(UnsupportedFieldTypeError, match="tags"):
+    with pytest.raises(UnsupportedPropertyTypeError, match="tags"):
         create_tag_ngql("Person", fields)
 
 
@@ -80,7 +80,7 @@ def test_create_edge_type():
 
 
 def test_create_edge_type_with_fields():
-    fields = [Field(name="weight", type=FieldType.DOUBLE)]
+    fields = [Property(name="weight", type=PropertyType.DOUBLE)]
     q = create_edge_type_ngql("follows", fields)
     assert "`weight` double" in q
 

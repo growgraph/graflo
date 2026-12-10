@@ -46,10 +46,7 @@ def collect_vertex_names_from_pipeline(steps: Sequence[ActorConfig]) -> set[str]
         elif isinstance(step, EdgeActorConfig):
             for intent in step.intents():
                 names |= {v for v in (intent.source, intent.target) if v is not None}
-            for weight in step.vertex_weights:
-                name = weight.get("name") if isinstance(weight, dict) else None
-                if isinstance(name, str):
-                    names.add(name)
+            names |= {w.name for w in step.vertex_weights if w.name is not None}
         elif isinstance(step, DescendActorConfig):
             names |= collect_vertex_names_from_pipeline(step.pipeline)
     return names
@@ -358,8 +355,8 @@ class ResourceExtraWeightEntry(ConfigBaseModel):
         if not isinstance(vw_raw, list):
             vw_raw = [vw_raw]
         v_w = [Weight.model_validate(x) for x in vw_raw]
-        if "edge" in d and isinstance(d["edge"], dict):
-            edge = Edge.model_validate(dict(d.pop("edge")))
+        if "edge" in d and isinstance(d["edge"], dict | Edge):
+            edge = Edge.model_validate(d.pop("edge"))
             if d:
                 raise ValueError(
                     f"extra_weights entry has unexpected keys with 'edge': {sorted(d)}"
@@ -406,7 +403,7 @@ class ResourceConfig(ConfigBaseModel):
     )
     extra_weights: list[ResourceExtraWeightEntry] = PydanticField(
         default_factory=list,
-        description="Additional edge attribute / vertex-weight enrichment for this resource.",
+        description="Additional edge property / vertex-weight enrichment for this resource.",
     )
     types: dict[str, str] = PydanticField(
         default_factory=dict,

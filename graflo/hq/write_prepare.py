@@ -1,6 +1,6 @@
 """What a batch becomes before a backend sees it, without a connection.
 
-Every write of a cast batch runs the same steps: derived fields are set,
+Every write of a cast batch runs the same steps: derived properties are set,
 generated identities minted, documents with no identity value dropped, and
 logical names translated to the names the target stores. They read the schema
 and the target flavor only, so the upsert writer and any other writer of the
@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict
 
 from graflo.architecture.evolution.sanitize import with_physical_names
 from graflo.architecture.schema import EdgeRuntime, Schema, SchemaDBAware
-from graflo.architecture.schema.derive import derive_fields
+from graflo.architecture.schema.derive import derive_properties
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.identity_blank import blank_key
 from graflo.architecture.schema.identity_digest import (
@@ -24,10 +24,11 @@ from graflo.architecture.schema.identity_digest import (
 )
 from graflo.architecture.schema.identity_uuid import (
     ensure_assigned_uuids_on_docs,
-    validate_uuid_typed_identity_fields,
+    validate_uuid_typed_identity_properties,
 )
 from graflo.architecture.schema.physical_keys import PhysicalKeys
 from graflo.onto import DBType
+from graflo.util.typed_values import IdentityKeyError, typed_key
 
 logger = logging.getLogger(__name__)
 
@@ -110,7 +111,7 @@ class StoredVertices(BaseModel):
     docs: list[dict[str, Any]]
     class_name: str
     match_keys: list[str]
-    union_fields: tuple[str, ...]
+    union_properties: tuple[str, ...]
 
 
 class StoredEdges(BaseModel):
@@ -124,29 +125,29 @@ class StoredEdges(BaseModel):
     match_keys_target: tuple[str, ...]
     collection_name: str | None
     merge_properties: tuple[str, ...] | None
-    union_fields: tuple[str, ...]
+    union_properties: tuple[str, ...]
 
 
 # -- vertices ---------------------------------------------------------------
 
 
 def prepare_vertices(ctx: WriteContext, vcol: str, data: list[dict]) -> list[dict]:
-    """Set derived fields and generated identities on *data*; return what can be written.
+    """Set derived properties and generated identities on *data*; return what can be written.
 
     *data* is changed in place. Documents with none of their vertex's identity
     fields are left out of the result.
     """
-    derive_vertex_fields(ctx, vcol, data)
+    derive_vertex_properties(ctx, vcol, data)
     mint_identities(ctx, vcol, data)
     return drop_unkeyed(ctx, vcol, data)
 
 
-def derive_vertex_fields(ctx: WriteContext, vcol: str, data: list[dict]) -> None:
-    """Set *vcol*'s derived fields on every document, overwriting a stated value."""
+def derive_vertex_properties(ctx: WriteContext, vcol: str, data: list[dict]) -> None:
+    """Set *vcol*'s derived properties on every document, overwriting a stated value."""
     vertex = ctx.db_aware.vertex_config.logical._get_vertex_by_name(vcol)
-    if vertex.derived_fields:
+    if vertex.derived_properties:
         for doc in data:
-            derive_fields(vertex, doc)
+            derive_properties(vertex, doc)
 
 
 def mint_identities(ctx: WriteContext, vcol: str, data: list[dict]) -> None:
@@ -176,7 +177,7 @@ def mint_identities(ctx: WriteContext, vcol: str, data: list[dict]) -> None:
     else:
         vertex = vc.logical._get_vertex_by_name(vcol)
         for doc in data:
-            validate_uuid_typed_identity_fields(doc, vertex)
+            validate_uuid_typed_identity_properties(doc, vertex)
     mirror_default_identity(ctx, vcol, data)
 
 
@@ -187,11 +188,11 @@ def drop_unkeyed(ctx: WriteContext, vcol: str, data: list[dict]) -> list[dict]:
     invent one or fold the batch onto a single keyless vertex. It usually means
     the resource references the vertex rather than owning it.
     """
-    identity_fields = ctx.db_aware.vertex_config.identity_fields(vcol)
-    if not identity_fields:
+    identity_properties = ctx.db_aware.vertex_config.identity_properties(vcol)
+    if not identity_properties:
         return data
     writable = [
-        doc for doc in data if any(doc.get(f) is not None for f in identity_fields)
+        doc for doc in data if any(doc.get(f) is not None for f in identity_properties)
     ]
     dropped = len(data) - len(writable)
     if dropped:
@@ -201,20 +202,22 @@ def drop_unkeyed(ctx: WriteContext, vcol: str, data: list[dict]) -> list[dict]:
             "resource only references this vertex.",
             dropped,
             vcol,
-            identity_fields,
+            identity_properties,
         )
     return writable
 
 
 def default_and_preferred(ctx: WriteContext, vcol: str) -> tuple[str, str]:
-    """The flavor's default key field and *vcol*'s first identity field.
+    """The flavor's default key field and *vcol*'s first identity property.
 
     The default is ``_key`` on Arango and ``id`` elsewhere; a vertex without
-    identity fields is keyed on the default itself.
+    identity properties is keyed on the default itself.
     """
-    identity_fields = ctx.db_aware.vertex_config.identity_fields(vcol)
+    identity_properties = ctx.db_aware.vertex_config.identity_properties(vcol)
     default_field = "_key" if ctx.flavor == DBType.ARANGO else "id"
-    return default_field, identity_fields[0] if identity_fields else default_field
+    return default_field, identity_properties[
+        0
+    ] if identity_properties else default_field
 
 
 def mirror_default_identity(ctx: WriteContext, vcol: str, data: list[dict]) -> None:
@@ -230,7 +233,7 @@ def mirror_default_identity(ctx: WriteContext, vcol: str, data: list[dict]) -> N
     """
     vc = ctx.db_aware.vertex_config
     if ctx.flavor == DBType.ARANGO:
-        fields = vc.identity_fields(vcol)
+        fields = vc.identity_properties(vcol)
         if not fields or "_key" in fields:
             return
         # Deferred: importing the ArangoDB package loads its driver.
@@ -256,7 +259,7 @@ def mirror_default_identity(ctx: WriteContext, vcol: str, data: list[dict]) -> N
             doc[default_field] = value
 
 
-def union_fields(ctx: WriteContext, vcol: str) -> tuple[str, ...]:
+def union_properties(ctx: WriteContext, vcol: str) -> tuple[str, ...]:
     """Logical names of *vcol*'s ``merge: union`` fields."""
     return tuple(
         f.name
@@ -274,15 +277,45 @@ def project_vertices(
     return StoredVertices(
         docs=keys.vertex_docs(vcol, docs),
         class_name=vc.vertex_dbname(vcol),
-        match_keys=keys.vertex_fields(vcol, vc.identity_fields(vcol)),
-        union_fields=tuple(keys.vertex_fields(vcol, list(union_fields(ctx, vcol)))),
+        match_keys=keys.vertex_properties(vcol, vc.identity_properties(vcol)),
+        union_properties=tuple(
+            keys.vertex_properties(vcol, list(union_properties(ctx, vcol)))
+        ),
     )
 
 
 # -- edges ------------------------------------------------------------------
 
 
-def edge_union_fields(edge: Edge) -> list[str]:
+def unordered_endpoints(edge: Edge) -> bool:
+    """Whether *edge*'s two ends are interchangeable: undirected, one type at both."""
+    return not edge.directed and edge.source == edge.target
+
+
+def canonical_endpoint_order(edge: Edge, identity: list[str], rows: list) -> list:
+    """*rows* of *edge*, each with its lesser end first, if the ends are interchangeable.
+
+    An undirected edge between one type stores ``(a, b)`` and ``(b, a)`` as one
+    edge only when every write orients it the same way: the end whose
+    :func:`~graflo.util.typed_values.typed_key` over *identity* sorts first is
+    the source. A row whose ends cannot be keyed is left as it is.
+    """
+    if not unordered_endpoints(edge):
+        return rows
+    ordered: list = []
+    for row in rows:
+        source, target = row[0], row[1]
+        try:
+            swap = typed_key(target.get(f) for f in identity) < typed_key(
+                source.get(f) for f in identity
+            )
+        except IdentityKeyError:
+            swap = False
+        ordered.append((target, source, *row[2:]) if swap else row)
+    return ordered
+
+
+def edge_union_properties(edge: Edge) -> list[str]:
     """Logical names of *edge*'s ``merge: union`` fields."""
     return [f.name for f in edge.properties if f.merge == "union"]
 
@@ -294,7 +327,7 @@ def project_edge_docs(
 
     Cypher targets take the relationship type the profile names for the
     relation. TigerGraph keeps one edge type and, when configured, stores an
-    extracted relation as an edge attribute.
+    extracted relation as an edge property.
     """
     if ctx.flavor in CYPHER_FLAVORS:
         require_relation_name(ctx, runtime.edge, relation, len(docs))
@@ -331,14 +364,16 @@ def project_edges(
         target_class=vc.vertex_dbname(edge.target),
         relation_name=relation_name,
         match_keys_source=tuple(
-            keys.vertex_fields(edge.source, vc.identity_fields(edge.source))
+            keys.vertex_properties(edge.source, vc.identity_properties(edge.source))
         ),
         match_keys_target=tuple(
-            keys.vertex_fields(edge.target, vc.identity_fields(edge.target))
+            keys.vertex_properties(edge.target, vc.identity_properties(edge.target))
         ),
         collection_name=runtime.storage_name(),
-        merge_properties=tuple(keys.edge_fields(edge.edge_id, merge))
+        merge_properties=tuple(keys.edge_properties(edge.edge_id, merge))
         if merge
         else None,
-        union_fields=tuple(keys.edge_fields(edge.edge_id, edge_union_fields(edge))),
+        union_properties=tuple(
+            keys.edge_properties(edge.edge_id, edge_union_properties(edge))
+        ),
     )

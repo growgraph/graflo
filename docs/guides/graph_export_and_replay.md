@@ -13,7 +13,7 @@ To move a graph straight from one database to another, read
 
 ## What you need
 
-- GraFlo installed with the `bulk` extra and the source database's extra, such
+- GraFlo installed with the `bulk` extra and the extra of the database read as a graph, such
   as `pip install "graflo[bulk,neo4j]"`.
 - A graph to export: Neo4j, ArangoDB, FalkorDB, Grafeo, or PostgreSQL holding
   a graph that GraFlo wrote. If you have source files and a manifest instead,

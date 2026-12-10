@@ -15,6 +15,7 @@ import pytest
 
 from graflo.architecture.contract.ingestion import IngestionModel
 from graflo.architecture.contract.manifest import GraphManifest
+from graflo.architecture.evolution.sanitize import with_physical_names
 from graflo.architecture.graph_types import EdgeDirection, GraphContainer
 from graflo.architecture.schema import Schema
 from graflo.db.manager import ConnectionManager
@@ -101,11 +102,15 @@ def test_the_short_path_through_a_hidden_vertex_is_not_taken(conn_conf, diamond)
 
 
 def test_a_hidden_vertex_is_never_matched_or_read(conn_conf, diamond):
+    # Both reads take stored names; TigerGraph reserves ``key``.
+    key = with_physical_names(
+        diamond, DBType.TIGERGRAPH
+    ).db_profile.vertex_property_name("Node", "key")
     with ConnectionManager(connection_config=conn_conf) as db:
         found = db.resolve_vertices(
-            "Node", [{"key": "h"}], ("key",), ("key",), guard=zones_guard({OPEN})
+            "Node", [{key: "h"}], (key,), (key,), guard=zones_guard({OPEN})
         )
         read = db.fetch_docs("Node", filters=zones_guard({OPEN}))
 
     assert found == {}
-    assert {doc["key"] for doc in read} == {"a", "b", "c", "d"}
+    assert {doc[key] for doc in read} == {"a", "b", "c", "d"}

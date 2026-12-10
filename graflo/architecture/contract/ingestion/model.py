@@ -10,7 +10,6 @@ from pydantic import Field as PydanticField
 from pydantic import PrivateAttr, model_validator
 
 from graflo.architecture.base import ConfigBaseModel
-from graflo.architecture.graph_types.edge_derivation import EdgeDerivationRegistry
 from graflo.onto import (
     DEFAULT_ENDPOINT_AMBIGUITY,
     DBType,
@@ -31,13 +30,15 @@ from .steps.models import (
 )
 from .sync import sync_errors
 from .transform import ProtoTransform
-from .weights import declare_weight_fields
+from .weights import declare_weight_properties
 
 if TYPE_CHECKING:
     # Runtime types are imported lazily: the declarative contract must stay
     # importable without the pipeline runtime (see finish_init).
+    from graflo.architecture.graph_types.identifiers import EdgeId
     from graflo.architecture.pipeline.runtime.resource import ResourceRuntime
     from graflo.architecture.schema import CoreSchema
+    from graflo.architecture.schema.edge import Edge
 
 
 class IngestionModel(ConfigBaseModel):
@@ -66,9 +67,6 @@ class IngestionModel(ConfigBaseModel):
     _resources: dict[str, ResourceConfig] = PrivateAttr()
     _runtimes: dict[str, ResourceRuntime] = PrivateAttr(default_factory=dict)
     _transforms: dict[str, ProtoTransform] = PrivateAttr(default_factory=dict)
-    _combined_edge_derivation: EdgeDerivationRegistry = PrivateAttr(
-        default_factory=EdgeDerivationRegistry
-    )
 
     @model_validator(mode="after")
     def _init_model(self) -> IngestionModel:
@@ -118,18 +116,18 @@ class IngestionModel(ConfigBaseModel):
         Declares each ``extra_weights`` edge's identity tokens as its
         properties (see :meth:`Edge.normalize`), and on each edge of
         *core_schema* the fields its vertex weights write
-        (:func:`~graflo.architecture.contract.ingestion.weights.declare_weight_fields`).
+        (:func:`~graflo.architecture.contract.ingestion.weights.declare_weight_properties`).
         """
         for config in self.resources:
             for entry in config.extra_weights:
                 entry.edge.normalize()
-            declare_weight_fields(core_schema, config)
+            declare_weight_properties(core_schema, config)
 
     def validate(  # ty: ignore[incompatible-method-override]
         self,
         core_schema: CoreSchema,
         *,
-        strict_references: bool = False,
+        strict_references: bool | None = None,
         allowed_vertex_names: set[str] | None = None,
         target_db_flavor: DBType | None = None,
     ) -> None:
@@ -148,7 +146,6 @@ class IngestionModel(ConfigBaseModel):
             core_schema,
             transforms,
             strict_references=strict_references,
-            dynamic_edge_feedback=False,
             allowed_vertex_names=allowed_vertex_names,
             target_db_flavor=target_db_flavor,
             mint_assigned=True,
@@ -158,20 +155,16 @@ class IngestionModel(ConfigBaseModel):
         self,
         core_schema: CoreSchema,
         *,
-        strict_references: bool = False,
-        dynamic_edge_feedback: bool = False,
+        strict_references: bool | None = None,
         allowed_vertex_names: set[str] | None = None,
         target_db_flavor: DBType | None = None,
         mint_assigned: bool = True,
     ) -> None:
         """Normalize, validate, and keep the per-resource runtimes.
 
-        The runtimes are built once; building them is the validation, so
-        without ``dynamic_edge_feedback`` this refuses exactly what
-        :meth:`validate` refuses. With it, each runtime writes the edges its
-        pipeline registers into ``core_schema.edge_config``, where later
-        resources see them: the one step of initialization that changes the
-        schema. With ``mint_assigned`` false, the cast refuses a record whose
+        The runtimes are built once; building them is the validation, so this
+        refuses exactly what :meth:`validate` refuses, and *core_schema* is left
+        as it was. With ``mint_assigned`` false, the cast refuses a record whose
         assigned vertex the source gives no UUID.
         """
         self.normalize(core_schema)
@@ -180,7 +173,6 @@ class IngestionModel(ConfigBaseModel):
             core_schema,
             self._transforms,
             strict_references=strict_references,
-            dynamic_edge_feedback=dynamic_edge_feedback,
             allowed_vertex_names=allowed_vertex_names,
             target_db_flavor=target_db_flavor,
             mint_assigned=mint_assigned,
@@ -192,8 +184,7 @@ class IngestionModel(ConfigBaseModel):
         core_schema: CoreSchema,
         transforms: dict[str, ProtoTransform],
         *,
-        strict_references: bool,
-        dynamic_edge_feedback: bool,
+        strict_references: bool | None,
         allowed_vertex_names: set[str] | None,
         target_db_flavor: DBType | None,
         mint_assigned: bool,
@@ -210,7 +201,6 @@ class IngestionModel(ConfigBaseModel):
                 edge_config=core_schema.edge_config,
                 transforms=transforms,
                 strict_references=strict_references,
-                dynamic_edge_feedback=dynamic_edge_feedback,
                 allowed_vertex_names=allowed_vertex_names,
                 target_db_flavor=target_db_flavor,
                 mint_assigned=mint_assigned,
@@ -224,6 +214,14 @@ class IngestionModel(ConfigBaseModel):
             if errors:
                 raise ValueError("sync ownership: " + "; ".join(errors))
         return runtimes
+
+    @property
+    def holds_nothing(self) -> bool:
+        """Whether the block has no resources, no transforms and default settings.
+
+        A manifest never carries such a block: it normalizes to no block.
+        """
+        return not self.resources and not self.to_minimal_canonical_dict()
 
     @property
     def transforms_by_name(self) -> dict[str, ProtoTransform]:
@@ -250,6 +248,24 @@ class IngestionModel(ConfigBaseModel):
                 "call finish_init() first."
             )
         raise ValueError("Empty resource container :(")
+
+    def undeclared_pipeline_edges(self, core_schema: CoreSchema) -> list[Edge]:
+        """The edges the resources' steps register that *core_schema* lacks.
+
+        Copies, each once, in resource order; read from the runtimes
+        :meth:`finish_init` built. Add them with an ``add_edges`` op to declare
+        them.
+        """
+        if self.resources and not self._runtimes:
+            raise RuntimeError(
+                "IngestionModel resources exist but runtimes were not built; "
+                "call finish_init() first."
+            )
+        found: dict[EdgeId, Edge] = {}
+        for runtime in self._runtimes.values():
+            for edge in runtime.undeclared_edges(core_schema.edge_config):
+                found.setdefault(edge.edge_id, edge)
+        return list(found.values())
 
     def fetch_resource_config(self, name: str) -> ResourceConfig:
         """Fetch declarative resource config by name."""

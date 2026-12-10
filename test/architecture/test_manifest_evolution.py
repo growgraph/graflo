@@ -20,7 +20,7 @@ from graflo.architecture.schema.core import CoreSchema
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.metadata import GraphMetadata
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
 from graflo.migrate.io import manifest_hash
 
 
@@ -29,8 +29,8 @@ def _minimal_manifest() -> GraphManifest:
     meta = GraphMetadata(name="test_graph", version="1.0.0")
     vc = VertexConfig(
         vertices=[
-            Vertex(name="a", properties=[Field(name="id")], identity=["id"]),
-            Vertex(name="b", properties=[Field(name="id")], identity=["id"]),
+            Vertex(name="a", properties=[Property(name="id")], identity=["id"]),
+            Vertex(name="b", properties=[Property(name="id")], identity=["id"]),
         ],
         force_types={},
     )
@@ -70,7 +70,7 @@ def test_remove_vertex_cascade_and_hash_changes() -> None:
 
     assert out.graph_schema is not None
     assert "b" not in out.graph_schema.core_schema.vertex_config.vertex_set
-    assert out.graph_schema.core_schema.edge_config.edges == []
+    assert out.graph_schema.core_schema.edge_config.edges == ()
     assert out.ingestion_model is not None
     assert len(out.ingestion_model.resources) == 1
     assert out.ingestion_model.resources[0].name == "r_a"
@@ -96,7 +96,7 @@ def test_remove_vertices_unknown_vertex_raises() -> None:
         )
 
 
-def test_remove_vertices_empty_ingestion_raises() -> None:
+def test_remove_vertices_emptying_ingestion_drops_the_block() -> None:
     m = GraphManifest.from_config(
         {
             "schema": Schema(
@@ -106,7 +106,7 @@ def test_remove_vertices_empty_ingestion_raises() -> None:
                         vertices=[
                             Vertex(
                                 name="only",
-                                properties=[Field(name="id")],
+                                properties=[Property(name="id")],
                                 identity=["id"],
                             )
                         ]
@@ -121,12 +121,12 @@ def test_remove_vertices_empty_ingestion_raises() -> None:
         }
     )
     m.finish_init()
-    with pytest.raises(ValueError, match="empty"):
-        apply_evolution(
-            m,
-            [RemoveVerticesOp(op="remove_vertices", names=["only"])],
-            bump_version=False,
-        )
+    out = apply_evolution(
+        m,
+        [RemoveVerticesOp(op="remove_vertices", names=["only"])],
+        bump_version=False,
+    )
+    assert out.ingestion_model is None
 
 
 def test_merge_vertices_into_new_name() -> None:
@@ -252,7 +252,7 @@ def test_remove_vertex_keeps_a_pass_through_router_resource() -> None:
     assert not router.get("type_map")
     assert _vertex_set(out) == {"a", "c"}
     assert out.graph_schema is not None
-    assert out.graph_schema.core_schema.edge_config.edges == []
+    assert out.graph_schema.core_schema.edge_config.edges == ()
 
 
 def test_remove_vertex_trims_the_router_table_and_projection() -> None:

@@ -96,7 +96,7 @@ the same schema (`{vertex: Party}`) or an external class (`{iri: …}`); an edge
 assertions, and nothing is inherited. See
 [class and relation hierarchies](../schema/ontology.md).
 
-### Supported field types
+### Supported property types
 
 A property is a name and an optional type. Write the short form when you do not
 need types, and the mapping form when you do:
@@ -143,7 +143,7 @@ Rules for `LIST`, each checked when the schema loads:
 - A `LIST` property cannot be an identity, a hash or funnel field, or part of
   a secondary identity, because two lists have no stable order to compare.
 - NebulaGraph has no list property: defining a schema with a `LIST` property
-  there raises `UnsupportedFieldTypeError`. The other targets store lists
+  there raises `UnsupportedPropertyTypeError`. The other targets store lists
   (TigerGraph `LIST<T>`, PostgreSQL arrays, Cypher list properties, ArangoDB
   arrays).
 
@@ -175,7 +175,7 @@ edges:
   several edges with different relations when the same pair is connected in
   several ways (see the
   [relation field example](../../examples/csv-relation-field/index.md) (3)).
-- `properties`: attributes stored on the edge, in the same forms as vertex
+- `properties`: properties stored on the edge, in the same forms as vertex
   properties.
 - `identities`: lists of tokens that make an edge unique, so that several edges
   between the same two vertices stay distinct. `source` and `target` stand for
@@ -249,6 +249,12 @@ declaration: when the schema is applied, each logs one message per undirected
 edge saying what it does with it, and
 `Connection.edge_direction_diagnostics(schema)` returns the same messages as
 data.
+
+An undirected edge whose two ends are one type is written with its ends in
+one order: the end whose identity sorts first is the source. Writing `(a, b)`
+and `(b, a)` therefore stores one edge, and an edge identity naming `source`
+or `target` names the same end on every write. Such an edge cannot be
+`merge: replace`, which keeps one target per source.
 
 `Connection.fetch_edges(from_type, from_id, direction=...)` reads the edges of
 one vertex. `direction` is an `EdgeDirection`
@@ -330,13 +336,16 @@ Two rules explain most results:
   the record, such as `{status: fields.status.name}`; a list item is addressed
   by its index (`links.0.key`), and a missing segment gives `None`. A field
   name that is itself a key of the record, dots and all, is read as that key.
-- `extraction_scope`: `full` (default) allows passthrough; `mapped_only` takes
-  only the properties named in `from`, plus those written by transforms at the
-  same level. Use `mapped_only` when one record produces several vertices of
-  the same type, because the record's other columns describe only one of
-  them: in a row about a person that also names the person's parent, the
-  parent would otherwise receive the row's `name` and `age`. See the
-  [roles and edge links example](../../examples/vertex-roles-edge-links/index.md)
+- `extraction_scope`: `full` allows passthrough; `mapped_only` takes only the
+  properties named in `from`, plus those written by transforms at the same
+  level. Unset, the record decides. Its columns describe one entity: the first
+  vertex step or router of the level that is not `lookup_only`. A later step
+  whose `from` names its key (identity or lookup key) reads another entity,
+  so it runs `mapped_only`: in a row about a person that also names the
+  person's parent, the parent does not receive the row's `name` and `age`.
+  Every other step runs `full`. State a scope to override, for instance
+  `mapped_only` on a reference declared before the record's own entity. See
+  the [roles and edge links example](../../examples/vertex-roles-edge-links/index.md)
   (6).
 - `keep_fields`: restrict passthrough to the listed properties.
 - `role`: a name for this vertex when one record produces several vertices of
@@ -555,8 +564,8 @@ ingestion model do not change.
 |---|---|
 | `vertex_storage_names` | the collection, label or tag name per vertex type |
 | `edge_specs[].relation_name` | the stored relation name per edge |
-| `vertex_property_names` | the stored attribute name per vertex property |
-| `edge_specs[].property_names` | the stored attribute name per edge property |
+| `vertex_property_names` | the stored name per vertex property |
+| `edge_specs[].property_names` | the stored name per edge property |
 
 Records keep the manifest's names from start to end. The writer translates
 every document to stored names at the database call and translates back what

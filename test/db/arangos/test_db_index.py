@@ -36,7 +36,7 @@ def test_index(
         init_db(
             m,
             conn_conf,
-            schema_obj(m, dynamic_edge_feedback=True),
+            schema_obj(m, declare_pipeline_edges=True),
             current_path,
             reset,
         )

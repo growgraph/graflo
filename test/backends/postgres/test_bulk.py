@@ -336,6 +336,9 @@ class _Db:
     def rollback(self) -> None:
         self.rollbacks += 1
 
+    def get_transaction_status(self) -> int:
+        return 0  # idle
+
     def close(self) -> None:
         return None
 

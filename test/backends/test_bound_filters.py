@@ -160,12 +160,12 @@ def test_cypher_fetch_edges_matches_each_end_on_its_key(connection, recorder) ->
         edge_type="RUNS_ON",
         to_type="Host",
         to_id="h1",
-        from_key="twin_id",
+        from_key="uid",
         to_key="host_key",
     )
 
     ((query, params),) = fake.sent
-    assert "{twin_id: $from_id}" in query
+    assert "{uid: $from_id}" in query
     assert ".host_key = $to_id" in query
     assert ".id" not in query and "{id:" not in query
     assert (params["from_id"], params["to_id"]) == ("d1", "h1")
@@ -195,7 +195,7 @@ class _Pg(_Recorder):
         return []
 
     def get_table_columns(self, table: str, schema_name: str | None = None) -> list:
-        return [{"name": c} for c in ("id", "source_id", "target_id")]
+        return [{"name": c} for c in ("id", "source_id", "target_id", "name")]
 
 
 def test_postgres_binds_filter_values() -> None:
@@ -219,33 +219,83 @@ def test_postgres_binds_filter_values() -> None:
     assert params == {"from_id": "1", "f0": HOSTILE}
 
 
+def test_postgres_edge_filter_on_a_column_the_table_lacks_reads_as_null() -> None:
+    """The edge table has no ``installation``: the condition is unknown, not an error."""
+    fake = _Pg()
+
+    PostgresConnection.fetch_edges(
+        cast(Any, fake),
+        "person",
+        "1",
+        edge_type="person_person_rated_edges",
+        filters=["==", "i1", "installation"],
+    )
+
+    query, params = fake.sent[0]
+    assert query.endswith('WHERE "source_id" = %(from_id)s AND (NULL)')
+    assert params == {"from_id": "1"}
+
+
 # -- NebulaGraph: no parameters, so an escaped literal ---------------------------
 
 
 class _Nebula:
-    def __init__(self) -> None:
-        self.statements: list[str] = []
-        self.config = type("C", (), {"is_v3": True})()
+    def __init__(self, is_v3: bool = True) -> None:
+        self.sent: list[tuple[str, dict[str, Any] | None]] = []
+        self.config = type("C", (), {"is_v3": is_v3})()
 
-    def _execute(self, statement: str) -> Any:
-        self.statements.append(statement)
+    def _execute(self, statement: str, params: Any = None) -> Any:
+        self.sent.append((statement, params.values if params else None))
         return type("R", (), {"rows_as_dicts": lambda _self: []})()
 
-    def _render_filter(self, filters: Any, doc_name: str) -> str:
-        return NebulaConnection._render_filter(cast(Any, self), filters, doc_name)
+    def _filter_params(self) -> Any:
+        return NebulaConnection._filter_params(cast(Any, self))
+
+    def _expression_flavor(self) -> ExpressionFlavor:
+        return NebulaConnection._expression_flavor(cast(Any, self))
+
+    def _render_filter(self, filters: Any, doc_name: str, params: Any = None) -> str:
+        return NebulaConnection._render_filter(
+            cast(Any, self), filters, doc_name, params
+        )
+
+    @property
+    def statements(self) -> list[str]:
+        return [statement for statement, _ in self.sent]
 
 
-def test_nebula_writes_an_escaped_literal() -> None:
+@pytest.mark.parametrize(
+    ("read", "kwargs"),
+    [
+        ("fetch_docs", {"class_name": "Person"}),
+        ("fetch_edges", {"from_type": "Person", "from_id": "p1", "edge_type": "knows"}),
+        (
+            "_aggregate",
+            {"class_name": "Person", "aggregation_function": AggregationType.COUNT},
+        ),
+    ],
+)
+def test_nebula_3_binds_the_value(read, kwargs) -> None:
     fake = _Nebula()
+
+    getattr(NebulaConnection, read)(cast(Any, fake), **kwargs, filters=FILTER)
+
+    [(statement, params)] = fake.sent
+    assert HOSTILE not in statement and "$f0" in statement
+    assert params == {"f0": HOSTILE}
+
+
+def test_nebula_5_writes_an_escaped_literal() -> None:
+    fake = _Nebula(is_v3=False)
 
     NebulaConnection.fetch_docs(cast(Any, fake), "Person", filters=FILTER)
 
-    [statement] = fake.statements
-    assert '== "x\\" OR 1 == 1 OR \\""' in statement
+    [(statement, params)] = fake.sent
+    assert '"x\\" OR 1 == 1 OR \\""' in statement and params is None
 
 
-@pytest.mark.parametrize("value", ["a\x00b", float("inf")])
-def test_nebula_refuses_a_value_with_no_literal(value) -> None:
+@pytest.mark.parametrize("value", [float("inf"), object()])
+def test_nebula_refuses_a_value_with_no_literal_it_cannot_bind(value) -> None:
     with pytest.raises(ValueError, match="literal"):
         NebulaConnection.fetch_docs(
             cast(Any, _Nebula()), "Person", filters=["==", value, "name"]
@@ -261,3 +311,38 @@ def test_nebula_escapes_the_vid_it_looks_up() -> None:
 
     [statement] = fake.statements
     assert '"Person::x\\" OR 1 == 1 OR \\""' in statement
+
+
+class _PgCatalogue:
+    """Counts catalogue reads; ``delete_database`` runs against a no-op driver."""
+
+    def __init__(self) -> None:
+        self.asked = 0
+        cursor = type(
+            "Cur",
+            (),
+            {
+                "__enter__": lambda s: s,
+                "__exit__": lambda s, *a: None,
+                "execute": lambda s, q: None,
+            },
+        )
+        self.conn = type(
+            "Db", (), {"cursor": lambda s: cursor(), "commit": lambda s: None}
+        )()
+
+    def get_table_columns(self, table: str, schema_name: str | None = None) -> list:
+        self.asked += 1
+        return [{"name": c} for c in ("id", "source_id", "target_id")]
+
+
+def test_postgres_forgets_edge_columns_when_a_namespace_is_dropped() -> None:
+    from graflo.db.postgres.target_write import _edge_table_columns
+
+    fake = _PgCatalogue()
+    _edge_table_columns(fake, "g", "t")
+    _edge_table_columns(fake, "g", "t")
+    PostgresConnection.delete_database(cast(Any, fake), "g")
+    _edge_table_columns(fake, "g", "t")
+
+    assert fake.asked == 2

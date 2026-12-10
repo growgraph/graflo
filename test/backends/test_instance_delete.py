@@ -10,7 +10,7 @@ from graflo.architecture.contract.ingestion import IngestionModel
 from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.edge import Edge, EdgeConfig
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
 from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.connections.onto import Neo4jConfig
 from graflo.db.arango.conn import ArangoConnection
@@ -339,10 +339,12 @@ def _schema() -> Schema:
             vertex_config=VertexConfig(
                 vertices=[
                     Vertex(
-                        name="person", properties=[Field(name="pid")], identity=["pid"]
+                        name="person",
+                        properties=[Property(name="pid")],
+                        identity=["pid"],
                     ),
                     Vertex(
-                        name="org", properties=[Field(name="oid")], identity=["oid"]
+                        name="org", properties=[Property(name="oid")], identity=["oid"]
                     ),
                 ]
             ),

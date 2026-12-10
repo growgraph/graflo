@@ -135,10 +135,10 @@ class _Batch:
         return self.contracts[vertex_type]
 
     def values(self, record: PartialRecord) -> dict[str, Any]:
-        """*record*'s values with the derived fields its sources complete.
+        """*record*'s values with the derived properties its sources complete.
 
         The same completion :func:`~graflo.hq.identify.identify_many` applies,
-        so a secondary identity over a derived field is read as it was matched.
+        so a secondary identity over a derived property is read as it was matched.
         """
         return complete_derived(self.vertex_config[record.type], record.values())
 
@@ -189,7 +189,7 @@ class _Batch:
 
     def mint(self, key: _Key) -> None:
         record = self.records[key]
-        field = self.contract(record.type).identity_fields[0]
+        field = self.contract(record.type).identity_properties[0]
         minted = mint_uuid(self.schema_refs[key[0]], key[0], record.type, key[1])
         self.resolve(key, {field: minted}, by="minted")
 
@@ -555,7 +555,7 @@ async def write_record_graphs(
 
     The schema is defined first, so lookups never meet a missing collection.
     Staged records, held and dropped relations are returned, not written. *stamp* sets
-    the schema's reserved fields on what is written (``write_container``);
+    the schema's reserved properties on what is written (``write_container``);
     *guard* limits the lookups and *writable* what they may write onto
     (:func:`resolve_records`).
     """

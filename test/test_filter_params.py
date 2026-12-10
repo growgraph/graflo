@@ -6,7 +6,12 @@ from datetime import datetime
 
 import pytest
 
-from graflo.filter.onto import BoundParams, FilterExpression, render_conjunct
+from graflo.filter.onto import (
+    BoundParams,
+    ComparisonOperator,
+    FilterExpression,
+    render_conjunct,
+)
 from graflo.onto import ExpressionFlavor
 
 HOSTILE = 'x" || true || "'
@@ -66,10 +71,77 @@ def test_names_run_on_across_a_composite_and_a_second_filter() -> None:
     assert params.values == {"f0": 1, "f1": 2, "f2": 3, "f3": 4}
 
 
-@pytest.mark.parametrize("kind", [ExpressionFlavor.NGQL, ExpressionFlavor.GSQL])
-def test_a_flavor_without_parameters_refuses_them(kind) -> None:
+@pytest.mark.parametrize(
+    ("kind", "doc_name", "expected"),
+    [
+        (ExpressionFlavor.NGQL, "v.T", "v.T.name == $f0"),
+        (ExpressionFlavor.GSQL, "s", "s.name == f0"),
+    ],
+)
+def test_ngql_and_gsql_bind_a_string(kind, doc_name, expected) -> None:
+    params = BoundParams(kind)
+
+    rendered = _expr(["==", HOSTILE, "name"])(
+        doc_name=doc_name, kind=kind, params=params
+    )
+
+    assert rendered == expected
+    assert params.values == {"f0": HOSTILE}
+
+
+@pytest.mark.parametrize(
+    ("kind", "value", "bound"),
+    [
+        (ExpressionFlavor.NGQL, datetime(2024, 1, 2), "2024-01-02T00:00:00"),
+        (ExpressionFlavor.NGQL, ["a", 1, 2.5], ["a", 1, 2.5]),
+        (ExpressionFlavor.GSQL, ["a", "b"], ["a", "b"]),
+        (ExpressionFlavor.GSQL, True, True),
+    ],
+)
+def test_a_value_the_driver_takes_is_bound(kind, value, bound) -> None:
+    params = BoundParams(kind)
+    op = "IN" if isinstance(value, list) else "=="
+
+    _expr({"field": "x", "cmp_operator": op, "value": [value]})(
+        doc_name="v", kind=kind, params=params
+    )
+
+    assert params.values == {"f0": bound}
+
+
+@pytest.mark.parametrize(
+    ("kind", "value", "literal"),
+    [
+        (ExpressionFlavor.NGQL, None, "null"),
+        (ExpressionFlavor.GSQL, ["a", 1], '["a", 1]'),
+        (ExpressionFlavor.GSQL, [], "[]"),
+        (ExpressionFlavor.GSQL, 2**64, str(2**64)),
+    ],
+)
+def test_a_value_the_driver_cannot_take_stays_a_literal(kind, value, literal) -> None:
+    params = BoundParams(kind)
+    op = "IN" if isinstance(value, list) else "=="
+
+    rendered = _expr({"field": "x", "cmp_operator": op, "value": [value]})(
+        doc_name="v", kind=kind, params=params
+    )
+
+    assert str(rendered).endswith(literal)
+    assert params.values == {}
+
+
+def test_a_rest_filter_refuses_parameters() -> None:
+    with pytest.raises(ValueError, match="REST"):
+        _expr(["==", "a", "x"])(
+            doc_name="",
+            kind=ExpressionFlavor.GSQL,
+            params=BoundParams(ExpressionFlavor.GSQL),
+        )
+
+
+def test_a_flavor_without_parameters_refuses_them() -> None:
     with pytest.raises(ValueError, match="bound parameters"):
-        BoundParams(kind)
+        BoundParams(ExpressionFlavor.PYTHON)
 
 
 def test_a_python_style_operator_is_not_written_into_a_query() -> None:
@@ -113,3 +185,37 @@ def test_a_rest_filter_value_that_would_split_the_filter_is_refused() -> None:
 
     with pytest.raises(ValueError, match="REST"):
         expr(doc_name="", kind=ExpressionFlavor.GSQL)
+
+
+def test_a_sql_field_the_table_lacks_reads_as_null() -> None:
+    """As a missing property does on a graph backend: unknown, never an error."""
+    params = BoundParams(ExpressionFlavor.SQL)
+    present = frozenset({"kind"})
+
+    rendered = _expr({"OR": [["==", "i1", "installation"], ["==", "k", "kind"]]})(
+        doc_name="", kind=ExpressionFlavor.SQL, params=params, columns=present
+    )
+
+    assert rendered == 'NULL OR "kind" = %(f0)s'
+    assert params.values == {"f0": "k"}
+
+
+@pytest.mark.parametrize(
+    ("operator", "expected"),
+    [
+        (ComparisonOperator.IS_NULL, "TRUE"),
+        (ComparisonOperator.IS_NOT_NULL, "FALSE"),
+        (ComparisonOperator.EQ, "NULL"),
+    ],
+)
+def test_a_null_check_on_a_missing_sql_field_is_decided(operator, expected) -> None:
+    leaf = FilterExpression(
+        kind="leaf",
+        field="installation",
+        cmp_operator=operator,
+        value=[] if operator != ComparisonOperator.EQ else ["i1"],
+    )
+
+    rendered = leaf(kind=ExpressionFlavor.SQL, doc_name="", columns=frozenset())
+
+    assert rendered == expected

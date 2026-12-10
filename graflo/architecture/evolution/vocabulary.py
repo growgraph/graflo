@@ -1,7 +1,7 @@
 """Applying a relation vocabulary to one manifest, as one plan of primitive ops.
 
 A :class:`~graflo.architecture.evolution.ops.CanonicalMap` is a vocabulary:
-canonical names for classes, attributes and relations, and -- in those
+canonical names for classes, properties and relations, and -- in those
 canonical names -- which relations read one fact from its two ends
 (``inverses``) and which are their own inverse (``symmetric``).
 :func:`plan_relation_vocabulary` turns it into the ops that bring a manifest
@@ -250,7 +250,7 @@ def _pending_names(vocabulary: CanonicalMap, manifest: GraphManifest) -> Canonic
     """
     names = SideNames.of(manifest)
     schema = manifest.graph_schema
-    attributes = (
+    declared = (
         {
             v.name: set(v.property_names)
             for v in schema.core_schema.vertex_config.vertices
@@ -267,9 +267,9 @@ def _pending_names(vocabulary: CanonicalMap, manifest: GraphManifest) -> Canonic
                 s: t for s, t in vocabulary.relations.items() if s in names.relations
             },
             "properties": {
-                cls: {a: b for a, b in attrs.items() if a in attributes[cls]}
+                cls: {a: b for a, b in attrs.items() if a in declared[cls]}
                 for cls, attrs in vocabulary.properties.items()
-                if cls in attributes
+                if cls in declared
             },
             "inverses": {},
             "symmetric": [],

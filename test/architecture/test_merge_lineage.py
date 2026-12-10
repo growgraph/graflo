@@ -20,7 +20,7 @@ from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution.canonical import CanonicalMap, resolve_clusters
 from graflo.architecture.evolution.ops import (
     DerivationSpec,
-    DerivedBranch,
+    DerivedKey,
     MergeManifestsOp,
     VertexEquivalence,
 )
@@ -29,6 +29,7 @@ from graflo.architecture.evolution.preview import (
     PreviewIdentity,
     preview_merge,
 )
+from test.architecture.identity_decl import split_identity
 from test.architecture.test_naming_graph import (
     _devices_manifest,
     _engineer_op,
@@ -187,7 +188,7 @@ class TestAttributeFlow:
             for m in names
         }
         member_rows = [
-            n.id for n in preview.nodes if n.kind == "attribute" and n.owner in members
+            n.id for n in preview.nodes if n.kind == "property" and n.owner in members
         ]
         assert member_rows
         lineage = {"fusion", "demotion", "property_map", "property_equivalence"}
@@ -226,7 +227,7 @@ class TestIdentityBlock:
         identity = _identity(preview, "Machine")
 
         assert identity.mode == "funnel"
-        assert identity.digest_field == "id"
+        assert identity.digest_property == "id"
         assert identity.fallback == "own_key"
         assert [(b.position, b.id, b.kind) for b in identity.branches] == [
             (1, "match_key", "derived"),
@@ -391,7 +392,7 @@ def _derived_preview(sources: dict) -> MergePreview:
             VertexEquivalence(
                 left=["Firm", "Shop"],
                 right=["Org", "Branch"],
-                identity=[DerivedBranch(name="match_key", sources=sources)],
+                **split_identity([DerivedKey(name="match_key", sources=sources)]),
             )
         ],
         canonical_maps={

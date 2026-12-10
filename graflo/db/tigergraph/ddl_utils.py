@@ -17,7 +17,7 @@ def tigergraph_ddl_edge_projection(edge: Edge, ec: EdgeConfigDBAware) -> Edge:
     return edge_copy
 
 
-def edge_identity_discriminator_fields(edge: Edge) -> set[str]:
+def edge_identity_discriminator_properties(edge: Edge) -> set[str]:
     """Discriminator tokens (aligned with TigerGraph ADD DIRECTED EDGE).
 
     The identity token ``relation`` becomes a discriminator only for an edge
@@ -40,6 +40,6 @@ def edge_identity_discriminator_fields(edge: Edge) -> set[str]:
     return fields
 
 
-def edge_identity_discriminator_field_names(edge: Edge) -> list[str]:
+def edge_identity_discriminator_property_names(edge: Edge) -> list[str]:
     """Sorted discriminator tokens (aligned with TigerGraph ADD DIRECTED EDGE)."""
-    return sorted(edge_identity_discriminator_fields(edge))
+    return sorted(edge_identity_discriminator_properties(edge))

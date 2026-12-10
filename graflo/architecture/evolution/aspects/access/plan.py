@@ -16,7 +16,7 @@ from graflo.architecture.schema.identity_only import (
     identity_only_edge,
     identity_only_vertex,
 )
-from graflo.architecture.schema.vertex import Field, FieldMerge, FieldType
+from graflo.architecture.schema.vertex import Property, PropertyMerge, PropertyType
 
 from ...ops import ManifestOp
 from ..base import LiftError
@@ -26,12 +26,12 @@ from ..join import join
 ACCESS_ZONES = "access_zones"
 
 
-def access_field(merge: FieldMerge = "replace") -> Field:
+def access_property(merge: PropertyMerge = "replace") -> Property:
     """``access_zones``: a reserved list of zone ids, set by the writer's stamp."""
-    return Field(
+    return Property(
         name=ACCESS_ZONES,
-        type=FieldType.LIST,
-        item_type=FieldType.INT,
+        type=PropertyType.LIST,
+        item_type=PropertyType.INT,
         reserved=True,
         merge=merge,
         description=(
@@ -44,8 +44,8 @@ def access_field(merge: FieldMerge = "replace") -> Field:
 def plan_access(
     manifest: GraphManifest,
     *,
-    vertices: Mapping[str, FieldMerge] | None = None,
-    edges: Mapping[str, FieldMerge] | None = None,
+    vertices: Mapping[str, PropertyMerge] | None = None,
+    edges: Mapping[str, PropertyMerge] | None = None,
 ) -> list[ManifestOp]:
     """The ops that label every vertex type and edge with ``access_zones``.
 
@@ -87,7 +87,9 @@ def plan_access(
             f"the lift names types or relations the manifest lacks: {unknown}"
         )
 
-    def merge_of(named: FieldMerge | None, fields: Sequence[Field]) -> FieldMerge:
+    def merge_of(
+        named: PropertyMerge | None, fields: Sequence[Property]
+    ) -> PropertyMerge:
         if named is not None:
             return named
         present = next((f for f in fields if f.name == ACCESS_ZONES), None)
@@ -117,21 +119,21 @@ def plan_access(
     ]
     if not_identity_only:
         raise LiftError(
-            "zones merge by union only on identity-only types (every other field "
+            "zones merge by union only on identity-only types (every other property "
             "part of, or derived from, a key); not identity-only: "
             f"{sorted(not_identity_only)}"
         )
     return join(
         core,
-        vertex_fields={
-            name: [access_field(vertex_merge[name])]
+        vertex_properties={
+            name: [access_property(vertex_merge[name])]
             for name in sorted(core.vertex_config.vertex_set)
         },
-        edge_fields={
-            edge.edge_id: [access_field(edge_merge[edge.edge_id])]
+        edge_properties={
+            edge.edge_id: [access_property(edge_merge[edge.edge_id])]
             for edge in ordered_edges
         },
     )
 
 
-__all__ = ["ACCESS_ZONES", "access_field", "plan_access"]
+__all__ = ["ACCESS_ZONES", "access_property", "plan_access"]

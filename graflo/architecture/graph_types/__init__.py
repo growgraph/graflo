@@ -20,7 +20,7 @@ Submodules (for lighter imports):
 - ``index_config`` — ABCFields, Weight, Index
 - ``container`` — GraphContainer
 - ``pending`` — PendingEdge, EdgeEndpoint (edges awaiting a secondary-identity lookup)
-- ``location`` — LocationIndex, ProvenancePath
+- ``location`` — LocationIndex
 - ``transform`` — TransformPayload, VertexRep, merge helpers
 - ``context`` — ExtractionContext, AssemblyContext, observations, ActionContext
 """
@@ -36,8 +36,6 @@ from graflo.architecture.graph_types.context import (
     GraphAssemblyResult,
     ResourceCastResult,
     TransformCastFailure,
-    TransformObservation,
-    VertexObservation,
 )
 
 # Leaf modules first so mid-import consumers can resolve EdgeId/Weight/etc.
@@ -59,7 +57,7 @@ from graflo.architecture.graph_types.identifiers import (
     serialize_edge_key,
 )
 from graflo.architecture.graph_types.index_config import ABCFields, Index, Weight
-from graflo.architecture.graph_types.location import LocationIndex, ProvenancePath
+from graflo.architecture.graph_types.location import LocationIndex
 from graflo.architecture.graph_types.pending import EdgeEndpoint, PendingEdge
 from graflo.architecture.graph_types.transform import (
     TransformPayload,
@@ -90,13 +88,10 @@ __all__ = [
     "ItemsView",
     "LocationIndex",
     "PendingEdge",
-    "ProvenancePath",
     "ResourceCastResult",
     "TransformCastFailure",
-    "TransformObservation",
     "TransformPayload",
     "VertexName",
-    "VertexObservation",
     "VertexRep",
     "Weight",
     "context_dict_from_transform_buffer_item",

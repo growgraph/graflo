@@ -118,7 +118,7 @@ class Semantics(ConfigBaseModel):
         return v
 
 
-class FieldSemantics(Semantics):
+class PropertySemantics(Semantics):
     """Anchors for a property, which additionally may carry a unit.
 
     Separate from :class:`Semantics` on purpose: a unit on a vertex or an edge is
@@ -170,13 +170,13 @@ def _merged_anchors(left: Semantics, right: Semantics) -> Semantics:
     )
 
 
-def merge_field_semantics(
-    left: FieldSemantics | None,
-    right: FieldSemantics | None,
+def merge_property_semantics(
+    left: PropertySemantics | None,
+    right: PropertySemantics | None,
     *,
     owner: str,
     field: str,
-) -> FieldSemantics | None:
+) -> PropertySemantics | None:
     """Merge two property grounding blocks, refusing a unit clash.
 
     The anchors fold exactly as :func:`merge_semantics` folds them. ``unit`` does
@@ -194,6 +194,6 @@ def merge_field_semantics(
             f"{left.unit!r} vs {right.unit!r}. The merged property would hold "
             "numerically incomparable values -- convert one side or drop the unit."
         )
-    return FieldSemantics(
+    return PropertySemantics(
         **_merged_anchors(left, right).model_dump(), unit=left.unit or right.unit
     )

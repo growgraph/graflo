@@ -152,7 +152,7 @@ planned 10 operation(s):
   set_edge_semantics
   set_edge_semantics
   set_edge_directed
-  set_field_semantics
+  set_property_semantics
   add_vertices
   add_edges
   add_vertices

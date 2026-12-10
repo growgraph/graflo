@@ -7,7 +7,12 @@ from graflo.architecture.schema.database_features import (
     DefaultPropertyValues,
 )
 from graflo.architecture.schema.db_aware import VertexConfigDBAware
-from graflo.architecture.schema.vertex import Field, FieldType, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertyType,
+    Vertex,
+    VertexConfig,
+)
 from graflo.db.tigergraph.conn import TigerGraphConnection
 from graflo.onto import DBType
 
@@ -22,8 +27,8 @@ def test_vertex_add_statement_primary_key_float_default() -> None:
     vertex = Vertex(
         name="Sensor",
         properties=[
-            Field(name="id", type=FieldType.STRING),
-            Field(name="reading", type=FieldType.FLOAT),
+            Property(name="id", type=PropertyType.STRING),
+            Property(name="reading", type=PropertyType.FLOAT),
         ],
         identity=["id"],
     )
@@ -47,7 +52,7 @@ def test_vertex_add_statement_primary_id_string_default_uses_primary_key_syntax(
     vertex = Vertex(
         name="company",
         properties=[
-            Field(name="name", type=FieldType.STRING),
+            Property(name="name", type=PropertyType.STRING),
         ],
         identity=["name"],
     )

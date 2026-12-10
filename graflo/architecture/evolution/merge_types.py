@@ -2,9 +2,9 @@
 
 A merge folds every member of a group into one class, and every edge that
 lands on one ``edge_id`` into one edge, so their property types must agree.
-:attr:`~graflo.architecture.evolution.ops.MergeManifestsOp.field_types` states
+:attr:`~graflo.architecture.evolution.ops.MergeManifestsOp.property_types` states
 the merged type once, by merged names. This module lowers it per side onto the
-members' own names (a ``change_field_types`` applied ahead of the side's
+members' own names (a ``change_property_types`` applied ahead of the side's
 ``canonicalize``), and reports every undeclared disagreement at once, naming
 the declarations that carry each type.
 
@@ -22,31 +22,31 @@ from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.refusal import Refusal
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.vertex import (
-    Field,
-    FieldMergeConflict,
-    FieldMergeError,
-    FieldType,
-    format_field_type_label,
+    Property,
+    PropertyMergeConflict,
+    PropertyMergeError,
+    PropertyType,
+    format_property_type_label,
 )
 
 from .canonical import SideNames
 from .equivalence import ClusterIndex, Kind, Side
 from .ops import (
     CanonicalizeOp,
-    ChangeFieldTypesOp,
-    FieldTypeSpec,
+    ChangePropertyTypesOp,
     ManifestOp,
-    MergeFieldTypes,
+    MergePropertyTypes,
+    PropertyTypeSpec,
 )
 
 _SIDES: tuple[Side, Side] = ("left", "right")
 
 #: The fix a type clash suggests once the clash is past the attributed check.
-MERGE_RETYPE_REMEDY = "Declare the merged type in the merge's field_types."
+MERGE_RETYPE_REMEDY = "Declare the merged type in the merge's property_types."
 
 
-class FieldTypeDeclarationError(Refusal):
-    """A ``field_types`` entry that names no merged class, relation or property."""
+class PropertyTypeDeclarationError(Refusal):
+    """A ``property_types`` entry that names no merged class, relation or property."""
 
 
 class Composite(Protocol):
@@ -162,8 +162,8 @@ class UnionNames:
 # ── lowering a declaration ───────────────────────────────────────────────────
 
 
-def field_type_ops(
-    declared: MergeFieldTypes | None,
+def property_type_ops(
+    declared: MergePropertyTypes | None,
     manifests: Mapping[Side, GraphManifest],
     union: UnionNames,
 ) -> dict[Side, list[ManifestOp]]:
@@ -174,7 +174,7 @@ def field_type_ops(
     already has the type, or does not carry the property, is left alone.
 
     Raises:
-        FieldTypeDeclarationError: An entry no member on either side reaches,
+        PropertyTypeDeclarationError: An entry no member on either side reaches,
             all listed at once.
     """
     out: dict[Side, list[ManifestOp]] = {side: [] for side in _SIDES}
@@ -187,7 +187,7 @@ def field_type_ops(
         schema = manifests[side].graph_schema
         if schema is None:
             continue
-        vertices: dict[str, dict[str, FieldTypeSpec]] = {}
+        vertices: dict[str, dict[str, PropertyTypeSpec]] = {}
         for vertex in schema.core_schema.vertex_config.vertices:
             merged = union.name(side, "vertex", vertex.name)
             specs = declared.vertices.get(merged)
@@ -203,7 +203,7 @@ def field_type_ops(
                 if not _has_type(prop, spec):
                     vertices.setdefault(vertex.name, {})[prop.name] = spec
 
-        edges: dict[str, dict[str, FieldTypeSpec]] = {}
+        edges: dict[str, dict[str, PropertyTypeSpec]] = {}
         for edge in schema.core_schema.edge_config.edges:
             if edge.relation is None:
                 continue
@@ -221,28 +221,28 @@ def field_type_ops(
                     edges.setdefault(edge.relation, {})[prop.name] = spec
 
         if vertices or edges:
-            out[side].append(ChangeFieldTypesOp(vertices=vertices, edges=edges))
+            out[side].append(ChangePropertyTypesOp(vertices=vertices, edges=edges))
 
     misses = [
         *_misses("vertex", declared.vertices, seen, reached),
         *_misses("relation", declared.edges, seen, reached),
     ]
     if misses:
-        raise FieldTypeDeclarationError(
-            "merge_manifests: field_types names nothing to retype: "
+        raise PropertyTypeDeclarationError(
+            "merge_manifests: property_types names nothing to retype: "
             + "; ".join(misses),
             check="field-type-declaration",
         )
     return out
 
 
-def _has_type(prop: Field, spec: FieldTypeSpec) -> bool:
+def _has_type(prop: Property, spec: PropertyTypeSpec) -> bool:
     return (prop.type, prop.item_type) == (spec.type, spec.item_type)
 
 
 def _misses(
     kind: Kind,
-    declared: Mapping[str, Mapping[str, FieldTypeSpec]],
+    declared: Mapping[str, Mapping[str, PropertyTypeSpec]],
     seen: set[tuple[Kind, str]],
     reached: set[tuple[Kind, str, str]],
 ) -> list[str]:
@@ -260,8 +260,8 @@ def _misses(
 
 
 def with_declared_types(
-    fields: Iterable[Field], specs: Mapping[str, FieldTypeSpec] | None
-) -> list[Field]:
+    fields: Iterable[Property], specs: Mapping[str, PropertyTypeSpec] | None
+) -> list[Property]:
     """*fields*, already under their merged names, with the declared types applied."""
     if not specs:
         return list(fields)
@@ -288,14 +288,14 @@ class _Clash:
     owner: str
     remedy_path: tuple[str, str] | None  # ("vertices" | "edges", merged name)
     by_label: dict[str, list[str]]
-    fields: dict[str, Field]
+    fields: dict[str, Property]
 
 
-def field_type_clashes(
-    declared: MergeFieldTypes | None,
+def property_type_clashes(
+    declared: MergePropertyTypes | None,
     manifests: Mapping[Side, GraphManifest],
     union: UnionNames,
-) -> FieldMergeError | None:
+) -> PropertyMergeError | None:
     """Every merged property whose members disagree on a type no declaration settles.
 
     Groups each typed property of each side by the merged class (or merged
@@ -322,7 +322,7 @@ def field_type_clashes(
                     (f"vertex {merged!r}", target),
                     _Clash(f"vertex {merged!r}", ("vertices", merged), {}, {}),
                 )
-                label = format_field_type_label(prop)
+                label = format_property_type_label(prop)
                 clash.by_label.setdefault(label, []).append(
                     f"{side} {vertex.name}.{prop.name}"
                 )
@@ -344,13 +344,13 @@ def field_type_clashes(
                         {},
                     ),
                 )
-                label = format_field_type_label(prop)
+                label = format_property_type_label(prop)
                 clash.by_label.setdefault(label, []).append(
                     f"{side} {_edge_label(edge)}.{prop.name}"
                 )
                 clash.fields.setdefault(label, prop)
 
-    conflicts: list[FieldMergeConflict] = []
+    conflicts: list[PropertyMergeConflict] = []
     blocks: list[str] = []
     for (_owner, prop_name), clash in groups.items():
         if len(clash.by_label) < 2:
@@ -360,7 +360,7 @@ def field_type_clashes(
         )
         remedy = _remedy(clash, prop_name)
         conflicts.append(
-            FieldMergeConflict(
+            PropertyMergeConflict(
                 clash.owner, reason, remedy, field=prop_name, origins=clash.by_label
             )
         )
@@ -369,11 +369,11 @@ def field_type_clashes(
             for label, origins in clash.by_label.items()
         )
         blocks.append(
-            f"Conflicting field types for {clash.owner}, {reason}\n{listed}\n{remedy}"
+            f"Conflicting property types for {clash.owner}, {reason}\n{listed}\n{remedy}"
         )
     if not conflicts:
         return None
-    return FieldMergeError(
+    return PropertyMergeError(
         "\n".join(blocks),
         owner="; ".join(dict.fromkeys(c.owner for c in conflicts)),
         conflicts=tuple(conflicts),
@@ -388,15 +388,15 @@ def _edge_label(edge: Edge) -> str:
 
 def _remedy(clash: _Clash, prop_name: str) -> str:
     if clash.remedy_path is None:
-        return "Give the edge a relation to declare its merged type in field_types."
+        return "Give the edge a relation to declare its merged type in property_types."
     block, name = clash.remedy_path
     fields = list(clash.fields.values())
-    if all(f.type == FieldType.LIST for f in fields):
+    if all(f.type == PropertyType.LIST for f in fields):
         items = "|".join(dict.fromkeys(str(f.item_type) for f in fields))
         spec = f"{{type: LIST, item_type: {items}}}"
     else:
         spec = f"{{type: {'|'.join(dict.fromkeys(str(f.type) for f in fields))}}}"
     return (
         "Declare the merged type on the merge: "
-        f"field_types: {{{block}: {{{name}: {{{prop_name}: {spec}}}}}}}"
+        f"property_types: {{{block}: {{{name}: {{{prop_name}: {spec}}}}}}}"
     )

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path, PurePosixPath
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import Field
 from pydantic_settings import SettingsConfigDict
 
+from graflo.connections.abilities import ConnectionAbility
 from graflo.connections.onto import DBConfig
 from graflo.connections.sources import FilesConnConfig
 from graflo.onto import DBType
@@ -25,6 +26,9 @@ class GraphTablesConfig(DBConfig):
     )
 
     db_type: Literal[DBType.GRAPH_TABLES] = DBType.GRAPH_TABLES  # ty: ignore[incompatible-mutable-override]
+    abilities: ClassVar[frozenset[ConnectionAbility]] = frozenset(
+        {ConnectionAbility.READ_GRAPH, ConnectionAbility.WRITE_GRAPH}
+    )
 
     root: str | Path | FilesConnConfig = Field(
         ...,

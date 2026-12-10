@@ -36,7 +36,7 @@ lazy package.
 
 ## The layers
 
-The package is split into seven layers. A module may import, when it is
+The package is split into eight layers. A module may import, when it is
 loaded, only from its own layer and the layers below it.
 
 | Layer | Packages | What they hold |
@@ -48,6 +48,7 @@ loaded, only from its own layer and the layers below it.
 | L4 | `graflo.architecture.pipeline`, `graflo.architecture.tables`, `graflo.architecture.evolution`, `graflo.data_source`, `graflo.connections.provider` | Running resources; the graph-tables layout and column contract; manifest operations; reading sources; resolving connection labels |
 | L5 | `graflo.db`, `graflo.object_storage` | Live database connections, one subpackage per backend; S3 uploads |
 | L6 | `graflo.hq`, `graflo.migrate`, `graflo.rdf`, `graflo.interop`, `graflo.plot`, `graflo.cli` | `GraphEngine` and ingestion; schema migration; RDF; other schema formats; plotting; the command line |
+| L7 | `graflo.link` | Linking records to stored vertices over the key contract |
 
 A module of `graflo.architecture` not named above counts as L4.
 
@@ -66,8 +67,10 @@ A module of `graflo.architecture` not named above counts as L4.
   manifest (L3), while the configs it hands out stay at L3.
 - **The manifest never imports the pipeline, the databases, the data sources
   or the engine,** even through a chain of other modules.
+- **Nothing outside `graflo.link` imports it,** not at load time, not inside a
+  function, not for type checking. It may import anything below it.
 
-`test/architecture/test_layering.py` enforces all four. It reads the source
+`test/architecture/test_layering.py` enforces these rules. It reads the source
 of every module and fails on an upward import. Its layer map assigns each
 package to a layer by the longest matching prefix, so a new top-level package
 counts as L0 until you give it a line in that map. The test also checks, in a

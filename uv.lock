@@ -604,19 +604,17 @@ wheels = [
 
 [[package]]
 name = "graflo"
-version = "1.30.0"
+version = "1.31.0"
 source = { editable = "." }
 dependencies = [
     { name = "click" },
     { name = "ijson" },
     { name = "networkx" },
     { name = "pandas" },
-    { name = "pandas-stubs" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "rdflib" },
     { name = "requests" },
-    { name = "strenum" },
     { name = "suthing" },
     { name = "urllib3" },
     { name = "xmltodict" },
@@ -660,6 +658,7 @@ dev = [
     { name = "nebula3-python" },
     { name = "nebula5-python" },
     { name = "neo4j" },
+    { name = "pandas-stubs" },
     { name = "pre-commit" },
     { name = "psycopg2-binary" },
     { name = "pymgclient" },
@@ -753,7 +752,7 @@ requires-dist = [
     { name = "neo4j", marker = "extra == 'neo4j'", specifier = ">=5.22.0,<6" },
     { name = "networkx", specifier = "~=3.3" },
     { name = "pandas", specifier = ">=2.0.3,<4" },
-    { name = "pandas-stubs", specifier = "==2.3.0.250703" },
+    { name = "pandas-stubs", marker = "extra == 'dev'", specifier = ">=2.3.0.250703,<4" },
     { name = "pre-commit", marker = "extra == 'dev'", specifier = ">=4.2.0" },
     { name = "properdocs", marker = "extra == 'docs'", specifier = ">=1.6.7" },
     { name = "psycopg2-binary", marker = "extra == 'postgres'", specifier = ">=2.9.11" },
@@ -772,7 +771,6 @@ requires-dist = [
     { name = "sparqlwrapper", marker = "extra == 'sparql'", specifier = ">=2.0.0" },
     { name = "sqlalchemy", marker = "extra == 'postgres'", specifier = ">=2.0.0" },
     { name = "sqlalchemy", marker = "extra == 'sql'", specifier = ">=2.0.0" },
-    { name = "strenum", specifier = ">=0.4.15" },
     { name = "suthing", specifier = ">=0.7,<0.8" },
     { name = "svglib", marker = "extra == 'plot'", specifier = ">=2.2,<3" },
     { name = "ty", marker = "extra == 'dev'", specifier = ">=0.0.1a24" },

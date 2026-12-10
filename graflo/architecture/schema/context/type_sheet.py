@@ -14,18 +14,18 @@ from graflo.architecture.schema.context.element_text import (
     edge_pattern,
     extractable_edge_properties,
     extractable_properties,
-    field_unit,
     identity_label,
-    key_fields,
+    key_properties,
+    property_unit,
 )
 from graflo.architecture.schema.context.graph import edge_sort_key
-from graflo.architecture.schema.vertex import format_field_type_label
+from graflo.architecture.schema.vertex import format_property_type_label
 
 if TYPE_CHECKING:
     from graflo.architecture.schema.document import Schema
     from graflo.architecture.schema.edge import Edge
     from graflo.architecture.schema.semantics import Semantics
-    from graflo.architecture.schema.vertex import Field, Vertex
+    from graflo.architecture.schema.vertex import Property, Vertex
 
 _HEADER = """\
 Every type available to you, one per line, each followed by its properties.
@@ -64,11 +64,11 @@ def _quoted(text: str | None) -> str:
     return f'"{cleaned}"' if cleaned else ""
 
 
-def _property(field: Field) -> str:
+def _property(field: Property) -> str:
     parts = [field.name]
     if field.type is not None:
-        parts.append(format_field_type_label(field))
-    unit = field_unit(field)
+        parts.append(format_property_type_label(field))
+    unit = property_unit(field)
     if unit:
         parts.append(f"[{unit}]")
     text = " ".join(parts)
@@ -76,13 +76,13 @@ def _property(field: Field) -> str:
     return f"{text} {extras}" if extras else text
 
 
-def _ordered(fields: list[Field], keys: list[str]) -> list[Field]:
+def _ordered(fields: list[Property], keys: list[str]) -> list[Property]:
     """*fields* with the *keys* first, in their order, then the rest by name."""
     rank = {name: i for i, name in enumerate(keys)}
     return sorted(fields, key=lambda f: (rank.get(f.name, len(rank)), f.name))
 
 
-def _properties_line(fields: list[Field]) -> list[str]:
+def _properties_line(fields: list[Property]) -> list[str]:
     if not fields:
         return []
     return [_PROPERTY_INDENT + " · ".join(_property(field) for field in fields)]
@@ -103,7 +103,9 @@ def _vertex_lines(vertex: Vertex) -> list[str]:
     )
     return [
         head,
-        *_properties_line(_ordered(extractable_properties(vertex), key_fields(vertex))),
+        *_properties_line(
+            _ordered(extractable_properties(vertex), key_properties(vertex))
+        ),
     ]
 
 

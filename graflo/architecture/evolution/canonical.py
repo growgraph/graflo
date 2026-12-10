@@ -86,8 +86,8 @@ __all__ = [
     "canonical_map_to_ops",
     "canonical_near_collisions",
     "canonicalize_ops",
-    "check_attribute_fixed_points",
-    "check_property_fields_exist",
+    "check_properties_exist",
+    "check_property_fixed_points",
     "check_property_maps_against_manifest",
     "compose_canonical_maps",
     "dangling_entries",
@@ -103,7 +103,7 @@ logger = logging.getLogger(__name__)
 #: Where a declared map applies: one side's own names, or either side's.
 Scope = Literal["left", "right", "both"]
 
-#: Which declaration renamed an attribute: a group's property equivalence,
+#: Which declaration renamed a property: a group's property equivalence,
 #: the vocabulary, ``renames``, or the demotion of a member key to
 #: ``<space>__<field>``.
 PropertyLayer = Literal["equivalence", "vocabulary", "rename", "demotion"]
@@ -264,7 +264,7 @@ class DanglingEntry:
         a trailing clause, and only a listing has somewhere to put one.
         """
         if self.kind == "property":
-            return f"attribute map for {self.source!r}"
+            return f"property map for {self.source!r}"
         if self.kind == "inverse":
             return f"inverse pair {self.source!r} <-> {self.target!r}"
         if self.kind == "symmetric":
@@ -437,7 +437,7 @@ def canonical_map_to_ops(
 
     A canonical map is a function on names, and
     :class:`~graflo.architecture.evolution.ops.CanonicalizeOp` applies exactly
-    that function in one step: attribute renames (keyed by the source class)
+    that function in one step: property renames (keyed by the source class)
     first, then classes and relations simultaneously, so no op order can leak
     into the result. A map with no effective entry lowers to no op at all. A
     group of more than one class or relation is a merge and is refused unless
@@ -575,7 +575,7 @@ def dangling_refusal(
         )
         if entry.kind == "property":
             detail = (
-                f"the canonical map's {side} attribute map for {entry.source!r} "
+                f"the canonical map's {side} property map for {entry.source!r} "
                 f"matches no class on that side{context}{entry.suggestion}"
             )
         elif entry.kind in ("inverse", "symmetric"):
@@ -650,12 +650,28 @@ class ClusterResolution:
     fallback_branches: Mapping[str, tuple[tuple[Side, str, tuple[str, ...]], ...]] = (
         field(default_factory=dict)
     )
-    #: Each attribute ``side_maps`` renames, ``(side, class, field)``, to
+    #: Each property ``side_maps`` renames, ``(side, class, field)``, to
     #: every declaration that wrote it, in order, as ``(layer, target)``; the
     #: last is the one applied.
     property_layers: Mapping[
         tuple[Side, str, str], tuple[tuple[PropertyLayer, str], ...]
     ] = field(default_factory=dict)
+
+
+def with_side_maps(
+    op: MergeManifestsOp, extra: Sequence[tuple[Side, CanonicalMap]]
+) -> MergeManifestsOp:
+    """*op* with *extra* folded into its ``canonical_maps``, as the merge folds them.
+
+    The op alone then declares the merge :func:`fold_declared_maps` resolves
+    from *op* and *extra*.
+    """
+    if not extra:
+        return op
+    maps = dict(op.canonical_maps)
+    for side, cm in extra:
+        maps[side] = compose_canonical_maps(maps.get(side, CanonicalMap()), cm)
+    return op.model_copy(update={"canonical_maps": maps})
 
 
 def fold_declared_maps(
@@ -678,7 +694,7 @@ def fold_declared_maps(
     )
 
 
-def check_property_fields_exist(
+def check_properties_exist(
     manifest: GraphManifest, cluster: Cluster, *, side: Side, declared: CanonicalMap
 ) -> None:
     """Every field a property equivalence names must exist on its member, as spelled."""
@@ -722,15 +738,15 @@ def check_property_fields_exist(
             )
 
 
-def check_attribute_fixed_points(
+def check_property_fixed_points(
     cluster: Cluster, *, side: Side, declared: CanonicalMap
 ) -> None:
-    """A canonical attribute the map established on a member may not be renamed by the cluster.
+    """A canonical property the map established on a member may not be renamed by the cluster.
 
     The fixed-point set is keyed by *canonical class*, not by member:
     ``canonical_property_names`` folds every source class the map sends to one
     canonical name, which is the whole point -- one member's rename establishes
-    the attribute for every sibling that lands on the same class. Asking it
+    the property for every sibling that lands on the same class. Asking it
     with a raw member name returns nothing for exactly the members the map
     renames, which is to say for exactly the cases this check is here for.
     """
@@ -743,7 +759,7 @@ def check_attribute_fixed_points(
                     "property re-target",
                     f"the canonical map established {old!r} on {side}:{member}, "
                     f"but the equivalence renames it to {new!r}",
-                    "Canonical attributes are fixed points: align the other "
+                    "Canonical properties are fixed points: align the other "
                     "members onto the canonical name, or fix the canonical map.",
                     subjects=(subject(side, member, old),),
                 )
@@ -865,7 +881,7 @@ def dangling_entries(
 
     Returns:
         One :class:`DanglingEntry` per unmatched entry, vertices first, then
-        relations, then attribute maps. Empty means the map applies as written.
+        relations, then property maps. Empty means the map applies as written.
     """
     names = SideNames.of(manifest)
     out: list[DanglingEntry] = []

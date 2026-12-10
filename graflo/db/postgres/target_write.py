@@ -19,12 +19,12 @@ from graflo.architecture.schema.db_aware import (
 )
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.vertex import (
-    Field,
-    FieldType,
+    Property,
+    PropertyType,
     Vertex,
     VertexConfig,
-    field_type_value,
-    is_list_field_type,
+    is_list_property_type,
+    property_type_value,
 )
 from graflo.db.aggregation import aggregation_result, check_aggregation
 from graflo.db.conn import (
@@ -35,7 +35,7 @@ from graflo.db.conn import (
     deletable_docs,
     deletable_endpoints,
 )
-from graflo.db.field_type_support import assert_field_type_supported
+from graflo.db.property_type_support import assert_property_type_supported
 from graflo.filter.onto import BoundParams, FilterExpression, parse_filter_expression
 from graflo.onto import AggregationType, DBType, ExpressionFlavor
 from graflo.util.extras import lazy_module
@@ -80,6 +80,7 @@ class _Psycopg2Conn(Protocol):
     def cursor(self, *args: Any, **kwargs: Any) -> Any: ...
     def commit(self) -> None: ...
     def rollback(self) -> None: ...
+    def get_transaction_status(self) -> int: ...
     def close(self) -> None: ...
 
 
@@ -122,66 +123,66 @@ def _pg_index_name(name: str) -> str:
 
 #: Integer lists are 64-bit: ids such as access zone ids exceed INTEGER.
 _LIST_ITEM_TO_PG_ARRAY: dict[str, str] = {
-    FieldType.INT.value: "BIGINT[]",
-    FieldType.UINT.value: "BIGINT[]",
-    FieldType.FLOAT.value: "DOUBLE PRECISION[]",
-    FieldType.DOUBLE.value: "DOUBLE PRECISION[]",
-    FieldType.BOOL.value: "BOOLEAN[]",
-    FieldType.STRING.value: "TEXT[]",
-    FieldType.DATETIME.value: "TEXT[]",
-    FieldType.UUID.value: "TEXT[]",
+    PropertyType.INT.value: "BIGINT[]",
+    PropertyType.UINT.value: "BIGINT[]",
+    PropertyType.FLOAT.value: "DOUBLE PRECISION[]",
+    PropertyType.DOUBLE.value: "DOUBLE PRECISION[]",
+    PropertyType.BOOL.value: "BOOLEAN[]",
+    PropertyType.STRING.value: "TEXT[]",
+    PropertyType.DATETIME.value: "TEXT[]",
+    PropertyType.UUID.value: "TEXT[]",
 }
 
 
-def _pg_column_type_for_field(field: Field) -> str:
-    """Map a Field to a PostgreSQL column type (arrays for LIST; TEXT otherwise)."""
-    assert_field_type_supported(DBType.POSTGRES, field)
-    if is_list_field_type(field.type):
-        item_val = field_type_value(field.item_type)
+def _pg_column_type_for_property(field: Property) -> str:
+    """Map a Property to a PostgreSQL column type (arrays for LIST; TEXT otherwise)."""
+    assert_property_type_supported(DBType.POSTGRES, field)
+    if is_list_property_type(field.type):
+        item_val = property_type_value(field.item_type)
         if item_val is None or item_val not in _LIST_ITEM_TO_PG_ARRAY:
             raise ValueError(
-                f"Field '{field.name}': cannot emit PostgreSQL array type for "
+                f"Property '{field.name}': cannot emit PostgreSQL array type for "
                 f"LIST item_type '{item_val}'"
             )
         return _LIST_ITEM_TO_PG_ARRAY[item_val]
     return _PG_TEXT
 
 
-#: PostgreSQL type (``information_schema`` name or ``udt_name``) -> ``FieldType``.
-#: Not the inverse of :func:`_pg_column_type_for_field`, which writes every
+#: PostgreSQL type (``information_schema`` name or ``udt_name``) -> ``PropertyType``.
+#: Not the inverse of :func:`_pg_column_type_for_property`, which writes every
 #: scalar as ``TEXT``: reading back a graflo-written table therefore reports
 #: ``STRING`` throughout, which is accurate. The wider mapping matters for a
 #: graph-shaped database graflo did not create.
-_PG_TYPE_TO_FIELD_TYPE: dict[str, FieldType] = {
-    "text": FieldType.STRING,
-    "varchar": FieldType.STRING,
-    "character varying": FieldType.STRING,
-    "bpchar": FieldType.STRING,
-    "character": FieldType.STRING,
-    "int2": FieldType.INT,
-    "int4": FieldType.INT,
-    "int8": FieldType.INT,
-    "smallint": FieldType.INT,
-    "integer": FieldType.INT,
-    "bigint": FieldType.INT,
-    "float4": FieldType.FLOAT,
-    "real": FieldType.FLOAT,
-    "float8": FieldType.DOUBLE,
-    "double precision": FieldType.DOUBLE,
-    "numeric": FieldType.DOUBLE,
-    "bool": FieldType.BOOL,
-    "boolean": FieldType.BOOL,
-    "date": FieldType.DATETIME,
-    "timestamp": FieldType.DATETIME,
-    "timestamptz": FieldType.DATETIME,
-    "timestamp without time zone": FieldType.DATETIME,
-    "timestamp with time zone": FieldType.DATETIME,
-    "uuid": FieldType.UUID,
+_PG_TYPE_TO_FIELD_TYPE: dict[str, PropertyType] = {
+    "text": PropertyType.STRING,
+    "varchar": PropertyType.STRING,
+    "character varying": PropertyType.STRING,
+    "bpchar": PropertyType.STRING,
+    "character": PropertyType.STRING,
+    "int2": PropertyType.INT,
+    "int4": PropertyType.INT,
+    "int8": PropertyType.INT,
+    "smallint": PropertyType.INT,
+    "integer": PropertyType.INT,
+    "bigint": PropertyType.INT,
+    "float4": PropertyType.FLOAT,
+    "real": PropertyType.FLOAT,
+    "float8": PropertyType.DOUBLE,
+    "double precision": PropertyType.DOUBLE,
+    "numeric": PropertyType.DOUBLE,
+    "bool": PropertyType.BOOL,
+    "boolean": PropertyType.BOOL,
+    "date": PropertyType.DATETIME,
+    "timestamp": PropertyType.DATETIME,
+    "timestamptz": PropertyType.DATETIME,
+    "timestamp without time zone": PropertyType.DATETIME,
+    "timestamp with time zone": PropertyType.DATETIME,
+    "uuid": PropertyType.UUID,
 }
 
 #: Columns graflo writes onto an edge table for its own bookkeeping. They are
 #: the structure, not properties of the relation, so they must not surface as
-#: `Field`s on a recovered edge. A composite endpoint adds the
+#: `Property` objects on a recovered edge. A composite endpoint adds the
 #: ``source__<field>`` / ``target__<field>`` columns of :func:`edge_endpoint_columns`.
 EDGE_ENDPOINT_COLUMNS = frozenset({"source_id", "target_id"})
 
@@ -208,13 +209,13 @@ def is_edge_bookkeeping_column(column: str) -> bool:
     )
 
 
-def field_type_from_postgres(declared: str | None) -> FieldType | None:
-    """Map a PostgreSQL column type back to a ``FieldType``, or ``None``."""
+def property_type_from_postgres(declared: str | None) -> PropertyType | None:
+    """Map a PostgreSQL column type back to a ``PropertyType``, or ``None``."""
     if not declared:
         return None
     base = declared.strip().lower().split("(", 1)[0].strip()
     if base.endswith("[]"):
-        return FieldType.LIST
+        return PropertyType.LIST
     return _PG_TYPE_TO_FIELD_TYPE.get(base)
 
 
@@ -422,7 +423,7 @@ def edge_foreign_keys(
 
 def vertex_table_columns(vertex: Vertex) -> dict[str, str]:
     """Column name -> PostgreSQL type of *vertex*'s table."""
-    columns = {f.name: _pg_column_type_for_field(f) for f in vertex.properties}
+    columns = {f.name: _pg_column_type_for_property(f) for f in vertex.properties}
     for ident in vertex.identity:
         columns.setdefault(ident, _PG_TEXT)
     if not columns:
@@ -678,7 +679,7 @@ def _edge_key_columns(schema: Schema | None, edge: Edge) -> list[str]:
 def edge_table_properties(edge: Edge) -> list[tuple[str, str]]:
     """``(column, type)`` of *edge*'s properties; the relation column for a relation read from the data."""
     columns = [
-        (field.name, _pg_column_type_for_field(field)) for field in edge.properties
+        (field.name, _pg_column_type_for_property(field)) for field in edge.properties
     ]
     if edge.relation is None and all(name != RELATION_COLUMN for name, _ in columns):
         columns.append((RELATION_COLUMN, _PG_TEXT))
@@ -688,15 +689,87 @@ def edge_table_properties(edge: Edge) -> list[tuple[str, str]]:
 def edge_table_key(schema: Schema | None, edge: Edge) -> list[str]:
     """Columns of *edge*'s unique key: its endpoint columns, then merge properties."""
     return [
-        *edge_endpoint_columns("source", _identity_fields(schema, edge.source)),
-        *edge_endpoint_columns("target", _identity_fields(schema, edge.target)),
+        *edge_endpoint_columns("source", _identity_properties(schema, edge.source)),
+        *edge_endpoint_columns("target", _identity_properties(schema, edge.target)),
         *_edge_key_columns(schema, edge),
     ]
 
 
 def _key_text(value: Any) -> str | None:
-    """*value* as a key compares in a TEXT column, so ``1`` and ``"1"`` are one key."""
-    return None if value is None else str(value)
+    """*value* as a key compares in a TEXT column, so ``1`` and ``"1"`` are one key.
+
+    A boolean is cast to TEXT as ``true`` / ``false``, so ``True`` and ``"true"`` are one too.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def composite_address(identity: dict[str, Any]) -> str:
+    """The address of a vertex with a composite identity: a JSON object of its key texts.
+
+    An edge row reports a composite endpoint the same way, so a traversal
+    compares the two as strings.
+    """
+    return json.dumps({f: _key_text(v) for f, v in identity.items()}, sort_keys=True)
+
+
+def _composite_identity(address: str) -> dict[str, str]:
+    """The identity a :func:`composite_address` names.
+
+    Raises:
+        ValueError: *address* is not one.
+    """
+    try:
+        identity = json.loads(address)
+    except json.JSONDecodeError:
+        identity = None
+    if not isinstance(identity, dict) or not identity:
+        raise ValueError(
+            f"{address!r} does not address a vertex with a composite identity"
+        )
+    return {str(f): str(v) for f, v in identity.items()}
+
+
+def _endpoint_match(
+    side: str, param: str, address: str, columns: frozenset[str]
+) -> tuple[str, dict[str, Any]]:
+    """The condition matching *side* of an edge row to *address*, and its parameters.
+
+    A one-field endpoint is the ``{side}_id`` column, bound as *param*; a
+    composite one is matched on every ``{side}__<field>`` column.
+    """
+    if f"{side}_id" in columns:
+        return f"{_quote_ident(f'{side}_id')} = %({param})s", {param: address}
+    identity = _composite_identity(address)
+    missing = [f for f in identity if f"{side}__{f}" not in columns]
+    if missing:
+        raise ValueError(
+            f"the {side} endpoint of this edge table has no identity property "
+            f"{', '.join(map(repr, missing))}"
+        )
+    names = {f: f"{side}_{param}_{i}" for i, f in enumerate(identity)}
+    clause = " AND ".join(
+        f"{_quote_ident(f'{side}__{f}')} = %({name})s" for f, name in names.items()
+    )
+    return clause, {name: identity[f] for f, name in names.items()}
+
+
+def _with_endpoint_addresses(row: dict[str, Any]) -> dict[str, Any]:
+    """*row* with each composite endpoint folded into ``{side}_id``, its address."""
+    out = dict(row)
+    for side in ("source", "target"):
+        prefix = f"{side}__"
+        identity = {
+            column[len(prefix) :]: out.pop(column)
+            for column in list(out)
+            if column.startswith(prefix)
+        }
+        if identity:
+            out[f"{side}_id"] = composite_address(identity)
+    return out
 
 
 def _fuse_on_key(
@@ -758,10 +831,10 @@ def _insert_on_conflict(
     )
 
 
-def _identity_fields(schema: Schema | None, vertex_name: str) -> list[str]:
-    """Identity fields of *vertex_name* in *schema*; ``["id"]`` when unknown."""
+def _identity_properties(schema: Schema | None, vertex_name: str) -> list[str]:
+    """Identity properties of *vertex_name* in *schema*; ``["id"]`` when unknown."""
     if schema is not None:
-        fields = schema.core_schema.vertex_config.identity_fields(vertex_name)
+        fields = schema.core_schema.vertex_config.identity_properties(vertex_name)
         if fields:
             return list(fields)
     return ["id"]
@@ -774,7 +847,7 @@ def _endpoint_fields(
     side: str,
     row: dict[str, Any],
 ) -> list[str]:
-    """The identity fields an edge row stores for its *side* endpoint.
+    """The identity properties an edge row stores for its *side* endpoint.
 
     An exported endpoint document is keyed by those fields, since ``DBWriter``
     resolves endpoints on them. Without *match_keys* or a schema they are read
@@ -783,7 +856,7 @@ def _endpoint_fields(
     if match_keys:
         return list(match_keys)
     if schema is not None:
-        return _identity_fields(schema, vertex_name)
+        return _identity_properties(schema, vertex_name)
     prefix = f"{side}__"
     composite = [c[len(prefix) :] for c in row if c.startswith(prefix)]
     return composite or ["id"]
@@ -808,6 +881,11 @@ def _edge_table_columns(conn: Any, pg_schema: str, table: str) -> frozenset[str]
     if columns:
         cache[table] = columns
     return columns
+
+
+def _forget_edge_table_columns(conn: Any) -> None:
+    """Drop the cached columns: a table dropped may come back with others."""
+    conn.__dict__.pop("_edge_table_column_cache", None)
 
 
 def _edge_weight_columns_from_schema(
@@ -914,6 +992,7 @@ class PostgresTargetWriteMixin:
         with self.conn.cursor() as cursor:
             cursor.execute(q)
         self.conn.commit()
+        _forget_edge_table_columns(self)
 
     def execute(self, query: str | Any, **kwargs: Any) -> Any:
         params = kwargs.get("params")
@@ -924,7 +1003,7 @@ class PostgresTargetWriteMixin:
 
     def define_schema(self, schema: Schema) -> None:
         self._target_schema = schema
-        from graflo.db.field_type_support import assert_schema_supported
+        from graflo.db.property_type_support import assert_schema_supported
 
         assert_schema_supported(DBType.POSTGRES, schema)
         self._define_postgres_tables(schema)
@@ -978,6 +1057,7 @@ class PostgresTargetWriteMixin:
             with self.conn.cursor() as cursor:
                 cursor.execute(q)
             self.conn.commit()
+        _forget_edge_table_columns(self)
 
     def _pg_schema_exists(self, schema_name: str) -> bool:
         rows = self.read(
@@ -1101,9 +1181,9 @@ class PostgresTargetWriteMixin:
             pg_schema,
             table,
             source_table=vertex_table_name(edge.source),
-            source_fields=_identity_fields(schema, edge.source),
+            source_fields=_identity_properties(schema, edge.source),
             target_table=vertex_table_name(edge.target),
-            target_fields=_identity_fields(schema, edge.target),
+            target_fields=_identity_properties(schema, edge.target),
             properties=edge_table_properties(edge),
         )
         key = edge_table_key(schema, edge)
@@ -1420,12 +1500,46 @@ class PostgresTargetWriteMixin:
         self.conn.commit()
         return found
 
-    def insert_return_batch(
-        self, docs: list[dict[str, Any]], class_name: str
-    ) -> list[dict[str, Any]] | str:
-        raise NotImplementedError(
-            "insert_return_batch is not implemented for PostgreSQL"
-        )
+    def vertex_address(
+        self, doc: dict[str, Any], identity_properties: Sequence[str]
+    ) -> str | None:
+        """The identity value, or :func:`composite_address` for a composite identity."""
+        keys = list(identity_properties)
+        if not keys or any(doc.get(k) is None for k in keys):
+            return None
+        if len(keys) == 1:
+            return str(doc[keys[0]])
+        return composite_address({k: doc[k] for k in keys})
+
+    def fetch_vertices_at(
+        self,
+        class_name: str,
+        identity_properties: Sequence[str],
+        addresses: Sequence[str],
+        **kwargs: Any,
+    ) -> list[dict[str, Any]]:
+        """The rows of *class_name* at *addresses*, matched on every identity property."""
+        keys = list(identity_properties)
+        branches: list[dict[str, Any]] = []
+        for address in dict.fromkeys(addresses):
+            identity = (
+                {keys[0]: address} if len(keys) == 1 else _composite_identity(address)
+            )
+            if set(identity) != set(keys):
+                raise ValueError(
+                    f"{address!r} does not address a vertex of {class_name!r} "
+                    f"by its identity {keys}"
+                )
+            leaves = [
+                {"field": f, "cmp_operator": "==", "value": identity.get(f)}
+                for f in keys
+            ]
+            branches.append(leaves[0] if len(leaves) == 1 else {"AND": leaves})
+        if not keys or not branches:
+            return []
+        # ``FilterExpression`` refuses a one-member OR.
+        filters = branches[0] if len(branches) == 1 else {"OR": branches}
+        return self.fetch_docs(class_name, filters=filters, **kwargs)
 
     def fetch_docs(
         self,
@@ -1488,11 +1602,12 @@ class PostgresTargetWriteMixin:
         so the inbound branch is not a sequential scan. *timeout_s* is the
         ``statement_timeout`` of the read.
 
-        An edge table the catalogue does not list reads as no edges.
+        An edge table the catalogue does not list reads as no edges. A
+        composite endpoint is addressed and reported by
+        :func:`composite_address`, in ``source_id`` / ``target_id``.
 
         Raises:
-            NotImplementedError: When either endpoint has a composite identity,
-                which one address cannot name.
+            ValueError: An address does not fit its endpoint's identity.
         """
         if edge_type is None:
             raise ValueError(
@@ -1504,52 +1619,53 @@ class PostgresTargetWriteMixin:
             # A declared edge no write has created a table for has no edges,
             # as an absent relationship type reads empty on a graph backend.
             return []
-        if not EDGE_ENDPOINT_COLUMNS <= columns:
-            raise NotImplementedError(
-                f"PostgreSQL edge table {edge_type!r} stores an endpoint with a "
-                "composite identity, and an edge query addresses a vertex by one "
-                "value; read the table with fetch_all_edges"
-            )
         qualified = f"{_quote_ident(pg_schema)}.{_quote_ident(edge_type)}"
 
         extra = ""
         bound = BoundParams(ExpressionFlavor.SQL)
         if filters is not None:
             # Both branches of an ANY read name the same placeholders.
+            # A column the table lacks reads as NULL, as an absent property
+            # does on a graph backend: an edge type without the field fails
+            # the condition instead of failing the read.
             rendered = str(
                 parse_filter_expression(filters)(
-                    kind=ExpressionFlavor.SQL, params=bound
+                    kind=ExpressionFlavor.SQL, params=bound, columns=columns
                 )
             )
             if rendered:
                 extra = f" AND ({rendered})"
-        far_clause = ""
-        if to_id is not None:
-            far_clause = " AND {far} = %(to_id)s"
+        params: dict[str, Any] = dict(bound.values)
 
-        def branch(anchor_column: str, far_column: str) -> str:
-            clause = far_clause.format(far=_quote_ident(far_column))
-            return (
-                f"SELECT * FROM {qualified} "
-                f"WHERE {_quote_ident(anchor_column)} = %(from_id)s{clause}{extra}"
+        def branch(anchor_side: str, far_side: str) -> str:
+            # Both branches of an ANY name the same placeholders for one side.
+            anchor, anchor_params = _endpoint_match(
+                anchor_side, "from_id", from_id, columns
             )
+            params.update(anchor_params)
+            clause = f" WHERE {anchor}"
+            if to_id is not None:
+                far, far_params = _endpoint_match(far_side, "to_id", to_id, columns)
+                params.update(far_params)
+                clause += f" AND {far}"
+            return f"SELECT * FROM {qualified}{clause}{extra}"
 
         if direction is EdgeDirection.OUT:
-            sql = branch("source_id", "target_id")
+            sql = branch("source", "target")
         elif direction is EdgeDirection.IN:
-            sql = branch("target_id", "source_id")
+            sql = branch("target", "source")
         else:
             # No edge is both outgoing and incoming for the same anchor unless it
             # is a self-loop, so UNION (not UNION ALL) also dedupes that case.
-            sql = f"{branch('source_id', 'target_id')} UNION {branch('target_id', 'source_id')}"
+            sql = f"{branch('source', 'target')} UNION {branch('target', 'source')}"
 
         if limit is not None:
             sql = f"{sql} LIMIT {int(limit)}"
 
-        params: dict[str, Any] = {"from_id": from_id, **bound.values}
-        if to_id is not None:
-            params["to_id"] = to_id
-        rows = self.read(sql, params, **timeout_kwargs(timeout_s))
+        rows = [
+            _with_endpoint_addresses(row)
+            for row in self.read(sql, params, **timeout_kwargs(timeout_s))
+        ]
 
         if return_keys or unset_keys:
             keep = set(return_keys) if return_keys else None
@@ -1712,7 +1828,7 @@ class PostgresTargetWriteMixin:
             index_name = _pg_index_name(f"ix_{table}_target_id")
             columns = edge_endpoint_columns(
                 "target",
-                _identity_fields(
+                _identity_properties(
                     schema or getattr(self, "_target_schema", None), edge.target
                 ),
             )
@@ -1767,7 +1883,7 @@ class PostgresTargetWriteMixin:
             GraphIntrospectionResult,
             GraphSchemaInferencer,
             GraphVertexIntrospection,
-            infer_identity_fields,
+            infer_identity_properties,
         )
 
         pg_schema = _pg_schema_name(self.config)
@@ -1776,15 +1892,15 @@ class PostgresTargetWriteMixin:
         comments = {row["table_name"]: row.get("description") for row in rows}
         vertex_tables = [t for t in present if not t.endswith(EDGE_TABLE_SUFFIX)]
 
-        def columns(table: str) -> tuple[list[str], dict[str, FieldType]]:
+        def columns(table: str) -> tuple[list[str], dict[str, PropertyType]]:
             names: list[str] = []
-            types: dict[str, FieldType] = {}
+            types: dict[str, PropertyType] = {}
             for column in self.get_table_columns(table, schema_name=pg_schema):
                 name = column.get("name")
                 if not name:
                     continue
                 names.append(name)
-                declared = field_type_from_postgres(column.get("type"))
+                declared = property_type_from_postgres(column.get("type"))
                 if declared is not None:
                     types[name] = declared
             return names, types
@@ -1796,7 +1912,7 @@ class PostgresTargetWriteMixin:
                 GraphVertexIntrospection(
                     name=table,
                     properties=properties,
-                    identity=infer_identity_fields(properties),
+                    identity=infer_identity_properties(properties),
                     property_types=types,
                 )
             )

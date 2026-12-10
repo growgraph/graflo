@@ -21,7 +21,11 @@ from typing import Any, Literal
 
 from graflo.architecture.schema.coerce import CoercionError, coerce_value
 from graflo.architecture.schema.derive import elided_forms, normal_value, value_parts
-from graflo.architecture.schema.vertex import Field, FieldType, field_type_value
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertyType,
+    property_type_value,
+)
 
 MatchLevel = Literal["exact", "compatible", "differs", "conflict", "unknown"]
 
@@ -35,26 +39,26 @@ LEVEL_ORDER: dict[MatchLevel, int] = {
 }
 
 
-def is_exclusive(field: Field, *, keyed: bool) -> bool:
+def is_exclusive(field: Property, *, keyed: bool) -> bool:
     """Whether a difference on *field* is a ``conflict``.
 
     The field's ``match.exclusive`` when declared; otherwise true exactly for a
-    key or alternate-key field (*keyed*). A LIST field is never exclusive unless
+    key or alternate-key field (*keyed*). A LIST property is never exclusive unless
     it says so.
     """
     if field.match is not None and field.match.exclusive is not None:
         return field.match.exclusive
-    return keyed and field_type_value(field.type) != FieldType.LIST.value
+    return keyed and property_type_value(field.type) != PropertyType.LIST.value
 
 
-def _scalar_field(field: Field) -> Field:
+def _scalar_property(field: Property) -> Property:
     """The field as one of its members: a LIST's item type, same ``match``."""
-    if field_type_value(field.type) != FieldType.LIST.value:
+    if property_type_value(field.type) != PropertyType.LIST.value:
         return field
     return field.model_copy(update={"type": field.item_type, "item_type": None})
 
 
-def _normal(field: Field, value: Any) -> Any:
+def _normal(field: Property, value: Any) -> Any:
     if field.match is not None and field.match.normalizer is not None:
         return normal_value(field, value)
     try:
@@ -74,7 +78,7 @@ def _within(shorter: list[str], longer: list[str], order: str) -> bool:
 
 
 def _compare_scalar(
-    field: Field, stated: Any, stored: Any, exclusive: bool
+    field: Property, stated: Any, stored: Any, exclusive: bool
 ) -> MatchLevel:
     left, right = _normal(field, stated), _normal(field, stored)
     if left is None or right is None:
@@ -104,7 +108,9 @@ def _members(value: Any) -> list[Any]:
     return [] if value is None or value == "" else [value]
 
 
-def compare_value(field: Field, stated: Any, stored: Any, *, keyed: bool) -> MatchLevel:
+def compare_value(
+    field: Property, stated: Any, stored: Any, *, keyed: bool
+) -> MatchLevel:
     """The level of *stated* against *stored* for *field*.
 
     A list on either side is compared member by member, and the best level wins.
@@ -112,7 +118,7 @@ def compare_value(field: Field, stated: Any, stored: Any, *, keyed: bool) -> Mat
     makes it ``exclusive`` unless its ``match`` says otherwise.
     """
     exclusive = is_exclusive(field, keyed=keyed)
-    scalar = _scalar_field(field)
+    scalar = _scalar_property(field)
     left, right = _members(stated), _members(stored)
     if not left or not right:
         return "unknown"

@@ -47,7 +47,7 @@ def _preview(**updates) -> MergePreview:
         PreviewNode(id="left:Firm", kind="class", name="Firm", side="left"),
         PreviewNode(
             id="left:Firm.firm_id",
-            kind="attribute",
+            kind="property",
             name="firm_id",
             side="left",
             owner="left:Firm",
@@ -56,7 +56,7 @@ def _preview(**updates) -> MergePreview:
         ),
         PreviewNode(
             id="left:Firm.note",
-            kind="attribute",
+            kind="property",
             name="note",
             side="left",
             owner="left:Firm",
@@ -64,7 +64,7 @@ def _preview(**updates) -> MergePreview:
         PreviewNode(id="right:Org", kind="class", name="Org", side="right"),
         PreviewNode(
             id="right:Org.org_id",
-            kind="attribute",
+            kind="property",
             name="org_id",
             side="right",
             owner="right:Org",
@@ -73,7 +73,7 @@ def _preview(**updates) -> MergePreview:
         PreviewNode(id="merged:Company", kind="merged", name="Company"),
         PreviewNode(
             id="merged:Company.company_id",
-            kind="attribute",
+            kind="property",
             name="company_id",
             owner="merged:Company",
             identity=True,
@@ -306,7 +306,7 @@ def _wide(count: int) -> MergePreview:
     nodes += [
         PreviewNode(
             id=f"left:Wide.f{index}",
-            kind="attribute",
+            kind="property",
             name=f"f{index}",
             side="left",
             owner="left:Wide",
@@ -350,7 +350,7 @@ def test_trimming_keeps_a_row_an_edge_points_at():
     preview.nodes += [
         PreviewNode(id="merged:Wide", kind="merged", name="Wide"),
         PreviewNode(
-            id="merged:Wide.f37", kind="attribute", name="f37", owner="merged:Wide"
+            id="merged:Wide.f37", kind="property", name="f37", owner="merged:Wide"
         ),
     ]
     preview.edges.append(
@@ -370,9 +370,7 @@ def test_an_overridden_edge_is_drawn_muted():
     preview = _wide(2)
     preview.nodes += [
         PreviewNode(id="merged:Wide", kind="merged", name="Wide"),
-        PreviewNode(
-            id="merged:Wide.g", kind="attribute", name="g", owner="merged:Wide"
-        ),
+        PreviewNode(id="merged:Wide.g", kind="property", name="g", owner="merged:Wide"),
     ]
     preview.edges.append(
         PreviewEdge(

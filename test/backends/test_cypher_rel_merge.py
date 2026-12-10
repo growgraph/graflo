@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from graflo.connections.onto import Neo4jConfig
@@ -106,13 +107,14 @@ def test_neo4j_writes_a_row_without_its_merge_property_apart(mock_driver):
     assert len(calls) == 2
     first, second = (" ".join(call.args[0].split()) for call in calls)
     assert "MERGE (source)-[r:OPERATES {`since`: row[2]['since']}]->(target)" in first
-    assert calls[0].kwargs["batch"] == [dated]
+    # Each row is padded to its union slot and carries its index last.
+    assert calls[0].kwargs["batch"] == [[*dated, None, 0]]
     assert "MERGE" not in second
     assert "existing.`since` IS NULL" in second
-    assert calls[1].kwargs["batch"] == [undated]
+    assert calls[1].kwargs["batch"] == [[*undated, None, 0]]
 
 
-# -- union-merged edge fields --------------------------------------------------
+# -- union-merged edge properties --------------------------------------------------
 
 TAGS_UNION = (
     "r.`tags` = reduce(acc = [], x IN [y IN coalesce(r.`tags`, []) "
@@ -216,14 +218,14 @@ def test_neo4j_writes_union_edges_deduplicated_with_a_union_slot(mock_driver):
         relation_name="duplicates",
         match_keys_source=("key",),
         match_keys_target=("key",),
-        union_fields=("access_zones",),
+        union_properties=("access_zones",),
     )
 
     ((call,),) = [session.run.call_args_list]
     query = _flat(call.args[0])
     assert "SET r += row[2] SET r.`access_zones` = reduce(" in query
     assert call.kwargs["batch"] == [
-        [{"key": "SUP-47"}, {"key": "SUP-42"}, {}, {"access_zones": [1, 2]}]
+        [{"key": "SUP-47"}, {"key": "SUP-42"}, {}, {"access_zones": [1, 2]}, 0]
     ]
 
 
@@ -233,6 +235,7 @@ class _Falkor(FalkordbConnection):
 
     def _query(self, query: str, params: dict, **_):
         self.sent.append((query, params))
+        return SimpleNamespace(result_set=[[len(params.get("data", []))]])
 
 
 def test_falkordb_writes_union_edges_deduplicated_with_a_union_slot():
@@ -247,11 +250,11 @@ def test_falkordb_writes_union_edges_deduplicated_with_a_union_slot():
         relation_name="duplicates",
         match_keys_source=("key",),
         match_keys_target=("key",),
-        union_fields=("access_zones",),
+        union_properties=("access_zones",),
     )
 
     ((query, params),) = conn.sent
     assert "SET r += row[2] SET r.`access_zones` = reduce(" in _flat(query)
     assert params["data"] == [
-        [{"key": "SUP-47"}, {"key": "SUP-42"}, {"w": 2}, {"access_zones": [1, 2]}]
+        [{"key": "SUP-47"}, {"key": "SUP-42"}, {"w": 2}, {"access_zones": [1, 2]}, 0]
     ]

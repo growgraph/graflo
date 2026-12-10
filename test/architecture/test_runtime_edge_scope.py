@@ -43,9 +43,7 @@ def _example_payloads() -> list[tuple[str, dict[str, Any]]]:
 EXAMPLE_PAYLOADS = _example_payloads()
 
 
-def _built(
-    payload: dict[str, Any], *, scoped: bool, dynamic: bool
-) -> GraphManifest | None:
+def _built(payload: dict[str, Any], *, scoped: bool) -> GraphManifest | None:
     manifest = GraphManifest.from_dict(payload)
     patch = (
         contextlib.nullcontext()
@@ -54,7 +52,7 @@ def _built(
     )
     with patch:
         try:
-            manifest.finish_init(dynamic_edge_feedback=dynamic)
+            manifest.finish_init()
         except (ValueError, TypeError, ImportError):
             return None
     return manifest
@@ -84,23 +82,20 @@ def _assert_runtime_parity(full: ResourceRuntime, scoped: ResourceRuntime) -> No
 
 
 def _check(payload: dict[str, Any]) -> bool:
-    checked = False
-    for dynamic in (False, True):
-        full = _built(payload, scoped=False, dynamic=dynamic)
-        scoped = _built(payload, scoped=True, dynamic=dynamic)
-        assert (full is None) == (scoped is None), "one copy refused, the other not"
-        if full is None or scoped is None:
-            continue
-        assert scoped.to_dict() == full.to_dict(), "schema after init differs"
-        assert full.ingestion_model is not None
-        assert scoped.ingestion_model is not None
-        for resource in full.ingestion_model.resources:
-            _assert_runtime_parity(
-                full.ingestion_model.fetch_resource(resource.name),
-                scoped.ingestion_model.fetch_resource(resource.name),
-            )
-        checked = True
-    return checked
+    full = _built(payload, scoped=False)
+    scoped = _built(payload, scoped=True)
+    assert (full is None) == (scoped is None), "one copy refused, the other not"
+    if full is None or scoped is None:
+        return False
+    assert scoped.to_dict() == full.to_dict(), "schema after init differs"
+    assert full.ingestion_model is not None
+    assert scoped.ingestion_model is not None
+    for resource in full.ingestion_model.resources:
+        _assert_runtime_parity(
+            full.ingestion_model.fetch_resource(resource.name),
+            scoped.ingestion_model.fetch_resource(resource.name),
+        )
+    return True
 
 
 @pytest.mark.parametrize(

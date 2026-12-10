@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import warnings
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from graflo.architecture.contract.ingestion.transform import ProtoTransform
@@ -13,6 +15,30 @@ from graflo.architecture.graph_types.edge_derivation import (
 from graflo.architecture.schema.edge import EdgeConfig
 from graflo.architecture.schema.vertex import VertexConfig, VertexName
 from graflo.onto import DBType
+
+
+def check_reference(strict: bool | None, refusal: Callable[[], None]) -> None:
+    """Run *refusal*, a check that raises ``ValueError`` on a loose reference.
+
+    ``True`` lets the refusal raise and ``False`` skips the check. ``None``, the
+    default while the 1.x default is loose, accepts the reference with a
+    ``FutureWarning`` naming it.
+    """
+    if strict is False:
+        return
+    if strict:
+        refusal()
+        return
+    try:
+        refusal()
+    except ValueError as exc:
+        warnings.warn(
+            f"{exc} Accepted because strict_references is unset; graflo 2.0 "
+            "refuses it. Pass strict_references=True to refuse it now, or False "
+            "to accept it.",
+            FutureWarning,
+            stacklevel=2,
+        )
 
 
 class ActorConstants:
@@ -36,7 +62,8 @@ class ActorInitContext:
     infer_edges: bool = True
     infer_edge_only: set[EdgeId] = field(default_factory=set)
     infer_edge_except: set[EdgeId] = field(default_factory=set)
-    strict_references: bool = False
+    #: ``None``: loose references are accepted with a warning (see :func:`check_reference`).
+    strict_references: bool | None = None
     fail_fast: bool = False
     tolerate_transform_errors: bool = True
     target_db_flavor: DBType | None = None
@@ -108,6 +135,10 @@ class VertexProducingActor(Actor, ABC):
     """Abstract base for actors that produce vertex observations."""
 
     vertex_config: VertexConfig
+    #: Whether the step describes the record itself (the first non-lookup vertex
+    #: step of its level); a step whose ``from`` names its key and is not the
+    #: subject defaults to ``mapped_only``. Set by the pipeline level.
+    subject: bool = True
 
     @abstractmethod
     def references_vertices(self) -> set[VertexName]:

@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from typing import Any
 
-from pydantic import Field
+# The values below live for one document inside the cast and are built only by
+# graflo's actors from validated input, so they are plain slotted classes, not
+# pydantic models: one is built per element.
 
-from graflo.architecture.base import ConfigBaseModel
 
-
-class VertexRep(ConfigBaseModel):
-    """Context for graph transformation actions.
+@dataclass(slots=True)
+class VertexRep:
+    """One observation of a vertex in a document.
 
     Attributes:
         vertex: doc representing a vertex
@@ -33,12 +35,13 @@ class VertexRep(ConfigBaseModel):
     """
 
 
-class TransformPayload(ConfigBaseModel):
+@dataclass(slots=True)
+class TransformPayload:
     """Typed transform output shared between extraction and assembly phases."""
 
-    named: dict[str, Any] = Field(default_factory=dict)
-    positional: tuple[Any, ...] = Field(default_factory=tuple)
-    removed_keys: frozenset[str] = Field(default_factory=frozenset)
+    named: dict[str, Any] = field(default_factory=dict)
+    positional: tuple[Any, ...] = ()
+    removed_keys: frozenset[str] = frozenset()
 
     @classmethod
     def from_result(cls, result: Any) -> TransformPayload:
@@ -77,7 +80,17 @@ def merge_observation_with_transform_buffer(
     order) updates the merged view, so later transforms override earlier keys
     and transform output overrides the raw JSON on key conflicts.
     """
-    merged: dict[str, Any] = dict(observation)
+    return apply_transform_buffer(dict(observation), buffer_items)
+
+
+def apply_transform_buffer(
+    merged: dict[str, Any], buffer_items: list[Any]
+) -> dict[str, Any]:
+    """Apply *buffer_items* to *merged* in place, in order, and return it.
+
+    :func:`merge_observation_with_transform_buffer` is this over a copy of the
+    observation; applying the items in two runs gives the same view as one.
+    """
     for item in buffer_items:
         merged.update(context_dict_from_transform_buffer_item(item))
         if isinstance(item, TransformPayload) and item.removed_keys:

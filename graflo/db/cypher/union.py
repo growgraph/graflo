@@ -1,4 +1,4 @@
-"""Cypher upserts that union list fields with what a node or relationship holds.
+"""Cypher upserts that union list properties with what a node or relationship holds.
 
 The node statement unwinds ``$data``, so one statement serves a chunk of
 documents on Neo4j and FalkorDB alike; relationships take
@@ -28,9 +28,9 @@ def union_assignment(var: str, field: str, incoming: str) -> str:
 
 
 def union_upsert_query(
-    class_name: str, match_keys: Sequence[str], union_fields: Sequence[str]
+    class_name: str, match_keys: Sequence[str], union_properties: Sequence[str]
 ) -> str:
-    """Merge nodes of *class_name* on *match_keys*, unioning *union_fields*.
+    """Merge nodes of *class_name* on *match_keys*, unioning *union_properties*.
 
     Each row of ``$data`` carries the replaced properties under ``p`` and the
     union ones under ``u`` (:func:`union_upsert_rows`), so ``n += row.p`` can
@@ -43,7 +43,7 @@ def union_upsert_query(
     )
     unions = ", ".join(
         union_assignment("n", f, f"row.u.{cypher_name(f, quoted=True)}")
-        for f in union_fields
+        for f in union_properties
     )
     return f"""
             UNWIND $data AS row
@@ -54,13 +54,13 @@ def union_upsert_query(
 
 
 def union_upsert_rows(
-    docs: list[dict[str, Any]], union_fields: Sequence[str]
+    docs: list[dict[str, Any]], union_properties: Sequence[str]
 ) -> list[dict[str, Any]]:
     """*docs* split into the ``p`` and ``u`` maps :func:`union_upsert_query` reads."""
     return [
         {
-            "p": {k: v for k, v in doc.items() if k not in union_fields},
-            "u": {k: doc[k] for k in union_fields if k in doc},
+            "p": {k: v for k, v in doc.items() if k not in union_properties},
+            "u": {k: doc[k] for k in union_properties if k in doc},
         }
         for doc in docs
     ]

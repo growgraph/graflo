@@ -20,12 +20,11 @@ from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any
 
 from graflo.architecture.graph_types import EdgeDirection, EdgeId, GraphContainer
-from graflo.architecture.query.timeout import Deadline, QueryTimeoutError
+from graflo.architecture.query.timeout import Deadline
 from graflo.architecture.schema import Schema
 from graflo.architecture.schema.edge_direction import reversed_direction
 from graflo.architecture.schema.inverse_realization import resolve_relation
 from graflo.db.edge_direction_support import (
-    UnsupportedEdgeDirectionError,
     assert_direction_supported,
 )
 from graflo.onto import DBType
@@ -120,9 +119,9 @@ def _vertex_identity_value(
 
     Delegates to :meth:`Connection.vertex_address` so a backend that composes
     its vertex id from several fields (NebulaGraph) is addressed the way it
-    stores things, rather than by the first identity field alone. The
+    stores things, rather than by the first identity property alone. The
     ``_key`` / ``id`` / ``_id`` fallbacks stay for docs that carry a native id
-    but none of the declared identity fields.
+    but none of the declared identity properties.
     """
     vertex = schema.core_schema.vertex_config[vertex_type]
     address = conn.vertex_address(doc, vertex.identity)
@@ -244,7 +243,7 @@ def _bfs_neighbors(
     if guard is not None and not _admitted_docs(
         guard,
         _hydrate_far_endpoints(
-            conn, db_aware, schema, anchor_type, [anchor_id], deadline, constrained=True
+            conn, db_aware, schema, anchor_type, [anchor_id], deadline
         ),
     ):
         return container
@@ -341,7 +340,6 @@ def _bfs_neighbors(
                     far_type,
                     far_ids,
                     deadline,
-                    constrained=guard is not None,
                 )
                 if guard is not None:
                     docs = _admitted_docs(guard, docs)
@@ -414,7 +412,7 @@ def _anchor_side(
     return None
 
 
-def check_anchor_fields(
+def check_anchor_properties(
     schema: Schema, db_aware: Any, vertex_type: str, fields: Iterable[str]
 ) -> None:
     """Refuse an anchor key that names a property *vertex_type* does not declare.
@@ -429,7 +427,7 @@ def check_anchor_fields(
     """
     vertex = schema.core_schema.vertex_config[vertex_type]
     declared = set(vertex.property_names) | set(
-        db_aware.vertex_config.identity_fields(vertex_type)
+        db_aware.vertex_config.identity_properties(vertex_type)
     )
     for field in fields:
         if field not in declared:
@@ -453,18 +451,18 @@ def _resolve_anchor_id(
     mapping of declared properties is matched and the first hit addressed.
     ``Connection.graph_neighbors`` only ever passes the former.
     """
-    identity_fields = list(schema.core_schema.vertex_config[anchor_type].identity)
+    identity_properties = list(schema.core_schema.vertex_config[anchor_type].identity)
     if not isinstance(anchor_key, dict):
-        if len(identity_fields) == 1:
+        if len(identity_properties) == 1:
             # A bare value is the one identity value: addressed as a backend
             # addresses a document holding it.
             return conn.vertex_address(
-                {identity_fields[0]: anchor_key}, identity_fields
+                {identity_properties[0]: anchor_key}, identity_properties
             )
         return str(anchor_key)
-    check_anchor_fields(schema, db_aware, anchor_type, anchor_key)
-    if identity_fields and set(anchor_key) == set(identity_fields):
-        return conn.vertex_address(anchor_key, identity_fields)
+    check_anchor_properties(schema, db_aware, anchor_type, anchor_key)
+    if identity_properties and set(anchor_key) == set(identity_properties):
+        return conn.vertex_address(anchor_key, identity_properties)
     storage = db_aware.vertex_config.vertex_dbname(anchor_type)
     leaves = [
         {"field": field, "cmp_operator": "==", "value": value}
@@ -495,42 +493,30 @@ def _fetch_edge_rows(
     ``native_inverse_type`` and the edge's undirectedness travel with the
     request: a backend whose reverse reachability is fixed at schema time
     answers an inbound read from them, and every other backend ignores them.
-    The read is given what is left of *deadline*.
+    The read is given what is left of *deadline*. A failed read raises, as
+    does a direction the backend cannot follow: a walk never answers with
+    less than it read.
     """
     timed = (deadline or Deadline(None)).kwargs()
     edge_storage = edge_query_name(db_aware, edge, conn.flavor)
     anchor_storage = db_aware.vertex_config.vertex_dbname(anchor_type)
     far_type = _far_endpoint(edge.edge_id, anchor_type)
     far_storage = db_aware.vertex_config.vertex_dbname(far_type)
-    try:
-        return list(
-            conn.fetch_edges(
-                anchor_storage,
-                anchor_id,
-                edge_type=edge_storage,
-                to_type=far_storage,
-                filters=filters,
-                limit=remaining,
-                direction=direction,
-                native_inverse_type=native_inverse_type,
-                edge_is_undirected=not edge.directed,
-                **timed,
-            )
-            or []
-        )
-    except (NotImplementedError, UnsupportedEdgeDirectionError, QueryTimeoutError):
-        # A direction the backend cannot follow is a refusal, not a miss, and a
-        # read the database stopped is not an empty one: swallowing either
-        # would return the part of the neighbourhood that the module exists to
-        # never silently drop.
-        raise
-    except Exception:
-        logger.exception(
-            "graph_neighbors: fetch_edges failed for %s anchored at %s",
-            edge.edge_id,
+    return list(
+        conn.fetch_edges(
+            anchor_storage,
             anchor_id,
+            edge_type=edge_storage,
+            to_type=far_storage,
+            filters=filters,
+            limit=remaining,
+            direction=direction,
+            native_inverse_type=native_inverse_type,
+            edge_is_undirected=not edge.directed,
+            **timed,
         )
-        return []
+        or []
+    )
 
 
 #: Keys under which each backend's ``fetch_edges`` reports the two endpoints of
@@ -551,11 +537,18 @@ _reported_unresolved: set[tuple[str, ...]] = set()
 
 
 def _strip_collection(value: Any) -> str | None:
-    """``collection/key`` -> ``key``; anything else stringified."""
+    """An ArangoDB ``collection/key`` handle -> ``key``.
+
+    Only a handle is split: a key or an address may itself hold ``/`` (an IRI).
+    """
     if value is None:
         return None
     text = str(value)
     return text.split("/", 1)[1] if "/" in text else text
+
+
+def _as_text(value: Any) -> str | None:
+    return None if value is None else str(value)
 
 
 def normalize_edge_row(
@@ -584,8 +577,9 @@ def normalize_edge_row(
     source = target = None
     if keys is not None:
         source_key, target_key = keys
-        source = _strip_collection(properties.pop(source_key, None))
-        target = _strip_collection(properties.pop(target_key, None))
+        read = _strip_collection if flavor is DBType.ARANGO else _as_text
+        source = read(properties.pop(source_key, None))
+        target = read(properties.pop(target_key, None))
     if source is None and target is None and row:
         # Neither endpoint resolved, so the caller will drop this row from the
         # neighbourhood. Silent loss reads as "no such neighbour", which is
@@ -607,7 +601,7 @@ def _first_present(doc: dict[str, Any], keys: tuple[str, ...]) -> str | None:
     for key in keys:
         value = doc.get(key)
         if value is not None:
-            return _strip_collection(value)
+            return _strip_collection(value) if key == "_id" else str(value)
     return None
 
 
@@ -631,29 +625,17 @@ def _hydrate_far_endpoints(
     far_type: str,
     ids: list[str],
     deadline: Deadline | None = None,
-    *,
-    constrained: bool = False,
 ) -> list[dict[str, Any]]:
     """Fetch the vertex documents for already-normalized far-endpoint *ids*.
 
-    A failed read is logged and answered as empty, unless *constrained* (a
-    guarded walk): then it raises, since a guarded read that failed is not an
-    empty one.
+    A failed read raises: a read that failed is not an empty one.
     """
     if not ids:
         return []
 
     storage = db_aware.vertex_config.vertex_dbname(far_type)
-    identity_fields = db_aware.vertex_config.identity_fields(far_type)
-    if not identity_fields:
+    identity_properties = db_aware.vertex_config.identity_properties(far_type)
+    if not identity_properties:
         return []
     timed = (deadline or Deadline(None)).kwargs()
-    try:
-        return conn.fetch_vertices_at(storage, identity_fields, ids, **timed)
-    except QueryTimeoutError:
-        raise
-    except Exception:
-        if constrained:
-            raise
-        logger.exception("graph_neighbors: hydrating %s endpoints failed", far_type)
-        return []
+    return conn.fetch_vertices_at(storage, identity_properties, ids, **timed)

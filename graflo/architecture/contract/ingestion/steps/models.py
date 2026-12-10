@@ -19,7 +19,9 @@ from graflo.architecture.graph_types.edge_derivation import (
     EdgeDerivation,
     EndpointSelector,
 )
-from graflo.architecture.schema.vertex import VertexName
+from graflo.architecture.graph_types.index_config import Weight
+from graflo.architecture.schema.edge import _normalize_direct_item
+from graflo.architecture.schema.vertex import Property, VertexName
 from graflo.onto import EndpointAmbiguityPolicy
 
 from .normalize import normalize_actor_step
@@ -53,13 +55,15 @@ class VertexExtractionOptionsConfig(ConfigBaseModel):
     keep_fields: list[str] | None = PydanticField(
         default=None, description="Optional list of fields to keep"
     )
-    extraction_scope: Literal["full", "mapped_only"] = PydanticField(
-        default="full",
+    extraction_scope: Literal["full", "mapped_only"] | None = PydanticField(
+        default=None,
         description=(
-            "Field extraction policy. full (default) includes passthrough for remaining "
+            "Field extraction policy. full includes passthrough for remaining "
             "schema properties from the merged observation "
-            "(doc + same-location transform buffer), while mapped_only limits extraction "
-            "to explicit field mappings declared in from."
+            "(doc + same-location transform buffer); mapped_only limits extraction "
+            "to explicit field mappings declared in from. Unset: mapped_only for a "
+            "step whose from names an identity or lookup-key field and that is not "
+            "the first non-lookup vertex step of its level, full otherwise."
         ),
     )
     role: str | None = PydanticField(
@@ -258,6 +262,42 @@ class TransformActorConfig(ConfigBaseModel):
         for group in kwargs["output_groups"]:
             written.update(group)
         return frozenset(written) or None
+
+    def fields_read(
+        self, transforms: Mapping[str, ProtoTransform]
+    ) -> frozenset[str] | None:
+        """The record fields this step reads; ``None`` when it may read any.
+
+        Resolved as :meth:`fields_written` is, plus the ``when`` guard's field.
+        Any: a call reading the whole record (no declared input), a key-target
+        call selecting all or excluded keys, and a ``use`` naming no entry.
+        """
+        guard = {self.when.field} if self.when is not None else set()
+        if self.rename is not None:
+            return frozenset(self.rename) | guard
+        call = self.call
+        if call is None:
+            return None
+        named = transforms.get(call.use) if call.use is not None else None
+        if call.use is not None and named is None:
+            return None
+        kwargs = call.transform_kwargs(named)
+        if kwargs["target"] == "keys":
+            keys = kwargs.get("keys")
+            if keys is None or keys.mode != "include":
+                return None
+            return frozenset(keys.names) | guard
+        input_fields, _, _ = effective_io(
+            input=kwargs["input"],
+            output=kwargs["output"],
+            input_groups=kwargs["input_groups"],
+            output_groups=kwargs["output_groups"],
+            dress=kwargs["dress"],
+        )
+        read = set(input_fields)
+        for group in kwargs["input_groups"]:
+            read.update(group)
+        return frozenset(read | guard) if read else None
 
     def renames_keys(self, transforms: Mapping[str, ProtoTransform]) -> bool:
         """Whether this step is a key-target call: it renames keys, never values.
@@ -606,7 +646,7 @@ class EdgeEndpointMatchOptionsConfig(ConfigBaseModel):
     identity instead lets an edge-only source reference endpoints by a business
     key. The choice is per endpoint, so source and target may differ.
 
-    An endpoint filled by a ``vertex_router`` role takes rows of several
+    An endpoint filled by a ``vertex_router`` role takes records of several
     classes, which need not share a secondary identity. The per-class form,
     ``{Class: selector}``, names one per class; a class it does not name is
     matched on its primary identity.
@@ -806,7 +846,7 @@ class EdgeActorConfig(EdgeEndpointMatchOptionsConfig):
 
     **Multi-link mode** (``links`` list): declare a list of :class:`EdgeLinkConfig` items.
     Each item emits one edge intent per document, allowing a single pipeline step to produce
-    multiple relationship types from one flat row.  Mutually exclusive with all top-level
+    multiple relationship types from one flat record.  Mutually exclusive with all top-level
     source/target fields.
     """
 
@@ -859,7 +899,7 @@ class EdgeActorConfig(EdgeEndpointMatchOptionsConfig):
         description=(
             "Multi-intent list. When set, each item emits one edge intent per document. "
             "Mutually exclusive with all top-level source/target/role fields. "
-            "Use when a single flat row encodes multiple relationships."
+            "Use when a single flat record encodes multiple relationships."
         ),
     )
     relation_map: dict[str, str] | None = PydanticField(
@@ -936,14 +976,21 @@ class EdgeActorConfig(EdgeEndpointMatchOptionsConfig):
         default=None,
         description="Ingestion: require this segment on both source and target locations.",
     )
-    properties: list[Any] = PydanticField(
+    properties: list[Property] = PydanticField(
         default_factory=list,
         description="Edge properties merged into schema Edge (same forms as Edge.properties).",
     )
-    vertex_weights: list[Any] = PydanticField(
+    vertex_weights: list[Weight] = PydanticField(
         default_factory=list,
         description="Vertex-derived weight rules registered in EdgeDerivationRegistry.",
     )
+
+    @field_validator("properties", mode="before")
+    @classmethod
+    def _properties_as_fields(cls, v: Any) -> Any:
+        if not isinstance(v, list):
+            return v
+        return [_normalize_direct_item(item) for item in v]
 
     @staticmethod
     def _canonicalize_slot_key(
@@ -1152,7 +1199,7 @@ class VertexRouterActorConfig(VertexExtractionOptionsConfig):
             "The classes the router may produce: a value that resolves, after "
             "type_map, to any other class is skipped. Unset, the router may "
             "produce any class the schema declares. type_map_only restricts the "
-            "raw values instead; with both set a row must pass both. A set, kept "
+            "raw values instead; with both set a record must pass both. A set, kept "
             "sorted."
         ),
     )
@@ -1161,7 +1208,7 @@ class VertexRouterActorConfig(VertexExtractionOptionsConfig):
         description=(
             "Routed documents used to locate existing vertices for edge endpoints "
             "but never written -- the router counterpart of a vertex step's "
-            "lookup_only. True covers every class the router sends a row to; a "
+            "lookup_only. True covers every class the router sends a record to; a "
             "list covers only those classes, and the rest are written as usual."
         ),
     )
@@ -1169,7 +1216,7 @@ class VertexRouterActorConfig(VertexExtractionOptionsConfig):
     find: dict[VertexName, str] | None = PydanticField(
         default=None,
         description=(
-            "Per class, the name of a secondary identity: rows routed to that "
+            "Per class, the name of a secondary identity: records routed to that "
             "class are written onto the existing vertex found by that identity, "
             "never creating one -- the router counterpart of a vertex step's "
             "find. With lookup_only covering the class they are a reference by "
@@ -1178,13 +1225,13 @@ class VertexRouterActorConfig(VertexExtractionOptionsConfig):
     )
 
     def looks_up(self, vertex: VertexName) -> bool:
-        """Whether rows routed to *vertex* are only looked up, never written."""
+        """Whether records routed to *vertex* are only looked up, never written."""
         if isinstance(self.lookup_only, list):
             return vertex in self.lookup_only
         return self.lookup_only
 
     def find_for(self, vertex: VertexName) -> str | None:
-        """The secondary identity rows routed to *vertex* are found by, if any."""
+        """The secondary identity records routed to *vertex* are found by, if any."""
         return (self.find or {}).get(vertex)
 
     def admits(self, vertex: VertexName) -> bool:

@@ -7,7 +7,7 @@ partitions read left to right:
 * ``members`` -- which types become the merged type: left members, the merged
   type, right members. A member a vocabulary joins, rather than one the
   equivalence names, has a dashed edge.
-* ``attributes`` -- where each member attribute lands on the merged type: a
+* ``properties`` -- where each member property lands on the merged type: a
   dark edge for a declared equivalence, a blue one for a vocabulary rename, a
   thin grey one for a name kept as it is, a dotted one for a mapping a later
   declaration overrode.
@@ -18,7 +18,7 @@ partitions read left to right:
 * ``lookups`` -- each member's own key, kept on the merged type as a lookup;
   the edge is labelled with the key space.
 
-Attributes and raw fields are small nodes inside a box named after their type
+Properties and raw fields are small nodes inside a box named after their type
 or resource; boxes are filled by side. A figure carries no title, legend or
 note, so it can be embedded anywhere: :func:`plot_equivalences` writes what
 they would say -- the declaration, the identity in words, the findings, a
@@ -53,8 +53,8 @@ from graflo.architecture.evolution.preview_identity import (
 from graflo.plot.render import draw, sanitize_id, to_dot
 
 #: What an equivalence is drawn as, one figure each.
-View = Literal["members", "attributes", "identity", "lookups"]
-VIEWS: tuple[View, ...] = ("members", "attributes", "identity", "lookups")
+View = Literal["members", "properties", "identity", "lookups"]
+VIEWS: tuple[View, ...] = ("members", "properties", "identity", "lookups")
 
 #: Version of the ``index.json`` layout :func:`plot_equivalences` writes.
 INDEX_VERSION = 2
@@ -87,8 +87,8 @@ CAPTION: dict[View, str] = {
         "Members. The types that become the merged type; a dashed edge marks a "
         "member a vocabulary joins rather than one the equivalence names."
     ),
-    "attributes": (
-        "Attributes. Where each member attribute lands on the merged type: dark, "
+    "properties": (
+        "Properties. Where each member property lands on the merged type: dark, "
         "a declared equivalence; blue, a vocabulary rename; thin grey, the name "
         "kept as it is; dotted, a mapping a later declaration overrode."
     ),
@@ -248,7 +248,7 @@ def _attributes(preview: MergePreview, cluster: PreviewCluster) -> _Figure | Non
     if not edges:
         return None
     fig = _new_figure()
-    # Merged attributes first, so the merged box lists them in schema order.
+    # Merged properties first, so the merged box lists them in schema order.
     for edge in edges:
         _attribute(fig, nodes, edge.target)
     for edge in edges:
@@ -267,13 +267,13 @@ def _attributes(preview: MergePreview, cluster: PreviewCluster) -> _Figure | Non
     return fig
 
 
-def _own_name(preview: MergePreview, owner: str, merged_attribute: str) -> str | None:
-    """The attribute of *owner* that lands on *merged_attribute*, if any."""
+def _own_name(preview: MergePreview, owner: str, merged_property: str) -> str | None:
+    """The property of *owner* that lands on *merged_property*, if any."""
     return next(
         (
             e.source.rsplit(".", 1)[-1]
             for e in preview.edges
-            if e.target == merged_attribute and e.source.startswith(owner + ".")
+            if e.target == merged_property and e.source.startswith(owner + ".")
         ),
         None,
     )
@@ -289,7 +289,10 @@ def _identity(preview: MergePreview, cluster: PreviewCluster) -> _Figure | None:
 
     branch_node: dict[str, str] = {}
     derive_node: dict[str, str] = {}
-    for branch in (*identity.derive, *identity.branches):
+    # A derived key that is a whole branch is drawn as that branch.
+    whole = {b.id for b in identity.branches if b.kind == "derived"}
+    drawn = [d for d in identity.derive if d.id not in whole]
+    for branch in (*drawn, *identity.branches):
         node = fig.node(
             f"{cluster.id}#branch:{branch.position}:{branch.id}",
             _branch_label(branch),
@@ -325,7 +328,7 @@ def _identity(preview: MergePreview, cluster: PreviewCluster) -> _Figure | None:
         label = f"{member}: {edge.label}" if member else edge.label
         fig.edge(tail, head, "source", label=_plain(label))
 
-    # Property branches read member attributes; a derived attribute feeds the
+    # Property branches read member properties; a derived key feeds the
     # property branch keying on it.
     for branch in identity.branches:
         if branch.kind != "raw":
@@ -352,10 +355,10 @@ def _identity(preview: MergePreview, cluster: PreviewCluster) -> _Figure | None:
                 tail = _attribute(fig, nodes, source_id)
                 fig.edge(tail, branch_node[branch.id], "source")
 
-    # Branches into the key: the digest of a funnel, or the attribute itself.
+    # Branches into the key: the digest of a funnel, or the property itself.
     keys: list[tuple[PreviewBranch, list[str]]] = []
-    if identity.digest_field is not None:
-        keys = [(b, [identity.digest_field]) for b in identity.branches]
+    if identity.digest_property is not None:
+        keys = [(b, [identity.digest_property]) for b in identity.branches]
     else:
         keys = [(b, b.fields) for b in identity.branches]
     for branch, names in keys:
@@ -427,7 +430,7 @@ def _lookups(preview: MergePreview, cluster: PreviewCluster) -> _Figure | None:
 
 _BUILDERS = {
     "members": _members,
-    "attributes": _attributes,
+    "properties": _attributes,
     "identity": _identity,
     "lookups": _lookups,
 }
@@ -447,7 +450,7 @@ def build_equivalence_view(
     """One view of one equivalence as a networkx graph, or ``None`` when it shows nothing.
 
     Every node carries the preview id it stands for as ``preview_id``, and
-    every edge its style as ``kind``. The ``boxes`` graph attribute maps a
+    every edge its style as ``kind``. The ``boxes`` graph property maps a
     box id to ``(label, side, [node, ...])``; ``ranks`` lists node groups,
     each drawn as one column in the order given, first on top.
 
@@ -777,7 +780,7 @@ def _identity_text(cluster: PreviewCluster) -> str | None:
         text = (
             f"Keyed by a funnel: a record tries {len(identity.branches)} branches "
             f"in order and the first it completes is digested into "
-            f"`{identity.digest_field}`."
+            f"`{identity.digest_property}`."
         )
     else:
         text = f"Keyed by `{', '.join(identity.branches[0].fields)}`."

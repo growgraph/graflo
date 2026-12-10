@@ -47,7 +47,7 @@ graflo schema-to-shacl manifest.yaml --base-iri https://example.org/hr/ -o shape
 
 Edge properties, edge identities, undirected and indirect edges have no OWL
 construct; they travel in the `gf:edgeExtension` annotation. The shapes give each
-vertex type a `sh:NodeShape`: identity fields exactly once, other single-valued
+vertex type a `sh:NodeShape`: identity properties exactly once, other single-valued
 fields at most once, and each edge's target class.
 
 IRIs: `semantics.iri` when set; otherwise `--base-iri`, else
@@ -66,10 +66,10 @@ Experimental: written against Ossie `0.3.0.dev0`, which is not released. The
 directory holds `<name>.ontology.yaml` and, when a resource is bound to a SQL
 table, `<name>.semantic_model.yaml` and `<name>.mapping.yaml`.
 
-- A vertex becomes an `EntityType` identified by its identity fields.
+- A vertex becomes an `EntityType` identified by its identity properties.
 - An edge without properties becomes a relationship of its source.
 - An edge with properties or identities becomes an `EntityType` identified by
-  its two ends and its identity attributes.
+  its two ends and its identity properties.
 
 `losses.md` lists what Ossie cannot express, for example:
 

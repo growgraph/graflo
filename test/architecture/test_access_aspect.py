@@ -1,4 +1,4 @@
-"""The access aspect and the generic fields it rests on: reserved fields, union merge."""
+"""The access aspect and the generic fields it rests on: reserved properties, union merge."""
 
 from __future__ import annotations
 
@@ -22,13 +22,17 @@ from graflo.architecture.query import (
     NeighborQuery,
     NodeQuery,
     QueryCaps,
-    ReservedFieldError,
+    ReservedPropertyError,
 )
 from graflo.architecture.refusal import OpRefusal
 from graflo.architecture.schema.context.element_text import iter_elements
 from graflo.architecture.schema.context.instance_shape import instance_json_schema
 from graflo.architecture.schema.context.type_sheet import render_type_sheet
-from graflo.architecture.schema.vertex import Field, FieldMergeConflict, merge_fields
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertyMergeConflict,
+    merge_properties,
+)
 from graflo.rdf import ManifestRdfDeserializer, ManifestRdfSerializer
 
 BASE_URI = "https://example.org/support/"
@@ -84,7 +88,7 @@ def _lifted(**spec: Any) -> GraphManifest:
     return lifted
 
 
-def _field(manifest: GraphManifest, vertex: str, name: str) -> Field:
+def _property(manifest: GraphManifest, vertex: str, name: str) -> Property:
     schema = manifest.require_schema()
     return next(
         f for f in schema.core_schema.vertex_config.properties(vertex) if f.name == name
@@ -105,8 +109,8 @@ def test_the_lift_adds_a_reserved_label_with_its_merge_mode() -> None:
         access_edges={"about": "replace"},
     )
 
-    ticket = _field(lifted, "Ticket", ACCESS_ZONES)
-    alias = _field(lifted, "Alias", ACCESS_ZONES)
+    ticket = _property(lifted, "Ticket", ACCESS_ZONES)
+    alias = _property(lifted, "Alias", ACCESS_ZONES)
     edge = next(iter(lifted.require_schema().core_schema.edge_config.values()))
     edge_zones = next(f for f in edge.properties if f.name == ACCESS_ZONES)
 
@@ -160,8 +164,8 @@ def test_access_labels_the_types_provenance_mints_in_the_same_lift() -> None:
     lifted = apply_evolution(manifest, ops)
     lifted.finish_init()
 
-    assert _field(lifted, "SourceRecord", ACCESS_ZONES).merge == "replace"
-    assert _field(lifted, "Agent", ACCESS_ZONES).merge == "replace"
+    assert _property(lifted, "SourceRecord", ACCESS_ZONES).merge == "replace"
+    assert _property(lifted, "Agent", ACCESS_ZONES).merge == "replace"
     derived = next(
         edge
         for edge in lifted.require_schema().core_schema.edge_config.values()
@@ -184,7 +188,7 @@ def test_naming_the_aspect_labels_every_type_and_edge() -> None:
 
     core = lifted.require_schema().core_schema
     for name in core.vertex_config.vertex_set:
-        zones = _field(lifted, name, ACCESS_ZONES)
+        zones = _property(lifted, name, ACCESS_ZONES)
         assert zones.reserved and zones.merge == "replace"
     for edge in core.edge_config.values():
         zones = next(f for f in edge.properties if f.name == ACCESS_ZONES)
@@ -264,7 +268,7 @@ def test_zones_declared_with_another_merge_mode_are_refused() -> None:
         plan_lift(lifted, LiftSpec(access_for={"Alias": "union"}), aspects=["access"])
 
 
-# -- reserved fields stay out of what a model sees ------------------------------
+# -- reserved properties stay out of what a model sees ------------------------------
 
 
 def test_a_reserved_field_is_left_out_of_every_model_facing_view() -> None:
@@ -278,7 +282,7 @@ def test_a_reserved_field_is_left_out_of_every_model_facing_view() -> None:
     assert schema.reserved_fields() == {ACCESS_ZONES}
 
 
-# -- reserved fields cannot be queried ------------------------------------------
+# -- reserved properties cannot be queried ------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -298,7 +302,7 @@ def test_a_reserved_field_is_left_out_of_every_model_facing_view() -> None:
     ],
 )
 def test_a_query_naming_a_reserved_field_is_refused(query) -> None:
-    with pytest.raises(ReservedFieldError) as raised:
+    with pytest.raises(ReservedPropertyError) as raised:
         query.refuse_reserved({ACCESS_ZONES})
 
     assert ACCESS_ZONES not in str(raised.value)
@@ -321,22 +325,22 @@ def test_an_omitted_projection_is_narrowed_to_the_allow_list() -> None:
 
 def test_union_needs_a_list_field() -> None:
     with pytest.raises(ValueError, match="needs type LIST"):
-        Field(name="x", type="INT", merge="union")
+        Property(name="x", type="INT", merge="union")
 
 
 def test_default_flags_are_left_out_of_a_dump() -> None:
-    assert Field(name="tags").to_dict() == {"name": "tags"}
-    dumped = Field(
+    assert Property(name="tags").to_dict() == {"name": "tags"}
+    dumped = Property(
         name="z", type="LIST", item_type="INT", reserved=True, merge="union"
     ).to_dict()
     assert dumped["reserved"] is True and dumped["merge"] == "union"
 
 
 def test_a_fold_refuses_a_reserved_field_meeting_a_readable_one() -> None:
-    with pytest.raises(FieldMergeConflict, match="reserved"):
-        merge_fields(
-            Field(name="z", type="LIST", item_type="INT", reserved=True),
-            Field(name="z", type="LIST", item_type="INT"),
+    with pytest.raises(PropertyMergeConflict, match="reserved"):
+        merge_properties(
+            Property(name="z", type="LIST", item_type="INT", reserved=True),
+            Property(name="z", type="LIST", item_type="INT"),
             owner="vertex 'Ticket'",
         )
 
@@ -347,6 +351,6 @@ def test_the_flags_round_trip_through_rdf() -> None:
     turtle = ManifestRdfSerializer(include_ontology=False).to_turtle(lifted, BASE_URI)
     restored = ManifestRdfDeserializer().from_turtle(turtle, BASE_URI.rstrip("/"))
     restored.finish_init()
-    zones = _field(restored, "Alias", ACCESS_ZONES)
+    zones = _property(restored, "Alias", ACCESS_ZONES)
 
     assert zones.reserved and zones.merge == "union"

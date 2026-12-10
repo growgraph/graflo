@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>GraFlo Ontology (v1.13.0)</title>
+  <title>GraFlo Ontology (v2.0.0)</title>
   <link rel="stylesheet" href="graph-view.css" />
 </head>
 <body class="embed">
@@ -136,13 +136,6 @@
             "target": "https://ontology.growgraph.dev/graflo/GrafloArtifact"
         },
         {
-            "id": "sub:https://ontology.growgraph.dev/graflo/Field->https://ontology.growgraph.dev/graflo/GrafloArtifact",
-            "kind": "subClassOf",
-            "label": "subClassOf",
-            "source": "https://ontology.growgraph.dev/graflo/Field",
-            "target": "https://ontology.growgraph.dev/graflo/GrafloArtifact"
-        },
-        {
             "id": "sub:https://ontology.growgraph.dev/graflo/FileConnector->https://ontology.growgraph.dev/graflo/BoundConnector",
             "kind": "subClassOf",
             "label": "subClassOf",
@@ -231,6 +224,13 @@
             "kind": "subClassOf",
             "label": "subClassOf",
             "source": "https://ontology.growgraph.dev/graflo/NamingConvention",
+            "target": "https://ontology.growgraph.dev/graflo/GrafloArtifact"
+        },
+        {
+            "id": "sub:https://ontology.growgraph.dev/graflo/Property->https://ontology.growgraph.dev/graflo/GrafloArtifact",
+            "kind": "subClassOf",
+            "label": "subClassOf",
+            "source": "https://ontology.growgraph.dev/graflo/Property",
             "target": "https://ontology.growgraph.dev/graflo/GrafloArtifact"
         },
         {
@@ -458,27 +458,6 @@
             "target": "https://ontology.growgraph.dev/graflo/Index"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/fieldMatch",
-            "kind": "objectProperty",
-            "label": "fieldMatch",
-            "source": "https://ontology.growgraph.dev/graflo/Field",
-            "target": "https://ontology.growgraph.dev/graflo/FieldMatch"
-        },
-        {
-            "id": "prop:https://ontology.growgraph.dev/graflo/fieldType",
-            "kind": "objectProperty",
-            "label": "fieldType",
-            "source": "https://ontology.growgraph.dev/graflo/Field",
-            "target": "https://ontology.growgraph.dev/graflo/FieldType"
-        },
-        {
-            "id": "prop:https://ontology.growgraph.dev/graflo/itemType",
-            "kind": "objectProperty",
-            "label": "itemType",
-            "source": "https://ontology.growgraph.dev/graflo/Field",
-            "target": "https://ontology.growgraph.dev/graflo/FieldType"
-        },
-        {
             "id": "prop:https://ontology.growgraph.dev/graflo/hasBindings",
             "kind": "objectProperty",
             "label": "hasBindings",
@@ -570,6 +549,27 @@
             "target": "https://ontology.growgraph.dev/graflo/NameCase"
         },
         {
+            "id": "prop:https://ontology.growgraph.dev/graflo/propertyMatch",
+            "kind": "objectProperty",
+            "label": "propertyMatch",
+            "source": "https://ontology.growgraph.dev/graflo/Property",
+            "target": "https://ontology.growgraph.dev/graflo/PropertyMatch"
+        },
+        {
+            "id": "prop:https://ontology.growgraph.dev/graflo/itemType",
+            "kind": "objectProperty",
+            "label": "itemType",
+            "source": "https://ontology.growgraph.dev/graflo/Property",
+            "target": "https://ontology.growgraph.dev/graflo/PropertyType"
+        },
+        {
+            "id": "prop:https://ontology.growgraph.dev/graflo/propertyType",
+            "kind": "objectProperty",
+            "label": "propertyType",
+            "source": "https://ontology.growgraph.dev/graflo/Property",
+            "target": "https://ontology.growgraph.dev/graflo/PropertyType"
+        },
+        {
             "id": "prop:https://ontology.growgraph.dev/graflo/hasDress",
             "kind": "objectProperty",
             "label": "hasDress",
@@ -647,13 +647,6 @@
             "target": "https://ontology.growgraph.dev/graflo/ProtoTransform"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasField",
-            "kind": "objectProperty",
-            "label": "hasField",
-            "source": "https://ontology.growgraph.dev/graflo/Vertex",
-            "target": "https://ontology.growgraph.dev/graflo/Field"
-        },
-        {
             "id": "prop:https://ontology.growgraph.dev/graflo/hasHashIdentity",
             "kind": "objectProperty",
             "label": "hasHashIdentity",
@@ -673,6 +666,13 @@
             "label": "hasIdentityFunnel",
             "source": "https://ontology.growgraph.dev/graflo/Vertex",
             "target": "https://ontology.growgraph.dev/graflo/IdentityFunnel"
+        },
+        {
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasProperty",
+            "kind": "objectProperty",
+            "label": "hasProperty",
+            "source": "https://ontology.growgraph.dev/graflo/Vertex",
+            "target": "https://ontology.growgraph.dev/graflo/Property"
         },
         {
             "id": "prop:https://ontology.growgraph.dev/graflo/hasSecondaryIdentity",
@@ -1074,113 +1074,6 @@
             "local": "EdgePhysicalSpec"
         },
         {
-            "comment": "Manifest-facing field item used in vertex.properties and edge.properties.",
-            "datatypeProperties": [
-                {
-                    "label": "derivedForm",
-                    "range": "string"
-                },
-                {
-                    "label": "derivedSource",
-                    "range": "string"
-                },
-                {
-                    "label": "fieldMergeMode",
-                    "range": "string"
-                },
-                {
-                    "label": "fieldReserved",
-                    "range": "boolean"
-                },
-                {
-                    "label": "fieldSetBy",
-                    "range": "string"
-                }
-            ],
-            "group": "schema",
-            "id": "https://ontology.growgraph.dev/graflo/Field",
-            "kind": "gf",
-            "label": "Field",
-            "local": "Field"
-        },
-        {
-            "comment": "How a stated value of a field is compared with a stored one: its normalizer, how it splits into parts, and whether a difference is a conflict. Structure only, never meaning.",
-            "datatypeProperties": [
-                {
-                    "label": "matchElide",
-                    "range": "boolean"
-                },
-                {
-                    "label": "matchExclusive",
-                    "range": "boolean"
-                },
-                {
-                    "label": "matchNormalizer",
-                    "range": "string"
-                },
-                {
-                    "label": "matchOrder",
-                    "range": "string"
-                },
-                {
-                    "label": "matchSplit",
-                    "range": "string"
-                }
-            ],
-            "group": "schema",
-            "id": "https://ontology.growgraph.dev/graflo/FieldMatch",
-            "kind": "gf",
-            "label": "FieldMatch",
-            "local": "FieldMatch"
-        },
-        {
-            "comment": null,
-            "datatypeProperties": [],
-            "enumValues": [
-                {
-                    "label": "BOOL",
-                    "value": "BOOL"
-                },
-                {
-                    "label": "DATETIME",
-                    "value": "DATETIME"
-                },
-                {
-                    "label": "DOUBLE",
-                    "value": "DOUBLE"
-                },
-                {
-                    "label": "FLOAT",
-                    "value": "FLOAT"
-                },
-                {
-                    "label": "INT",
-                    "value": "INT"
-                },
-                {
-                    "label": "LIST",
-                    "value": "LIST"
-                },
-                {
-                    "label": "STRING",
-                    "value": "STRING"
-                },
-                {
-                    "label": "UINT",
-                    "value": "UINT"
-                },
-                {
-                    "label": "UUID",
-                    "value": "UUID"
-                }
-            ],
-            "group": "schema",
-            "id": "https://ontology.growgraph.dev/graflo/FieldType",
-            "kind": "enum",
-            "label": "FieldType",
-            "local": "FieldType"
-        },
-        {
             "comment": null,
             "datatypeProperties": [],
             "group": "bindings",
@@ -1274,11 +1167,11 @@
                     "range": "boolean"
                 },
                 {
-                    "label": "indexField",
+                    "label": "indexName",
                     "range": "string"
                 },
                 {
-                    "label": "indexName",
+                    "label": "indexProperty",
                     "range": "string"
                 },
                 {
@@ -1421,6 +1314,113 @@
             "kind": "gf",
             "label": "NamingConvention",
             "local": "NamingConvention"
+        },
+        {
+            "comment": "A typed value declared on a vertex or edge type: an item of vertex.properties or edge.properties.",
+            "datatypeProperties": [
+                {
+                    "label": "derivedForm",
+                    "range": "string"
+                },
+                {
+                    "label": "derivedSource",
+                    "range": "string"
+                },
+                {
+                    "label": "propertyMergeMode",
+                    "range": "string"
+                },
+                {
+                    "label": "propertyReserved",
+                    "range": "boolean"
+                },
+                {
+                    "label": "propertySetBy",
+                    "range": "string"
+                }
+            ],
+            "group": "schema",
+            "id": "https://ontology.growgraph.dev/graflo/Property",
+            "kind": "gf",
+            "label": "Property",
+            "local": "Property"
+        },
+        {
+            "comment": "How a stated value of a property is compared with a stored one: its normalizer, how it splits into parts, and whether a difference is a conflict. Structure only, never meaning.",
+            "datatypeProperties": [
+                {
+                    "label": "matchElide",
+                    "range": "boolean"
+                },
+                {
+                    "label": "matchExclusive",
+                    "range": "boolean"
+                },
+                {
+                    "label": "matchNormalizer",
+                    "range": "string"
+                },
+                {
+                    "label": "matchOrder",
+                    "range": "string"
+                },
+                {
+                    "label": "matchSplit",
+                    "range": "string"
+                }
+            ],
+            "group": "schema",
+            "id": "https://ontology.growgraph.dev/graflo/PropertyMatch",
+            "kind": "gf",
+            "label": "PropertyMatch",
+            "local": "PropertyMatch"
+        },
+        {
+            "comment": null,
+            "datatypeProperties": [],
+            "enumValues": [
+                {
+                    "label": "BOOL",
+                    "value": "BOOL"
+                },
+                {
+                    "label": "DATETIME",
+                    "value": "DATETIME"
+                },
+                {
+                    "label": "DOUBLE",
+                    "value": "DOUBLE"
+                },
+                {
+                    "label": "FLOAT",
+                    "value": "FLOAT"
+                },
+                {
+                    "label": "INT",
+                    "value": "INT"
+                },
+                {
+                    "label": "LIST",
+                    "value": "LIST"
+                },
+                {
+                    "label": "STRING",
+                    "value": "STRING"
+                },
+                {
+                    "label": "UINT",
+                    "value": "UINT"
+                },
+                {
+                    "label": "UUID",
+                    "value": "UUID"
+                }
+            ],
+            "group": "schema",
+            "id": "https://ontology.growgraph.dev/graflo/PropertyType",
+            "kind": "enum",
+            "label": "PropertyType",
+            "local": "PropertyType"
         },
         {
             "comment": null,
@@ -1701,7 +1701,7 @@
         }
     ],
     "universalRoot": "https://ontology.growgraph.dev/graflo/GrafloArtifact",
-    "version": "1.13.0"
+    "version": "2.0.0"
 };</script>
   <script src="graph-view.js"></script>
 </body>

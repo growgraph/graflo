@@ -1,4 +1,4 @@
-"""``ANY_IN``: a list field that shares a member with a value list, and ``conjoin``."""
+"""``ANY_IN``: a list property that shares a member with a value list, and ``conjoin``."""
 
 from __future__ import annotations
 
@@ -84,7 +84,7 @@ def test_any_in_overlaps_a_typed_array_in_sql() -> None:
     rendered = _zones(1, 2)(kind=ExpressionFlavor.SQL, params=params)
 
     # `&&` needs one element type; zone ids are 64-bit.
-    assert rendered == '"zones" && %(f0)s::bigint[]'
+    assert rendered == '"zones" && CAST(%(f0)s AS bigint[])'
     assert params.values == {"f0": [1, 2]}
     assert _zones(3)(kind=ExpressionFlavor.SQL) == '"zones" && ARRAY[3]::bigint[]'
 

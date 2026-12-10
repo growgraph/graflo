@@ -56,7 +56,9 @@ class GraphContainer(ConfigBaseModel):
     Attributes:
         vertices: Dictionary mapping vertex names to lists of vertex data
         edges: Dictionary mapping edge IDs to lists of edge data
-        linear: List of default dictionaries containing linear data
+        linear: Each document's entities, one mapping per document, in order;
+            kept only when the cast is asked for it (a resource with
+            ``extra_weights``), empty otherwise
         attached: Documents written onto existing vertices found by a secondary
             identity, never creating one, by class
         attached_by: The secondary identity each class in ``attached`` is
@@ -138,6 +140,8 @@ class GraphContainer(ConfigBaseModel):
         list_default_dicts: list[defaultdict[GraphEntity, list]],
         attached: list[dict[VertexName, list]] | None = None,
         attached_by: dict[VertexName, str] | None = None,
+        *,
+        linear: bool = True,
     ) -> GraphContainer:
         """Create a GraphContainer from a list of default dictionaries.
 
@@ -145,6 +149,7 @@ class GraphContainer(ConfigBaseModel):
             list_default_dicts: List of default dictionaries containing vertex and edge data
             attached: Per-document attached documents by class, folded in order
             attached_by: The selector each attached class is found by
+            linear: Keep the per-document mappings as ``linear``
 
         Returns:
             New GraphContainer instance
@@ -176,7 +181,7 @@ class GraphContainer(ConfigBaseModel):
         return GraphContainer(
             vertices=dict(vdict.items()),
             edges=dict(edict.items()),
-            linear=list_default_dicts,
+            linear=list_default_dicts if linear else [],
             attached=dict(adict.items()),
             attached_by=dict(attached_by or {}),
         )

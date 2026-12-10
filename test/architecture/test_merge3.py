@@ -16,6 +16,7 @@ import pytest
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import footprint, merge3
 from graflo.architecture.evolution import ops as ops_module
+from graflo.architecture.evolution.apply import apply_evolution
 from graflo.architecture.evolution.commit import build_commit
 from graflo.architecture.evolution.footprint import (
     describe_slot,
@@ -495,7 +496,7 @@ def test_re_keying_onto_a_field_conflicts_with_removing_it() -> None:
     merged, result = merge_three_way(base, rekeyed, trimmed)
 
     assert merged is None
-    assert footprint.field_slot("person", "email") in {
+    assert footprint.property_slot("person", "email") in {
         tuple(c.slot) for c in result.conflicts
     }
 
@@ -575,16 +576,34 @@ def test_a_gain_on_one_sibling_edge_survives_a_merge() -> None:
     assert "order" in _core(merged).vertex_config.vertex_set
 
 
-def test_a_change_no_op_expresses_refuses_the_merge() -> None:
-    """Dropping the ingestion block: no op says that, so merging would lose it."""
-    base = GraphManifest.from_dict(
+def _people_block(**settings: str) -> GraphManifest:
+    return GraphManifest.from_dict(
         {
             **_person(["id"]).to_dict(),
             "ingestion_model": {
-                "resources": [{"name": "people", "pipeline": [{"vertex": "person"}]}]
+                **settings,
+                "resources": [{"name": "people", "pipeline": [{"vertex": "person"}]}],
             },
         }
     )
+
+
+def test_dropping_a_block_of_resources_merges_as_their_removal() -> None:
+    base = _people_block()
+    unrelated = _person(["id", "age"])
+    unrelated = GraphManifest.from_dict(
+        {**unrelated.to_dict(), "ingestion_model": base.to_dict()["ingestion_model"]}
+    )
+
+    merged, result = merge_three_way(base, _person(["id"]), unrelated)
+
+    assert merged is not None and merged.ingestion_model is None
+    assert [op.op for op in result.ops] == ["remove_resources", "add_vertex_properties"]
+
+
+def test_a_change_no_op_expresses_refuses_the_merge() -> None:
+    """Dropping a block's settings: no op says that, so merging would lose it."""
+    base = _people_block(endpoints_on_ambiguous="skip")
     dropped = _person(["id"])
     unrelated = GraphManifest.from_dict(
         {
@@ -650,7 +669,7 @@ def test_slot_values_for_the_edge_addressed_ops() -> None:
         ops_module.SetEdgeSemanticsOp(edges=[KNOWS], semantics={"iri": "x:y"})
     ) == {(*edge, "semantics")}
     assert op_slots(
-        ops_module.ChangeFieldTypesOp(
+        ops_module.ChangePropertyTypesOp(
             vertices={"person": {"age": {"type": "INT"}}},
             edges={"knows": {"since": {"type": "INT"}}},
         )
@@ -659,7 +678,7 @@ def test_slot_values_for_the_edge_addressed_ops() -> None:
         (*relation, "field", "since", "type"),
     }
     assert op_slots(
-        ops_module.SetFieldSemanticsOp(
+        ops_module.SetPropertySemanticsOp(
             targets=[{"vertex": "person", "field": "age", "semantics": {"iri": "x:y"}}]
         )
     ) == {("vertex", "person", "field", "age", "semantics")}
@@ -1034,7 +1053,7 @@ def test_two_branches_retyping_one_field_conflict() -> None:
     """A field's type is its own slot, so two branches retyping it must collide.
 
     A regression guard rather than a fix: ``op_slots`` already narrows
-    ``ChangeFieldTypesOp`` to ``(vertex, field, "type")``. It is asserted here
+    ``ChangePropertyTypesOp`` to ``(vertex, field, "type")``. It is asserted here
     because the field-merge policy now refuses this disagreement everywhere
     else, and the three-way plane must keep refusing it too.
     """
@@ -1074,7 +1093,7 @@ def _with_resources(
     return out
 
 
-def test_a_resource_reads_the_vertices_and_relations_its_pipeline_names() -> None:
+def test_a_resource_reads_what_its_pipeline_depends_on() -> None:
     op = ops_module.AddResourcesOp(
         resources=[
             {
@@ -1090,10 +1109,12 @@ def test_a_resource_reads_the_vertices_and_relations_its_pipeline_names() -> Non
     replace = ops_module.ReplaceResourcesOp(resources=op.resources)
 
     expected = {
-        footprint.vertex_slot("person"),
-        footprint.vertex_slot("company"),
         footprint.relation_slot("knows"),
+        footprint.edge_slot("person", "company", "knows"),
     }
+    for vertex in ("person", "company"):
+        slot = footprint.vertex_slot(vertex)
+        expected |= {slot, (*slot, footprint.FIELD_NAMES), (*slot, "identity")}
     assert op_reads(op) == expected
     assert op_reads(replace) == expected
     assert op_slots(replace) == {footprint.resource_slot("links")}
@@ -1167,7 +1188,7 @@ def test_a_resource_reads_the_fields_it_maps() -> None:
         ]
     )
 
-    assert footprint.field_slot("person", "email") in op_reads(op)
+    assert footprint.property_slot("person", "email") in op_reads(op)
 
 
 def test_adding_a_resource_conflicts_with_removing_a_field_it_maps() -> None:
@@ -1184,9 +1205,58 @@ def test_adding_a_resource_conflicts_with_removing_a_field_it_maps() -> None:
     merged, result = merge_three_way(base, added, trimmed)
 
     assert merged is None
-    assert footprint.field_slot("person", "email") in {
+    assert footprint.property_slot("person", "email") in {
         tuple(c.slot) for c in result.conflicts
     }
+
+
+def test_renaming_a_field_conflicts_with_adding_a_resource_that_casts_its_type() -> (
+    None
+):
+    """A field rename rewrites every step filling the type, a new one included."""
+    base = _person(["id", "email"])
+    added = _with_resources(base, {"people": [{"vertex": "person"}]})
+    renamed = apply_evolution(
+        base,
+        [ops_module.RenameVertexPropertiesOp(renames={"person": {"email": "mail"}})],
+        bump_version=False,
+    )
+
+    merged, result = merge_three_way(base, added, renamed)
+
+    assert merged is None
+    assert result.conflicts
+
+
+def test_adding_a_field_conflicts_with_adding_a_resource_that_casts_its_type() -> None:
+    """A pipeline filling a type reads its whole field-name set."""
+    base = _person(["id"])
+    added = _with_resources(base, {"people": [{"vertex": "person"}]})
+    widened = _person(["id", "email"])
+
+    merged, result = merge_three_way(base, added, widened)
+
+    assert merged is None
+    assert result.conflicts
+
+
+def test_renaming_two_different_fields_of_one_type_merges() -> None:
+    base = _person(["id", "email", "name"])
+
+    def renamed(old: str, new: str) -> GraphManifest:
+        op = ops_module.RenameVertexPropertiesOp(renames={"person": {old: new}})
+        return apply_evolution(base, [op], bump_version=False)
+
+    merged, result = merge_three_way(
+        base, renamed("email", "mail"), renamed("name", "title")
+    )
+
+    assert merged is not None, result.conflicts
+    assert sorted(f.name for f in _core(merged).vertex_config["person"].properties) == [
+        "id",
+        "mail",
+        "title",
+    ]
 
 
 # ── keeping both sides ──────────────────────────────────────────────────────
@@ -1478,7 +1548,7 @@ def test_a_written_resolution_replaces_both_sides() -> None:
 def test_a_swap_is_not_split() -> None:
     """``{a: b, b: a}`` only means a swap as one op; split, it collides with itself."""
     swap = RenameVerticesOp(renames={"a": "b", "b": "a"})
-    assert merge3.split_by_slot(swap) == [swap]
+    assert merge3.split_by_slot(swap, None) == [swap]
 
 
 # ── cascades, splits and decisions ──────────────────────────────────────────
@@ -1522,7 +1592,7 @@ def _fed(
 
 
 def test_a_removal_writes_the_resources_its_cascade_trims_given_the_base() -> None:
-    base = _fed({"rows": ["person"], "feed": ["person", "company"]}, ["feed"])
+    base = _fed({"intake": ["person"], "feed": ["person", "company"]}, ["feed"])
     remove = ops_module.RemoveVerticesOp(names=["company"])
 
     assert op_slots(remove) == {("vertex", "company")}
@@ -1536,7 +1606,7 @@ def test_a_removal_writes_the_resources_its_cascade_trims_given_the_base() -> No
 
 def test_two_removals_trimming_one_pipeline_conflict() -> None:
     """Together they would leave ``feed`` empty: a conflict, not a MergeError."""
-    base = _fed({"rows": ["person"], "feed": ["person", "company"]})
+    base = _fed({"intake": ["person"], "feed": ["person", "company"]})
     left = _applied(base, ops_module.RemoveVerticesOp(names=["company"]))
     right = _applied(base, ops_module.RemoveVerticesOp(names=["person"]))
 
@@ -1559,7 +1629,7 @@ _CASCADE_REASON = (
 
 def test_a_removal_held_by_an_edited_pipeline_is_marked_cascaded() -> None:
     """The conflict on ``feed`` shows the removal as held through its cascade."""
-    base = _fed({"rows": ["person"], "feed": ["person", "company"]})
+    base = _fed({"intake": ["person"], "feed": ["person", "company"]})
     left = _applied(base, ops_module.RemoveVerticesOp(names=["company"]))
     right = _applied(
         base,
@@ -1587,7 +1657,9 @@ def test_a_conflict_on_a_named_slot_marks_nothing_cascaded() -> None:
     )
     right = _applied(
         base,
-        ops_module.ChangeFieldTypesOp(vertices={"person": {"name": {"type": "INT"}}}),
+        ops_module.ChangePropertyTypesOp(
+            vertices={"person": {"name": {"type": "INT"}}}
+        ),
     )
 
     _merged, result = merge_three_way(base, left, right)
@@ -1613,7 +1685,7 @@ def test_set_edge_directed_splits_by_relation() -> None:
         directed=False,
     )
 
-    pieces = merge3.split_by_slot(op)
+    pieces = merge3.split_by_slot(op, None)
     assert all(isinstance(piece, ops_module.SetEdgeDirectedOp) for piece in pieces)
     assert [
         [
@@ -1639,18 +1711,18 @@ def test_set_edge_directed_depends_on_the_edges_of_its_relation() -> None:
 def test_resource_ops_split_per_resource() -> None:
     op = ops_module.ReplaceResourcesOp(
         resources=[
-            {"name": "rows", "pipeline": [{"vertex": "person"}]},
+            {"name": "intake", "pipeline": [{"vertex": "person"}]},
             {"name": "feed", "pipeline": [{"vertex": "company"}]},
         ]
     )
 
-    pieces = merge3.split_by_slot(op)
+    pieces = merge3.split_by_slot(op, None)
     assert [op_slots(piece) for piece in pieces] == [
-        {("resource", "rows")},
+        {("resource", "intake")},
         {("resource", "feed")},
     ]
-    swap = ops_module.RenameResourcesOp(renames={"rows": "feed", "feed": "rows"})
-    assert merge3.split_by_slot(swap) == [swap]
+    swap = ops_module.RenameResourcesOp(renames={"intake": "feed", "feed": "intake"})
+    assert merge3.split_by_slot(swap, None) == [swap]
 
 
 def test_an_op_held_by_two_conflicts_follows_both_decisions() -> None:
@@ -1664,12 +1736,14 @@ def test_an_op_held_by_two_conflicts_follows_both_decisions() -> None:
     )
     left = _applied(
         base,
-        ops_module.ChangeFieldTypesOp(vertices={"order": {"name": {"type": "STRING"}}}),
+        ops_module.ChangePropertyTypesOp(
+            vertices={"order": {"name": {"type": "STRING"}}}
+        ),
         ops_module.RemoveVerticesOp(names=["city"]),
     )
     right = _applied(
         base,
-        ops_module.ChangeFieldTypesOp(
+        ops_module.ChangePropertyTypesOp(
             vertices={
                 "order": {"name": {"type": "INT"}},
                 "city": {"name": {"type": "INT"}},
@@ -1717,9 +1791,24 @@ def test_a_whole_profile_conflicts_with_an_index_added_beside_it() -> None:
     assert not ops_independent(reset, index, base)
 
 
+def test_removing_wired_resources_stays_one_op() -> None:
+    """Each removal unwires its resource in the one bindings slot, so the
+    removals of wired resources split as one piece; an unwired one splits off."""
+    base = _fed(
+        {"intake": ["person"], "feed": ["person"], "local": ["person"]},
+        ["intake", "feed"],
+    )
+    op = ops_module.RemoveResourcesOp(names=["intake", "local", "feed"])
+
+    assert [
+        typing.cast(ops_module.RemoveResourcesOp, piece).names
+        for piece in merge3.split_by_slot(op, base)
+    ] == [["intake", "feed"], ["local"]]
+
+
 def test_bindings_depend_on_the_resources_they_wire() -> None:
     """A binding of a resource removed on the other side applies in one order only."""
-    base = _fed({"rows": ["person"], "feed": ["company"]})
+    base = _fed({"intake": ["person"], "feed": ["company"]})
     remove = ops_module.RemoveResourcesOp(names=["feed"])
     wire = ops_module.SetBindingsOp(
         bindings={
@@ -1735,7 +1824,7 @@ def test_bindings_depend_on_the_resources_they_wire() -> None:
 
 def test_a_new_pipeline_depends_on_the_properties_of_what_it_produces() -> None:
     """A property rename rewrites every pipeline producing the vertex, a new one too."""
-    base = _fed({"rows": ["person"]})
+    base = _fed({"intake": ["person"]})
     rename = ops_module.CanonicalizeOp(properties={"person": {"id": "name"}})
     add = ops_module.AddResourcesOp(
         resources=[{"name": "feed", "pipeline": [{"vertex": "person"}]}]
@@ -1748,7 +1837,7 @@ def test_creating_the_ingestion_block_depends_on_the_bindings() -> None:
     """The block is refused while bindings wire a resource it lacks."""
     base = _person(["id"])
     create = ops_module.AddResourcesOp(
-        resources=[{"name": "rows", "pipeline": [{"vertex": "person"}]}]
+        resources=[{"name": "intake", "pipeline": [{"vertex": "person"}]}]
     )
     wire = ops_module.SetBindingsOp(
         bindings={
@@ -1811,3 +1900,126 @@ def test_index_additions_on_both_sides_merge_the_same_in_either_order() -> None:
     second, _ = merge_three_way(base, person_indexed, indexed)
     assert first is not None and second is not None
     assert manifest_hash(first) == manifest_hash(second)
+
+
+def _hierarchy_base() -> GraphManifest:
+    return _manifest(
+        [
+            _vertex("person", ["id"], ["id"]),
+            _vertex("company", ["id"], ["id"]),
+            {
+                **_vertex("order", ["id"], ["id"]),
+                "subclass_of": [{"vertex": "company"}],
+            },
+        ]
+    )
+
+
+def test_a_re_parenting_side_merges_with_an_unrelated_side() -> None:
+    """Cutting a link and closing the reverse one is one change on one chain."""
+    base = _hierarchy_base()
+    left = _applied(
+        base,
+        ops_module.SetVertexSubclassOfOp(
+            subclass_of={
+                "order": [{"iri": "http://example.org/Thing"}],
+                "company": [{"vertex": "order"}],
+            }
+        ),
+    )
+    right = _applied(
+        base, ops_module.AddVerticesOp(vertices=[_vertex("city", ["id"], ["id"])])
+    )
+
+    merged, result = merge_three_way(base, left, right)
+    assert not result.conflicts
+    assert merged is not None
+    by_name = {v.name: v for v in _core(merged).vertex_config.vertices}
+    assert [p.vertex for p in by_name["company"].subclass_of] == ["order"]
+    assert "city" in by_name
+
+
+def _chain(*links: tuple[str, str | None]) -> GraphManifest:
+    return _manifest(
+        [
+            {
+                **_vertex(name, ["id"], ["id"]),
+                "subclass_of": [{"vertex": parent}] if parent else [],
+            }
+            for name, parent in links
+        ]
+    )
+
+
+def test_hierarchy_pieces_on_one_chain_stay_one_op() -> None:
+    """A base link through a class the op leaves alone still ties two pieces."""
+    base = _chain(("a", None), ("b", "a"), ("c", "b"), ("d", "c"), ("x", None))
+    op = ops_module.SetVertexSubclassOfOp(subclass_of={"a": [{"vertex": "d"}], "c": []})
+
+    assert merge3.split_by_slot(op, base) == [op]
+    assert apply_evolution(base, [op], bump_version=False) is not None
+
+
+def test_hierarchy_pieces_on_separate_chains_split() -> None:
+    base = _chain(("a", None), ("b", None), ("x", None), ("y", None))
+    op = ops_module.SetVertexSubclassOfOp(
+        subclass_of={"b": [{"vertex": "a"}], "y": [{"vertex": "x"}]}
+    )
+
+    pieces = merge3.split_by_slot(op, base)
+    assert [
+        list(typing.cast(ops_module.SetVertexSubclassOfOp, p).subclass_of)
+        for p in pieces
+    ] == [["b"], ["y"]]
+    assert merge3.split_by_slot(op, None) == [op]
+
+
+def test_subproperty_pieces_on_one_chain_stay_one_op() -> None:
+    """Re-parenting an edge onto its old child is one change, as for classes."""
+    knows = {"source": "person", "target": "person", "relation": "knows"}
+    likes = {"source": "person", "target": "person", "relation": "likes"}
+    base = _manifest(
+        [_vertex("person", ["id"], ["id"])],
+        [knows, {**likes, "subproperty_of": [{"edge": knows}]}],
+    )
+    op = ops_module.SetEdgeSubpropertyOfOp(
+        edges=[
+            {**knows, "subproperty_of": [{"edge": likes}]},
+            {**likes, "subproperty_of": []},
+        ]
+    )
+
+    assert merge3.split_by_slot(op, base) == [op]
+    assert apply_evolution(base, [op], bump_version=False) is not None
+
+
+def test_added_edges_on_one_subproperty_chain_stay_one_op() -> None:
+    """A sub-property is declared only with its parent, so an op adding both
+    keeps them together; an edge on no chain with them splits off."""
+    base = _manifest([_vertex("person", ["id"], ["id"])])
+    knows = {"source": "person", "target": "person", "relation": "knows"}
+    employs = {**knows, "relation": "employs", "subproperty_of": [{"edge": knows}]}
+    likes = {**knows, "relation": "likes"}
+    op = ops_module.AddEdgesOp.model_validate({"edges": [employs, knows, likes]})
+
+    pieces = merge3.split_by_slot(op, base)
+    assert [
+        [e.relation for e in typing.cast(ops_module.AddEdgesOp, p).edges]
+        for p in pieces
+    ] == [["employs", "knows"], ["likes"]]
+    assert apply_evolution(base, pieces, bump_version=False) is not None
+
+
+def test_new_subproperties_of_one_existing_edge_split() -> None:
+    knows = {"source": "person", "target": "person", "relation": "knows"}
+    base = _manifest([_vertex("person", ["id"], ["id"])], [knows])
+    op = ops_module.AddEdgesOp.model_validate(
+        {
+            "edges": [
+                {**knows, "relation": r, "subproperty_of": [{"edge": knows}]}
+                for r in ("employs", "likes")
+            ]
+        }
+    )
+
+    assert len(merge3.split_by_slot(op, base)) == 2

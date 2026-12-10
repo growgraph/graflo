@@ -64,8 +64,8 @@ def test_cypher_rel_pattern_honours_variable_name() -> None:
 
 def test_cypher_keyed_node_matches_on_the_given_key() -> None:
     assert (
-        cypher_keyed_node("source", "Software", "twin_id", "from_id")
-        == "(source:Software {twin_id: $from_id})"
+        cypher_keyed_node("source", "Software", "uid", "from_id")
+        == "(source:Software {uid: $from_id})"
     )
 
 

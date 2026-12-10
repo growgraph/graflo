@@ -97,7 +97,7 @@ The JSON Schema of one extraction. It is flat:
 
 ### Values: `coerce_value`
 
-`coerce_value(value, field)` returns the value a `Field` declares, or raises
+`coerce_value(value, field)` returns the value a `Property` declares, or raises
 `CoercionError`:
 
 | Type | Result |
@@ -144,7 +144,7 @@ The version changes whenever the rendering does.
 | `subschema` | `graflo.architecture.schema.context.subschema` |
 | `render_type_sheet` | `graflo.architecture.schema.context.type_sheet` |
 | `instance_json_schema` | `graflo.architecture.schema.context.instance_shape` |
-| `ElementText`, `iter_elements`, `vertex_text`, `edge_text`, `field_text`, `extractable_properties`, `minted_key_fields`, `ELEMENT_TEXT_VERSION` | `graflo.architecture.schema.context.element_text` |
+| `ElementText`, `iter_elements`, `vertex_text`, `edge_text`, `property_text`, `extractable_properties`, `minted_key_fields`, `ELEMENT_TEXT_VERSION` | `graflo.architecture.schema.context.element_text` |
 | All of the above, re-exported | `graflo.architecture.schema.context` |
 | `coerce_value`, `CoercionError` | `graflo.architecture.schema.coerce` |
 

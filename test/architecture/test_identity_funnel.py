@@ -26,7 +26,12 @@ from graflo.architecture.schema.identity_digest import (
     ensure_digest_identities_in_acc_vertex,
 )
 from graflo.architecture.schema.identity_funnel import IdentityBranch, IdentityFunnel
-from graflo.architecture.schema.vertex import Field, FieldType, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertyType,
+    Vertex,
+    VertexConfig,
+)
 from graflo.hq.document_caster import filter_graph_container_drop_empty_identity_inplace
 
 PARTY_PROPERTIES = ["name", "email", "phone", "country", "dob"]
@@ -125,7 +130,11 @@ class TestFunnelOnVertex:
             Vertex(
                 name="party",
                 properties=[
-                    Field(name="email", type=FieldType.LIST, item_type=FieldType.STRING)
+                    Property(
+                        name="email",
+                        type=PropertyType.LIST,
+                        item_type=PropertyType.STRING,
+                    )
                 ],
                 identity_funnel=IdentityFunnel(
                     branches=[IdentityBranch(id="email", fields=["email"])]
@@ -284,7 +293,7 @@ class TestCastPathMaterialization:
                     properties=["email", "country"],
                     hash_identity_properties=["email", "country"],
                 ),
-                Vertex(name="order", properties=[Field(name="id")], identity=["id"]),
+                Vertex(name="order", properties=[Property(name="id")], identity=["id"]),
             ]
         )
         edge = Edge(source="party", target="order", relation="placed")
@@ -356,7 +365,7 @@ class TestARecordCannotSupplyTheDigestKey:
                 "ingestion_model": {
                     "resources": [
                         {
-                            "name": "rows",
+                            "name": "intake",
                             "pipeline": pipeline or [{"vertex": "reading"}],
                         }
                     ],
@@ -368,14 +377,16 @@ class TestARecordCannotSupplyTheDigestKey:
         return manifest
 
     @staticmethod
-    def _cast(manifest, rows: list[dict]) -> list[dict]:
+    def _cast(manifest, records: list[dict]) -> list[dict]:
         import asyncio
 
         from graflo.hq.document_caster import DocumentCaster
         from graflo.hq.ingestion_parameters import IngestionParams
 
         caster = DocumentCaster(manifest.require_ingestion_model())
-        result = asyncio.run(caster.cast_batch(rows, "rows", params=IngestionParams()))
+        result = asyncio.run(
+            caster.cast_batch(records, "intake", params=IngestionParams())
+        )
         return list(result.graph.vertices.get("reading", []))
 
     def test_an_explicit_identity_still_keys_on_the_digest(self) -> None:

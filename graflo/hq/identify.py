@@ -58,7 +58,7 @@ class Identity(ConfigBaseModel):
         )
     )
     identity: dict[str, Any] | None = Field(
-        default=None, description="Identity fields and values of the entity."
+        default=None, description="Identity properties and values of the entity."
     )
     identities: list[dict[str, Any]] = Field(
         default_factory=list,
@@ -111,15 +111,15 @@ def _lookup(
     vertex_type: str,
     fields: list[str],
     docs: list[dict[str, Any]],
-    identity_fields: list[str],
+    identity_properties: list[str],
 ) -> dict[int, list[dict[str, Any]]]:
     """Distinct complete identities matching each of *docs*, by position."""
-    found = reader.find_by(vertex_type, fields, docs, identity_fields)
+    found = reader.find_by(vertex_type, fields, docs, identity_properties)
     out: dict[int, list[dict[str, Any]]] = {}
     for position, matches in found.items():
         unique: dict[tuple, dict[str, Any]] = {}
         for match in matches:
-            identity = {f: match.get(f) for f in identity_fields}
+            identity = {f: match.get(f) for f in identity_properties}
             if all(not _empty(v) for v in identity.values()):
                 unique.setdefault(_frozen(identity), identity)
         out[position] = list(unique.values())
@@ -178,12 +178,12 @@ def _identify_many(
     """:func:`identify_many` with its reader, if any, open."""
     vertex = _vertex(schema, vertex_type)
     contract: KeyContract = key_contract(vertex)
-    identity_fields = list(contract.identity_fields)
+    identity_properties = list(contract.identity_properties)
 
     out: list[Identity] = []
     keyed: list[int] = []
     waiting: list[int] = []
-    # Derived fields first: a key may name one its source completes, and the
+    # Derived properties first: a key may name one its source completes, and the
     # secondary-identity reads below take the same completed values.
     values = [complete_derived(vertex, given) for given in values]
     for position, given in enumerate(values):
@@ -211,7 +211,9 @@ def _identify_many(
 
     if reader is not None and keyed:
         docs = [dict(out[p].identity or {}) for p in keyed]
-        present = _lookup(reader, vertex_type, identity_fields, docs, identity_fields)
+        present = _lookup(
+            reader, vertex_type, identity_properties, docs, identity_properties
+        )
         for at, position in enumerate(keyed):
             out[position] = out[position].model_copy(
                 update={"found": bool(present.get(at))}
@@ -226,7 +228,7 @@ def _identify_many(
             continue
         docs = [{f: values[p][f] for f in alternate.fields} for p in positions]
         found = _lookup(
-            reader, vertex_type, list(alternate.fields), docs, identity_fields
+            reader, vertex_type, list(alternate.fields), docs, identity_properties
         )
         for at, position in enumerate(positions):
             matches = found.get(at, [])

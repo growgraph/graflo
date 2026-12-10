@@ -1,6 +1,6 @@
 # How do I write a schema without learning the full format?
 
-Write it in the compact notation: types, keys, typed fields and relations in a
+Write it in the compact notation: types, keys, typed properties and relations in a
 few lines of YAML. GraFlo turns it into the schema it stands for, and turns a
 schema back when it fits. If you already have a neo4j-graphrag `GraphSchema`
 file, GraFlo reads that too, and writes one from any schema. At the end you have
@@ -60,7 +60,7 @@ graflo schema-from-compact plant.yaml -o manifest.yaml
 ```
 
 The notation is a subset of the schema: a schema that needs more (inverses,
-edge identities, filters, IRIs, other field types) is written in the full
+edge identities, filters, IRIs, other property types) is written in the full
 format. To go back:
 
 ```bash

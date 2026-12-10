@@ -58,7 +58,7 @@ steps:
 "[[""s"",""p1""]]","p1","Ann ""A""
 Smith","ab","2001-02-03T04:05:06+00:00","1.5","true"
 "[[""s"",""p2""]]","p2","Bo","",,"2.0","false"
-"[[""s"",""p3""]]","p3","Bo","",,"2.0","false"
+"[[""s"",""p3""]]","p3",,,,,
 
 === relationships/Flight__located_in__City.header.csv
 ":START_ID(Flight)",":END_ID(City)","gate:string"

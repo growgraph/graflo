@@ -30,7 +30,7 @@ Example:
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Collection, Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import (
@@ -38,6 +38,8 @@ from pydantic import (
 )
 from pydantic import (
     PrivateAttr,
+    SerializerFunctionWrapHandler,
+    field_serializer,
     field_validator,
     model_validator,
 )
@@ -49,11 +51,11 @@ from graflo.architecture.graph_types import (
 )
 from graflo.architecture.schema.semantics import Semantics, check_iri
 from graflo.architecture.schema.vertex import (
-    Field,
-    FieldMerge,
+    Property,
+    PropertyMerge,
     VertexConfig,
     VertexName,
-    union_field_lists,
+    union_property_lists,
 )
 
 if TYPE_CHECKING:
@@ -66,23 +68,23 @@ DEFAULT_TIGERGRAPH_RELATION = "relates"
 DEFAULT_TIGERGRAPH_RELATION_WEIGHTNAME = "relation"
 
 
-def _normalize_direct_item(item: str | Field | dict[str, Any]) -> Field:
-    """Convert a single direct field item (str, Field, or dict) to Field.
+def _normalize_direct_item(item: str | Property | dict[str, Any]) -> Property:
+    """Convert a single direct field item (str, Property, or dict) to Property.
 
     A dict is handed to the model whole rather than copied key by key: an
     enumerated constructor silently drops every field it was not written for
     (``item_type`` and ``semantics`` were lost that way), and ``extra="forbid"``
     only protects what actually reaches validation.
     """
-    if isinstance(item, Field):
+    if isinstance(item, Property):
         return item
     if isinstance(item, str):
-        return Field(name=item, type=None)
+        return Property(name=item, type=None)
     if isinstance(item, dict):
         if item.get("name") is None:
-            raise ValueError(f"Field dict must have 'name' key: {item}")
-        return Field.model_validate(item)
-    raise TypeError(f"Field must be str, Field, or dict, got {type(item)}")
+            raise ValueError(f"Property dict must have 'name' key: {item}")
+        return Property.model_validate(item)
+    raise TypeError(f"Property must be str, Property, or dict, got {type(item)}")
 
 
 class EdgeRef(ConfigBaseModel):
@@ -94,6 +96,7 @@ class EdgeRef(ConfigBaseModel):
         default=None, description="Relation name; None for a relation-less edge."
     )
 
+    @property
     def edge_id(self) -> EdgeId:
         return self.source, self.target, self.relation
 
@@ -140,24 +143,27 @@ class Edge(ConfigBaseModel):
     in pipeline edge steps, not on this model.
 
     .. note::
-       ``identities`` keys are endpoint-order-sensitive even when ``directed``
-       is false: the ``source`` and ``target`` tokens resolve positionally, so
-       ``(a, b)`` and ``(b, a)`` count as two identities on an edge whose whole
-       premise is that they are one. Canonical endpoint ordering for undirected
-       identity keys is not implemented — declare such edges from a consistent
-       side until it is.
+       An undirected edge between one type is written with its ends in
+       canonical order (the end whose identity key sorts first is the
+       source), so ``(a, b)`` and ``(b, a)`` are one edge and its ``source``
+       and ``target`` identity tokens name the same end on every write.
     """
 
+    # Frozen: together they are the edge id `EdgeConfig` indexes edges by, so
+    # a retargeted or renamed edge is a new edge.
     source: VertexName = PydanticField(
         ...,
+        frozen=True,
         description="Source vertex type name (e.g. user, company).",
     )
     target: VertexName = PydanticField(
         ...,
+        frozen=True,
         description="Target vertex type name (e.g. post, company).",
     )
     relation: str | None = PydanticField(
         default=None,
+        frozen=True,
         description="Relation/edge type name (e.g. Neo4j relationship type). For ArangoDB used as weight.",
     )
     description: str | None = PydanticField(
@@ -201,7 +207,7 @@ class Edge(ConfigBaseModel):
             ":meth:`normalize` if not already declared (same idea as vertex identity)."
         ),
     )
-    merge: FieldMerge = PydanticField(
+    merge: PropertyMerge = PydanticField(
         default="union",
         description=(
             "How many targets one source holds in this relation. ``union`` "
@@ -217,7 +223,7 @@ class Edge(ConfigBaseModel):
             "model."
         ),
     )
-    properties: list[Field] = PydanticField(
+    properties: list[Property] = PydanticField(
         default_factory=list,
         description=(
             "Edge property names/types (relationship properties). "
@@ -278,21 +284,21 @@ class Edge(ConfigBaseModel):
         owner = f"edge ({self.source!r}, {self.target!r}, {self.relation!r})"
         declared = [f.name for f in self.properties if f.match or f.derived]
         if declared:
-            # Linking compares and derives vertex fields only.
+            # Linking compares and derives vertex properties only.
             raise ValueError(
-                f"{owner}: match and derived are vertex field declarations, "
+                f"{owner}: match and derived are vertex property declarations, "
                 f"found on {declared}"
             )
         synced = [f.name for f in self.properties if f.set_by == "sync"]
         if synced:
             # A sync hash describes an owner record, which is a vertex.
             raise ValueError(
-                f"{owner}: set_by 'sync' is a vertex field, found on {synced}"
+                f"{owner}: set_by 'sync' is a vertex property, found on {synced}"
             )
         object.__setattr__(
             self,
             "properties",
-            union_field_lists(self.properties, owner=owner),
+            union_property_lists(self.properties, owner=owner),
         )
         return self
 
@@ -327,6 +333,11 @@ class Edge(ConfigBaseModel):
             )
         if self.exclusive and self.merge != "replace":
             raise ValueError(f"{owner}: exclusive needs merge 'replace'")
+        if self.merge == "replace" and not self.directed and self.source == self.target:
+            raise ValueError(
+                f"{owner}: merge 'replace' holds one target per source, and an "
+                "undirected edge between one type has no source"
+            )
         return self
 
     def finish_init(self, vertex_config: VertexConfig) -> None:
@@ -349,25 +360,25 @@ class Edge(ConfigBaseModel):
                 if token in endpoint_tokens:
                     continue
                 if token not in seen_names:
-                    augmented.append(Field(name=token, type=None))
+                    augmented.append(Property(name=token, type=None))
                     seen_names.add(token)
         if len(augmented) != len(self.properties):
             object.__setattr__(self, "properties", augmented)
 
-    def declare_fields(self, fields: Iterable[Field]) -> None:
+    def declare_properties(self, fields: Iterable[Property]) -> None:
         """Declare *fields* as properties, folding each into a same-named one. Idempotent.
 
         Raises:
             ValueError: A field disagrees with the same-named declared one.
         """
-        merged = union_field_lists(
+        merged = union_property_lists(
             [*self.properties, *fields], owner=f"edge {self.edge_id}"
         )
         # Assigned unconditionally: fields compare equal by name alone.
         object.__setattr__(self, "properties", merged)
 
     def validate(self) -> None:  # ty: ignore[incompatible-method-override]
-        """Refuse an identity token that is neither reserved nor a declared field.
+        """Refuse an identity token that is neither reserved nor a declared property.
 
         Pure: reads a normalized edge and never changes it.
         """
@@ -386,7 +397,7 @@ class Edge(ConfigBaseModel):
             raise ValueError(
                 "Edge identity key fields must use reserved tokens "
                 "('source', 'target', 'relation') or declared edge property / relation fields. "
-                f"Edge ({self.source}, {self.target}, {self.relation}) has unknown identity fields: {unknown_by_key}"
+                f"Edge ({self.source}, {self.target}, {self.relation}) has unknown identity properties: {unknown_by_key}"
             )
 
     @property
@@ -588,8 +599,11 @@ class EdgeConfig(ConfigBaseModel):
         symmetric: Declared symmetric relations (each its own inverse)
     """
 
-    edges: list[Edge] = PydanticField(
-        default_factory=list,
+    # A tuple, so the indexes below cannot fall behind it: a change of
+    # membership is a new config (`with_edges`), a reassignment, or
+    # `update_edges`, each of which updates the indexes with it.
+    edges: tuple[Edge, ...] = PydanticField(
+        default_factory=tuple,
         description="List of edge definitions (source, target, identities, properties, relation, etc.).",
     )
     inverses: list[EdgeInverse] = PydanticField(
@@ -612,6 +626,13 @@ class EdgeConfig(ConfigBaseModel):
     # Per source vertex, (declaration rank, edge id); entries are replaced, not
     # appended to, so a reader on another thread sees a whole tuple.
     _edges_by_source: dict[str, tuple[tuple[int, EdgeId], ...]] = PrivateAttr()
+
+    @field_serializer("edges", mode="wrap")
+    def _dump_edges_as_list(
+        self, value: tuple[Edge, ...], handler: SerializerFunctionWrapHandler
+    ) -> list[Any]:
+        # The tuple guards the indexes; a dump stays the list it always was.
+        return list(handler(value))
 
     @model_validator(mode="after")
     def _normalize_inverse_table(self) -> EdgeConfig:
@@ -636,7 +657,7 @@ class EdgeConfig(ConfigBaseModel):
         """Whether ``relation`` is declared its own inverse."""
         return relation is not None and relation in self.symmetric
 
-    def with_edges(self, edges: list[Edge]) -> EdgeConfig:
+    def with_edges(self, edges: Sequence[Edge]) -> EdgeConfig:
         """A config over ``edges`` that keeps the declared inverses.
 
         Pairs whose two relations both vanished, and symmetric relations that
@@ -651,7 +672,7 @@ class EdgeConfig(ConfigBaseModel):
             if pair.relation in relations or pair.inverse in relations
         ]
         symmetric = [name for name in self.symmetric if name in relations]
-        return EdgeConfig(edges=edges, inverses=inverses, symmetric=symmetric)
+        return EdgeConfig(edges=tuple(edges), inverses=inverses, symmetric=symmetric)
 
     def validate_inverses(self) -> None:
         """Check the declared inverses against the declared edges.
@@ -871,7 +892,11 @@ class EdgeConfig(ConfigBaseModel):
         edge: Edge,
         vertex_config: VertexConfig,
     ):
-        """Update edge configuration.
+        """Merge *edge* into the declared edge of its id, or register it as a new one.
+
+        The one in-place change of membership, for a runtime's own copy of the
+        config: a step registers the edges it writes, including relations first
+        read from the data. The edge tuple and both indexes change together.
 
         Args:
             edge: Edge configuration to update
@@ -883,7 +908,7 @@ class EdgeConfig(ConfigBaseModel):
         else:
             rank = len(self._edges_map)
             self._edges_map[edge_key] = edge
-            self.edges.append(edge)
+            object.__setattr__(self, "edges", (*self.edges, edge))
             source = edge_key[0]
             self._edges_by_source[source] = (
                 *self._edges_by_source.get(source, ()),

@@ -17,6 +17,7 @@ from pydantic import Field, field_validator, model_validator
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.filter.onto import (
+    BoundParams,
     FilterExpression,
     parse_filter_expression,
     render_conjunct,
@@ -435,6 +436,7 @@ class SelectSpec(ConfigBaseModel):
         schema: str,
         base_table: str,
         extra_conditions: Sequence[str] = (),
+        params: BoundParams | None = None,
     ) -> str:
         """Build SQL SELECT query.
 
@@ -445,13 +447,15 @@ class SelectSpec(ConfigBaseModel):
                 ``WHERE``. Each must already be safe as one operand of ``AND``
                 (see :func:`~graflo.filter.onto.render_conjunct`) and name base
                 columns through :meth:`effective_base_alias`.
+            params: Where the view's ``where`` values go, as placeholders;
+                without it they are written as literals.
 
         Returns:
             Complete SQL query string
         """
         if self.kind == "type_lookup":
             return self._build_type_lookup_sql(schema, base_table, extra_conditions)
-        return self._build_select_sql(schema, base_table, extra_conditions)
+        return self._build_select_sql(schema, base_table, extra_conditions, params)
 
     def _build_type_lookup_sql(
         self, schema: str, base_table: str, extra_conditions: Sequence[str] = ()
@@ -518,7 +522,11 @@ class SelectSpec(ConfigBaseModel):
         return f"SELECT {select_clause} FROM {from_clause} WHERE {where_clause}"
 
     def _build_select_sql(
-        self, schema: str, base_table: str, extra_conditions: Sequence[str] = ()
+        self,
+        schema: str,
+        base_table: str,
+        extra_conditions: Sequence[str] = (),
+        params: BoundParams | None = None,
     ) -> str:
         """Build SQL from full select spec."""
         from_table = self.from_ or base_table
@@ -558,7 +566,9 @@ class SelectSpec(ConfigBaseModel):
         conditions: list[str] = []
         where = self.where_expression()
         if where is not None:
-            conditions.append(render_conjunct(where, kind=ExpressionFlavor.SQL))
+            conditions.append(
+                render_conjunct(where, kind=ExpressionFlavor.SQL, params=params)
+            )
         conditions.extend(extra_conditions)
         if conditions:
             query += f" WHERE {' AND '.join(conditions)}"

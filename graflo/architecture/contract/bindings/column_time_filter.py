@@ -1,18 +1,17 @@
 """Shared datetime / timestamp column filter for resource connectors.
 
-Uses pandas :class:`pandas.Timedelta` strings for ``interval`` (e.g. ``\"7D\"``,
-``\"2H\"``). Default range semantics match half-open intervals ``[start, end)``
-(``>=`` lower, ``<`` upper) when ``start_inclusive`` / ``end_inclusive`` are left
-at their defaults.
+``interval`` is a duration in the grammar of :func:`parse_interval` (e.g. ``"7D"``,
+``"2h"``, ``"PT90M"``). Default range semantics match half-open intervals
+``[start, end)`` (``>=`` lower, ``<`` upper) when ``start_inclusive`` /
+``end_inclusive`` are left at their defaults.
 """
 
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Self
 
-import pandas as pd
 from pydantic import Field, model_validator
 
 from graflo.architecture.base import ConfigBaseModel
@@ -21,6 +20,64 @@ if TYPE_CHECKING:
     from graflo.filter.onto import FilterExpression
 
 _DATE_ONLY = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
+
+_UNIT_SECONDS: dict[str, float] = {
+    **dict.fromkeys(("w", "week", "weeks"), 7 * 86400.0),
+    **dict.fromkeys(("d", "day", "days"), 86400.0),
+    **dict.fromkeys(("h", "hr", "hour", "hours"), 3600.0),
+    **dict.fromkeys(("m", "min", "minute", "minutes"), 60.0),
+    **dict.fromkeys(("s", "sec", "second", "seconds"), 1.0),
+    **dict.fromkeys(("ms", "millisecond", "milliseconds"), 1e-3),
+    **dict.fromkeys(("us", "microsecond", "microseconds"), 1e-6),
+}
+_TERM = re.compile(r"\s*(\d+(?:\.\d+)?)\s*([a-z]+)\s*")
+# No years or months: their length depends on the date they start from.
+_ISO_DURATION = re.compile(
+    r"P(?:(?P<w>\d+(?:\.\d+)?)W)?(?:(?P<d>\d+(?:\.\d+)?)D)?"
+    r"(?:T(?:(?P<h>\d+(?:\.\d+)?)H)?(?:(?P<m>\d+(?:\.\d+)?)M)?"
+    r"(?:(?P<s>\d+(?:\.\d+)?)S)?)?\Z"
+)
+INTERVAL_GRAMMAR = (
+    "an ISO 8601 duration without years or months (P7D, PT2H, P1DT12H), or one "
+    "or more '<number><unit>' terms (7D, 2h, 1 day 12 hours, 90min) with units "
+    "w, d, h, m/min, s, ms, us or their words"
+)
+
+
+def parse_interval(raw: str) -> timedelta:
+    """The positive duration *raw* names, in the grammar of :data:`INTERVAL_GRAMMAR`.
+
+    Raises:
+        ValueError: *raw* is not in the grammar, or names no positive duration.
+    """
+    text = raw.strip()
+    seconds: float | None = None
+    iso = _ISO_DURATION.match(text.upper())
+    parts = (
+        {k: float(v) for k, v in iso.groupdict().items() if v is not None}
+        if iso is not None
+        else {}
+    )
+    # A bare "P", or a "T" with nothing after it, names no component.
+    if parts and not text.upper().endswith("T"):
+        seconds = sum(
+            parts.get(unit, 0.0) * _UNIT_SECONDS[unit]
+            for unit in ("w", "d", "h", "m", "s")
+        )
+    else:
+        lowered = text.lower()
+        terms = list(_TERM.finditer(lowered))
+        if (
+            terms
+            and "".join(t.group(0) for t in terms) == lowered
+            and all(t.group(2) in _UNIT_SECONDS for t in terms)
+        ):
+            seconds = sum(float(t.group(1)) * _UNIT_SECONDS[t.group(2)] for t in terms)
+    if seconds is None:
+        raise ValueError(f"interval {raw!r} is not {INTERVAL_GRAMMAR}")
+    if seconds <= 0:
+        raise ValueError(f"interval {raw!r} must be a positive duration")
+    return timedelta(seconds=seconds)
 
 
 def parse_iso_date_or_datetime(raw: str) -> tuple[datetime, bool]:
@@ -61,8 +118,10 @@ class ColumnTimeFilter(ConfigBaseModel):
     )
     interval: str | None = Field(
         default=None,
-        description='Pandas timedelta string (e.g. "7D", "2H"); requires start; '
-        "defines [start, start + interval). Mutually exclusive with end.",
+        description=(
+            f"A duration: {INTERVAL_GRAMMAR}. Requires start; defines "
+            "[start, start + interval). Mutually exclusive with end."
+        ),
     )
     not_equals: str | None = Field(
         default=None,
@@ -107,24 +166,14 @@ class ColumnTimeFilter(ConfigBaseModel):
             )
         return self
 
-    def _validated_timedelta(self) -> pd.Timedelta:
+    def _validated_timedelta(self) -> timedelta:
         assert self.interval is not None
-        try:
-            td = pd.Timedelta(self.interval)
-        except (ValueError, TypeError) as e:
-            raise ValueError(
-                f"Invalid pandas timedelta string for interval: {self.interval!r}"
-            ) from e
-        if pd.isna(td):
-            raise ValueError(
-                f"Invalid pandas timedelta string for interval: {self.interval!r}"
-            )
-        return td
+        return parse_interval(self.interval)
 
     def _interval_upper_literal(self) -> str:
         assert self.start is not None and self.interval is not None
         start_dt, date_only = parse_iso_date_or_datetime(self.start)
-        delta = self._validated_timedelta().to_pytimedelta()
+        delta = self._validated_timedelta()
         end_dt = start_dt + delta
         upper_date_only = date_only and (end_dt.time() == time.min)
         return format_sql_literal(end_dt, upper_date_only)

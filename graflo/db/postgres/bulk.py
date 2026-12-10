@@ -35,7 +35,7 @@ from graflo.db.postgres.target_write import (
     RELATION_COLUMN,
     PostgresTargetWriteMixin,
     _create_edge_key,
-    _identity_fields,
+    _identity_properties,
     _pg_schema_name,
     _quote_ident,
     edge_endpoint_columns,
@@ -392,7 +392,7 @@ class PostgresBulkMixin(PostgresTargetWriteMixin):
             SchemaExistsError: The namespace holds a table of *schema* and
                 neither *recreate* nor *resume* is set.
         """
-        from graflo.db.field_type_support import assert_schema_supported
+        from graflo.db.property_type_support import assert_schema_supported
 
         assert_schema_supported(DBType.POSTGRES, schema)
         self.report_edge_direction_support(schema)
@@ -591,9 +591,9 @@ class PostgresBulkMixin(PostgresTargetWriteMixin):
         keys = edge_foreign_keys(
             pg_schema,
             source_table=vertex_table_name(edge.source),
-            source_fields=_identity_fields(schema, edge.source),
+            source_fields=_identity_properties(schema, edge.source),
             target_table=vertex_table_name(edge.target),
-            target_fields=_identity_fields(schema, edge.target),
+            target_fields=_identity_properties(schema, edge.target),
         )
         with self.conn.cursor() as cursor:
             cursor.execute(f"ANALYZE {qualified}")

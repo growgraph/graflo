@@ -28,7 +28,7 @@ import json
 import re
 import tempfile
 from collections.abc import Collection
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 import pytest
 from hypothesis import HealthCheck, Phase, assume, event, given, settings
@@ -50,6 +50,7 @@ from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import footprint
 from graflo.architecture.evolution.apply import apply_evolution
 from graflo.architecture.evolution.autogenerate import (
+    RenameHints,
     diff_manifests,
     diff_manifests_verified,
 )
@@ -64,7 +65,15 @@ from graflo.architecture.evolution.commit import (
     build_revert_commit,
     build_root_commit,
 )
-from graflo.architecture.evolution.footprint import op_reads, op_slots, ops_independent
+from graflo.architecture.evolution.footprint import (
+    Slot,
+    covers,
+    depends_on,
+    op_reads,
+    op_slots,
+    ops_independent,
+    relation_aliases,
+)
 from graflo.architecture.evolution.hashing import manifest_hash, stable_hash
 from graflo.architecture.evolution.history import (
     FileCommitStore,
@@ -74,6 +83,7 @@ from graflo.architecture.evolution.history import (
     verify_history,
 )
 from graflo.architecture.evolution.inverse import IRREVERSIBLE, invert_op, invert_ops
+from graflo.architecture.evolution.laws.resources import RESOURCE_ORDER
 from graflo.architecture.evolution.merge import merge_manifests
 from graflo.architecture.evolution.merge3 import (
     ConflictResolution,
@@ -88,6 +98,11 @@ from graflo.architecture.evolution.merge3 import (
     take_right,
 )
 from graflo.architecture.evolution.ops import ManifestOp, MergeManifestsOp
+from graflo.architecture.evolution.slot_projection import (
+    changes_outside,
+    slot_contents,
+)
+from graflo.architecture.graph_types.identifiers import EdgeId
 from graflo.architecture.refusal import OpRefusal, Refusal
 from test.hypothesis_budget import examples
 
@@ -128,7 +143,7 @@ RELATION_POOL = ["knows", "employs", "ships"]
 EDGE_FIELD_POOL = ["weight", "note"]
 #: The partner a pairable relation is declared inverse to.
 INVERSE_OF = {"knows": "known_by", "employs": "employed_by"}
-RESOURCE_POOL = ["rows", "feed", "dump"]
+RESOURCE_POOL = ["intake", "feed", "dump"]
 FLAVOR_POOL = ["arango", "neo4j", "tigergraph"]
 IRI_POOL = ["https://example.org/a", "https://example.org/b"]
 #: The one registry transform; a step references it by name.
@@ -156,7 +171,7 @@ KINDS = [
     "add_vertex_properties",
     "remove_vertex_properties",
     "rename_vertex_properties",
-    "change_field_types",
+    "change_property_types",
     "set_vertex_descriptions",
     "set_vertex_subclass_of",
     "add_edges",
@@ -171,7 +186,7 @@ KINDS = [
     "add_edge_properties:edge",
     "remove_edge_properties:edge",
     "rename_edge_properties:edge",
-    "change_field_types:edge",
+    "change_property_types:edge",
     # ingestion
     "add_resources",
     "remove_resources",
@@ -200,8 +215,10 @@ KINDS = [
     # semantics, profile, bindings
     "set_vertex_semantics",
     "set_edge_semantics",
-    "set_field_semantics",
-    "set_field_semantics:edge",
+    "set_property_semantics",
+    "set_property_semantics:edge",
+    "set_property_descriptions",
+    "set_property_descriptions:edge",
     "set_bindings",
     "set_db_profile",
     "sanitize",
@@ -256,7 +273,8 @@ def _selector(edge: Triple) -> dict[str, str]:
 
 @st.composite
 def _vertices(draw: st.DrawFn, name: str, extras: bool) -> dict[str, Any]:
-    """One vertex type; with *extras*, sometimes grounded, a unit, or a lookup key."""
+    """One vertex type; with *extras*, sometimes grounded, a unit, a property's
+    description, or a lookup key."""
     fields = ["id", *draw(_subset(FIELD_POOL))]
     properties: list[dict[str, Any]] = [{"name": f} for f in fields]
     vertex: dict[str, Any] = {
@@ -269,6 +287,8 @@ def _vertices(draw: st.DrawFn, name: str, extras: bool) -> dict[str, Any]:
     for prop in properties:
         if prop["name"] == "since" and draw(st.booleans()):
             prop["semantics"] = {"unit": "a"}
+        if prop["name"] != "id" and draw(st.integers(0, 3)) == 0:
+            prop["description"] = draw(st.sampled_from(["a", "b"]))
     if draw(st.booleans()):
         vertex["semantics"] = {"iri": draw(st.sampled_from(IRI_POOL))}
     if "email" in fields and draw(st.booleans()):
@@ -280,21 +300,34 @@ def _vertices(draw: st.DrawFn, name: str, extras: bool) -> dict[str, Any]:
 def _profiles(
     draw: st.DrawFn,
     fields: dict[str, list[str]],
-    edge_fields: dict[Triple, list[str]],
+    edge_properties: dict[Triple, list[str]],
     native: list[str],
     flavor: str | None = None,
 ) -> dict[str, Any]:
-    """A database profile: a flavor, and sometimes indexes and native inverses."""
+    """A database profile: a flavor, and sometimes indexes, stored property
+    names, defaults and native inverses."""
     flavor = flavor or draw(st.sampled_from(FLAVOR_POOL))
     profile: dict[str, Any] = {"db_flavor": flavor}
     indexable = [(v, f) for v, names in fields.items() for f in names if f != "id"]
     if indexable and draw(st.booleans()):
         vertex, field = draw(st.sampled_from(indexable))
         profile["vertex_indexes"] = {vertex: [{"fields": [field]}]}
-    weighted = [(e, f) for e, names in edge_fields.items() for f in names]
+    if indexable and draw(st.booleans()):
+        vertex, field = draw(st.sampled_from(indexable))
+        profile["vertex_property_names"] = {vertex: {field: f"{field}_attr"}}
+    defaults: dict[str, Any] = {}
+    if indexable and draw(st.booleans()):
+        vertex, field = draw(st.sampled_from(indexable))
+        defaults["vertices"] = {vertex: {field: "x"}}
+    weighted = [(e, f) for e, names in edge_properties.items() for f in names]
     if weighted and draw(st.booleans()):
         edge, field = draw(st.sampled_from(weighted))
         profile["edge_specs"] = [{**_selector(edge), "indexes": [{"fields": [field]}]}]
+    if weighted and draw(st.booleans()):
+        edge, field = draw(st.sampled_from(weighted))
+        defaults["edges"] = [{**_selector(edge), "values": {field: "x"}}]
+    if defaults:
+        profile["default_property_values"] = defaults
     if flavor == "tigergraph" and native and draw(st.booleans()):
         profile["native_inverses"] = [draw(st.sampled_from(native))]
     return profile
@@ -307,48 +340,91 @@ def _pipelines(
     edges: list[Triple],
     emitting: set[str],
     tagged: bool,
+    fields: dict[str, list[str]],
+    edge_properties: dict[Triple, list[str]],
+    keys: dict[str, str],
 ) -> list[dict[str, Any]]:
     """A small pipeline over *vertices* and the *edges* between what it produces.
 
-    Vertex steps, sometimes projecting, sometimes a restricting router, the
-    registry transform, edge steps (mirroring into an inverse where *emitting*
-    has one) and a nested level -- so ops that address a step by position, a
-    level or a router each have one to meet.
+    Vertex steps, sometimes projecting, mapping document keys onto *fields* or
+    found by a lookup key from *keys*; sometimes a router, bounded or open to
+    every declared class; the registry transform; edge steps, sometimes with
+    properties from *edge_properties*, a relation read through a map, an endpoint
+    selector, or mirrored into an inverse where *emitting* has one, or one
+    step holding its edges as links; and a
+    nested level -- so every place a step names a class, a field, a relation
+    or a key has one to meet.
     """
     produced = draw(
         st.lists(st.sampled_from(vertices), unique=True, min_size=1, max_size=2)
     )
+
+    def mapped(vertex: str) -> dict[str, str]:
+        field = draw(st.sampled_from(fields[vertex]))
+        return {field: f"{field}_in"}
+
+    # A resource finds a class by one key at every step that produces it.
+    findable = [v for v in produced if v in keys]
+    found = draw(_subset(findable)) if findable else []
+
     steps: list[dict[str, Any]] = []
     for vertex in produced:
         step: dict[str, Any] = {"vertex": vertex}
         if draw(st.booleans()):
             step["keep_fields"] = ["id"]
+        if draw(st.booleans()):
+            step["from"] = mapped(vertex)
+        if vertex in found:
+            step["find"] = keys[vertex]
         steps.append(step)
     if draw(st.booleans()):
-        steps.append(
-            {
-                "vertex_router": {
-                    "type_field": "kind",
-                    "vertex_types": produced,
-                    "extraction_scope": "mapped_only",
-                    "role": "routed",
-                }
-            }
-        )
+        router: dict[str, Any] = {"type_field": "kind", "role": "routed"}
+        if draw(st.booleans()):
+            router["vertex_types"] = produced
+            router["extraction_scope"] = "mapped_only"
+        if draw(st.booleans()):
+            router["type_map"] = {"K": draw(st.sampled_from(produced))}
+        if draw(st.booleans()):
+            vertex = draw(st.sampled_from(produced))
+            router["vertex_from_map"] = {vertex: mapped(vertex)}
+        if found:
+            router["find"] = {vertex: keys[vertex] for vertex in found}
+        steps.append({"vertex_router": router})
     if tagged and draw(st.booleans()):
         steps.append({"transform": {"call": {"use": TAG["name"]}}})
     reachable = [e for e in edges if e[0] in produced and e[1] in produced]
     if reachable:
+        # One step may spell its edges as links, which carry no properties
+        # and no relation map.
+        linked = draw(st.booleans())
+        drawn: list[dict[str, Any]] = []
         for source, target, relation in draw(
             st.lists(st.sampled_from(reachable), unique=True, max_size=2)
         ):
             edge: dict[str, Any] = {"from": source, "to": target, "relation": relation}
             if relation in emitting and draw(st.booleans()):
                 edge["emit_inverse"] = True
-            steps.append({"edge": edge})
+            elif not linked and draw(st.booleans()):
+                del edge["relation"]
+                edge["relation_field"] = "rel"
+                edge["relation_map"] = {"R": relation}
+            fields_on = edge_properties[(source, target, relation)]
+            if not linked and fields_on and draw(st.booleans()):
+                edge["properties"] = [draw(st.sampled_from(fields_on))]
+            if source in keys and draw(st.booleans()):
+                edge["source_match"] = (
+                    {source: keys[source]} if draw(st.booleans()) else keys[source]
+                )
+            drawn.append(edge)
+        if linked and drawn:
+            steps.append({"edge": {"links": drawn}})
+        else:
+            steps += [{"edge": edge} for edge in drawn]
     if draw(st.booleans()):
-        nested = draw(st.sampled_from(vertices))
-        steps.append({"descend": {"key": "items", "pipeline": [{"vertex": nested}]}})
+        nested: dict[str, Any] = {"vertex": draw(st.sampled_from(vertices))}
+        if nested["vertex"] in found:
+            nested["find"] = keys[nested["vertex"]]
+        steps.append({"descend": {"key": "items", "pipeline": [nested]}})
     return steps
 
 
@@ -443,6 +519,9 @@ def _manifests(
     for edge in edges if extras else []:
         if draw(st.booleans()):
             edge["semantics"] = {"iri": draw(st.sampled_from(IRI_POOL))}
+        for prop in edge["properties"]:
+            if draw(st.integers(0, 3)) == 0:
+                prop["description"] = draw(st.sampled_from(["a", "b"]))
         if {"name": "weight"} in edge["properties"] and draw(st.booleans()):
             edge["identities"] = [["source", "target", "weight"]]
     # And an edge under an earlier one on the same endpoints, which subsume trivially.
@@ -544,7 +623,29 @@ def _manifests(
             "resources": [
                 {
                     "name": name,
-                    "pipeline": draw(_pipelines(names, triples, emitting, tagged)),
+                    "pipeline": draw(
+                        _pipelines(
+                            names,
+                            triples,
+                            emitting,
+                            tagged,
+                            {
+                                v["name"]: [p["name"] for p in v["properties"]]
+                                for v in vertices
+                            },
+                            {
+                                (e["source"], e["target"], e["relation"]): [
+                                    p["name"] for p in e.get("properties", [])
+                                ]
+                                for e in edges
+                            },
+                            {
+                                v["name"]: v["secondary_identities"][0]["name"]
+                                for v in vertices
+                                if v.get("secondary_identities")
+                            },
+                        )
+                    ),
                 }
                 for name in resources
             ],
@@ -576,7 +677,7 @@ def _payloads(manifest: GraphManifest) -> Payloads:
     """A payload strategy for each op kind that has something to address here.
 
     Mostly well-addressed, deliberately not always applicable: removing an
-    identity field, renaming onto a name already taken, removing the last
+    identity property, renaming onto a name already taken, removing the last
     vertex, a resource the manifest does not have, a pair nothing declared are
     all drawn, because the laws are about refusals as much as about results.
     """
@@ -628,11 +729,11 @@ def _element_payloads(manifest: GraphManifest) -> Payloads:
     out["rename_vertex_properties"] = st.tuples(vertex, field, field).map(
         lambda t: {"op": "rename_vertex_properties", "renames": {t[0]: {t[1]: t[2]}}}
     )
-    out["change_field_types"] = st.tuples(
+    out["change_property_types"] = st.tuples(
         vertex, st.sampled_from(["STRING", "INT"])
     ).map(
         lambda t: {
-            "op": "change_field_types",
+            "op": "change_property_types",
             "vertices": {t[0]: {fields[t[0]][-1]: {"type": t[1]}}},
         }
     )
@@ -747,11 +848,11 @@ def _element_payloads(manifest: GraphManifest) -> Payloads:
             "per_edge": _on(t[0], renames={t[1]: t[2]}),
         }
     )
-    out["change_field_types:edge"] = st.tuples(
+    out["change_property_types:edge"] = st.tuples(
         edge, edge_field, st.sampled_from(["STRING", "INT"])
     ).map(
         lambda t: {
-            "op": "change_field_types",
+            "op": "change_property_types",
             "per_edge": _on(t[0], fields={t[1]: {"type": t[2]}}),
         }
     )
@@ -780,12 +881,18 @@ class _View:
             for v in core.vertex_config.vertices
             for s in v.secondary_identities
         ]
+        #: The first named lookup key of each vertex, for steps that find by one.
+        self.keys: dict[str, str] = {}
+        for v in core.vertex_config.vertices:
+            named = [s.name for s in v.secondary_identities if s.name]
+            if named:
+                self.keys[v.name] = named[0]
         self.edges: list[Triple] = [
             (e.source, e.target, e.relation)
             for e in core.edge_config.edges
             if e.relation is not None
         ]
-        self.edge_fields: dict[Triple, list[str]] = {
+        self.edge_properties: dict[Triple, list[str]] = {
             (e.source, e.target, e.relation): [f.name for f in e.properties]
             for e in core.edge_config.edges
             if e.relation is not None
@@ -847,7 +954,13 @@ def _ingestion_payloads(view: _View) -> Payloads:
         return out
     named = st.sampled_from(sorted(view.resources) or RESOURCE_POOL)
     pipeline = _pipelines(
-        view.present, view.edges, _emitting(view.edges, view.pairs), tagged=True
+        view.present,
+        view.edges,
+        _emitting(view.edges, view.pairs),
+        True,
+        view.fields,
+        view.edge_properties,
+        view.keys,
     )
     # Whether the op registers the transform its steps may name: when it does
     # not and the manifest has not, the op is refused.
@@ -1052,11 +1165,13 @@ def _inverse_payloads(view: _View) -> Payloads:
 
 
 def _semantics_payloads(view: _View) -> Payloads:
-    """Grounding of types, relations and properties; the profile and bindings."""
+    """Grounding of types, relations and properties, the wording of properties;
+    the profile and bindings."""
     grounding = st.one_of(
         st.none(), st.sampled_from(IRI_POOL).map(lambda iri: {"iri": iri})
     )
     unit = st.one_of(st.none(), st.sampled_from(["a", "m"]).map(lambda u: {"unit": u}))
+    wording = st.one_of(st.none(), st.sampled_from(["a", "b"]))
     out: Payloads = {
         "set_bindings": st.one_of(
             st.none(),
@@ -1066,7 +1181,7 @@ def _semantics_payloads(view: _View) -> Payloads:
         ).map(lambda b: {"op": "set_bindings", "bindings": b}),
         "set_db_profile": _profiles(
             view.fields,
-            view.edge_fields,
+            view.edge_properties,
             [r for r in view.relations if r in view.pairs],
         ).map(lambda p: {"op": "set_db_profile", "profile": p}),
         "sanitize": st.tuples(
@@ -1092,10 +1207,16 @@ def _semantics_payloads(view: _View) -> Payloads:
                 st.just(v), st.sampled_from([*view.fields[v], *FIELD_POOL])
             )
         )
-        out["set_field_semantics"] = st.tuples(property_of, unit).map(
+        out["set_property_semantics"] = st.tuples(property_of, unit).map(
             lambda t: {
-                "op": "set_field_semantics",
+                "op": "set_property_semantics",
                 "targets": [{"vertex": t[0][0], "field": t[0][1], "semantics": t[1]}],
+            }
+        )
+        out["set_property_descriptions"] = st.tuples(property_of, wording).map(
+            lambda t: {
+                "op": "set_property_descriptions",
+                "targets": [{"vertex": t[0][0], "field": t[0][1], "description": t[1]}],
             }
         )
     if view.edges:
@@ -1109,12 +1230,20 @@ def _semantics_payloads(view: _View) -> Payloads:
                 "semantics": t[1],
             }
         )
-        out["set_field_semantics:edge"] = st.tuples(
+        out["set_property_semantics:edge"] = st.tuples(
             edge, st.sampled_from(EDGE_FIELD_POOL), unit
         ).map(
             lambda t: {
-                "op": "set_field_semantics",
+                "op": "set_property_semantics",
                 "targets": [{**_selector(t[0]), "field": t[1], "semantics": t[2]}],
+            }
+        )
+        out["set_property_descriptions:edge"] = st.tuples(
+            edge, st.sampled_from(EDGE_FIELD_POOL), wording
+        ).map(
+            lambda t: {
+                "op": "set_property_descriptions",
+                "targets": [{**_selector(t[0]), "field": t[1], "description": t[2]}],
             }
         )
     return out
@@ -1394,10 +1523,16 @@ def _outcome(manifest: GraphManifest, ops: list[ManifestOp]) -> str:
 
 
 def _merge_outcome(
-    base: GraphManifest, left: GraphManifest, right: GraphManifest
+    base: GraphManifest,
+    left: GraphManifest,
+    right: GraphManifest,
+    left_hints: RenameHints | None = None,
+    right_hints: RenameHints | None = None,
 ) -> tuple[str, Any]:
     try:
-        merged, result = merge_three_way(base, left, right)
+        merged, result = merge_three_way(
+            base, left, right, left_hints=left_hints, right_hints=right_hints
+        )
     except MergeError:
         return ("error", None)
     if merged is None:
@@ -1462,6 +1597,291 @@ def test_an_op_that_applies_leaves_a_manifest_that_loads(kind, data) -> None:
     if pinned := _pinned_case(kind, DOES_NOT_LOAD):
         _loads(*pinned)
     _loads(*data.draw(manifest_and_op(kind)))
+
+
+def _declared_edges(manifest: GraphManifest) -> set[EdgeId]:
+    schema = manifest.graph_schema
+    if schema is None:
+        return set()
+    return {edge.edge_id for edge in schema.core_schema.edge_config.edges}
+
+
+def _edges_named_by_steps(manifest: GraphManifest) -> set[Any]:
+    """The edges a step or a link names outright: static endpoints and relation."""
+    ingestion = manifest.ingestion_model
+    if ingestion is None:
+        return set()
+    return {
+        (view.source, view.target, view.relation)
+        for resource in ingestion.resources
+        for view in iter_edge_steps(resource.pipeline)
+        if view.source is not None
+        and view.target is not None
+        and not view.relation_is_data_driven
+    }
+
+
+def _stops_naming(manifest: GraphManifest, op: ManifestOp) -> None:
+    after = _apply(manifest, [op])
+    assume(after is not None)
+    assert after is not None
+    dropped = _declared_edges(manifest) - _declared_edges(after)
+    assert not dropped & _edges_named_by_steps(after)
+
+
+@pytest.mark.parametrize("kind", APPLIED_KINDS)
+@PER_KIND
+@given(data=st.data())
+def test_an_edge_an_op_stops_declaring_no_step_names(kind, data) -> None:
+    """Removed, renamed or repointed, an edge leaves no step or link behind on it.
+
+    A pipeline may name an edge the schema does not declare, so a step an op
+    missed still loads: only this law sees it.
+    """
+    _stops_naming(*data.draw(manifest_and_op(kind)))
+
+
+def test_a_linked_edge_retargeted_is_named_by_no_link() -> None:
+    doc, payload = _LINKED_RETARGET
+    _stops_naming(GraphManifest.from_dict(doc), _op(payload))
+
+
+def _rewritten(before: GraphManifest, after: GraphManifest) -> set[Any]:
+    """The resource and bindings slots whose content differs between two manifests."""
+
+    def resources(manifest: GraphManifest) -> dict[str, Any]:
+        ingestion = manifest.ingestion_model
+        if ingestion is None:
+            return {}
+        return {r.name: r.to_dict(skip_defaults=False) for r in ingestion.resources}
+
+    def bindings(manifest: GraphManifest) -> Any:
+        block = manifest.bindings
+        return block.to_dict(skip_defaults=False) if block is not None else None
+
+    old, new = resources(before), resources(after)
+    changed: set[Any] = {
+        footprint.resource_slot(name)
+        for name in old.keys() | new.keys()
+        if old.get(name) != new.get(name)
+    }
+    if bindings(before) != bindings(after):
+        changed.add(("bindings",))
+    return changed
+
+
+def _cascade_is_written(manifest: GraphManifest, op: ManifestOp) -> None:
+    after = _apply(manifest, [op])
+    assume(after is not None)
+    assert after is not None
+    writes = op_slots(op, manifest)
+
+    unwritten = {
+        slot
+        for slot in _rewritten(manifest, after)
+        if not any(footprint.covers(w, slot) for w in writes)
+    }
+
+    assert not unwritten, f"{op.op} rewrites {sorted(unwritten)} outside its writes"
+
+
+def _ingesting(*resources: tuple[str, list[Any]]) -> dict[str, Any]:
+    return {
+        "ingestion_model": {
+            "resources": [{"name": n, "pipeline": p} for n, p in resources]
+        }
+    }
+
+
+_WEIGHTED_KNOWS = {
+    "edge": {
+        "from": "person",
+        "to": "company",
+        "relation": "knows",
+        "properties": ["weight"],
+    }
+}
+_WEIGHTED = _doc(
+    _ingesting(
+        ("intake", [{"vertex": "person"}, {"vertex": "company"}, _WEIGHTED_KNOWS])
+    ),
+    vertices=[_type("person"), _type("company")],
+    edges=[_edge("person", "company", "knows", properties=["weight"])],
+)
+_KEEPING_NAME = _doc(
+    _ingesting(("intake", [{"vertex": "person", "keep_fields": ["id", "name"]}])),
+    vertices=[_type("person", "name")],
+)
+
+#: A pipeline shape for each rewrite walker the generator does not draw: the
+#: manifest, and an op that rewrites its resource.
+#: An edge spelled as a link of an edge step, and the op repointing it.
+_LINKED_RETARGET: tuple[dict[str, Any], dict[str, Any]] = (
+    _doc(
+        _ingesting(
+            (
+                "intake",
+                [
+                    {"vertex": "person"},
+                    {"vertex": "company"},
+                    {
+                        "edge": {
+                            "links": [
+                                {"from": "person", "to": "person", "relation": "knows"}
+                            ]
+                        }
+                    },
+                ],
+            )
+        ),
+        vertices=[_type("person"), _type("company")],
+        edges=[_edge("person", "person", "knows")],
+    ),
+    {
+        "op": "retarget_edges",
+        "edges": [
+            {
+                "source": "person",
+                "target": "person",
+                "relation": "knows",
+                "new_target": "company",
+            }
+        ],
+    },
+)
+
+REWRITE_CASES: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
+    "linked edge retargeted": _LINKED_RETARGET,
+    "edge property renamed": (
+        _WEIGHTED,
+        {"op": "rename_edge_properties", "renames": {"knows": {"weight": "score"}}},
+    ),
+    "edge property removed": (
+        _WEIGHTED,
+        {"op": "remove_edge_properties", "removals": {"knows": ["weight"]}},
+    ),
+    "kept field removed": (
+        _KEEPING_NAME,
+        {"op": "remove_vertex_properties", "removals": {"person": ["name"]}},
+    ),
+    "mapped relation renamed": (
+        _doc(
+            _ingesting(
+                (
+                    "intake",
+                    [
+                        {"vertex": "person"},
+                        {"vertex": "company"},
+                        {
+                            "edge": {
+                                "from": "person",
+                                "to": "company",
+                                "relation_field": "kind",
+                                "relation_map": {"k": "knows"},
+                            }
+                        },
+                    ],
+                )
+            ),
+            vertices=[_type("person"), _type("company")],
+            edges=[_edge("person", "company", "knows")],
+        ),
+        {"op": "rename_relations", "renames": {"knows": "met"}},
+    ),
+    "field renamed under an unbounded router": (
+        _doc(
+            _ingesting(("intake", [{"vertex_router": {"type_field": "kind"}}])),
+            vertices=[_type("person", "name")],
+        ),
+        {"op": "rename_vertex_properties", "renames": {"person": {"name": "title"}}},
+    ),
+    "lookup class renamed": (
+        _doc(
+            _ingesting(
+                (
+                    "intake",
+                    [
+                        {
+                            "vertex_router": {
+                                "type_field": "kind",
+                                "vertex_types": ["company", "person"],
+                                "lookup_only": ["person"],
+                            }
+                        }
+                    ],
+                )
+            ),
+            vertices=[_type("person"), _type("company")],
+        ),
+        {"op": "rename_vertices", "renames": {"person": "human"}},
+    ),
+    "endpoint pinned to a retired key": (
+        _doc(
+            _ingesting(
+                (
+                    "intake",
+                    [
+                        {"vertex": "company"},
+                        {"vertex": "person", "lookup_only": True},
+                        {
+                            "source": "company",
+                            "target": "person",
+                            "relation": "employs",
+                        },
+                    ],
+                )
+            ),
+            vertices=[_type("person", "name"), _type("company")],
+            edges=[_edge("company", "person", "employs")],
+        ),
+        {
+            "op": "replace_identity",
+            "replacements": {
+                "person": {
+                    "to": {"mode": "natural", "identity": ["name"]},
+                    "retire": "demote",
+                    "endpoints": "pin_to_retired",
+                }
+            },
+        },
+    ),
+    "retired key dropped": (
+        _KEEPING_NAME,
+        {
+            "op": "replace_identity",
+            "replacements": {
+                "person": {
+                    "to": {"mode": "natural", "identity": ["name"]},
+                    "retire": "drop",
+                }
+            },
+        },
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(REWRITE_CASES), ids=str)
+def test_a_pinned_rewrite_is_in_its_writes(case) -> None:
+    doc, payload = REWRITE_CASES[case]
+    manifest, op = GraphManifest.from_dict(doc), _op(payload)
+    after = _apply(manifest, [op])
+    assert after is not None and _rewritten(manifest, after), "the case rewrites"
+
+    _cascade_is_written(manifest, op)
+
+
+@pytest.mark.parametrize("kind", APPLIED_KINDS)
+@PER_KIND
+@given(data=st.data())
+def test_what_an_op_rewrites_in_ingestion_is_in_its_writes(kind, data) -> None:
+    """Every resource an op rewrites, and the bindings, lie inside its write footprint.
+
+    A cascade judged too narrowly lets the merge apply a rewrite the other side
+    never saw; this law is what keeps the cascade rule honest.
+    """
+    manifest, op = data.draw(manifest_and_op(kind))
+    assume(manifest.ingestion_model is not None)
+    _cascade_is_written(manifest, op)
 
 
 # ── inversion ───────────────────────────────────────────────────────────────
@@ -1568,6 +1988,57 @@ def test_a_diff_replays_to_its_target(scope, data) -> None:
 def test_a_pinned_diff_replays_to_its_target(case) -> None:
     base, target = case
     _diff_replays(GraphManifest.from_dict(base), GraphManifest.from_dict(target))
+
+
+def _keyed(key_properties: list[str] | None, *steps: dict[str, Any]) -> GraphManifest:
+    """``person`` with a lookup key ``email_key`` on *key_properties*, read by *steps*."""
+    person = _type("person", "email", "phone")
+    if key_properties is not None:
+        person["secondary_identities"] = [
+            {"name": "email_key", "fields": key_properties}
+        ]
+    return GraphManifest.from_dict(
+        _doc(
+            _ingesting(("intake", list(steps))),
+            vertices=[person, _type("company")],
+            edges=[_edge("person", "company", "works_at")],
+        )
+    )
+
+
+_WORKS_AT = {"from": "person", "to": "company", "relation": "works_at"}
+
+
+@pytest.mark.parametrize(
+    ("base", "target"),
+    [
+        pytest.param(
+            _keyed(["email"], {"vertex": "person", "find": "email_key"}),
+            _keyed(None, {"vertex": "person"}),
+            id="find",
+        ),
+        pytest.param(
+            _keyed(
+                ["email"],
+                {"vertex": "person"},
+                {"vertex": "company"},
+                {"edge": {**_WORKS_AT, "source_match": "email_key"}},
+            ),
+            _keyed(
+                None, {"vertex": "person"}, {"vertex": "company"}, {"edge": _WORKS_AT}
+            ),
+            id="edge selector",
+        ),
+        pytest.param(
+            _keyed(["email"], {"vertex": "person", "find": "email_key"}),
+            _keyed(["phone"], {"vertex": "person", "find": "email_key"}),
+            id="re-keyed under its name",
+        ),
+    ],
+)
+def test_a_diff_drops_a_lookup_key_a_kept_resource_selects(base, target) -> None:
+    """The resource stops selecting the key before the key goes."""
+    _diff_replays(base, target)
 
 
 @LAWS
@@ -1678,20 +2149,69 @@ INDEX_OVER_A_WITHDRAWN_KEY = (
     ),
 )
 
+#: A property removal, and the removal of an index on it: the property's
+#: removal rewrites the index, so the index is gone in one order only.
+INDEX_ON_A_REMOVED_FIELD = (
+    GraphManifest.from_dict(
+        _doc(
+            vertices=[_type("person", "since")],
+            db_profile={"vertex_indexes": {"person": [{"fields": ["since"]}]}},
+        )
+    ),
+    op_from_dict({"op": "remove_vertex_properties", "removals": {"person": ["since"]}}),
+    op_from_dict({"op": "remove_vertex_indexes", "indexes": {"person": [["since"]]}}),
+)
+
+#: A re-keying, and an index added on the key it retires: the re-keying drops
+#: the old key's indexes, so it conflicts with an index added beside it.
+INDEX_BESIDE_A_REKEYING = (
+    GraphManifest.from_dict(_doc(vertices=[_type("person")])),
+    op_from_dict(
+        {
+            "op": "replace_identity",
+            "replacements": {
+                "person": {
+                    "to": {"mode": "assigned"},
+                    "retire": "demote",
+                    "endpoints": "follow_new",
+                }
+            },
+        }
+    ),
+    op_from_dict(
+        {
+            "op": "add_vertex_indexes",
+            "indexes": {"person": [{"fields": ["id"], "unique": False}]},
+        }
+    ),
+)
+
+#: A property removal, and the withdrawal of a key on it: the property cannot go
+#: while the key names it.
+KEY_ON_A_REMOVED_FIELD = (
+    GraphManifest.from_dict(_doc(vertices=[_EMAIL_KEYED])),
+    op_from_dict({"op": "remove_vertex_properties", "removals": {"person": ["email"]}}),
+    op_from_dict(
+        {"op": "remove_secondary_identities", "removals": {"person": ["email_key"]}}
+    ),
+)
+
 #: Bindings wiring a resource the manifest lacks, and an unrelated removal.
 BINDINGS_BESIDE_A_REMOVAL = (
     GraphManifest.from_dict(
         _doc(
             {
                 "ingestion_model": {
-                    "resources": [{"name": "rows", "pipeline": [{"vertex": "person"}]}]
+                    "resources": [
+                        {"name": "intake", "pipeline": [{"vertex": "person"}]}
+                    ]
                 }
             },
             vertices=[_type("person"), _type("company")],
         )
     ),
     op_from_dict({"op": "remove_vertices", "names": ["company"]}),
-    _op({"op": "set_bindings", "bindings": _bindings(["rows", "feed"])}),
+    _op({"op": "set_bindings", "bindings": _bindings(["intake", "feed"])}),
 )
 
 #: Two removals whose cascades each trim one pipeline.
@@ -1701,7 +2221,7 @@ TWO_CASCADES_INTO_ONE_PIPELINE = (
             {
                 "ingestion_model": {
                     "resources": [
-                        {"name": "rows", "pipeline": [{"vertex": "person"}]},
+                        {"name": "intake", "pipeline": [{"vertex": "person"}]},
                         {
                             "name": "feed",
                             "pipeline": [{"vertex": "person"}, {"vertex": "company"}],
@@ -1761,7 +2281,7 @@ GROUNDING_BESIDE_ITS_PROPERTY = (
     op_from_dict({"op": "add_edge_properties", "additions": {"knows": ["weight"]}}),
     op_from_dict(
         {
-            "op": "set_field_semantics",
+            "op": "set_property_semantics",
             "targets": [{**_edge("person", "person", "knows"), "field": "weight"}],
         }
     ),
@@ -1772,6 +2292,129 @@ DECLARED_BESIDE_THE_FIRST_EDGE = (
     GraphManifest.from_dict(_doc(vertices=[_type("person")])),
     op_from_dict({"op": "add_edges", "edges": [_edge("person", "person", "knows")]}),
     op_from_dict({"op": "declare_edge_inverses", "inverses": {"knows": "employs"}}),
+)
+
+#: A relation's only edges removed with their endpoint, and a profile declaring
+#: the relation natively inverse.
+NATIVE_INVERSE_OVER_A_REMOVED_RELATION = (
+    GraphManifest.from_dict(
+        _doc(
+            vertices=[_type("person"), _type("company")],
+            edges=[_edge("company", "person", "employs")],
+            inverses=[{"relation": "employs", "inverse": "employed_by"}],
+        )
+    ),
+    op_from_dict({"op": "remove_vertices", "names": ["company"]}),
+    op_from_dict(
+        {
+            "op": "set_db_profile",
+            "profile": {"db_flavor": "tigergraph", "native_inverses": ["employs"]},
+        }
+    ),
+)
+
+#: A relation's only edges removed with their endpoint, and the relation folded
+#: into another by `canonicalize`.
+CANONICALIZED_OVER_A_REMOVED_RELATION = (
+    GraphManifest.from_dict(
+        _doc(
+            vertices=[_type("company"), _type("person")],
+            edges=[
+                _edge("company", "company", "knows"),
+                _edge("company", "company", "employs"),
+            ],
+        )
+    ),
+    op_from_dict({"op": "remove_vertices", "names": ["company"]}),
+    op_from_dict(
+        {
+            "op": "canonicalize",
+            "relations": {"employs": "knows", "knows": "knows"},
+            "accept": ["map-merge"],
+        }
+    ),
+)
+
+#: A resource added with an edge step matching `person` on its key, and the
+#: key retired with the steps matching on it repointed.
+PINNED_BESIDE_A_NEW_STEP = (
+    GraphManifest.from_dict(
+        _doc(
+            vertices=[_type("person", "name"), _type("company")],
+            edges=[_edge("company", "person", "employs")],
+        )
+    ),
+    _op(
+        {
+            "op": "add_resources",
+            "resources": [
+                {
+                    "name": "intake",
+                    "pipeline": [
+                        {"vertex": "company"},
+                        {"vertex": "person", "lookup_only": True},
+                        {"source": "company", "target": "person"},
+                    ],
+                }
+            ],
+            "transforms": [],
+        }
+    ),
+    op_from_dict(
+        {
+            "op": "replace_identity",
+            "replacements": {
+                "person": {
+                    "to": {"mode": "natural", "identity": ["name"]},
+                    "retire": "demote",
+                    "endpoints": "pin_to_retired",
+                }
+            },
+        }
+    ),
+)
+
+#: A resource casting `person` added, and its key re-stated with the old one
+#: demoted and the steps matching on it repointed.
+REKEYED_BESIDE_A_NEW_RESOURCE = (
+    GraphManifest.from_dict(_doc(vertices=[_type("person", "name")])),
+    _op(
+        {
+            "op": "add_resources",
+            "resources": [{"name": "intake", "pipeline": [{"vertex": "person"}]}],
+            "transforms": [],
+        }
+    ),
+    op_from_dict(
+        {
+            "op": "replace_identity",
+            "replacements": {
+                "person": {
+                    "to": {"mode": "natural", "identity": ["id"]},
+                    "retire": "demote",
+                    "endpoints": "pin_to_retired",
+                }
+            },
+        }
+    ),
+)
+
+#: A field added to `company`, and a resource casting `company` added.
+FIELD_BESIDE_A_NEW_RESOURCE = (
+    GraphManifest.from_dict(
+        _doc(
+            vertices=[_type("person"), _type("company")],
+            edges=[_edge("person", "person", "knows")],
+        )
+    ),
+    op_from_dict({"op": "add_vertex_properties", "additions": {"company": ["name"]}}),
+    _op(
+        {
+            "op": "add_resources",
+            "resources": [{"name": "intake", "pipeline": [{"vertex": "company"}]}],
+            "transforms": [],
+        }
+    ),
 )
 
 #: Kinds left out of the commute law's draw, with the mechanism; each returns
@@ -1846,6 +2489,17 @@ def test_independent_ops_commute(scope, data) -> None:
         ("profile beside a rename", PROFILE_BESIDE_A_RENAME),
         ("sanitized beside a new type", SANITIZED_BESIDE_A_NEW_TYPE),
         ("grounding beside its property", GROUNDING_BESIDE_ITS_PROPERTY),
+        (
+            "native inverse over a removed relation",
+            NATIVE_INVERSE_OVER_A_REMOVED_RELATION,
+        ),
+        (
+            "canonicalized over a removed relation",
+            CANONICALIZED_OVER_A_REMOVED_RELATION,
+        ),
+        ("pinned beside a new step", PINNED_BESIDE_A_NEW_STEP),
+        ("index on a removed field", INDEX_ON_A_REMOVED_FIELD),
+        ("key on a removed field", KEY_ON_A_REMOVED_FIELD),
     ),
 )
 def test_pinned_independent_ops_commute(case) -> None:
@@ -1884,6 +2538,18 @@ def test_an_independent_op_leaves_the_others_footprint_alone(scope, data) -> Non
     _footprints_are_stable(data.draw(_two_ops(scope, COMMUTE_WITHOUT)))
 
 
+@pytest.mark.parametrize(
+    "case",
+    _cases(
+        ("rekeyed beside a new resource", REKEYED_BESIDE_A_NEW_RESOURCE),
+        ("field beside a new resource", FIELD_BESIDE_A_NEW_RESOURCE),
+        ("pinned beside a new step", PINNED_BESIDE_A_NEW_STEP),
+    ),
+)
+def test_a_pinned_independent_op_leaves_the_others_footprint_alone(case) -> None:
+    _holds(_footprints_are_stable, case)
+
+
 def _merge_is_symmetric(case: tuple[GraphManifest, ManifestOp, ManifestOp]) -> None:
     base, left, right = _two_branches(case)
 
@@ -1904,6 +2570,9 @@ def test_merge_does_not_depend_on_which_side_is_left(scope, data) -> None:
         ("profile over a removed edge", PROFILE_OVER_A_REMOVED_EDGE),
         ("bindings beside a removal", BINDINGS_BESIDE_A_REMOVAL),
         ("two cascades into one pipeline", TWO_CASCADES_INTO_ONE_PIPELINE),
+        ("index on a removed field", INDEX_ON_A_REMOVED_FIELD),
+        ("key on a removed field", KEY_ON_A_REMOVED_FIELD),
+        ("index beside a re-keying", INDEX_BESIDE_A_REKEYING),
     ),
 )
 def test_pinned_merge_does_not_depend_on_which_side_is_left(case) -> None:
@@ -1921,19 +2590,28 @@ def _clean_merge_loses_nothing(
     agreement and is already in both. A merge that is clean and fails this
     dropped something.
     """
-    base, left, right = _two_branches(case)
-    left_ops, left_residue = diff_manifests_verified(base, left)
-    right_ops, right_residue = diff_manifests_verified(base, right)
+    _merge_loses_nothing(*_two_branches(case))
+
+
+def _merge_loses_nothing(
+    base: GraphManifest,
+    left: GraphManifest,
+    right: GraphManifest,
+    left_hints: RenameHints | None = None,
+    right_hints: RenameHints | None = None,
+) -> None:
+    left_ops, left_residue = diff_manifests_verified(base, left, hints=left_hints)
+    right_ops, right_residue = diff_manifests_verified(base, right, hints=right_hints)
     # A change no op expresses cannot be merged, and the merge says so.
     assume(not left_residue and not right_residue)
-    kind, merged_hash = _merge_outcome(base, left, right)
+    kind, merged_hash = _merge_outcome(base, left, right, left_hints, right_hints)
     assert kind != "error", "two expressible descendants must merge or conflict"
     assume(kind == "clean")
 
     # Agreement is per slot, as the merge decides it: the differ spells each
     # side as one op per kind, so a change both made sits inside ops that differ.
-    left_ops = [piece for op in left_ops for piece in split_by_slot(op)]
-    right_ops = [piece for op in right_ops for piece in split_by_slot(op)]
+    left_ops = [piece for op in left_ops for piece in split_by_slot(op, base)]
+    right_ops = [piece for op in right_ops for piece in split_by_slot(op, base)]
     left_dicts, right_dicts = ops_to_dicts(left_ops), ops_to_dicts(right_ops)
     left_only = [op for op, d in zip(left_ops, left_dicts) if d not in right_dicts]
     right_only = [op for op, d in zip(right_ops, right_dicts) if d not in left_dicts]
@@ -1960,6 +2638,186 @@ def test_a_clean_merge_loses_neither_side(scope, data) -> None:
 )
 def test_a_pinned_clean_merge_loses_neither_side(case) -> None:
     _holds(_clean_merge_loses_nothing, case)
+
+
+# ── several ops per side ────────────────────────────────────────────────────
+#
+# The merge judges every op of a side by its footprint against the base, but a
+# side's second op applies to the state its first op produced. The laws above
+# draw one op per side, where the two coincide; these draw a sequence per side.
+
+#: A base, and the ops each side applied to it in turn.
+TwoSequences = tuple[GraphManifest, list[ManifestOp], list[ManifestOp]]
+
+
+def _draw_sequence(
+    draw: st.DrawFn, manifest: GraphManifest, without: Collection[str]
+) -> list[ManifestOp]:
+    current, sequence = manifest, []
+    for _ in range(draw(st.integers(min_value=1, max_value=3))):
+        op = draw(ops_for(current, without=without))
+        following = _apply(current, [op])
+        assume(following is not None)
+        assert following is not None
+        current = following
+        sequence.append(op)
+    return sequence
+
+
+@st.composite
+def manifest_and_two_sequences(
+    draw: st.DrawFn,
+    blocks: bool = True,
+    extras: bool = True,
+    without: Collection[str] = (),
+) -> TwoSequences:
+    """One base and two branches, each one to three ops long.
+
+    Each op is drawn against its own side's state after the ops before it, as
+    in :func:`manifest_and_sequence`; the two sides share only the base.
+    """
+    manifest = draw(manifests(blocks=blocks, extras=extras))
+    left = _draw_sequence(draw, manifest, without)
+    return manifest, left, _draw_sequence(draw, manifest, without)
+
+
+def _two_sequences(
+    scope: str, without: Collection[str] = ()
+) -> st.SearchStrategy[TwoSequences]:
+    reach = SCOPES[scope]
+    return manifest_and_two_sequences(
+        blocks=reach["blocks"], extras=reach["extras"], without=without
+    )
+
+
+def _side(
+    base: GraphManifest, sequence: list[ManifestOp]
+) -> tuple[GraphManifest, RenameHints]:
+    """A side's state, and its renames as the hints a tracked merge reads."""
+    state = _apply(base, sequence)
+    assert state is not None, "a drawn sequence applies"
+    if currently_in_test_context():
+        event(f"ops on a side={len(sequence)}")
+    return state, RenameHints.from_ops(sequence, base=base)
+
+
+def _sides(
+    case: TwoSequences,
+) -> tuple[GraphManifest, GraphManifest, RenameHints, GraphManifest, RenameHints]:
+    base, left_sequence, right_sequence = case
+    return base, *_side(base, left_sequence), *_side(base, right_sequence)
+
+
+def _sequences_merge_symmetrically(case: TwoSequences) -> None:
+    base, left, left_hints, right, right_hints = _sides(case)
+
+    assert _merge_outcome(base, left, right, left_hints, right_hints) == (
+        _merge_outcome(base, right, left, right_hints, left_hints)
+    )
+
+
+@pytest.mark.parametrize("scope", MERGE_SCOPES)
+@LAWS
+@given(data=st.data())
+def test_a_merge_of_sequences_does_not_depend_on_which_side_is_left(
+    scope, data
+) -> None:
+    _sequences_merge_symmetrically(data.draw(_two_sequences(scope)))
+
+
+@pytest.mark.parametrize("scope", MERGE_SCOPES)
+@LAWS
+@given(data=st.data())
+def test_a_clean_merge_of_sequences_loses_neither_side(scope, data) -> None:
+    base, left, left_hints, right, right_hints = _sides(
+        data.draw(_two_sequences(scope, CLEAN_MERGE_WITHOUT))
+    )
+    _merge_loses_nothing(base, left, right, left_hints, right_hints)
+
+
+class _Footprint(NamedTuple):
+    writes: frozenset[Slot]
+    reads: frozenset[Slot]
+
+
+def _meets(one: _Footprint, other: _Footprint) -> bool:
+    """Whether the writes meet, or either side writes what the other reads."""
+    if any(covers(a, b) or covers(b, a) for a in one.writes for b in other.writes):
+        return True
+    return any(
+        depends_on(read, written)
+        for reader, writer in ((one, other), (other, one))
+        for read in reader.reads
+        for written in writer.writes
+    )
+
+
+def _as_merged(
+    base: GraphManifest, state: GraphManifest, hints: RenameHints
+) -> list[ManifestOp]:
+    """A side's ops as the merge takes them: its diff from the base, split by slot."""
+    found, residue = diff_manifests_verified(base, state, hints=hints)
+    assume(not residue)
+    return [piece for op in found for piece in split_by_slot(op, base)]
+
+
+def _real_footprints(base: GraphManifest, side: list[ManifestOp]) -> list[_Footprint]:
+    """Each op's footprint at the state it applies to: after the ops before it."""
+    current: GraphManifest | None = base
+    found = []
+    for op in side:
+        assert current is not None, "a verified diff replays"
+        found.append(
+            _Footprint(
+                frozenset(op_slots(op, current)), frozenset(op_reads(op, current))
+            )
+        )
+        current = _apply(current, [op])
+    return found
+
+
+def _base_footprint(base: GraphManifest, side: list[ManifestOp]) -> _Footprint:
+    """A side's footprint as the merge takes it: every op's, against the base."""
+    aliases = relation_aliases(side)
+    return _Footprint(
+        frozenset(slot for op in side for slot in op_slots(op, base)),
+        frozenset(slot for op in side for slot in op_reads(op, base, aliases)),
+    )
+
+
+def _footprints_lift(case: TwoSequences) -> None:
+    """What a side's op meets where it runs, the side's footprint at the base meets.
+
+    The merge decides whether two sides collide from footprints taken against
+    the base, each side's reads translated through the relations its own
+    renames introduced (:func:`relation_aliases`). A side's later op runs on the
+    state its earlier ops left, where its footprint can differ: a rename moves
+    what the next op's cascade reaches. The judgement is sound while every such
+    difference stays inside the side's footprint at the base, as seen from the
+    other side. Checked against each of the other side's ops where it really
+    runs, and against that side's footprint at the base: together they carry a
+    collision of two ops at their real states to a collision of the two sides
+    at the base, which is what the merge reports.
+    """
+    base, left, left_hints, right, right_hints = _sides(case)
+    sides = [_as_merged(base, left, left_hints), _as_merged(base, right, right_hints)]
+    real = [_real_footprints(base, side) for side in sides]
+    at_base = [_base_footprint(base, side) for side in sides]
+    for this, other in ((0, 1), (1, 0)):
+        for op, where_it_runs in zip(sides[this], real[this]):
+            for probe in [at_base[other], *real[other]]:
+                if _meets(where_it_runs, probe):
+                    assert _meets(at_base[this], probe), (
+                        f"{op.op} meets the other side where it runs, "
+                        "but its side's footprint at the base does not"
+                    )
+
+
+@pytest.mark.parametrize("scope", MERGE_SCOPES)
+@LAWS
+@given(data=st.data())
+def test_footprints_taken_at_the_base_hold_for_a_sides_later_ops(scope, data) -> None:
+    _footprints_lift(data.draw(_two_sequences(scope)))
 
 
 # ── a decision is local ─────────────────────────────────────────────────────
@@ -1993,7 +2851,7 @@ SPLIT_CASES: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
 
 
 def _split_is_the_op(manifest: GraphManifest, op: ManifestOp) -> None:
-    assert _outcome(manifest, split_by_slot(op)) == _outcome(manifest, [op])
+    assert _outcome(manifest, split_by_slot(op, manifest)) == _outcome(manifest, [op])
 
 
 @pytest.mark.parametrize("kind", _kinds(KINDS, SPLIT_APART))
@@ -2026,7 +2884,10 @@ def _describe_vertex(vertex: str, text: str) -> dict[str, Any]:
 
 
 def _retype(vertex: str, field: str, type_: str) -> dict[str, Any]:
-    return {"op": "change_field_types", "vertices": {vertex: {field: {"type": type_}}}}
+    return {
+        "op": "change_property_types",
+        "vertices": {vertex: {field: {"type": type_}}},
+    }
 
 
 def _triple(edge: tuple[str, str, str]) -> dict[str, str]:
@@ -2109,13 +2970,15 @@ def _contention(
     )
 
 
-def _pipeline_names(resource: Any) -> set[footprint.Slot]:
-    """The vertex and relation slots a resource's pipeline produces into."""
-    return {footprint.vertex_slot(name) for name in resource.collect_vertex_names()} | {
-        footprint.relation_slot(relation)
-        for view in iter_edge_steps(list(resource.pipeline))
-        for relation in view.relations_written() or set()
-    }
+def _run_order(manifest: GraphManifest, other: GraphManifest) -> list[str]:
+    """*manifest*'s resources that *other* also holds, in the order they run."""
+
+    def names(m: GraphManifest) -> list[str]:
+        ingestion = m.ingestion_model
+        return [r.name for r in ingestion.resources] if ingestion is not None else []
+
+    held = set(names(other))
+    return [name for name in names(manifest) if name in held]
 
 
 def _step(manifest: GraphManifest, payload: dict[str, Any]) -> GraphManifest:
@@ -2163,13 +3026,13 @@ def _pipeline_of(name: str, *steps: dict[str, Any]) -> dict[str, Any]:
 
 _FROM_EMAIL = {"vertex": "person", "from": {"name": "email"}}
 
-_ROWS = _pipeline_of("rows", {"vertex": "person"})
-_ROWS_WIRED = {
+_INTAKE = _pipeline_of("intake", {"vertex": "person"})
+_INTAKE_WIRED = {
     "bindings": {
         "connectors": [
-            {"name": "rows_files", "resource_name": "rows", "regex": "rows.*"}
+            {"name": "intake_files", "resource_name": "intake", "regex": "intake.*"}
         ],
-        "resource_connector": [{"resource": "rows", "connector": "rows_files"}],
+        "resource_connector": [{"resource": "intake", "connector": "intake_files"}],
     }
 }
 _FEED_CITY = _pipeline_of("feed", {"vertex": "person"}, {"vertex": "city"})
@@ -2177,7 +3040,7 @@ _FEED_COMPANY = _pipeline_of("feed", {"vertex": "person"}, {"vertex": "company"}
 _EMAIL_FED = {
     "ingestion_model": {
         "resources": [
-            _pipeline_of("rows", _FROM_EMAIL),
+            _pipeline_of("intake", _FROM_EMAIL),
             _pipeline_of("feed", _FROM_EMAIL, {"vertex": "city"}),
         ]
     }
@@ -2185,15 +3048,78 @@ _EMAIL_FED = {
 
 #: Three-way merges where flipping one decision once moved something outside
 #: what that conflict reaches: a base, a left and a right.
+_COMPANY_INTAKE = {
+    "ingestion_model": {"resources": [_pipeline_of("intake", {"vertex": "company"})]}
+}
+
 DECISION_CASES: dict[str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = {
+    # One decision creates the ingestion block and the other leaves none; no
+    # op takes a block away, so a diff of the two results cannot say so.
+    "a block created beside bindings set": (
+        _doc(vertices=[_type("person"), _type("company")]),
+        _doc(
+            _COMPANY_INTAKE,
+            vertices=[
+                _type("person", description="a"),
+                _type("company", description="a"),
+            ],
+        ),
+        _doc(
+            {"bindings": _bindings(["feed"])},
+            vertices=[
+                _type("person", description="aa"),
+                _type("company", description="aa"),
+            ],
+        ),
+    ),
+    "a block created for a type the other side removes": (
+        _doc(vertices=[_type("person"), _type("company")]),
+        _doc(
+            _COMPANY_INTAKE,
+            vertices=[
+                _type("person", description="a"),
+                _type("company", description="a"),
+            ],
+        ),
+        _doc(vertices=[_type("person", description="aa")]),
+    ),
+    # Keeping a resource the other decision drops puts it back before the one
+    # added beside it, which the diff between the two results spells as a reorder.
+    "a kept resource takes its place in the run order": (
+        _doc(
+            _COMPANY_INTAKE,
+            vertices=[_type("person"), _type("company", "name", "email")],
+            edges=[_edge("company", "company", "knows")],
+        ),
+        _doc(
+            {
+                "ingestion_model": {
+                    "resources": [_pipeline_of("feed", {"vertex": "company"})]
+                }
+            },
+            vertices=[
+                _type("person"),
+                {
+                    "name": "company",
+                    "properties": ["id", {"name": "name", "type": "STRING"}, "email"],
+                    "identity": ["id"],
+                },
+            ],
+        ),
+        _doc(
+            _COMPANY_INTAKE,
+            vertices=[_type("person"), _type("company", "email")],
+            edges=[_edge("company", "company", "knows")],
+        ),
+    ),
     # A conflict on one resource held the side's other resources as well.
     "resources replaced together": (
         _doc(
-            {"ingestion_model": {"resources": [_ROWS, _FEED_CITY]}},
+            {"ingestion_model": {"resources": [_INTAKE, _FEED_CITY]}},
             vertices=[_type("person", "email"), _type("company"), _type("city")],
         ),
         _doc(
-            {"ingestion_model": {"resources": [_ROWS, _FEED_COMPANY]}},
+            {"ingestion_model": {"resources": [_INTAKE, _FEED_COMPANY]}},
             vertices=[
                 _type("person", "email"),
                 _type("company", description="a"),
@@ -2246,11 +3172,11 @@ DECISION_CASES: dict[str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]
     # conflict reaches the type, so withholding the removal stays inside it.
     "removal held by a resource conflict": (
         _doc(
-            {"ingestion_model": {"resources": [_ROWS, _FEED_CITY]}},
+            {"ingestion_model": {"resources": [_INTAKE, _FEED_CITY]}},
             vertices=[_type("person", "email"), _type("company"), _type("city")],
         ),
         _doc(
-            {"ingestion_model": {"resources": [_ROWS, _FEED_COMPANY]}},
+            {"ingestion_model": {"resources": [_INTAKE, _FEED_COMPANY]}},
             vertices=[_type("person", "email"), _type("company", description="a")],
         ),
         _doc(
@@ -2267,15 +3193,15 @@ DECISION_CASES: dict[str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]
     # resource or its bindings.
     "removal after a withheld repointing": (
         _doc(
-            {"ingestion_model": {"resources": [_ROWS]}, **_ROWS_WIRED},
+            {"ingestion_model": {"resources": [_INTAKE]}, **_INTAKE_WIRED},
             vertices=[_type("person"), _type("company"), _type("city")],
         ),
         _doc(
             {
                 "ingestion_model": {
-                    "resources": [_pipeline_of("rows", {"vertex": "company"})]
+                    "resources": [_pipeline_of("intake", {"vertex": "company"})]
                 },
-                **_ROWS_WIRED,
+                **_INTAKE_WIRED,
             },
             vertices=[
                 _type("person"),
@@ -2284,7 +3210,7 @@ DECISION_CASES: dict[str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]
             ],
         ),
         _doc(
-            {"ingestion_model": {"resources": [_ROWS]}, **_ROWS_WIRED},
+            {"ingestion_model": {"resources": [_INTAKE]}, **_INTAKE_WIRED},
             vertices=[_type("person"), _type("city", description="b")],
         ),
     ),
@@ -2362,82 +3288,25 @@ def _decision_is_local(
         flipped = merged(flip)
         if flipped is None:
             continue
-        # Stated per element (a vertex, a relation): the diff may spell what
-        # moved with a different op than the one that moved it -- an edge added
-        # with a property reads back as that property -- but never on another
-        # element. A conflict reaches every element an op it holds writes,
-        # footprints taken against the base: the decision is what applies or
-        # withholds those ops, and the conflict shows them. A vertex reaches the
-        # relations incident to it, since removing it removes their edges.
-        reach = {tuple(conflict.slot)[:2]} | {
-            slot[:2]
+        # A conflict reaches the slots the ops it holds write, footprints taken
+        # against the base: the decision is what applies or withholds those
+        # ops, and the conflict shows them. What moved is judged by content,
+        # not by how a diff of the two results would spell it; a changed slot
+        # is accounted for as an op's own changes are (`changes_outside`).
+        reach = {tuple(conflict.slot)} | {
+            slot
             for op in [*conflict.left_ops, *conflict.right_ops]
             for slot in op_slots(op, base)
         }
-        manifests = (base, left, right, all_left, flipped)
-        # Removing a vertex or an edge splices it out of the hierarchy, so it
-        # also reaches what was directly under it.
-        reach |= {
-            footprint.vertex_slot(vertex.name)
-            for manifest in manifests
-            for vertex in _core(manifest).vertex_config.vertices
-            if any(
-                p.vertex is not None and footprint.vertex_slot(p.vertex) in reach
-                for p in vertex.subclass_of
-            )
-        }
-        reach |= {
-            footprint.relation_slot(edge.relation)
-            for manifest in manifests
-            for edge in _core(manifest).edge_config.edges
-            if edge.relation is not None
-            and {footprint.vertex_slot(edge.source), footprint.vertex_slot(edge.target)}
-            & reach
-        }
-        reach |= {
-            footprint.relation_slot(edge.relation)
-            for manifest in manifests
-            for edge in _core(manifest).edge_config.edges
-            if edge.relation is not None
-            and any(
-                p.edge is not None
-                and p.edge.relation is not None
-                and footprint.relation_slot(p.edge.relation) in reach
-                for p in edge.subproperty_of
-            )
-        }
-        # A declared inverse pair is one fact about two relations: restoring or
-        # dropping it with one side reaches the other.
-        reach |= {
-            footprint.relation_slot(name)
-            for manifest in manifests
-            for pair in _core(manifest).edge_config.inverses
-            if {
-                footprint.relation_slot(pair.relation),
-                footprint.relation_slot(pair.inverse),
-            }
-            & reach
-            for name in (pair.relation, pair.inverse)
-        }
-        # A pipeline names the types and relations it produces, and removing
-        # one trims every pipeline naming it.
-        reach |= {
-            footprint.resource_slot(resource.name)
-            for manifest in manifests
-            if manifest.ingestion_model is not None
-            for resource in manifest.ingestion_model.resources
-            if _pipeline_names(resource) & reach
-        }
-        # Each moved op is judged against the manifest it applies to: an earlier
-        # op of the diff can stop a pipeline naming a type, so a later removal of
-        # that type no longer cascades into it.
-        moved, _residue = diff_manifests(all_left, flipped)
-        state = all_left
-        for op in moved:
-            assert {slot[:2] for slot in op_slots(op, state)} <= reach, (
-                f"flipping {conflict.slot} moved {op.op} outside it"
-            )
-            state = apply_evolution(state, [op], bump_version=False, finish_init=False)
+        outside = changes_outside(
+            reach, slot_contents(all_left), slot_contents(flipped)
+        )
+        assert not outside, f"flipping {conflict.slot} changed {outside} outside it"
+        # The run order is no slot's content: it is the relative order of the
+        # resources, which a decision not over the order leaves as it was.
+        assert RESOURCE_ORDER in reach or _run_order(all_left, flipped) == _run_order(
+            flipped, all_left
+        ), f"flipping {conflict.slot} reordered the resources"
 
 
 # ── a union does not depend on which side is left ──────────────────────────
@@ -2779,6 +3648,18 @@ def test_a_union_does_not_depend_on_which_side_is_left(
     )
 
 
+def test_a_pinned_union_keeps_the_stored_names_of_either_side() -> None:
+    """A stored property name on the right side survives as one on the left does."""
+    left = GraphManifest.from_dict(_doc(vertices=[_type("company", "name")]))
+    right = GraphManifest.from_dict(
+        _doc(
+            vertices=[_type("person", "name")],
+            db_profile={"vertex_property_names": {"person": {"name": "name_attr"}}},
+        )
+    )
+    _union_ignores_side_order((left, right, MergeManifestsOp()))
+
+
 # ── three-way merges associate ─────────────────────────────────────────────
 
 
@@ -2901,6 +3782,13 @@ HISTORY = settings(
     stateful_step_count=examples(20, floor=12),
     phases=[Phase.explicit, Phase.reuse, Phase.generate, Phase.shrink],
 )
+#: The machine's own time limit, in seconds. Under the full profile it runs
+#: close to the suite's per-test timeout, and over it when it shares the CPU
+#: with other xdist workers; pytest-timeout then ends the worker, which xdist
+#: reports as a crash with no traceback. ``faulthandler_timeout`` has no
+#: per-test form, so a run past the suite's limit still dumps every stack there
+#: and goes on.
+HISTORY_TIMEOUT = 900
 
 #: Kinds the machine does not draw, with the mechanism.
 HISTORY_WITHOUT: dict[str, str] = {}
@@ -3211,4 +4099,6 @@ class HistoryMachine(RuleBasedStateMachine):
 
 
 HistoryMachine.TestCase.settings = HISTORY
-TestHistoryMachine = pytest.mark.heavy(first=True)(HistoryMachine.TestCase)
+TestHistoryMachine = pytest.mark.timeout(HISTORY_TIMEOUT)(
+    pytest.mark.heavy(first=True)(HistoryMachine.TestCase)
+)

@@ -17,11 +17,12 @@ from typing import Any
 import pytest
 
 from graflo.architecture.contract.ingestion import IngestionModel
+from graflo.architecture.evolution.sanitize import with_physical_names
 from graflo.architecture.graph_types import EdgeDirection, GraphContainer
 from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.edge import Edge, EdgeConfig
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
 from graflo.db.guard import GuardCoverageError
 from graflo.db.manager import ConnectionManager
 from graflo.filter.onto import ComparisonOperator, FilterExpression
@@ -43,8 +44,8 @@ def zones_guard(zones: set[int]) -> FilterExpression:
     )
 
 
-def _zones(merge: str) -> Field:
-    return Field(
+def _zones(merge: str) -> Property:
+    return Property(
         name="access_zones",
         type="LIST",
         item_type="INT",
@@ -64,8 +65,8 @@ def access_schema(conn_conf, zones_merge: str) -> Schema:
                     Vertex(
                         name="Node",
                         properties=[
-                            Field(name="key"),
-                            Field(name="installation"),
+                            Property(name="key"),
+                            Property(name="installation"),
                             _zones(zones_merge),
                         ],
                         identity=["key"],
@@ -78,13 +79,13 @@ def access_schema(conn_conf, zones_merge: str) -> Schema:
                         source="Node",
                         target="Node",
                         relation="next",
-                        properties=[Field(name="installation"), _zones(zones_merge)],
+                        properties=[Property(name="installation"), _zones(zones_merge)],
                     ),
                     Edge(
                         source="Node",
                         target="Node",
                         relation="rated",
-                        properties=[Field(name="kind"), _zones(zones_merge)],
+                        properties=[Property(name="kind"), _zones(zones_merge)],
                         identities=[["kind"]],
                     ),
                 ]
@@ -247,13 +248,20 @@ def test_nodes_and_counts_see_only_the_visible(conn_conf, diamond):
         storage = diamond.resolve_db_aware(db.flavor).vertex_config.vertex_dbname(
             "Node"
         )
+        # ``aggregate`` reads stored names; ``key`` is renamed where reserved.
+        stored_key = with_physical_names(
+            diamond, db.flavor
+        ).db_profile.vertex_property_name("Node", "key")
         visible = db.nodes("Node", schema=diamond, guard=guard)
         everything = db.nodes("Node", schema=diamond)
         hidden_by_key = db.nodes("Node", schema=diamond, filters=on_h, guard=guard)
         counted = db.aggregate(storage, AggregationType.COUNT, guard=guard)
         counted_all = db.aggregate(storage, AggregationType.COUNT)
         counted_h = db.aggregate(
-            storage, AggregationType.COUNT, filters=on_h, guard=guard
+            storage,
+            AggregationType.COUNT,
+            filters=["==", "h", stored_key],
+            guard=guard,
         )
 
     assert sorted(doc["key"] for doc in visible) == ["a", "b", "c", "d"]

@@ -9,14 +9,14 @@ from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import apply_evolution
 from graflo.architecture.evolution.aspects import LiftSpec, plan_lift
 from graflo.architecture.schema import Schema
-from graflo.architecture.schema.vertex import FieldMerge
+from graflo.architecture.schema.vertex import PropertyMerge
 
 
 def lift_access(
     schema: Schema | Mapping[str, Any],
     *,
-    vertices: Mapping[str, FieldMerge] | None = None,
-    edges: Mapping[str, FieldMerge] | None = None,
+    vertices: Mapping[str, PropertyMerge] | None = None,
+    edges: Mapping[str, PropertyMerge] | None = None,
 ) -> Schema:
     """*schema* (or a schema block) with ``access_zones`` on every type and edge."""
     block = (

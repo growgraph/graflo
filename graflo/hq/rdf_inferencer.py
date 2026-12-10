@@ -7,7 +7,7 @@ produces a graflo :class:`Schema` with vertices, edges, resources, and
 The mapping follows these conventions:
 
 - ``owl:Class`` / ``rdfs:Class`` -> **Vertex**
-- ``owl:DatatypeProperty`` (``rdfs:domain``) -> **Field** on the domain vertex
+- ``owl:DatatypeProperty`` (``rdfs:domain``) -> **Property** on the domain vertex
 - ``owl:ObjectProperty`` (``rdfs:domain``, ``rdfs:range``) -> **Edge**
   (source = domain class, target = range class)
 - Subject URI local name -> ``_key``
@@ -51,7 +51,7 @@ from graflo.architecture.schema import (
 )
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.edge import Edge, EdgeConfig, EdgeInverse
-from graflo.architecture.schema.vertex import Field as VertexField
+from graflo.architecture.schema.vertex import Property as VertexProperty
 from graflo.architecture.schema.vertex import SecondaryIdentity, Vertex, VertexConfig
 from graflo.onto import DBType
 
@@ -229,9 +229,9 @@ def _declared_keys(
                 for head in g.objects(URIRef(uri), OWL.hasKey)
             }
         )
-        for key_fields in lists:
-            if key_fields and set(key_fields) <= fields:
-                add(cls_name, "has_key", list(key_fields))
+        for key_properties in lists:
+            if key_properties and set(key_properties) <= fields:
+                add(cls_name, "has_key", list(key_properties))
 
     datatype = set(g.subjects(RDF.type, OWL.DatatypeProperty))
     inverse_functional = set(g.subjects(RDF.type, OWL.InverseFunctionalProperty))
@@ -350,7 +350,7 @@ class RdfInferenceManager:
                 if uri in class_names
             ]
 
-        # -- Discover datatype properties -> vertex fields --------------------
+        # -- Discover datatype properties -> vertex properties --------------------
         fields_by_class: dict[str, list[str]] = {c: ["_key", "_uri"] for c in classes}
 
         for dp in sorted(set(g.subjects(RDF.type, OWL.DatatypeProperty)), key=str):
@@ -369,11 +369,11 @@ class RdfInferenceManager:
         keys = _declared_keys(g, classes, fields_by_class)
         vertices = []
         for cls_name, fields in fields_by_class.items():
-            vertex_fields = [VertexField(name=f) for f in fields]
+            vertex_properties = [VertexProperty(name=f) for f in fields]
             vertices.append(
                 Vertex(
                     name=cls_name,
-                    properties=vertex_fields,
+                    properties=vertex_properties,
                     identity=["_uri"],
                     secondary_identities=keys.get(cls_name, []),
                 )

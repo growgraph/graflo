@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 from graflo.architecture.contract.ingestion.steps import (
     VertexActorConfig,
     VertexRouterActorConfig,
 )
+from graflo.architecture.contract.ingestion.steps.scope import ExtractionScope
 from graflo.architecture.graph_types import (
     ExtractionContext,
     LocationIndex,
@@ -17,9 +18,9 @@ from graflo.architecture.graph_types import (
 )
 from graflo.architecture.schema.vertex import VertexConfig, VertexName
 
-from .base import ActorInitContext, VertexProducingActor
+from .base import ActorInitContext, VertexProducingActor, check_reference
 from .vertex import (
-    find_fields,
+    find_properties,
     refuse_undeclared_mapping,
     undeclared_mapping_targets,
 )
@@ -50,9 +51,9 @@ class VertexRouterActor(VertexProducingActor):
     ``target_type_field``) using the same segment name.
 
     ``lookup_only`` (every routed class, or the listed ones) is handed to the
-    vertex actor of each class it covers, so those rows locate edge endpoints
+    vertex actor of each class it covers, so those records locate edge endpoints
     and are never written. ``find`` names, per class, the secondary identity its
-    rows find their existing vertex by. ``vertex_types`` bounds the classes it
+    records find their existing vertex by. ``vertex_types`` bounds the classes it
     produces: a value resolving to any other class is skipped.
     """
 
@@ -65,7 +66,7 @@ class VertexRouterActor(VertexProducingActor):
         self.keep_fields: tuple[str, ...] | None = (
             tuple(config.keep_fields) if config.keep_fields else None
         )
-        self.extraction_scope: Literal["full", "mapped_only"] = config.extraction_scope
+        self.extraction_scope: ExtractionScope | None = config.extraction_scope
         self.type_map: dict[str, str] = config.type_map or {}
         self.vertex_from_map: dict[str, dict[str, str]] = config.vertex_from_map or {}
         self._vertex_actors: dict[str, ActorWrapper] = {}
@@ -115,24 +116,26 @@ class VertexRouterActor(VertexProducingActor):
                         f"{unknown}, which the schema does not declare"
                     )
         for vertex_type, selector in sorted((self.config.find or {}).items()):
-            find_fields(
+            find_properties(
                 self.vertex_config,
                 vertex_type,
                 selector,
                 step=f"vertex_router on {self.type_field!r}",
             )
-        if init_ctx.strict_references:
-            # Checked for the classes the router names; one an unbounded router
-            # routes to by pass-through is known only per record, and gets the
-            # declared part of the map (see `_get_or_create_wrapper`).
-            for vertex_type, from_doc in self.vertex_from_map.items():
-                refuse_undeclared_mapping(self.vertex_config, vertex_type, from_doc)
-            if self.from_doc:
-                for vertex_type in sorted(self._named_classes()):
-                    if vertex_type not in self.vertex_from_map:
-                        refuse_undeclared_mapping(
-                            self.vertex_config, vertex_type, self.from_doc
-                        )
+        # Checked for the classes the router names; one an unbounded router
+        # routes to by pass-through is known only per record, and gets the
+        # declared part of the map (see `_get_or_create_wrapper`).
+        check_reference(init_ctx.strict_references, self._refuse_undeclared_maps)
+
+    def _refuse_undeclared_maps(self) -> None:
+        for vertex_type, from_doc in self.vertex_from_map.items():
+            refuse_undeclared_mapping(self.vertex_config, vertex_type, from_doc)
+        if self.from_doc:
+            for vertex_type in sorted(self._named_classes()):
+                if vertex_type not in self.vertex_from_map:
+                    refuse_undeclared_mapping(
+                        self.vertex_config, vertex_type, self.from_doc
+                    )
 
     def _named_classes(self) -> set[str]:
         """The classes the router can produce that its config names.
@@ -171,9 +174,9 @@ class VertexRouterActor(VertexProducingActor):
                 per_type_from = self.vertex_from_map[vertex_type]
             else:
                 per_type_from = self.from_doc
-            if self._init_ctx.strict_references and per_type_from:
+            if self._init_ctx.strict_references is True and per_type_from:
                 per_type_from = self._declared_part(vertex_type, per_type_from)
-            config = VertexActorConfig.model_validate(
+            actor_config = VertexActorConfig.model_validate(
                 {
                     "type": "vertex",
                     "vertex": vertex_type,
@@ -184,7 +187,10 @@ class VertexRouterActor(VertexProducingActor):
                     "find": self.config.find_for(vertex_type),
                 }
             )
-            wrapper = ActorWrapper.from_config(config)
+            wrapper = ActorWrapper.from_config(actor_config)
+            if isinstance(wrapper.actor, VertexProducingActor):
+                # The router's place in its level decides for what it routes.
+                wrapper.actor.subject = self.subject
             wrapper.finish_init(self._init_ctx)
             self._vertex_actors[vertex_type] = wrapper
         logger.debug(

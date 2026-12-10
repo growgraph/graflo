@@ -1,22 +1,22 @@
 """Stage cast batches: one run per vertex type and per concrete edge, on disk.
 
 Each batch goes through the same connection-free steps as an upsert (stamp,
-derived fields, minted identities, documents with no identity dropped) and
+derived properties, minted identities, documents with no identity dropped) and
 lands as one file per type it holds. Every row carries:
 
 - ``seq``: ``[resource, source, batch, part, position]``, the order that makes
   a row "later" than another of the same type (``part`` numbers the containers
   one batch casts to, one per stamp);
 - ``key``: the typed identity (:func:`~graflo.hq.bulk.encode.typed_key`); for
-  an edge, its endpoints' keys and the values of its identity fields;
+  an edge, its endpoints' keys and the values of its identity properties;
 - for an edge a ``sync`` block owns, ``okey``: the key of its owner vertex;
 - the documents, logical names, values encoded losslessly.
 
 A row whose identity is incomplete cannot be folded or written and goes to the
 rejects with its reason. Staging for a graph-tables version also coerces every
-typed field to the value its column stores, before keys are taken (a value
+typed property to the value its column stores, before keys are taken (a value
 that does not fit sends its row to the rejects), and keys an edge as its table
-does (:func:`~graflo.architecture.tables.contract.edge_identity_fields`).
+does (:func:`~graflo.architecture.tables.contract.edge_identity_properties`).
 """
 
 from __future__ import annotations
@@ -37,8 +37,8 @@ from graflo.architecture.graph_types import EdgeId, GraphContainer
 from graflo.architecture.graph_types.merge import union_members
 from graflo.architecture.schema import Schema
 from graflo.architecture.schema.edge import Edge
-from graflo.architecture.schema.vertex import Field
-from graflo.architecture.tables.contract import edge_identity_fields
+from graflo.architecture.schema.vertex import Property
+from graflo.architecture.tables.contract import edge_identity_properties
 from graflo.architecture.tables.types import column_type, stored_value
 from graflo.hq.bulk.encode import (
     IdentityKeyError,
@@ -47,12 +47,13 @@ from graflo.hq.bulk.encode import (
     typed_key,
     write_rows,
 )
-from graflo.hq.db_writer import apply_stamp, check_stamp, refuse_reserved_attributes
+from graflo.hq.db_writer import apply_stamp, check_stamp, refuse_reserved_properties
 from graflo.hq.write_prepare import (
     WriteContext,
-    edge_union_fields,
+    edge_union_properties,
     prepare_vertices,
-    union_fields,
+    union_properties,
+    unordered_endpoints,
 )
 from graflo.util.typed_values import edge_key
 
@@ -131,7 +132,7 @@ class Stager:
     ) -> None:
         """*owners*: how each owned edge is owned, by declared edge id.
 
-        *version*: stage the rows of a graph-tables version: every typed field
+        *version*: stage the rows of a graph-tables version: every typed property
         in the form its column stores
         (:func:`~graflo.architecture.tables.types.stored_value`) before keying,
         rejecting a row whose value does not fit, and each edge keyed as its
@@ -144,6 +145,33 @@ class Stager:
         self.version = version
         self._known: set[str] = set()
 
+    def spec(self) -> dict[str, Any]:
+        """This stager as plain data, for :meth:`from_spec` in another process."""
+        return {
+            "schema": self.schema.to_dict(skip_defaults=False),
+            "flavor": self.ctx.flavor.value,
+            "staging_dir": str(self.root),
+            "owners": [
+                [list(edge_id), list(owned)] for edge_id, owned in self.owners.items()
+            ],
+            "version": self.version,
+        }
+
+    @classmethod
+    def from_spec(cls, spec: Mapping[str, Any]) -> Stager:
+        """The stager :meth:`spec` describes, writing into the same directory."""
+        from graflo.onto import DBType
+
+        schema = Schema.from_dict(spec["schema"])
+        schema.finish_init()
+        return cls(
+            schema,
+            WriteContext.for_flavor(schema, DBType(spec["flavor"])),
+            Path(spec["staging_dir"]),
+            {tuple(edge_id): OwnedEdge(*owned) for edge_id, owned in spec["owners"]},
+            version=spec["version"],
+        )
+
     def stage(
         self,
         gc: GraphContainer,
@@ -155,13 +183,13 @@ class Stager:
     ) -> None:
         """Stage *gc*, cast as ``seq = (resource, source, batch, part)``.
 
-        Every reserved field is set from *stamp*, as an upsert write sets it.
+        Every reserved property is set from *stamp*, as an upsert write sets it.
         With *copy_reserved*, reserved values stay as each element carries
         them, for a copy of a graph already written through stamps.
 
         *replace* names, per vertex type or edge id, ``merge: union`` fields
         whose members replace what earlier rows held instead of joining it, as
-        an upsert that leaves them out of its ``union_fields`` does.
+        an upsert that leaves them out of its ``union_properties`` does.
 
         *gc* is changed in place, as an upsert write changes it.
 
@@ -173,7 +201,7 @@ class Stager:
             return
         if not copy_reserved:
             check_stamp(gc, self.schema, stamp)
-        refuse_reserved_attributes(gc, self.schema)
+        refuse_reserved_properties(gc, self.schema)
         if not copy_reserved:
             apply_stamp(gc, self.schema, stamp)
         name = batch_name(seq)
@@ -208,8 +236,8 @@ class Stager:
         replace: Collection[str] = (),
     ) -> None:
         run = self.vertex_run(vcol)
-        identity = self.ctx.db_aware.vertex_config.identity_fields(vcol)
-        typed = self._typed_vertex_fields(vcol)
+        identity = self.ctx.db_aware.vertex_config.identity_properties(vcol)
+        typed = self._typed_vertex_properties(vcol)
         rows: list[bytes] = []
         rejects: list[bytes] = []
         for position, doc in enumerate(prepare_vertices(self.ctx, vcol, docs)):
@@ -244,10 +272,10 @@ class Stager:
     ) -> None:
         vc = self.ctx.db_aware.vertex_config
         ec = self.ctx.db_aware.edge_config
-        source_fields = vc.identity_fields(edge.source)
-        target_fields = vc.identity_fields(edge.target)
-        key_fields = (
-            edge_identity_fields(edge)
+        source_fields = vc.identity_properties(edge.source)
+        target_fields = vc.identity_properties(edge.target)
+        key_properties = (
+            edge_identity_properties(edge)
             if self.version
             else list(ec.relationship_merge_property_names(edge))
         )
@@ -256,6 +284,7 @@ class Stager:
         typed = self._typed(edge.properties)
         typed_source = self._typed_identity(edge.source)
         typed_target = self._typed_identity(edge.target)
+        unordered = unordered_endpoints(edge)
         rows: list[bytes] = []
         rejects: list[bytes] = []
         for position, triple in enumerate(triples):
@@ -303,7 +332,11 @@ class Stager:
                         )
                     )
                     continue
-            key = edge_key(skey, tkey, (props.get(f) for f in key_fields))
+            if unordered and tkey < skey:
+                # The rule of canonical_endpoint_order, on the coerced keys;
+                # the owner, read above, is the end that listed the edge.
+                source, target, skey, tkey = target, source, tkey, skey
+            key = edge_key(skey, tkey, (props.get(f) for f in key_properties))
             if deleted:
                 rows.append(
                     dumps(
@@ -338,9 +371,9 @@ class Stager:
         """Stage deleting the vertices of *vcol* that *key_docs* identify.
 
         Each vertex's edges staged before the delete go with it. A document
-        that lacks an identity field deletes nothing.
+        that lacks an identity property deletes nothing.
         """
-        identity = self.ctx.db_aware.vertex_config.identity_fields(vcol)
+        identity = self.ctx.db_aware.vertex_config.identity_properties(vcol)
         typed = self._typed_identity(vcol)
         rows: list[bytes] = []
         for position, doc in enumerate(key_docs):
@@ -362,10 +395,11 @@ class Stager:
     ) -> None:
         """Stage deleting every edge *edge_id* between each ``(source, target)`` pair."""
         vc = self.ctx.db_aware.vertex_config
-        source_fields = vc.identity_fields(edge.source)
-        target_fields = vc.identity_fields(edge.target)
+        source_fields = vc.identity_properties(edge.source)
+        target_fields = vc.identity_properties(edge.target)
         typed_source = self._typed_identity(edge.source)
         typed_target = self._typed_identity(edge.target)
+        unordered = unordered_endpoints(edge)
         rows: list[bytes] = []
         for position, (source, target) in enumerate(endpoints):
             source, target = dict(source), dict(target)
@@ -376,6 +410,8 @@ class Stager:
                 tkey = typed_key(target.get(f) for f in target_fields)
             except (ValueError, IdentityKeyError):
                 continue
+            if unordered and tkey < skey:
+                skey, tkey = tkey, skey
             rows.append(
                 dumps(
                     {
@@ -399,7 +435,7 @@ class Stager:
     def vertex_run(self, vcol: str) -> RunType:
         """The run that holds vertex type *vcol*."""
         return RunType(
-            kind="vertex", name=vcol, union=list(union_fields(self.ctx, vcol))
+            kind="vertex", name=vcol, union=list(union_properties(self.ctx, vcol))
         )
 
     def edge_run(self, edge: Edge, edge_id: EdgeId) -> RunType:
@@ -409,7 +445,7 @@ class Stager:
         return RunType(
             kind="edge",
             edge_id=(source_type, target_type, relation),
-            union=edge_union_fields(edge),
+            union=edge_union_properties(edge),
             owner=owned.owner if owned else None,
             owner_side=owned.side if owned else None,
         )
@@ -431,19 +467,19 @@ class Stager:
         self._declare(slot, run)
         return write_rows(self.root / STAGE / slot / name, rows)
 
-    def _typed_vertex_fields(self, vcol: str) -> dict[str, Field]:
+    def _typed_vertex_properties(self, vcol: str) -> dict[str, Property]:
         return self._typed(self.schema.core_schema.vertex_config.properties(vcol))
 
-    def _typed_identity(self, vcol: str) -> dict[str, Field]:
-        identity = set(self.ctx.db_aware.vertex_config.identity_fields(vcol))
+    def _typed_identity(self, vcol: str) -> dict[str, Property]:
+        identity = set(self.ctx.db_aware.vertex_config.identity_properties(vcol))
         return {
             name: field
-            for name, field in self._typed_vertex_fields(vcol).items()
+            for name, field in self._typed_vertex_properties(vcol).items()
             if name in identity
         }
 
-    def _typed(self, fields: Sequence[Field]) -> dict[str, Field]:
-        """The typed fields of *fields*, by name; none unless staging a version."""
+    def _typed(self, fields: Sequence[Property]) -> dict[str, Property]:
+        """The typed properties of *fields*, by name; none unless staging a version."""
         if not self.version:
             return {}
         return {f.name: f for f in fields if column_type(f) is not None}
@@ -494,8 +530,10 @@ def _owner_key(owned: OwnedEdge, skey: str, tkey: str, props: Mapping[str, Any])
     return typed_key([props.get(owned.owner_field)])
 
 
-def _coerce(doc: dict[str, Any], typed: Mapping[str, Field], where: str = "") -> None:
-    """Replace each typed field of *doc*, in place, by its stored value.
+def _coerce(
+    doc: dict[str, Any], typed: Mapping[str, Property], where: str = ""
+) -> None:
+    """Replace each typed property of *doc*, in place, by its stored value.
 
     Raises:
         ValueError: A value does not fit its field's type, naming the field.

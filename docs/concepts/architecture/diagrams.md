@@ -127,7 +127,7 @@ classDiagram
 
     class Vertex {
         +name: str
-        +properties: list~Field~
+        +properties: list~Property~
         +identity: list~str~
         +filters: list
         +blank: bool
@@ -137,10 +137,10 @@ classDiagram
         +secondary_identities: list~SecondaryIdentity~
     }
 
-    class Field {
+    class Property {
         +name: str
-        +type: FieldType?
-        +item_type: FieldType?
+        +type: PropertyType?
+        +item_type: PropertyType?
     }
 
     class EdgeConfig {
@@ -155,7 +155,7 @@ classDiagram
         +relation: str?
         +directed: bool
         +identities: list~list~str~~
-        +properties: list~Field~
+        +properties: list~Property~
     }
 
     class DatabaseProfile {
@@ -204,9 +204,9 @@ classDiagram
     CoreSchema *-- VertexConfig : vertex_config
     CoreSchema *-- EdgeConfig : edge_config
     VertexConfig *-- "0..*" Vertex : vertices
-    Vertex *-- "0..*" Field : properties
+    Vertex *-- "0..*" Property : properties
     EdgeConfig *-- "0..*" Edge : edges
-    Edge *-- "0..*" Field : properties
+    Edge *-- "0..*" Property : properties
     IngestionModel *-- "0..*" ResourceConfig : resources
     IngestionModel *-- "0..*" ProtoTransform : transforms
 ```

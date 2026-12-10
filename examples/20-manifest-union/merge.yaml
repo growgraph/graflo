@@ -11,9 +11,9 @@ canonical_maps:
 vertex_equivalences:
 -   left: Asset
     right: Device
-    identity:
-    -   name: match_key
-        sources:
+    identity: [match_key]
+    derive:
+        match_key:
             assets: {input: [serial_number]}
             devices: {input: [serial]}
     fallback: own_key

@@ -119,8 +119,8 @@ WEIGHT_INDEXED = {"edge_specs": [{**KNOWS, "indexes": [{"fields": ["weight"]}]}]
 
 
 def _resource(*pipeline: dict[str, Any]) -> dict[str, Any]:
-    """An ingestion block of one resource, ``rows``."""
-    return {"resources": [{"name": "rows", "pipeline": list(pipeline)}]}
+    """An ingestion block of one resource, ``intake``."""
+    return {"resources": [{"name": "intake", "pipeline": list(pipeline)}]}
 
 
 PRODUCES_PERSON = _resource({"vertex": "person"})
@@ -129,8 +129,10 @@ WRITES_KNOWS = _resource(
     {"edge": {"from": "person", "to": "person", "relation": "knows"}},
 )
 WIRED_ROWS = {
-    "connectors": [{"name": "rows_files", "regex": "rows.*", "resource_name": "rows"}],
-    "resource_connector": [{"resource": "rows", "connector": "rows_files"}],
+    "connectors": [
+        {"name": "intake_files", "regex": "intake.*", "resource_name": "intake"}
+    ],
+    "resource_connector": [{"resource": "intake", "connector": "intake_files"}],
 }
 TAG = {
     "name": "tag",
@@ -217,10 +219,21 @@ REGRESSIONS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
         _pinned([PERSON], [KNOWS], inverses=KNOWS_PAIR),
         {"op": "add_inverse_edges", "relations": ["knows"]},
     ),
+    # The edge has an attribute of the same name, indexed: an edge index names
+    # edge attributes, so removing the vertex's property leaves it alone. The
+    # property's stored name and default go with it, under its own slot.
     "remove_vertex_properties": (
         _pinned(
             [_v("person", "email")],
-            db_profile={"vertex_indexes": {"person": [{"fields": ["email"]}]}},
+            [{**KNOWS, "properties": ["email"]}],
+            db_profile={
+                "vertex_indexes": {"person": [{"fields": ["email"]}]},
+                "edge_specs": [{**KNOWS, "indexes": [{"fields": ["email"]}]}],
+                "vertex_property_names": {"person": {"email": "email_attr"}},
+                "default_property_values": {
+                    "vertices": {"person": {"email": "none@example.org"}}
+                },
+            },
         ),
         {"op": "remove_vertex_properties", "removals": {"person": ["email"]}},
     ),
@@ -240,17 +253,17 @@ REGRESSIONS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
         _pinned([PERSON], ingestion_model=PRODUCES_PERSON),
         {
             "op": "add_resource_transforms",
-            "additions": {"rows": [{"transform": {"call": {"use": "tag"}}}]},
+            "additions": {"intake": [{"transform": {"call": {"use": "tag"}}}]},
             "transforms": [TAG],
         },
     ),
     "remove_resources": (
         _pinned([PERSON], ingestion_model=PRODUCES_PERSON, bindings=WIRED_ROWS),
-        {"op": "remove_resources", "names": ["rows"]},
+        {"op": "remove_resources", "names": ["intake"]},
     ),
     "rename_resources": (
         _pinned([PERSON], ingestion_model=PRODUCES_PERSON, bindings=WIRED_ROWS),
-        {"op": "rename_resources", "renames": {"rows": "feed"}},
+        {"op": "rename_resources", "renames": {"intake": "feed"}},
     ),
     "add_secondary_identities": (
         _pinned([_v("person", "name")]),

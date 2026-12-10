@@ -11,8 +11,14 @@ from graflo.architecture.graph_types import GraphContainer
 from graflo.architecture.graph_types.enums import EdgeDirection
 from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.edge import Edge, EdgeConfig
-from graflo.architecture.schema.vertex import Field, FieldType, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertyType,
+    Vertex,
+    VertexConfig,
+)
 from graflo.connections.graph_tables import GraphTablesConfig
+from graflo.connections.kinds import Role, roles
 from graflo.data_source.factory import DataSourceFactory
 from graflo.data_source.registry import DataSourceRegistry
 from graflo.db.conn import NamespaceNotFoundError, SchemaExistsError
@@ -34,7 +40,7 @@ def _schema() -> Schema:
                 vertices=[
                     Vertex(
                         name="person",
-                        properties=[Field(name="id"), Field(name="name")],
+                        properties=[Property(name="id"), Property(name="name")],
                         identity=["id"],
                     )
                 ]
@@ -45,7 +51,7 @@ def _schema() -> Schema:
                         source="person",
                         target="person",
                         relation="knows",
-                        properties=[Field(name="since")],
+                        properties=[Property(name="since")],
                     )
                 ]
             ),
@@ -73,7 +79,7 @@ def test_a_store_is_a_target_and_never_a_source() -> None:
     conf = GraphTablesConfig(root=Path("store"))
 
     assert conf.connection_type == DBType.GRAPH_TABLES
-    assert conf.can_be_target() and not conf.can_be_source()
+    assert roles(conf) == {Role.TARGET}
     assert DBType.GRAPH_TABLES in ConnectionManager.graph_export_flavors()
 
 
@@ -174,7 +180,7 @@ class TestRuns:
     ) -> None:
         other = _schema()
         other.core_schema.vertex_config.vertices[0].properties.append(
-            Field(name="extra")
+            Property(name="extra")
         )
         other.finish_init()
         with write_run(conf, _schema()) as db:
@@ -280,7 +286,9 @@ class TestRuns:
         self, tmp_path: Path
     ) -> None:
         typed = _schema()
-        typed.core_schema.vertex_config["person"].properties[1].type = FieldType.STRING
+        typed.core_schema.vertex_config["person"].properties[
+            1
+        ].type = PropertyType.STRING
         typed.finish_init()
         conf = GraphTablesConfig(root=tmp_path / "typed")
         with ConnectionManager(connection_config=conf) as conn:
@@ -314,7 +322,7 @@ class TestUnionFields:
 
     @pytest.fixture
     def tagged(self, tmp_path: Path) -> GraphTablesConfig:
-        tags = Field(name="tags", type="LIST", item_type="STRING", merge="union")
+        tags = Property(name="tags", type="LIST", item_type="STRING", merge="union")
         schema = Schema(
             metadata=GraphMetadata(name="tagged"),
             core_schema=CoreSchema(
@@ -322,7 +330,7 @@ class TestUnionFields:
                     vertices=[
                         Vertex(
                             name="person",
-                            properties=[Field(name="id"), tags],
+                            properties=[Property(name="id"), tags],
                             identity=["id"],
                         )
                     ]
@@ -349,7 +357,7 @@ class TestUnionFields:
 
     @staticmethod
     def _write(conf: GraphTablesConfig, tags: list[str], *, union: bool) -> None:
-        unioned = {"union_fields": ("tags",)} if union else {}
+        unioned = {"union_properties": ("tags",)} if union else {}
         with ConnectionManager(connection_config=conf) as conn:
             conn.upsert_docs_batch(
                 [{"id": "1", "tags": tags}, {"id": "2"}], "person", ["id"], **unioned
@@ -505,7 +513,7 @@ def test_a_walk_addresses_a_vertex_by_its_whole_identity(tmp_path: Path) -> None
                 vertices=[
                     Vertex(
                         name="cell",
-                        properties=[Field(name="a"), Field(name="b")],
+                        properties=[Property(name="a"), Property(name="b")],
                         identity=["a", "b"],
                     )
                 ]
@@ -539,7 +547,7 @@ def test_a_walk_addresses_a_vertex_by_its_whole_identity(tmp_path: Path) -> None
     ) -> None:
         declared = _schema()
         declared.core_schema.vertex_config["person"].properties.append(
-            Field(name="email")
+            Property(name="email")
         )
         declared.finish_init()
 
@@ -559,7 +567,7 @@ def test_a_relation_shared_by_several_type_pairs_is_walked_per_pair(
         core_schema=CoreSchema(
             vertex_config=VertexConfig(
                 vertices=[
-                    Vertex(name=name, properties=[Field(name="id")], identity=["id"])
+                    Vertex(name=name, properties=[Property(name="id")], identity=["id"])
                     for name in ("note", "person", "team")
                 ]
             ),
@@ -608,9 +616,9 @@ class TestAggregate:
                         Vertex(
                             name="item",
                             properties=[
-                                Field(name="id"),
-                                Field(name="kind"),
-                                Field(name="price"),
+                                Property(name="id"),
+                                Property(name="kind"),
+                                Property(name="price"),
                             ],
                             identity=["id"],
                         )

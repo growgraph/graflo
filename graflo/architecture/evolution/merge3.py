@@ -27,7 +27,9 @@ Three things make the slot the right unit:
 * Each side's ops are first **split one per slot** (:func:`split_by_slot`):
   the differ emits one op per kind for the whole manifest, and a decision on
   one slot must not carry another slot's edits. An op that cannot be split
-  (a swap, a pipeline) is **atomic**: if any one of its slots is contested,
+  (a swap, a pipeline) is **atomic**, and so are pieces valid only together
+  (the links of one class chain, which is acyclic as a whole): if any one of
+  its slots is contested,
   the whole op is held back. Applying half an op is not a merge. An op held
   by several conflicts is applied only when every one of their decisions
   takes it.
@@ -68,7 +70,8 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any
 
 import suthing
 from pydantic import Field as PydanticField
@@ -102,6 +105,10 @@ from .footprint import (
 from .hashing import manifest_hash
 from .ops import ManifestOp
 
+if TYPE_CHECKING:
+    from .equivalence import Side
+    from .laws import Joined, SplitShape
+
 logger = logging.getLogger(__name__)
 
 
@@ -111,54 +118,36 @@ class MergeError(RuntimeError):
 
 # ── one op per slot ─────────────────────────────────────────────────────────
 
-#: How an op divides into one op per slot: each payload field to split, and how.
-#: ``items`` splits a list per element, ``keys`` a mapping per key, ``entries`` a
-#: mapping per key *and* per element (or inner key) under it, ``relation`` a
-#: list of edges per relation. An op kind absent here is never split: an inverse
-#: table, a whole block. A resource is one piece, its pipeline never split.
-_SPLITS: dict[type, tuple[tuple[str, str], ...]] = {
-    ops.AddVerticesOp: (("vertices", "items"),),
-    ops.RemoveVerticesOp: (("names", "items"),),
-    ops.RenameVerticesOp: (("renames", "keys"),),
-    ops.AddVertexPropertiesOp: (("additions", "entries"),),
-    ops.RemoveVertexPropertiesOp: (("removals", "entries"),),
-    ops.RenameVertexPropertiesOp: (("renames", "entries"),),
-    ops.ChangeFieldTypesOp: (
-        ("vertices", "entries"),
-        ("edges", "entries"),
-        ("per_edge", "items"),
-    ),
-    ops.ReplaceIdentityOp: (("replacements", "keys"),),
-    ops.AddSecondaryIdentitiesOp: (("additions", "keys"),),
-    ops.RemoveSecondaryIdentitiesOp: (("removals", "keys"),),
-    ops.AddVertexIndexesOp: (("indexes", "keys"),),
-    ops.RemoveVertexIndexesOp: (("indexes", "keys"),),
-    ops.SetVertexSemanticsOp: (("semantics", "keys"),),
-    ops.SetVertexDescriptionsOp: (("descriptions", "keys"),),
-    ops.SetVertexSubclassOfOp: (("subclass_of", "keys"),),
-    ops.SetFieldSemanticsOp: (("targets", "items"),),
-    ops.AddEdgesOp: (("edges", "items"),),
-    ops.RemoveEdgesOp: (("relations", "items"), ("edges", "items")),
-    ops.ReplaceEdgeIdentitiesOp: (("edges", "items"),),
-    ops.AddEdgeIndexesOp: (("edges", "items"),),
-    ops.RemoveEdgeIndexesOp: (("edges", "items"),),
-    # Every edge of a relation agrees on `directed`: one piece per relation.
-    ops.SetEdgeDirectedOp: (("edges", "relation"),),
-    ops.SetEdgeSemanticsOp: (("edges", "items"),),
-    ops.SetEdgeDescriptionsOp: (("edges", "items"),),
-    ops.SetEdgeSubpropertyOfOp: (("edges", "items"),),
-    ops.RenameRelationsOp: (("renames", "keys"),),
-    ops.AddEdgePropertiesOp: (("additions", "keys"), ("per_edge", "items")),
-    ops.RemoveEdgePropertiesOp: (("removals", "keys"), ("per_edge", "items")),
-    ops.RenameEdgePropertiesOp: (("renames", "keys"), ("per_edge", "items")),
-    ops.AddResourcesOp: (("resources", "items"),),
-    ops.ReplaceResourcesOp: (("resources", "items"),),
-    ops.RemoveResourcesOp: (("names", "items"),),
-    ops.RenameResourcesOp: (("renames", "keys"),),
-    ops.AddResourceTransformsOp: (("additions", "keys"),),
-    ops.EnsureExtractedFieldsOp: (("additions", "keys"),),
-    ops.SetInverseEmissionOp: (("steps", "keys"),),
-}
+
+def _split_laws(op: Any) -> tuple[SplitShape | None, Joined | None]:
+    """How *op* divides into one op per slot, and which pieces stay together.
+
+    An op kind with no shape is never split: an inverse table, a whole block. A
+    resource is one piece, its pipeline never split.
+    """
+    from .laws import find_laws
+
+    laws = find_laws(op)
+    return (None, None) if laws is None else (laws.split, laws.joined)
+
+
+def _joined_payload(parts: list[dict[str, Any]]) -> dict[str, Any]:
+    """The split fields of several pieces as one payload: maps merged, lists joined."""
+
+    def join(first: Any, second: Any) -> Any:
+        if isinstance(first, dict) and isinstance(second, dict):
+            out = dict(first)
+            for key, value in second.items():
+                out[key] = join(out[key], value) if key in out else value
+            return out
+        if isinstance(first, list) and isinstance(second, list):
+            return [*first, *second]
+        return second
+
+    out: dict[str, Any] = {}
+    for part in parts:
+        out = join(out, part)
+    return out
 
 
 def _rename_chains(op: ManifestOp) -> bool:
@@ -185,15 +174,17 @@ def _rename_chains(op: ManifestOp) -> bool:
     )
 
 
-def split_by_slot(op: ManifestOp) -> list[ManifestOp]:
+def split_by_slot(op: ManifestOp, base: GraphManifest | None) -> list[ManifestOp]:
     """*op* as one op per slot it writes, in order; ``[op]`` when it cannot split.
 
     The differ emits one op per kind for the whole manifest, so a single
     ``add_vertex_properties`` carries every property any vertex gained. Split,
     a conflict holds only the part at its slot, and deciding it decides nothing
-    else.
+    else. Pieces the op's laws join on *base* (a hierarchy chain), and pieces
+    whose footprints share a slot, stay one op; with no base, an op whose laws
+    join pieces stays whole.
     """
-    shape = _SPLITS.get(type(op))
+    shape, joined = _split_laws(op)
     if shape is None or _rename_chains(op):
         return [op]
     from .codec import op_from_dict
@@ -226,7 +217,60 @@ def split_by_slot(op: ManifestOp) -> list[ManifestOp]:
                     pieces += [{name: {key: [entry]}} for entry in inner]
     if len(pieces) <= 1:
         return [op]
-    return [op_from_dict({**common, **piece}) for piece in pieces]
+    split = [op_from_dict({**common, **piece}) for piece in pieces]
+    together = (
+        joined(split, base) if joined is not None else [[i] for i in range(len(split))]
+    )
+    together = _sharing_a_slot(together, split, base)
+    if len(together) <= 1:
+        return [op]
+    if all(len(group) == 1 for group in together):
+        return [split[group[0]] for group in together]
+    return [
+        op_from_dict({**common, **_joined_payload([pieces[i] for i in group])})
+        for group in together
+    ]
+
+
+def _sharing_a_slot(
+    groups: list[list[int]], split: list[ManifestOp], base: GraphManifest | None
+) -> list[list[int]]:
+    """*groups* with those whose pieces write one slot on *base* joined.
+
+    A cascade can reach a slot shared by pieces that name different elements
+    (the whole bindings block, for two wired resources); kept apart, deciding
+    one piece's conflict would edit that slot behind the other's back.
+    """
+    if len(groups) <= 1:
+        return groups
+    footprints = [
+        set().union(*(op_slots(split[i], base) for i in group)) for group in groups
+    ]
+    if any(WHOLE_MANIFEST in slots for slots in footprints):
+        return [sorted(i for group in groups for i in group)]
+    root = list(range(len(groups)))
+
+    def find(g: int) -> int:
+        while root[g] != g:
+            root[g] = root[root[g]]
+            g = root[g]
+        return g
+
+    # A slot covers another when it is the other or an ancestor: look each
+    # slot's ancestors up among the slots written.
+    writers: dict[Slot, list[int]] = {}
+    for g, slots in enumerate(footprints):
+        for slot in slots:
+            writers.setdefault(slot, []).append(g)
+    for g, slots in enumerate(footprints):
+        for slot in slots:
+            for depth in range(1, len(slot) + 1):
+                for h in writers.get(slot[:depth], ()):
+                    root[find(h)] = find(g)
+    merged: dict[int, list[int]] = {}
+    for g, group in enumerate(groups):
+        merged.setdefault(find(g), []).extend(group)
+    return [sorted(group) for group in merged.values()]
 
 
 # ── merge base ──────────────────────────────────────────────────────────────
@@ -511,6 +555,7 @@ def merge_three_way(
             merged change set does not apply to *base*.
     """
     from .apply import apply_evolution
+    from .laws import FootprintError, checking_footprints
 
     resolved: dict[Slot, ConflictResolution] = {
         resolution.slot_key: resolution for resolution in (resolutions or [])
@@ -533,8 +578,8 @@ def merge_three_way(
             "drop it: " + "; ".join(warnings)
         )
 
-    left_ops = [piece for op in left_ops for piece in split_by_slot(op)]
-    right_ops = [piece for op in right_ops for piece in split_by_slot(op)]
+    left_ops = [piece for op in left_ops for piece in split_by_slot(op, base)]
+    right_ops = [piece for op in right_ops for piece in split_by_slot(op, base)]
 
     left_slots = {slot for op in left_ops for slot in op_slots(op, base)}
     right_slots = {slot for op in right_ops for slot in op_slots(op, base)}
@@ -635,7 +680,7 @@ def merge_three_way(
         slot: {
             _canonical_ops([piece])
             for resolution_op in resolution.ops
-            for piece in split_by_slot(resolution_op)
+            for piece in split_by_slot(resolution_op, base)
         }
         for slot, resolution in resolved.items()
     }
@@ -646,7 +691,7 @@ def merge_three_way(
         A hand-written op applies as given; a side's op, or a piece of one,
         only when every conflict holding it takes it.
         """
-        pieces = split_by_slot(resolution_op)
+        pieces = split_by_slot(resolution_op, base)
         keys = [_canonical_ops([piece]) for piece in pieces]
         if not all(key in held for key in keys):
             return [resolution_op]
@@ -701,10 +746,15 @@ def merge_three_way(
             ops=[], conflicts=[], warnings=warnings, merged_hash=manifest_hash(base)
         )
 
+    # Checked: an op changing what its footprint misses would make this result
+    # depend on the order the sides were taken in.
     try:
-        merged = apply_evolution(
-            base, merged_ops, bump_version=False, finish_init=False
-        )
+        with checking_footprints():
+            merged = apply_evolution(
+                base, merged_ops, bump_version=False, finish_init=False
+            )
+    except FootprintError:
+        raise
     except Exception as exc:
         raise MergeError(
             "the merged change set does not apply to the base: "
@@ -782,6 +832,8 @@ def build_merge_recipe(
     left: GraphManifest,
     right: GraphManifest,
     op: ops.MergeManifestsOp,
+    *,
+    canonical_maps: Sequence[tuple[Side, ops.CanonicalMap]] = (),
 ) -> MergeRecipe:
     """Record how a merge was *declared*, addressed by content.
 
@@ -800,8 +852,14 @@ def build_merge_recipe(
     When the union names a demoted key by a side's origin, the resolved ``origins`` are recorded with the op, so a re-merge
     names them alike after a parent's schema is renamed. Otherwise the op is
     recorded as given.
+
+    *canonical_maps* are the ``(side, map)`` pairs the merge was given beside
+    the op; they are folded into the recorded op.
     """
+    from .canonical import with_side_maps
     from .naming_graph import build_naming, merge_origins
+
+    op = with_side_maps(op, canonical_maps)
 
     resolution = build_naming(
         op, left=left.model_copy(deep=True), right=right.model_copy(deep=True)
@@ -1125,20 +1183,17 @@ def take_right(
     )
 
 
-#: Ops that move a thing to a new name: whatever was applied to the old name
-#: before them travels with it.
-_RENAMING_OPS: tuple[type, ...] = (
-    ops.RenameVerticesOp,
-    ops.RenameVertexPropertiesOp,
-    ops.RenameRelationsOp,
-    ops.RenameEdgePropertiesOp,
-    ops.RenameResourcesOp,
-    ops.CanonicalizeOp,
-)
+def _is_renaming(op: Any) -> bool:
+    """Whether *op* moves a thing to a new name, so what was applied to the old
+    name before it travels with it (its laws' ``renames``)."""
+    from .laws import find_laws
+
+    laws = find_laws(op)
+    return laws is not None and laws.renames
 
 
 def _renames(side_ops: list[Any]) -> bool:
-    return any(isinstance(op, _RENAMING_OPS) for op in side_ops)
+    return any(_is_renaming(op) for op in side_ops)
 
 
 def keep_both(

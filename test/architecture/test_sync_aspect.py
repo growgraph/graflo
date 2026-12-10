@@ -14,10 +14,14 @@ from graflo.architecture.evolution.aspects import (
     LiftError,
     plan_lift,
 )
-from graflo.architecture.evolution.aspects.sync import SYNC_HASH, sync_field
+from graflo.architecture.evolution.aspects.sync import SYNC_HASH, sync_property
 from graflo.architecture.graph_types import GraphContainer
 from graflo.architecture.schema.edge import Edge
-from graflo.architecture.schema.vertex import Field, FieldMergeConflict, merge_fields
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertyMergeConflict,
+    merge_properties,
+)
 from graflo.hq.db_writer import apply_stamp, check_stamp
 from graflo.rdf import ManifestRdfDeserializer, ManifestRdfSerializer
 from test.architecture.test_sync_ownership import MANIFEST
@@ -38,7 +42,7 @@ def _lifted() -> GraphManifest:
     return lifted
 
 
-def _field(manifest: GraphManifest, vertex: str, name: str) -> Field:
+def _property(manifest: GraphManifest, vertex: str, name: str) -> Property:
     vc = manifest.require_schema().core_schema.vertex_config
     return next(f for f in vc.properties(vertex) if f.name == name)
 
@@ -52,7 +56,7 @@ def test_the_lift_gives_every_owned_type_a_hash_set_by_sync() -> None:
     lifted = _lifted()
 
     for owned in ("Work", "Author"):
-        assert _field(lifted, owned, SYNC_HASH) == sync_field()
+        assert _property(lifted, owned, SYNC_HASH) == sync_property()
     vc = lifted.require_schema().core_schema.vertex_config
     assert SYNC_HASH not in {f.name for f in vc.properties("Place")}
 
@@ -91,22 +95,22 @@ def test_a_manifest_that_owns_nothing_cannot_be_lifted() -> None:
                           "item_type": "INT", "merge": "union"}],
 )  # fmt: skip
 def test_set_by_sync_needs_a_reserved_replace_field(kwargs) -> None:
-    with pytest.raises(ValueError, match="set_by 'sync' needs a reserved field"):
-        Field(name="h", **kwargs)
+    with pytest.raises(ValueError, match="set_by 'sync' needs a reserved property"):
+        Property(name="h", **kwargs)
 
 
 def test_set_by_sync_is_a_vertex_field() -> None:
-    with pytest.raises(ValueError, match="set_by 'sync' is a vertex field"):
-        Edge(source="A", target="B", properties=[sync_field()])
+    with pytest.raises(ValueError, match="set_by 'sync' is a vertex property"):
+        Edge(source="A", target="B", properties=[sync_property()])
 
 
 def test_the_default_is_left_out_of_a_dump_and_merges_refuse_a_change() -> None:
-    assert "set_by" not in Field(name="z", reserved=True).to_dict()
-    assert sync_field().to_dict()["set_by"] == "sync"
-    with pytest.raises(FieldMergeConflict, match="set_by"):
-        merge_fields(
-            sync_field(),
-            Field(name=SYNC_HASH, type="STRING", reserved=True),
+    assert "set_by" not in Property(name="z", reserved=True).to_dict()
+    assert sync_property().to_dict()["set_by"] == "sync"
+    with pytest.raises(PropertyMergeConflict, match="set_by"):
+        merge_properties(
+            sync_property(),
+            Property(name=SYNC_HASH, type="STRING", reserved=True),
             owner="vertex 'Work'",
         )
 
@@ -128,4 +132,4 @@ def test_the_flag_round_trips_through_rdf() -> None:
     restored = ManifestRdfDeserializer().from_turtle(turtle, BASE_URI.rstrip("/"))
     restored.finish_init()
 
-    assert _field(restored, "Work", SYNC_HASH).set_by == "sync"
+    assert _property(restored, "Work", SYNC_HASH).set_by == "sync"

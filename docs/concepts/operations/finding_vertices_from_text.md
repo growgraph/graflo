@@ -12,7 +12,7 @@ It uses no model and no vectors. A candidate is found in one of five ways:
 | `alias` | A label lane finds an alias vertex, and its alias edge leads to the target |
 | `compatible` | A run of words, in its source's normal form, is one of a derived `form: keys` field's values: "Berlin" finds every unit whose site starts with Berlin |
 
-Each candidate carries the vertex type, its identity fields, its label and `hits`: for every lane that found it, the words of the text it came from. It never carries the vertex's other fields.
+Each candidate carries the vertex type, its identity properties, its label and `hits`: for every lane that found it, the words of the text it came from. It never carries the vertex's other fields.
 
 ## A first example
 
@@ -42,7 +42,7 @@ A field is a label when its [semantics](../glossary.md#grounding) IRI is `skos:p
 
 ## How do I match labels written differently?
 
-Declare the normal form as a derived field; GraFlo fills it on every write, and the `normalized` lane reads it:
+Declare the normal form as a derived property; GraFlo fills it on every write, and the `normalized` lane reads it:
 
 ```yaml
 -   name: name
@@ -86,10 +86,10 @@ for entry in entries:
 
 - A candidate never closes a record; only keys do. A pick, a rule or a person chooses.
 - One candidate per entity. `lanes` lists every way it was found, best lane first. A `relation` hit names the relation and the anchor; a `metadata` hit (added by the caller) a role; a `context` hit its anchor (a record's ref, or the role `subject`) and the level of the record's stated label against the entity's, by which context hits are ranked; every other hit what matched.
-- `attributes` grades each other property the record states against the entity's stored value, under the field's `match` (`exact`, `compatible`, `differs`, `conflict`, `unknown`), with whether the field is `exclusive`. Stored values are never returned. Derived fields are never compared; their sources are.
+- `properties` grades each other property the record states against the entity's stored value, under the property's `match` (`exact`, `compatible`, `differs`, `conflict`, `unknown`), with whether the field is `exclusive`. Stored values are never returned. Derived properties are never compared; their sources are.
 - A candidate whose stored key or secondary-identity values are in `conflict` with what the record states is left out. Any other level is reported, not a bar.
 - `support` holds what identifies the candidate: a hit in `key`, `alternate`, `exact` or `normalized`; an exclusive field stated and stored alike; an alias naming only it; a `compatible` form no other entity of its type holds; and whether any field is in `conflict`. An alias hit and a `compatible` hit carry `targets`, how many entities they reached in the reader's view; more than one makes them generic. `graflo.link.candidates.support(candidate)` returns `accept` when one feature identifies it and nothing conflicts, else `propose`. A `context` hit never identifies.
-- `comparable(vertex_type, field)` limits which stated properties are probed, looked up by or checked, keys included. Reserved fields, such as access zones, are never compared.
+- `comparable(vertex_type, field)` limits which stated properties are probed, looked up by or checked, keys included. Reserved properties, such as access zones, are never compared.
 - A relation between two records states two entities: a record is never offered the entity a related record of the same source resolved to, and a relation whose two records resolve to one entity is not written. `promote` skips it and `resolution.dropped` lists it (`DroppedRelation`, reason `same_entity`); after fixing records by hand, `dropped_relations(resolution)` recomputes the list.
 - Best lane first, at most `max_candidates` entities per record (default 10), counted after lanes are merged and keys checked; `truncated` says when more were found.
 - `guard` limits every read, as in `resolve_records`, the context lane's hops included.

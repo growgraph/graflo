@@ -1,0 +1,727 @@
+[
+    {
+        "attached": {},
+        "entities": {
+            "author": [
+                {
+                    "full_name": "Guillaume Lema\u00eetre",
+                    "hindex": 10,
+                    "id": 309238221625
+                }
+            ],
+            "author|researchField|belongsTo": [
+                [
+                    {
+                        "full_name": "Guillaume Lema\u00eetre",
+                        "id": 309238221625
+                    },
+                    {
+                        "id": 32057259
+                    },
+                    {}
+                ]
+            ],
+            "researchField": [
+                {
+                    "id": 32057259
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "author": [
+                {
+                    "full_name": "Patrick L. Meras",
+                    "hindex": 4,
+                    "id": 747324850364
+                }
+            ],
+            "author|researchField|belongsTo": [
+                [
+                    {
+                        "full_name": "Patrick L. Meras",
+                        "id": 747324850364
+                    },
+                    {
+                        "id": 8258574
+                    },
+                    {}
+                ]
+            ],
+            "researchField": [
+                {
+                    "id": 8258574
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "author": [
+                {
+                    "full_name": "S. I. Konovalov",
+                    "hindex": 5,
+                    "id": 987843024183
+                }
+            ],
+            "author|researchField|belongsTo": [
+                [
+                    {
+                        "full_name": "S. I. Konovalov",
+                        "id": 987843024183
+                    },
+                    {
+                        "id": 30262949
+                    },
+                    {}
+                ]
+            ],
+            "researchField": [
+                {
+                    "id": 30262949
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "author": [
+                {
+                    "full_name": "A. Seiden",
+                    "hindex": 19,
+                    "id": 1348620307694
+                }
+            ],
+            "author|researchField|belongsTo": [
+                [
+                    {
+                        "full_name": "A. Seiden",
+                        "id": 1348620307694
+                    },
+                    {
+                        "id": 1631149
+                    },
+                    {}
+                ]
+            ],
+            "researchField": [
+                {
+                    "id": 1631149
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "author": [
+                {
+                    "full_name": "F. Guescini",
+                    "hindex": 78,
+                    "id": 257698535807
+                }
+            ],
+            "author|researchField|belongsTo": [
+                [
+                    {
+                        "full_name": "F. Guescini",
+                        "id": 257698535807
+                    },
+                    {
+                        "id": 1631149
+                    },
+                    {}
+                ]
+            ],
+            "researchField": [
+                {
+                    "id": 1631149
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "author": [
+                {
+                    "full_name": "Kirsten Patrick",
+                    "hindex": 11,
+                    "id": 386547616079
+                }
+            ],
+            "author|researchField|belongsTo": [
+                [
+                    {
+                        "full_name": "Kirsten Patrick",
+                        "id": 386547616079
+                    },
+                    {
+                        "id": 7352532
+                    },
+                    {}
+                ]
+            ],
+            "researchField": [
+                {
+                    "id": 7352532
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "author": [
+                {
+                    "full_name": "I. Mandi\u0107",
+                    "hindex": 2,
+                    "id": 352187825414
+                }
+            ],
+            "author|researchField|belongsTo": [
+                [
+                    {
+                        "full_name": "I. Mandi\u0107",
+                        "id": 352187825414
+                    },
+                    {
+                        "id": 1631149
+                    },
+                    {}
+                ]
+            ],
+            "researchField": [
+                {
+                    "id": 1631149
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "author": [
+                {
+                    "full_name": "G. Lukyanchenko",
+                    "hindex": 15,
+                    "id": 730145054695
+                }
+            ],
+            "author|researchField|belongsTo": [
+                [
+                    {
+                        "full_name": "G. Lukyanchenko",
+                        "id": 730145054695
+                    },
+                    {
+                        "id": 23376214
+                    },
+                    {}
+                ]
+            ],
+            "researchField": [
+                {
+                    "id": 23376214
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "author": [
+                {
+                    "full_name": "G. Rizzo",
+                    "hindex": 74,
+                    "id": 747324904932
+                }
+            ],
+            "author|researchField|belongsTo": [
+                [
+                    {
+                        "full_name": "G. Rizzo",
+                        "id": 747324904932
+                    },
+                    {
+                        "id": 15925557
+                    },
+                    {}
+                ]
+            ],
+            "researchField": [
+                {
+                    "id": 15925557
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "author": [
+                {
+                    "full_name": "S Watanuki",
+                    "hindex": 2,
+                    "id": 231928734231
+                }
+            ],
+            "author|researchField|belongsTo": [
+                [
+                    {
+                        "full_name": "S Watanuki",
+                        "id": 231928734231
+                    },
+                    {
+                        "id": 15925557
+                    },
+                    {}
+                ]
+            ],
+            "researchField": [
+                {
+                    "id": 15925557
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "author": [
+                {
+                    "full_name": "Zhimei Lv",
+                    "hindex": 8,
+                    "id": 266288472986
+                }
+            ],
+            "author|researchField|belongsTo": [
+                [
+                    {
+                        "full_name": "Zhimei Lv",
+                        "id": 266288472986
+                    },
+                    {
+                        "id": 30262949
+                    },
+                    {}
+                ]
+            ],
+            "researchField": [
+                {
+                    "id": 30262949
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "author": [
+                {
+                    "full_name": "Kyoji Onaru",
+                    "hindex": 2,
+                    "id": 644245601677
+                }
+            ],
+            "author|researchField|belongsTo": [
+                [
+                    {
+                        "full_name": "Kyoji Onaru",
+                        "id": 644245601677
+                    },
+                    {
+                        "id": 1631149
+                    },
+                    {}
+                ]
+            ],
+            "researchField": [
+                {
+                    "id": 1631149
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "author": [
+                {
+                    "full_name": "A. Di Giacinto",
+                    "hindex": 5,
+                    "id": 704375222782
+                }
+            ],
+            "author|researchField|belongsTo": [
+                [
+                    {
+                        "full_name": "A. Di Giacinto",
+                        "id": 704375222782
+                    },
+                    {
+                        "id": 23376214
+                    },
+                    {}
+                ]
+            ],
+            "researchField": [
+                {
+                    "id": 23376214
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "author": [
+                {
+                    "full_name": "Troelz Denver",
+                    "hindex": 7,
+                    "id": 738734943330
+                }
+            ],
+            "author|researchField|belongsTo": [
+                [
+                    {
+                        "full_name": "Troelz Denver",
+                        "id": 738734943330
+                    },
+                    {
+                        "id": 8258574
+                    },
+                    {}
+                ]
+            ],
+            "researchField": [
+                {
+                    "id": 8258574
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "author": [
+                {
+                    "full_name": "Siyi Wanggou",
+                    "hindex": 10,
+                    "id": 163209374625
+                }
+            ],
+            "author|researchField|belongsTo": [
+                [
+                    {
+                        "full_name": "Siyi Wanggou",
+                        "id": 163209374625
+                    },
+                    {
+                        "id": 30262949
+                    },
+                    {}
+                ]
+            ],
+            "researchField": [
+                {
+                    "id": 30262949
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "author": [
+                {
+                    "full_name": "Yoshinobu Unno",
+                    "hindex": 48,
+                    "id": 627065791804
+                }
+            ],
+            "author|researchField|belongsTo": [
+                [
+                    {
+                        "full_name": "Yoshinobu Unno",
+                        "id": 627065791804
+                    },
+                    {
+                        "id": 1631149
+                    },
+                    {}
+                ]
+            ],
+            "researchField": [
+                {
+                    "id": 1631149
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "author": [
+                {
+                    "full_name": "W. Vulcan",
+                    "hindex": 36,
+                    "id": 1271310874656
+                }
+            ],
+            "author|researchField|belongsTo": [
+                [
+                    {
+                        "full_name": "W. Vulcan",
+                        "id": 1271310874656
+                    },
+                    {
+                        "id": 13750489
+                    },
+                    {}
+                ]
+            ],
+            "researchField": [
+                {
+                    "id": 13750489
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "author": [
+                {
+                    "full_name": "Pedro Zuccarello",
+                    "hindex": 5,
+                    "id": 60130065240
+                }
+            ],
+            "author|researchField|belongsTo": [
+                [
+                    {
+                        "full_name": "Pedro Zuccarello",
+                        "id": 60130065240
+                    },
+                    {
+                        "id": 8575869
+                    },
+                    {}
+                ]
+            ],
+            "researchField": [
+                {
+                    "id": 8575869
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "author": [
+                {
+                    "full_name": "Shogo Nakayama",
+                    "hindex": 3,
+                    "id": 575526146813
+                }
+            ],
+            "author|researchField|belongsTo": [
+                [
+                    {
+                        "full_name": "Shogo Nakayama",
+                        "id": 575526146813
+                    },
+                    {
+                        "id": 26865719
+                    },
+                    {}
+                ]
+            ],
+            "researchField": [
+                {
+                    "id": 26865719
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "author": [
+                {
+                    "full_name": "L. Vitale",
+                    "hindex": 75,
+                    "id": 1305670675315
+                }
+            ],
+            "author|researchField|belongsTo": [
+                [
+                    {
+                        "full_name": "L. Vitale",
+                        "id": 1305670675315
+                    },
+                    {
+                        "id": 15925557
+                    },
+                    {}
+                ]
+            ],
+            "researchField": [
+                {
+                    "id": 15925557
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "author": [
+                {
+                    "full_name": "Igor Danilkin",
+                    "hindex": 19,
+                    "id": 1331440431870
+                }
+            ],
+            "author|researchField|belongsTo": [
+                [
+                    {
+                        "full_name": "Igor Danilkin",
+                        "id": 1331440431870
+                    },
+                    {
+                        "id": 17040978
+                    },
+                    {}
+                ]
+            ],
+            "researchField": [
+                {
+                    "id": 17040978
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "author": [
+                {
+                    "full_name": "K H Williford",
+                    "hindex": 23,
+                    "id": 120259625277
+                }
+            ],
+            "author|researchField|belongsTo": [
+                [
+                    {
+                        "full_name": "K H Williford",
+                        "id": 120259625277
+                    },
+                    {
+                        "id": 2814755
+                    },
+                    {}
+                ]
+            ],
+            "researchField": [
+                {
+                    "id": 2814755
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "author": [
+                {
+                    "full_name": "S. J. Lee",
+                    "hindex": 17,
+                    "id": 1262720888201
+                }
+            ],
+            "author|researchField|belongsTo": [
+                [
+                    {
+                        "full_name": "S. J. Lee",
+                        "id": 1262720888201
+                    },
+                    {
+                        "id": 1631149
+                    },
+                    {}
+                ]
+            ],
+            "researchField": [
+                {
+                    "id": 1631149
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "author": [
+                {
+                    "full_name": "T Strub",
+                    "hindex": 13,
+                    "id": 1563368658745
+                }
+            ],
+            "author|researchField|belongsTo": [
+                [
+                    {
+                        "full_name": "T Strub",
+                        "id": 1563368658745
+                    },
+                    {
+                        "id": 17040978
+                    },
+                    {}
+                ]
+            ],
+            "researchField": [
+                {
+                    "id": 17040978
+                }
+            ]
+        }
+    },
+    {
+        "attached": {},
+        "entities": {
+            "author": [
+                {
+                    "full_name": "G. Casarosa",
+                    "hindex": 38,
+                    "id": 1640678070519
+                }
+            ],
+            "author|researchField|belongsTo": [
+                [
+                    {
+                        "full_name": "G. Casarosa",
+                        "id": 1640678070519
+                    },
+                    {
+                        "id": 15925557
+                    },
+                    {}
+                ]
+            ],
+            "researchField": [
+                {
+                    "id": 15925557
+                }
+            ]
+        }
+    }
+]

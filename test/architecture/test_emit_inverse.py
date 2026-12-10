@@ -64,7 +64,7 @@ def _manifest(
             },
             "ingestion_model": {
                 "resources": [
-                    {"name": "rows", "pipeline": pipeline, **(resource or {})}
+                    {"name": "intake", "pipeline": pipeline, **(resource or {})}
                 ]
             },
         }
@@ -73,8 +73,8 @@ def _manifest(
     return manifest
 
 
-def _cast(manifest: GraphManifest, row: dict[str, Any]) -> dict[Any, list]:
-    entities = manifest.require_ingestion_model().fetch_resource("rows")(row)
+def _cast(manifest: GraphManifest, record: dict[str, Any]) -> dict[Any, list]:
+    entities = manifest.require_ingestion_model().fetch_resource("intake")(record)
     return {key: docs for key, docs in entities.items() if isinstance(key, tuple)}
 
 
@@ -123,13 +123,13 @@ class TestEveryStepShapeIsMirrored:
                 }
             },
         ]
-        row = {
+        record = {
             "source_type": "person",
             "target_type": "institution",
             "rel": "EMPLOYED_BY",
             **ROW,
         }
-        edges = _cast(_manifest(pipeline), row)
+        edges = _cast(_manifest(pipeline), record)
 
         assert ("person", "institution", "employed_by") in edges
         assert _endpoints(edges[("institution", "person", "employs")]) == [("i1", "p1")]
@@ -168,7 +168,7 @@ class TestEveryStepShapeIsMirrored:
                 "ingestion_model": {
                     "resources": [
                         {
-                            "name": "rows",
+                            "name": "intake",
                             "pipeline": [
                                 {"vertex": "package"},
                                 {

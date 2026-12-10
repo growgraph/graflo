@@ -38,7 +38,7 @@
         field: operating_temp
         semantics:
             unit: Cel
-    op: set_field_semantics
+    op: set_property_semantics
 -   vertices:
     -   name: MachineState
         properties:

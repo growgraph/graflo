@@ -313,6 +313,59 @@ class TestRetargetEdges:
         assert edge_steps[0].source == "legal_entity"
         assert edge_steps[0].target == "asset"
 
+    def test_a_link_naming_the_edge_is_repointed(self):
+        """A link is an edge spelled inside a step; only the one naming it moves."""
+        manifest = self._three_vertex_manifest(
+            pipeline=[
+                {"vertex": "party"},
+                {"vertex": "asset"},
+                {"vertex": "legal_entity"},
+                {
+                    "edge": {
+                        "links": [
+                            {
+                                "from": "party",
+                                "to": "asset",
+                                "relation": "holds",
+                                "source_match": {"party": "identity"},
+                            },
+                            {"from": "party", "to": "asset", "relation": "sold"},
+                        ]
+                    }
+                },
+            ],
+        )
+
+        out = apply_evolution(
+            manifest,
+            [
+                RetargetEdgesOp(
+                    edges=[
+                        {
+                            "source": "party",
+                            "target": "asset",
+                            "relation": "holds",
+                            "new_source": "legal_entity",
+                        }
+                    ]
+                )
+            ],
+        )
+
+        assert out.ingestion_model is not None
+        (step,) = [
+            step
+            for step in out.ingestion_model.resources[0].pipeline
+            if isinstance(step, EdgeActorConfig)
+        ]
+        assert [
+            (link.source, link.target, link.relation, link.source_match)
+            for link in step.links or []
+        ] == [
+            ("legal_entity", "asset", "holds", {"legal_entity": "identity"}),
+            ("party", "asset", "sold", None),
+        ]
+
     def test_a_different_relation_between_the_same_types_is_left_alone(self):
         manifest = _manifest(
             vertices=[

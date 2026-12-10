@@ -6,8 +6,11 @@ from graflo.architecture.schema.core import CoreSchema
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.metadata import GraphMetadata
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
-from graflo.connections.onto import TARGET_DATABASES
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
+from graflo.connections.abilities import ConnectionAbility
+from graflo.connections.kinds import flavors_with
+
+TARGET_DATABASES = flavors_with(ConnectionAbility.WRITE_GRAPH)
 from graflo.db.edge_direction_support import (
     ReverseTraversalCost,
     check_schema_edge_directions,
@@ -22,8 +25,8 @@ def _schema(*, undirected: bool) -> Schema:
     """Two edges: one always directed, one flipped by the parameter."""
     vertex_config = VertexConfig(
         vertices=[
-            Vertex(name="person", properties=[Field(name="pid")], identity=["pid"]),
-            Vertex(name="company", properties=[Field(name="cid")], identity=["cid"]),
+            Vertex(name="person", properties=[Property(name="pid")], identity=["pid"]),
+            Vertex(name="company", properties=[Property(name="cid")], identity=["cid"]),
         ]
     )
     edge_config = EdgeConfig(

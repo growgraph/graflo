@@ -11,21 +11,21 @@ from __future__ import annotations
 
 import pytest
 
-from graflo.architecture.schema.vertex import FieldType
+from graflo.architecture.schema.vertex import PropertyType
 from graflo.db.cypher.introspection import (
     _edge_pattern_query,
     _edge_property_query,
     _vertex_property_query,
     collect_cypher_introspection,
 )
-from graflo.db.nebula.util import field_type_from_nebula
-from graflo.db.postgres.target_write import field_type_from_postgres
+from graflo.db.nebula.util import property_type_from_nebula
+from graflo.db.postgres.target_write import property_type_from_postgres
 from graflo.db.tigergraph.gsql_parsers import (
     parse_show_edge_ddl,
     parse_show_vertex_ddl,
     split_ddl_terms,
 )
-from graflo.db.tigergraph.onto import field_type_from_gsql
+from graflo.db.tigergraph.onto import property_type_from_gsql
 
 # ---------------------------------------------------------------------------
 # GSQL DDL recovery
@@ -119,49 +119,49 @@ def test_parse_vertex_ddl_ignores_unrelated_output() -> None:
 @pytest.mark.parametrize(
     "declared,expected",
     [
-        ("STRING", FieldType.STRING),
-        ("INT", FieldType.INT),
-        ("INTEGER", FieldType.INT),  # alias
-        ("BOOLEAN", FieldType.BOOL),
-        ("LIST<INT>", FieldType.LIST),
+        ("STRING", PropertyType.STRING),
+        ("INT", PropertyType.INT),
+        ("INTEGER", PropertyType.INT),  # alias
+        ("BOOLEAN", PropertyType.BOOL),
+        ("LIST<INT>", PropertyType.LIST),
         ("MAP<INT, STRING>", None),  # no graflo equivalent
         ("", None),
     ],
 )
 def test_field_type_from_gsql(declared: str, expected) -> None:
-    assert field_type_from_gsql(declared) is expected
+    assert property_type_from_gsql(declared) is expected
 
 
 @pytest.mark.parametrize(
     "declared,expected",
     [
-        ("string", FieldType.STRING),
-        ("int64", FieldType.INT),
-        ("fixed_string(32)", FieldType.STRING),
-        ("double", FieldType.DOUBLE),
-        ("timestamp", FieldType.DATETIME),
+        ("string", PropertyType.STRING),
+        ("int64", PropertyType.INT),
+        ("fixed_string(32)", PropertyType.STRING),
+        ("double", PropertyType.DOUBLE),
+        ("timestamp", PropertyType.DATETIME),
         ("geography", None),
         (None, None),
     ],
 )
 def test_field_type_from_nebula(declared, expected) -> None:
-    assert field_type_from_nebula(declared) is expected
+    assert property_type_from_nebula(declared) is expected
 
 
 @pytest.mark.parametrize(
     "declared,expected",
     [
-        ("text", FieldType.STRING),
-        ("varchar(64)", FieldType.STRING),
-        ("int4", FieldType.INT),
-        ("double precision", FieldType.DOUBLE),
-        ("timestamptz", FieldType.DATETIME),
-        ("TEXT[]", FieldType.LIST),
+        ("text", PropertyType.STRING),
+        ("varchar(64)", PropertyType.STRING),
+        ("int4", PropertyType.INT),
+        ("double precision", PropertyType.DOUBLE),
+        ("timestamptz", PropertyType.DATETIME),
+        ("TEXT[]", PropertyType.LIST),
         ("tsvector", None),
     ],
 )
 def test_field_type_from_postgres(declared, expected) -> None:
-    assert field_type_from_postgres(declared) is expected
+    assert property_type_from_postgres(declared) is expected
 
 
 # ---------------------------------------------------------------------------

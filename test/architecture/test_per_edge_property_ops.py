@@ -55,7 +55,7 @@ def _manifest(pipeline: list[dict] | None = None) -> GraphManifest:
     }
     if pipeline is not None:
         payload["ingestion_model"] = {
-            "resources": [{"name": "rows", "pipeline": pipeline}]
+            "resources": [{"name": "intake", "pipeline": pipeline}]
         }
     return GraphManifest.from_dict(payload)
 
@@ -133,7 +133,7 @@ class TestTheOpModels:
 
     def test_a_per_edge_op_round_trips(self) -> None:
         payload = {
-            "op": "change_field_types",
+            "op": "change_property_types",
             "per_edge": [
                 {**_selector(TO_CITY), "fields": {"weight": {"type": "FLOAT"}}}
             ],
@@ -188,7 +188,7 @@ class TestApplyReachesOneEdge:
         out = _apply(
             _manifest(),
             {
-                "op": "change_field_types",
+                "op": "change_property_types",
                 "per_edge": [
                     {**_selector(TO_CITY), "fields": {"weight": {"type": "FLOAT"}}}
                 ],
@@ -208,7 +208,7 @@ class TestApplyReachesOneEdge:
             {"op": "add_edge_properties", "per_edge": [{"properties": ["p"]}]},
             {"op": "remove_edge_properties", "per_edge": [{"fields": ["since"]}]},
             {
-                "op": "change_field_types",
+                "op": "change_property_types",
                 "per_edge": [{"fields": {"since": {"type": "INT"}}}],
             },
         ],
@@ -320,6 +320,32 @@ class TestMerge:
         assert op_slots(op) == {("edge", "person", "city", "field")}
 
     def test_split_by_slot_separates_the_two_forms(self) -> None:
+        lives_in = ("person", "city", "lives_in")
+        op = op_from_dict(
+            {
+                "op": "remove_edge_properties",
+                "removals": {"knows": ["since"]},
+                "per_edge": [
+                    {**_selector(TO_CITY), "fields": ["weight"]},
+                    {**_selector(lives_in), "fields": ["weight"]},
+                ],
+            }
+        )
+        pieces = split_by_slot(op, None)
+        assert all(isinstance(p, RemoveEdgePropertiesOp) for p in pieces)
+        assert [
+            (p.removals, [e.edge_id() for e in p.per_edge])
+            for p in pieces
+            if isinstance(p, RemoveEdgePropertiesOp)
+        ] == [
+            ({"knows": ["since"]}, []),
+            ({}, [TO_CITY]),
+            ({}, [lives_in]),
+        ]
+
+    def test_split_by_slot_keeps_one_relations_changes_together(self) -> None:
+        """A per-edge change lands on its relation's property slot, so it
+        shares that slot with a relation-wide change and with its siblings."""
         op = op_from_dict(
             {
                 "op": "remove_edge_properties",
@@ -330,14 +356,4 @@ class TestMerge:
                 ],
             }
         )
-        pieces = split_by_slot(op)
-        assert all(isinstance(p, RemoveEdgePropertiesOp) for p in pieces)
-        assert [
-            (p.removals, [e.edge_id() for e in p.per_edge])
-            for p in pieces
-            if isinstance(p, RemoveEdgePropertiesOp)
-        ] == [
-            ({"works_at": ["since"]}, []),
-            ({}, [TO_CITY]),
-            ({}, [TO_COMPANY]),
-        ]
+        assert split_by_slot(op, None) == [op]

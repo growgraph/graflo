@@ -7,7 +7,7 @@ generation while abstracting away database-specific details.
 
 Key Features:
     - Database-agnostic graph operations
-    - Flexible schema management with typed fields
+    - Flexible schema management with typed properties
     - Automatic schema inference from PostgreSQL databases
     - Query generation and execution
     - Data transformation utilities
@@ -49,7 +49,10 @@ _EXPORTS: dict[str, str] = {
     "DatabaseProfile": "graflo.architecture",
     "Edge": "graflo.architecture",
     "EdgeConfig": "graflo.architecture",
-    "FieldType": "graflo.architecture",
+    "EdgeInverse": "graflo.architecture.schema.edge",
+    "Property": "graflo.architecture.schema.vertex",
+    "GraphContainer": "graflo.architecture.graph_types.container",
+    "PropertyType": "graflo.architecture",
     "FileConnector": "graflo.architecture",
     "GraphManifest": "graflo.architecture",
     "ProfileReport": "graflo.architecture",
@@ -57,11 +60,10 @@ _EXPORTS: dict[str, str] = {
     "check_manifest": "graflo.architecture",
     "check_manifest_config": "graflo.architecture",
     "GraphMetadata": "graflo.architecture",
-    "GraphModel": "graflo.architecture",
     "Index": "graflo.architecture",
     "IngestionModel": "graflo.architecture",
     "KafkaConnector": "graflo.architecture",
-    "Resource": "graflo.architecture",
+    "ResourceConfig": "graflo.architecture.contract.ingestion.resource",
     "ResourceConnector": "graflo.architecture",
     "Schema": "graflo.architecture",
     "SparqlConnector": "graflo.architecture",
@@ -128,14 +130,14 @@ __all__ = [
     "DocErrorBudgetExceeded",
     "Edge",
     "EdgeConfig",
-    "FieldType",
+    "EdgeInverse",
     "FileConnector",
     "FileDataSource",
     "FilterExpression",
+    "GraphContainer",
     "GraphEngine",
     "GraphManifest",
     "GraphMetadata",
-    "GraphModel",
     "InMemoryDataSource",
     "Index",
     "IngestionModel",
@@ -151,8 +153,10 @@ __all__ = [
     "ParentRequest",
     "ProfileReport",
     "ProfileWaivers",
+    "Property",
+    "PropertyType",
     "PushConnector",
-    "Resource",
+    "ResourceConfig",
     "ResourceConnector",
     "SQLConfig",
     "SQLDataSource",

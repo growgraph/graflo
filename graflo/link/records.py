@@ -234,7 +234,7 @@ class KnownSubject(ConfigBaseModel):
     """An entity a source is known to concern, from its metadata, not its text."""
 
     vertex_type: str
-    key: dict[str, Any] = Field(description="Its identity fields and values.")
+    key: dict[str, Any] = Field(description="Its identity properties and values.")
 
 
 class CandidateHit(ConfigBaseModel):
@@ -309,23 +309,23 @@ class CandidateHit(ConfigBaseModel):
         return self
 
 
-class AttributeCheck(ConfigBaseModel):
+class PropertyCheck(ConfigBaseModel):
     """A stated property of the record against the candidate's stored value.
 
     The stored value itself is never carried.
     """
 
-    field: str
+    name: str
     level: MatchLevel = Field(
         description=(
             "``exact``, ``compatible`` (one is a less specific form of the other), "
             "``differs`` (not evidence against), ``conflict`` (evidence against: "
-            "an exclusive field) or ``unknown`` (nothing stored to compare with). "
+            "an exclusive property) or ``unknown`` (nothing stored to compare with). "
             "See :mod:`graflo.architecture.schema.compare`."
         )
     )
     exclusive: bool = Field(
-        description="Whether a difference on the field is a ``conflict``."
+        description="Whether a difference on the property is a ``conflict``."
     )
 
 
@@ -357,12 +357,12 @@ class EntityCandidate(ConfigBaseModel):
     """An entity a staged record may be. A candidate never closes a record."""
 
     vertex_type: str
-    key: dict[str, Any] = Field(description="Its identity fields and values.")
+    key: dict[str, Any] = Field(description="Its identity properties and values.")
     label: str | None = Field(default=None, description="Its label, if it has one.")
     lanes: list[CandidateHit] = Field(
         min_length=1, description="Every way it was found, best first."
     )
-    attributes: list[AttributeCheck] = Field(
+    properties: list[PropertyCheck] = Field(
         default_factory=list,
         description=(
             "The record's other comparable stated properties against the "

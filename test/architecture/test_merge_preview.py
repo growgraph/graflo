@@ -20,11 +20,11 @@ from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution.ops import (
     CanonicalMap,
     DerivationSpec,
-    DerivedBranch,
-    FieldTypeSpec,
-    MergeFieldTypes,
+    DerivedKey,
     MergeManifestsOp,
+    MergePropertyTypes,
     PropertyEquivalence,
+    PropertyTypeSpec,
     VertexEquivalence,
 )
 from graflo.architecture.evolution.ops.accept import AcceptEntry, accept_of
@@ -36,7 +36,8 @@ from graflo.architecture.evolution.preview import (
     preview_merge,
     routing_table,
 )
-from graflo.architecture.schema.vertex import FieldType
+from graflo.architecture.schema.vertex import PropertyType
+from test.architecture.identity_decl import split_identity
 
 #: Two manifests with overlapping vertex types, a canonical map and an op.
 FIXTURES = Path(__file__).resolve().parents[1] / "data" / "merge_union"
@@ -96,7 +97,7 @@ def _keyed(canonical_map: CanonicalMap, **updates) -> MergeManifestsOp:
             VertexEquivalence(
                 left=["Firm", "Shop"],
                 right=["Org", "Branch"],
-                identity=_EACH_OWN_KEY,
+                **split_identity(_EACH_OWN_KEY),
             )
         ],
         "canonical_maps": {"left": canonical_map},
@@ -122,7 +123,7 @@ def test_the_declaration_graph_carries_both_sides_and_their_attributes(
         "right:Org",
         "right:Branch",
     }
-    assert {n.name for n in preview.attributes_of("left:Firm")} == {
+    assert {n.name for n in preview.properties_of("left:Firm")} == {
         "firm_id",
         "secondary_key",
         "shared_raw",
@@ -139,7 +140,7 @@ def test_the_composed_class_carries_the_union_of_its_members_attributes(
 ):
     preview = preview_merge(left, right, _keyed(canonical_map), attempt=False)
 
-    assert {n.name for n in preview.attributes_of("merged:Company")} == {
+    assert {n.name for n in preview.properties_of("merged:Company")} == {
         # firm_id arrives under its canonical name
         "company_id",
         "secondary_key",
@@ -441,12 +442,14 @@ def test_a_derived_branch_settles_it(left, right, canonical_map):
             VertexEquivalence(
                 left=["Firm", "Shop"],
                 right=["Org", "Branch"],
-                identity=[
-                    DerivedBranch(
-                        name="match_key",
-                        sources={"r_a": DerivationSpec(input=["shared_raw"])},
-                    )
-                ],
+                **split_identity(
+                    [
+                        DerivedKey(
+                            name="match_key",
+                            sources={"r_a": DerivationSpec(input=["shared_raw"])},
+                        )
+                    ]
+                ),
             )
         ],
         canonical_maps={"left": canonical_map},
@@ -456,7 +459,7 @@ def test_a_derived_branch_settles_it(left, right, canonical_map):
     assert "identity-disagreement" not in {f.kind for f in preview.findings}
 
 
-def test_derived_attributes_are_identity_attributes_of_the_merged_class(
+def test_derived_keys_are_identity_properties_of_the_merged_class(
     left, right, canonical_map
 ):
     """A composite over ``derive`` attributes keys the class on both of them."""
@@ -477,7 +480,7 @@ def test_derived_attributes_are_identity_attributes_of_the_merged_class(
     preview = preview_merge(left, right, op, attempt=False)
 
     assert "identity-disagreement" not in {f.kind for f in preview.findings}
-    keyed = {n.name for n in preview.attributes_of("merged:Company") if n.identity}
+    keyed = {n.name for n in preview.properties_of("merged:Company") if n.identity}
     assert {"part_a", "part_b"} <= keyed
 
 
@@ -758,16 +761,18 @@ def _key_space_pair(
                     left=["L1", "L2"],
                     right="R",
                     into="Asset",
-                    identity=[
-                        DerivedBranch(
-                            name="name_key",
-                            sources={
-                                r: DerivationSpec(input=["name"])
-                                for r in ("r_l1", "r_l2", "r_r")
-                            },
-                        ),
-                        *(["lid"] if lid_branch else []),
-                    ],
+                    **split_identity(
+                        [
+                            DerivedKey(
+                                name="name_key",
+                                sources={
+                                    r: DerivationSpec(input=["name"])
+                                    for r in ("r_l1", "r_l2", "r_r")
+                                },
+                            ),
+                            *(["lid"] if lid_branch else []),
+                        ]
+                    ),
                     fallback="own_key" if fallback else None,
                     key_spaces={
                         "left": {
@@ -844,7 +849,7 @@ def _authored_reuse_pair() -> tuple[GraphManifest, GraphManifest, MergeManifests
 
 
 def _union_cases() -> dict[str, tuple[GraphManifest, GraphManifest, MergeManifestsOp]]:
-    """One case per rule ``merge_core`` and ``union_field_lists`` refuse on."""
+    """One case per rule ``merge_core`` and ``union_property_lists`` refuse on."""
     shared_left, shared_right, union_op = _edge_pair(
         {"source": "A", "target": "X", "relation": "r"},
         {"source": "B", "target": "Y", "relation": "r"},
@@ -1024,8 +1029,8 @@ def _clean_cases() -> dict[str, tuple[GraphManifest, GraphManifest, MergeManifes
         type_right,
         type_op.model_copy(
             update={
-                "field_types": MergeFieldTypes(
-                    vertices={"Party": {"p": FieldTypeSpec(type=FieldType.INT)}}
+                "property_types": MergePropertyTypes(
+                    vertices={"Party": {"p": PropertyTypeSpec(type=PropertyType.INT)}}
                 )
             }
         ),
@@ -1036,8 +1041,8 @@ def _clean_cases() -> dict[str, tuple[GraphManifest, GraphManifest, MergeManifes
         edge_right,
         edge_op.model_copy(
             update={
-                "field_types": MergeFieldTypes(
-                    edges={"r": {"w": FieldTypeSpec(type=FieldType.INT)}}
+                "property_types": MergePropertyTypes(
+                    edges={"r": {"w": PropertyTypeSpec(type=PropertyType.INT)}}
                 )
             }
         ),
@@ -1267,15 +1272,17 @@ def _attach_triple() -> tuple[GraphManifest, GraphManifest, MergeManifestsOp]:
                 left=["L1", "L2"],
                 right="R",
                 into="Asset",
-                identity=[
-                    DerivedBranch(
-                        name="name_key",
-                        sources={
-                            r: DerivationSpec(input=["name"])
-                            for r in ("r_l1", "r_l2", "r_r")
-                        },
-                    ),
-                ],
+                **split_identity(
+                    [
+                        DerivedKey(
+                            name="name_key",
+                            sources={
+                                r: DerivationSpec(input=["name"])
+                                for r in ("r_l1", "r_l2", "r_r")
+                            },
+                        ),
+                    ]
+                ),
             )
         ]
     )

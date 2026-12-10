@@ -7,7 +7,7 @@ every declaration as an edge. Classes are drawn as records — one field per
 attribute, each its own Graphviz port — so a property rename lands on the row
 it renames rather than somewhere on the box. That is the whole reason to draw
 this at all: ``class_A - attr_a - attr_b - class_B`` is a statement about
-attributes, and a diagram that only draws classes cannot show it.
+properties, and a diagram that only draws classes cannot show it.
 
 Findings colour the border of what they name and are numbered into a legend,
 the number repeated on the class or row it concerns, so the picture says
@@ -90,7 +90,7 @@ _PORT_PREFIX = "p_"
 
 
 def _port(attribute: str) -> str:
-    """The port name for an attribute row."""
+    """The port name for a property row."""
     return _PORT_PREFIX + sanitize_id(attribute)
 
 
@@ -100,10 +100,10 @@ def _marks(badges: Sequence[int]) -> str:
 
 
 def _row(node: PreviewNode, *, typed: bool, badges: Sequence[int]) -> str:
-    """One attribute field: its port, its name, whether it keys the class, its type.
+    """One property field: its port, its name, whether it keys the class, its type.
 
     *typed* says whether this class shows types at all -- a schema that
-    declares no field types would otherwise get a dangling separator on every
+    declares no property types would otherwise get a dangling separator on every
     row.
     """
     text = node.name + (" (key)" if node.identity else "")
@@ -123,10 +123,10 @@ def _class_node(
     max_rows: int,
     keep: Collection[str] = (),
 ) -> dict[str, str]:
-    """A class as a record: a header field, then one field per attribute.
+    """A class as a record: a header field, then one field per property.
 
     Rows an edge or a finding touches are always kept; the rest are trimmed to
-    *max_rows* and summarised, because a class with sixty attributes drawn in
+    *max_rows* and summarised, because a class with sixty properties drawn in
     full makes the whole diagram unreadable and none of those rows is what the
     reader came for. ``rankdir=LR`` stacks a record's top-level fields, so the
     fields read top to bottom.
@@ -165,7 +165,7 @@ def _trim(
 ) -> tuple[list[PreviewNode], int]:
     """Rows to draw, and how many were left out.
 
-    An attribute that takes part in the declarations -- flagged, keying its
+    A property that takes part in the declarations -- flagged, keying its
     class, or an end of a drawn edge (*keep*) -- survives whatever the
     budget, since dropping one would hide the thing being explained or leave
     an edge pointing at a port that is not there.
@@ -301,15 +301,15 @@ def build_preview_graph(
 ) -> nx.MultiDiGraph:
     """The preview as a networkx graph, styled but not yet drawn.
 
-    Only classes, relations and merged names become nodes: attributes are
+    Only classes, relations and merged names become nodes: properties are
     rows on their owner, addressed by port. Every node carries the preview id
     it came from as ``preview_id``, so a caller can map back.
 
     Args:
         preview: What :func:`~graflo.architecture.evolution.preview.preview_merge` returned.
-        max_rows: Attribute rows to draw per class before summarising the rest.
+        max_rows: Property rows to draw per class before summarising the rest.
         legend: Whether to include the findings legend.
-        fusion: Whether to draw the edge from each attribute that keeps its
+        fusion: Whether to draw the edge from each property that keeps its
             name; off by default, since on a whole merge it ties every row.
 
     Returns:
@@ -369,7 +369,7 @@ def _class_nodes(
 
     for node in preview.nodes:
         if node.owner is not None:
-            continue  # an attribute: a row on its owner
+            continue  # a property: a row on its owner
         safe = sanitize_id(node.id, taken)
         graph.add_node(
             safe,
@@ -465,7 +465,7 @@ def plot_merge_preview(
         output_format: Override the format the suffix implies.
         prog: Graphviz layout program.
         dpi: Raster resolution, for ``png``.
-        max_rows: Attribute rows per class before the rest are summarised.
+        max_rows: Property rows per class before the rest are summarised.
         legend: Whether to draw the findings legend.
 
     Returns:

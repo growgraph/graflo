@@ -13,7 +13,7 @@ from graflo.architecture.refusal import RefusalKind
 from .accept import AcceptEntry, check_acceptable, refuse_removed_keys
 from .branches import (
     DerivationSpec,
-    DerivedBranch,
+    DerivedKey,
     IdentityBranchDecl,
     branch_fields,
     check_identity_branches,
@@ -21,7 +21,17 @@ from .branches import (
 
 
 def _describe_branch_shapes() -> str:
-    return "a branch is a property name, a list of names, or `{name, sources}`"
+    return "a branch is a name or a list of names"
+
+
+def _inline_derivation(entry: dict[str, Any]) -> str:
+    """Why an identity entry ``{name, sources}`` is refused, and what replaces it."""
+    name = entry.get("name", "<name>")
+    return (
+        f"identity branch {name!r} derives its key inline; declare the "
+        f"derivation as `derive: {{{name}: <sources>}}` and list {name!r} in "
+        "`identity`"
+    )
 
 
 #: Why an identity entry ``{local_key: ...}`` is refused, and what replaces it.
@@ -52,7 +62,7 @@ class PropertyEquivalence(ConfigBaseModel):
     property present under the same name on every member fuses for free.
     Declare an equivalence only to rename or to pick a different ``into``; the
     merged key is declared on the :class:`VertexEquivalence`, the merged type
-    in :attr:`MergeManifestsOp.field_types`.
+    in :attr:`MergeManifestsOp.property_types`.
     """
 
     left: str | dict[str, str] | None = PydanticField(
@@ -104,11 +114,12 @@ class VertexEquivalence(ConfigBaseModel):
     exact name without an entry in ``properties`` — list only renames.
 
     ``identity`` is the merged key, as ordered funnel branches in canonical
-    names. A branch is a property the members carry (a name, or a composite
-    ``[a, b]``) or a :class:`DerivedBranch` each source computes from its own
-    columns. One property branch keys the class on that natural key; anything
+    names. A branch is a name or a composite ``[a, b]``, over properties the
+    members carry or over keys ``derive`` declares, which each source
+    computes from its own columns. One property branch keys the class on that
+    natural key; anything
     else keys it on a funnel, where a record keys on its first complete
-    branch. A funnel's digest is stored in ``digest_field`` (``id`` by
+    branch. A funnel's digest is stored in ``digest_property`` (``id`` by
     default).
 
     ``fallback: own_key`` keeps the records that complete no declared branch:
@@ -118,11 +129,9 @@ class VertexEquivalence(ConfigBaseModel):
     fused with another source's. A member's key space is its side's origin
     unless ``key_spaces`` names it.
 
-    ``derive`` declares attributes each source computes, without making each
-    one a branch: a name or composite branch in ``identity`` keys on them, so
-    ``[machine_key, group_key]`` fires only when both are derived and the digest
-    joins them. A ``DerivedBranch`` ``{name, sources}`` is the same as
-    ``derive: {name: sources}`` with the branch ``name``.
+    ``derive`` declares properties each source computes; a name or composite
+    branch in ``identity`` keys on them, so ``[machine_key, group_key]`` fires
+    only when both are derived and the digest joins them.
     """
 
     left: str | list[str] = PydanticField(
@@ -149,8 +158,8 @@ class VertexEquivalence(ConfigBaseModel):
         default=None,
         description=(
             "The merged key, as ordered funnel branches in canonical names: a "
-            "property the members carry, a composite ``[a, b]``, or a derived "
-            "branch ``{name, sources}``. One property branch is a natural key; "
+            "name or a composite ``[a, b]``, over properties the members carry "
+            "or keys `derive` declares. One property branch is a natural key; "
             "anything else is a funnel. When unset, identity is carried through "
             "only if every member agrees; disagreement raises "
             "`MergeIdentityError`."
@@ -180,20 +189,20 @@ class VertexEquivalence(ConfigBaseModel):
         PydanticField(
             default=None,
             description=(
-                "Attributes each source derives from its own columns, keyed by "
-                "attribute name; each entry has the shape of `DerivedBranch."
+                "Properties each source derives from its own columns, keyed by "
+                "key name; each entry has the shape of `DerivedKey."
                 "sources`. Identity branches key on them by name: a composite "
-                "``[a, b]`` of derived attributes fires only when every part is "
+                "``[a, b]`` of derived keys fires only when every part is "
                 "derived. Requires `identity`."
             ),
         )
     )
-    digest_field: str = PydanticField(
+    digest_property: str = PydanticField(
         default="id",
         min_length=1,
         description=(
             "Property the merged funnel's digest is stored in -- the class's "
-            "identity field. Only for a funnel `identity`; it must not be a "
+            "identity property. Only for a funnel `identity`; it must not be a "
             "branch field. Set it when a member carries a real `id`."
         ),
     )
@@ -247,14 +256,14 @@ class VertexEquivalence(ConfigBaseModel):
         if not isinstance(value, list):
             return value
         for entry in value:
-            if isinstance(entry, str | DerivedBranch):
+            if isinstance(entry, str):
                 continue
             if isinstance(entry, list) and all(isinstance(f, str) for f in entry):
                 continue
             if isinstance(entry, dict) and "local_key" in entry:
                 raise ValueError(f"VertexEquivalence: {_LOCAL_KEY_REMOVED}")
             if isinstance(entry, dict) and "sources" in entry:
-                continue
+                raise ValueError(f"VertexEquivalence: {_inline_derivation(entry)}")
             raise ValueError(
                 f"VertexEquivalence: identity branch {entry!r} has no known "
                 f"shape; {_describe_branch_shapes()}"
@@ -262,34 +271,24 @@ class VertexEquivalence(ConfigBaseModel):
         return value
 
     def raw_branches(self) -> list[tuple[str, ...]]:
-        """The property branches of ``identity``, each as its field tuple."""
-        return [
-            tuple(branch_fields(branch))
-            for branch in self.identity or []
-            if isinstance(branch, str | list)
-        ]
+        """The branches of ``identity``, each as its field tuple."""
+        return [tuple(branch_fields(branch)) for branch in self.identity or []]
 
-    def derived_branches(self) -> list[DerivedBranch]:
-        """The derived branches of ``identity``, in priority order."""
-        return [b for b in self.identity or [] if isinstance(b, DerivedBranch)]
-
-    def derive_attributes(self) -> list[DerivedBranch]:
-        """The ``derive`` entries, each as the derivation of one attribute."""
+    def derived_keys(self) -> list[DerivedKey]:
+        """The ``derive`` entries, each as the derivation of one key."""
         return [
-            DerivedBranch(name=name, sources=sources)
+            DerivedKey(name=name, sources=sources)
             for name, sources in (self.derive or {}).items()
         ]
 
-    def derivations(self) -> list[DerivedBranch]:
-        """Every derived attribute: the ``derive`` entries, then derived branches."""
-        return [*self.derive_attributes(), *self.derived_branches()]
+    def derivations(self) -> list[DerivedKey]:
+        """Every derived key, as ``derive`` declares them."""
+        return self.derived_keys()
 
     @property
     def has_derivation(self) -> bool:
-        """Whether the key needs pipeline steps: ``derive`` or a derived branch."""
-        return bool(self.derive) or any(
-            isinstance(b, DerivedBranch) for b in self.identity or []
-        )
+        """Whether the key needs pipeline steps: whether ``derive`` is set."""
+        return bool(self.derive)
 
     @property
     def left_members(self) -> list[str]:
@@ -351,16 +350,14 @@ class VertexEquivalence(ConfigBaseModel):
     def _validate_identity(self) -> VertexEquivalence:
         if self.derive is not None:
             if not self.derive:
-                raise ValueError(
-                    "VertexEquivalence: derive lists no attribute; omit it"
-                )
+                raise ValueError("VertexEquivalence: derive lists no key; omit it")
             if self.identity is None:
                 raise ValueError(
                     f"VertexEquivalence: derive computes {sorted(self.derive)}, "
                     "but no identity keys on them; declare identity"
                 )
             # Each entry is validated as a derived branch's sources are.
-            self.derive_attributes()
+            self.derived_keys()
         if self.identity is None and (self.fallback or self.key_spaces):
             raise ValueError(
                 "VertexEquivalence: fallback and key_spaces apply to a declared "
@@ -377,9 +374,9 @@ class VertexEquivalence(ConfigBaseModel):
                     "VertexEquivalence: derive_at is set but no identity branch "
                     "derives anything"
                 )
-            if self.digest_field != "id":
+            if self.digest_property != "id":
                 raise ValueError(
-                    f"VertexEquivalence: digest_field {self.digest_field!r} is "
+                    f"VertexEquivalence: digest_property {self.digest_property!r} is "
                     "set but no identity is declared; it names where a funnel "
                     "identity's digest is stored"
                 )
@@ -393,18 +390,18 @@ class VertexEquivalence(ConfigBaseModel):
                 "derives anything"
             )
         if self.is_natural_key:
-            if self.digest_field != "id":
+            if self.digest_property != "id":
                 raise ValueError(
-                    f"VertexEquivalence: digest_field {self.digest_field!r} is "
+                    f"VertexEquivalence: digest_property {self.digest_property!r} is "
                     f"set, but identity {self.identity!r} is a natural key, "
-                    "stored in its own fields; digest_field applies only to a "
+                    "stored in its own fields; digest_property applies only to a "
                     "funnel"
                 )
             return self
         branch_names = {f for b in self.identity for f in branch_fields(b)}
-        if self.digest_field in branch_names:
+        if self.digest_property in branch_names:
             raise ValueError(
-                f"VertexEquivalence: digest_field {self.digest_field!r} is also "
+                f"VertexEquivalence: digest_property {self.digest_property!r} is also "
                 "an identity branch field. A branch names what the digest is "
                 "computed from, not where it is stored, and the digest would "
                 "replace that branch's input; store the digest in another field"

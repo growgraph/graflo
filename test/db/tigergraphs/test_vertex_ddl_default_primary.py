@@ -1,4 +1,4 @@
-"""Live TigerGraph: vertex identity field with GSQL DEFAULT (PRIMARY KEY DDL path)."""
+"""Live TigerGraph: vertex identity property with GSQL DEFAULT (PRIMARY KEY DDL path)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,12 @@ from graflo.architecture.schema.database_features import (
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.metadata import GraphMetadata
-from graflo.architecture.schema.vertex import Field, FieldType, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertyType,
+    Vertex,
+    VertexConfig,
+)
 from graflo.db.manager import ConnectionManager
 from graflo.onto import DBType
 
@@ -30,7 +35,7 @@ def test_init_db_vertex_identity_string_default(conn_conf, test_graph_name) -> N
                 vertices=[
                     Vertex(
                         name=vlog,
-                        properties=[Field(name="name", type=FieldType.STRING)],
+                        properties=[Property(name="name", type=PropertyType.STRING)],
                         identity=["name"],
                     )
                 ]
@@ -41,7 +46,7 @@ def test_init_db_vertex_identity_string_default(conn_conf, test_graph_name) -> N
                         source=vlog,
                         target=vlog,
                         identities=[["relation"]],
-                        properties=[Field(name="date", type=FieldType.STRING)],
+                        properties=[Property(name="date", type=PropertyType.STRING)],
                     )
                 ]
             ),

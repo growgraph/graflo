@@ -10,13 +10,14 @@ from collections.abc import Hashable, Iterable, Sequence
 from typing import Any, TypeVar
 
 from graflo.architecture.graph_types import EdgeDirection
-from graflo.architecture.schema.vertex import Field
+from graflo.architecture.schema.vertex import Property
 from graflo.db.aggregation import cypher_aggregation_return
+from graflo.db.nebula.names import ngql_name
 from graflo.db.nebula.util import (
     VID_SEPARATOR,
     escape_nebula_string,
     make_vid,
-    nebula_type_for_field,
+    nebula_type_for_property,
     serialize_nebula_value,
 )
 from graflo.onto import AggregationType
@@ -36,30 +37,34 @@ def create_space_ngql(
     replica_factor: int,
 ) -> str:
     return (
-        f"CREATE SPACE IF NOT EXISTS `{space_name}` "
+        f"CREATE SPACE IF NOT EXISTS {ngql_name(space_name)} "
         f"(vid_type={vid_type}, partition_num={partition_num}, "
         f"replica_factor={replica_factor})"
     )
 
 
 def drop_space_ngql(space_name: str) -> str:
-    return f"DROP SPACE IF EXISTS `{space_name}`"
+    return f"DROP SPACE IF EXISTS {ngql_name(space_name)}"
 
 
-def create_tag_ngql(tag_name: str, fields: list[Field]) -> str:
+def create_tag_ngql(tag_name: str, fields: list[Property]) -> str:
     """``CREATE TAG IF NOT EXISTS Tag(prop type, ...)``."""
     if fields:
-        cols = ", ".join(f"`{f.name}` {nebula_type_for_field(f)}" for f in fields)
-        return f"CREATE TAG IF NOT EXISTS `{tag_name}` ({cols})"
-    return f"CREATE TAG IF NOT EXISTS `{tag_name}` ()"
+        cols = ", ".join(
+            f"{ngql_name(f.name)} {nebula_type_for_property(f)}" for f in fields
+        )
+        return f"CREATE TAG IF NOT EXISTS {ngql_name(tag_name)} ({cols})"
+    return f"CREATE TAG IF NOT EXISTS {ngql_name(tag_name)} ()"
 
 
-def create_edge_type_ngql(edge_type: str, fields: list[Field] | None = None) -> str:
+def create_edge_type_ngql(edge_type: str, fields: list[Property] | None = None) -> str:
     """``CREATE EDGE IF NOT EXISTS EdgeType(prop type, ...)``."""
     if fields:
-        cols = ", ".join(f"`{f.name}` {nebula_type_for_field(f)}" for f in fields)
-        return f"CREATE EDGE IF NOT EXISTS `{edge_type}` ({cols})"
-    return f"CREATE EDGE IF NOT EXISTS `{edge_type}` ()"
+        cols = ", ".join(
+            f"{ngql_name(f.name)} {nebula_type_for_property(f)}" for f in fields
+        )
+        return f"CREATE EDGE IF NOT EXISTS {ngql_name(edge_type)} ({cols})"
+    return f"CREATE EDGE IF NOT EXISTS {ngql_name(edge_type)} ()"
 
 
 def create_tag_index_ngql(
@@ -73,13 +78,11 @@ def create_tag_index_ngql(
     parts: list[str] = []
     for f in index_fields:
         if string_fields is None or f in string_fields:
-            parts.append(f"`{f}`({string_index_length})")
+            parts.append(f"{ngql_name(f)}({string_index_length})")
         else:
-            parts.append(f"`{f}`")
+            parts.append(f"{ngql_name(f)}")
     fields_str = ", ".join(parts)
-    return (
-        f"CREATE TAG INDEX IF NOT EXISTS `{index_name}` ON `{tag_name}` ({fields_str})"
-    )
+    return f"CREATE TAG INDEX IF NOT EXISTS {ngql_name(index_name)} ON {ngql_name(tag_name)} ({fields_str})"
 
 
 def create_edge_index_ngql(
@@ -87,15 +90,22 @@ def create_edge_index_ngql(
     edge_type: str,
     index_fields: list[str],
     string_index_length: int = 256,
+    string_fields: set[str] | None = None,
 ) -> str:
-    """``CREATE EDGE INDEX IF NOT EXISTS idx ON edge_type(field(len), ...)``."""
+    """``CREATE EDGE INDEX IF NOT EXISTS idx ON edge_type(field(len), ...)``.
+
+    Only a string field takes a length, as for a tag index.
+    """
     parts: list[str] = []
     for f in index_fields:
-        parts.append(f"`{f}`({string_index_length})")
+        if string_fields is None or f in string_fields:
+            parts.append(f"{ngql_name(f)}({string_index_length})")
+        else:
+            parts.append(ngql_name(f))
     fields_str = ", ".join(parts)
     return (
-        f"CREATE EDGE INDEX IF NOT EXISTS `{index_name}` "
-        f"ON `{edge_type}` ({fields_str})"
+        f"CREATE EDGE INDEX IF NOT EXISTS {ngql_name(index_name)} "
+        f"ON {ngql_name(edge_type)} ({fields_str})"
     )
 
 
@@ -108,32 +118,32 @@ def upsert_vertex_ngql(
     tag_name: str,
     vid: str,
     props: dict[str, Any],
-    tag_fields: list[str],
+    tag_properties: list[str],
 ) -> str:
     """``UPSERT VERTEX ON tag "vid" SET prop=val, ...``."""
     set_parts = [
-        f"`{k}` = {serialize_nebula_value(v)}"
+        f"{ngql_name(k)} = {serialize_nebula_value(v)}"
         for k, v in props.items()
-        if k in tag_fields
+        if k in tag_properties
     ]
     if not set_parts:
         return ""
     set_clause = ", ".join(set_parts)
     escaped_vid = escape_nebula_string(vid)
-    return f'UPSERT VERTEX ON `{tag_name}` "{escaped_vid}" SET {set_clause}'
+    return f'UPSERT VERTEX ON {ngql_name(tag_name)} "{escaped_vid}" SET {set_clause}'
 
 
 def batch_upsert_vertices_ngql(
     tag_name: str,
     docs: list[dict[str, Any]],
     match_keys: list[str] | tuple[str, ...],
-    tag_fields: list[str],
+    tag_properties: list[str],
 ) -> list[str]:
     """Return a list of ``UPSERT VERTEX`` statements for a document batch."""
     statements: list[str] = []
     for doc in docs:
         vid = make_vid(tag_name, doc, match_keys)
-        stmt = upsert_vertex_ngql(tag_name, vid, doc, tag_fields)
+        stmt = upsert_vertex_ngql(tag_name, vid, doc, tag_properties)
         if stmt:
             statements.append(stmt)
     return statements
@@ -168,7 +178,7 @@ def _values_statements(head: str, values: Iterable[str], max_bytes: int) -> list
 
 
 def _columns(columns: Sequence[str]) -> str:
-    return ", ".join(f"`{c}`" for c in columns)
+    return ", ".join(f"{ngql_name(c)}" for c in columns)
 
 
 def _tuple(doc: dict[str, Any], columns: Sequence[str]) -> str:
@@ -187,7 +197,7 @@ def insert_vertices_ngql(
     Every column is written, a column the doc lacks as ``NULL``: an insert
     replaces the vertex's whole tag, so writing it again is harmless.
     """
-    head = f"INSERT VERTEX `{tag_name}` ({_columns(columns)})"
+    head = f"INSERT VERTEX {ngql_name(tag_name)} ({_columns(columns)})"
     values = (
         f'"{escape_nebula_string(vid)}":{_tuple(doc, columns)}' for vid, doc in rows
     )
@@ -217,7 +227,7 @@ def insert_edges_ngql(
     *if_not_exists* leaves an existing edge as it is instead.
     """
     guard = " IF NOT EXISTS" if if_not_exists else ""
-    head = f"INSERT EDGE{guard} `{edge_type}` ({_columns(columns)})"
+    head = f"INSERT EDGE{guard} {ngql_name(edge_type)} ({_columns(columns)})"
     values = (
         f"{_edge_key(src, dst, rank)}:{_tuple(props, columns)}"
         for src, dst, rank, props in edges
@@ -230,19 +240,19 @@ def upsert_edge_ngql(
     src_vid: str,
     dst_vid: str,
     props: dict[str, Any],
-    edge_fields: Sequence[str],
+    edge_properties: Sequence[str],
     rank: int | None = None,
 ) -> str:
     """``UPSERT EDGE ON type "src"->"dst"[@rank] SET prop=val, …``; ``""`` if none set."""
     set_parts = [
-        f"`{k}` = {serialize_nebula_value(v)}"
+        f"{ngql_name(k)} = {serialize_nebula_value(v)}"
         for k, v in props.items()
-        if k in edge_fields
+        if k in edge_properties
     ]
     if not set_parts:
         return ""
     return (
-        f"UPSERT EDGE ON `{edge_type}` {_edge_key(src_vid, dst_vid, rank)} "
+        f"UPSERT EDGE ON {ngql_name(edge_type)} {_edge_key(src_vid, dst_vid, rank)} "
         f"SET {', '.join(set_parts)}"
     )
 
@@ -251,10 +261,10 @@ def delete_edges_ngql(edge_type: str, src_vid: str, dst_vids: Sequence[str]) -> 
     """Delete every edge of *edge_type* from *src_vid* to any of *dst_vids*, at any rank."""
     targets = ", ".join(f'"{escape_nebula_string(d)}"' for d in dst_vids)
     return (
-        f'GO FROM "{escape_nebula_string(src_vid)}" OVER `{edge_type}` '
+        f'GO FROM "{escape_nebula_string(src_vid)}" OVER {ngql_name(edge_type)} '
         f"WHERE dst(edge) IN [{targets}] "
         "YIELD src(edge) AS s, dst(edge) AS d, rank(edge) AS r "
-        f"| DELETE EDGE `{edge_type}` $-.s -> $-.d @ $-.r"
+        f"| DELETE EDGE {ngql_name(edge_type)} $-.s -> $-.d @ $-.r"
     )
 
 
@@ -285,11 +295,14 @@ def fetch_docs_ngql(
     """``MATCH (v:Tag) WHERE ... RETURN v LIMIT n``."""
     where = f" WHERE {filter_clause}" if filter_clause else ""
     if return_keys:
-        ret = ", ".join(f"v.`{tag_name}`.`{k}` AS `{k}`" for k in return_keys)
+        ret = ", ".join(
+            f"v.{ngql_name(tag_name)}.{ngql_name(k)} AS {ngql_name(k)}"
+            for k in return_keys
+        )
     else:
         ret = "v"
     lim = f" LIMIT {limit}" if limit else ""
-    return f"MATCH (v:`{tag_name}`){where} RETURN {ret}{lim}"
+    return f"MATCH (v:{ngql_name(tag_name)}){where} RETURN {ret}{lim}"
 
 
 # Nebula stores every edge under an out-key *and* an in-key, so the reverse and
@@ -320,7 +333,7 @@ def fetch_edges_ngql(
     far end's VID without its tag, whatever tag it has.
     """
     escaped_from = escape_nebula_string(from_vid)
-    over = f"`{edge_type}`" if edge_type else "*"
+    over = f"{ngql_name(edge_type)}" if edge_type else "*"
     where_parts: list[str] = []
     if to_vid:
         escaped_to = escape_nebula_string(to_vid)
@@ -350,7 +363,7 @@ def aggregate_ngql(
     """An nGQL (v3) aggregation over *tag_name*, columns as in :mod:`graflo.db.aggregation`."""
     return _aggregate(
         tag_name,
-        f"v.`{tag_name}`.",
+        f"v.{ngql_name(tag_name)}.",
         function,
         discriminant,
         aggregated_field,
@@ -367,9 +380,9 @@ def _aggregate(
     filter_clause: str,
 ) -> str:
     where = f" WHERE {filter_clause}" if filter_clause else ""
-    value = f"{prefix}`{aggregated_field}`" if aggregated_field else None
-    key = f"{prefix}`{discriminant}`" if discriminant else None
-    return f"MATCH (v:`{tag_name}`){where} " + cypher_aggregation_return(
+    value = f"{prefix}{ngql_name(aggregated_field)}" if aggregated_field else None
+    key = f"{prefix}{ngql_name(discriminant)}" if discriminant else None
+    return f"MATCH (v:{ngql_name(tag_name)}){where} " + cypher_aggregation_return(
         function, value, key
     )
 
@@ -387,21 +400,21 @@ def fetch_docs_gql(
 ) -> str:
     where = f" WHERE {filter_clause}" if filter_clause else ""
     if return_keys:
-        ret = ", ".join(f"v.`{k}` AS `{k}`" for k in return_keys)
+        ret = ", ".join(f"v.{ngql_name(k)} AS {ngql_name(k)}" for k in return_keys)
     else:
         ret = "v"
     lim = f" LIMIT {limit}" if limit else ""
-    return f"MATCH (v:`{tag_name}`){where} RETURN {ret}{lim}"
+    return f"MATCH (v:{ngql_name(tag_name)}){where} RETURN {ret}{lim}"
 
 
 def upsert_vertex_gql(
     tag_name: str,
     vid: str,
     props: dict[str, Any],
-    tag_fields: list[str],
+    tag_properties: list[str],
 ) -> str:
     """v5: UPSERT VERTEX ON tag "vid" SET prop=val, ... (same syntax)."""
-    return upsert_vertex_ngql(tag_name, vid, props, tag_fields)
+    return upsert_vertex_ngql(tag_name, vid, props, tag_properties)
 
 
 def aggregate_gql(

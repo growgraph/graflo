@@ -104,8 +104,8 @@ def _container(edges: dict[tuple, list[tuple[str, str, dict]]]) -> GraphContaine
     return GraphContainer(vertices=vertices, edges=rows)
 
 
-def _write(writer: DBWriter, conn_conf: DBConfig, edges: dict) -> None:
-    asyncio.run(
+def _write(writer: DBWriter, conn_conf: DBConfig, edges: dict) -> list[WriteRefusal]:
+    return asyncio.run(
         writer.write(gc=_container(edges), conn_conf=conn_conf, resource_name=None)
     )
 
@@ -184,11 +184,13 @@ def test_an_exclusive_edge_refuses_a_second_target(file_target) -> None:
     writer, conn_conf = file_target
     _write(writer, conn_conf, {MODEL: [("U1", "M1", {})]})
 
-    with pytest.raises(WriteRefusal) as refused:
-        _write(writer, conn_conf, {MODEL: [("U1", "M2", {}), ("U2", "M2", {})]})
+    (refused,) = _write(
+        writer, conn_conf, {MODEL: [("U1", "M2", {}), ("U2", "M2", {})]}
+    )
 
-    assert refused.value.check == "exclusive-conflict"
-    assert "{'sku': 'M1'}, refused {'sku': 'M2'}" in str(refused.value)
+    assert refused.check == "exclusive-conflict"
+    assert "{'sku': 'M1'}, refused {'sku': 'M2'}" in str(refused)
+    assert writer.stats.refused == list(refused.subjects)
     # The stored target stays; an edge that conflicts with nothing is written.
     assert _stored(conn_conf, MODEL) == [("U1", "M1"), ("U2", "M2")]
 
@@ -204,8 +206,10 @@ def test_an_exclusive_edge_takes_its_own_target_again(file_target) -> None:
 def test_an_exclusive_edge_keeps_the_first_target_of_a_batch(file_target) -> None:
     writer, conn_conf = file_target
 
-    with pytest.raises(WriteRefusal, match="refused"):
-        _write(writer, conn_conf, {MODEL: [("U1", "M1", {}), ("U1", "M2", {})]})
+    (refused,) = _write(
+        writer, conn_conf, {MODEL: [("U1", "M1", {}), ("U1", "M2", {})]}
+    )
+    assert "refused" in str(refused)
 
     assert _stored(conn_conf, MODEL) == [("U1", "M1")]
 
@@ -325,11 +329,12 @@ def test_a_deleting_target_refuses_a_second_exclusive_target(graph) -> None:
     writer = _writer(_schema())
     _write(writer, NEO4J, {MODEL: [("U1", "M1", {})]})
 
-    with pytest.raises(WriteRefusal) as refused:
-        _write(writer, NEO4J, {MODEL: [("U1", "M2", {})], RUNS: [("U1", "R1", {})]})
+    (refused,) = _write(
+        writer, NEO4J, {MODEL: [("U1", "M2", {})], RUNS: [("U1", "R1", {})]}
+    )
 
-    assert refused.value.check == "exclusive-conflict"
-    assert refused.value.subjects == (
+    assert refused.check == "exclusive-conflict"
+    assert refused.subjects == (
         (
             "edge ('Unit', 'Model', 'instanceOf'): Unit {'serial': 'U1'} holds "
             "Model {'sku': 'M1'}, refused {'sku': 'M2'}"
@@ -514,3 +519,37 @@ def test_the_direction_read_is_unchanged(file_target) -> None:
         )
         u1 = conn.vertex_address({"serial": "U1"}, ["serial"])
     assert [row["_from_key"] for row in rows] == [u1]
+
+
+def test_a_container_write_reports_a_refusal_and_goes_on(file_target) -> None:
+    """The refused edge is reported; the rest and the pending lookups are written."""
+    from graflo.architecture.graph_types.pending import EdgeEndpoint, PendingEdge
+    from graflo.hq.container_write import write_container
+
+    writer, conn_conf = file_target
+    _write(writer, conn_conf, {MODEL: [("U1", "M1", {})], OWNS: [("U1", "P1", {})]})
+    pending = [
+        PendingEdge(
+            edge_id=OWNS,
+            source=EdgeEndpoint(vertex="Unit", identity={"serial": "U2"}),
+            target=EdgeEndpoint(vertex="Part", match={"pn": "P1"}),
+        )
+    ]
+
+    report = asyncio.run(
+        write_container(
+            _schema(),
+            _container({MODEL: [("U1", "M2", {})], OWNS: [("U2", "P2", {})]}),
+            conn_conf,
+            pending=pending,
+        )
+    )
+
+    assert report.refused == [
+        (
+            "edge ('Unit', 'Model', 'instanceOf'): Unit {'serial': 'U1'} holds "
+            "Model {'sku': 'M1'}, refused {'sku': 'M2'}"
+        )
+    ]
+    assert report.lookups_resolved == 1
+    assert _stored(conn_conf, OWNS) == [("U1", "P1"), ("U2", "P1"), ("U2", "P2")]

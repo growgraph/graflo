@@ -7,7 +7,7 @@ from typing import Any
 from graflo.architecture.evolution.canonicalize import canonical_payload
 from graflo.architecture.schema import Schema
 from graflo.architecture.schema.edge import Edge
-from graflo.architecture.schema.vertex import Field, Vertex, field_type_value
+from graflo.architecture.schema.vertex import Property, Vertex, property_type_value
 from graflo.migrate.models import (
     MigrationOperation,
     OperationType,
@@ -17,7 +17,7 @@ from graflo.migrate.models import (
 from graflo.migrate.risk import classify_operation, is_backward_compatible_operations
 
 
-def _field_map(fields: list[Field]) -> dict[str, dict[str, str | None]]:
+def _property_map(fields: list[Property]) -> dict[str, dict[str, str | None]]:
     """Each field's full type spec, keyed by name.
 
     ``item_type`` belongs in the key because ``LIST`` alone is half a type: a
@@ -28,8 +28,8 @@ def _field_map(fields: list[Field]) -> dict[str, dict[str, str | None]]:
     """
     return {
         field.name: {
-            "type": field_type_value(field.type),
-            "item_type": field_type_value(field.item_type),
+            "type": property_type_value(field.type),
+            "item_type": property_type_value(field.item_type),
         }
         for field in fields
     }
@@ -156,8 +156,8 @@ class SchemaDiff:
                 self._diff_vertex_identity(name, old_vertex, new_vertex, conflicts)
             )
 
-            old_fields = _field_map(old_vertex.properties)
-            new_fields = _field_map(new_vertex.properties)
+            old_fields = _property_map(old_vertex.properties)
+            new_fields = _property_map(new_vertex.properties)
             old_field_names = set(old_fields)
             new_field_names = set(new_fields)
 
@@ -366,8 +366,8 @@ class SchemaDiff:
                     )
                 )
 
-            old_direct = _field_map(old_edge.properties)
-            new_direct = _field_map(new_edge.properties)
+            old_direct = _property_map(old_edge.properties)
+            new_direct = _property_map(new_edge.properties)
             old_names = set(old_direct)
             new_names = set(new_direct)
 

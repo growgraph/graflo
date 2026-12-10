@@ -19,12 +19,57 @@ from graflo.architecture.graph_types import (
     context_dict_from_transform_buffer_item,
 )
 from graflo.architecture.graph_types.edge_derivation import EdgeDerivation
+from graflo.architecture.graph_types.location import PathStep
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.vertex import VertexConfig
 from graflo.architecture.util import project_dict
 from graflo.util.paths import lookup_field
 
 logger = logging.getLogger(__name__)
+
+
+class EndpointLocations(dict[LocationIndex, list[VertexRep]]):
+    """One class's endpoints by location, with the locations under each prefix.
+
+    An edge intent reads only the locations under its own position. Indexed
+    once per class and record, that read costs the size of the subtree, not of
+    the record; scanning every location per intent made a list of N items,
+    each with an edge step, cost N squared. Not to be changed once read.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._by_prefix: dict[tuple, list[LocationIndex]] | None = None
+        self._sorted: set[tuple] = set()
+
+    def under(self, lindex: LocationIndex | None) -> list[LocationIndex]:
+        """The locations at or below *lindex* (every one, for None), shallowest first."""
+        if self._by_prefix is None:
+            by_prefix: defaultdict[tuple, list[LocationIndex]] = defaultdict(list)
+            for loc in self:
+                path = loc.path
+                for depth in range(len(path) + 1):
+                    by_prefix[path[:depth]].append(loc)
+            self._by_prefix = dict(by_prefix)
+        key = () if lindex is None else lindex.path
+        locs = self._by_prefix.get(key, [])
+        if key not in self._sorted:
+            # Stable by depth, as sorted(lindex.filter(...)) orders them.
+            locs.sort(key=len)
+            self._sorted.add(key)
+        return locs
+
+
+def _locations_under(
+    by_loc: Mapping[LocationIndex, list[VertexRep]], lindex: LocationIndex | None
+) -> list[LocationIndex]:
+    """The locations of *by_loc* at or below *lindex*, shallowest first."""
+    if isinstance(by_loc, EndpointLocations):
+        return list(by_loc.under(lindex))
+    locs = list(by_loc)
+    if lindex is not None:
+        locs = lindex.filter(locs)
+    return sorted(locs)
 
 
 def dress_vertices(
@@ -45,16 +90,30 @@ def dress_vertices(
     return new_items_dd
 
 
+def observations_by_path(
+    obs_buffer: Mapping[LocationIndex, dict[str, Any]],
+) -> dict[tuple, dict[str, Any]]:
+    """The merged observations of a record keyed by location path.
+
+    Built once per record, so a lookup walks a location's ancestors as
+    prefixes of its path instead of building a location per ancestor.
+    """
+    return {loc.path: doc for loc, doc in obs_buffer.items()}
+
+
 def _lookup_obs_buffer(
-    obs_buffer: dict[LocationIndex, dict[str, Any]],
+    obs_by_path: Mapping[tuple, dict[str, Any]],
     lindex: LocationIndex | None,
     field: str,
     *,
     dotted: bool = False,
 ) -> tuple[bool, Any]:
-    current = lindex
-    while current is not None:
-        doc = obs_buffer.get(current)
+    """*field* in the observation at *lindex* or the nearest ancestor holding it."""
+    if lindex is None:
+        return False, None
+    path = lindex.path
+    for depth in range(len(path), -1, -1):
+        doc = obs_by_path.get(path[:depth])
         if isinstance(doc, dict):
             if field in doc:
                 return True, doc[field]
@@ -62,19 +121,18 @@ def _lookup_obs_buffer(
                 found, value = lookup_field(doc, field)
                 if found:
                     return True, value
-        current = current.parent()
     return False, None
 
 
 def _lookup_obs_buffer_at_locations(
-    obs_buffer: dict[LocationIndex, dict[str, Any]],
+    obs_by_path: Mapping[tuple, dict[str, Any]],
     field: str,
     locations: tuple[LocationIndex | None, ...],
     *,
     dotted: bool = False,
 ) -> tuple[bool, Any]:
     for loc in locations:
-        found, value = _lookup_obs_buffer(obs_buffer, loc, field, dotted=dotted)
+        found, value = _lookup_obs_buffer(obs_by_path, loc, field, dotted=dotted)
         if found:
             return True, value
     return False, None
@@ -154,23 +212,22 @@ def _compute_location_groups(
     if (
         source_branch_idx < len(source_path_spec) - 1
         and target_branch_idx < len(target_path_spec) - 1
-        and source_path_spec[source_branch_idx] == target_path_spec[target_branch_idx]
     ):
-        branch_size = source_path_spec[source_branch_idx]
-        source_by_branch: dict[int, list[LocationIndex]] = {
-            i: [] for i in range(branch_size)
-        }
-        target_by_branch: dict[int, list[LocationIndex]] = {
-            i: [] for i in range(branch_size)
-        }
+        # Pair the two sides branch by branch only when they branch over the
+        # same keys (two lists of one length); a branch over roles or keys
+        # one side lacks pairs nothing.
+        source_by_branch: dict[PathStep, list[LocationIndex]] = {}
         for loc in source_locs:
-            source_by_branch[loc[source_branch_idx]].append(loc)
+            source_by_branch.setdefault(loc[source_branch_idx], []).append(loc)
+        target_by_branch: dict[PathStep, list[LocationIndex]] = {}
         for loc in target_locs:
-            target_by_branch[loc[target_branch_idx]].append(loc)
-        return (
-            [source_by_branch[i] for i in range(branch_size)],
-            [target_by_branch[i] for i in range(branch_size)],
-        )
+            target_by_branch.setdefault(loc[target_branch_idx], []).append(loc)
+        if set(source_by_branch) == set(target_by_branch):
+            keys = sorted(source_by_branch, key=lambda k: (isinstance(k, str), k))
+            return (
+                [source_by_branch[key] for key in keys],
+                [target_by_branch[key] for key in keys],
+            )
 
     return [source_locs], [target_locs]
 
@@ -246,9 +303,10 @@ def render_edge(
     *,
     relation_input_field: str | None = None,
     derivation: EdgeDerivation | None = None,
-    source_match_fields: list[str] | None = None,
-    target_match_fields: list[str] | None = None,
+    source_match_properties: list[str] | None = None,
+    target_match_properties: list[str] | None = None,
     endpoints: Mapping[str, Mapping[LocationIndex, list[VertexRep]]] | None = None,
+    obs_by_path: Mapping[tuple, dict[str, Any]] | None = None,
 ) -> defaultdict[str | None, list]:
     """Create edges between source and target vertices.
 
@@ -256,28 +314,32 @@ def render_edge(
         relation_input_field: Document/ctx field for per-document relationship labels when
             ``edge.relation`` is unset (e.g. TigerGraph default column).
         derivation: Ingestion-only location / field wiring (edge pipeline step).
-        source_match_fields: Fields the source endpoint is matched on. Defaults to
+        source_match_properties: Fields the source endpoint is matched on. Defaults to
             the vertex's primary identity; a secondary identity is passed when the
             edge step selects one.
-        target_match_fields: Same, for the target endpoint.
+        target_match_properties: Same, for the target endpoint.
         endpoints: Observations to read the endpoints from, per class and
             location; ``ctx.acc_vertex`` when omitted. Must hold both classes.
+        obs_by_path: :func:`observations_by_path` of ``ctx.obs_buffer``, which
+            a caller rendering many edges of one record builds once.
     """
     acc_vertex = ctx.acc_vertex
     transform_buffer = ctx.transform_buffer
-    obs_buffer = ctx.obs_buffer
+    obs_buffer = (
+        obs_by_path if obs_by_path is not None else observations_by_path(ctx.obs_buffer)
+    )
     source = edge.source
     target = edge.target
 
     source_identity = (
-        source_match_fields
-        if source_match_fields is not None
-        else vertex_config.identity_fields(source)
+        source_match_properties
+        if source_match_properties is not None
+        else vertex_config.identity_properties(source)
     )
     target_identity = (
-        target_match_fields
-        if target_match_fields is not None
-        else vertex_config.identity_fields(target)
+        target_match_properties
+        if target_match_properties is not None
+        else vertex_config.identity_properties(target)
     )
 
     if endpoints is None:
@@ -289,17 +351,11 @@ def render_edge(
     if not source_by_loc or not target_by_loc:
         return defaultdict(list)
 
-    source_locs = list(source_by_loc)
-    target_locs = list(target_by_loc)
-
-    if lindex is not None:
-        source_locs = lindex.filter(source_locs)
-        target_locs = lindex.filter(target_locs)
     # Shallowest first, on the inferred path too: between two vertices of one
     # type the first location emits, and that must be the outer one, not
     # whichever was recorded first. Locations of one depth keep their order.
-    source_locs = sorted(source_locs)
-    target_locs = sorted(target_locs)
+    source_locs = _locations_under(source_by_loc, lindex)
+    target_locs = _locations_under(target_by_loc, lindex)
 
     source_locs, target_locs = _filter_source_target_lindexes(
         derivation, source_locs, target_locs
@@ -471,8 +527,8 @@ def render_weights(
                 if all(q in doc and doc[q] == v for q, v in w.filter.items())
             ]
         if vertex_sample:
-            # The names the schema declares on the edge (Weight.edge_fields).
-            written = w.edge_fields(vertex_config.identity_fields(vertex))
+            # The names the schema declares on the edge (Weight.edge_properties).
+            written = w.edge_properties(vertex_config.identity_properties(vertex))
             for doc in vertex_sample:
                 weights.append(
                     {

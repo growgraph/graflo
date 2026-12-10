@@ -85,7 +85,7 @@ def test_combine_keeps_a_missing_connector_missing() -> None:
     from graflo.architecture.onto_sample import ResourceSample, SourceSample
 
     files = SourceSample(
-        source_name="files", samples=[ResourceSample(resource_name="rows")]
+        source_name="files", samples=[ResourceSample(resource_name="intake")]
     )
     combined = SourceSample.combine({"a": files, "b": files})
     assert [s.connector for s in combined.samples] == [None, None]

@@ -45,10 +45,12 @@ from graflo.db.conn import (
     consume_insert_edges_kwargs,
 )
 from graflo.db.cypher import (
+    ROW_INDEX,
     cypher_key_equals,
     cypher_keyed_node,
     cypher_name,
     cypher_rel_pattern,
+    indexed_rows,
     partition_by_absent_merge_props,
     rel_union_rows,
     rel_upsert_clause,
@@ -79,13 +81,12 @@ from graflo.db.cypher.sync import (
 from graflo.db.cypher.targets import relationship_targets
 from graflo.db.cypher.traversal import cypher_graph_neighbors
 from graflo.db.cypher.union import union_upsert_query, union_upsert_rows
-from graflo.db.field_type_support import assert_schema_supported
 from graflo.db.grafeo.store import GrafeoStore, open_store
 from graflo.db.graph_introspection import (
     GraphSchemaInferencer,
     strip_internal_properties,
 )
-from graflo.db.resolve import absent_documents, present_documents
+from graflo.db.property_type_support import assert_schema_supported
 from graflo.db.sync import SyncEdgeType, SyncOwnerChunk, SyncWritten
 from graflo.filter.onto import (
     BoundParams,
@@ -312,7 +313,7 @@ class GrafeoConnection(Connection):
                 )
 
     def define_schema(self, schema: Schema):
-        """Validate field types; labels and relationship types are implicit."""
+        """Validate property types; labels and relationship types are implicit."""
         assert_schema_supported(self.flavor, schema)
 
     def define_vertex_indexes(
@@ -339,7 +340,7 @@ class GrafeoConnection(Connection):
                 else []
             )
             if db_vertex:
-                identity = db_vertex.identity_fields(vertex)
+                identity = db_vertex.identity_properties(vertex)
                 if identity and tuple(identity) not in {
                     tuple(i.fields) for i in indexes
                 }:
@@ -445,7 +446,7 @@ class GrafeoConnection(Connection):
         """Index every vertex identity, so edges find their endpoints."""
         vc = schema.resolve_db_aware(DBType.GRAFEO).vertex_config
         for vertex in vc.vertex_set:
-            fields = vc.identity_fields(vertex)
+            fields = vc.identity_properties(vertex)
             if fields:
                 self._add_index(
                     vc.vertex_dbname(vertex), Index(fields=fields, unique=True)
@@ -534,15 +535,17 @@ class GrafeoConnection(Connection):
             docs: Documents to upsert.
             class_name: Label to upsert into.
             match_keys: Properties a document is matched on.
-            **kwargs: ``dry`` (build, do not run); ``union_fields`` (list
+            **kwargs: ``dry`` (build, do not run); ``union_properties`` (list
                 properties written as the union of the stored and the given
                 members rather than replaced).
         """
         dry = kwargs.pop("dry", False)
-        union_fields: tuple[str, ...] = tuple(kwargs.pop("union_fields", ()) or ())
-        if union_fields:
-            query = union_upsert_query(class_name, match_keys, union_fields)
-            params = {"data": union_upsert_rows(docs, union_fields)}
+        union_properties: tuple[str, ...] = tuple(
+            kwargs.pop("union_properties", ()) or ()
+        )
+        if union_properties:
+            query = union_upsert_query(class_name, match_keys, union_properties)
+            params = {"data": union_upsert_rows(docs, union_properties)}
         else:
             keys = ", ".join(
                 f"{cypher_name(k)}: row.{cypher_name(k)}" for k in match_keys
@@ -567,7 +570,7 @@ class GrafeoConnection(Connection):
         filter_uniques: bool = True,
         head: int | None = None,
         **kwargs: Any,
-    ) -> None:
+    ) -> int | None:
         """``MERGE`` relationships between nodes matched on their keys.
 
         Args:
@@ -581,13 +584,16 @@ class GrafeoConnection(Connection):
             filter_uniques: Unused; ``MERGE`` keeps relationships unique.
             head: Write only the first *head* rows.
             **kwargs: See :func:`~graflo.db.conn.consume_insert_edges_kwargs`.
+
+        Returns:
+            The number of rows whose source or target matched no node.
         """
         opts = consume_insert_edges_kwargs(kwargs)
         rows = list(docs_edges or [])
         if head is not None:
             rows = rows[:head]
         merge_props: tuple[str, ...] = tuple(opts.relationship_merge_properties or ())
-        union = opts.union_fields
+        union = opts.union_properties
         where = " AND ".join(
             [f"source.{k} = row[0].{k}" for k in map(cypher_name, match_keys_source)]
             + [f"target.{k} = row[1].{k}" for k in map(cypher_name, match_keys_target)]
@@ -603,31 +609,23 @@ class GrafeoConnection(Connection):
             if merge_props or union
             else [((), rows)]
         )
+        unmatched = 0
         for absent, group in groups:
             upsert = rel_upsert_clause(relation_name, merge_props, absent, union=union)
             if union:
                 group = rel_union_rows(group, union)
+            indexed = indexed_rows(group)
             query = (
                 "UNWIND $batch AS row "
                 f"MATCH (source:{cypher_name(source_class)}), "
                 f"(target:{cypher_name(target_class)}) WHERE {where} "
-                f"{upsert}"
+                f"{upsert} "
+                f"RETURN count(DISTINCT {ROW_INDEX}) AS matched"
             )
             if not opts.dry:
-                self._rows(query, {"batch": group})
-
-    def insert_return_batch(
-        self, docs: list[dict[str, Any]], class_name: str
-    ) -> list[dict[str, Any]] | str:
-        """Not supported: nodes are written with :meth:`upsert_docs_batch`.
-
-        Raises:
-            NotImplementedError: Always.
-        """
-        raise NotImplementedError(
-            f"insert_return_batch is not supported by {type(self).__name__}; "
-            "write nodes with upsert_docs_batch and read them back with fetch_docs"
-        )
+                (result,) = self._rows(query, {"batch": indexed})
+                unmatched += len(indexed) - int(result["matched"])
+        return unmatched
 
     # -- reads -------------------------------------------------------------------
 
@@ -731,39 +729,6 @@ class GrafeoConnection(Connection):
             f"RETURN {projection} AS r {limit_clause}"
         )
         return [row["r"] for row in self._rows(query, params)]
-
-    def fetch_present_documents(
-        self,
-        batch: list[dict[str, Any]],
-        class_name: str,
-        match_keys: list[str] | tuple[str, ...],
-        keep_keys: list[str] | tuple[str, ...] | None = None,
-        flatten: bool = False,
-        filters: list[Any] | dict[str, Any] | None = None,
-    ) -> list[dict[str, Any]] | dict[int, list[dict[str, Any]]]:
-        """Stored nodes matching *batch*, by batch position; see :func:`present_documents`.
-
-        With *flatten*, a list of the matches in batch order.
-        """
-        present = present_documents(
-            self, batch, class_name, match_keys, keep_keys=keep_keys, filters=filters
-        )
-        if flatten:
-            return [present[position][0] for position in sorted(present)]
-        return present
-
-    def keep_absent_documents(
-        self,
-        batch: list[dict[str, Any]],
-        class_name: str,
-        match_keys: list[str] | tuple[str, ...],
-        keep_keys: list[str] | tuple[str, ...] | None = None,
-        filters: list[Any] | dict[str, Any] | None = None,
-    ) -> list[dict[str, Any]]:
-        """The documents of *batch* with no stored node; see :func:`absent_documents`."""
-        return absent_documents(
-            self, batch, class_name, match_keys, keep_keys=keep_keys, filters=filters
-        )
 
     def _aggregate(
         self,

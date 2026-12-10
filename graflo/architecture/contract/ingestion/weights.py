@@ -1,8 +1,8 @@
 """Declare on each schema edge the fields its vertex weights write.
 
-A weight copies vertex fields onto an edge (:meth:`Weight.edge_fields` names
+A weight copies vertex properties onto an edge (:meth:`Weight.edge_properties` names
 them). The writer adds no field the schema does not declare, so each copied
-field is declared on the edge it lands on, typed like the vertex field.
+field is declared on the edge it lands on, typed like the vertex property.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 from graflo.architecture.graph_types.index_config import Weight
-from graflo.architecture.schema.vertex import Field
+from graflo.architecture.schema.vertex import Property
 
 from .resource import ResourceConfig, iter_steps
 from .steps.models import EdgeActorConfig
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from graflo.architecture.schema.edge import Edge
 
 
-def declare_weight_fields(core_schema: CoreSchema, config: ResourceConfig) -> None:
+def declare_weight_properties(core_schema: CoreSchema, config: ResourceConfig) -> None:
     """Declare the fields *config*'s vertex weights write on the edges they reach.
 
     Covers static ``edge`` steps (a step with an endpoint role, or with links,
@@ -40,12 +40,15 @@ def declare_weight_fields(core_schema: CoreSchema, config: ResourceConfig) -> No
             continue
         edge = _step_edge(core_schema, step)
         if edge is not None:
-            weights = [Weight.model_validate(w) for w in step.vertex_weights]
-            edge.declare_fields(_weight_fields(core_schema, weights))
+            edge.declare_properties(
+                _weight_properties(core_schema, step.vertex_weights)
+            )
     for entry in config.extra_weights:
         edge = core_schema.edge_config.declared(entry.edge.edge_id)
         if edge is not None and entry.vertex_weights:
-            edge.declare_fields(_weight_fields(core_schema, entry.vertex_weights))
+            edge.declare_properties(
+                _weight_properties(core_schema, entry.vertex_weights)
+            )
 
 
 def _step_edge(core_schema: CoreSchema, step: EdgeActorConfig) -> Edge | None:
@@ -67,19 +70,21 @@ def _step_edge(core_schema: CoreSchema, step: EdgeActorConfig) -> Edge | None:
     return ec.declared((source, target, relation))
 
 
-def _weight_fields(core_schema: CoreSchema, weights: Iterable[Weight]) -> list[Field]:
+def _weight_properties(
+    core_schema: CoreSchema, weights: Iterable[Weight]
+) -> list[Property]:
     vc = core_schema.vertex_config
-    fields: list[Field] = []
+    fields: list[Property] = []
     for weight in weights:
         if weight.name is None or not vc.has_vertex(weight.name):
             continue
         declared = {f.name: f for f in vc.properties(weight.name)}
-        for edge_field, field in weight.edge_fields(
-            vc.identity_fields(weight.name)
+        for edge_field, field in weight.edge_properties(
+            vc.identity_properties(weight.name)
         ).items():
             source = declared.get(field)
             fields.append(
-                Field(
+                Property(
                     name=edge_field,
                     type=source.type if source else None,
                     item_type=source.item_type if source else None,

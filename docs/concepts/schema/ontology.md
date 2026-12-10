@@ -35,15 +35,15 @@ flowchart TB
 | Role | IRI |
 |------|-----|
 | Ontology document | `https://ontology.growgraph.dev/graflo` |
-| Version IRI | `https://ontology.growgraph.dev/graflo/1.13.0` |
-| Version info | `1.13.0` |
+| Version IRI | `https://ontology.growgraph.dev/graflo/2.0.0` |
+| Version info | `2.0.0` |
 | Vocabulary prefix `gf:` | `https://ontology.growgraph.dev/graflo/` |
 
 The Turtle source lives in the package at `graflo/rdf/ontology/graflo.ttl`. Constants are also exposed in Python as `graflo.rdf.namespace` (`GF_ONTOLOGY_IRI`, `GF_VERSION`, `GF_VERSION_IRI`, `GF_BASE`).
 
 ## Interactive visualization
 
-The explorer below is a **class graph** from `graflo.ttl`. Classes are grouped into the blocks a manifest is made of; the bands are derived from what `gf:GraphManifest` points at, not hand-assigned. Within a band, columns run **left to right from general to specific**: a class sits one column right of whatever contains it (`gf:Schema` → `gf:CoreSchema` → `gf:VertexConfig` → `gf:Vertex` → `gf:Field`) or generalises it (`gf:Actor` → `gf:VertexProducingActor` → `gf:VertexActor`), and specialization always wins, so a subclass is never level with its superclass. Classes at the same distance stay in the same column — `gf:Vertex` and `gf:Edge` are peers. The layout is deterministic: the same ontology always draws the same picture.
+The explorer below is a **class graph** from `graflo.ttl`. Classes are grouped into the blocks a manifest is made of; the bands are derived from what `gf:GraphManifest` points at, not hand-assigned. Within a band, columns run **left to right from general to specific**: a class sits one column right of whatever contains it (`gf:Schema` → `gf:CoreSchema` → `gf:VertexConfig` → `gf:Vertex` → `gf:Property`) or generalises it (`gf:Actor` → `gf:VertexProducingActor` → `gf:VertexActor`), and specialization always wins, so a subclass is never level with its superclass. Classes at the same distance stay in the same column — `gf:Vertex` and `gf:Edge` are peers. The layout is deterministic: the same ontology always draws the same picture.
 
 Only the taxonomy is drawn by default; **select a class** to reveal its properties, or switch the filter to *Display all*. `gf:GrafloArtifact` is the superclass of nearly every class, so its links are hidden by default — tick **Show GrafloArtifact** to bring them back. Drag, scroll to zoom, click to focus. Regenerate with `uv run python docs/_build/scripts/build_ontology_viz.py` after ontology edits.
 
@@ -85,8 +85,10 @@ If the embedded viewer is blank in an IDE browser preview, use **Open full scree
 **Schema block**
 
 - `gf:GraphManifest`, `gf:Schema`, `gf:CoreSchema`, `gf:GraphMetadata`, `gf:DatabaseProfile`
-- `gf:VertexConfig`, `gf:EdgeConfig`, `gf:Vertex`, `gf:Edge`, `gf:Field`, `gf:Identity`
-- `gf:FieldType` individuals (`gf:INT`, `gf:STRING`, …)
+- `gf:VertexConfig`, `gf:EdgeConfig`, `gf:Vertex`, `gf:Edge`, `gf:Property`, `gf:Identity`
+- `gf:SecondaryIdentity`, `gf:IdentityFunnel` and its ordered `gf:IdentityBranch` nodes, and `gf:PropertyMatch`, how a stated field value is compared with a stored one
+- `gf:Index` and `gf:EdgePhysicalSpec`, the physical parts of `gf:DatabaseProfile`
+- `gf:PropertyType` individuals (`gf:INT`, `gf:STRING`, …)
 
 **Ingestion block**
 
@@ -96,7 +98,7 @@ If the embedded viewer is blank in an IDE browser preview, use **Open full scree
 
 **Bindings block**
 
-- `gf:Bindings`, and `gf:BoundConnector` with one subclass per connector model: `gf:FileConnector`, `gf:TableConnector`, `gf:SparqlConnector`, `gf:APIConnector`, `gf:KafkaConnector`
+- `gf:Bindings`, and `gf:BoundConnector` with one subclass per connector model: `gf:FileConnector`, `gf:TableConnector`, `gf:SparqlConnector`, `gf:APIConnector`, `gf:KafkaConnector`, `gf:PushConnector`
 - `gf:ResourceConnectorBinding`, `gf:ConnectorConnectionBinding`
 
 **Semantic grounding** (optional)
@@ -159,9 +161,9 @@ Grounding survives a fold. When two definitions of one type or property are comb
 
 These are reified, string-valued terms describing a manifest, not OWL axioms over your relations. Going the other way, schema inference from an ontology does read `owl:inverseOf` and `owl:SymmetricProperty`, and turns them into `edge_config.inverses` and `edge_config.symmetric`.
 
-**List field types**
+**List property types**
 
-`gf:FieldType` has one individual for each of the nine `FieldType` members, `gf:UUID` and `gf:LIST` included, and a list's element type is given by `gf:itemType` (domain `gf:Field`, range `gf:FieldType`). A field set only by the writer carries `gf:fieldReserved true`, and a list merged by union on upsert carries `gf:fieldMergeMode "union"`; both are absent at their defaults.
+`gf:PropertyType` has one individual for each of the nine `PropertyType` members, `gf:UUID` and `gf:LIST` included, and a list's element type is given by `gf:itemType` (domain `gf:Property`, range `gf:PropertyType`). A property set only by the writer carries `gf:propertyReserved true`, and a list merged by union on upsert carries `gf:propertyMergeMode "union"`; both are absent at their defaults.
 
 ```yaml
 properties:
@@ -193,11 +195,11 @@ Two things the block is careful about. `property_case` defaults to `preserve` be
 Two annotation properties are not about a manifest: they mark the OWL terms
 `graflo schema-to-owl` writes for the domain a schema models. `gf:elementName`
 gives the manifest name of the vertex, field or relation a class or property
-came from. `gf:edgeExtension` carries, as JSON, the edge attributes OWL has no
+came from. `gf:edgeExtension` carries, as JSON, the edge properties OWL has no
 construct for: properties, identities, `directed`, `type` and `by`. See
 [Exporting without GraFlo](../../guides/exporting_without_graflo.md).
 
-**Enumerations** (named individuals): `gf:DBType` (ArangoDB, Neo4j, …), transform target/strategy, key-selection mode, edge duplicate policy, bound source kind.
+**Enumerations** (named individuals): `gf:DBType` (ArangoDB, Neo4j, …), `gf:TransformTarget`, `gf:TransformStrategy`, `gf:KeySelectionMode`, edge duplicate policy, `gf:BoundSourceKind`.
 
 **PROV-O hooks**: `gf:GraphManifest` ⊑ `prov:Entity`, `gf:ProtoTransform` ⊑ `prov:Activity` (subclasses such as `gf:Transform` inherit this; for lineage tooling).
 

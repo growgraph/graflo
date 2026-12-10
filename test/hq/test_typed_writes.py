@@ -1,4 +1,4 @@
-"""Declared field types are enforced on every write path, in one stored form.
+"""Declared property types are enforced on every write path, in one stored form.
 
 Upsert, bulk and a graph-tables version of the same dirty input give the same
 graph; a record whose value fits no declared type is refused whole, into the
@@ -20,7 +20,7 @@ import pytest
 
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.pipeline.runtime.stored_values import (
-    FieldValueError,
+    PropertyValueError,
     StoredForms,
 )
 from graflo.connections.grafeo import GrafeoConfig
@@ -84,8 +84,8 @@ def test_a_refused_record_reaches_the_document_error_sink(tmp_path: Path) -> Non
         failures = [json.loads(line) for line in lines]
     messages = " ".join(json.dumps(f) for f in failures)
     assert len(failures) == 2
-    assert "field 'since'" in messages and "'soon'" in messages
-    assert "field 'born'" in messages and "'2020'" in messages
+    assert "property 'since'" in messages and "'soon'" in messages
+    assert "property 'born'" in messages and "'2020'" in messages
 
 
 def test_a_container_with_a_value_that_does_not_fit_is_refused_before_writing(
@@ -97,7 +97,7 @@ def test_a_container_with_a_value_that_does_not_fit_is_refused_before_writing(
         vertices={"Person": [{"pid": "p1", "born": "yesterday"}]}, edges={}
     )
 
-    with pytest.raises(FieldValueError, match="vertex 'Person', field 'born'"):
+    with pytest.raises(PropertyValueError, match="vertex 'Person', property 'born'"):
         asyncio.run(write_container(schema, container, conf))
     assert not (tmp_path / "db").exists()
     assert container.vertices["Person"] == [{"pid": "p1", "born": "yesterday"}]

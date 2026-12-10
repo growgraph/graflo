@@ -284,7 +284,7 @@ class TestRoutedRecordFilter:
         verdict = _filter({"vertex": "line"})
 
         assert verdict.fields is None
-        assert verdict.blocked_by == "no top-level vertex_router"
+        assert verdict.blocked_by == "no vertex_router"
 
     def test_a_transform_listed_after_the_router_still_counts(self) -> None:
         # Transforms of a level run before its routers, whatever the order listed.

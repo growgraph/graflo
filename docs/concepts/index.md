@@ -113,6 +113,7 @@ by name, so the same resource can read a file today and a table tomorrow.
 | `SparqlConnector` | the instances of one RDF class, or of one class per value of `values`, from an RDF file (Turtle, RDF/XML, N-Triples, N3, JSON-LD and others) or a SPARQL endpoint | yes, from an OWL or RDFS ontology | [A graph from an ontology and RDF data](../examples/infer-from-rdf/index.md) (10) |
 | `APIConnector` | a REST endpoint, with offset, page or cursor pagination, one request per value of `values` | no | [API connector](connectors/api_connector.md) |
 | `KafkaConnector` | JSON messages from one or more Kafka topics, read as a finite batch | no | [Kafka connector](connectors/kafka_connector.md) |
+| `PushConnector` | records the caller hands over at run time; it has no address | no | [Push connector](connectors/push_connector.md) |
 
 From Python you can also pass records that are already in memory, a list of
 dicts or a DataFrame, through an in-memory data source instead of a
@@ -150,16 +151,16 @@ A target that can be read back whole is a graph source:
 `GraphEngine.export_graph()` returns its graph in memory, and
 `GraphEngine.migrate_graph()` moves it into any target without a manifest.
 `ConnectionManager.graph_export_flavors()` lists the graph sources in code.
-GraFlo can read the schema of all nine targets. Keep a copy in the file
-backend of a graph you may need to move out of a target that cannot be read
-back. See [graph export and migration](operations/graph_export_migration.md).
+GraFlo can read the schema of all nine targets. Keep a copy in graph tables
+(`GraphEngine.tables`) of a graph you may need to move out of a target that
+cannot be read back. See [graph export and migration](operations/graph_export_migration.md).
 To compare the targets feature by feature, see
 [Choosing a backend](backends.md).
 
 Properties may carry a type: `INT`, `UINT`, `FLOAT`, `DOUBLE`, `BOOL`,
 `STRING`, `DATETIME`, `UUID`, and `LIST` of one of those. Types are optional
 on every target; TigerGraph and NebulaGraph use them when they create the
-schema. See [supported field types](architecture/core_components.md#supported-field-types).
+schema. See [supported property types](architecture/core_components.md#supported-property-types).
 
 ## Concept pages
 
@@ -182,11 +183,15 @@ what does GraFlo do on each one?
 | [Sampling and profiling](schema/sampling_and_profiling.md) | What does GraFlo look at in my sources before it proposes a schema or an identity? |
 | [Vertex identity](schema/vertex_identity.md) | How does GraFlo decide that two records are the same vertex, and what if a record has no key? |
 | [Cross-resource identity discovery](schema/cross_resource_identity.md) | How do I find which columns in two systems identify the same thing? |
+| [Comparing and deriving field values](schema/comparing_values.md) | How do I say how a field's values compare, and store a form of a value that lookups can find? |
+| [Schema context for a language model](schema/llm_context.md) | How do I hand a schema to a language model so that what it reads out of a text fits the schema? |
 | [Cards](schema/cards.md) | How do I summarize a manifest for a person or a language model at a fixed cost? |
 | [Backend indexes](schema/backend_indexes.md) | Which indexes does each database get, and how do I add more? |
 | [Manifest evolution](schema/manifest_evolution.md) | How do I change a manifest as a list of operations I can review, replay and undo? |
 | [Merging manifests](schema/merging_manifests.md) | How do I combine two manifests that model the same things under different names? |
 | [Version control](schema/versioning.md) | How do I commit, go back to and three-way merge versions of a manifest? |
+| [Refusal kinds](schema/refusal_kinds.md) | Which refusals and inverse findings can GraFlo raise, and which can an `accept` entry acknowledge? |
+| [Op laws](schema/op_laws.md) | Which evolution ops can be undone, what does each write and read, and which reach the ingestion block? |
 | [Live schema drift](schema/live_drift.md) | How do I find what a database holds that its schema does not declare? |
 | [Aspects](schema/aspects.md) | How do I make a schema record where a fact came from, who reported it and how it changed over time? |
 | [Conformance profiles](schema/world_model_profile.md) | What must a manifest declare to pass the `world-model` profile, and how do I waive a rule? |
@@ -207,12 +212,14 @@ what does GraFlo do on each one?
 | [Table filters and views](connectors/table_views.md) | How do I filter or join SQL tables inside a connector? |
 | [API connector](connectors/api_connector.md) | How do I read a paginated REST endpoint, and where do the credentials go? |
 | [Kafka connector](connectors/kafka_connector.md) | How do I read a topic as a finite batch, and when does the read stop? |
+| [Push connector](connectors/push_connector.md) | How do I pass records my program already holds through a resource's pipeline? |
 | [Runtime connector updates](connectors/runtime_updates.md) | How do I narrow a connector to a time window or a filter at run time without editing the manifest? |
 
 ### Operations
 
 | Page | Question it answers |
 |---|---|
+| [Finding the vertices a text names](operations/finding_vertices_from_text.md) | How do I find the vertices a short text names, without a model? |
 | [Graph export and migration](operations/graph_export_migration.md) | How do I copy a whole graph out of a database, onto disk or into another database? |
 | [Removing vertices and edges](operations/deleting_instances.md) | How do I take vertices or edges out of a graph by their identity? |
 | [Object storage](operations/object_storage.md) | How do I read files from an S3 bucket? |

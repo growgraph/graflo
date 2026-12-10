@@ -5,7 +5,7 @@ Two field names recur across the models and mean two different things:
 rename, or an equivalence (``MergeVerticesOp``, ``MergeEdgesOp``,
 ``VertexEquivalence``, ``RelationEquivalence``, ``PropertyEquivalence``);
 ``name`` is *what a new thing is called* — an attribute an identity branch
-derives (``DerivedBranch``). A model never uses one for
+derives (``DerivedKey``). A model never uses one for
 the other.
 """
 
@@ -18,7 +18,7 @@ from pydantic import Field as PydanticField
 
 from .branches import (
     DerivationSpec,
-    DerivedBranch,
+    DerivedKey,
     IdentityBranchDecl,
     RawBranch,
     branch_fields,
@@ -44,12 +44,6 @@ from .edges import (
     SetEdgeDirectedOp,
 )
 from .equivalence import PropertyEquivalence, RelationEquivalence, VertexEquivalence
-from .field_types import (
-    ChangeFieldTypesOp,
-    EdgeFieldTypes,
-    FieldTypeSpec,
-    MergeFieldTypes,
-)
 from .identities import (
     AddSecondaryIdentitiesOp,
     AssignedIdentityTarget,
@@ -80,6 +74,12 @@ from .inverses import (
 )
 from .manifest import ProjectManifestOp, SanitizeOp, SetBindingsOp, SetDbProfileOp
 from .merge import MergeManifestsOp, MergeRenames, SideRenames
+from .property_types import (
+    ChangePropertyTypesOp,
+    EdgePropertyTypes,
+    MergePropertyTypes,
+    PropertyTypeSpec,
+)
 from .resources import (
     AddResourcesOp,
     AddResourceTransformsOp,
@@ -92,13 +92,16 @@ from .resources import (
 )
 from .semantics import (
     EdgeDescriptionTarget,
-    EdgeFieldSemanticsTarget,
+    EdgePropertyDescriptionTarget,
+    EdgePropertySemanticsTarget,
     EdgeSubpropertyTarget,
-    FieldSemanticsTarget,
+    PropertyDescriptionTarget,
+    PropertySemanticsTarget,
     SetEdgeDescriptionsOp,
     SetEdgeSemanticsOp,
     SetEdgeSubpropertyOfOp,
-    SetFieldSemanticsOp,
+    SetPropertyDescriptionsOp,
+    SetPropertySemanticsOp,
     SetVertexDescriptionsOp,
     SetVertexSemanticsOp,
     SetVertexSubclassOfOp,
@@ -122,7 +125,6 @@ from .vertices import (
 )
 
 __all__ = [
-    "INGESTION_REWRITING_OPS",
     "AddEdgeIndexesOp",
     "AddEdgePropertiesOp",
     "AddEdgesOp",
@@ -137,25 +139,24 @@ __all__ = [
     "BlankIdentityTarget",
     "CanonicalMap",
     "CanonicalizeOp",
-    "ChangeFieldTypesOp",
+    "ChangePropertyTypesOp",
     "DeclareEdgeInversesOp",
     "DerivationSpec",
-    "DerivedBranch",
+    "DerivedKey",
     "EdgeDescriptionTarget",
-    "EdgeFieldSemanticsTarget",
-    "EdgeFieldTypes",
     "EdgeIdentitiesEntry",
     "EdgeIndexEntry",
     "EdgePropertyAdditions",
+    "EdgePropertyDescriptionTarget",
     "EdgePropertyRemovals",
     "EdgePropertyRenames",
+    "EdgePropertySemanticsTarget",
+    "EdgePropertyTypes",
     "EdgeRetargetEntry",
     "EdgeSelector",
     "EdgeSubpropertyTarget",
     "EnsureExtractedFields",
     "EnsureExtractedFieldsOp",
-    "FieldSemanticsTarget",
-    "FieldTypeSpec",
     "FunnelIdentityTarget",
     "HashIdentityTarget",
     "IdentityBranchDecl",
@@ -163,13 +164,16 @@ __all__ = [
     "IdentityTarget",
     "ManifestOp",
     "MergeEdgesOp",
-    "MergeFieldTypes",
     "MergeManifestsOp",
+    "MergePropertyTypes",
     "MergeRenames",
     "MergeVerticesOp",
     "NaturalIdentityTarget",
     "ProjectManifestOp",
+    "PropertyDescriptionTarget",
     "PropertyEquivalence",
+    "PropertySemanticsTarget",
+    "PropertyTypeSpec",
     "RawBranch",
     "RelationEquivalence",
     "RemoveEdgeIndexesOp",
@@ -198,9 +202,10 @@ __all__ = [
     "SetEdgeDirectedOp",
     "SetEdgeSemanticsOp",
     "SetEdgeSubpropertyOfOp",
-    "SetFieldSemanticsOp",
     "SetInverseEmissionOp",
     "SetNativeInversesOp",
+    "SetPropertyDescriptionsOp",
+    "SetPropertySemanticsOp",
     "SetVertexDescriptionsOp",
     "SetVertexSemanticsOp",
     "SetVertexSubclassOfOp",
@@ -234,7 +239,7 @@ ManifestOp = Annotated[
     | AddSecondaryIdentitiesOp
     | RemoveSecondaryIdentitiesOp
     | ReplaceEdgeIdentitiesOp
-    | ChangeFieldTypesOp
+    | ChangePropertyTypesOp
     | AddVertexIndexesOp
     | RemoveVertexIndexesOp
     | AddEdgeIndexesOp
@@ -248,7 +253,8 @@ ManifestOp = Annotated[
     | SetEdgeDescriptionsOp
     | SetEdgeSubpropertyOfOp
     | SetEdgeSemanticsOp
-    | SetFieldSemanticsOp
+    | SetPropertySemanticsOp
+    | SetPropertyDescriptionsOp
     | MergeVerticesOp
     | CanonicalizeOp
     | RenameVertexPropertiesOp
@@ -275,46 +281,30 @@ ManifestOp = Annotated[
 ]
 
 
-# Ops whose effect extends past `schema` into `ingestion_model`. Applying one to a
-# manifest that carries no ingestion block silently drops that half of the work, which
-# matters when schema and resources are stored as separate registry artifacts: the
-# schema gains renamed vertices while the resources keep pointing at the old names.
-# Every op in the vocabulary is classified — see
-# ``test_evolution_codec.py::test_every_op_is_classified_for_ingestion_reach``.
-INGESTION_REWRITING_OPS: frozenset[str] = frozenset(
-    {
-        "add_inverse_edges",
-        "add_resource_transforms",
-        "add_resources",
-        "canonicalize",
-        "remove_resources",
-        "replace_resources",
-        "ensure_extracted_fields",
-        "merge_edges",
-        "merge_vertices",
-        "project_manifest",
-        "remove_edge_properties",
-        "remove_edges",
-        "remove_vertex_properties",
-        "remove_vertices",
-        "rename_edge_properties",
-        "rename_relations",
-        "rename_resources",
-        "reorder_resources",
-        "rename_vertex_properties",
-        "rename_vertices",
-        "replace_identity",
-        "retarget_edges",
-        "sanitize",
-        "set_inverse_emission",
-    }
-)
+def __getattr__(name: str) -> Any:
+    """``INGESTION_REWRITING_OPS``: the op kinds whose effect extends past
+    ``schema`` into ``ingestion_model``, from their laws.
+
+    Applying one to a manifest that carries no ingestion block silently drops
+    that half of the work, which matters when schema and resources are stored
+    as separate registry artifacts: the schema gains renamed vertices while the
+    resources keep pointing at the old names. Each op's laws classify it.
+    Resolved on first use, so importing an op loads none of the laws.
+    """
+    if name == "INGESTION_REWRITING_OPS":
+        from ..laws import op_laws
+
+        return frozenset(
+            laws.kind for laws in op_laws().values() if laws.rewrites_ingestion
+        )
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def ops_reaching_ingestion(ops: Sequence[Any]) -> list[str]:
     """Names of *ops* whose effect extends into ``ingestion_model``, in order."""
+    rewriting = __getattr__("INGESTION_REWRITING_OPS")
     return [
         name
         for name in (getattr(op, "op", None) for op in ops)
-        if isinstance(name, str) and name in INGESTION_REWRITING_OPS
+        if isinstance(name, str) and name in rewriting
     ]

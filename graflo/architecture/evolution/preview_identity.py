@@ -24,19 +24,19 @@ from .equivalence import Cluster, Side
 from .ops import (
     CanonicalizeOp,
     DerivationSpec,
-    DerivedBranch,
+    DerivedKey,
     VertexEquivalence,
     branch_fields,
     branch_id,
 )
 
-#: ``raw``: property fields members carry; ``derived``: an attribute a
+#: ``raw``: property fields members carry; ``derived``: a property a
 #: transform computes per resource; ``own_key``: one member's own key, kept on
 #: the merged class, which ``fallback: own_key`` appends.
 BranchKind = Literal["raw", "derived", "own_key"]
 
 #: ``natural``: one property branch keys the class; ``funnel``: several
-#: branches, or a derived one, digested into ``digest_field``; ``carried``: no
+#: branches, or a derived one, digested into ``digest_property``; ``carried``: no
 #: identity declared, the members' agreeing key carried through.
 IdentityMode = Literal["natural", "funnel", "carried"]
 
@@ -84,7 +84,7 @@ class BranchSource(ConfigBaseModel):
 
 
 class PreviewBranch(ConfigBaseModel):
-    """One funnel branch, or one ``derive`` attribute."""
+    """One funnel branch, or one ``derive`` property."""
 
     position: int = PydanticField(
         ..., description="1-based order a record tries it in; 0 for a `derive` entry."
@@ -92,7 +92,7 @@ class PreviewBranch(ConfigBaseModel):
     id: str = PydanticField(..., description="Branch id, as the funnel names it.")
     kind: BranchKind = PydanticField(..., description="What the branch keys on.")
     fields: list[str] = PydanticField(
-        default_factory=list, description="Merged attributes the branch reads."
+        default_factory=list, description="Merged properties the branch reads."
     )
     sources: list[BranchSource] = PydanticField(default_factory=list)
 
@@ -123,9 +123,9 @@ class PreviewIdentity(ConfigBaseModel):
     branches: list[PreviewBranch] = PydanticField(default_factory=list)
     derive: list[PreviewBranch] = PydanticField(
         default_factory=list,
-        description="`derive` entries: attributes a branch keys on, computed per resource.",
+        description="`derive` entries: properties a branch keys on, computed per resource.",
     )
-    digest_field: str | None = PydanticField(
+    digest_property: str | None = PydanticField(
         default=None, description="Where a funnel stores its digest."
     )
     fallback: str | None = PydanticField(
@@ -138,9 +138,9 @@ class PreviewIdentity(ConfigBaseModel):
     derive_at: dict[str, list[int]] = PydanticField(default_factory=dict)
     demoted: list[PreviewDemotion] = PydanticField(default_factory=list)
 
-    def role_of(self, attribute: str) -> list[int]:
-        """Positions of the branches that key on merged *attribute*."""
-        return [b.position for b in self.branches if attribute in b.fields]
+    def role_of(self, prop: str) -> list[int]:
+        """Positions of the branches that key on merged *property*."""
+        return [b.position for b in self.branches if prop in b.fields]
 
 
 def identity_block(
@@ -185,7 +185,7 @@ def identity_block(
             derive_at=declaration.derive_at.get(resource),
         )
 
-    def derived(branch: DerivedBranch, position: int) -> PreviewBranch:
+    def derived(branch: DerivedKey, position: int) -> PreviewBranch:
         sources: list[BranchSource] = []
         for resource, entry in branch.sources.items():
             base = resource_source(resource)
@@ -211,10 +211,11 @@ def identity_block(
             sources=sources,
         )
 
+    derivations = {d.name: d for d in declaration.derived_keys()}
     branches: list[PreviewBranch] = []
     for position, branch in enumerate(identity, start=1):
-        if isinstance(branch, DerivedBranch):
-            branches.append(derived(branch, position))
+        if isinstance(branch, str) and branch in derivations:
+            branches.append(derived(derivations[branch], position))
             continue
         fields = branch_fields(branch)
         owner = owners.get(tuple(fields))
@@ -240,8 +241,8 @@ def identity_block(
     return PreviewIdentity(
         mode="funnel" if funnel else "natural",
         branches=branches,
-        derive=[derived(b, 0) for b in declaration.derive_attributes()],
-        digest_field=declaration.digest_field if funnel else None,
+        derive=[derived(b, 0) for b in declaration.derived_keys()],
+        digest_property=declaration.digest_property if funnel else None,
         fallback=declaration.fallback,
         retire=declaration.retire,
         derive_at={r: list(p) for r, p in declaration.derive_at.items()},
@@ -264,7 +265,7 @@ def declared_identity(declaration: VertexEquivalence) -> PreviewIdentity:
     def resource(name: str) -> BranchSource:
         return BranchSource(resource=name, derive_at=declaration.derive_at.get(name))
 
-    def derived(branch: DerivedBranch, position: int) -> PreviewBranch:
+    def derived(branch: DerivedKey, position: int) -> PreviewBranch:
         return PreviewBranch(
             position=position,
             id=branch.name,
@@ -287,10 +288,11 @@ def declared_identity(declaration: VertexEquivalence) -> PreviewIdentity:
             ],
         )
 
+    derivations = {d.name: d for d in declaration.derived_keys()}
     branches: list[PreviewBranch] = []
     for position, branch in enumerate(identity, start=1):
-        if isinstance(branch, DerivedBranch):
-            branches.append(derived(branch, position))
+        if isinstance(branch, str) and branch in derivations:
+            branches.append(derived(derivations[branch], position))
         else:
             branches.append(
                 PreviewBranch(
@@ -304,8 +306,8 @@ def declared_identity(declaration: VertexEquivalence) -> PreviewIdentity:
     return PreviewIdentity(
         mode="funnel" if funnel else "natural",
         branches=branches,
-        derive=[derived(b, 0) for b in declaration.derive_attributes()],
-        digest_field=declaration.digest_field if funnel else None,
+        derive=[derived(b, 0) for b in declaration.derived_keys()],
+        digest_property=declaration.digest_property if funnel else None,
         fallback=declaration.fallback,
         retire=declaration.retire,
         derive_at={r: list(p) for r, p in declaration.derive_at.items()},

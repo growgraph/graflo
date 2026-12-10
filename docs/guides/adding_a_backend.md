@@ -32,14 +32,16 @@ source or a config subclass, not a new backend.
 
 ### 2. Implement `Connection`
 
-`graflo.db.conn.Connection` declares 19 abstract methods, in four groups:
+`graflo.db.conn.Connection` declares 15 abstract methods, in four groups:
 
 | Group | Methods |
 |---|---|
-| Lifecycle | `create_database`, `delete_database`, `execute`, `close` |
+| Lifecycle | `create_database`, `delete_database`, `close` |
 | Schema | `define_schema`, `delete_graph_structure`, `ensure_target_namespace`, `apply_target_schema`, `define_vertex_indexes`, `define_edge_indexes` |
-| Write | `clear_data`, `upsert_docs_batch`, `insert_edges_batch`, `insert_return_batch` |
-| Read | `fetch_docs`, `fetch_edges`, `fetch_present_documents`, `aggregate`, `keep_absent_documents` |
+| Write | `clear_data`, `upsert_docs_batch`, `insert_edges_batch` |
+| Read | `fetch_docs`, `fetch_edges`, `_aggregate` |
+
+Every backend implements all of them; none may raise `NotImplementedError`.
 
 `apply_target_schema` with `recreate=False` must raise `SchemaExistsError`
 when the target already holds a graph: that is what protects a populated
@@ -48,7 +50,10 @@ every backend in the test registry (step 4).
 
 Other methods have a default that you override for a capability or for speed:
 
-- `resolve_vertices` works through `fetch_docs`.
+- `resolve_vertices`, `fetch_present_documents` and `keep_absent_documents`
+  work through `fetch_docs`.
+- `execute`, which runs a query in the store's own language, raises
+  `NotImplementedError`; implement it if the store has one.
 - `_graph_neighbors` walks the graph breadth-first through
   `graflo/db/traversal.py`. Override it, not the public `graph_neighbors`,
   which translates between logical and stored property names around it.
@@ -70,9 +75,7 @@ Other methods have a default that you override for a capability or for speed:
 
 If your store speaks Cypher, reuse `graflo/db/cypher/`: escaping,
 relationship merge, direction handling, traversal queries, delete statements
-and a shared sampling introspection. On any store,
-`graflo.db.resolve.present_documents` and `absent_documents` implement
-`fetch_present_documents` and `keep_absent_documents` over `fetch_docs`.
+and a shared sampling introspection.
 
 #### Values in queries
 
@@ -87,12 +90,15 @@ where = parse_filter_expression(filters)(doc_name="n", kind=params.kind, params=
 self.execute(f"MATCH (n:{label}) WHERE {where} RETURN n", **params.values)
 ```
 
-`BoundParams` writes `@name` for AQL, `$name` for Cypher and `%(name)s` for
-PostgreSQL. nGQL and GSQL filters are written as literals: strings escaped,
-dates quoted, and a value with no safe literal (a control character other than
-newline, carriage return or tab, a non-finite number, an object of another
-type) refused. If your flavor binds parameters, add its placeholder to
-`BoundParams`.
+`BoundParams` writes `@name` for AQL, `$name` for Cypher and nGQL, a bare
+`name` for GSQL (a declared parameter of an interpreted query) and `%(name)s`
+for PostgreSQL. nGQL and GSQL bind only what their drivers take: a string, a
+finite number, a boolean, a list of those (GSQL: a non-empty list of strings or
+of integers); dates are bound as ISO text. Any other value, and every value of
+a REST++ filter or of NebulaGraph 5, is written as a literal: strings escaped,
+and a value with no safe literal (a control character other than newline,
+carriage return or tab, a non-finite number, an object of another type)
+refused. If your flavor binds parameters, add its placeholder to `BoundParams`.
 
 #### Capability flags
 
@@ -133,22 +139,23 @@ recovered schema.
 | 1 | `graflo/onto.py`: a `DBType` member | The flavor itself |
 | 2 | `graflo/onto.py`: `DB_TYPE_TO_EXPRESSION_FLAVOR` | `Connection.expression_flavor()` raises `KeyError` without it |
 | 3 | `graflo/architecture/schema/edge_direction.py`: `REVERSE_TRAVERSAL_COST` | `reverse_traversal_cost()` raises `KeyError` without it |
-| 4 | `graflo/db/field_type_support.py`: `_LIST_NATIVE_DBS`, `_INDEX_KINDS_BUILT` and `_INDEX_LIMITS` | Say whether `LIST` is native, which index kinds beyond a plain index your DDL builds, and which index shapes (several fields, unique, any edge index) it cannot build; DDL refuses the rest with `UnsupportedFieldTypeError`, `UnsupportedIndexKindError` or `UnsupportedIndexError`. A multi-field index is one index over its fields, in order |
+| 4 | `graflo/db/property_type_support.py`: `_LIST_NATIVE_DBS`, `_INDEX_KINDS_BUILT` and `_INDEX_LIMITS` | Say whether `LIST` is native, which index kinds beyond a plain index your DDL builds, and which index shapes (several fields, unique, any edge index) it cannot build; DDL refuses the rest with `UnsupportedPropertyTypeError`, `UnsupportedIndexKindError` or `UnsupportedIndexError`. A multi-field index is one index over its fields, in order |
 | 5 | `graflo/connections/onto.py`: a `DBConfig` subclass with `from_docker_env` | The config, and the test wiring |
-| 6 | `graflo/connections/onto.py`: `TARGET_DATABASES` | `ConnectionManager` refuses to open a flavor that is not listed as a target |
+| 6 | The same subclass: its `abilities` (`ConnectionAbility`) | What the flavor can be used for; `ConnectionManager` opens only a flavor that reads or writes a graph, and `test/architecture/test_connection_abilities.py` checks the declaration against the connection class |
 | 7 | `graflo/connections/mapping.py`: `DB_TYPE_MAPPING` | Flavor to config class, used by `DBConfig.from_dict` |
-| 8 | `graflo/db/manager.py`: `ConnectionManager.target_conn_mapping` | Flavor to connection class |
-| 9 | `graflo/db/__init__.py`: `_EXPORTS` and `__all__` | The public `graflo.db` package |
-| 10 | `graflo/db/util.py`: `_RESERVED_WORD_SOURCES` | Only if the store rejects reserved words as identifiers instead of quoting them |
-| 11 | `graflo/migrate/emitters/` and `MigrationExecutor` in `graflo/migrate/executor.py` | Optional: a schema migration emitter; pair it with `supports_schema_ddl = True` |
-| 12 | `graflo/filter/onto.py` | Only if you add an `ExpressionFlavor`: filters must render in it |
+| 8 | `graflo/connections/kinds.py`: the `DatabaseConnection` union | A stored connection of the new flavor parses back to its config class |
+| 9 | `graflo/db/manager.py`: `ConnectionManager.target_conn_mapping` | Flavor to connection class |
+| 10 | `graflo/db/__init__.py`: `_EXPORTS` and `__all__` | The public `graflo.db` package |
+| 11 | `graflo/db/util.py`: `_RESERVED_WORD_SOURCES` | Only if the store rejects reserved words as identifiers instead of quoting them |
+| 12 | `graflo/migrate/emitters/` and `MigrationExecutor` in `graflo/migrate/executor.py` | Optional: a schema migration emitter; pair it with `supports_schema_ddl = True` |
+| 13 | `graflo/filter/onto.py` | Only if you add an `ExpressionFlavor`: filters must render in it |
 
 #### Addressing a vertex
 
 `Connection.vertex_address` says how your backend names a vertex in an edge
-query. The default, the first identity field present, is right for a backend
+query. The default, the first identity property present, is right for a backend
 that keys a vertex on one value. If yours composes an address from several
-fields (NebulaGraph joins every identity field with `::`), override it to
+fields (NebulaGraph joins every identity property with `::`), override it to
 match your write path exactly. A mismatch does not raise: the anchor resolves
 to an address that exists nowhere, and traversal returns an empty result that
 looks like a vertex without neighbors.
@@ -187,7 +194,8 @@ suites.
    config parsing) go in `test/backends/<name>/` instead, where CI runs them.
 4. Add `docker/<name>/` with a compose file, add the name to the
    `DATABASES` list in `docker/start-all.sh`, `docker/stop-all.sh` and
-   `docker/cleanup-all.sh`, and add the suite to `run-tests.sh`.
+   `docker/cleanup-all.sh`, and add the suite to `run-tests.sh` (the default
+   `suites` list, and `suite_of`, which `--only-<name>` reads).
 
 ### 5. Document it
 
@@ -200,7 +208,7 @@ promises; an undocumented one will be reported as a bug.
 
 ## What you should see
 
-`./run-tests.sh <name>s` passes against the running database, and the
+`./run-tests.sh --only-<name>` passes against the running database, and the
 cross-backend suites under `test/db/` run with the new flavor among their
 parameters. `ConnectionManager.flavors_supporting(...)` lists the flavor for
 every capability flag you set.

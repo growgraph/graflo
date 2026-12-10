@@ -11,7 +11,7 @@ Key Components:
 Example:
     >>> vertex = Vertex(name="user", properties=["id", "name"])
     >>> config = VertexConfig(vertices=[vertex])
-    >>> props = config.properties("user")  # Returns list[Field]
+    >>> props = config.properties("user")  # Returns list[Property]
     >>> prop_names = config.property_names("user")  # Returns list[str]
 """
 
@@ -21,12 +21,14 @@ import ast
 import json
 import logging
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any, Literal, TypeAlias
 
 from pydantic import (
     ConfigDict,
     PrivateAttr,
+    SerializerFunctionWrapHandler,
+    field_serializer,
     field_validator,
     model_validator,
 )
@@ -38,10 +40,10 @@ from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.refusal import Refusal, RefusalKind
 from graflo.architecture.schema.identity_funnel import IdentityFunnel
 from graflo.architecture.schema.semantics import (
-    FieldSemantics,
+    PropertySemantics,
     Semantics,
     check_iri,
-    merge_field_semantics,
+    merge_property_semantics,
 )
 from graflo.filter.onto import FilterExpression
 from graflo.onto import (
@@ -54,20 +56,20 @@ from graflo.util.transform import NORMALIZERS
 logger = logging.getLogger(__name__)
 
 # Type accepted for vertex properties before normalization (for use by Edge/WeightConfig)
-PropertiesInputType = list[str] | list["Field"] | list[dict[str, Any]]
+PropertiesInputType = list[str] | list["Property"] | list[dict[str, Any]]
 VertexName: TypeAlias = str
 IdentityMode: TypeAlias = Literal["natural", "hash", "blank", "assigned"]
-FieldMerge: TypeAlias = Literal["replace", "union"]
-#: Who writes a reserved field: the caller's stamp, or record sync.
-FieldSetBy: TypeAlias = Literal["stamp", "sync"]
+PropertyMerge: TypeAlias = Literal["replace", "union"]
+#: Who writes a reserved property: the caller's stamp, or record sync.
+PropertySetBy: TypeAlias = Literal["stamp", "sync"]
 PartsOrder: TypeAlias = Literal["general_first", "specific_first", "unordered"]
 DerivedForm: TypeAlias = Literal["normal", "keys"]
 
 
-class FieldType(BaseEnum):
-    """Supported field types for graph databases.
+class PropertyType(BaseEnum):
+    """Supported property types for graph databases.
 
-    These types are primarily used for TigerGraph, which requires explicit field types.
+    These types are primarily used for TigerGraph, which requires explicit property types.
     Other databases (ArangoDB, Neo4j) may use different type systems or not require types.
 
     Attributes:
@@ -79,7 +81,7 @@ class FieldType(BaseEnum):
         STRING: String type
         DATETIME: DateTime type
         UUID: Logical UUID scalar (backends store as STRING/TEXT)
-        LIST: Homogeneous list of scalars (requires ``Field.item_type``)
+        LIST: Homogeneous list of scalars (requires ``Property.item_type``)
     """
 
     INT = "INT"
@@ -93,17 +95,17 @@ class FieldType(BaseEnum):
     LIST = "LIST"
 
 
-# Scalar types allowed as ``LIST.item_type`` (and as bare field types).
-SCALAR_FIELD_TYPES: frozenset[FieldType] = frozenset(
+# Scalar types allowed as ``LIST.item_type`` (and as bare property types).
+SCALAR_FIELD_TYPES: frozenset[PropertyType] = frozenset(
     {
-        FieldType.INT,
-        FieldType.UINT,
-        FieldType.FLOAT,
-        FieldType.DOUBLE,
-        FieldType.BOOL,
-        FieldType.STRING,
-        FieldType.DATETIME,
-        FieldType.UUID,
+        PropertyType.INT,
+        PropertyType.UINT,
+        PropertyType.FLOAT,
+        PropertyType.DOUBLE,
+        PropertyType.BOOL,
+        PropertyType.STRING,
+        PropertyType.DATETIME,
+        PropertyType.UUID,
     }
 )
 SCALAR_FIELD_TYPE_VALUES: frozenset[str] = frozenset(
@@ -114,52 +116,52 @@ SCALAR_FIELD_TYPE_VALUES: frozenset[str] = frozenset(
 SYNTHETIC_ID_FIELD = "id"
 
 
-def field_type_value(ft: FieldType | str | None) -> str | None:
-    """Normalize a FieldType / string / None to an uppercase type string."""
+def property_type_value(ft: PropertyType | str | None) -> str | None:
+    """Normalize a PropertyType / string / None to an uppercase type string."""
     if ft is None:
         return None
-    if isinstance(ft, FieldType):
+    if isinstance(ft, PropertyType):
         return ft.value
     return str(ft).upper()
 
 
-def is_list_field_type(ft: FieldType | str | None) -> bool:
-    return field_type_value(ft) == FieldType.LIST.value
+def is_list_property_type(ft: PropertyType | str | None) -> bool:
+    return property_type_value(ft) == PropertyType.LIST.value
 
 
-def format_field_type_label(field: Field) -> str:
+def format_property_type_label(field: Property) -> str:
     """Human-readable type label, e.g. ``LIST<STRING>``, ``INT`` or ``untyped``."""
-    type_val = field_type_value(field.type)
+    type_val = property_type_value(field.type)
     if type_val is None:
         return "untyped"
-    if type_val == FieldType.LIST.value:
-        item_val = field_type_value(field.item_type) or "?"
+    if type_val == PropertyType.LIST.value:
+        item_val = property_type_value(field.item_type) or "?"
         return f"LIST<{item_val}>"
     return type_val
 
 
-def _normalize_field_type_input(v: Any, *, label: str) -> FieldType | None:
+def _normalize_property_type_input(v: Any, *, label: str) -> PropertyType | None:
     if v is None:
         return None
-    if isinstance(v, FieldType):
+    if isinstance(v, PropertyType):
         return v
     if isinstance(v, str):
         type_upper = v.upper()
-        if type_upper not in FieldType:
-            allowed_types = sorted(ft.value for ft in FieldType)
+        if type_upper not in PropertyType:
+            allowed_types = sorted(ft.value for ft in PropertyType)
             raise ValueError(
-                f"Field {label} '{v}' is not allowed. "
+                f"Property {label} '{v}' is not allowed. "
                 f"Allowed types are: {', '.join(allowed_types)}"
             )
-        return FieldType(type_upper)
-    allowed_types = sorted(ft.value for ft in FieldType)
+        return PropertyType(type_upper)
+    allowed_types = sorted(ft.value for ft in PropertyType)
     raise ValueError(
-        f"Field {label} must be FieldType enum, str, or None, got {type(v)}. "
+        f"Property {label} must be PropertyType enum, str, or None, got {type(v)}. "
         f"Allowed types are: {', '.join(allowed_types)}"
     )
 
 
-class FieldParts(ConfigBaseModel):
+class PropertyParts(ConfigBaseModel):
     """How a value splits into parts, and which end of it is the general one.
 
     A less specific form of a value is a run of its parts that keeps the general
@@ -197,7 +199,7 @@ class FieldParts(ConfigBaseModel):
     )
 
     @model_validator(mode="after")
-    def _elide_needs_an_order(self) -> FieldParts:
+    def _elide_needs_an_order(self) -> PropertyParts:
         if self.elide and self.order == "unordered":
             raise ValueError(
                 "elide needs ordered parts: unordered parts already match by subset"
@@ -216,7 +218,7 @@ class FieldParts(ConfigBaseModel):
         return v
 
 
-class FieldMatch(ConfigBaseModel):
+class PropertyMatch(ConfigBaseModel):
     """How a stated value of the field is compared with a stored one.
 
     It declares the value's structure, never its meaning. See
@@ -232,7 +234,7 @@ class FieldMatch(ConfigBaseModel):
             "compare after ``coerce_value`` alone."
         ),
     )
-    parts: FieldParts | None = PydanticField(
+    parts: PropertyParts | None = PydanticField(
         default=None,
         exclude_if=lambda value: value is None,
         description="How the value splits into parts; makes ``compatible`` possible.",
@@ -257,7 +259,7 @@ class FieldMatch(ConfigBaseModel):
         return v
 
 
-class FieldDerived(ConfigBaseModel):
+class PropertyDerived(ConfigBaseModel):
     """A field core computes from another field of the same vertex.
 
     Stored, never supplied: core overwrites a stated value, and a type sheet
@@ -284,20 +286,20 @@ RELOCATED_VERTEX_KEYS: dict[str, str] = {
 }
 
 
-class Field(ConfigBaseModel):
-    """Represents a typed field in a vertex.
+class Property(ConfigBaseModel):
+    """Represents a typed property in a vertex.
 
-    Field objects behave like strings for backward compatibility. They can be used
+    Property objects behave like strings for backward compatibility. They can be used
     in sets, as dictionary keys, and in string comparisons. The type information
     is preserved for databases that need it (like TigerGraph).
 
     Attributes:
         name: Name of the field
-        type: Optional type of the field. Can be FieldType enum, str, or None at construction.
-              Strings are converted to FieldType enum by the validator.
+        type: Optional type of the field. Can be PropertyType enum, str, or None at construction.
+              Strings are converted to PropertyType enum by the validator.
               None is allowed (most databases like ArangoDB don't require types).
               Defaults to None.
-        item_type: Required when ``type`` is ``LIST``; must be a scalar FieldType.
+        item_type: Required when ``type`` is ``LIST``; must be a scalar PropertyType.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -306,11 +308,11 @@ class Field(ConfigBaseModel):
         ...,
         description="Name of the field (e.g. column or attribute name).",
     )
-    type: FieldType | None = PydanticField(
+    type: PropertyType | None = PydanticField(
         default=None,
-        description="Optional field type for databases that require it (e.g. TigerGraph: INT, STRING). None for schema-agnostic backends.",
+        description="Optional property type for databases that require it (e.g. TigerGraph: INT, STRING). None for schema-agnostic backends.",
     )
-    item_type: FieldType | None = PydanticField(
+    item_type: PropertyType | None = PydanticField(
         default=None,
         description=(
             "Element type when ``type`` is LIST. Must be a scalar "
@@ -321,7 +323,7 @@ class Field(ConfigBaseModel):
         default=None,
         description="Optional semantic description of the field for schema inference and downstream reasoning.",
     )
-    semantics: FieldSemantics | None = PydanticField(
+    semantics: PropertySemantics | None = PydanticField(
         default=None,
         description="Optional external-vocabulary anchors and unit for this field.",
     )
@@ -331,36 +333,36 @@ class Field(ConfigBaseModel):
         default=False,
         exclude_if=lambda value: value is False,
         description=(
-            "Set only by the writer, from the caller's stamp. A reserved field is "
+            "Set only by the writer, from the caller's stamp. A reserved property is "
             "left out of type sheets, element text and instance schemas, and a "
             "query that names it in a projection, filter or aggregate is refused."
         ),
     )
-    set_by: FieldSetBy = PydanticField(
+    set_by: PropertySetBy = PydanticField(
         default="stamp",
         exclude_if=lambda value: value == "stamp",
         description=(
-            "Who writes a reserved field: ``stamp``, the writer from the caller's "
+            "Who writes a reserved property: ``stamp``, the writer from the caller's "
             "stamp; or ``sync``, the bulk and sync writers from the record's sync "
             "hash, which an upsert sets to null."
         ),
     )
-    merge: FieldMerge = PydanticField(
+    merge: PropertyMerge = PydanticField(
         default="replace",
         exclude_if=lambda value: value == "replace",
         description=(
             "How an upsert combines a value with the stored one: ``replace`` "
             "overwrites it; ``union`` keeps every member of both lists "
-            "(LIST fields only)."
+            "(LIST properties only)."
         ),
     )
     # Left out of a dump when absent, as the flags above.
-    match: FieldMatch | None = PydanticField(
+    match: PropertyMatch | None = PydanticField(
         default=None,
         exclude_if=lambda value: value is None,
         description="How a stated value is compared with a stored one.",
     )
-    derived: FieldDerived | None = PydanticField(
+    derived: PropertyDerived | None = PydanticField(
         default=None,
         exclude_if=lambda value: value is None,
         description=(
@@ -371,44 +373,44 @@ class Field(ConfigBaseModel):
 
     @field_validator("type", mode="before")
     @classmethod
-    def normalize_type(cls, v: Any) -> FieldType | None:
-        return _normalize_field_type_input(v, label="type")
+    def normalize_type(cls, v: Any) -> PropertyType | None:
+        return _normalize_property_type_input(v, label="type")
 
     @field_validator("item_type", mode="before")
     @classmethod
-    def normalize_item_type(cls, v: Any) -> FieldType | None:
-        return _normalize_field_type_input(v, label="item_type")
+    def normalize_item_type(cls, v: Any) -> PropertyType | None:
+        return _normalize_property_type_input(v, label="item_type")
 
     @model_validator(mode="after")
-    def validate_list_item_type(self) -> Field:
-        type_val = field_type_value(self.type)
-        item_val = field_type_value(self.item_type)
+    def validate_list_item_type(self) -> Property:
+        type_val = property_type_value(self.type)
+        item_val = property_type_value(self.item_type)
 
-        if type_val == FieldType.LIST.value:
+        if type_val == PropertyType.LIST.value:
             if item_val is None:
                 raise ValueError(
-                    f"Field '{self.name}': type LIST requires item_type "
+                    f"Property '{self.name}': type LIST requires item_type "
                     f"(one of {', '.join(sorted(SCALAR_FIELD_TYPE_VALUES))})"
                 )
             if item_val not in SCALAR_FIELD_TYPE_VALUES:
                 raise ValueError(
-                    f"Field '{self.name}': LIST item_type must be a scalar "
+                    f"Property '{self.name}': LIST item_type must be a scalar "
                     f"({', '.join(sorted(SCALAR_FIELD_TYPE_VALUES))}), "
                     f"got '{item_val}'"
                 )
         elif item_val is not None:
             raise ValueError(
-                f"Field '{self.name}': item_type is only allowed when type is LIST, "
+                f"Property '{self.name}': item_type is only allowed when type is LIST, "
                 f"got type '{type_val}'"
             )
-        if self.merge == "union" and type_val != FieldType.LIST.value:
+        if self.merge == "union" and type_val != PropertyType.LIST.value:
             raise ValueError(
-                f"Field '{self.name}': merge 'union' needs type LIST, got "
+                f"Property '{self.name}': merge 'union' needs type LIST, got "
                 f"{type_val or 'untyped'}"
             )
         if self.set_by == "sync" and (not self.reserved or self.merge == "union"):
             raise ValueError(
-                f"Field '{self.name}': set_by 'sync' needs a reserved field that "
+                f"Property '{self.name}': set_by 'sync' needs a reserved property that "
                 "merges by replace"
             )
         if self.derived is not None:
@@ -416,7 +418,7 @@ class Field(ConfigBaseModel):
         return self
 
     def _check_derived(
-        self, derived: FieldDerived, type_val: str | None, item_val: str | None
+        self, derived: PropertyDerived, type_val: str | None, item_val: str | None
     ) -> None:
         clashes = [
             what
@@ -428,20 +430,20 @@ class Field(ConfigBaseModel):
             if present
         ]
         if clashes:
-            # A derived field is computed, never compared or stamped: its source is.
+            # A derived property is computed, never compared or stamped: its source is.
             raise ValueError(
-                f"Field '{self.name}': a derived field cannot also declare "
+                f"Property '{self.name}': a derived property cannot also declare "
                 f"{', '.join(clashes)}"
             )
         if derived.source == self.name:
-            raise ValueError(f"Field '{self.name}': derived from itself")
+            raise ValueError(f"Property '{self.name}': derived from itself")
         if derived.form == "keys" and (type_val, item_val) != ("LIST", "STRING"):
             raise ValueError(
-                f"Field '{self.name}': derived keys need type LIST, item_type STRING"
+                f"Property '{self.name}': derived keys need type LIST, item_type STRING"
             )
         if derived.form == "normal" and type_val not in (None, "STRING"):
             raise ValueError(
-                f"Field '{self.name}': a derived normal form is a STRING, got {type_val}"
+                f"Property '{self.name}': a derived normal form is a STRING, got {type_val}"
             )
 
     def __str__(self) -> str:
@@ -450,22 +452,22 @@ class Field(ConfigBaseModel):
 
     def __repr__(self) -> str:
         """Return representation including type information."""
-        if is_list_field_type(self.type):
+        if is_list_property_type(self.type):
             return (
-                f"Field(name='{self.name}', type='LIST', "
-                f"item_type='{field_type_value(self.item_type)}')"
+                f"Property(name='{self.name}', type='LIST', "
+                f"item_type='{property_type_value(self.item_type)}')"
             )
         if self.type:
-            return f"Field(name='{self.name}', type='{self.type}')"
-        return f"Field(name='{self.name}')"
+            return f"Property(name='{self.name}', type='{self.type}')"
+        return f"Property(name='{self.name}')"
 
     def __hash__(self) -> int:
-        """Hash by name only, allowing Field objects to work in sets and as dict keys."""
+        """Hash by name only, allowing Property objects to work in sets and as dict keys."""
         return hash(self.name)
 
     def __eq__(self, other: object) -> bool:
-        """Compare equal to strings with same name, or other Field objects with same name."""
-        if isinstance(other, Field):
+        """Compare equal to strings with same name, or other Property objects with same name."""
+        if isinstance(other, Property):
             return self.name == other.name
         if isinstance(other, str):
             return self.name == other
@@ -490,30 +492,30 @@ def _parse_string_to_dict(field_str: str) -> dict | None:
         return None
 
 
-def _dict_to_field(field_dict: dict[str, Any]) -> Field:
-    """Convert a dict to a Field object.
+def _dict_to_property(field_dict: dict[str, Any]) -> Property:
+    """Convert a dict to a Property object.
 
     Delegates to the model rather than copying keys across by hand: an
     enumerated constructor silently drops any field it was not updated for, and
     ``extra="forbid"`` only helps if the dict actually reaches validation.
     """
     if field_dict.get("name") is None:
-        raise ValueError(f"Field dict must have 'name' key: {field_dict}")
-    return Field.model_validate(field_dict)
+        raise ValueError(f"Property dict must have 'name' key: {field_dict}")
+    return Property.model_validate(field_dict)
 
 
-def _normalize_fields_item(item: str | Field | dict[str, Any]) -> Field:
-    """Convert a single field item (str, Field, or dict) to Field."""
-    if isinstance(item, Field):
+def _normalize_property_item(item: str | Property | dict[str, Any]) -> Property:
+    """Convert a single field item (str, Property, or dict) to Property."""
+    if isinstance(item, Property):
         return item
     if isinstance(item, dict):
-        return _dict_to_field(item)
+        return _dict_to_property(item)
     if isinstance(item, str):
         parsed_dict = _parse_string_to_dict(item)
         if parsed_dict:
-            return _dict_to_field(parsed_dict)
-        return Field(name=item, type=None)
-    raise TypeError(f"Field must be str, Field, or dict, got {type(item)}")
+            return _dict_to_property(parsed_dict)
+        return Property(name=item, type=None)
+    raise TypeError(f"Property must be str, Property, or dict, got {type(item)}")
 
 
 class SecondaryIdentity(ConfigBaseModel):
@@ -595,11 +597,11 @@ class SuperClass(ConfigBaseModel):
         return self
 
 
-class FieldMergeConflict(Refusal):
+class PropertyMergeConflict(Refusal):
     """One property that two declarations describe incompatibly.
 
     The per-property clause and the remedy are kept apart from the rendered
-    message so :func:`union_field_lists` can report every conflicting property
+    message so :func:`union_property_lists` can report every conflicting property
     under one owner heading instead of one error per run.
 
     ``field`` and ``conflict`` are the same two facts in structured form: which
@@ -630,12 +632,12 @@ class FieldMergeConflict(Refusal):
         )
 
 
-class FieldMergeError(Refusal):
+class PropertyMergeError(Refusal):
     """Every property two declarations describe incompatibly, in one refusal.
 
-    :func:`union_field_lists` collects rather than raising on the first clash,
+    :func:`union_property_lists` collects rather than raising on the first clash,
     so an author fixing a large merge sees all of them at once. The
-    individual :class:`FieldMergeConflict` objects stay on ``conflicts`` and
+    individual :class:`PropertyMergeConflict` objects stay on ``conflicts`` and
     their property names on ``fields``, so a caller can point at what is
     wrong without parsing the rendered message.
 
@@ -650,7 +652,7 @@ class FieldMergeError(Refusal):
         message: str,
         *,
         owner: str,
-        conflicts: tuple[FieldMergeConflict, ...],
+        conflicts: tuple[PropertyMergeConflict, ...],
     ) -> None:
         self.owner = owner
         self.conflicts = conflicts
@@ -659,7 +661,7 @@ class FieldMergeError(Refusal):
         super().__init__(message, check=_FIELD_CHECK[self.conflict])
 
 
-_RETYPE_REMEDY = "Retype one side with change_field_types before merging."
+_RETYPE_REMEDY = "Retype one side with change_property_types before merging."
 _UNIT_REMEDY = (
     "The merged property would hold numerically incomparable values -- "
     "convert one side or drop the unit."
@@ -677,7 +679,7 @@ def _conflict_kind(reasons: list[str]) -> Literal["types", "units"]:
 
 
 def _conflict_heading(reasons: list[str], owner: str) -> str:
-    return f"Conflicting field {_conflict_kind(reasons)} for {owner}"
+    return f"Conflicting property {_conflict_kind(reasons)} for {owner}"
 
 
 #: The refusal kind a field conflict of each kind refuses under.
@@ -687,16 +689,16 @@ _FIELD_CHECK: dict[str, RefusalKind] = {
 }
 
 
-def _fold_field_description(left: str | None, right: str | None) -> str | None:
+def _fold_property_description(left: str | None, right: str | None) -> str | None:
     """Both descriptions, in argument order -- neither side's prose is authoritative."""
     if left and right and left != right:
         return f"{left}\n\n{right}"
     return left or right
 
 
-def merge_fields(
-    a: Field, b: Field, *, owner: str, retype_remedy: str | None = None
-) -> Field:
+def merge_properties(
+    a: Property, b: Property, *, owner: str, retype_remedy: str | None = None
+) -> Property:
     """Merge two same-named fields, refusing a genuine disagreement.
 
     ``type`` and ``item_type`` are compared **and carried as a unit**: ``LIST``
@@ -707,7 +709,7 @@ def merge_fields(
     neither author wrote.
 
     Descriptions from both sides survive and grounding folds through
-    :func:`~graflo.architecture.schema.semantics.merge_field_semantics`. Nothing
+    :func:`~graflo.architecture.schema.semantics.merge_property_semantics`. Nothing
     here is decided by which side was seen first.
 
     ``owner`` is a rendered label -- ``vertex 'party'``, ``edge ('order',
@@ -717,10 +719,10 @@ def merge_fields(
     """
     if (a.type, a.item_type) != (b.type, b.item_type):
         if a.type is not None and b.type is not None:
-            raise FieldMergeConflict(
+            raise PropertyMergeConflict(
                 owner,
-                f"property {a.name!r}: {format_field_type_label(a)!r} vs "
-                f"{format_field_type_label(b)!r}",
+                f"property {a.name!r}: {format_property_type_label(a)!r} vs "
+                f"{format_property_type_label(b)!r}",
                 retype_remedy or _RETYPE_REMEDY,
                 field=a.name,
             )
@@ -731,7 +733,7 @@ def merge_fields(
 
     if (a.reserved, a.merge, a.set_by) != (b.reserved, b.merge, b.set_by):
         # A writer-only field must not turn into a readable one by a merge.
-        raise FieldMergeConflict(
+        raise PropertyMergeConflict(
             owner,
             f"property {a.name!r}: reserved={a.reserved}, merge={a.merge!r}, "
             f"set_by={a.set_by!r} vs reserved={b.reserved}, merge={b.merge!r}, "
@@ -745,7 +747,7 @@ def merge_fields(
     for attribute in ("match", "derived"):
         left, right = getattr(a, attribute), getattr(b, attribute)
         if left is not None and right is not None and left != right:
-            raise FieldMergeConflict(
+            raise PropertyMergeConflict(
                 owner,
                 f"property {a.name!r}: {attribute} {left.to_dict()} vs "
                 f"{right.to_dict()}",
@@ -755,13 +757,13 @@ def merge_fields(
         declared[attribute] = left if left is not None else right
 
     try:
-        semantics = merge_field_semantics(
+        semantics = merge_property_semantics(
             base.semantics, other.semantics, owner=owner, field=a.name
         )
     except ValueError:
         left_unit = a.semantics.unit if a.semantics else None
         right_unit = b.semantics.unit if b.semantics else None
-        raise FieldMergeConflict(
+        raise PropertyMergeConflict(
             owner,
             f"property {a.name!r}: units {left_unit!r} vs {right_unit!r}",
             _UNIT_REMEDY,
@@ -769,30 +771,32 @@ def merge_fields(
         ) from None
 
     # Rebuilt from the whole authored field rather than an enumerated
-    # constructor: every key Field grows is carried by construction, and
+    # constructor: every key Property grows is carried by construction, and
     # ``validate_list_item_type`` re-runs here rather than three frames later.
-    return Field.model_validate(
+    return Property.model_validate(
         {
             **base.to_dict(skip_defaults=False),
-            "description": _fold_field_description(base.description, other.description),
+            "description": _fold_property_description(
+                base.description, other.description
+            ),
             "semantics": semantics,
             **declared,
         }
     )
 
 
-def union_field_lists(
-    fields: Iterable[Field], *, owner: str, retype_remedy: str | None = None
-) -> list[Field]:
+def union_property_lists(
+    fields: Iterable[Property], *, owner: str, retype_remedy: str | None = None
+) -> list[Property]:
     """Fold same-named fields into one, preserving first-declaration order.
 
     Every conflicting property is reported together: merging two large schemas
     one error per run makes the author re-run the merge to discover the next
     disagreement, when the merge already knows all of them.
     """
-    merged: dict[str, Field] = {}
+    merged: dict[str, Property] = {}
     order: list[str] = []
-    conflicts: list[FieldMergeConflict] = []
+    conflicts: list[PropertyMergeConflict] = []
 
     for field in fields:
         existing = merged.get(field.name)
@@ -801,10 +805,10 @@ def union_field_lists(
             order.append(field.name)
             continue
         try:
-            merged[field.name] = merge_fields(
+            merged[field.name] = merge_properties(
                 existing, field, owner=owner, retype_remedy=retype_remedy
             )
-        except FieldMergeConflict as conflict:
+        except PropertyMergeConflict as conflict:
             # Collected, not raised: a clash on one property must not hide the
             # next one from an author who has to fix them all anyway.
             conflicts.append(conflict)
@@ -818,7 +822,7 @@ def union_field_lists(
         else:
             listed = "\n".join(f"  {reason}" for reason in reasons)
             message = f"{heading}:\n{listed}\n" + " ".join(remedies)
-        raise FieldMergeError(message, owner=owner, conflicts=tuple(conflicts))
+        raise PropertyMergeError(message, owner=owner, conflicts=tuple(conflicts))
 
     return [merged[name] for name in order]
 
@@ -839,14 +843,14 @@ class Vertex(ConfigBaseModel):
     """Represents a vertex in the graph database.
 
     A vertex is a fundamental unit in the graph that can have properties, identity,
-    and filters. Properties can be specified as strings, Field objects, or dicts.
-    Internally, properties are stored as Field objects but behave like strings
-    where a string-like Field is needed.
+    and filters. Properties can be specified as strings, Property objects, or dicts.
+    Internally, properties are stored as Property objects but behave like strings
+    where a string-like Property is needed.
 
     Attributes:
         name: Name of the vertex
-        properties: List of field names (str), Field objects, or dicts.
-               Will be normalized to Field objects by the validator.
+        properties: List of field names (str), Property objects, or dicts.
+               Will be normalized to Property objects by the validator.
         identity: List of property names forming logical primary identity
         filters: List of filter expressions
 
@@ -854,10 +858,10 @@ class Vertex(ConfigBaseModel):
         >>> # List of strings
         >>> v1 = Vertex(name="user", properties=["id", "name"])
 
-        >>> # Typed properties: list of Field objects
+        >>> # Typed properties: list of Property objects
         >>> v2 = Vertex(name="user", properties=[
-        ...     Field(name="id", type="INT"),
-        ...     Field(name="name", type="STRING")
+        ...     Property(name="id", type="INT"),
+        ...     Property(name="name", type="STRING")
         ... ])
 
         >>> # From dicts (e.g., from YAML/JSON)
@@ -872,13 +876,15 @@ class Vertex(ConfigBaseModel):
     # about vanished on the next round-trip with no diagnostic at all.
     model_config = ConfigDict(extra="forbid")
 
+    # Frozen: `VertexConfig` indexes vertices by name, so a rename is a new vertex.
     name: str = PydanticField(
         ...,
+        frozen=True,
         description="Name of the vertex type (e.g. user, post, company).",
     )
-    properties: list[Field] = PydanticField(
+    properties: list[Property] = PydanticField(
         default_factory=list,
-        description="List of fields (names, Field objects, or dicts). Normalized to Field objects.",
+        description="List of fields (names, Property objects, or dicts). Normalized to Property objects.",
     )
     identity: list[str] = PydanticField(
         default_factory=list,
@@ -951,7 +957,7 @@ class Vertex(ConfigBaseModel):
     def convert_to_properties(cls, v: Any) -> Any:
         if not isinstance(v, list):
             raise ValueError("properties must be a list")
-        return [_normalize_fields_item(item) for item in v]
+        return [_normalize_property_item(item) for item in v]
 
     @field_validator("filters", mode="before")
     @classmethod
@@ -1053,14 +1059,14 @@ class Vertex(ConfigBaseModel):
                 )
             overlap = sorted(set(self.identity) & set(self.identity_funnel.field_names))
             if overlap:
-                # The cast drops a digest vertex's identity fields from each
+                # The cast drops a digest vertex's identity properties from each
                 # record, so a branch reading one could never complete.
                 raise ValueError(
-                    f"Vertex '{self.name}': identity field(s) {overlap} are also "
+                    f"Vertex '{self.name}': identity property(s) {overlap} are also "
                     "identity_funnel branch fields; the field the digest is "
                     "stored in must be one no branch reads"
                 )
-        merged_properties = union_field_lists(
+        merged_properties = union_property_lists(
             self.properties, owner=f"vertex {self.name!r}"
         )
         identity_names = _dedupe_ordered(list(self.identity))
@@ -1069,7 +1075,7 @@ class Vertex(ConfigBaseModel):
             self.identity_funnel.field_names if self.identity_funnel else []
         )
         list_prop_names = {
-            f.name for f in merged_properties if is_list_field_type(f.type)
+            f.name for f in merged_properties if is_list_property_type(f.type)
         }
         for name in identity_names:
             if name in list_prop_names:
@@ -1095,7 +1101,7 @@ class Vertex(ConfigBaseModel):
             & {*identity_names, *hash_identity_names, *funnel_field_names}
         )
         if keyed:
-            # The writer stamps a reserved field, so as a key it would fold
+            # The writer stamps a reserved property, so as a key it would fold
             # every vertex of one stamp into one.
             raise ValueError(
                 f"Vertex '{self.name}': reserved property(ies) {keyed} cannot "
@@ -1106,11 +1112,11 @@ class Vertex(ConfigBaseModel):
         for name in identity_names + hash_identity_names + funnel_field_names:
             if name not in seen_names:
                 synth_type = (
-                    FieldType.UUID
+                    PropertyType.UUID
                     if self.assigned and name == SYNTHETIC_ID_FIELD
                     else None
                 )
-                augmented.append(Field(name=name, type=synth_type))
+                augmented.append(Property(name=name, type=synth_type))
                 seen_names.add(name)
 
         generated = bool(
@@ -1134,9 +1140,11 @@ class Vertex(ConfigBaseModel):
             for entry in secondary:
                 for name in entry.fields:
                     if name not in seen_names:
-                        augmented.append(Field(name=name, type=None))
+                        augmented.append(Property(name=name, type=None))
                         seen_names.add(name)
-        self._check_derived_fields(merged_properties, funnel=set(funnel_field_names))
+        self._check_derived_properties(
+            merged_properties, funnel=set(funnel_field_names)
+        )
 
         object.__setattr__(self, "identity", identity_names)
         object.__setattr__(self, "hash_identity_properties", hash_identity_names)
@@ -1144,20 +1152,20 @@ class Vertex(ConfigBaseModel):
         object.__setattr__(self, "properties", augmented)
         return self
 
-    def _check_derived_fields(
-        self, properties: list[Field], *, funnel: set[str]
+    def _check_derived_properties(
+        self, properties: list[Property], *, funnel: set[str]
     ) -> None:
-        """Each derived field reads a plain field of this vertex that says how.
+        """Each derived property reads a plain field of this vertex that says how.
 
         The normalizer and the split are read from the source's ``match``, never
-        defaulted, so a derived field, its lookup and its comparison use one rule.
+        defaulted, so a derived property, its lookup and its comparison use one rule.
         """
         by_name = {f.name: f for f in properties}
         for field in properties:
             derived = field.derived
             if derived is None:
                 continue
-            at = f"Vertex '{self.name}': derived field '{field.name}'"
+            at = f"Vertex '{self.name}': derived property '{field.name}'"
             source = by_name.get(derived.source)
             if source is None:
                 raise ValueError(f"{at} reads '{derived.source}', not a property")
@@ -1184,7 +1192,7 @@ class Vertex(ConfigBaseModel):
     ) -> list[SecondaryIdentity]:
         """Validate secondary identities and assign default names.
 
-        A secondary identity must be usable as a lookup key: LIST-typed fields
+        A secondary identity must be usable as a lookup key: LIST-typed properties
         cannot be matched, a blank vertex has no source-visible key to match on,
         and repeating the primary identity (*primary*, explicit or implied)
         would be a no-op.
@@ -1265,7 +1273,7 @@ class Vertex(ConfigBaseModel):
 
     @property
     def property_names(self) -> list[str]:
-        """Property names as strings (Field.name for each entry)."""
+        """Property names as strings (Property.name for each entry)."""
         return [field.name for field in self.properties]
 
     @property
@@ -1274,15 +1282,15 @@ class Vertex(ConfigBaseModel):
         return self.identity_funnel is not None
 
     @property
-    def digest_source_fields(self) -> list[str]:
-        """Fields feeding the synthetic digest, flat or funnel; empty otherwise."""
+    def digest_source_properties(self) -> list[str]:
+        """Properties feeding the synthetic digest, flat or funnel; empty otherwise."""
         if self.identity_funnel is not None:
             return self.identity_funnel.field_names
         return list(self.hash_identity_properties)
 
     @property
-    def derived_fields(self) -> list[Field]:
-        """Fields core computes from another field, in declared order."""
+    def derived_properties(self) -> list[Property]:
+        """Properties core computes from another property, in declared order."""
         return [field for field in self.properties if field.derived is not None]
 
     @property
@@ -1301,7 +1309,7 @@ class Vertex(ConfigBaseModel):
             return "hash"
         return "natural"
 
-    def get_properties(self) -> list[Field]:
+    def get_properties(self) -> list[Property]:
         return self.properties
 
     def finish_init(self):
@@ -1323,13 +1331,16 @@ class VertexConfig(ConfigBaseModel):
     # See Vertex: silently dropping unknown keys hides authoring mistakes.
     model_config = ConfigDict(extra="forbid")
 
-    vertices: list[Vertex] = PydanticField(
+    # A tuple, so the name index below cannot fall behind it: a change of
+    # membership is a new config (`with_vertices`, `without_vertices`) or a
+    # reassignment, both of which rebuild the index.
+    vertices: tuple[Vertex, ...] = PydanticField(
         ...,
         description="List of vertex type definitions (name, properties, identity, filters).",
     )
     force_types: dict[str, list] = PydanticField(
         default_factory=dict,
-        description="Override mapping: vertex name -> list of field type names for type inference.",
+        description="Override mapping: vertex name -> list of property type names for type inference.",
     )
     identity_from_all_properties: bool = PydanticField(
         default=True,
@@ -1339,9 +1350,13 @@ class VertexConfig(ConfigBaseModel):
         ),
     )
     _vertices_map: dict[VertexName, Vertex] | None = PrivateAttr(default=None)
-    _vertex_numeric_fields_map: dict[VertexName, object] | None = PrivateAttr(
-        default=None
-    )
+
+    @field_serializer("vertices", mode="wrap")
+    def _dump_vertices_as_list(
+        self, value: tuple[Vertex, ...], handler: SerializerFunctionWrapHandler
+    ) -> list[Any]:
+        # The tuple guards the index; a dump stays the list it always was.
+        return list(handler(value))
 
     @model_validator(mode="after")
     def build_vertices_map(self) -> VertexConfig:
@@ -1361,7 +1376,6 @@ class VertexConfig(ConfigBaseModel):
             "_vertices_map",
             {item.name: item for item in self.vertices},
         )
-        object.__setattr__(self, "_vertex_numeric_fields_map", {})
         self.normalize()
         self.validate()
         return self
@@ -1444,7 +1458,7 @@ class VertexConfig(ConfigBaseModel):
             if identity is None:
                 continue
             # Assigned even when unchanged: the vertex's own validators re-run
-            # and declare the identity and secondary-identity fields.
+            # and declare the identity and secondary-identity properties.
             vertex.identity = _dedupe_ordered(list(identity))
             vertex.hash_identity_properties = _dedupe_ordered(
                 list(vertex.hash_identity_properties)
@@ -1454,17 +1468,17 @@ class VertexConfig(ConfigBaseModel):
                     field_name
                     for field_name in vertex.identity
                     + vertex.hash_identity_properties
-                    + vertex.digest_source_fields
+                    + vertex.digest_source_properties
                     if field_name not in vertex.property_names
                 ]
             )
             for field_name in missing:
                 synth_type = (
-                    FieldType.UUID
+                    PropertyType.UUID
                     if vertex.assigned and field_name == SYNTHETIC_ID_FIELD
                     else None
                 )
-                vertex.properties.append(Field(name=field_name, type=synth_type))
+                vertex.properties.append(Property(name=field_name, type=synth_type))
 
     def validate(self) -> None:  # ty: ignore[incompatible-method-override]
         """Refuse a vertex left without an identity by :meth:`normalize`.
@@ -1489,7 +1503,7 @@ class VertexConfig(ConfigBaseModel):
                     "(the key is added for you), or rename it if records "
                     "carry one you want to keep"
                 )
-            raise ValueError(f"Vertex '{vertex.name}' must define identity fields")
+            raise ValueError(f"Vertex '{vertex.name}' must define identity properties")
 
     def _get_vertices_map(self) -> dict[VertexName, Vertex]:
         """Return the vertices map (set by model validator)."""
@@ -1526,18 +1540,18 @@ class VertexConfig(ConfigBaseModel):
             f"Available names: {available_names}"
         )
 
-    def identity_fields(self, vertex_name: VertexName) -> list[str]:
-        """Get identity fields for a vertex."""
+    def identity_properties(self, vertex_name: VertexName) -> list[str]:
+        """Get identity properties for a vertex."""
         return list(self._get_vertices_map()[vertex_name].identity)
 
     def secondary_identities(self, vertex_name: VertexName) -> list[SecondaryIdentity]:
         """Declared secondary identities for a vertex."""
         return list(self._get_vertex_by_name(vertex_name).secondary_identities)
 
-    def secondary_identity_fields(
+    def secondary_identity_properties(
         self, vertex_name: VertexName, selector: str | list[str]
     ) -> list[str] | None:
-        """Resolve an edge-step selector to a secondary identity field-set.
+        """Resolve an edge-step selector to a secondary identity property-set.
 
         Returns ``None`` when *selector* names no declared secondary identity,
         letting callers raise with their own context.
@@ -1545,7 +1559,7 @@ class VertexConfig(ConfigBaseModel):
         entry = self._get_vertex_by_name(vertex_name).secondary_identity(selector)
         return list(entry.fields) if entry is not None else None
 
-    def match_fields(
+    def match_properties(
         self, vertex_name: VertexName, selector: str | list[str] | None
     ) -> list[str]:
         """Fields an edge endpoint is matched on for *selector*.
@@ -1557,8 +1571,8 @@ class VertexConfig(ConfigBaseModel):
             ValueError: if *selector* names no declared secondary identity.
         """
         if selector is None or selector == PRIMARY_IDENTITY_SELECTOR:
-            return self.identity_fields(vertex_name)
-        fields = self.secondary_identity_fields(vertex_name, selector)
+            return self.identity_properties(vertex_name)
+        fields = self.secondary_identity_properties(vertex_name, selector)
         if fields is None:
             declared = self._get_vertex_by_name(vertex_name).secondary_identity_names
             raise ValueError(
@@ -1567,8 +1581,8 @@ class VertexConfig(ConfigBaseModel):
             )
         return fields
 
-    def properties(self, vertex_name: VertexName) -> list[Field]:
-        """Vertex properties as Field objects."""
+    def properties(self, vertex_name: VertexName) -> list[Property]:
+        """Vertex properties as Property objects."""
 
         vertex = self._get_vertex_by_name(vertex_name)
 
@@ -1582,30 +1596,6 @@ class VertexConfig(ConfigBaseModel):
 
         vertex = self._get_vertex_by_name(vertex_name)
         return vertex.property_names
-
-    def numeric_fields_list(self, vertex_name: VertexName) -> Any:
-        """Get list of numeric fields for a vertex.
-
-        Args:
-            vertex_name: Name of the vertex
-
-        Returns:
-            tuple: Tuple of numeric field names
-
-        Raises:
-            ValueError: If vertex is not defined in config
-        """
-        if vertex_name in self.vertex_set:
-            nmap = self._vertex_numeric_fields_map
-            if nmap is not None and vertex_name in nmap:
-                return nmap[vertex_name]
-            else:
-                return ()
-        else:
-            raise ValueError(
-                " Accessing vertex numeric fields: vertex"
-                f" {vertex_name} was not defined in config"
-            )
 
     def filters(self, vertex_name: VertexName) -> list[FilterExpression]:
         """Get filter clauses for a vertex.
@@ -1622,28 +1612,17 @@ class VertexConfig(ConfigBaseModel):
         else:
             return []
 
-    def remove_vertices(self, names: set[str]) -> None:
-        """Remove vertices by name.
+    def with_vertices(self, vertices: Sequence[Vertex]) -> VertexConfig:
+        """A config over *vertices* that keeps this one's other settings."""
+        return VertexConfig(
+            vertices=tuple(vertices),
+            force_types=dict(self.force_types),
+            identity_from_all_properties=self.identity_from_all_properties,
+        )
 
-        Removes vertices from the configuration. Mutates the instance in place.
-
-        Args:
-            names: Set of vertex names to remove
-        """
-        if not names:
-            return
-        self.vertices[:] = [v for v in self.vertices if v.name not in names]
-        m = self._get_vertices_map()
-        for n in names:
-            m.pop(n, None)
-
-    def update_vertex(self, v: Vertex):
-        """Update vertex configuration.
-
-        Args:
-            v: Vertex configuration to update
-        """
-        self._get_vertices_map()[v.name] = v
+    def without_vertices(self, names: Collection[str]) -> VertexConfig:
+        """A config without the vertices named in *names*."""
+        return self.with_vertices([v for v in self.vertices if v.name not in names])
 
     def __getitem__(self, key: str) -> Vertex:
         """Get vertex configuration by name.
@@ -1662,15 +1641,6 @@ class VertexConfig(ConfigBaseModel):
             return m[key]
         else:
             raise KeyError(f"Vertex {key} absent")
-
-    def __setitem__(self, key: str, value: Vertex):
-        """Set vertex configuration by name.
-
-        Args:
-            key: Vertex name
-            value: Vertex configuration
-        """
-        self._get_vertices_map()[key] = value
 
     def finish_init(self) -> None:
         """Normalize, then validate."""

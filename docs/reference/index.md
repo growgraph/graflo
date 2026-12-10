@@ -28,6 +28,9 @@ Core architectural components that define the graflo framework:
 - **[Transform](architecture/contract/ingestion/transform.md)**: Transform definitions (`Transform`, `ProtoTransform`)
 - **[Pipeline runtime](architecture/pipeline/runtime.md)**: Executor and assembly
 - **[Graph types](architecture/graph_types.md)**: Runtime graph structures (contexts, containers, indexes)
+- **[Evolution](architecture/evolution.md)**: Typed operations on a manifest, their inverses, diffs, merges and history
+- **[Conformance profiles](architecture/profile.md)**: Rules a manifest is checked against (`graflo check`)
+- **[Graph tables layout](architecture/tables.md)**: The column contract and layout of a graph-tables store
 - **[Utilities](architecture/util.md)**: Common utility functions
 
 ## Database Operations
@@ -44,6 +47,10 @@ Database connection and management components:
 - **[Cypher helpers](db/cypher.md)** — Shared Cypher utilities ([escape](db/cypher/escape.md), [relationship MERGE](db/cypher/rel_merge.md))
 - **[FalkorDB](db/falkordb.md)**:
   - [Connection](db/falkordb/conn.md): FalkorDB-specific connection implementation
+- **[Memgraph](db/memgraph.md)**:
+  - [Connection](db/memgraph/conn.md): Memgraph-specific connection implementation
+- **[Grafeo](db/grafeo.md)**:
+  - [Connection](db/grafeo/conn.md): Grafeo connection, an embedded database in the Python process
 - **[TigerGraph](db/tigergraph.md)**:
   - [Connection](db/tigergraph/conn.md): TigerGraph-specific connection implementation with REST++ API and GSQL support
 - **[NebulaGraph](db/nebula.md)**:
@@ -81,6 +88,8 @@ Main graflo functionality:
 - **[Caster](hq/caster.md)**: Main data ingestion and transformation engine
 - **[Ingestion parameters](hq/ingestion_parameters.md)**: `IngestionParams`, row-error policy types, and batch cast results (`CastBatchResult`, …) — see also the **[Parallelism](../concepts/ingestion/parallelism.md)** concept page for how the concurrency knobs interact
 - **[Data Sources](data_source/index.md)**: Data source abstraction layer (files, APIs, SQL, Kafka, in-memory)
+- **[Graph tables](hq/tables.md)**: Versioned Parquet graph tables: export, diff, apply and load
+- **[Linking](link.md)**: Linking records to stored vertices over the key contract
 - **[Ontology](onto.md)**: Core data types and enums
 
 ## Utilities

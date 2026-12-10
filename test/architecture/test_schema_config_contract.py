@@ -31,11 +31,21 @@ def test_manifest_requires_at_least_one_block():
 def test_manifest_accepts_nested_schema_and_ingestion():
     cfg = {
         "schema": {"metadata": {"name": "kg"}, "core_schema": _minimal_graph()},
-        "ingestion_model": {"resources": []},
+        "ingestion_model": {
+            "resources": [{"name": "r", "pipeline": [{"vertex": "person"}]}]
+        },
     }
     manifest = GraphManifest.from_config(cfg)
     assert manifest.graph_schema is not None
     assert manifest.ingestion_model is not None
+
+
+def test_an_ingestion_block_holding_nothing_loads_as_no_block():
+    cfg = {
+        "schema": {"metadata": {"name": "kg"}, "core_schema": _minimal_graph()},
+        "ingestion_model": {"resources": [], "transforms": []},
+    }
+    assert GraphManifest.from_config(cfg).ingestion_model is None
 
 
 def test_manifest_accepts_ingestion_transform_list():
@@ -145,4 +155,34 @@ def test_edge_actor_requires_source():
                 "type": "edge",
                 "to": "institution",
             }
+        )
+
+
+def test_edge_step_properties_and_weights_load_as_models():
+    step = EdgeActorConfig.model_validate(
+        {
+            "type": "edge",
+            "from": "person",
+            "to": "team",
+            "properties": ["since", {"name": "role", "type": "STRING"}],
+            "vertex_weights": [{"name": "person", "fields": ["id"]}],
+        }
+    )
+    assert [p.name for p in step.properties] == ["since", "role"]
+    assert step.vertex_weights[0].fields == ["id"]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"properties": [{"type": "STRING"}]},
+        {"properties": [{"name": "since", "kind": "date"}]},
+        {"vertex_weights": [{"name": "person", "feilds": ["id"]}]},
+    ],
+    ids=["property without name", "unknown property key", "unknown weight key"],
+)
+def test_a_malformed_edge_step_entry_is_refused_at_load(bad: dict):
+    with pytest.raises(ValueError):
+        EdgeActorConfig.model_validate(
+            {"type": "edge", "from": "person", "to": "team", **bad}
         )

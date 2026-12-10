@@ -20,6 +20,7 @@ from graflo.architecture.graph_types import GraphContainer
 from graflo.architecture.onto_sample import DEFAULT_MAX_DOCS, SourceSample
 from graflo.architecture.onto_sql import SchemaIntrospectionResult
 from graflo.architecture.schema import GraFloOutput, Schema
+from graflo.connections.abilities import ConnectionAbility
 from graflo.connections.onto import DBConfig, PostgresConfig, SparqlEndpointConfig
 from graflo.connections.provider import (
     ConnectionProvider,
@@ -81,7 +82,7 @@ def ensure_graph_target_namespace(
     target_db_config: DBConfig,
     graph_target_namespace: str | None,
 ) -> None:
-    if not target_db_config.can_be_target():
+    if ConnectionAbility.WRITE_GRAPH not in target_db_config.abilities:
         return
     if not _graph_target_namespace_unset(target_db_config):
         return
@@ -105,10 +106,11 @@ class GraphEngine:
     and data ingestion, providing a unified interface for working with graph databases.
 
     The typical workflow is:
-    1. infer_schema() - Infer schema from source database (if possible)
-    2. create_bindings() - Create bindings mapping resources to data sources (if possible)
+    1. infer_manifest() - Infer a manifest from a PostgreSQL source (or
+       infer_schema_from_rdf() / infer_schema_from_graph() for other sources)
+    2. create_bindings() - Create bindings mapping resources to data sources
     3. create_target_namespace() / define_schema() - Ensure namespace (optional) and define schema
-    4. ingest() - Ingest data into the target database
+    4. ingest() - Ingest data into the target database (define_and_ingest() does 3 and 4)
 
     Attributes:
         target_db_flavor: Target database flavor for schema sanitization
@@ -179,6 +181,7 @@ class GraphEngine:
         resources: list[str] | None = None,
         max_docs: int = DEFAULT_MAX_DOCS,
         source_name: str = "bindings",
+        manifest: GraphManifest | None = None,
     ) -> "SourceSample":
         """Sample documents from every resource *bindings* wire up.
 
@@ -195,6 +198,9 @@ class GraphEngine:
             resources: Restrict sampling to these resource names.
             max_docs: Cap on documents fetched per resource.
             source_name: The logical source name recorded on the sample.
+            manifest: The manifest that ingests these resources, when there
+                is one; a table sample then reads only the rows ingestion
+                reads, its routers' condition included.
 
         Returns:
             SourceSample: Per-resource samples with connector provenance.
@@ -206,6 +212,7 @@ class GraphEngine:
             connection_provider=connection_provider,
             resources=resources,
             source_name=source_name,
+            manifest=manifest,
         )
 
     def infer_manifest(
@@ -803,7 +810,7 @@ class GraphEngine:
             target_db_config: The database to remove them from.
             schema: The schema the graph was written with.
             vertex: Logical vertex type name.
-            key_docs: One document per vertex, carrying its identity fields
+            key_docs: One document per vertex, carrying its identity properties
                 under logical names. A document missing one removes nothing.
 
         Raises:
@@ -827,7 +834,7 @@ class GraphEngine:
             schema: The schema the graph was written with.
             edge_id: Logical ``(source, target, relation)`` of a declared edge.
             endpoints: ``(source, target)`` documents carrying each vertex's
-                identity fields under logical names.
+                identity properties under logical names.
 
         Raises:
             ValueError: If the target does not support deleting edges, or the
@@ -902,7 +909,7 @@ class GraphEngine:
     ) -> None:
         """Migrate schema and data from one graph-capable database to another.
 
-        Reserved fields (an access label, a sync hash) are copied as stored on
+        Reserved properties (an access label, a sync hash) are copied as stored on
         each element, never stamped anew, and stay reserved on the target.
 
         Args:
@@ -985,9 +992,9 @@ class GraphEngine:
 
 
 def _refuse_unflagged_reserved(schema: Schema) -> None:
-    """Refuse an introspected schema with an aspect's reserved field unmarked.
+    """Refuse an introspected schema with an aspect's reserved property unmarked.
 
-    Sampling sees a reserved field as an ordinary property; migrated as one, it
+    Sampling sees a reserved property as an ordinary property; migrated as one, it
     would become readable and settable on the target while a read guard still
     trusts it.
 

@@ -36,12 +36,16 @@ class CastSpec(BaseModel):
     allowed_vertex_names: list[str] | None = None
     target_db_flavor: str | None = None
     mint_assigned: bool = True
+    stage: dict[str, Any] | None = None
+    """A stager's :meth:`~graflo.hq.bulk.stage.Stager.spec`: the worker stages
+    each chunk it casts and sends back no vertices or edges."""
 
 
 # One chunk's outcome as a plain tuple:
 # (vertices, edges, linear, transform_failures, errors, attached) where
 #   vertices/edges/linear/attached are the chunk's *pre-folded, pre-filtered*
-#   GraphContainer fields (the parent only concatenates chunks, in order);
+#   GraphContainer fields (the parent only concatenates chunks, in order), all
+#   empty when the worker staged the chunk itself;
 #   transform_failures is [(local_doc_index, [TransformCastFailure, ...]), ...];
 #   errors is [(local_doc_index, (exception_type, message, traceback)), ...].
 #
@@ -63,6 +67,8 @@ WorkerChunkResult = tuple[
 # Set once per worker by `init_worker`. Building it costs schema resolution and actor
 # tree construction, so it must happen at worker start, not once per chunk.
 _RUNTIME: Any = None
+# Set with it when the spec stages: a ``Stager`` writing into the run's directory.
+_STAGER: Any = None
 
 
 def _build_runtime(spec: CastSpec) -> Any:
@@ -103,16 +109,26 @@ def init_worker(spec: CastSpec) -> None:
     The runtime is held per process so it is built once, not once per chunk — and so
     the spec never has to travel again. Only documents cross after this.
     """
-    global _RUNTIME
+    global _RUNTIME, _STAGER
     _RUNTIME = _build_runtime(spec)
+    if spec.stage is not None:
+        from graflo.hq.bulk.stage import Stager
+
+        _STAGER = Stager.from_spec(spec.stage)
 
 
 def cast_chunk(
     docs: list[dict[str, Any]],
     post_filter_vertex_names: list[str] | None,
     drop_empty_identity: bool,
+    stage_seq: tuple[int, int, int, int] | None = None,
 ) -> WorkerChunkResult:
     """Cast a contiguous slice of documents in this worker, in order, and fold.
+
+    With *stage_seq* ``(resource, source, batch, part)`` the worker stages the
+    folded chunk itself, as that part, and returns no vertices or edges: the
+    staged files are ordered by their ``seq``, not by which process wrote them,
+    so the parent does no per-row work. A staging error is raised, not captured.
 
     Per-document exceptions are captured as data rather than raised: an exception
     raised here would fail the whole chunk, losing the documents around it, and not
@@ -154,6 +170,7 @@ def cast_chunk(
         entities_list,
         attached=attached_list,
         attached_by=runtime.attached_selectors,
+        linear=runtime.keeps_linear,
     )
     filter_graph_container_by_vertices_inplace(
         gc,
@@ -169,6 +186,11 @@ def cast_chunk(
             vertex_config=runtime.vertex_config,
             edge_derivation=runtime.edge_derivation,
         )
+    if stage_seq is not None:
+        if _STAGER is None:  # pragma: no cover - a staging spec builds one
+            raise RuntimeError("cast worker was not initialized with a stager")
+        _STAGER.stage(gc, stage_seq)
+        return {}, {}, [], transform_failures, errors, {}
     return gc.vertices, gc.edges, gc.linear, transform_failures, errors, gc.attached
 
 

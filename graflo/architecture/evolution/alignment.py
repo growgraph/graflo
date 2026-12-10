@@ -3,11 +3,11 @@
 A :class:`~graflo.architecture.evolution.ops.VertexEquivalence` declares the
 merged key as ordered funnel branches. A branch over properties the members
 already carry needs nothing but the funnel. A
-:class:`~graflo.architecture.evolution.ops.DerivedBranch` needs each source to
-compute its attribute, and :func:`identity_to_ops` emits only fundamental ops
+:class:`~graflo.architecture.evolution.ops.DerivedKey` needs each source to
+compute its key, and :func:`identity_to_ops` emits only fundamental ops
 for that —
 
-1. ``AddVertexPropertiesOp`` — declare the derived attributes on the class;
+1. ``AddVertexPropertiesOp`` — declare the derived keys on the class;
 2. ``AddResourceTransformsOp`` — per-resource derivation steps
    (normalization) appended to the pipelines;
 3. ``EnsureExtractedFieldsOp`` — when a producing router restricts what it
@@ -17,7 +17,7 @@ for that —
    secondary identity against that final funnel.
 
 The division of labor is deliberate: **a primary identity is a property of the
-class**, so the funnel references only canonical attributes; *how* a given
+class**, so the funnel references only canonical properties; *how* a given
 source populates them is resource knowledge and lives in that resource's
 pipeline. Derivation inputs are RAW source-doc field names — property renames
 rewrite ``vertex.from`` maps so documents keep their original keys, and
@@ -33,7 +33,7 @@ canonical name, so the union no longer knows which key was which member) to
 learn how the resource produces each member, and guards the step with
 ``when`` on the router's discriminator. A guarded step that does not fire
 writes nothing, so each member's derivation is the single writer of the
-attribute for its own documents.
+property for its own documents.
 
 A derivation that is *not* keyed by member is guarded the same way whenever a
 router produces the class: ``when`` admits the discriminator values that route
@@ -41,13 +41,13 @@ onto it — the ``type_map`` keys mapping to it, or its own name for
 pass-through — so the step runs for no other class's documents. An explicit
 ``when`` on the spec replaces that derived guard. Only a level where a plain
 ``vertex`` step also produces the class lowers unguarded; there a sibling
-class declaring a derived attribute name is refused, since the router would
+class declaring a derived key name is refused, since the router would
 hand it the derived value.
 
 A level producing the class through routers that read *different*
 discriminators — the two roles of an edge resource — hosts no derivation at
 all, keyed or not: the level's transform buffer is shared by every router at
-it, so one derived attribute cannot hold one value per role. Such a resource
+it, so one derived key cannot hold one value per role. Such a resource
 stays out of the sources and references the class instead;
 :func:`hosts_member_derivation` tells the two apart.
 """
@@ -76,6 +76,7 @@ from graflo.architecture.contract.ingestion.steps.models import (
     VertexActorConfig,
     VertexRouterActorConfig,
 )
+from graflo.architecture.contract.ingestion.steps.scope import scope_in_level
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.schema.identity_funnel import IdentityFunnel
 
@@ -86,7 +87,7 @@ from .ops import (
     AddVertexPropertiesOp,
     CanonicalizeOp,
     DerivationSpec,
-    DerivedBranch,
+    DerivedKey,
     EnsureExtractedFields,
     EnsureExtractedFieldsOp,
     FunnelIdentityTarget,
@@ -100,7 +101,7 @@ from .ops import (
     identity_branches_funnel,
 )
 
-#: Anything whose ``properties`` say which attribute names exist only
+#: Anything whose ``properties`` say which property names exist only
 #: post-rename: a declared vocabulary or the composite relabel merge applies.
 VocabularyMap = CanonicalMap | CanonicalizeOp
 
@@ -122,8 +123,8 @@ SideManifests = Mapping[str, GraphManifest]
 #: The aligned cluster's member classes per side.
 ClusterMembers = Mapping[str, Collection[str]]
 
-#: A branch that derives its attribute in the pipelines.
-SteppedBranch = DerivedBranch
+#: A branch that derives its key in the pipelines.
+SteppedBranch = DerivedKey
 
 
 class AlignmentConflictError(ValueError):
@@ -142,16 +143,16 @@ class IdentityPlan:
 
     ``branches`` are in funnel order, as :attr:`VertexEquivalence.identity`
     declares them; ``at`` is :attr:`VertexEquivalence.derive_at`;
-    ``digest_field`` is :attr:`VertexEquivalence.digest_field`; ``derive``
-    holds :attr:`VertexEquivalence.derive`, one derivation per attribute, which
+    ``digest_property`` is :attr:`VertexEquivalence.digest_property`; ``derive``
+    holds :attr:`VertexEquivalence.derive`, one derivation per key, which
     name and composite branches key on.
     """
 
     vertex: str
     branches: tuple[IdentityBranchDecl, ...]
     at: Mapping[str, list[int]] = dataclasses.field(default_factory=dict)
-    digest_field: str = "id"
-    derive: tuple[DerivedBranch, ...] = ()
+    digest_property: str = "id"
+    derive: tuple[DerivedKey, ...] = ()
 
     def __post_init__(self) -> None:
         try:
@@ -166,34 +167,31 @@ class IdentityPlan:
             ) from exc
 
     @property
-    def derived(self) -> list[DerivedBranch]:
-        """Every derived attribute: the ``derive`` entries, then derived branches."""
-        return [
-            *self.derive,
-            *(b for b in self.branches if isinstance(b, DerivedBranch)),
-        ]
+    def derived(self) -> list[DerivedKey]:
+        """Every derived key, as ``derive`` declares them."""
+        return list(self.derive)
 
     @property
     def stepped(self) -> list[SteppedBranch]:
-        """Branches whose attribute the pipelines derive."""
+        """Branches whose key the pipelines derive."""
         return list(self.derived)
 
     @property
     def raw(self) -> list[tuple[str, ...]]:
         """Branches over properties the members carry, as field tuples.
 
-        A name or composite branch over ``derive`` attributes is not one: its
+        A name or composite branch over derived keys is not one: its
         fields are derived, never all derived and properties at once.
         """
-        attributes = {d.name for d in self.derive}
+        derived = {d.name for d in self.derive}
         return [
             tuple(branch_fields(b))
             for b in self.branches
-            if isinstance(b, str | list) and branch_fields(b)[0] not in attributes
+            if branch_fields(b)[0] not in derived
         ]
 
     def derived_names(self) -> list[str]:
-        """Attributes the pipelines derive, one per derived branch."""
+        """Properties the pipelines derive, one per derived branch."""
         return [branch.name for branch in self.stepped]
 
     def funnel(self) -> IdentityFunnel:
@@ -205,12 +203,16 @@ def _specs(branch: SteppedBranch, resource: str) -> list[DerivationSpec]:
     return list(branch.specs_for(resource))
 
 
-def _canonical_rename_targets(canonical_maps: Sequence[VocabularyMap]) -> set[str]:
-    """Property names that exist only post-rename — absent from raw documents."""
-    targets: set[str] = set()
+def _canonical_rename_targets(
+    canonical_maps: Sequence[VocabularyMap],
+) -> dict[str, set[str]]:
+    """Property names that exist only post-rename, each with the raw names renamed onto it."""
+    targets: dict[str, set[str]] = {}
     for cm in canonical_maps:
         for attr_map in cm.properties.values():
-            targets.update(new for old, new in attr_map.items() if old != new)
+            for old, new in attr_map.items():
+                if old != new:
+                    targets.setdefault(new, set()).add(old)
     return targets
 
 
@@ -256,7 +258,7 @@ def _across_roles(
         "derivation across roles",
         f"resource {resource!r} produces {vertex!r} at one level through routers "
         f"reading {type_fields}; a level's transform buffer is shared by every "
-        "router at it, so one derived attribute cannot hold a different value "
+        "router at it, so one derived key cannot hold a different value "
         "per role",
         "Leave the resource out of the branch's sources — merge attaches it to "
         "the class by the members' own keys — or produce each role in its "
@@ -271,12 +273,12 @@ def hosts_member_derivation(
     *,
     at: Sequence[int] | None = None,
 ) -> bool:
-    """Whether *resource* can derive an attribute for the records that become *member*.
+    """Whether *resource* can derive a property for the records that become *member*.
 
     ``False`` when the level producing *member* — *at*, or the one level that
     does — produces it through routers reading more than one discriminator:
     the level's transform buffer is shared by every router at it, so one
-    derived attribute cannot hold a different value per role, and a source
+    derived key cannot hold a different value per role, and a source
     naming the resource, keyed or not, is refused. Merge gives such a resource
     no automatic key; it references the class by the members' own keys.
     ``True`` wherever the other validators decide — a resource or level that
@@ -507,15 +509,10 @@ def rekey_members(
                 out[resource] = entry
         return out
 
-    branches: list[IdentityBranchDecl] = []
-    for branch in plan.branches:
-        if isinstance(branch, DerivedBranch):
-            branch = branch.model_copy(update={"sources": _rekeyed(branch.sources)})
-        branches.append(branch)
     derive = tuple(
         d.model_copy(update={"sources": _rekeyed(d.sources)}) for d in plan.derive
     )
-    return dataclasses.replace(plan, branches=tuple(branches), derive=derive)
+    return dataclasses.replace(plan, derive=derive)
 
 
 def _require_sides(
@@ -609,7 +606,7 @@ def resolve_derivation_levels(
             raise _conflict(
                 "resource does not produce the class",
                 f"resource {resource!r} has no pipeline step producing {plan.vertex!r}",
-                "A derived branch computes an attribute for the documents that "
+                "A derived branch computes a property for the documents that "
                 "become this class; a resource that never produces it has "
                 "nothing to derive.",
             )
@@ -688,7 +685,7 @@ def _class_guard(steps: Sequence[ActorConfig], vertex: str) -> dict[str, Any] | 
 
 
 def _unguarded_names(plan: IdentityPlan, resource: str) -> list[str]:
-    """Attributes *resource* derives with neither a member key nor its own ``when``."""
+    """Properties *resource* derives with neither a member key nor its own ``when``."""
     return [
         branch.name
         for branch in plan.stepped
@@ -728,9 +725,9 @@ def validate_identity(
     sources; *cluster_members* are the cluster's members per side, which lets
     a member key be checked against the cluster it claims.
 
-    *member_identity* are the identity fields the class's records carry — for
+    *member_identity* are the identity properties the class's records carry — for
     a merged class, its members' own pre-merge keys under their canonical
-    names. A derived attribute named like one would overwrite that key's
+    names. A derived key named like one would overwrite that key's
     value with the derived one. It defaults to the class's current identity
     in *manifest*.
 
@@ -802,15 +799,15 @@ def validate_identity(
     current_identity = set(
         member_identity
         if member_identity is not None
-        else vertex_config.identity_fields(plan.vertex)
+        else vertex_config.identity_properties(plan.vertex)
     )
     colliding = sorted(set(plan.derived_names()) & current_identity)
     if colliding:
         raise _conflict(
             "identity collision",
-            f"derived attributes {colliding} are already identity fields of "
+            f"derived keys {colliding} are already identity properties of "
             f"{plan.vertex!r}'s records",
-            "Pick attribute names distinct from the members' own keys; a "
+            "Pick property names distinct from the members' own keys; a "
             "derivation would overwrite the key's value. To key on a member's "
             "own key, list it as a property branch.",
         )
@@ -831,14 +828,19 @@ def validate_identity(
         for resource, fields in raw_inputs.items():
             canonical_used = sorted(
                 set(fields)
-                & rename_targets - _raw_properties(resource, sides, cluster_members)
+                & set(rename_targets)
+                - _raw_properties(resource, sides, cluster_members)
             )
             if canonical_used:
+                raw = "; ".join(
+                    f"{name!r} is renamed from {sorted(rename_targets[name])}"
+                    for name in canonical_used
+                )
                 raise _conflict(
                     "canonical name as derivation input",
                     f"resource {resource!r} derivations read {canonical_used}, "
                     "which are canonical rename targets — documents still "
-                    "carry the RAW source field names",
+                    f"carry the raw source field names ({raw})",
                     "Use the raw field names the source documents actually "
                     "carry (property renames rewrite vertex.from maps, not "
                     "transform inputs).",
@@ -870,7 +872,7 @@ def validate_identity(
     if not plan.raw:
         logger.warning(
             "identity for %r has no property branch: records deriving none of "
-            "its attributes complete no funnel branch and are dropped; "
+            "its properties complete no funnel branch and are dropped; "
             "`fallback: own_key` keys them on their own key",
             plan.vertex,
         )
@@ -924,7 +926,7 @@ def uncovered_producers(
     """Resources that upsert the class but can complete none of its key, sorted.
 
     Every record of the class keys on the funnel over the plan's branches. A
-    resource no derived branch names derives none of their attributes, so
+    resource no derived branch names derives none of their properties, so
     each record it upserts completes no branch and is dropped -- the whole
     resource, and every edge it emits to the class -- unless it completes a
     property branch. *completes_property_branch* answers that per resource
@@ -982,7 +984,7 @@ def _check_derivation_signatures(plan: IdentityPlan) -> None:
     """Refuse a derivation whose function cannot take its inputs and parameters.
 
     The call is ``foo(*input, **params)``. One that cannot bind fails for
-    every document at ingestion, the attribute is never derived, and every
+    every document at ingestion, the property is never derived, and every
     record falls through to a lower funnel branch or is dropped — with nothing
     at merge time to say so. Binding against the signature here turns that
     into a refusal naming the call.
@@ -1018,7 +1020,7 @@ def _check_derivation_signatures(plan: IdentityPlan) -> None:
                         "`normalized_key` (the default) takes one, "
                         "`gated_normalized_key` a gate and a value. A key "
                         "over several columns derives each part as its own "
-                        "attribute in `derive` and lists them as one "
+                        "property in `derive` and lists them as one "
                         "composite branch.",
                     ) from exc
 
@@ -1030,7 +1032,7 @@ def _check_sibling_classes(
     resource: str,
     into_names: list[str],
 ) -> None:
-    """Refuse a derived attribute name another routed class also declares.
+    """Refuse a derived key name another routed class also declares.
 
     Only for a derivation that lowers unguarded — the level also produces the
     class through a plain ``vertex`` step, or its routers read different
@@ -1055,12 +1057,12 @@ def _check_sibling_classes(
         shared = sorted(set(into_names) & set(vertex_config.property_names(sibling)))
         if shared:
             raise _conflict(
-                "canonical attribute claimed by a sibling class",
+                "canonical property claimed by a sibling class",
                 f"resource {resource!r} routes to {sibling!r} at the same level "
                 f"as {plan.vertex!r}, and {sibling!r} declares {shared}",
                 f"A router passes one observation to whichever class it picks, "
                 f"so {sibling!r} would absorb the derived value. Rename the "
-                f"derived attribute, or the property on {sibling!r}.",
+                f"derived key, or the property on {sibling!r}.",
             )
 
 
@@ -1104,7 +1106,7 @@ def _warn_on_partial_member_coverage(
 ) -> None:
     """Flag a member the resource produces that no keyed derivation covers.
 
-    Its records derive nothing for that attribute and key on whatever lower
+    Its records derive nothing for that property and key on whatever lower
     funnel branch they complete — possibly intended, never silent.
     """
     side, manifest = _side_of(resource, sides)
@@ -1218,7 +1220,7 @@ def identity_to_ops(
             ops.append(ensure)
 
     # One property branch is a natural key; anything else is a funnel, because
-    # a derived attribute is never guaranteed present and include_branch_id
+    # a derived key is never guaranteed present and include_branch_id
     # keeps branches over equal values apart.
     if len(plan.branches) == 1 and not plan.stepped:
         target: FunnelIdentityTarget | NaturalIdentityTarget = NaturalIdentityTarget(
@@ -1226,7 +1228,7 @@ def identity_to_ops(
         )
     else:
         target = FunnelIdentityTarget(
-            funnel=plan.funnel(), digest_field=plan.digest_field
+            funnel=plan.funnel(), digest_property=plan.digest_property
         )
     ops.append(
         ReplaceIdentityOp(
@@ -1274,9 +1276,9 @@ def _branch_steps(
     productions: MemberProductions,
     class_guard: dict[str, Any] | None,
 ) -> list[TransformActorConfig]:
-    """The steps *resource* derives *branch*'s attribute with, in order.
+    """The steps *resource* derives *branch*'s property with, in order.
 
-    One step per spec, each the single writer of the attribute for the
+    One step per spec, each the single writer of the property for the
     documents its guard admits: a guarded step that does not fire writes
     nothing, so nothing clobbers behind a ``vertex_router`` (which merges the
     transform buffer into one observation dict, where a later ``None`` would
@@ -1314,20 +1316,24 @@ def _ensure_extracted_fields_op(
     levels: dict[str, list[int]],
     into_names: list[str],
 ) -> EnsureExtractedFieldsOp | None:
-    """Widen restrictive routers so the derived attributes reach the class.
+    """Widen restrictive routers so the derived keys reach the class.
 
     Only routers need this. A router's child ``VertexActor`` runs at a
-    ``LocationIndex`` whose transform buffer is empty, so derived attributes
+    ``LocationIndex`` whose transform buffer is empty, so derived keys
     arrive through the merged observation — subject to ``keep_fields`` and
     ``extraction_scope``. A plain ``vertex`` step reads the buffer directly and
     is unaffected, so it gets no entry.
     """
     additions: dict[str, list[EnsureExtractedFields]] = {}
+    schema = manifest.graph_schema
+    vertex_config = schema.core_schema.vertex_config if schema is not None else None
     for resource, path in sorted(levels.items()):
+        level = pipeline_level(_resource_pipelines(manifest).get(resource, []), path)
         for step in _producing_steps(manifest, resource, path, plan.vertex):
             if not isinstance(step, VertexRouterActorConfig):
                 continue
-            if step.keep_fields is None and step.extraction_scope != "mapped_only":
+            scope = scope_in_level(step, level, vertex_config, plan.vertex)
+            if step.keep_fields is None and scope != "mapped_only":
                 continue
             additions.setdefault(resource, []).append(
                 EnsureExtractedFields(

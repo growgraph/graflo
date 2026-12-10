@@ -54,15 +54,15 @@ class Weight(ABCFields):
 
     map: dict = Field(
         default_factory=dict,
-        description="Mapping of field values to weight values for vertex-based edge attributes.",
+        description="Mapping of field values to weight values for vertex-based edge properties.",
     )
     filter: dict = Field(
         default_factory=dict,
         description="Filter conditions applied when resolving vertex-based weights.",
     )
 
-    def edge_fields(self, identity: Sequence[str]) -> dict[str, str]:
-        """Each edge field this weight writes, to the vertex field it copies.
+    def edge_properties(self, identity: Sequence[str]) -> dict[str, str]:
+        """Each edge property this weight writes, to the vertex property it copies.
 
         ``fields`` write under :meth:`cfield`, then ``map`` under its values;
         with neither, the vertex's *identity* fields write as ``<vertex>.<field>``.

@@ -155,6 +155,9 @@ class _FakeConn:
     def rollback(self) -> None:
         return None
 
+    def get_transaction_status(self) -> int:
+        return 0  # idle
+
 
 class _Target(PostgresTargetWriteMixin):
     """Minimal harness exposing only what `delete_graph_structure` touches."""
@@ -238,8 +241,23 @@ def test_each_dropped_table_is_committed_on_its_own() -> None:
 
 
 def test_a_list_of_ints_is_stored_as_64_bit_integers() -> None:
-    from graflo.architecture.schema.vertex import Field
-    from graflo.db.postgres.target_write import _pg_column_type_for_field
+    from graflo.architecture.schema.vertex import Property
+    from graflo.db.postgres.target_write import _pg_column_type_for_property
 
-    zones = Field(name="access_zones", type="LIST", item_type="INT", reserved=True)
-    assert _pg_column_type_for_field(zones) == "BIGINT[]"
+    zones = Property(name="access_zones", type="LIST", item_type="INT", reserved=True)
+    assert _pg_column_type_for_property(zones) == "BIGINT[]"
+
+
+def test_rows_whose_keys_one_text_column_holds_alike_fuse() -> None:
+    from graflo.db.postgres.target_write import _fuse_on_key
+
+    rows = [
+        {"k": True, "a": 1},
+        {"k": "true", "b": 2},
+        {"k": 1, "c": 3},
+        {"k": "1", "d": 4},
+    ]
+    assert _fuse_on_key(rows, ["k"], "t") == [
+        {"k": "true", "a": 1, "b": 2},
+        {"k": "1", "c": 3, "d": 4},
+    ]

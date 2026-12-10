@@ -37,7 +37,7 @@ def _vertex(manifest: GraphManifest, name: str) -> Vertex:
 
 
 class TestRenamePropagation:
-    """`RenameVertexPropertiesOp` must rewrite every identity field-set."""
+    """`RenameVertexPropertiesOp` must rewrite every identity property-set."""
 
     def test_hash_identity_properties_follow_the_rename(self):
         manifest = _manifest(
@@ -62,7 +62,7 @@ class TestRenamePropagation:
 
     def test_identity_funnel_fields_follow_the_rename(self):
         """Same defect class as `hash_identity_properties`: a rewriter that forgets
-        an identity field-set silently rekeys the graph."""
+        an identity property-set silently rekeys the graph."""
         manifest = _manifest(
             [
                 {

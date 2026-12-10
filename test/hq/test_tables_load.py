@@ -245,7 +245,7 @@ def test_mode_options_are_checked(tmp_path: Path) -> None:
         GraphEngine().tables(tmp_path / "empty").load(conf)
 
 
-# -- reserved fields ------------------------------------------------------------
+# -- reserved properties ------------------------------------------------------------
 
 
 ZONE = {

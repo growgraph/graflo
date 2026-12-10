@@ -10,7 +10,7 @@ from pydantic import Field as PydanticField
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.refusal import RefusalKind
 from graflo.architecture.schema.vertex import (
-    Field,
+    Property,
     Vertex,
 )
 
@@ -92,11 +92,11 @@ class RenameVertexPropertiesOp(ConfigBaseModel):
     """Rename vertex properties (and identity references) and propagate to ingestion.
 
     ``renames`` maps each vertex name to a per-vertex ``{old_field: new_field}`` map.
-    Schema-side: rewrites ``Field.name``, ``vertex.identity``, and any DB profile
+    Schema-side: rewrites ``Property.name``, ``vertex.identity``, and any DB profile
     structures that reference field names (``vertex_indexes``, ``edge_specs.indexes``).
     Ingestion-side: rewrites ``VertexActor.from`` so the doc still uses the OLD field
     name (injecting ``{new_field: old_field}`` when missing), rewrites
-    ``TransformActor.rename`` values that target a renamed vertex field, and updates
+    ``TransformActor.rename`` values that target a renamed vertex property, and updates
     ``Resource.extra_weights`` / ``edge.vertex_weights`` (:class:`~graflo.architecture.graph_types.Weight`
     ``fields``, ``map``, and ``filter`` keys that address vertex observation columns).
     """
@@ -105,7 +105,7 @@ class RenameVertexPropertiesOp(ConfigBaseModel):
     renames: dict[str, dict[str, str]] = PydanticField(
         ...,
         description=(
-            "Per-vertex field rename map: ``{vertex_name: {old_field: new_field}}``."
+            "Per-vertex property rename map: ``{vertex_name: {old_field: new_field}}``."
         ),
         min_length=1,
     )
@@ -126,7 +126,7 @@ class RemoveVertexPropertiesOp(ConfigBaseModel):
     removals: dict[str, list[str]] = PydanticField(
         ...,
         description=(
-            "Per-vertex field removal map: ``{vertex_name: [field_name, ...]}``."
+            "Per-vertex property removal map: ``{vertex_name: [field_name, ...]}``."
         ),
         min_length=1,
     )
@@ -135,7 +135,7 @@ class RemoveVertexPropertiesOp(ConfigBaseModel):
 class AddVertexPropertiesOp(ConfigBaseModel):
     """Add vertex properties to existing logical vertex types.
 
-    An entry may be a bare name or a full :class:`~graflo.architecture.schema.vertex.Field`.
+    An entry may be a bare name or a full :class:`~graflo.architecture.schema.vertex.Property`.
     Bare names were the original shape and still mean what they meant -- an
     untyped property -- but they cannot express a property that arrives with a
     type and a grounding, which is what any op stream that adds a *measured* or
@@ -143,10 +143,10 @@ class AddVertexPropertiesOp(ConfigBaseModel):
     """
 
     op: Literal["add_vertex_properties"] = "add_vertex_properties"
-    additions: dict[str, list[str | Field]] = PydanticField(
+    additions: dict[str, list[str | Property]] = PydanticField(
         ...,
         description=(
-            "Per-vertex property additions: ``{vertex_name: [field_name | Field, ...]}``."
+            "Per-vertex property additions: ``{vertex_name: [field_name | Property, ...]}``."
         ),
         min_length=1,
     )

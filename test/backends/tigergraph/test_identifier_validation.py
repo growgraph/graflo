@@ -13,7 +13,12 @@ from graflo.architecture.schema import Schema
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.db_aware import EdgeConfigDBAware, VertexConfigDBAware
 from graflo.architecture.schema.edge import Edge, EdgeConfig
-from graflo.architecture.schema.vertex import Field, FieldType, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertyType,
+    Vertex,
+    VertexConfig,
+)
 from graflo.db.tigergraph.conn import (
     TigerGraphConnection,
     _load_tigergraph_identifier_rules,
@@ -77,8 +82,8 @@ def test_validate_vertex_properties_helper() -> None:
     vertex = Vertex(
         name="v",
         properties=[
-            Field(name="id", type=FieldType.STRING),
-            Field(name="FROM", type=FieldType.STRING),
+            Property(name="id", type=PropertyType.STRING),
+            Property(name="FROM", type=PropertyType.STRING),
         ],
         identity=["id"],
     )
@@ -90,7 +95,7 @@ def test_validate_edge_property_names_helper() -> None:
     conn = TigerGraphConnection.__new__(TigerGraphConnection)
     vertex = Vertex(
         name="a",
-        properties=[Field(name="id", type=FieldType.STRING)],
+        properties=[Property(name="id", type=PropertyType.STRING)],
         identity=["id"],
     )
     vc = VertexConfig(vertices=[vertex])
@@ -100,7 +105,7 @@ def test_validate_edge_property_names_helper() -> None:
         source="a",
         target="a",
         relation="knows",
-        properties=[Field(name="FLOAT", type=FieldType.STRING)],
+        properties=[Property(name="FLOAT", type=PropertyType.STRING)],
     )
     ec = EdgeConfig(edges=[edge])
     edge.finish_init(vertex_config=vc)

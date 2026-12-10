@@ -137,10 +137,12 @@ def test_edges_are_imported_with_their_key_and_endpoints() -> None:
 
 class _Capture:
     def __init__(self) -> None:
-        self.queries: list[str] = []
+        self.queries: list[tuple[str, dict[str, Any]]] = []
 
-    def execute(self, query: str, **kwargs: Any) -> None:
-        self.queries.append(query)
+    def execute(
+        self, query: str, bind_vars: dict[str, Any] | None = None, **kwargs: Any
+    ) -> None:
+        self.queries.append((query, bind_vars or {}))
 
 
 def test_upsert_and_bulk_write_the_same_keys() -> None:
@@ -163,11 +165,11 @@ def test_upsert_and_bulk_write_the_same_keys() -> None:
         collection_name="Person_City_edges",
         uniq_weight_fields=["role"],
     )
-    vertex_query, edge_query = capture.queries
-    upserted = json.loads(vertex_query.split("FOR doc in ", 1)[1].split("\n", 1)[0])
-    upserted_edges = json.loads(
-        edge_query.split("FOR doc IN ", 1)[1].split(" INSERT", 1)[0]
-    )
+    (vertex_query, vertex_vars), (edge_query, edge_vars) = capture.queries
+    upserted = vertex_vars["docs"]
+    upserted_edges = edge_vars["docs"]
+    # The data is bound, never written into the query text.
+    assert "FOR doc IN @docs" in vertex_query and "FOR doc IN @docs" in edge_query
     db = _Database()
     conn = _connection(db)
     conn.bulk_write_vertices(manifest().require_schema(), VERTICES)

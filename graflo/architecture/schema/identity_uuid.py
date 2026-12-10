@@ -9,11 +9,11 @@ from uuid import UUID, uuid4, uuid5
 
 from graflo.architecture.graph_types.transform import VertexRep
 from graflo.architecture.schema.vertex import (
-    FieldType,
+    PropertyType,
     Vertex,
     VertexConfig,
-    field_type_value,
-    is_list_field_type,
+    is_list_property_type,
+    property_type_value,
 )
 
 UUID_PATTERN = re.compile(
@@ -62,13 +62,13 @@ def ensure_assigned_uuid(doc: dict[str, Any], field: str, *, mint: bool = True) 
     if _identity_value_is_empty(current):
         if not mint:
             raise ValueError(
-                f"assigned identity field '{field}' is empty, and this run "
+                f"assigned identity property '{field}' is empty, and this run "
                 "does not mint UUIDs: the source must give one"
             )
         doc[field] = str(uuid4())
         return
     doc[field] = validate_uuid_value(
-        current, context=f"assigned identity field '{field}'"
+        current, context=f"assigned identity property '{field}'"
     )
 
 
@@ -90,8 +90,8 @@ def ensure_assigned_uuids_in_acc_vertex(
     for vname, by_loc in acc_vertex.items():
         if not by_loc or not vertex_config.is_assigned(vname):
             continue
-        identity_fields = vertex_config.identity_fields(vname)
-        preferred = identity_fields[0] if identity_fields else "id"
+        identity_properties = vertex_config.identity_properties(vname)
+        preferred = identity_properties[0] if identity_properties else "id"
         for reps in by_loc.values():
             for rep in reps:
                 if isinstance(rep, VertexRep) and rep.find is not None:
@@ -116,22 +116,22 @@ def ensure_assigned_uuids_on_docs(
         ensure_assigned_uuid(doc, preferred_field)
 
 
-def validate_uuid_typed_identity_fields(
+def validate_uuid_typed_identity_properties(
     doc: dict[str, Any],
     vertex: Vertex,
 ) -> None:
-    """Validate present values on UUID-typed identity fields; do not invent."""
+    """Validate present values on UUID-typed identity properties; do not invent."""
     prop_by_name = {f.name: f for f in vertex.properties}
     for name in vertex.identity:
         field = prop_by_name.get(name)
-        if field is None or is_list_field_type(field.type):
+        if field is None or is_list_property_type(field.type):
             continue
-        if field_type_value(field.type) != FieldType.UUID.value:
+        if property_type_value(field.type) != PropertyType.UUID.value:
             continue
         current = doc.get(name)
         if _identity_value_is_empty(current):
             continue
         doc[name] = validate_uuid_value(
             current,
-            context=f"vertex '{vertex.name}' identity field '{name}'",
+            context=f"vertex '{vertex.name}' identity property '{name}'",
         )

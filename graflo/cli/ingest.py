@@ -26,6 +26,7 @@ import click
 from graflo.architecture.contract.bindings import Bindings
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.cli.io import load_document
+from graflo.connections.abilities import ConnectionAbility
 from graflo.connections.onto import DBConfig
 from graflo.data_source.factory import DataSourceFactory
 from graflo.data_source.registry import DataSourceRegistry
@@ -199,10 +200,10 @@ def ingest(
     if db_config_path is None:
         raise click.UsageError("--db-config-path is required")
     conn_conf = DBConfig.from_dict(load_document(db_config_path))
-    if not conn_conf.can_be_target():
+    if ConnectionAbility.WRITE_GRAPH not in conn_conf.abilities:
         raise click.UsageError(
             f"--db-config-path names a {conn_conf.connection_type.value} "
-            "connection, which cannot be a target."
+            "connection, which cannot be a target: it does not declare write_graph."
         )
 
     if resource_connector_config_path is not None:

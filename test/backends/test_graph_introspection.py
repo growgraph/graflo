@@ -8,18 +8,18 @@ from graflo.db.graph_introspection import (
     GraphIntrospectionResult,
     GraphSchemaInferencer,
     GraphVertexIntrospection,
-    infer_identity_fields,
+    infer_identity_properties,
     strip_internal_properties,
 )
 from graflo.onto import DBType
 
 
 def test_infer_identity_fields_prefers_id() -> None:
-    assert infer_identity_fields(["name", "id", "email"]) == ["id"]
+    assert infer_identity_properties(["name", "id", "email"]) == ["id"]
 
 
 def test_infer_identity_fields_fallback_first_property() -> None:
-    assert infer_identity_fields(["name", "email"]) == ["name"]
+    assert infer_identity_properties(["name", "email"]) == ["name"]
 
 
 def test_strip_internal_properties() -> None:

@@ -9,7 +9,7 @@ from pydantic import model_validator
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.schema.edge import SuperProperty
-from graflo.architecture.schema.semantics import FieldSemantics, Semantics
+from graflo.architecture.schema.semantics import PropertySemantics, Semantics
 from graflo.architecture.schema.vertex import SuperClass
 
 from .edges import EdgeSelector, _validate_unique_edge_selectors
@@ -157,7 +157,7 @@ class SetEdgeSemanticsOp(ConfigBaseModel):
         default=None,
         description=(
             "Grounding applied to every selected edge; ``None`` clears it. Not "
-            "``FieldSemantics``: a unit on an edge is meaningless, and the model "
+            "``PropertySemantics``: a unit on an edge is meaningless, and the model "
             "split is what makes ``unit:`` here a validation error."
         ),
     )
@@ -168,12 +168,12 @@ class SetEdgeSemanticsOp(ConfigBaseModel):
         return self
 
 
-class FieldSemanticsTarget(ConfigBaseModel):
+class PropertySemanticsTarget(ConfigBaseModel):
     """One property of one vertex, and the grounding to put on it."""
 
     vertex: str = PydanticField(..., description="Vertex type name.")
     field: str = PydanticField(..., description="Property name on that vertex.")
-    semantics: FieldSemantics | None = PydanticField(
+    semantics: PropertySemantics | None = PydanticField(
         default=None,
         description="Grounding for the property; ``None`` clears it.",
     )
@@ -182,10 +182,10 @@ class FieldSemanticsTarget(ConfigBaseModel):
         return ("vertex", self.vertex, self.field)
 
 
-class EdgeFieldSemanticsTarget(ConfigBaseModel):
+class EdgePropertySemanticsTarget(ConfigBaseModel):
     """One property of one edge triple, and the grounding to put on it.
 
-    Edge properties carry the same ``FieldSemantics`` as vertex properties --
+    Edge properties carry the same ``PropertySemantics`` as vertex properties --
     a ``since`` on an edge has a unit as much as a ``temperature`` on a vertex
     does -- but until this target existed no op could reach them.
     """
@@ -197,7 +197,7 @@ class EdgeFieldSemanticsTarget(ConfigBaseModel):
         description="Relation name; ``None`` matches the edge with no relation set.",
     )
     field: str = PydanticField(..., description="Property name on that edge.")
-    semantics: FieldSemantics | None = PydanticField(
+    semantics: PropertySemantics | None = PydanticField(
         default=None,
         description="Grounding for the property; ``None`` clears it.",
     )
@@ -209,10 +209,10 @@ class EdgeFieldSemanticsTarget(ConfigBaseModel):
         return ("edge", self.source, self.target, self.relation, self.field)
 
 
-class SetFieldSemanticsOp(ConfigBaseModel):
+class SetPropertySemanticsOp(ConfigBaseModel):
     """Ground vertex and edge properties, including their unit of measure.
 
-    Takes :class:`~graflo.architecture.schema.semantics.FieldSemantics` rather
+    Takes :class:`~graflo.architecture.schema.semantics.PropertySemantics` rather
     than :class:`~graflo.architecture.schema.semantics.Semantics`, which is the
     entire reason this is a third op rather than a mode of the vertex one: only
     a property may carry ``unit``, and the two models are kept apart so that
@@ -222,19 +222,84 @@ class SetFieldSemanticsOp(ConfigBaseModel):
     edge property (``source`` / ``target`` / ``relation`` + ``field``).
     """
 
-    op: Literal["set_field_semantics"] = "set_field_semantics"
-    targets: list[FieldSemanticsTarget | EdgeFieldSemanticsTarget] = PydanticField(
-        ...,
-        description="Properties whose grounding changes.",
-        min_length=1,
+    op: Literal["set_property_semantics"] = "set_property_semantics"
+    targets: list[PropertySemanticsTarget | EdgePropertySemanticsTarget] = (
+        PydanticField(
+            ...,
+            description="Properties whose grounding changes.",
+            min_length=1,
+        )
     )
 
     @model_validator(mode="after")
-    def _validate_unique_targets(self) -> SetFieldSemanticsOp:
+    def _validate_unique_targets(self) -> SetPropertySemanticsOp:
         keys = [t.key() for t in self.targets]
         if len(keys) != len(set(keys)):
             raise ValueError(
-                "set_field_semantics targets must be unique by (vertex, field) or "
+                "set_property_semantics targets must be unique by (vertex, field) or "
+                "(source, target, relation, field)"
+            )
+        return self
+
+
+class PropertyDescriptionTarget(ConfigBaseModel):
+    """One property of one vertex, and the description to put on it."""
+
+    vertex: str = PydanticField(..., description="Vertex type name.")
+    field: str = PydanticField(..., description="Property name on that vertex.")
+    description: str | None = PydanticField(
+        default=None, description="The description; ``None`` clears it."
+    )
+
+    def key(self) -> tuple[Any, ...]:
+        return ("vertex", self.vertex, self.field)
+
+
+class EdgePropertyDescriptionTarget(ConfigBaseModel):
+    """One property of one edge triple, and the description to put on it."""
+
+    source: str = PydanticField(..., description="Source vertex type name.")
+    target: str = PydanticField(..., description="Target vertex type name.")
+    relation: str | None = PydanticField(
+        default=None,
+        description="Relation name; ``None`` matches the edge with no relation set.",
+    )
+    field: str = PydanticField(..., description="Property name on that edge.")
+    description: str | None = PydanticField(
+        default=None, description="The description; ``None`` clears it."
+    )
+
+    def edge_id(self) -> tuple[str, str, str | None]:
+        return self.source, self.target, self.relation
+
+    def key(self) -> tuple[Any, ...]:
+        return ("edge", self.source, self.target, self.relation, self.field)
+
+
+class SetPropertyDescriptionsOp(ConfigBaseModel):
+    """Set or clear the human-readable description of vertex and edge properties.
+
+    The property counterpart of the type and edge description ops; never
+    consulted at execution time. A target names either a vertex property
+    (``vertex`` + ``field``) or an edge property (``source`` / ``target`` /
+    ``relation`` + ``field``).
+    """
+
+    op: Literal["set_property_descriptions"] = "set_property_descriptions"
+    targets: list[PropertyDescriptionTarget | EdgePropertyDescriptionTarget] = (
+        PydanticField(
+            ...,
+            description="Properties whose description changes, each with its text.",
+            min_length=1,
+        )
+    )
+
+    @model_validator(mode="after")
+    def _validate_unique_targets(self) -> SetPropertyDescriptionsOp:
+        keys = [t.key() for t in self.targets]
+        if len(keys) != len(set(keys)):
+            raise ValueError(
+                "set_property_descriptions targets must be unique by (vertex, field) or "
                 "(source, target, relation, field)"
             )
         return self

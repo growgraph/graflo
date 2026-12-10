@@ -166,7 +166,7 @@ def _list_schema(item_type: str | None, *, on_edge: bool = False) -> Schema:
 class TestListItemTypeIsVisible:
     """A LIST whose element type changed.
 
-    ``_field_map`` keyed on ``type`` alone, so ``LIST<STRING>`` -> ``LIST<INT>``
+    ``_property_map`` keyed on ``type`` alone, so ``LIST<STRING>`` -> ``LIST<INT>``
     produced no operation at all: the migration plan came back empty for a
     change that rewrites every stored value.
     """

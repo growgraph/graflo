@@ -122,7 +122,7 @@ class GraphTablesConnection(Connection):
     #: Guards are evaluated with the filters, on every document and edge row read.
     supports_read_guard = True
     supports_union_merge = True
-    #: A field the write leaves out of ``union_fields`` replaces the folded
+    #: A field the write leaves out of ``union_properties`` replaces the folded
     #: members, from that write on.
     supports_union_replace = True
     supports_membership_read = True
@@ -247,9 +247,6 @@ class GraphTablesConnection(Connection):
         if root.exists():
             shutil.rmtree(root)
 
-    def execute(self, query: str | Any, **kwargs: Any) -> Any:
-        raise NotImplementedError("a graph-tables store takes no ad-hoc queries")
-
     def define_schema(self, schema: Schema) -> None:
         self.apply_target_schema(schema, recreate=True)
 
@@ -326,7 +323,7 @@ class GraphTablesConnection(Connection):
             return
         self._run().stage(
             GraphContainer(vertices={class_name: list(docs)}),
-            unioned={class_name: tuple(kwargs.get("union_fields") or ())},
+            unioned={class_name: tuple(kwargs.get("union_properties") or ())},
         )
 
     def insert_edges_batch(
@@ -347,14 +344,8 @@ class GraphTablesConnection(Connection):
         rows = [tuple(row) for row in docs_edges]
         self._run().stage(
             GraphContainer(edges={edge_id: rows}),
-            unioned={edge_id: tuple(kwargs.get("union_fields") or ())},
+            unioned={edge_id: tuple(kwargs.get("union_properties") or ())},
         )
-
-    def insert_return_batch(
-        self, docs: list[dict[str, Any]], class_name: str
-    ) -> list[dict[str, Any]]:
-        self.upsert_docs_batch(docs, class_name, match_keys=[])
-        return docs
 
     def delete_vertices(
         self,
@@ -385,7 +376,7 @@ class GraphTablesConnection(Connection):
 
     def delete_scoped_vertices(self, class_name: str, field: str, value: Any) -> None:
         run = self._run()
-        identity = run.schema.core_schema.vertex_config.identity_fields(class_name)
+        identity = run.schema.core_schema.vertex_config.identity_properties(class_name)
         doomed = [
             {f: doc.get(f) for f in identity}
             for doc in run.view().vertex_records(class_name)
@@ -510,33 +501,33 @@ class GraphTablesConnection(Connection):
         ]
 
     def vertex_address(
-        self, doc: dict[str, Any], identity_fields: Sequence[str]
+        self, doc: dict[str, Any], identity_properties: Sequence[str]
     ) -> str | None:
-        """The typed key of *doc* over every identity field, the tables' ``_key``.
+        """The typed key of *doc* over every identity property, the tables' ``_key``.
 
         Values keep their types: ``1`` and ``"1"`` address two vertices, as
         they key two rows.
         """
-        return _address(doc, identity_fields)
+        return _address(doc, identity_properties)
 
     def fetch_vertices_at(
         self,
         class_name: str,
-        identity_fields: Sequence[str],
+        identity_properties: Sequence[str],
         addresses: Sequence[str],
         **kwargs: Any,
     ) -> list[dict[str, Any]]:
         """The documents of *class_name* whose typed key is one of *addresses*."""
         wanted = set(addresses)
-        if not identity_fields or not wanted:
+        if not identity_properties or not wanted:
             return []
         view = self._view()
-        if view.identity(class_name) == list(identity_fields):
+        if view.identity(class_name) == list(identity_properties):
             return list(view.vertex_records(class_name, keys=wanted))
         return [
             doc
             for doc in view.vertex_records(class_name)
-            if _address(doc, identity_fields) in wanted
+            if _address(doc, identity_properties) in wanted
         ]
 
     def fetch_edges(

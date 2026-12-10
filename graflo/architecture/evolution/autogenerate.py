@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Mapping
 from typing import Any
 
 from pydantic import Field as PydanticField
@@ -45,7 +46,7 @@ from graflo.architecture.schema.database_features import (
     EdgePhysicalSpec,
 )
 from graflo.architecture.schema.edge import Edge, EdgeRef, SuperProperty
-from graflo.architecture.schema.vertex import Field, SuperClass, Vertex
+from graflo.architecture.schema.vertex import Property, SuperClass, Vertex
 
 from .canonicalize import canonical_payload
 from .identity import SYNTHETIC_ID_FIELD
@@ -59,19 +60,21 @@ from .ops import (
     AddVertexIndexesOp,
     AddVertexPropertiesOp,
     AddVerticesOp,
-    ChangeFieldTypesOp,
+    ChangePropertyTypesOp,
     DeclareEdgeInversesOp,
     EdgeDescriptionTarget,
-    EdgeFieldSemanticsTarget,
-    EdgeFieldTypes,
     EdgeIdentitiesEntry,
     EdgeIndexEntry,
     EdgePropertyAdditions,
+    EdgePropertyDescriptionTarget,
     EdgePropertyRemovals,
+    EdgePropertySemanticsTarget,
+    EdgePropertyTypes,
     EdgeSelector,
     EdgeSubpropertyTarget,
-    FieldSemanticsTarget,
     ManifestOp,
+    PropertyDescriptionTarget,
+    PropertySemanticsTarget,
     RemoveEdgeIndexesOp,
     RemoveEdgePropertiesOp,
     RemoveEdgesOp,
@@ -96,15 +99,18 @@ from .ops import (
     SetEdgeDirectedOp,
     SetEdgeSemanticsOp,
     SetEdgeSubpropertyOfOp,
-    SetFieldSemanticsOp,
     SetInverseEmissionOp,
     SetNativeInversesOp,
+    SetPropertyDescriptionsOp,
+    SetPropertySemanticsOp,
     SetVertexDescriptionsOp,
     SetVertexSemanticsOp,
     SetVertexSubclassOfOp,
     validate_rename_map_is_injective,
     validate_rename_map_moves,
 )
+from .pipeline_fold import revised
+from .rewrite import rename_secondary_selectors_in_pipeline
 
 logger = logging.getLogger(__name__)
 
@@ -337,7 +343,8 @@ def diff_manifests(
     1. renames, so later ops address the new names;
     2. withdrawals and removals: resources, mirroring flags, native inverses
        and inverse declarations, edge parents and lookup keys the target
-       drops, then edges;
+       drops (a kept resource selecting one matches by identity first), then
+       edges;
     3. edits and additions: vertices, edge properties (before edge additions,
        so a relation-wide change cannot reach an edge the diff adds), edge
        directions then added edges, vertex properties and identities,
@@ -620,7 +627,7 @@ def _parent_withdrawal_ops(
 def _renamed_parents(edge: Edge, hints: RenameHints) -> list[SuperProperty]:
     """*edge*'s parents, a local parent under the id the hints rename it to."""
     return [
-        SuperProperty(edge=EdgeRef.of(_renamed_edge_id(p.edge.edge_id(), hints)))
+        SuperProperty(edge=EdgeRef.of(_renamed_edge_id(p.edge.edge_id, hints)))
         if p.edge is not None
         else p
         for p in edge.subproperty_of
@@ -662,7 +669,7 @@ def _vertex_property_ops(
     base_vertices = _vertices_after_renames(base, hints)
     target_vertices = _vertices(target)
 
-    additions: dict[str, list[str | Field]] = {}
+    additions: dict[str, list[str | Property]] = {}
     type_changes: dict[str, dict[str, dict[str, Any]]] = {}
 
     for name, new_vertex in target_vertices.items():
@@ -684,21 +691,21 @@ def _vertex_property_ops(
         # A gained field is emitted as authored, so its type and grounding
         # replay with it rather than being dropped to a bare name.
         gained = [
-            _field_entry(new_fields[f])
+            _property_entry(new_fields[f])
             for f in new_fields
             if f not in old_fields and f not in synthetic
         ]
         if gained:
             additions[name] = gained
 
-        changed = _field_type_changes(old_fields, new_fields)
+        changed = _property_type_changes(old_fields, new_fields)
         if changed:
             type_changes[name] = changed
 
     if additions:
         ops.append(AddVertexPropertiesOp(additions=additions))
     if type_changes:
-        ops.append(ChangeFieldTypesOp(vertices=type_changes))
+        ops.append(ChangePropertyTypesOp(vertices=type_changes))
     return ops
 
 
@@ -744,14 +751,14 @@ def _edge_property_ops(
         if old_edge is not None:
             by_relation.setdefault(key[2], []).append((key, old_edge, new_edge))
 
-    additions: dict[str, list[str | Field]] = {}
+    additions: dict[str, list[str | Property]] = {}
     removals: dict[str, list[str]] = {}
     type_changes: dict[str, dict[str, Any]] = {}
-    add_per_edge: dict[EdgeId, list[str | Field]] = {}
+    add_per_edge: dict[EdgeId, list[str | Property]] = {}
     remove_per_edge: dict[EdgeId, list[str]] = {}
     types_per_edge: dict[EdgeId, dict[str, Any]] = {}
     for relation, pairs in sorted(by_relation.items(), key=lambda item: item[0] or ""):
-        gained: dict[EdgeId, dict[str, Field]] = {}
+        gained: dict[EdgeId, dict[str, Property]] = {}
         lost: dict[EdgeId, set[str]] = {}
         retyped: dict[EdgeId, dict[str, Any]] = {}
         for key, old, new in pairs:
@@ -759,7 +766,7 @@ def _edge_property_ops(
             new_fields = {f.name: f for f in new.properties}
             gained[key] = {n: f for n, f in new_fields.items() if n not in old_fields}
             lost[key] = set(old_fields) - set(new_fields)
-            retyped[key] = _field_type_changes(old_fields, new_fields)
+            retyped[key] = _property_type_changes(old_fields, new_fields)
 
         wide_add: list[str] = []
         wide_remove: list[str] = []
@@ -789,7 +796,7 @@ def _edge_property_ops(
                     wide_types[name] = specs[0]
             if wide_add:
                 first = gained[pairs[0][0]]
-                additions[relation] = [_field_entry(first[n]) for n in wide_add]
+                additions[relation] = [_property_entry(first[n]) for n in wide_add]
             if wide_remove:
                 removals[relation] = wide_remove
             if wide_types:
@@ -797,7 +804,7 @@ def _edge_property_ops(
 
         for key, _, _ in pairs:
             entries = [
-                _field_entry(field)
+                _property_entry(field)
                 for name, field in sorted(gained[key].items())
                 if name not in wide_add
             ]
@@ -824,10 +831,10 @@ def _edge_property_ops(
         )
     if type_changes or types_per_edge:
         ops.append(
-            ChangeFieldTypesOp(
+            ChangePropertyTypesOp(
                 edges=type_changes,
                 per_edge=[
-                    EdgeFieldTypes(**_selector(key), fields=changes)
+                    EdgePropertyTypes(**_selector(key), fields=changes)
                     for key, changes in sorted(
                         types_per_edge.items(), key=lambda item: _edge_sort_key(item[0])
                     )
@@ -880,13 +887,13 @@ def _edge_sort_key(key: tuple[str, str, str | None]) -> tuple[str, str, str]:
     return source, target, relation or ""
 
 
-def _field_entry(field: Field) -> str | Field:
+def _property_entry(field: Property) -> str | Property:
     """The field as authored when it carries more than a name, else the name."""
     return field if set(field.to_dict(skip_defaults=True)) - {"name"} else field.name
 
 
-def _field_type_changes(
-    old_fields: dict[str, Field], new_fields: dict[str, Field]
+def _property_type_changes(
+    old_fields: dict[str, Property], new_fields: dict[str, Property]
 ) -> dict[str, dict[str, Any]]:
     """Type specs for the fields present on both sides whose type changed.
 
@@ -905,7 +912,7 @@ def _field_type_changes(
 def _semantics_ops(
     base: GraphManifest, target: GraphManifest, hints: RenameHints
 ) -> list[ManifestOp]:
-    """Grounding changes on vertices, their properties, and edges.
+    """Grounding and description changes on vertices, their properties, and edges.
 
     Runs after the property stages so every property it addresses exists.
     ``set_edge_semantics`` carries one value per selection, so edges are
@@ -917,7 +924,10 @@ def _semantics_ops(
     vertex_semantics: dict[str, Any] = {}
     vertex_descriptions: dict[str, str | None] = {}
     vertex_parents: dict[str, list[SuperClass]] = {}
-    field_targets: list[FieldSemanticsTarget | EdgeFieldSemanticsTarget] = []
+    field_targets: list[PropertySemanticsTarget | EdgePropertySemanticsTarget] = []
+    field_descriptions: list[
+        PropertyDescriptionTarget | EdgePropertyDescriptionTarget
+    ] = []
     for name, new_vertex in _vertices(target).items():
         old_vertex = base_vertices.get(name)
         if old_vertex is None:
@@ -938,10 +948,18 @@ def _semantics_ops(
         old_fields = {f.name: f for f in old_vertex.properties}
         for field in new_vertex.properties:
             old_field = old_fields.get(field.name)
-            if old_field is not None and old_field.semantics != field.semantics:
+            if old_field is None:
+                continue
+            if old_field.semantics != field.semantics:
                 field_targets.append(
-                    FieldSemanticsTarget(
+                    PropertySemanticsTarget(
                         vertex=name, field=field.name, semantics=field.semantics
+                    )
+                )
+            if old_field.description != field.description:
+                field_descriptions.append(
+                    PropertyDescriptionTarget(
+                        vertex=name, field=field.name, description=field.description
                     )
                 )
     if vertex_semantics:
@@ -980,14 +998,26 @@ def _semantics_ops(
         old_fields = {f.name: f for f in old_edge.properties}
         for field in new_edge.properties:
             old_field = old_fields.get(field.name)
-            if old_field is not None and old_field.semantics != field.semantics:
+            if old_field is None:
+                continue
+            if old_field.semantics != field.semantics:
                 field_targets.append(
-                    EdgeFieldSemanticsTarget(
+                    EdgePropertySemanticsTarget(
                         source=key[0],
                         target=key[1],
                         relation=key[2],
                         field=field.name,
                         semantics=field.semantics,
+                    )
+                )
+            if old_field.description != field.description:
+                field_descriptions.append(
+                    EdgePropertyDescriptionTarget(
+                        source=key[0],
+                        target=key[1],
+                        relation=key[2],
+                        field=field.name,
+                        description=field.description,
                     )
                 )
         if old_edge.semantics == new_edge.semantics:
@@ -1007,7 +1037,9 @@ def _semantics_ops(
     if edge_parents:
         ops.append(SetEdgeSubpropertyOfOp(edges=edge_parents))
     if field_targets:
-        ops.append(SetFieldSemanticsOp(targets=field_targets))
+        ops.append(SetPropertySemanticsOp(targets=field_targets))
+    if field_descriptions:
+        ops.append(SetPropertyDescriptionsOp(targets=field_descriptions))
     for canon in sorted(groups):
         semantics, selectors = groups[canon]
         ops.append(SetEdgeSemanticsOp(edges=selectors, semantics=semantics))
@@ -1291,7 +1323,47 @@ def _secondary_identity_withdrawal_ops(
             )
     if not secondary_remove:
         return []
-    return [RemoveSecondaryIdentitiesOp(removals=secondary_remove)]
+    return [
+        *_released_resource_ops(base, target, hints, secondary_remove),
+        RemoveSecondaryIdentitiesOp(removals=secondary_remove),
+    ]
+
+
+def _released_resource_ops(
+    base: GraphManifest,
+    target: GraphManifest,
+    hints: RenameHints,
+    withdrawn: Mapping[str, list[str]],
+) -> list[ManifestOp]:
+    """Kept resources selecting a withdrawn lookup key, matching by identity instead.
+
+    A key still selected cannot be withdrawn, and the target's definitions only
+    arrive once the properties the key names are gone. Each such resource is
+    replaced first by its own pipeline with those selectors dropped; the
+    ingestion phase replaces it with the target's definition as for any edit.
+    """
+    base_ingestion, target_ingestion = base.ingestion_model, target.ingestion_model
+    if base_ingestion is None or target_ingestion is None:
+        return []
+    kept = {r.name for r in target_ingestion.resources}
+    to_identity = {
+        vertex: dict.fromkeys(keys, None) for vertex, keys in withdrawn.items()
+    }
+    released = [
+        changed
+        for resource in base_ingestion.resources
+        if hints.resources.get(resource.name, resource.name) in kept
+        and (
+            changed := revised(
+                resource,
+                pipeline=rename_secondary_selectors_in_pipeline(
+                    resource.pipeline, to_identity
+                ),
+            )
+        )
+        is not resource
+    ]
+    return [ReplaceResourcesOp(resources=released)] if released else []
 
 
 def _identity_ops(
@@ -1456,11 +1528,17 @@ def _resource_order_ops(
 def _resource_removal_ops(
     base: GraphManifest, target: GraphManifest, hints: RenameHints
 ) -> list[ManifestOp]:
-    """Resources the target drops; first, so no cascade has dropped one already."""
+    """Resources the target drops; first, so no cascade has dropped one already.
+
+    A target without the block drops every resource: removing the last one
+    drops the block.
+    """
     base_ingestion, target_ingestion = base.ingestion_model, target.ingestion_model
-    if base_ingestion is None or target_ingestion is None:
+    if base_ingestion is None:
         return []
-    target_names = {r.name for r in target_ingestion.resources}
+    target_names = (
+        {r.name for r in target_ingestion.resources} if target_ingestion else set()
+    )
     gone = sorted(
         {hints.resources.get(r.name, r.name) for r in base_ingestion.resources}
         - target_names
@@ -1605,10 +1683,20 @@ def _warn_unexpressed(
     hints: RenameHints,
 ) -> None:
     """Flag differences the op vocabulary cannot currently author."""
-    if (base.ingestion_model is None) != (target.ingestion_model is None) and (
-        target.ingestion_model is None
+    if (
+        base.ingestion_model is not None
+        and target.ingestion_model is None
+        and any(
+            key != "resources"
+            for key in base.ingestion_model.to_minimal_canonical_dict()
+        )
     ):
-        warnings.append("the ingestion block was removed; no op expresses that")
+        # remove_resources empties the block, but no op withdraws its registry
+        # transforms or settings.
+        warnings.append(
+            "the ingestion block was removed with its transforms or settings; "
+            "no op expresses that"
+        )
 
 
 def _profile_differences_outside_the_index_ops(
@@ -1768,7 +1856,7 @@ def _identity_target(vertex: Vertex) -> dict[str, Any]:
             "funnel": vertex.identity_funnel.to_dict(skip_defaults=False),
         }
         if vertex.identity and vertex.identity[0] != SYNTHETIC_ID_FIELD:
-            target["digest_field"] = vertex.identity[0]
+            target["digest_property"] = vertex.identity[0]
         return target
     if vertex.hash_identity_properties:
         return {"mode": "hash", "hash_from": list(vertex.hash_identity_properties)}

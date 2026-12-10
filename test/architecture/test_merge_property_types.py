@@ -1,7 +1,7 @@
 """Declaring a merged property's type on the merge, and the refusal without it.
 
 A vocabulary that folds several classes into one, and a right side declaring
-that class too, must agree on every property type. ``field_types`` on the merge
+that class too, must agree on every property type. ``property_types`` on the merge
 states the merged type once, keyed by the merged names; the merge retypes every
 member that carries the property before folding it. Without it, the refusal
 names each member, on each side, that carries each type.
@@ -20,10 +20,10 @@ from graflo.architecture.evolution import (
 )
 from graflo.architecture.evolution.merge3 import build_merge_recipe
 from graflo.architecture.evolution.merge_commit import build_merge_commit
-from graflo.architecture.evolution.ops import MergeFieldTypes
+from graflo.architecture.evolution.ops import MergePropertyTypes
 from graflo.architecture.evolution.ops.accept import accept_of
 from graflo.architecture.evolution.preview import preview_merge
-from graflo.architecture.schema.vertex import FieldMergeError
+from graflo.architecture.schema.vertex import PropertyMergeError
 
 
 def _manifest(name: str, vertices: list[dict], edges: list[dict] | None = None):
@@ -81,15 +81,15 @@ def _right(*props: dict) -> GraphManifest:
     return _manifest("fleet", [_vertex("Machine", *props)])
 
 
-def _op(field_types: dict | None = None, **extra) -> MergeManifestsOp:
+def _op(property_types: dict | None = None, **extra) -> MergeManifestsOp:
     return MergeManifestsOp(
         vertex_equivalences=[
             VertexEquivalence(left="Machine", right="Machine", into="Machine")
         ],
         canonical_maps={"left": _VOCABULARY},
-        field_types=(
-            MergeFieldTypes.model_validate(field_types)
-            if field_types is not None
+        property_types=(
+            MergePropertyTypes.model_validate(property_types)
+            if property_types is not None
             else None
         ),
         **extra,
@@ -113,17 +113,17 @@ class TestRefusal:
         left = _left(_ram("STRING"), _ram("STRING", name="RAM"))
         right = _right(_ram("INT"))
 
-        with pytest.raises(FieldMergeError) as excinfo:
+        with pytest.raises(PropertyMergeError) as excinfo:
             merge_manifests(left, right, _op(), bump_version=False)
 
         message = str(excinfo.value)
-        assert "Conflicting field types for vertex 'Machine'" in message
+        assert "Conflicting property types for vertex 'Machine'" in message
         assert "property 'ram'" in message
         assert "left Laptop.ram" in message
         assert "left Desktop.RAM" in message
         assert "right Machine.ram" in message
         assert "Tablet" not in message
-        assert "field_types: {vertices: {Machine: {ram:" in message
+        assert "property_types: {vertices: {Machine: {ram:" in message
         assert excinfo.value.fields == ("ram",)
 
     def test_a_clash_inside_one_side_is_attributed_too(self) -> None:
@@ -131,7 +131,7 @@ class TestRefusal:
         left = _left(_ram("STRING"), _ram("INT", name="RAM"))
         right = _right(_ram("INT"))
 
-        with pytest.raises(FieldMergeError) as excinfo:
+        with pytest.raises(PropertyMergeError) as excinfo:
             merge_manifests(left, right, _op(), bump_version=False)
 
         message = str(excinfo.value)
@@ -145,7 +145,7 @@ class TestRefusal:
         )
         right = _right(_ram("LIST", item_type="INT"))
 
-        with pytest.raises(FieldMergeError, match="item_type"):
+        with pytest.raises(PropertyMergeError, match="item_type"):
             merge_manifests(left, right, _op(), bump_version=False)
 
 
@@ -207,7 +207,7 @@ class TestDeclaredType:
 
     def test_an_unset_declaration_leaves_the_recipe_unchanged(self) -> None:
         """``None`` is dropped on dump, so recipes recorded before stay valid."""
-        assert "field_types" not in _op().to_dict()
+        assert "property_types" not in _op().to_dict()
 
     def test_the_merge_commit_replays(self) -> None:
         left = _left(_ram("STRING"), _ram("STRING", name="RAM"))
@@ -223,7 +223,7 @@ class TestDeclaredType:
             right=right,
         )
 
-        assert entry.ops[0].op == "change_field_types"
+        assert entry.ops[0].op == "change_property_types"
 
 
 def _edge_sides(left_type: str, right_type: str):
@@ -255,15 +255,15 @@ def _edge_sides(left_type: str, right_type: str):
     return left, right
 
 
-def _edge_op(field_types: dict | None = None) -> MergeManifestsOp:
+def _edge_op(property_types: dict | None = None) -> MergeManifestsOp:
     return MergeManifestsOp(
         vertex_equivalences=[
             VertexEquivalence(left="Laptop", right="Machine", into="Machine")
         ],
         name_conflict="union_right",
-        field_types=(
-            MergeFieldTypes.model_validate(field_types)
-            if field_types is not None
+        property_types=(
+            MergePropertyTypes.model_validate(property_types)
+            if property_types is not None
             else None
         ),
     )
@@ -273,14 +273,14 @@ class TestEdges:
     def test_an_edge_property_clash_names_both_sides(self) -> None:
         left, right = _edge_sides("STRING", "FLOAT")
 
-        with pytest.raises(FieldMergeError) as excinfo:
+        with pytest.raises(PropertyMergeError) as excinfo:
             merge_manifests(left, right, _edge_op(), bump_version=False)
 
         message = str(excinfo.value)
         assert "property 'speed'" in message
         assert "left Laptop-has->Port.speed" in message
         assert "right Machine-has->Port.speed" in message
-        assert "field_types: {edges: {has: {speed:" in message
+        assert "property_types: {edges: {has: {speed:" in message
 
     def test_a_declared_edge_type_merges(self) -> None:
         left, right = _edge_sides("STRING", "FLOAT")

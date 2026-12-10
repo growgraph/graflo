@@ -33,12 +33,12 @@ from graflo.architecture.contract.bindings.connectors import (
 )
 from graflo.architecture.contract.bindings.core import AnyConnector, Bindings
 from graflo.architecture.onto_sample import ForeignKeyHint
+from graflo.connections.abilities import ConnectionAbility
 from graflo.connections.kinds import (
     AnyConnection,
     ConnectionKind,
-    Role,
+    abilities,
     connection_kind,
-    roles,
 )
 from graflo.connections.onto import PostgresConfig, SparqlEndpointConfig
 from graflo.connections.sources import (
@@ -161,13 +161,13 @@ def discover(conn: AnyConnection, *, limit: int = DEFAULT_DISCOVERY_LIMIT) -> Di
     """The candidates *conn* offers to read, at most *limit* of them.
 
     Raises:
-        ValueError: *conn* is not read from (a graph database), or is a
-            database flavour no connector reads.
+        ValueError: *conn* does not declare ``read_records``
+            (a graph database), or is a database flavour no connector reads.
     """
-    if Role.SOURCE not in roles(conn):
+    if ConnectionAbility.READ_RECORDS not in abilities(conn):
         raise ValueError(
-            f"a {getattr(conn, 'db_type', connection_kind(conn))} connection is "
-            "written to, not read from"
+            f"a {getattr(conn, 'db_type', connection_kind(conn))} connection has no "
+            "records to read: it does not declare read_records"
         )
     if isinstance(conn, PostgresConfig):
         return _discover_postgres(conn, limit)

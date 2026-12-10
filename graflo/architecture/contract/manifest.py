@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import AliasChoices, ConfigDict, model_validator
+from pydantic import AliasChoices, ConfigDict, field_validator, model_validator
 from pydantic import Field as PydanticField
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.schema import Schema
+from graflo.architecture.schema.edge import Edge
 
 from .bindings import Bindings
 from .ingestion.model import IngestionModel
@@ -45,6 +46,14 @@ class GraphManifest(ConfigBaseModel):
         ),
     )
 
+    @field_validator("ingestion_model", mode="after")
+    @classmethod
+    def _drop_empty_ingestion(
+        cls, value: IngestionModel | None
+    ) -> IngestionModel | None:
+        # A block exists exactly when it holds something.
+        return None if value is not None and value.holds_nothing else value
+
     @classmethod
     def from_config(cls, data: dict[str, Any]) -> GraphManifest:
         """Build a manifest from a Python mapping payload."""
@@ -75,19 +84,22 @@ class GraphManifest(ConfigBaseModel):
         """Bring the schema, then the ingestion model against it, to normal form.
 
         The only mutator of the contract; idempotent. A constructed manifest is
-        already in normal form unless it was changed in place since.
+        already in normal form unless it was changed in place since. An
+        ingestion block holding nothing becomes no block.
         """
+        if self.ingestion_model is not None and self.ingestion_model.holds_nothing:
+            self.ingestion_model = None
         if self.graph_schema is None:
             return
         self.graph_schema.normalize()
         if self.ingestion_model is not None:
             self.ingestion_model.normalize(self.graph_schema.core_schema)
 
-    def validate(self, *, strict_references: bool = False) -> None:  # ty: ignore[incompatible-method-override]
+    def validate(self, *, strict_references: bool | None = None) -> None:  # ty: ignore[incompatible-method-override]
         """Check the schema, then every resource against it.
 
         Pure: reads a normalized manifest and never changes it. Refuses exactly
-        what :meth:`finish_init` refuses (without ``dynamic_edge_feedback``).
+        what :meth:`finish_init` refuses.
 
         Raises:
             ValueError: The first check that fails.
@@ -106,14 +118,13 @@ class GraphManifest(ConfigBaseModel):
     def finish_init(
         self,
         *,
-        strict_references: bool = False,
-        dynamic_edge_feedback: bool = False,
+        strict_references: bool | None = None,
     ) -> None:
         """Normalize, validate, and build the ingestion runtimes.
 
-        ``dynamic_edge_feedback`` writes the edges each resource's pipeline
-        registers into the schema's edge config; it is the one step here that
-        changes the schema after :meth:`normalize`.
+        Building the runtimes never changes the schema: an edge a pipeline
+        emits that the schema lacks is reported by
+        :meth:`undeclared_pipeline_edges`, not added.
         """
         self._validate_bound_resources()
         if self.graph_schema is None:
@@ -125,9 +136,20 @@ class GraphManifest(ConfigBaseModel):
             self.ingestion_model.finish_init(
                 self.graph_schema.core_schema,
                 strict_references=strict_references,
-                dynamic_edge_feedback=dynamic_edge_feedback,
                 target_db_flavor=self.graph_schema.db_profile.db_flavor,
             )
+
+    def undeclared_pipeline_edges(self) -> list[Edge]:
+        """The edges the pipelines emit that the schema does not declare.
+
+        Read from the runtimes :meth:`finish_init` built; empty without a
+        schema or an ingestion block. Declare them with an ``add_edges`` op.
+        """
+        if self.graph_schema is None or self.ingestion_model is None:
+            return []
+        return self.ingestion_model.undeclared_pipeline_edges(
+            self.graph_schema.core_schema
+        )
 
     def dangling_bound_resources(self) -> list[str]:
         """Resources the bindings name that the ingestion model does not declare.

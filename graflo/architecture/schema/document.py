@@ -91,7 +91,7 @@ class Schema(ConfigBaseModel):
         return resolve_namespace(self, db_flavor, override)
 
     def reserved_fields(self) -> frozenset[str]:
-        """Names of every reserved field, on any vertex or edge type."""
+        """Names of every reserved property, on any vertex or edge type."""
         core = self.core_schema
         return frozenset(
             field.name
@@ -106,7 +106,7 @@ class Schema(ConfigBaseModel):
     def _check_reserved_names(self) -> None:
         """Refuse a field name that is reserved on one type and readable on another.
 
-        A read guard and the writer's stamp address a reserved field by name, so
+        A read guard and the writer's stamp address a reserved property by name, so
         a readable field of the same name elsewhere would be one any producer
         could set and the guard would trust.
 
@@ -132,7 +132,7 @@ class Schema(ConfigBaseModel):
         for name, (reserved, readable) in sorted(owners.items()):
             if reserved and readable:
                 raise ValueError(
-                    f"field {name!r} is reserved on {', '.join(reserved)} but "
+                    f"property {name!r} is reserved on {', '.join(reserved)} but "
                     f"readable on {', '.join(readable)}; declare it reserved "
                     "everywhere or rename one of them"
                 )

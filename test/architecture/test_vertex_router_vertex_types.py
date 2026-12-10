@@ -41,7 +41,7 @@ from graflo.architecture.evolution import (
     RenameVerticesOp,
     apply_evolution,
 )
-from graflo.architecture.evolution.ingestion import _widen_router_projection
+from graflo.architecture.evolution.laws.resources import _widen_router_projection
 from graflo.architecture.evolution.ops.accept import accept_of
 from graflo.architecture.evolution.rewrite import (
     close_routers_in_pipeline,
@@ -291,8 +291,8 @@ _classes = st.sampled_from(sorted(DECLARED))
 
 
 @st.composite
-def _routers(draw) -> dict[str, Any]:
-    router: dict[str, Any] = {"type_field": "kind"}
+def _routers(draw) -> VertexRouterActorConfig:
+    router: dict[str, Any] = {"type": "vertex_router", "type_field": "kind"}
     table = draw(st.dictionaries(st.sampled_from(RAW[:5]), _classes, max_size=4))
     if table:
         router["type_map"] = table
@@ -308,7 +308,7 @@ def _routers(draw) -> dict[str, Any]:
     )
     if projected:
         router["vertex_from_map"] = {c: draw(projections) for c in sorted(projected)}
-    return router
+    return _as_router(router)
 
 
 @st.composite
@@ -323,22 +323,18 @@ def _class_maps(draw) -> dict[str, str | None]:
     return dict.fromkeys(members, target)
 
 
-def _projection(routers: list[dict[str, Any]], value: str, declared) -> Any:
+def _projection(routers: list[VertexRouterActorConfig], value: str, declared) -> Any:
     """The ``from`` map the router routing *value* applies to its class."""
     for router in routers:
-        routed = _as_router({"type": "vertex_router", **router}).route(value, declared)
+        routed = router.route(value, declared)
         if routed:
-            return (router.get("vertex_from_map") or {}).get(routed, router.get("from"))
+            return (router.vertex_from_map or {}).get(routed, router.from_doc)
     return None
 
 
-def _routes(routers: list[dict[str, Any]], value: str, declared) -> str | None:
+def _routes(routers: list[VertexRouterActorConfig], value: str, declared) -> str | None:
     """The class *routers* send *value* to; at most one of them may."""
-    routed = [
-        r
-        for router in routers
-        if (r := _as_router({"type": "vertex_router", **router}).route(value, declared))
-    ]
+    routed = [r for router in routers if (r := router.route(value, declared))]
     assert len(routed) <= 1, (value, routers)
     return routed[0] if routed else None
 
@@ -352,9 +348,7 @@ class TestEvolutionInvariant:
     @given(router=_routers(), mapping=_class_maps())
     def test_every_value_routes_to_its_class_renamed(self, router, mapping) -> None:
         evolved = evolve_router(router, mapping, declared=DECLARED)
-        for piece in evolved:
-            VertexRouterActorConfig.model_validate(piece)
-        reach = _as_router({"type": "vertex_router", **router}).reach(DECLARED)
+        reach = router.reach(DECLARED)
         after = _after(DECLARED, mapping)
         for value in RAW:
             was = _routes([router], value, DECLARED)
@@ -382,8 +376,8 @@ class TestEvolutionInvariant:
         rest = sorted(DECLARED - split)
         if not rest:
             return
-        first = {"type_field": "kind", "vertex_types": sorted(split)}
-        second = {"type_field": "kind", "vertex_types": rest}
+        first = _as_router({"type_field": "kind", "vertex_types": sorted(split)})
+        second = _as_router({"type_field": "kind", "vertex_types": rest})
         evolved = [
             evolve_router(r, mapping, declared=DECLARED) for r in (first, second)
         ]
@@ -509,18 +503,27 @@ class TestOps:
             _manifest(PROBE), [ProjectManifestOp(keep_vertices=["Sensor", "Machine"])]
         )
         assert _router(kept, "probe").vertex_types == ["Sensor"]
-        with pytest.raises(ValueError, match="resources empty"):
-            apply_evolution(
-                _manifest(PROBE), [ProjectManifestOp(keep_vertices=["Machine", "Line"])]
-            )
+        emptied = apply_evolution(
+            _manifest(PROBE), [ProjectManifestOp(keep_vertices=["Machine", "Line"])]
+        )
+        assert emptied.ingestion_model is None
 
     def test_field_projection_leaves_a_router_that_cannot_produce_the_class(
         self,
     ) -> None:
-        router = {**PROBE, "keep_fields": ["id"]}
-        assert _widen_router_projection(router, "Machine", ["key"]) is None
-        widened = _widen_router_projection(router, "Sensor", ["key"])
-        assert widened is not None and widened["keep_fields"] == ["id", "key"]
+        router = _as_router({**PROBE, "keep_fields": ["id"]})
+        level: list[ActorConfig] = [router]
+        assert (
+            _widen_router_projection(
+                router, "Machine", ["key"], level=level, vertex_config=None
+            )
+            is router
+        )
+        widened = _widen_router_projection(
+            router, "Sensor", ["key"], level=level, vertex_config=None
+        )
+        assert isinstance(widened, VertexRouterActorConfig)
+        assert widened.keep_fields == ["id", "key"]
 
     def test_lookup_marking_skips_a_router_that_cannot_produce_the_class(
         self,

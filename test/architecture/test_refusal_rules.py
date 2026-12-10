@@ -90,6 +90,7 @@ def test_what_the_accept_sites_take_is_what_acknowledge_and_force_lift():
         "observation-fusion",
         "dangling-entry",
         "map-merge",
+        "key-union",
     }
 
 

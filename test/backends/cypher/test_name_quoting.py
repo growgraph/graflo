@@ -211,6 +211,9 @@ class _Cursor:
     def consume(self) -> None:
         return None
 
+    def single(self, strict: bool = False) -> dict[str, Any]:
+        return {"matched": 0}
+
 
 class _Tx:
     def __init__(self, sent: list[str]) -> None:
@@ -245,7 +248,7 @@ def test_neo4j_paths(neo4j: tuple[Neo4jConnection, list[str]]) -> None:
     conn, sent = neo4j
     conn.fetch_docs(LABEL, filters=["==", "x", "key"], return_keys=[FIELD])
     conn.upsert_docs_batch([{"key": "a"}], LABEL, [FIELD])
-    conn.upsert_docs_batch([{"key": "a"}], LABEL, [FIELD], union_fields=[FIELD])
+    conn.upsert_docs_batch([{"key": "a"}], LABEL, [FIELD], union_properties=[FIELD])
     for merge in ((), (FIELD,)):
         conn.insert_edges_batch(
             [[{"key": "a"}, {"key": "b"}, {FIELD: 1}]],
@@ -347,7 +350,8 @@ class _MgCursor:
         self.sent.append(query)
 
     def fetchall(self) -> list[Any]:
-        return []
+        # An edge write returns the count of rows that matched both endpoints.
+        return [(0,)] if "AS matched" in self.sent[-1] else []
 
     def close(self) -> None:
         return None
@@ -426,7 +430,10 @@ def test_falkordb_paths() -> None:
 
     def query(query: str, params: Any, **_: Any) -> _FalkorResult:
         sent.append(query)
-        return _FalkorResult()
+        result = _FalkorResult()
+        if "AS matched" in query:
+            result.result_set = [[0]]
+        return result
 
     conn._query = query
     conn.client = object()
@@ -434,7 +441,7 @@ def test_falkordb_paths() -> None:
 
     conn.fetch_docs(LABEL, filters=["==", "x", "key"], return_keys=[FIELD])
     conn.upsert_docs_batch([{"key": "a"}], LABEL, ["key"])
-    conn.upsert_docs_batch([{"key": "a"}], LABEL, ["key"], union_fields=[FIELD])
+    conn.upsert_docs_batch([{"key": "a"}], LABEL, ["key"], union_properties=[FIELD])
     for merge in ((), ("since",)):
         conn.insert_edges_batch(
             [[{"key": "a"}, {"key": "b"}, {"since": 1}]],

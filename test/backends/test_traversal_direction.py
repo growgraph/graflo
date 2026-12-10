@@ -79,9 +79,9 @@ class _TigerGraphLike:
         self.calls: list[dict[str, Any]] = []
 
     def vertex_address(
-        self, doc: dict[str, Any], identity_fields: Sequence[str]
+        self, doc: dict[str, Any], identity_properties: Sequence[str]
     ) -> str | None:
-        for field in identity_fields:
+        for field in identity_properties:
             if doc.get(field) is not None:
                 return str(doc[field])
         return None
@@ -285,3 +285,33 @@ def test_a_walk_is_not_refused_for_an_orientation_it_never_needs() -> None:
         edge_types=["employed_by"],
     )
     assert [call["direction"] for call in conn.calls] == [EdgeDirection.OUT]
+
+
+def test_a_failed_edge_read_raises_instead_of_answering_an_empty_hop() -> None:
+    class _Failing(_TigerGraphLike):
+        def fetch_edges(self, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+            raise RuntimeError("connection reset")
+
+    with pytest.raises(RuntimeError, match="connection reset"):
+        _walk(_Failing(), _schema(native=False), edge_types=["knows"])
+
+
+def test_a_failed_endpoint_read_raises_instead_of_dropping_the_hop() -> None:
+    class _FailingHydration(_TigerGraphLike):
+        def fetch_edges(self, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+            return [
+                {
+                    "e_type": "knows",
+                    "from_id": "p1",
+                    "from_type": "person",
+                    "to_id": "p2",
+                    "to_type": "person",
+                    "attributes": {},
+                }
+            ]
+
+        def fetch_vertices_at(self, *args: Any, **kwargs: Any) -> list[Any]:
+            raise RuntimeError("read failed")
+
+    with pytest.raises(RuntimeError, match="read failed"):
+        _walk(_FailingHydration(), _schema(native=False), edge_types=["knows"])

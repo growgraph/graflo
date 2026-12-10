@@ -3,7 +3,7 @@
 This module tests the schema inference capabilities, including:
 - GraphEngine.infer_schema_from_postgres() method
 - Vertex and edge detection
-- Field type mapping
+- Property type mapping
 - Resource creation
 """
 
@@ -95,7 +95,7 @@ def test_infer_schema_from_postgres(conn_conf, load_mock_schema):
         f"Expected follows edge (users -> users), got edges: {edge_ids}"
     )
 
-    # Verify users vertex fields
+    # Verify users vertex properties
     users_vertex = next(
         v for v in schema.core_schema.vertex_config.vertices if v.name == "users"
     )
@@ -106,7 +106,7 @@ def test_infer_schema_from_postgres(conn_conf, load_mock_schema):
         f"Expected 'email' in users fields, got {field_names}"
     )
 
-    # Verify field types (id should be INT, name/email should be STRING)
+    # Verify property types (id should be INT, name/email should be STRING)
     id_field = next(f for f in users_vertex.properties if f.name == "id")
     assert id_field.type is not None, "id field should have a type"
     assert id_field.type == "INT", f"Expected id type to be INT, got {id_field.type}"
@@ -117,7 +117,7 @@ def test_infer_schema_from_postgres(conn_conf, load_mock_schema):
         f"Expected name type to be STRING, got {name_field.type}"
     )
 
-    # Verify datetime field type (created_at should be DATETIME)
+    # Verify datetime property type (created_at should be DATETIME)
     created_at_field = next(
         (f for f in users_vertex.properties if f.name == "created_at"), None
     )
@@ -195,10 +195,10 @@ def test_infer_schema_from_postgres(conn_conf, load_mock_schema):
     print("=" * 80)
     print(f"\nVertices ({len(schema.core_schema.vertex_config.vertices)}):")
     for v in schema.core_schema.vertex_config.vertices:
-        field_types = ", ".join(
+        property_types = ", ".join(
             [f"{f.name}:{f.type if f.type else 'None'}" for f in v.properties[:5]]
         )
-        print(f"  - {v.name}: {field_types}...")
+        print(f"  - {v.name}: {property_types}...")
 
     print(f"\nEdges ({len(schema.core_schema.edge_config._edges_map)}):")
     for edge_id, e in schema.core_schema.edge_config._edges_map.items():
@@ -304,7 +304,7 @@ def test_infer_schema_with_pg_catalog_fallback(conn_conf, load_mock_schema):
             f"got edges: {edge_ids}"
         )
 
-        # Verify users vertex fields - should be correctly inferred via pg_catalog
+        # Verify users vertex properties - should be correctly inferred via pg_catalog
         users_vertex = next(
             v for v in schema.core_schema.vertex_config.vertices if v.name == "users"
         )
@@ -319,7 +319,7 @@ def test_infer_schema_with_pg_catalog_fallback(conn_conf, load_mock_schema):
             f"Expected 'email' in users fields when using pg_catalog, got {field_names}"
         )
 
-        # Verify field types - should be correctly mapped via pg_catalog
+        # Verify property types - should be correctly mapped via pg_catalog
         id_field = next(f for f in users_vertex.properties if f.name == "id")
         assert id_field.type is not None, (
             "id field should have a type when using pg_catalog"
@@ -405,10 +405,10 @@ def test_infer_schema_with_pg_catalog_fallback(conn_conf, load_mock_schema):
         print("=" * 80)
         print(f"\nVertices ({len(schema.core_schema.vertex_config.vertices)}):")
         for v in schema.core_schema.vertex_config.vertices:
-            field_types = ", ".join(
+            property_types = ", ".join(
                 [f"{f.name}:{f.type if f.type else 'None'}" for f in v.properties[:5]]
             )
-            print(f"  - {v.name}: {field_types}...")
+            print(f"  - {v.name}: {property_types}...")
 
         print(f"\nEdges ({len(schema.core_schema.edge_config._edges_map)}):")
         for edge_id, e in schema.core_schema.edge_config._edges_map.items():

@@ -21,12 +21,12 @@ engine.delete_edges(
 ```
 
 Pass the schema the graph was written with. Names are logical, as in the
-manifest: each document carries the vertex type's identity fields, and GraFlo
+manifest: each document carries the vertex type's identity properties, and GraFlo
 translates them to the names the database stores.
 
 - `delete_vertices(conn_conf, schema, vertex, key_docs)` removes the vertices
   and every edge that touches them, in any edge type. A document missing an
-  identity field removes nothing.
+  identity property removes nothing.
 - `delete_edges(conn_conf, schema, edge_id, endpoints)` removes the edges of one
   declared edge between each `(source, target)` pair, whatever their
   properties. `edge_id` is the edge's `(source, target, relation)`, with

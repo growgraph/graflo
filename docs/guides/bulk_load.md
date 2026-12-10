@@ -40,7 +40,7 @@ The target must hold no schema yet; `--fresh-start` (or
 ## What happens
 
 1. **Stage.** Each cast batch is written to the staging directory, after the
-   same steps an upsert applies: reserved fields stamped, derived fields set,
+   same steps an upsert applies: reserved properties stamped, derived properties set,
    identities minted, documents with no identity dropped.
 2. **Fold.** Rows that share an identity become one: later rows win per field,
    a field a later row lacks keeps its value, and `merge: union` lists keep

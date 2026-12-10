@@ -129,35 +129,15 @@ class InversePlan(ConfigBaseModel):
 
 
 def _summary(op: ManifestOp) -> str:
-    if isinstance(op, (SetNativeInversesOp, AddInverseEdgesOp)):
-        relations = op.relations if op.relations is not None else ["<every pair>"]
-        suffix = "" if getattr(op, "enabled", True) else " (withdraw)"
-        return ", ".join(relations) + suffix
-    if isinstance(op, SetInverseEmissionOp):
-        where = ", ".join(
-            f"{name}:{ref}" for name, refs in op.steps.items() for ref in refs
-        )
-        return where + ("" if op.enabled else " (clear)")
-    if isinstance(op, DeclareEdgeInversesOp):
-        return ", ".join(
-            [*op.symmetric, *(f"{a}<->{b}" for a, b in op.inverses.items())]
-        )
-    if isinstance(op, (SetEdgeDirectedOp, RemoveEdgesOp)):
-        return ", ".join(str(selector.edge_id()) for selector in op.edges)
-    if isinstance(op, AddEdgePropertiesOp):
-        return ", ".join(
-            [f"{r}: {op.field_names(r)}" for r in op.additions]
-            + [f"{e.edge_id()}: {e.field_names()}" for e in op.per_edge]
-        )
-    if isinstance(op, RetargetEdgesOp):
-        return ", ".join(
-            f"{entry.edge_id()} -> {entry.retargeted_edge_id()}" for entry in op.edges
-        )
-    if isinstance(op, RetractEdgeInversesOp):
-        return ", ".join(op.relations)
-    if isinstance(op, MergeEdgesOp):
-        return f"{', '.join(op.sources)} -> {op.into}"
-    return ""
+    """What *op* acts on, in one line: its laws' summary, or its payload."""
+    from .codec import op_to_dict
+    from .laws import laws_for
+
+    summarize = laws_for(op).summary
+    if summarize is not None:
+        return summarize(op)
+    payload = {key: value for key, value in op_to_dict(op).items() if key != "op"}
+    return ", ".join(f"{key}={value}" for key, value in payload.items())
 
 
 # ---------------------------------------------------------------------------

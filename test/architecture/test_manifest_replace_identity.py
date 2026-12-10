@@ -291,6 +291,24 @@ class TestRetirePolicy:
         with pytest.raises(ValueError, match="cannot demote"):
             _replace(_manifest(), to={"mode": "blank"})
 
+    def test_promoting_a_lookup_key_a_find_step_uses_is_refused(self):
+        manifest = _manifest(
+            [
+                {
+                    "name": "party",
+                    "properties": ["legacy_id", "party_uid"],
+                    "identity": ["legacy_id"],
+                    "secondary_identities": [
+                        {"name": "by_uid", "fields": ["party_uid"]}
+                    ],
+                }
+            ],
+            pipeline=[{"vertex": "party", "find": "by_uid"}],
+        )
+
+        with pytest.raises(ValueError, match="'by_uid' is still selected"):
+            _replace(manifest, to={"mode": "natural", "identity": ["party_uid"]})
+
 
 class TestEndpointCascade:
     """`endpoints` decides whether edge steps follow the new identity or the old one."""

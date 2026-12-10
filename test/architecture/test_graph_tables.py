@@ -16,10 +16,10 @@ from hypothesis import strategies as st
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types import GraphContainer
 from graflo.architecture.schema.document import Schema
-from graflo.architecture.schema.vertex import Field, FieldType
+from graflo.architecture.schema.vertex import Property, PropertyType
 from graflo.architecture.tables import (
     ColumnTypeConflict,
-    ReservedFieldError,
+    ReservedPropertyError,
     SnapshotManifest,
     StoreManifest,
     TablesLayout,
@@ -33,7 +33,7 @@ from graflo.architecture.tables import (
 from graflo.architecture.tables.contract import NEUTRAL_FLAVOR
 from graflo.architecture.tables.layout import check_snapshot_id, edge_table_name
 from graflo.architecture.tables.manifest import load_store_manifest
-from graflo.architecture.tables.types import duckdb_type, field_type, stored_value
+from graflo.architecture.tables.types import duckdb_type, property_type, stored_value
 from graflo.hq.bulk.encode import read_rows
 from graflo.hq.bulk.stage import STAGE, Stager
 from graflo.hq.write_prepare import WriteContext
@@ -44,41 +44,46 @@ EXAMPLES_DIR = pathlib.Path(__file__).resolve().parents[2] / "examples"
 # -- column types --------------------------------------------------------------
 
 _SCALAR_COLUMNS = {
-    FieldType.INT: "int64",
-    FieldType.UINT: "uint64",
-    FieldType.FLOAT: "double",
-    FieldType.DOUBLE: "double",
-    FieldType.BOOL: "bool",
-    FieldType.STRING: "string",
-    FieldType.DATETIME: "timestamp",
-    FieldType.UUID: "string",
+    PropertyType.INT: "int64",
+    PropertyType.UINT: "uint64",
+    PropertyType.FLOAT: "double",
+    PropertyType.DOUBLE: "double",
+    PropertyType.BOOL: "bool",
+    PropertyType.STRING: "string",
+    PropertyType.DATETIME: "timestamp",
+    PropertyType.UUID: "string",
 }
 
 
 @pytest.mark.parametrize("ftype", list(_SCALAR_COLUMNS))
-def test_every_scalar_field_type_has_a_column_type(ftype: FieldType) -> None:
-    text = column_type(Field(name="f", type=ftype))
+def test_every_scalar_property_type_has_a_column_type(ftype: PropertyType) -> None:
+    text = column_type(Property(name="f", type=ftype))
     assert text == _SCALAR_COLUMNS[ftype]
     assert duckdb_type(text)
-    assert column_type(Field(name="f", type=FieldType.LIST, item_type=ftype)) == (
+    assert column_type(Property(name="f", type=PropertyType.LIST, item_type=ftype)) == (
         f"list<{text}>"
     )
 
 
 #: Stored as another type's column: a UUID as string, FLOAT as double.
-_SHARED_COLUMNS = (FieldType.UUID, FieldType.FLOAT)
+_SHARED_COLUMNS = (PropertyType.UUID, PropertyType.FLOAT)
 
 
 @pytest.mark.parametrize(
     "ftype", [t for t in _SCALAR_COLUMNS if t not in _SHARED_COLUMNS]
 )
-def test_a_pinned_column_type_declares_the_field_it_came_from(ftype: FieldType) -> None:
-    assert field_type(_SCALAR_COLUMNS[ftype]) == (ftype, None)
-    assert field_type(f"list<{_SCALAR_COLUMNS[ftype]}>") == (FieldType.LIST, ftype)
+def test_a_pinned_column_type_declares_the_field_it_came_from(
+    ftype: PropertyType,
+) -> None:
+    assert property_type(_SCALAR_COLUMNS[ftype]) == (ftype, None)
+    assert property_type(f"list<{_SCALAR_COLUMNS[ftype]}>") == (
+        PropertyType.LIST,
+        ftype,
+    )
 
 
 def test_an_untyped_field_has_no_column_type_yet() -> None:
-    assert column_type(Field(name="f")) is None
+    assert column_type(Property(name="f")) is None
 
 
 def test_duckdb_types_are_the_parquet_writers() -> None:
@@ -368,7 +373,7 @@ def test_the_contract_derives_for_every_shipped_manifest(path: pathlib.Path) -> 
     before = schema.to_dict()
     try:
         contract = tables_contract(schema)
-    except ReservedFieldError:
+    except ReservedPropertyError:
         return
     assert schema.to_dict() == before
     for table in [*contract.vertices.values(), *contract.edges.values()]:
@@ -493,7 +498,7 @@ def test_a_reserved_field_name_is_refused(name: str) -> None:
             },
         }
     )
-    with pytest.raises(ReservedFieldError, match=name):
+    with pytest.raises(ReservedPropertyError, match=name):
         tables_contract(schema)
 
 
@@ -517,7 +522,7 @@ def test_pinned_types_become_declared_and_bind_the_contract() -> None:
     ] is None
     with pytest.raises(ValueError, match="already typed"):
         pin_types(pinned, vertices={"Person": {"name": "string"}}, edges={})
-    with pytest.raises(ValueError, match="no field"):
+    with pytest.raises(ValueError, match="no property"):
         pin_types(SCHEMA, vertices={"Person": {"nope": "string"}}, edges={})
 
 
@@ -618,25 +623,25 @@ def test_a_row_that_does_not_fit_its_columns_has_no_digest(row: dict) -> None:
 @pytest.mark.parametrize(
     ("field", "value", "stored"),
     [
-        (Field(name="n", type=FieldType.INT), "12", 12),
-        (Field(name="s", type=FieldType.STRING), "  ada ", "ada"),
-        (Field(name="s", type=FieldType.STRING), "", None),
-        (Field(name="u", type=FieldType.UUID), UUID(int=1), str(UUID(int=1))),
+        (Property(name="n", type=PropertyType.INT), "12", 12),
+        (Property(name="s", type=PropertyType.STRING), "  ada ", "ada"),
+        (Property(name="s", type=PropertyType.STRING), "", None),
+        (Property(name="u", type=PropertyType.UUID), UUID(int=1), str(UUID(int=1))),
         (
-            Field(name="t", type=FieldType.DATETIME),
+            Property(name="t", type=PropertyType.DATETIME),
             "2024-05-01T10:00:00+02:00",
             dt.datetime(2024, 5, 1, 8, tzinfo=dt.UTC),
         ),
         (
-            Field(name="l", type=FieldType.LIST, item_type=FieldType.INT),
+            Property(name="l", type=PropertyType.LIST, item_type=PropertyType.INT),
             [],
             [],
         ),
-        (Field(name="x"), "anything", "anything"),
+        (Property(name="x"), "anything", "anything"),
     ],
 )
 def test_a_value_is_stored_as_its_column_holds_it(
-    field: Field, value: Any, stored: Any
+    field: Property, value: Any, stored: Any
 ) -> None:
     assert stored_value(value, field) == stored
 
@@ -644,11 +649,11 @@ def test_a_value_is_stored_as_its_column_holds_it(
 @pytest.mark.parametrize(
     ("field", "value"),
     [
-        (Field(name="n", type=FieldType.INT), "twelve"),
-        (Field(name="t", type=FieldType.DATETIME), "2020"),
+        (Property(name="n", type=PropertyType.INT), "twelve"),
+        (Property(name="t", type=PropertyType.DATETIME), "2020"),
     ],
 )
-def test_a_value_that_does_not_fit_is_refused(field: Field, value: Any) -> None:
+def test_a_value_that_does_not_fit_is_refused(field: Property, value: Any) -> None:
     with pytest.raises(ValueError):
         stored_value(value, field)
 

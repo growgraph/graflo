@@ -1,7 +1,13 @@
-"""Tests for ingestion datetime range params and SQL WHERE building."""
+"""Tests for ingestion datetime range params and the range filter they build."""
 
-from graflo.filter.sql import datetime_range_where_sql
+from graflo.filter.sql import datetime_range_filter
 from graflo.hq.caster import IngestionParams
+from graflo.onto import ExpressionFlavor
+
+
+def _range_sql(after: str | None, before: str | None, column: str) -> str:
+    expr = datetime_range_filter(after, before, column)
+    return "" if expr is None else str(expr(kind=ExpressionFlavor.SQL))
 
 
 def test_ingestion_params_datetime_defaults():
@@ -24,15 +30,15 @@ def test_ingestion_params_datetime_set():
     assert params.datetime_column == "created_at"
 
 
-def test_datetime_range_where_sql_empty():
-    """datetime_range_where_sql returns empty when both bounds None."""
-    out = datetime_range_where_sql(None, None, "dt")
+def test_datetime_range_filter_empty():
+    """the range filter is empty when both bounds None."""
+    out = _range_sql(None, None, "dt")
     assert out == ""
 
 
-def test_datetime_range_where_sql_both_bounds():
-    """datetime_range_where_sql produces [after, before) with AND."""
-    out = datetime_range_where_sql(
+def test_datetime_range_filter_both_bounds():
+    """The range filter is [after, before) with AND."""
+    out = _range_sql(
         "2020-01-01",
         "2020-12-31",
         "created_at",
@@ -42,13 +48,13 @@ def test_datetime_range_where_sql_both_bounds():
     assert " AND " in out
 
 
-def test_datetime_range_where_sql_only_after():
-    """datetime_range_where_sql with only datetime_after."""
-    out = datetime_range_where_sql("2020-06-01", None, "dt")
+def test_datetime_range_filter_only_after():
+    """The range filter with only datetime_after."""
+    out = _range_sql("2020-06-01", None, "dt")
     assert out == "\"dt\" >= '2020-06-01'"
 
 
-def test_datetime_range_where_sql_only_before():
-    """datetime_range_where_sql with only datetime_before."""
-    out = datetime_range_where_sql(None, "2021-01-01", "ts")
+def test_datetime_range_filter_only_before():
+    """The range filter with only datetime_before."""
+    out = _range_sql(None, "2021-01-01", "ts")
     assert out == "\"ts\" < '2021-01-01'"

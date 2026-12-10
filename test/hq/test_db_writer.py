@@ -16,7 +16,7 @@ from graflo.architecture.schema import (
 )
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.edge import Edge, EdgeConfig
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
 from graflo.connections.onto import (
     ArangoConfig,
     NebulaConfig,
@@ -38,9 +38,6 @@ class _FakeDB:
     def upsert_docs_batch(self, docs, class_name, match_keys, **kwargs):
         self.upsert_calls.append((docs, class_name, list(match_keys)))
 
-    def insert_return_batch(self, docs, class_name):
-        raise AssertionError("insert_return_batch must not be used for blank vertices")
-
 
 class _FakeConnectionManager:
     db = _FakeDB()
@@ -59,7 +56,7 @@ def _build_schema() -> Schema:
     vertex_config = VertexConfig(
         vertices=[
             Vertex(name="blank_v", properties=[], identity=[], blank=True),
-            Vertex(name="target_v", properties=[Field(name="id")], identity=["id"]),
+            Vertex(name="target_v", properties=[Property(name="id")], identity=["id"]),
         ],
     )
     edge_config = EdgeConfig(edges=[Edge(source="blank_v", target="target_v")])
@@ -114,7 +111,7 @@ def _assigned_writer(identity: list[str], extra: tuple[str, ...] = ()) -> DBWrit
         vertices=[
             Vertex(
                 name="event",
-                properties=[Field(name=name) for name in [*identity, *extra]],
+                properties=[Property(name=name) for name in [*identity, *extra]],
                 identity=identity,
                 assigned=True,
             )
@@ -154,7 +151,7 @@ def test_an_assigned_vertex_mirrors_its_uuid_into_the_default_key(
     """
     extra = ("id",) if default_field == "id" else ()
     writer = _assigned_writer(identity, extra)
-    (preferred,) = writer.schema.core_schema.vertex_config.identity_fields("event")
+    (preferred,) = writer.schema.core_schema.vertex_config.identity_properties("event")
     kept = "00000000-0000-4000-8000-000000000001"
     docs: list[dict] = [{}, {preferred: kept, default_field: "own"}]
 
@@ -176,13 +173,13 @@ def test_an_assigned_vertex_without_a_declared_id_gets_none():
 
 
 def _digest_writer(properties: list[str]) -> DBWriter:
-    """A hash-keyed vertex whose digest is stored in ``twin_id``, not ``id``."""
+    """A hash-keyed vertex whose digest is stored in ``uid``, not ``id``."""
     vertex_config = VertexConfig(
         vertices=[
             Vertex(
                 name="software",
                 properties=properties,
-                identity=["twin_id"],
+                identity=["uid"],
                 hash_identity_properties=["serial"],
             )
         ],
@@ -209,7 +206,7 @@ def test_a_renamed_digest_field_adds_no_undeclared_id(conn_conf):
 
     mint_identities(writer.context(conn_conf), "software", docs)
 
-    assert docs[0]["twin_id"]
+    assert docs[0]["uid"]
     assert "id" not in docs[0]
 
 
@@ -222,7 +219,7 @@ def test_a_declared_id_receives_the_renamed_digest():
 
     mint_identities(writer.context(conn_conf), "software", docs)
 
-    assert docs[0]["id"] == docs[0]["twin_id"]
+    assert docs[0]["id"] == docs[0]["uid"]
     assert docs[1]["id"] == "own"
 
 
@@ -343,8 +340,8 @@ _NEO4J = Neo4jConfig(uri="bolt://localhost:7687", username="u", password="p")
 def _two_relation_writer(max_concurrent: int) -> DBWriter:
     vertex_config = VertexConfig(
         vertices=[
-            Vertex(name="a", properties=[Field(name="id")], identity=["id"]),
-            Vertex(name="b", properties=[Field(name="id")], identity=["id"]),
+            Vertex(name="a", properties=[Property(name="id")], identity=["id"]),
+            Vertex(name="b", properties=[Property(name="id")], identity=["id"]),
         ],
     )
     edge_config = EdgeConfig(
@@ -477,7 +474,7 @@ def test_a_writer_run_opens_at_most_max_concurrent_connections(monkeypatch):
     assert 0 < len(opened) <= 2
 
 
-# -- extra weights: stored vertex fields copied onto a document's edges ---------
+# -- extra weights: stored vertex properties copied onto a document's edges ---------
 
 
 def _employment_schema() -> Schema:
@@ -591,6 +588,38 @@ def test_extra_weights_reach_the_edges_of_the_document_they_belong_to(monkeypatc
         for source, _, weight in gc.edges[("person", "org", "works_at")]
     }
     assert grades == {"p1": "B", "p2": None, "p3": None, "p4": "A"}
+
+
+def test_the_cast_keeps_each_documents_entities_only_for_extra_weights():
+    """``linear`` is read by ``extra_weights`` alone, so a resource without the
+    rule casts without it, and a worker sends none back."""
+    from graflo.hq.document_caster import DocumentCaster
+    from graflo.hq.ingestion_parameters import IngestionParams
+
+    schema = _employment_schema()
+    weighted = _employment_model(schema)
+    plain = _employment_model(schema)
+    plain.resources[0].extra_weights = []
+    plain.finish_init(schema.core_schema)
+    rows = [
+        {"person": "p1", "org": "o1", "contract": "c1"},
+        {"person": "p2", "org": "o2"},
+    ]
+
+    def cast(model: IngestionModel) -> GraphContainer:
+        result = asyncio.run(
+            DocumentCaster(model).cast_batch(
+                rows, resource_name="employments", params=IngestionParams()
+            )
+        )
+        return result.graph
+
+    assert weighted.fetch_resource("employments").keeps_linear
+    assert len(cast(weighted).linear) == 2
+    assert not plain.fetch_resource("employments").keeps_linear
+    unweighted = cast(plain)
+    assert unweighted.linear == []
+    assert unweighted.edges[("person", "org", "works_at")]
 
 
 def test_an_edge_the_schema_does_not_declare_is_reported_once(caplog):
@@ -836,7 +865,7 @@ class TestAttachVertices:
 
     def test_an_ambiguous_record_under_error_cancels_every_class(self, monkeypatch):
         schema = _pump_schema()
-        (identity,) = schema.core_schema.vertex_config.identity_fields("probe")
+        (identity,) = schema.core_schema.vertex_config.identity_properties("probe")
         db = _AttachDB(
             stored=[
                 {identity: "h1", "serial": "P1"},
@@ -893,7 +922,7 @@ class TestAttachVertices:
 
     def test_a_hash_keyed_vertex_mirrors_the_arango_key(self, monkeypatch):
         schema = _pump_schema("arango")
-        (identity,) = schema.core_schema.vertex_config.identity_fields("probe")
+        (identity,) = schema.core_schema.vertex_config.identity_properties("probe")
         db = _AttachDB(stored=[{identity: "h1", "serial": "S1"}])
 
         _attach_write(
@@ -940,6 +969,41 @@ class TestAttachVertices:
         ]
         stats = writer.stats.attached["pump"]
         assert (stats.attached, stats.written) == (2, 1)
+
+    @pytest.mark.parametrize("flavor", ["neo4j", "arango"])
+    def test_records_landing_on_one_hash_keyed_vertex_become_one_row(
+        self, monkeypatch, flavor
+    ):
+        schema = _pump_schema(flavor)
+        (identity,) = schema.core_schema.vertex_config.identity_properties("probe")
+        db = _AttachDB(
+            stored=[{identity: "h1", "serial": "S1"}, {identity: "h2", "serial": "S2"}]
+        )
+        gc = _attached(
+            [
+                {"serial": "S1", "owner": "ann"},
+                {"serial": "S2", "owner": "cy"},
+                {"serial": "S1", "owner": "bob"},
+            ],
+            vertex="probe",
+        )
+        conn_conf = (
+            ArangoConfig(uri="http://localhost:8529", username="root", password="x")
+            if flavor == "arango"
+            else None
+        )
+
+        writer = _attach_write(
+            monkeypatch, gc, db, schema=schema, conn_conf=conn_conf, resource_name=None
+        )
+
+        (call,) = db.upserts
+        assert [(d[identity], d["owner"]) for d in call["docs"]] == [
+            ("h1", "bob"),
+            ("h2", "cy"),
+        ]
+        stats = writer.stats.attached["probe"]
+        assert (stats.attached, stats.written) == (3, 2)
 
     def test_a_match_without_a_primary_identity_is_unmatched(self, monkeypatch):
         db = _AttachDB(stored=[{"serial": "S1"}])
@@ -1211,7 +1275,11 @@ def test_owner_docs_sharing_an_identity_reach_the_backend_as_one_doc(monkeypatch
         vertices=[
             Vertex(
                 name="item",
-                properties=[Field(name="id"), Field(name="a"), Field(name="b")],
+                properties=[
+                    Property(name="id"),
+                    Property(name="a"),
+                    Property(name="b"),
+                ],
                 identity=["id"],
             )
         ],
@@ -1250,6 +1318,53 @@ def test_owner_docs_sharing_an_identity_reach_the_backend_as_one_doc(monkeypatch
 
     [(docs, _, _)] = _RecordingConnectionManager.db.upsert_calls
     assert docs == [{"id": "x", "a": 1, "b": 2}, {"id": "y", "a": 5}]
+
+
+def test_statements_slice_rows_to_the_backend_bound(monkeypatch):
+    from graflo.db.neo4j.conn import Neo4jConnection
+    from graflo.hq.db_writer import statements
+
+    monkeypatch.setattr(Neo4jConnection, "elements_per_statement", 2)
+    conn_conf = Neo4jConfig(uri="bolt://localhost:7687", username="u", password="p")
+    assert list(statements([1, 2, 3, 4, 5], conn_conf)) == [[1, 2], [3, 4], [5]]
+    assert list(statements([], conn_conf)) == []
+
+
+def test_a_large_vertex_batch_is_written_in_bounded_statements(monkeypatch):
+    from graflo.db.neo4j.conn import Neo4jConnection
+
+    monkeypatch.setattr(Neo4jConnection, "elements_per_statement", 2)
+    vertex_config = VertexConfig(
+        vertices=[
+            Vertex(name="item", properties=[Property(name="id")], identity=["id"])
+        ],
+    )
+    schema = Schema(
+        metadata=GraphMetadata(name="test"),
+        core_schema=CoreSchema(vertex_config=vertex_config, edge_config=EdgeConfig()),
+        db_profile=DatabaseProfile(db_flavor=DBType.NEO4J),
+    )
+    writer = DBWriter(
+        schema=schema,
+        ingestion_model=_build_ingestion_model(schema),
+        dry=False,
+        max_concurrent=1,
+    )
+    gc = GraphContainer(
+        vertices={"item": [{"id": str(i)} for i in range(5)]}, edges={}, linear=[]
+    )
+
+    class _RecordingConnectionManager(_FakeConnectionManager):
+        db = _FakeDB()
+
+    monkeypatch.setattr(
+        "graflo.hq.db_writer.ConnectionManager", _RecordingConnectionManager
+    )
+    conn_conf = Neo4jConfig(uri="bolt://localhost:7687", username="u", password="p")
+    asyncio.run(writer._push_vertices(gc, conn_conf))
+
+    sizes = [len(docs) for docs, _, _ in _RecordingConnectionManager.db.upsert_calls]
+    assert sizes == [2, 2, 1]
 
 
 def test_a_resource_less_write_keeps_only_its_explicit_edges(tmp_path):
@@ -1355,6 +1470,7 @@ def test_a_connection_is_reset_before_it_is_reused(monkeypatch):
     from graflo.db.conn import Connection
 
     db = Mock(spec=Connection)
+    db.insert_edges_batch.return_value = None
     writer = _two_relation_writer(max_concurrent=1)
     monkeypatch.setattr("graflo.hq.db_writer.ConnectionManager", _slow_manager(db))
 
@@ -1520,12 +1636,12 @@ def _guarded_write(
     guard=None,
     conn_conf=None,
     stamp=None,
-) -> None:
+) -> list[Any]:
     monkeypatch.setattr("graflo.hq.db_writer.ConnectionManager", _guarded_manager(db))
     conn_conf = conn_conf or Neo4jConfig(
         uri="bolt://localhost:7687", username="u", password="p"
     )
-    asyncio.run(
+    return asyncio.run(
         writer.write(
             gc=gc,
             conn_conf=conn_conf,
@@ -1617,8 +1733,6 @@ class TestWriteGuard:
         assert writer.stats.attached["pump"].unmatched == 1
 
     def test_an_attach_never_relabels_a_vertex_of_another_zone(self, monkeypatch):
-        from graflo.architecture.refusal import WriteRefusal
-
         schema = lift_access(_pump_schema())
         writer = DBWriter(schema=schema, ingestion_model=_pump_model(schema))
         db = _GuardedDB({"pump": self.STORED_PUMPS})
@@ -1626,11 +1740,10 @@ class TestWriteGuard:
             [{"serial": "S1", "owner": "ann"}, {"serial": "S2", "owner": "bob"}]
         )
 
-        with pytest.raises(WriteRefusal) as refused:
-            _guarded_write(monkeypatch, writer, gc, db, "attach", stamp=ZONE_1)
+        (refused,) = _guarded_write(monkeypatch, writer, gc, db, "attach", stamp=ZONE_1)
 
-        assert refused.value.check == "zone-relabel"
-        assert refused.value.subjects == ("'pump' record by_serial ['serial']=('S2',)",)
+        assert refused.check == "zone-relabel"
+        assert refused.subjects == ("'pump' record by_serial ['serial']=('S2',)",)
         ((_class_name, docs),) = db.upserts
         assert docs == [
             {"serial": "S1", "owner": "ann", "access_zones": [1], "id": "c1"}
@@ -1704,3 +1817,55 @@ class TestWriteGuard:
                 conn_conf=NebulaConfig(uri="http://localhost:9669"),
             )
         assert db.upserts == [] and db.edge_inserts == [] and db.guards == []
+
+
+class _FailsOneClassDB(_AttachDB):
+    """Fails the upsert of *failing* at once; any other class's ends after a pause."""
+
+    def __init__(self, failing: str, stored: list[dict] | None = None) -> None:
+        super().__init__(stored)
+        self.failing = failing
+        self.finished: list[str] = []
+
+    def upsert_docs_batch(self, docs, class_name, match_keys, **kwargs):
+        import time
+
+        if class_name == self.failing:
+            raise RuntimeError(f"{class_name} write failed")
+        time.sleep(0.1)
+        self.finished.append(class_name)
+
+
+def test_a_failed_vertex_write_surfaces_only_once_its_siblings_end(monkeypatch):
+    """A thread cannot be cancelled: the error waits for the other writes."""
+    db = _FailsOneClassDB("a")
+    writer = _two_relation_writer(max_concurrent=2)
+    monkeypatch.setattr("graflo.hq.db_writer.ConnectionManager", _manager_for(db))
+    gc = GraphContainer(
+        vertices={"a": [{"id": "1"}], "b": [{"id": "2"}]}, edges={}, linear=[]
+    )
+
+    async def finished_when_it_surfaces() -> list[str]:
+        with pytest.raises(RuntimeError, match="a write failed"):
+            await writer._push_vertices(gc, _NEO4J)
+        return list(db.finished)
+
+    assert asyncio.run(finished_when_it_surfaces()) == ["b"]
+
+
+def test_a_failed_attach_write_surfaces_only_once_its_siblings_end(monkeypatch):
+    db = _FailsOneClassDB("pump", stored=[{"id": "c0", "serial": "S1", "name": "p0"}])
+    gc = GraphContainer(
+        vertices={},
+        edges={},
+        attached={
+            "pump": [{"serial": "S1", "owner": "ann"}],
+            "probe": [{"serial": "S1", "owner": "ann"}],
+        },
+        attached_by={"pump": "by_serial", "probe": "by_serial"},
+    )
+
+    with pytest.raises(RuntimeError, match="pump write failed"):
+        _attach_write(monkeypatch, gc, db)
+
+    assert db.finished == ["probe"]

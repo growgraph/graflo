@@ -2,7 +2,8 @@
 
 A resource whose top level only transforms, routes and links router roles
 produces something from a record only when a ``vertex_router`` routes the
-record's ``type_field`` value. Those values are a condition a source can apply
+record's ``type_field`` value. A ``descend`` with no ``key`` runs its steps on
+the same record, so its level counts under the same rule. Those values are a condition a source can apply
 before it reads (a table connector pushes them into its query), and connector
 pruning uses the same rule to decide which requests still reach a class.
 
@@ -13,13 +14,14 @@ traced back through them (:func:`routed_field_source`).
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
-from typing import Any
+from collections.abc import Collection, Iterator, Mapping, Sequence
+from typing import Any, cast
 
 from pydantic import BaseModel, ConfigDict
 
 from graflo.architecture.contract.ingestion.steps.models import (
     ActorConfig,
+    DescendActorConfig,
     EdgeActorConfig,
     TransformActorConfig,
     VertexRouterActorConfig,
@@ -133,11 +135,40 @@ def routed_field_source(
     return RoutedFieldSource(name=current)
 
 
+def _same_record(step: ActorConfig) -> bool:
+    """Whether *step* is a ``descend`` that runs its steps on the record itself."""
+    return (
+        isinstance(step, DescendActorConfig) and step.key is None and not step.any_key
+    )
+
+
+def _record_levels(pipeline: Sequence[ActorConfig]) -> Iterator[Sequence[ActorConfig]]:
+    """*pipeline* and every level a key-less ``descend`` opens on the same record."""
+    yield pipeline
+    for step in pipeline:
+        if _same_record(step):
+            yield from _record_levels(cast(DescendActorConfig, step).pipeline)
+
+
+def _has_router(pipeline: Sequence[ActorConfig]) -> bool:
+    """Whether *pipeline* holds a ``vertex_router`` at any depth."""
+    return any(
+        isinstance(step, VertexRouterActorConfig)
+        or (isinstance(step, DescendActorConfig) and _has_router(step.pipeline))
+        for step in pipeline
+    )
+
+
 def routers_keep_subset(pipeline: Sequence[ActorConfig]) -> bool:
-    """Whether a top-level router of *pipeline* is closed or bounded by ``vertex_types``."""
+    """Whether a router on the record is closed or bounded by ``vertex_types``.
+
+    The routers counted are those of the top level and of key-less ``descend``
+    levels below it.
+    """
     return any(
         isinstance(step, VertexRouterActorConfig) and step.keeps_subset
-        for step in pipeline
+        for level in _record_levels(pipeline)
+        for step in level
     )
 
 
@@ -148,39 +179,46 @@ def routed_record_filter(
 ) -> RoutedRecordFilter:
     """The records *pipeline* produces anything from, as routed values per field.
 
-    Holds when every top-level step is a transform, a ``vertex_router``, or an
-    ``edge`` between router roles, and each router's ``type_field`` reads a
-    source field (:func:`routed_field_source`); the values are keyed by that
-    field. A ``when`` guard on the ``type_field`` only reads it.
+    Holds when every step of the top level, and of each key-less ``descend``
+    level below it, is a transform, a ``vertex_router``, an ``edge`` between
+    that level's router roles, or such a ``descend``; and each router's
+    ``type_field`` reads a source field (:func:`routed_field_source`, over its
+    own level: a level's transforms reach only its own steps). The values are
+    keyed by that field. A ``when`` guard on the ``type_field`` only reads it.
 
     Args:
         pipeline: The resource's top-level steps.
         declared: The classes the schema declares.
         transforms: ``ingestion_model.transforms`` by name, for ``call.use``.
     """
-    routers = [s for s in pipeline if isinstance(s, VertexRouterActorConfig)]
-    if not routers:
-        return RoutedRecordFilter(fields=None, blocked_by="no top-level vertex_router")
-    roles = {router.slot for router in routers}
-    for index, step in enumerate(pipeline):
-        if isinstance(step, (VertexRouterActorConfig, TransformActorConfig)):
-            continue
-        if isinstance(step, EdgeActorConfig) and _ends_in_roles(step, roles):
-            continue
-        reason = (
-            "an edge end is not a router role"
-            if isinstance(step, EdgeActorConfig)
-            else "it produces records without a router"
-        )
-        return RoutedRecordFilter(
-            fields=None, blocked_by=f"{describe_step(step, index)}: {reason}"
-        )
+    if not _has_router(pipeline):
+        return RoutedRecordFilter(fields=None, blocked_by="no vertex_router")
+    levels = list(_record_levels(pipeline))
     values: dict[str, set[Any]] = {}
-    for router in routers:
-        source = routed_field_source(pipeline, router.type_field, transforms)
-        if source.name is None:
-            return RoutedRecordFilter(fields=None, blocked_by=source.blocked_by)
-        values.setdefault(source.name, set()).update(router.routed_values(declared))
+    for depth, level in enumerate(levels):
+        routers = [s for s in level if isinstance(s, VertexRouterActorConfig)]
+        roles = {router.slot for router in routers}
+        for index, step in enumerate(level):
+            if isinstance(step, (VertexRouterActorConfig, TransformActorConfig)):
+                continue
+            if _same_record(step):
+                continue
+            if isinstance(step, EdgeActorConfig) and _ends_in_roles(step, roles):
+                continue
+            reason = (
+                "an edge end is not a router role"
+                if isinstance(step, EdgeActorConfig)
+                else "it produces records without a router"
+            )
+            where = "" if depth == 0 else " of a key-less descend"
+            return RoutedRecordFilter(
+                fields=None, blocked_by=f"{describe_step(step, index)}{where}: {reason}"
+            )
+        for router in routers:
+            source = routed_field_source(level, router.type_field, transforms)
+            if source.name is None:
+                return RoutedRecordFilter(fields=None, blocked_by=source.blocked_by)
+            values.setdefault(source.name, set()).update(router.routed_values(declared))
     return RoutedRecordFilter(
         fields={field: frozenset(vals) for field, vals in values.items() if vals}
     )

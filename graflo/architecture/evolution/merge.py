@@ -36,9 +36,6 @@ from .apply import (
     _bump_schema_version,
     _revalidate_db_profile,
     apply_manifest_ops_inplace,
-    apply_rename_relations,
-    apply_rename_resources,
-    apply_rename_vertices,
     name_referenced_positional_secondaries,
 )
 from .canonical import (
@@ -48,6 +45,7 @@ from .canonical import (
     canonicalize_ops,
     resolve_clusters,
 )
+from .canonicalize import canonical_payload
 from .db_profile import _merge_declared_scalar, union_default_property_values
 from .equivalence import Cluster, ClusterIndex, Side, subject
 from .merge_core import (
@@ -79,13 +77,13 @@ from .merge_semantics import RelationSemantics, resolve_relation_semantics
 from .merge_types import (
     MERGE_RETYPE_REMEDY,
     UnionNames,
-    field_type_clashes,
-    field_type_ops,
+    property_type_clashes,
+    property_type_ops,
 )
 from .ops import (
     AddSecondaryIdentitiesOp,
     CanonicalizeOp,
-    DerivedBranch,
+    DerivedKey,
     ManifestOp,
     MergeManifestsOp,
     MergeRenames,
@@ -95,10 +93,16 @@ from .ops import (
     VertexEquivalence,
     identity_branches_funnel,
 )
+from .pipeline_fold import revised
 from .version import semver_core
 
 if TYPE_CHECKING:
+    from graflo.architecture.contract.ingestion.steps import ActorConfig
+
     from .alignment import IdentityPlan
+
+#: A rewrite of one resource's pipeline.
+PipelineRewrite = Callable[[Sequence["ActorConfig"]], list["ActorConfig"]]
 
 __all__ = [
     "AttachedProducer",
@@ -122,6 +126,14 @@ __all__ = [
 ]
 
 logger = logging.getLogger(__name__)
+
+
+def _apply_op(manifest: GraphManifest, op: Any) -> None:
+    """Apply *op* to *manifest* in place, by its laws, with no refusal wrapping."""
+    from .laws import apply_op
+
+    apply_op(manifest, op)
+
 
 _RIGHT_PREFIX = "r_"
 
@@ -157,20 +169,24 @@ def _resolve_name_collisions(
     name_conflict: Literal["error", "prefix_right", "union_right"],
     kind: str,
     hint: str = "rename one with `renames.<side>.resources`",
+    alike: Callable[[str], bool] = lambda _name: False,
 ) -> dict[str, str]:
     """Return rename map for *candidates* that collide with *occupied*.
 
     Exact matching only, and deliberately so: resources and connectors are
     *addresses*, not concepts. Two whose names key alike cause no split -- each
     keeps its own name, each is looked up by that name, each targets its own
-    vertex -- so canonical matching here would be pure false positive.
-    ``union_right`` is meaningless for the same reason and behaves as ``error``.
+    vertex -- so canonical matching here would be pure false positive. Under
+    ``union_right`` a name both sides carry is one name only when *alike* says
+    the two are the same; otherwise it behaves as ``error``.
     """
     renames: dict[str, str] = {}
     taken = set(occupied)
     for name in candidates:
         if name not in taken:
             taken.add(name)
+            continue
+        if name_conflict == "union_right" and alike(name):
             continue
         if name_conflict in ("error", "union_right"):
             raise ValueError(
@@ -225,7 +241,7 @@ def _apply_resource_renames(
     """Apply one side's ``renames.resources``."""
     effective = {old: new for old, new in renames.items() if old != new}
     if effective and manifest.ingestion_model is not None:
-        apply_rename_resources(manifest, RenameResourcesOp(renames=effective))
+        _apply_op(manifest, RenameResourcesOp(renames=effective))
 
 
 def _apply_right_resource_policy(
@@ -244,9 +260,12 @@ def _apply_right_resource_policy(
         right_names,
         name_conflict=op.name_conflict,
         kind="resource",
+        # Kept once or refused when each side's routers are known, in
+        # `_concat_ingestion`.
+        alike=lambda _name: True,
     )
     if collisions:
-        apply_rename_resources(right, RenameResourcesOp(renames=collisions))
+        _apply_op(right, RenameResourcesOp(renames=collisions))
 
 
 def _resolve_schema_collisions(
@@ -398,7 +417,7 @@ def _apply_right_schema_collision_policy(
         equivalence_hint="VertexEquivalence",
     )
     if v_renames:
-        apply_rename_vertices(right, RenameVerticesOp(renames=v_renames))
+        _apply_op(right, RenameVerticesOp(renames=v_renames))
 
     r_renames = _resolve_schema_collisions(
         left_names={
@@ -419,17 +438,17 @@ def _apply_right_schema_collision_policy(
         equivalence_hint="RelationEquivalence",
     )
     if r_renames:
-        apply_rename_relations(right, RenameRelationsOp(renames=r_renames))
+        _apply_op(right, RenameRelationsOp(renames=r_renames))
 
 
-def _member_identity_fields(
+def _member_identity_properties(
     index: ClusterIndex,
     left_schema: Schema | None,
     right_schema: Schema | None,
     side_maps: SideMaps,
     demoted_keys: Mapping[tuple[Side, str], tuple[str, ...]],
 ) -> dict[str, set[str]]:
-    """Per merged name, the identity fields its members' records carry.
+    """Per merged name, the identity properties its members' records carry.
 
     Canonical names, captured before the sides are rewritten, for every
     identity mode (a funnel member contributes its synthetic key field). A
@@ -516,15 +535,15 @@ def _composed_identity(
     )
 
 
-def _check_digest_field_free(
+def _check_digest_property_free(
     cluster: Cluster,
-    digest_field: str,
+    digest_property: str,
     member_keys: dict[tuple[Side, str], tuple[str, ...] | None],
     member_property_names: dict[tuple[Side, str], set[str]],
 ) -> None:
-    """Refuse a funnel over a merged class whose members declare *digest_field*.
+    """Refuse a funnel over a merged class whose members declare *digest_property*.
 
-    A funnel keys a record on a synthetic digest stored in *digest_field*, and
+    A funnel keys a record on a synthetic digest stored in *digest_property*, and
     the cast discards a record's own value there for it. A member that
     declares the field as a real property would lose its values silently.
     """
@@ -532,14 +551,14 @@ def _check_digest_field_free(
         for member in cluster.members(side):
             if member_keys.get((side, member)) is None:
                 continue  # its own identity is synthetic; its key is no column
-            if digest_field in member_property_names.get((side, member), set()):
+            if digest_property in member_property_names.get((side, member), set()):
                 raise MergeIdentityError(
                     f"merge_manifests: merged vertex {cluster.into!r} is keyed "
-                    f"on a funnel whose digest is stored in `{digest_field}`, "
-                    f"but {side}:{member} declares a property `{digest_field}`, "
+                    f"on a funnel whose digest is stored in `{digest_property}`, "
+                    f"but {side}:{member} declares a property `{digest_property}`, "
                     "whose values the digest would replace. Rename the property "
                     "with a PropertyEquivalence, or store the digest in another "
-                    "field with `digest_field` on the VertexEquivalence.",
+                    "field with `digest_property` on the VertexEquivalence.",
                     check="identity-collision",
                     subjects=(subject("merged", cluster.into), subject(side, member)),
                 )
@@ -614,16 +633,16 @@ def _apply_composed_identity(
     identity: list[str] | IdentityFunnel,
     *,
     declared: bool,
-    digest_field: str,
+    digest_property: str,
 ) -> Vertex:
     if not declared:
         return merged.model_copy(update={"identity": identity})
     if isinstance(identity, IdentityFunnel):
-        # A funnel-mode vertex carries its digest under *digest_field* -- as
+        # A funnel-mode vertex carries its digest under *digest_property* -- as
         # `apply_replace_identity` does for a FunnelIdentityTarget.
         return merged.model_copy(
             update={
-                "identity": [digest_field],
+                "identity": [digest_property],
                 "identity_funnel": identity,
                 "hash_identity_properties": [],
                 "blank": False,
@@ -680,7 +699,7 @@ def _retire_member_keys(
             if vertex.identity_funnel is not None
             else vertex.identity
         )
-        # A funnel keys on its digest field; a member key spelled like it
+        # A funnel keys on its digest property; a member key spelled like it
         # cannot be demoted beside it without restating the primary.
         restated = {primary, frozenset(vertex.identity)}
         names = set(vertex.property_names)
@@ -755,27 +774,19 @@ def _members_produced(
 
 def _rebuild_pipelines(
     manifest: GraphManifest,
-    rewrites: Mapping[str, Callable[[list[Any]], list[Any]]],
+    rewrites: Mapping[str, PipelineRewrite],
 ) -> None:
-    """Apply each resource's pipeline rewrite in *rewrites*, revalidating the model."""
+    """Apply each resource's pipeline rewrite in *rewrites*, as new validated models."""
     ingestion = manifest.ingestion_model
     if ingestion is None or not rewrites:
         return
-    from graflo.architecture.contract.ingestion.resource import Resource
-
-    resources: list[Resource] = []
-    for resource in ingestion.resources:
-        rewrite = rewrites.get(resource.name)
-        if rewrite is None:
-            resources.append(resource)
-            continue
-        payload = resource.to_dict(skip_defaults=False)
-        payload["pipeline"] = rewrite(resource.pipeline)
-        resources.append(Resource.model_validate(payload))
-    ingestion.resources = resources
-    manifest.ingestion_model = IngestionModel.model_validate(
-        ingestion.to_dict(skip_defaults=False)
-    )
+    resources = [
+        revised(resource, pipeline=rewrite(resource.pipeline))
+        if (rewrite := rewrites.get(resource.name)) is not None
+        else resource
+        for resource in ingestion.resources
+    ]
+    manifest.ingestion_model = revised(ingestion, resources=resources)
 
 
 def _completes_property_branch(
@@ -908,11 +919,12 @@ def _attach_uncovered_producers(
                 keys[0],
             )
 
-    def _marking(found: list[tuple[str, str]]) -> Callable[[list[Any]], list[Any]]:
-        def rewrite(pipeline: list[Any]) -> list[Any]:
+    def _marking(found: list[tuple[str, str]]) -> PipelineRewrite:
+        def rewrite(pipeline: Sequence[ActorConfig]) -> list[ActorConfig]:
+            out = list(pipeline)
             for vertex, key in found:
-                pipeline = mark_find_in_pipeline(pipeline, vertex, key)
-            return pipeline
+                out = mark_find_in_pipeline(out, vertex, key)
+            return out
 
         return rewrite
 
@@ -1005,63 +1017,83 @@ def _close_side_routers(
     derived-identity lowering and the attaching of producers see routers as
     they always have. ``router_scope: union`` skips it; a relabel that merges
     a listed class with an unlisted one closes the router regardless (see
-    ``evolve_router``).
+    ``evolve_router``). A router the merge leaves routing as it did -- no class
+    added to its side's, the resource unchanged -- stays open.
     """
-    from .rewrite import close_routers_in_pipeline, pass_through_classes
-
     ingestion = manifest.ingestion_model
     if ingestion is None:
         return
-    open_routers = {
-        resource.name
-        for resource in ingestion.resources
-        if pipeline_has_pass_through_router(resource.pipeline)
-    }
-    vocabulary_of: dict[str, frozenset[str]] = {}
-    pass_through_of: dict[str, set[str]] = {}
-    for side in ("left", "right"):
-        side_ingestion = sides[side].ingestion_model
-        side_schema = sides[side].graph_schema
-        if side_ingestion is None or side_schema is None:
-            continue
-        vocabulary = frozenset(side_schema.core_schema.vertex_config.vertex_set)
-        for resource in side_ingestion.resources:
-            if resource.name in open_routers:
-                vocabulary_of.setdefault(resource.name, vocabulary)
-                pass_through_of.setdefault(
-                    resource.name,
-                    pass_through_classes(list(resource.pipeline), vocabulary),
-                )
+    closing = _side_router_closing(manifest.graph_schema, sides)
+    manifest.ingestion_model = revised(
+        ingestion,
+        resources=[
+            closing(resource, _side_of(resource.name, sides))
+            for resource in ingestion.resources
+        ],
+    )
 
+
+def _side_of(name: str, sides: Mapping[str, GraphManifest]) -> Side:
+    """The side a union resource came from: the left when both carry it."""
+    right = sides["right"].ingestion_model
+    left = sides["left"].ingestion_model
+    if left is not None and any(r.name == name for r in left.resources):
+        return "left"
+    if right is not None and any(r.name == name for r in right.resources):
+        return "right"
+    return "left"
+
+
+def _side_router_closing(
+    union_schema: Schema | None, sides: Mapping[str, GraphManifest]
+) -> Callable[[Any, Side], Any]:
+    """A union resource as :func:`_close_side_routers` leaves it, given its side.
+
+    A resource whose routers are all closed is returned as is; so is one the
+    merge leaves routing as it did -- its side's classes are the union's, and
+    its pipeline is the side's own, so no relabel wrote into its routers.
+    """
+    from .rewrite import close_routers_in_pipeline, pass_through_classes
+
+    union_classes: frozenset[str] = frozenset()
     # A class the router reached by pass-through keeps the part of the
     # router-level `from` it declares in the union, as it did when open --
     # under whatever name the relabel gave it.
-    union_schema = manifest.graph_schema
     declared: dict[str, list[str]] | None = None
     if union_schema is not None:
         union_vertices = union_schema.core_schema.vertex_config
+        union_classes = frozenset(union_vertices.vertex_set)
         declared = {
             name: list(union_vertices.property_names(name))
             for name in union_vertices.vertex_set
         }
 
-    def _closing(
-        vocabulary: frozenset[str], pass_through: set[str]
-    ) -> Callable[[list[Any]], list[Any]]:
-        return lambda pipeline: close_routers_in_pipeline(
-            pipeline,
-            vocabulary,
-            declared_properties=declared,
-            pass_through=pass_through,
+    def closing(resource: Any, side: Side) -> Any:
+        if not pipeline_has_pass_through_router(resource.pipeline):
+            return resource
+        side_ingestion = sides[side].ingestion_model
+        side_schema = sides[side].graph_schema
+        own = (
+            next((r for r in side_ingestion.resources if r.name == resource.name), None)
+            if side_ingestion is not None
+            else None
+        )
+        if own is None or side_schema is None:
+            return resource
+        vocabulary = frozenset(side_schema.core_schema.vertex_config.vertex_set)
+        if vocabulary == union_classes and _alike(own, resource):
+            return resource
+        return revised(
+            resource,
+            pipeline=close_routers_in_pipeline(
+                resource.pipeline,
+                vocabulary,
+                declared_properties=declared,
+                pass_through=pass_through_classes(list(own.pipeline), vocabulary),
+            ),
         )
 
-    _rebuild_pipelines(
-        manifest,
-        {
-            name: _closing(vocabulary, pass_through_of[name])
-            for name, vocabulary in vocabulary_of.items()
-        },
-    )
+    return closing
 
 
 def _pin_member_references(
@@ -1160,7 +1192,7 @@ def _pin_member_references(
 
     from .rewrite import rewrite_endpoint_selectors_in_pipeline
 
-    def _pinning(selectors: dict[str, str]) -> Callable[[list[Any]], list[Any]]:
+    def _pinning(selectors: dict[str, str]) -> PipelineRewrite:
         return lambda pipeline: rewrite_endpoint_selectors_in_pipeline(
             pipeline, selectors
         )
@@ -1340,6 +1372,18 @@ def _merge_db_profiles(
         vs[k] = v
     data["vertex_storage_names"] = vs
 
+    vpn = {k: dict(v) for k, v in left.vertex_property_names.items()}
+    for vertex, names in right.vertex_property_names.items():
+        folded = vpn.setdefault(vertex, {})
+        for logical, physical in names.items():
+            if folded.get(logical, physical) != physical:
+                raise ValueError(
+                    "merge_manifests: conflicting vertex_property_names for "
+                    f"{vertex!r}.{logical!r}: {folded[logical]!r} vs {physical!r}"
+                )
+            folded[logical] = physical
+    data["vertex_property_names"] = vpn
+
     vi = {k: list(v) for k, v in (left.vertex_indexes or {}).items()}
     for k, indexes in (right.vertex_indexes or {}).items():
         merged_indexes = vi.setdefault(k, [])
@@ -1410,20 +1454,21 @@ def _union_schema(
                 f"{missing_side} after alignment (left={list(cluster.left)!r}, "
                 f"right={list(cluster.right)!r})"
             )
+        declaration = cluster.declaration
+        assert isinstance(declaration, VertexEquivalence)
         merged = merge_vertex_models(
             [left_by_name[name], right_by_name[name]],
             name,
             retype_remedy=MERGE_RETYPE_REMEDY,
+            rekeyed=declaration.identity is not None,
         )
         identity, declared = _composed_identity(cluster, merged, member_keys)
-        declaration = cluster.declaration
-        assert isinstance(declaration, VertexEquivalence)
         if declared:
             rekeyed.add(name)
             if declaration.has_derivation or isinstance(identity, IdentityFunnel):
-                _check_digest_field_free(
+                _check_digest_property_free(
                     cluster,
-                    declaration.digest_field,
+                    declaration.digest_property,
                     member_keys,
                     member_property_names,
                 )
@@ -1435,7 +1480,7 @@ def _union_schema(
             merged,
             identity,
             declared=declared and not declaration.has_derivation,
-            digest_field=declaration.digest_field,
+            digest_property=declaration.digest_property,
         )
         out_vertices.append(merged)
         seen.add(name)
@@ -1556,14 +1601,18 @@ def _union_transforms(
 
 
 def _concat_ingestion(
-    left: IngestionModel | None, right: IngestionModel | None
+    left: IngestionModel | None,
+    right: IngestionModel | None,
+    routed: Callable[[Any, Side], Any] = lambda resource, _side: resource,
 ) -> IngestionModel | None:
     """Concatenate both resource lists; union the transform registries by name.
 
-    Not a union by name on the resources: colliding resource names were already
-    resolved by ``_apply_right_resource_policy`` before the relabel, so nothing
-    is left to fold and the lists simply join. ``transforms`` is a real by-name
-    union -- see ``_union_transforms``.
+    Colliding resource names were already resolved by
+    ``_apply_right_resource_policy`` before the relabel; a name still on both
+    sides is one ``union_right`` left for here. It is kept once when the two
+    resources are alike as *routed* leaves each (its side's routers closed),
+    and refused when not. ``transforms`` is a real by-name union -- see
+    ``_union_transforms``.
     """
     if left is None and right is None:
         return None
@@ -1572,7 +1621,22 @@ def _concat_ingestion(
     if right is None:
         return left.model_copy(deep=True)
 
-    resources = list(left.resources) + list(right.resources)
+    left_by_name = {r.name: r for r in left.resources}
+    differing = sorted(
+        r.name
+        for r in right.resources
+        if r.name in left_by_name
+        and not _alike(routed(left_by_name[r.name], "left"), routed(r, "right"))
+    )
+    if differing:
+        raise ValueError(
+            f"merge_manifests: resource name collision on {differing!r}: the two "
+            "sides' resources differ once their types are merged; rename one with "
+            "`renames.<side>.resources`, or set name_conflict='prefix_right'"
+        )
+    resources = list(left.resources) + [
+        r for r in right.resources if r.name not in left_by_name
+    ]
     transforms = _union_transforms(left, right)
     # The model-level write policy follows the left manifest, as merge treats
     # it as the base being extended.
@@ -1644,10 +1708,11 @@ def _union_bindings(
     """Assemble both bindings registries by name, renaming right-side collisions.
 
     Each side's ``renames.<side>.connectors`` are applied first. Connectors are
-    *addresses*, not concepts, so they collide only on an exact name and
-    ``union_right`` is meaningless for them -- it behaves as ``error``. A
-    renamed connector, declared or by collision, is propagated into the
-    references that name it.
+    *addresses*, not concepts, so they collide only on an exact name; under
+    ``union_right`` a connector both sides carry alike is kept once, and one
+    that differs is refused. A renamed connector, declared or by collision, is
+    propagated into the references that name it. An entry both sides carry
+    alike (a template, a wiring row) is kept once.
     """
     if left is None and right is None:
         return None
@@ -1673,29 +1738,54 @@ def _union_bindings(
         n for c in right_data.get("connectors") or [] if (n := _connector_name(c))
     ]
     # Connectors are addresses, like resources: the same exact-match policy,
-    # the same ordinal disambiguation, and ``union_right`` behaves as ``error``.
+    # the same ordinal disambiguation, and ``union_right`` keeps only alike ones.
+    left_by_name = {
+        n: c
+        for c in Bindings.model_validate(left_data).connectors
+        if (n := _connector_name(c)) is not None
+    }
+    right_by_name = {
+        n: c
+        for c in Bindings.model_validate(right_data).connectors
+        if (n := _connector_name(c)) is not None
+    }
     collisions = _resolve_name_collisions(
         left_names,
         right_names,
         name_conflict=name_conflict,
         kind="connector",
         hint="rename one with `renames.<side>.connectors`",
+        alike=lambda name: (
+            name in left_by_name
+            and name in right_by_name
+            and _alike(left_by_name[name], right_by_name[name])
+        ),
     )
     right_data = _rename_connectors(right_data, collisions, side="right")
-    left_connectors = list(left_data.get("connectors") or [])
-    right_connectors = list(right_data.get("connectors") or [])
 
+    def joined(key: str) -> list[Any]:
+        out = list(left_data.get(key) or [])
+        return out + [entry for entry in right_data.get(key) or [] if entry not in out]
+
+    kept = {_connector_name(c) for c in left_data.get("connectors") or []}
     merged = {
-        "connector_templates": list(left_data.get("connector_templates") or [])
-        + list(right_data.get("connector_templates") or []),
+        "connector_templates": joined("connector_templates"),
         "conn_proxy": left_data.get("conn_proxy") or right_data.get("conn_proxy"),
-        "connectors": left_connectors + right_connectors,
-        "resource_connector": list(left_data.get("resource_connector") or [])
-        + list(right_data.get("resource_connector") or []),
-        "connector_connection": list(left_data.get("connector_connection") or [])
-        + list(right_data.get("connector_connection") or []),
+        "connectors": list(left_data.get("connectors") or [])
+        + [
+            c
+            for c in right_data.get("connectors") or []
+            if _connector_name(c) not in kept
+        ],
+        "resource_connector": joined("resource_connector"),
+        "connector_connection": joined("connector_connection"),
     }
     return Bindings.model_validate(merged)
+
+
+def _alike(left: Any, right: Any) -> bool:
+    """Whether two models of one name are the same in canonical form."""
+    return canonical_payload(left) == canonical_payload(right)
 
 
 def _coerce_side_maps(
@@ -1725,8 +1815,7 @@ def merge_manifests(
     *,
     bump_version: bool | Literal["minor"] = "minor",
     finish_init: bool = True,
-    strict_references: bool = False,
-    dynamic_edge_feedback: bool = False,
+    strict_references: bool | None = None,
     canonical_maps: Sequence[tuple[Side, CanonicalMap]] = (),
 ) -> GraphManifest:
     """Return a new manifest that is the deterministic merge of *left* and *right*.
@@ -1759,7 +1848,6 @@ def merge_manifests(
         bump_version=bump_version,
         finish_init=finish_init,
         strict_references=strict_references,
-        dynamic_edge_feedback=dynamic_edge_feedback,
         canonical_maps=canonical_maps,
     )
     return manifest
@@ -1772,8 +1860,7 @@ def merge_manifests_with_report(
     *,
     bump_version: bool | Literal["minor"] = "minor",
     finish_init: bool = True,
-    strict_references: bool = False,
-    dynamic_edge_feedback: bool = False,
+    strict_references: bool | None = None,
     canonical_maps: Sequence[tuple[Side, CanonicalMap]] = (),
 ) -> tuple[GraphManifest, MergeReport]:
     """:func:`merge_manifests`, and the :class:`MergeReport` of what it did.
@@ -1789,7 +1876,6 @@ def merge_manifests_with_report(
         bump_version=bump_version,
         finish_init=finish_init,
         strict_references=strict_references,
-        dynamic_edge_feedback=dynamic_edge_feedback,
         canonical_maps=canonical_maps,
     )
 
@@ -1801,8 +1887,7 @@ def _merge_manifests(
     *,
     bump_version: bool | Literal["minor"] = "minor",
     finish_init: bool = True,
-    strict_references: bool = False,
-    dynamic_edge_feedback: bool = False,
+    strict_references: bool | None = None,
     canonical_maps: Sequence[tuple[Side, CanonicalMap]] = (),
 ) -> tuple[GraphManifest, MergeReport]:
     """:func:`merge_manifests`, and what it did to the sources on the way."""
@@ -1855,11 +1940,11 @@ def _merge_manifests(
         index=index,
         name_conflict=op.name_conflict,
     )
-    retypes = field_type_ops(
-        op.field_types, {"left": out_left, "right": out_right}, union_names
+    retypes = property_type_ops(
+        op.property_types, {"left": out_left, "right": out_right}, union_names
     )
-    clash = field_type_clashes(
-        op.field_types, {"left": out_left, "right": out_right}, union_names
+    clash = property_type_clashes(
+        op.property_types, {"left": out_left, "right": out_right}, union_names
     )
     if clash is not None:
         raise clash
@@ -1875,7 +1960,7 @@ def _merge_manifests(
     member_keys, member_property_names = _capture_all_member_state(
         index, left_schema, right_schema, side_maps
     )
-    member_identity = _member_identity_fields(
+    member_identity = _member_identity_properties(
         index, left_schema, right_schema, side_maps, resolution.demoted_keys
     )
 
@@ -1939,7 +2024,11 @@ def _merge_manifests(
     if composed_schema is not None:
         _assert_no_canonical_split(composed_schema)
     composed_ingestion = _concat_ingestion(
-        out_left.ingestion_model, out_right.ingestion_model
+        out_left.ingestion_model,
+        out_right.ingestion_model,
+        _side_router_closing(composed_schema, sides)
+        if op.router_scope == "side"
+        else lambda resource, _side: resource,
     )
     composed_bindings = _union_bindings(
         out_left.bindings,
@@ -1971,7 +2060,6 @@ def _merge_manifests(
             ],
             finish_init=False,
             strict_references=strict_references,
-            dynamic_edge_feedback=dynamic_edge_feedback,
         )
 
     # Every re-keyed class now has its final identity: demote the members'
@@ -2005,7 +2093,6 @@ def _merge_manifests(
     if finish_init:
         result.finish_init(
             strict_references=strict_references,
-            dynamic_edge_feedback=dynamic_edge_feedback,
         )
     demotions = [
         DemotedKey(
@@ -2069,7 +2156,7 @@ def _completable_branches(
     declaration = cluster.declaration
     derived: set[str] = set()
     if isinstance(declaration, VertexEquivalence):
-        stepped: list[DerivedBranch] = [*declaration.derivations()]
+        stepped: list[DerivedKey] = [*declaration.derivations()]
         derived = {
             branch.name
             for branch in stepped
@@ -2087,7 +2174,7 @@ def _completable_branches(
 
 
 def _branch_reaches(
-    branch: DerivedBranch,
+    branch: DerivedKey,
     cluster: Cluster,
     side: Side,
     member: str,
@@ -2143,8 +2230,7 @@ def _apply_derived_identities(
     member_identity: Mapping[str, set[str]],
     canonical_maps: Sequence[tuple[Side, CanonicalMap]],
     finish_init: bool,
-    strict_references: bool,
-    dynamic_edge_feedback: bool,
+    strict_references: bool | None,
 ) -> tuple[GraphManifest, list[tuple[Cluster, IdentityPlan]]]:
     """Lower each derived identity onto the union, and return the plans lowered.
 
@@ -2172,8 +2258,8 @@ def _apply_derived_identities(
                 vertex=cluster.into,
                 branches=tuple(declaration.identity),
                 at=dict(declaration.derive_at),
-                digest_field=declaration.digest_field,
-                derive=tuple(declaration.derive_attributes()),
+                digest_property=declaration.digest_property,
+                derive=tuple(declaration.derived_keys()),
             ),
             sides=sides,
             resolve=cluster.resolved,
@@ -2195,7 +2281,6 @@ def _apply_derived_identities(
             bump_version=False,
             finish_init=finish_init,
             strict_references=strict_references,
-            dynamic_edge_feedback=dynamic_edge_feedback,
         )
         plans.append((cluster, plan))
     return out, plans

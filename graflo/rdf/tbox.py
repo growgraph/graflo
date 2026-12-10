@@ -19,12 +19,12 @@ edge                                      ``owl:ObjectProperty``, domain x range
 ``semantics``                             ``rdfs:label``, ``skos:*``
 ========================================  =====================================
 
-Edge attributes OWL has no construct for (properties, identities, undirected,
+Edge facts OWL has no construct for (properties, identities, undirected,
 indirect) travel as the ``gf:edgeExtension`` annotation, and every exported term
 carries its manifest name as ``gf:elementName``.
 
 :func:`schema_to_shacl` emits the shapes a user's instance data must satisfy:
-one ``sh:NodeShape`` per class, a property shape per field (identity fields
+one ``sh:NodeShape`` per class, a property shape per field (identity properties
 exactly once) and per edge. Keys are therefore stated twice, as ``owl:hasKey``
 and as SHACL cardinalities, because ``owl:hasKey`` neither requires a value nor
 enforces uniqueness on its own.
@@ -42,33 +42,37 @@ from graflo.architecture.graph_types.enums import EdgeType
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.semantics import Semantics
-from graflo.architecture.schema.vertex import Field, FieldType, field_type_value
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertyType,
+    property_type_value,
+)
 from graflo.rdf import namespace as ns
 from graflo.rdf.iri import _Minter
 from graflo.rdf.utils import json_literal
 
-#: The XSD datatype each scalar field type is exported as.
+#: The XSD datatype each scalar property type is exported as.
 XSD_BY_FIELD_TYPE: dict[str, URIRef] = {
-    FieldType.INT.value: XSD.integer,
-    FieldType.UINT.value: XSD.nonNegativeInteger,
-    FieldType.FLOAT.value: XSD.float,
-    FieldType.DOUBLE.value: XSD.double,
-    FieldType.BOOL.value: XSD.boolean,
-    FieldType.STRING.value: XSD.string,
-    FieldType.DATETIME.value: XSD.dateTime,
-    FieldType.UUID.value: XSD.string,
+    PropertyType.INT.value: XSD.integer,
+    PropertyType.UINT.value: XSD.nonNegativeInteger,
+    PropertyType.FLOAT.value: XSD.float,
+    PropertyType.DOUBLE.value: XSD.double,
+    PropertyType.BOOL.value: XSD.boolean,
+    PropertyType.STRING.value: XSD.string,
+    PropertyType.DATETIME.value: XSD.dateTime,
+    PropertyType.UUID.value: XSD.string,
 }
 
 
-def _datatype(field: Field) -> URIRef | None:
-    type_value = field_type_value(field.type)
-    if type_value == FieldType.LIST.value:
-        type_value = field_type_value(field.item_type)
+def _datatype(field: Property) -> URIRef | None:
+    type_value = property_type_value(field.type)
+    if type_value == PropertyType.LIST.value:
+        type_value = property_type_value(field.item_type)
     return None if type_value is None else XSD_BY_FIELD_TYPE[type_value]
 
 
-def _is_list(field: Field) -> bool:
-    return field_type_value(field.type) == FieldType.LIST.value
+def _is_list(field: Property) -> bool:
+    return property_type_value(field.type) == PropertyType.LIST.value
 
 
 def _new_graph(schema: Schema) -> Graph:
@@ -176,7 +180,7 @@ def schema_to_owl(schema: Schema, base_iri: str | None = None) -> Graph:
 
         field_iris: dict[str, URIRef] = {}
         for field in vertex.properties:
-            prop = URIRef(mint.field(vertex.name, field))
+            prop = URIRef(mint.vertex_property(vertex.name, field))
             field_iris[field.name] = prop
             _add_term(
                 graph,
@@ -221,7 +225,7 @@ def schema_to_owl(schema: Schema, base_iri: str | None = None) -> Graph:
             graph.add((prop, RDFS.subPropertyOf, parent))
         for parent_ref in edge.subproperty_of:
             if parent_ref.edge is not None:
-                parent_edge = edge_config.edge_for(parent_ref.edge.edge_id())
+                parent_edge = edge_config.edge_for(parent_ref.edge.edge_id)
                 target = mint.edge(parent_edge)
             else:
                 target = str(parent_ref.iri)
@@ -270,7 +274,9 @@ def schema_to_shacl(schema: Schema, base_iri: str | None = None) -> Graph:
         for field in vertex.properties:
             prop_shape = URIRef(f"{shape}_{field.name}")
             graph.add((shape, SH.property, prop_shape))
-            graph.add((prop_shape, SH.path, URIRef(mint.field(vertex.name, field))))
+            graph.add(
+                (prop_shape, SH.path, URIRef(mint.vertex_property(vertex.name, field)))
+            )
             datatype = _datatype(field)
             if datatype is not None:
                 graph.add((prop_shape, SH.datatype, datatype))

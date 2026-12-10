@@ -13,8 +13,9 @@ from graflo.architecture.schema.database_features import (
     DefaultPropertyValues,
     EdgePhysicalSpec,
     EdgePropertyDefaults,
-    EdgeRef,
+    append_index,
 )
+from graflo.architecture.schema.edge import EdgeRef
 
 from .refusal_subjects import edge_subject, prop_subject
 
@@ -76,85 +77,6 @@ def apply_vertex_removal_to_db_profile(
     ]
 
 
-def apply_vertex_rename_to_db_profile(
-    profile: DatabaseProfile, vertex_renames: dict[str, str]
-) -> None:
-    """Rename logical vertex keys in *profile*."""
-    if not vertex_renames:
-        return
-
-    new_vs: dict[str, str] = {}
-    for k, v in profile.vertex_storage_names.items():
-        nk = vertex_renames.get(k, k)
-        if nk in new_vs and new_vs[nk] != v:
-            raise OpRefusal(
-                f"Conflicting vertex_storage_names for logical {nk!r}: "
-                f"{new_vs[nk]!r} vs {v!r}",
-                check="definition-conflict",
-                subjects=(nk,),
-            )
-        new_vs[nk] = v
-    profile.vertex_storage_names = new_vs
-
-    new_vi: dict[str, list[Any]] = {}
-    for k, vlist in profile.vertex_indexes.items():
-        nk = vertex_renames.get(k, k)
-        new_vi.setdefault(nk, []).extend(list(vlist))
-    profile.vertex_indexes = new_vi
-
-    profile.edge_specs = [
-        s.model_copy(
-            update={
-                "source": vertex_renames.get(s.source, s.source),
-                "target": vertex_renames.get(s.target, s.target),
-            },
-            deep=True,
-        )
-        for s in profile.edge_specs
-    ]
-
-    new_vpn: dict[str, dict[str, str]] = {}
-    for k, names in profile.vertex_property_names.items():
-        nk = vertex_renames.get(k, k)
-        if nk in new_vpn and new_vpn[nk] != names:
-            raise OpRefusal(
-                f"Conflicting vertex_property_names for logical {nk!r}: "
-                f"{new_vpn[nk]!r} vs {names!r}",
-                check="definition-conflict",
-                subjects=(nk,),
-            )
-        new_vpn[nk] = dict(names)
-    profile.vertex_property_names = new_vpn
-
-    dpv = profile.default_property_values
-    if dpv is None:
-        return
-
-    new_vertices: dict[str, dict[str, Any]] = {}
-    for k, props in dpv.vertices.items():
-        nk = vertex_renames.get(k, k)
-        if nk in new_vertices and new_vertices[nk] != props:
-            raise OpRefusal(
-                f"Conflicting default_property_values.vertices for logical {nk!r}",
-                check="definition-conflict",
-                subjects=(nk,),
-            )
-        new_vertices[nk] = dict(props)
-    object.__setattr__(dpv, "vertices", new_vertices)
-
-    new_edges: list[EdgePropertyDefaults] = []
-    for e in dpv.edges:
-        new_edges.append(
-            EdgePropertyDefaults(
-                source=vertex_renames.get(e.source, e.source),
-                target=vertex_renames.get(e.target, e.target),
-                relation=e.relation,
-                values=dict(e.values),
-            )
-        )
-    object.__setattr__(dpv, "edges", new_edges)
-
-
 def apply_vertex_merge_to_db_profile(
     profile: DatabaseProfile,
     from_vertices: set[str],
@@ -171,8 +93,8 @@ def remap_vertices_in_db_profile(
 
     Every key is looked up once against its original name, so a chain or a
     swap resolves without an intermediate state; keys landing on one name
-    merge (index lists concatenate, default maps union, storage names must
-    agree).
+    merge (index lists union, an index stated two ways is refused; default
+    maps union; storage names must agree).
     """
     m = {k: v for k, v in mapping.items() if k != v}
     if not m:
@@ -194,7 +116,14 @@ def remap_vertices_in_db_profile(
     new_vi: dict[str, list[Any]] = {}
     for k, vlist in profile.vertex_indexes.items():
         nk = m.get(k, k)
-        new_vi.setdefault(nk, []).extend(list(vlist))
+        merged = new_vi.setdefault(nk, [])
+        for index in vlist:
+            try:
+                append_index(merged, index, owner=f"vertex {nk!r}")
+            except ValueError as exc:
+                raise OpRefusal(
+                    str(exc), check="definition-conflict", subjects=(nk,)
+                ) from None
     profile.vertex_indexes = new_vi
 
     profile.edge_specs = [
@@ -267,11 +196,11 @@ def _rewrite_index_fields(indexes: list[Index], renames: dict[str, str]) -> list
     return new_indexes
 
 
-def apply_field_rename_to_db_profile(
+def apply_property_rename_to_db_profile(
     profile: DatabaseProfile,
     renames: dict[str, dict[str, str]],
 ) -> None:
-    """Rewrite vertex field names referenced by a :class:`DatabaseProfile`.
+    """Rewrite vertex property names referenced by a :class:`DatabaseProfile`.
 
     ``renames`` maps each vertex name to a per-vertex ``{old_field: new_field}``
     map. Updates:
@@ -281,7 +210,7 @@ def apply_field_rename_to_db_profile(
     - ``profile.default_property_values.vertices[vertex_name]`` keys.
 
     Edge specs are left alone: their index fields name *edge* attributes, and
-    renaming a vertex property does not rename an edge attribute -- not even
+    renaming a vertex property does not rename an edge property -- not even
     one copied from that property by ``vertex_weights``, which keeps its name.
     """
     if not renames:
@@ -317,6 +246,53 @@ def apply_field_rename_to_db_profile(
             new_props[per_vertex.get(prop_name, prop_name)] = value
         new_dpv_vertices[vertex_name] = new_props
     object.__setattr__(dpv, "vertices", new_dpv_vertices)
+
+
+def apply_property_removal_to_db_profile(
+    profile: DatabaseProfile,
+    removals: dict[str, set[str]],
+) -> None:
+    """Drop what *profile* holds for removed vertex properties.
+
+    ``removals`` maps each vertex name to the fields removed from it. Index
+    fields, stored names and defaults go; an index left with no field goes too.
+    Edge specs are left alone, as in :func:`apply_property_rename_to_db_profile`.
+    """
+    if not removals:
+        return
+
+    for vertex_name, indexes in list(profile.vertex_indexes.items()):
+        removed = removals.get(vertex_name, set())
+        if not removed:
+            continue
+        kept: list[Index] = []
+        for index in indexes:
+            fields = [field for field in index.fields if field not in removed]
+            if fields:
+                kept.append(index.model_copy(update={"fields": fields}))
+        profile.vertex_indexes[vertex_name] = kept
+
+    profile.vertex_property_names = {
+        vertex_name: {
+            logical: physical
+            for logical, physical in names.items()
+            if logical not in removals.get(vertex_name, set())
+        }
+        for vertex_name, names in profile.vertex_property_names.items()
+    }
+
+    dpv = profile.default_property_values
+    if dpv is None:
+        return
+    vertices = {
+        vertex_name: {
+            name: value
+            for name, value in props.items()
+            if name not in removals.get(vertex_name, set())
+        }
+        for vertex_name, props in dpv.vertices.items()
+    }
+    object.__setattr__(dpv, "vertices", vertices)
 
 
 def apply_relation_rename_to_db_profile(

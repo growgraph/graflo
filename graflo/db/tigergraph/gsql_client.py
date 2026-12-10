@@ -7,7 +7,6 @@ import logging
 import re
 from typing import TYPE_CHECKING, Any
 
-import requests
 from requests import exceptions as requests_exceptions
 
 from graflo.architecture.schema import Schema
@@ -71,7 +70,7 @@ class TigerGraphGsqlClient:
             )
 
         try:
-            response = requests.post(
+            response = self._conn._http.post(
                 url,
                 headers=headers,
                 data=gsql_command,
@@ -92,15 +91,17 @@ class TigerGraphGsqlClient:
                 return response.text
         except requests_exceptions.HTTPError as e:
             error_msg = str(e)
-            # Try to extract error message from response
-            try:
-                error_details = e.response.json() if e.response else {}
-                error_msg = error_details.get("message", error_msg)
-            except Exception:
-                pass
+            # A Response is falsy for an error status: test it against None.
+            if e.response is not None:
+                try:
+                    error_msg = e.response.json().get("message") or error_msg
+                except ValueError:
+                    pass
             raise RuntimeError(f"GSQL execution failed: {error_msg}") from e
 
-    def _run_interpreted_query(self, gsql_query: str) -> list[dict[str, Any]]:
+    def _run_interpreted_query(
+        self, gsql_query: str, params: dict[str, Any] | None = None
+    ) -> list[dict[str, Any]]:
         """Run an ad-hoc GSQL query without installing it.
 
         Interpreted queries are the only way to express predicates the REST++
@@ -108,7 +109,9 @@ class TigerGraphGsqlClient:
         over many keys needs exactly one call instead of one call per key.
 
         Args:
-            gsql_query: Full ``INTERPRET QUERY () FOR GRAPH ... { ... }`` body
+            gsql_query: Full ``INTERPRET QUERY (...) FOR GRAPH ... { ... }`` body
+            params: Values of the query's declared parameters, as text; a set
+                parameter as a list of its members
 
         Returns:
             list: The ``results`` array of the response (one entry per PRINT).
@@ -119,10 +122,11 @@ class TigerGraphGsqlClient:
             **self._conn._get_auth_headers(use_basic_auth=True),
         }
         try:
-            response = requests.post(
+            response = self._conn._http.post(
                 url,
                 headers=headers,
                 data=gsql_query,
+                params=params or None,
                 timeout=120,
                 verify=self._conn.ssl_verify,
             )
@@ -130,11 +134,12 @@ class TigerGraphGsqlClient:
             payload = response.json()
         except requests_exceptions.HTTPError as e:
             error_msg = str(e)
-            try:
-                error_details = e.response.json() if e.response else {}
-                error_msg = error_details.get("message", error_msg)
-            except Exception:
-                pass
+            # A Response is falsy for an error status: test it against None.
+            if e.response is not None:
+                try:
+                    error_msg = e.response.json().get("message") or error_msg
+                except ValueError:
+                    pass
             raise RuntimeError(f"Interpreted query failed: {error_msg}") from e
         except ValueError as e:
             raise RuntimeError("Interpreted query returned a non-JSON response") from e
@@ -514,7 +519,7 @@ class TigerGraphGsqlClient:
         headers = self._conn._get_auth_headers(use_basic_auth=True)
 
         try:
-            response = requests.get(
+            response = self._conn._http.get(
                 gsql_url, headers=headers, timeout=10, verify=self._conn.ssl_verify
             )
             response.raise_for_status()
@@ -583,7 +588,7 @@ class TigerGraphGsqlClient:
             restpp_url = f"{self._conn.config.url_without_port}:{restpp_port}/version"
             headers = self._conn._get_auth_headers(use_basic_auth=True)
 
-            response = requests.get(
+            response = self._conn._http.get(
                 restpp_url, headers=headers, timeout=10, verify=self._conn.ssl_verify
             )
             response.raise_for_status()

@@ -54,7 +54,7 @@ from typing import Any
 #: hashes. Bump it whenever :data:`LIST_ORDER` or the sort rule changes, a
 #: contract field's default does (the hashed payload leaves defaults out), or
 #: normalization declares something it did not before.
-CANON_VERSION: str = "graflo/canon@7"
+CANON_VERSION: str = "graflo/canon@8"
 
 
 class ListOrder(str, Enum):
@@ -93,7 +93,7 @@ LIST_ORDER: dict[tuple[str, str], ListOrder] = {
     # its own order, which the sort does not touch.
     ("Edge", "identities"): SORTED,
     # A value is split on every separator, so their order changes no part.
-    ("FieldParts", "split"): SORTED,
+    ("PropertyParts", "split"): SORTED,
     # ── Identity ────────────────────────────────────────────────────────────
     # `Vertex.identity` order is load-bearing: a backend's `vertex_address`
     # resolves an endpoint through the *first* identity field present, a
@@ -127,10 +127,10 @@ LIST_ORDER: dict[tuple[str, str], ListOrder] = {
     ("Semantics", "synonyms"): SORTED,
     ("Semantics", "close_match"): SORTED,
     ("Semantics", "broader"): SORTED,
-    ("FieldSemantics", "exact_match"): SORTED,
-    ("FieldSemantics", "synonyms"): SORTED,
-    ("FieldSemantics", "close_match"): SORTED,
-    ("FieldSemantics", "broader"): SORTED,
+    ("PropertySemantics", "exact_match"): SORTED,
+    ("PropertySemantics", "synonyms"): SORTED,
+    ("PropertySemantics", "close_match"): SORTED,
+    ("PropertySemantics", "broader"): SORTED,
     # Sets of parents: rdfs:subClassOf and rdfs:subPropertyOf have no order.
     ("Vertex", "subclass_of"): SORTED,
     ("Edge", "subproperty_of"): SORTED,
@@ -372,7 +372,12 @@ def _canonicalize_value(
         return _canonicalize_node(value, node, walk)
 
     if isinstance(node, list):
-        items = value if isinstance(value, list) and len(value) == len(node) else None
+        # A list or tuple field dumps as a list; its live value is either.
+        items = (
+            value
+            if isinstance(value, (list, tuple)) and len(value) == len(node)
+            else None
+        )
         node = [
             _canonicalize_value(
                 items[index] if items is not None else None,

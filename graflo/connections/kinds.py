@@ -13,11 +13,11 @@ from typing import Annotated, Any, TypeAlias
 
 from pydantic import Discriminator, Field, Tag, TypeAdapter
 
+from graflo.connections.abilities import ConnectionAbility
 from graflo.connections.grafeo import GrafeoConfig
 from graflo.connections.graph_tables import GraphTablesConfig
+from graflo.connections.mapping import DB_TYPE_MAPPING
 from graflo.connections.onto import (
-    SOURCE_DATABASES,
-    TARGET_DATABASES,
     ArangoConfig,
     DBConfig,
     FalkordbConfig,
@@ -34,6 +34,7 @@ from graflo.connections.sources import (
     KafkaConnConfig,
     RestApiConnConfig,
 )
+from graflo.onto import DBType
 
 
 class ConnectionKind(StrEnum):
@@ -131,19 +132,31 @@ def connection_kind(conn: AnyConnection) -> ConnectionKind:
     return ConnectionKind(conn.kind)
 
 
+def abilities(conn: AnyConnection) -> frozenset[ConnectionAbility]:
+    """What *conn* can be used for, as its config class declares it."""
+    return conn.abilities
+
+
+def flavors_with(ability: ConnectionAbility) -> frozenset[DBType]:
+    """Every database flavour whose config declares *ability*."""
+    return frozenset(
+        db_type
+        for db_type, config_class in DB_TYPE_MAPPING.items()
+        if ability in config_class.abilities
+    )
+
+
 def roles(conn: AnyConnection) -> frozenset[Role]:
     """What *conn* can be used as, from its kind and flavour alone.
 
-    An API, a stream and a files connection are read from. A database is read
-    from when a connector reads its rows (:data:`SOURCE_DATABASES`) and written
-    to when it holds a graph (:data:`TARGET_DATABASES`); PostgreSQL is both.
+    Derived from its abilities: a source reads records, a target writes a graph.
+    PostgreSQL is both.
     """
-    if not isinstance(conn, DBConfig):
-        return frozenset({Role.SOURCE})
+    declared = abilities(conn)
     found: set[Role] = set()
-    if conn.db_type in SOURCE_DATABASES:
+    if ConnectionAbility.READ_RECORDS in declared:
         found.add(Role.SOURCE)
-    if conn.db_type in TARGET_DATABASES:
+    if ConnectionAbility.WRITE_GRAPH in declared:
         found.add(Role.TARGET)
     return frozenset(found)
 
@@ -155,7 +168,9 @@ __all__ = [
     "ConnectionKind",
     "DatabaseConnection",
     "Role",
+    "abilities",
     "connection_kind",
+    "flavors_with",
     "parse_connection",
     "roles",
 ]

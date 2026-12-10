@@ -94,3 +94,17 @@ def test_plain_and_subclassed_lists_agree_on_full_fusion(
         return
     assert _outcome(plain, keys, union) == _outcome(general, keys, union)
     assert _typed(plain) == _typed(list(general))
+
+
+def test_documents_fuse_on_a_list_or_mapping_identity_value() -> None:
+    docs = [
+        {"id": ["a", 1], "x": 1},
+        {"id": ["a", 1], "y": 2},
+        {"id": ("a", 1), "w": 0},
+        {"id": {"k": [1]}, "z": 3},
+    ]
+    assert fuse_doc_basis(docs, ("id",)) == [
+        {"id": ["a", 1], "x": 1, "y": 2},
+        {"id": ("a", 1), "w": 0},
+        {"id": {"k": [1]}, "z": 3},
+    ]

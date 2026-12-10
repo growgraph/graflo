@@ -122,12 +122,11 @@ from graflo.db.cypher.bulk import (
 from graflo.db.cypher.delete import delete_nodes, delete_relationships
 from graflo.db.cypher.scan import all_relationships_query
 from graflo.db.cypher.targets import relationship_targets
-from graflo.db.field_type_support import assert_schema_supported, index_limit
 from graflo.db.graph_introspection import (
     GraphSchemaInferencer,
     strip_internal_properties,
 )
-from graflo.db.resolve import absent_documents, present_documents
+from graflo.db.property_type_support import assert_schema_supported, index_limit
 from graflo.filter.onto import (
     BoundParams,
     FilterExpression,
@@ -583,7 +582,7 @@ class MemgraphConnection(Connection):
         """Create indexes for vertex labels based on configuration.
 
         Iterates through all vertices defined in the configuration and creates
-        indexes for each declared field group. Memgraph supports composite node
+        indexes for each declared property group. Memgraph supports composite node
         property indexes for faster lookups. Identity index is prepended when schema
         is provided (Memgraph has no implicit identity index).
 
@@ -618,9 +617,9 @@ class MemgraphConnection(Connection):
                 else []
             )
             if db_vertex:
-                identity_fields = db_vertex.identity_fields(label)
-                if identity_fields:
-                    identity_idx = Index(fields=identity_fields, unique=True)
+                identity_properties = db_vertex.identity_properties(label)
+                if identity_properties:
+                    identity_idx = Index(fields=identity_properties, unique=True)
                     seen = {tuple(ix.fields) for ix in index_list}
                     if tuple(identity_idx.fields) not in seen:
                         index_list = [identity_idx, *index_list]
@@ -700,8 +699,17 @@ class MemgraphConnection(Connection):
             if schema is not None
             else None
         )
+        stored = (
+            schema.resolve_db_aware(DBType.MEMGRAPH).edge_config
+            if schema is not None
+            else None
+        )
         for edge in edges:
-            if edge.relation is None:
+            # Indexed under the name the writer writes it as.
+            relation = (
+                stored.relation_dbname(edge) if stored is not None else edge.relation
+            )
+            if relation is None:
                 continue
             index_list = (
                 profile.edge_secondary_indexes(edge.edge_id)
@@ -712,25 +720,23 @@ class MemgraphConnection(Connection):
                 limit = index_limit(DBType.MEMGRAPH, idx, on_edge=True)
                 if limit is not None:
                     logger.warning(
-                        f"Skipping the {limit} index on {edge.relation}{idx.fields}: "
+                        f"Skipping the {limit} index on {relation}{idx.fields}: "
                         "Memgraph cannot build it"
                     )
                     continue
                 (field,) = idx.fields
                 try:
-                    query = edge_property_index_query(edge.relation, field)
+                    query = edge_property_index_query(relation, field)
                     cursor = self.conn.cursor()
                     cursor.execute(query)
                     cursor.close()
-                    logger.debug(
-                        f"Created index on relationship {edge.relation}.{field}"
-                    )
+                    logger.debug(f"Created index on relationship {relation}.{field}")
                 except Exception as e:
                     if "already exists" in str(e).lower():
-                        logger.debug(f"Index on {edge.relation}.{field} already exists")
+                        logger.debug(f"Index on {relation}.{field} already exists")
                     else:
                         logger.warning(
-                            f"Could not create index on {edge.relation}.{field}: {e}"
+                            f"Could not create index on {relation}.{field}: {e}"
                         )
 
     def delete_graph_structure(
@@ -1047,8 +1053,8 @@ class MemgraphConnection(Connection):
         filter_uniques: bool = True,
         head: int | None = None,
         **kwargs: Any,
-    ) -> None:
-        """Insert a batch of edges using Cypher MERGE.
+    ) -> int | None:
+        """Insert a batch of edges using Cypher MERGE; the rows matching no endpoint.
 
         Creates relationships between existing nodes by matching source and
         target nodes using the specified match keys, then creating or updating
@@ -1113,7 +1119,7 @@ class MemgraphConnection(Connection):
         relationship_merge_properties_raw = opts.relationship_merge_properties
 
         if not docs_edges:
-            return
+            return 0
 
         # Handle head limit if specified
         if head is not None and head > 0:
@@ -1143,7 +1149,7 @@ class MemgraphConnection(Connection):
             )
 
         if not batch:
-            return
+            return 0
 
         # Build match patterns
         source_match = ", ".join(
@@ -1165,6 +1171,7 @@ class MemgraphConnection(Connection):
             if merge_props
             else [((), batch)]
         )
+        unmatched = 0
         for absent, group in groups:
             if absent:
                 upsert = rel_absent_upsert_clause(
@@ -1186,16 +1193,23 @@ class MemgraphConnection(Connection):
                     "ON CREATE SET r = row.props\n"
                     "ON MATCH SET r += row.props"
                 )
+            # Each row carries its index, so the rows that matched both endpoints
+            # are counted once however many relationships they touch.
+            indexed = [{**row, "i": i} for i, row in enumerate(group)]
             q = f"""
             UNWIND $batch AS row
             MATCH (s:{cypher_name(source_class)} {{ {source_match} }})
             MATCH (t:{cypher_name(target_class)} {{ {target_match} }})
             {upsert}
+            RETURN count(DISTINCT row.i) AS matched
             """
             if not dry:
                 cursor = self.conn.cursor()
-                cursor.execute(q, {"batch": group})
+                cursor.execute(q, {"batch": indexed})
+                ((matched,),) = cursor.fetchall()
                 cursor.close()
+                unmatched += len(indexed) - int(matched)
+        return unmatched
 
     def fetch_docs(
         self,
@@ -1373,7 +1387,7 @@ class MemgraphConnection(Connection):
             return_keys: Keys to return (projection) - not fully supported
             unset_keys: Keys to exclude (projection) - not fully supported
             direction: Orientations to follow from the anchor
-            from_key: Property the anchor is matched on, its identity field;
+            from_key: Property the anchor is matched on, its identity property;
                 also the one reported as ``from_id``
             to_key: Property the other endpoint is matched on and reported as
                 ``to_id``
@@ -1573,7 +1587,7 @@ class MemgraphConnection(Connection):
         """Define collections based on schema.
 
         Note: Labels/relationship types are implicit in Memgraph.
-        Field types are still validated (LIST is storable; unsupported types raise).
+        Property types are still validated (LIST is storable; unsupported types raise).
 
         Parameters
         ----------
@@ -1581,19 +1595,6 @@ class MemgraphConnection(Connection):
             Schema containing collection definitions
         """
         assert_schema_supported(self.flavor, schema)
-
-    def insert_return_batch(
-        self, docs: list[dict[str, Any]], class_name: str
-    ) -> list[dict[str, Any]] | str:
-        """Not supported: nodes are written with :meth:`upsert_docs_batch`.
-
-        Raises:
-            NotImplementedError: Always.
-        """
-        raise NotImplementedError(
-            f"insert_return_batch is not supported by {type(self).__name__}; "
-            "write nodes with upsert_docs_batch and read them back with fetch_docs"
-        )
 
     def delete_vertices(
         self,
@@ -1658,37 +1659,4 @@ class MemgraphConnection(Connection):
             match_keys_source,
             match_keys_target,
             chunk_size,
-        )
-
-    def fetch_present_documents(
-        self,
-        batch: list[dict[str, Any]],
-        class_name: str,
-        match_keys: list[str] | tuple[str, ...],
-        keep_keys: list[str] | tuple[str, ...] | None = None,
-        flatten: bool = False,
-        filters: list[Any] | dict[str, Any] | None = None,
-    ) -> list[dict[str, Any]] | dict[int, list[dict[str, Any]]]:
-        """Stored nodes matching *batch*, by batch position; see :func:`present_documents`.
-
-        With *flatten*, a list of the matches in batch order.
-        """
-        present = present_documents(
-            self, batch, class_name, match_keys, keep_keys=keep_keys, filters=filters
-        )
-        if flatten:
-            return [present[position][0] for position in sorted(present)]
-        return present
-
-    def keep_absent_documents(
-        self,
-        batch: list[dict[str, Any]],
-        class_name: str,
-        match_keys: list[str] | tuple[str, ...],
-        keep_keys: list[str] | tuple[str, ...] | None = None,
-        filters: list[Any] | dict[str, Any] | None = None,
-    ) -> list[dict[str, Any]]:
-        """The documents of *batch* with no stored node; see :func:`absent_documents`."""
-        return absent_documents(
-            self, batch, class_name, match_keys, keep_keys=keep_keys, filters=filters
         )

@@ -90,7 +90,7 @@ head. A `snapshot.yaml` no entry lists was left by a run that never committed.
 columns, the parent version, and what the run covered. A vertex table's `key`
 names its identity columns; an edge table's `source_key` and `target_key`
 name the columns that hold its endpoints' keys, in the order of their
-tables' `key`, and its `key` adds the edge's own identity fields. Its column
+tables' `key`, and its `key` adds the edge's own identity properties. Its column
 types are the version's only record of types: a field `schema.yaml` leaves
 untyped has its inferred type there.
 
@@ -286,7 +286,7 @@ In both dialects:
 
 - the graph is named after the schema unless you give `--graph`;
 - a vertex type's label is its name;
-- properties are the declared fields, while `_key`, `_hash` and the endpoint
+- properties are the declared properties, while `_key`, `_hash` and the endpoint
   columns stay plain columns;
 - a type the schema declares but no run wrote is mounted as an empty table.
 
@@ -366,14 +366,14 @@ uv run graflo tables load s3://lake/graph --target-path neo4j.yaml \
 
 ## Which columns does a table have?
 
-A vertex table has the identity fields, the other declared properties, then
+A vertex table has the identity properties, the other declared properties, then
 `_key` (the typed identity key) and `_hash` (a digest of the row's values). An
-edge table has `_src_<field>` for each identity field of its source,
+edge table has `_src_<field>` for each identity property of its source,
 `_dst_<field>` for each of its target, the edge's own fields, `_key` and
-`_hash`. Only declared fields are written.
+`_hash`. Only declared properties are written.
 
-Every column is typed. A declared field is stored as its type, in the form
-every write path stores it (see [supported field types](../concepts/architecture/core_components.md#supported-field-types)):
+Every column is typed. A declared property is stored as its type, in the form
+every write path stores it (see [supported property types](../concepts/architecture/core_components.md#supported-property-types)):
 `"12"` for an `INT` becomes `12`, a blank string is null, and a record whose
 value does not fit is refused whole, into the document-error sink. `FLOAT` and
 `DOUBLE` are both stored as `double`. An untyped field takes the

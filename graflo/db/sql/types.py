@@ -1,4 +1,4 @@
-"""Map SQL column types onto graflo ``FieldType`` values.
+"""Map SQL column types onto graflo ``PropertyType`` values.
 
 Type *names* are dialect-specific, but the mapping is mostly not: ``integer``,
 ``varchar`` and ``timestamp`` mean the same thing everywhere they appear, and
@@ -10,7 +10,7 @@ substring. An unrecognised type falls back to ``STRING`` with a warning rather
 than raising: inference produces a *draft* schema for a modeller to refine, and
 refusing the whole database over one exotic column would be the wrong trade.
 That is the opposite of the write-side policy in
-:mod:`graflo.db.field_type_support`, which does raise — there, a wrong type
+:mod:`graflo.db.property_type_support`, which does raise — there, a wrong type
 silently corrupts data.
 """
 
@@ -20,14 +20,14 @@ logger = logging.getLogger(__name__)
 
 
 class SqlTypeMapper:
-    """Maps SQL data type names to graflo Field types.
+    """Maps SQL data type names to graflo property type.
 
     Subclass and extend :attr:`TYPE_MAPPING` for a dialect with spellings this
     does not cover; entries are matched exactly before any substring fallback,
     so additions cannot change how an existing name resolves.
     """
 
-    # Type name -> graflo Field type. Ordered: exact match wins, and the
+    # Type name -> graflo property type. Ordered: exact match wins, and the
     # substring fallback walks this in insertion order.
     TYPE_MAPPING = {
         # Integer types
@@ -106,7 +106,7 @@ class SqlTypeMapper:
 
     @classmethod
     def map_type(cls, sql_type: str) -> str:
-        """Map a SQL type name to a graflo Field type.
+        """Map a SQL type name to a graflo property type.
 
         Array types (``integer[]``, ``text[]``, …) map to ``LIST``; use
         :meth:`map_field` when ``item_type`` is needed.
@@ -115,14 +115,14 @@ class SqlTypeMapper:
             sql_type: SQL type name (e.g., 'int4', 'varchar', 'timestamp')
 
         Returns:
-            str: graflo Field type (INT, FLOAT, BOOL, STRING, LIST, …)
+            str: graflo property type (INT, FLOAT, BOOL, STRING, LIST, …)
         """
         field_type, _item_type = cls.map_field(sql_type)
         return field_type
 
     @classmethod
     def map_field(cls, sql_type: str) -> tuple[str, str | None]:
-        """Map a SQL type name to ``(FieldType, item_type|None)``.
+        """Map a SQL type name to ``(PropertyType, item_type|None)``.
 
         Homogeneous SQL arrays become ``("LIST", <scalar>)`` when the element
         type is known; otherwise ``("LIST", None)`` is avoided — unknown element

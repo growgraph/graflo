@@ -31,14 +31,14 @@ Kind = Literal["vertex", "relation"]
 #: merge declarations establish: a **merged** name is what a cluster
 #: collapses onto, a **canonical** one what a declared map renames into
 #: without any cluster naming it. A **resource** is a union resource by its
-#: union name, and its attribute a raw input field a declaration reads.
+#: union name, and its property a raw input field a declaration reads.
 SubjectScope = Literal["left", "right", "merged", "canonical", "resource"]
 
 DeclarationT = TypeVar("DeclarationT", VertexEquivalence, RelationEquivalence)
 
 
 def subject(scope: SubjectScope, name: str, attr: str | None = None) -> str:
-    """A stable id for the class or attribute a refusal is about.
+    """A stable id for the class or property a refusal is about.
 
     Every refusal at this boundary names the declarations it refuses, and a
     caller that wants to *point* at them — a preview, a diagram, an editor —
@@ -47,10 +47,10 @@ def subject(scope: SubjectScope, name: str, attr: str | None = None) -> str:
     Args:
         scope: Which vocabulary the name lives in.
         name: The class or relation name.
-        attr: An attribute of it, when the subject is narrower than a class.
+        attr: A property of it, when the subject is narrower than a class.
 
     Returns:
-        ``"left:Firm"`` for a class, ``"left:Firm.firm_id"`` for an attribute.
+        ``"left:Firm"`` for a class, ``"left:Firm.firm_id"`` for a property.
     """
     return f"{scope}:{name}" if attr is None else f"{scope}:{name}.{attr}"
 
@@ -91,7 +91,7 @@ class Cluster(Generic[DeclarationT]):
         return self.aliases.get(side, {}).get(declared, declared)
 
     def property_maps(self, side: Side) -> dict[str, dict[str, str]]:
-        """The declaration's per-member attribute maps, keyed by resolved member name."""
+        """The declaration's per-member property maps, keyed by resolved member name."""
         declaration = self.declaration
         if not isinstance(declaration, VertexEquivalence):
             return {}

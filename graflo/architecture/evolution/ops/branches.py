@@ -14,7 +14,7 @@ from graflo.architecture.schema.identity_funnel import IdentityBranch, IdentityF
 
 
 class DerivationSpec(ConfigBaseModel):
-    """How one resource derives a canonical attribute from its raw doc fields."""
+    """How one resource derives a key from its raw doc fields."""
 
     input: list[str] = PydanticField(
         ...,
@@ -73,16 +73,16 @@ def _refuse_member_keyed_guards(
             )
 
 
-class DerivedBranch(ConfigBaseModel):
-    """A funnel branch over an attribute each source derives from its own columns.
+class DerivedKey(ConfigBaseModel):
+    """A key each source derives from its own columns: one ``derive`` entry.
 
-    ``name`` is the canonical attribute the branch keys on: the digest's
-    input, not where the digest is stored (that is
-    :attr:`VertexEquivalence.digest_field`). ``sources`` is
+    ``name`` is the canonical key an identity branch keys on by name:
+    the digest's input, not where the digest is stored (that is
+    :attr:`VertexEquivalence.digest_property`). ``sources`` is
     keyed by resource, because derivation inputs are that resource's raw
     column names. An entry is either
 
-    * one :class:`DerivationSpec` — the resource derives the attribute the
+    * one :class:`DerivationSpec` — the resource derives the key the
       same way for every record of the class it produces; or
     * a dict keyed by member class — the resource produces several members
       and which one a record *is* decides the derivation. A member is keyed by
@@ -98,8 +98,8 @@ class DerivedBranch(ConfigBaseModel):
     name: str = PydanticField(
         ...,
         description=(
-            "Derived attribute this branch digests; its funnel branch id. Not "
-            "where the key is stored: see `VertexEquivalence.digest_field`."
+            "The derived key; identity branches key on it by name. Not "
+            "where the key is stored: see `VertexEquivalence.digest_property`."
         ),
     )
     sources: dict[str, DerivationSpec | dict[str, DerivationSpec]] = PydanticField(
@@ -113,7 +113,7 @@ class DerivedBranch(ConfigBaseModel):
     )
 
     @model_validator(mode="after")
-    def _validate_sources(self) -> DerivedBranch:
+    def _validate_sources(self) -> DerivedKey:
         _refuse_member_keyed_guards("derived branch", self.sources, self.name)
         return self
 
@@ -135,17 +135,14 @@ class DerivedBranch(ConfigBaseModel):
 RawBranch = str | list[str]
 
 
-#: One entry of :attr:`VertexEquivalence.identity`.
-IdentityBranchDecl = RawBranch | DerivedBranch
+#: One entry of :attr:`VertexEquivalence.identity`: a name or a composite,
+#: over properties the members carry or over derived keys.
+IdentityBranchDecl = RawBranch
 
 
 def branch_fields(branch: IdentityBranchDecl) -> list[str]:
     """The canonical fields *branch* keys on."""
-    if isinstance(branch, str):
-        return [branch]
-    if isinstance(branch, list):
-        return list(branch)
-    return [branch.name]
+    return [branch] if isinstance(branch, str) else list(branch)
 
 
 def branch_id(branch: IdentityBranchDecl) -> str:
@@ -172,13 +169,11 @@ def check_identity_branches(
     """Refuse a branch list no funnel can be built from, naming *label*.
 
     Non-empty; no empty composite; unique branch ids, since they take part
-    in the digest; and no derived name that a property branch keys on, which
-    the derivation would overwrite.
+    in the digest.
 
-    *derived* names the attributes a ``derive`` block computes. A name or
+    *derived* names the properties a ``derive`` block computes. A name or
     composite branch may key on them, but a composite is all derived or all
-    properties, every derived attribute is keyed on, and none shares a name
-    with a derived branch.
+    properties, and every derived key is keyed on.
     """
     if not branches:
         raise ValueError(
@@ -192,34 +187,19 @@ def check_identity_branches(
     repeated = sorted({i for i in ids if ids.count(i) > 1})
     if repeated:
         raise ValueError(f"{label}: identity repeats the branches {repeated}")
-    raw_fields = {
-        f for b in branches if isinstance(b, str | list) for f in branch_fields(b)
-    }
-    stepped = {b.name for b in branches if isinstance(b, DerivedBranch)}
-    shadowing = sorted(stepped & raw_fields)
-    if shadowing:
-        raise ValueError(
-            f"{label}: derived branches {shadowing} are named like properties "
-            "another branch keys on; the derivation would overwrite them"
-        )
-    attributes = set(derived)
-    clashing = sorted(attributes & stepped)
-    if clashing:
-        raise ValueError(
-            f"{label}: derive and the identity branches both name {clashing}; "
-            "two derivations would write one attribute"
-        )
+    raw_fields = {f for b in branches for f in branch_fields(b)}
+    derived_names = set(derived)
     for branch in branches:
         if not isinstance(branch, list):
             continue
-        properties = [f for f in branch if f not in attributes]
+        properties = [f for f in branch if f not in derived_names]
         if properties and len(properties) < len(branch):
             raise ValueError(
-                f"{label}: branch {branch} mixes derived attributes with the "
+                f"{label}: branch {branch} mixes derived keys with the "
                 f"properties {properties}; derive {properties} too, e.g. with "
                 "`normalized_key`, so every part of the branch is derived"
             )
-    unused = sorted(attributes - raw_fields)
+    unused = sorted(derived_names - raw_fields)
     if unused:
         raise ValueError(
             f"{label}: derive computes {unused}, but no identity branch keys "

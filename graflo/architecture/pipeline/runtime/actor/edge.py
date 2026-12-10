@@ -24,11 +24,11 @@ from graflo.architecture.graph_types.edge_derivation import (
 )
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.inverse_realization import inverse_emission_refusal
-from graflo.architecture.schema.vertex import VertexConfig, VertexName
+from graflo.architecture.schema.vertex import Property, VertexConfig, VertexName
 from graflo.onto import PRIMARY_IDENTITY_SELECTOR
 from graflo.util.paths import lookup_field
 
-from .base import Actor, ActorInitContext
+from .base import Actor, ActorInitContext, check_reference
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +123,7 @@ class EdgeActor(Actor):
             self.derivation: EdgeDerivation = EdgeDerivation()
             self._pending_vertex_weights: list[Weight] = []
             self._static_relation = None
+            self._step_properties: list[Property] = []
             self.edge: Edge | None = None
             self.vertex_config: VertexConfig | None = None
             self.edge_config: EdgeConfig | None = None
@@ -167,12 +168,12 @@ class EdgeActor(Actor):
                 payload["description"] = config.description
             if config.properties:
                 payload["properties"] = config.properties
-            for item in config.vertex_weights:
-                self._pending_vertex_weights.append(Weight.model_validate(item))
+            self._pending_vertex_weights.extend(config.vertex_weights)
             self.edge: Edge | None = Edge.from_dict(payload)
         else:
             self.edge = None
             self._static_relation = config.relation
+        self._step_properties = list(config.properties)
 
         self.vertex_config: VertexConfig | None = None
         self.edge_config: EdgeConfig | None = None
@@ -228,7 +229,7 @@ class EdgeActor(Actor):
                 la.finish_init(init_ctx)
             return
 
-        if init_ctx.strict_references:
+        if init_ctx.strict_references is True:
             # Strict references close the schema: a relation found in the data
             # must be declared too.
             self._strict_edge_types = True
@@ -237,8 +238,9 @@ class EdgeActor(Actor):
             # Static mode: register schema Edge now.
             self._adopt_declared_relation()
             edge_id = self.edge.edge_id
-            if init_ctx.strict_references:
-                self._refuse_undeclared(edge_id)
+            check_reference(
+                init_ctx.strict_references, lambda: self._refuse_undeclared(edge_id)
+            )
             init_ctx.edge_config.update_edges(
                 self.edge, vertex_config=self.vertex_config
             )
@@ -253,8 +255,10 @@ class EdgeActor(Actor):
             self._check_inverse_emission(init_ctx, edge_id)
         else:
             # Dynamic mode: cache will be populated per-document.
-            if init_ctx.strict_references:
-                self._refuse_unmapped_relations(init_ctx)
+            check_reference(
+                init_ctx.strict_references,
+                lambda: self._refuse_unmapped_relations(init_ctx),
+            )
             self._edge_cache.clear()
             self._register_endpoint_rule(
                 init_ctx, self._static_source, self._static_target
@@ -565,9 +569,9 @@ class EdgeActor(Actor):
                     )
             for vertex, plain in selector.items():
                 # Raises with the declared alternatives when a selector is unknown.
-                vertex_config.match_fields(vertex, plain)
+                vertex_config.match_properties(vertex, plain)
         elif endpoint is not None and selector not in (None, PRIMARY_IDENTITY_SELECTOR):
-            vertex_config.match_fields(endpoint, selector)
+            vertex_config.match_properties(endpoint, selector)
 
     # ------------------------------------------------------------------
     # Dynamic-mode helpers
@@ -612,6 +616,7 @@ class EdgeActor(Actor):
             source=source,
             target=target,
             relation=relation,
+            properties=self._step_properties,
             # Edges of one relation agree on `directed`; a relation named only
             # at ingest time follows the ones already declared.
             directed=(
@@ -624,20 +629,46 @@ class EdgeActor(Actor):
             edge.finish_init(vertex_config=self.vertex_config)
         if self.edge_config is not None and self.vertex_config is not None:
             self.edge_config.update_edges(edge, vertex_config=self.vertex_config)
+            # The declared edge, merged with this one: its properties are written.
+            edge = self.edge_config.edge_for(key)
         self._edge_cache[key] = edge
         logger.debug(
             "EdgeActor: registered dynamic edge (%s, %s, %s)", source, target, relation
         )
         return edge
 
-    def _find_type_at_slot(
-        self, ctx: ExtractionContext, slot_lindex: LocationIndex
-    ) -> str | None:
-        """Scan acc_vertex to find which vertex type has data at *slot_lindex*."""
-        for vtype, by_loc in ctx.acc_vertex.items():
-            if by_loc.get(slot_lindex):
-                return vtype
-        return None
+    def _side_types(
+        self,
+        ctx: ExtractionContext,
+        lindex: LocationIndex,
+        role: str | None,
+        static: str | None,
+    ) -> list[str]:
+        """The vertex types one side of the edge takes in this document.
+
+        A static side is its declared type. A role side is every type with a
+        vertex below *lindex* whose location holds the role -- the segment the
+        static form's ``match_source`` / ``match_target`` matches -- so a role
+        filled inside a nested ``descend`` is found too. Types the schema does
+        not declare are left out.
+        """
+        if role is None:
+            types = [static] if static is not None else []
+        else:
+            depth = len(lindex)
+            types = sorted(
+                vtype
+                for vtype, by_loc in ctx.acc_vertex.items()
+                if any(
+                    items and loc[:depth] == lindex and role in loc[depth:]
+                    for loc, items in by_loc.items()
+                )
+            )
+            if not types:
+                logger.debug("EdgeActor: no vertex fills role '%s', skipping", role)
+        if self.vertex_config is None:
+            return types
+        return [t for t in types if self.vertex_config.has_vertex(t)]
 
     # ------------------------------------------------------------------
     # Main dispatch
@@ -703,57 +734,13 @@ class EdgeActor(Actor):
         doc = merge_observation_with_transform_buffer(raw_observation, buffer_items)
         ctx.obs_buffer[lindex] = dict(doc)
 
-        # --- source type ---
-        if self._source_slot_key is not None:
-            source_slot_lindex = lindex.extend((self._source_slot_key, 0))
-            source_type = self._find_type_at_slot(ctx, source_slot_lindex)
-            if source_type is None:
-                logger.debug(
-                    "EdgeActor: no vertex data at source slot '%s', skipping",
-                    self._source_slot_key,
-                )
-                return ctx
-        else:
-            # Mixed mode: static source
-            assert self._static_source is not None
-            source_type = self._static_source
-
-        if self.vertex_config is not None and not self.vertex_config.has_vertex(
-            source_type
-        ):
-            logger.debug(
-                "EdgeActor: source type '%s' not in vertex_set, skipping", source_type
-            )
-            return ctx
-
-        # --- target type ---
-        if self._target_slot_key is not None:
-            target_slot_lindex = lindex.extend((self._target_slot_key, 0))
-            target_type = self._find_type_at_slot(ctx, target_slot_lindex)
-            if target_type is None:
-                logger.debug(
-                    "EdgeActor: no vertex data at target slot '%s', skipping",
-                    self._target_slot_key,
-                )
-                return ctx
-        else:
-            # Mixed mode: static target
-            assert self._static_target is not None
-            target_type = self._static_target
-
-        if self.vertex_config is not None and not self.vertex_config.has_vertex(
-            target_type
-        ):
-            logger.debug(
-                "EdgeActor: target type '%s' not in vertex_set, skipping", target_type
-            )
-            return ctx
-
-        # allowed_vertex_names early-exit
-        if self.allowed_vertex_names is not None and (
-            source_type not in self.allowed_vertex_names
-            or target_type not in self.allowed_vertex_names
-        ):
+        sources = self._side_types(
+            ctx, lindex, self._source_slot_key, self._static_source
+        )
+        targets = self._side_types(
+            ctx, lindex, self._target_slot_key, self._static_target
+        )
+        if not sources or not targets:
             return ctx
 
         # --- relation ---
@@ -762,36 +749,40 @@ class EdgeActor(Actor):
             raw_relation = lookup_field(doc, self.derivation.relation_field)[1]
         else:
             raw_relation = None
-
         if raw_relation is not None:
             if self._relation_map_only and raw_relation not in self._relation_map:
                 return ctx
             relation: str | None = self._relation_map.get(raw_relation, raw_relation)
         else:
             relation = self._static_relation
-        if relation is None and not self._relation_from_data():
-            # The per-document counterpart of `_adopt_declared_relation`; with
-            # several declared relations the edge stays relation-less.
-            declared = self._declared_relations(source_type, target_type)
-            if len(declared) == 1:
-                (relation,) = declared
 
-        # Create / retrieve cached schema Edge.
-        edge = self._get_or_create_edge(source_type, target_type, relation)
-        if edge is None:
-            return ctx
-
-        # Build derivation: slot names for dynamic sides so render_edge can filter,
-        # and the endpoint selectors, which render reduces to the concrete classes.
-        derivation = EdgeDerivation(
-            match_source=self._source_slot_key,
-            match_target=self._target_slot_key,
-            source_match=self.derivation.source_match,
-            target_match=self.derivation.target_match,
-            on_ambiguous=self.derivation.on_ambiguous,
-            emit_inverse=self.derivation.emit_inverse,
+        # The step's own derivation, with each dynamic side matched on its role
+        # so render_edge filters by it; a static side keeps its own match.
+        derivation = self.derivation.model_copy(
+            update={
+                "match_source": self._source_slot_key or self.derivation.match_source,
+                "match_target": self._target_slot_key or self.derivation.match_target,
+            }
         )
-        ctx.record_edge_intent(edge=edge, location=lindex, derivation=derivation)
+        for source_type in sources:
+            for target_type in targets:
+                if self.allowed_vertex_names is not None and (
+                    source_type not in self.allowed_vertex_names
+                    or target_type not in self.allowed_vertex_names
+                ):
+                    continue
+                pair_relation = relation
+                if pair_relation is None and not self._relation_from_data():
+                    # The per-document counterpart of `_adopt_declared_relation`;
+                    # with several declared relations the edge stays relation-less.
+                    declared = self._declared_relations(source_type, target_type)
+                    if len(declared) == 1:
+                        (pair_relation,) = declared
+                edge = self._get_or_create_edge(source_type, target_type, pair_relation)
+                if edge is not None:
+                    ctx.record_edge_intent(
+                        edge=edge, location=lindex, derivation=derivation
+                    )
         return ctx
 
     def references_vertices(self) -> set[VertexName]:

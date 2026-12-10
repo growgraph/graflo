@@ -15,7 +15,7 @@ from graflo.architecture.onto_sample import (
     SourceSample,
     profile_sample,
 )
-from graflo.architecture.schema.vertex import Field, FieldType, Vertex
+from graflo.architecture.schema.vertex import Property, PropertyType, Vertex
 from graflo.db.cross_resource_identity import (
     ColumnAlignment,
     CrossResourceIdentityConfig,
@@ -272,13 +272,13 @@ class TestDeclaredKeys:
 class TestApplyProposal:
     def test_applying_a_natural_proposal_validates_the_vertex(self) -> None:
         proposal = _inferencer().infer(_shared_email(), vertex_name="party")
-        vertex = Vertex(name="party", properties=[Field(name="full_name")])
+        vertex = Vertex(name="party", properties=[Property(name="full_name")])
 
         updated = apply_proposal_to_vertex(vertex, proposal)
 
         assert updated.identity == ["email"]
         assert updated.identity_mode == "natural"
-        # The identity field must exist as a property after the patch.
+        # The identity property must exist as a property after the patch.
         assert "email" in updated.property_names
 
     def test_applying_a_funnel_proposal_sets_the_funnel(self) -> None:
@@ -291,7 +291,7 @@ class TestApplyProposal:
         proposal = _inferencer().infer(
             {"crm": crm, "billing": billing}, vertex_name="party"
         )
-        vertex = Vertex(name="party", properties=[Field(name="region")])
+        vertex = Vertex(name="party", properties=[Property(name="region")])
 
         updated = apply_proposal_to_vertex(vertex, proposal)
 
@@ -301,7 +301,7 @@ class TestApplyProposal:
 
     def test_a_no_viable_proposal_refuses_to_apply(self) -> None:
         proposal = _inferencer().infer({"only": [{"email": "a@b.c"}] * N})
-        vertex = Vertex(name="party", properties=[Field(name="email")])
+        vertex = Vertex(name="party", properties=[Property(name="email")])
 
         with pytest.raises(ValueError, match="no_viable_identity"):
             apply_proposal_to_vertex(vertex, proposal)
@@ -312,7 +312,9 @@ class TestApplyProposal:
         vertex = Vertex(
             name="party",
             properties=[
-                Field(name="email", type=FieldType.LIST, item_type=FieldType.STRING)
+                Property(
+                    name="email", type=PropertyType.LIST, item_type=PropertyType.STRING
+                )
             ],
         )
 
@@ -326,7 +328,7 @@ class TestApplyProposal:
         blank would accept the proposal and then key on a generated id anyway --
         the declared key never consulted, and nothing said.
         """
-        vertex = Vertex(name="party", properties=[Field(name="email")], blank=True)
+        vertex = Vertex(name="party", properties=[Property(name="email")], blank=True)
         proposal = _inferencer().infer(_shared_email(), vertex_name="party")
 
         applied = apply_proposal_to_vertex(vertex, proposal)

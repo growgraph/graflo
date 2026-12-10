@@ -19,7 +19,7 @@ from graflo.architecture.graph_types import (
     TransformCastFailure,
 )
 from graflo.architecture.graph_types.edge_derivation import EdgeDerivationRegistry
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
 from graflo.data_source.base import AbstractDataSource, DataSourceType
 from graflo.hq.caster import (
     CastBatchResult,
@@ -50,6 +50,7 @@ class _FakeResource:
     """Callable resource that fails documents containing ``_fail``."""
 
     name = "fake_resource"
+    keeps_linear = False
 
     @property
     def vertex_config(self) -> VertexConfig:
@@ -57,7 +58,7 @@ class _FakeResource:
             vertices=[
                 Vertex(
                     name="v_test",
-                    properties=[Field(name="id")],
+                    properties=[Property(name="id")],
                     identity=["id"],
                 )
             ]

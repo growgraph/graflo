@@ -30,9 +30,10 @@ from contextlib import contextmanager
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, cast
 
-from graflo.connections.onto import TARGET_DATABASES, DBConfig
+from graflo.connections.abilities import ConnectionAbility
+from graflo.connections.onto import DBConfig
 from graflo.db.arango.conn import ArangoConnection
-from graflo.db.conn import ConnectionCapability
+from graflo.db.conn import Connection, ConnectionCapability
 from graflo.db.falkordb.conn import FalkordbConnection
 from graflo.db.grafeo.conn import GrafeoConnection
 from graflo.db.graph_tables.connection import GraphTablesConnection
@@ -46,6 +47,11 @@ from graflo.onto import DBType
 if TYPE_CHECKING:
     from graflo.architecture.schema.document import Schema
     from graflo.architecture.tables.manifest import RunScope
+
+
+_GRAPH_ABILITIES = frozenset(
+    {ConnectionAbility.READ_GRAPH, ConnectionAbility.WRITE_GRAPH}
+)
 
 
 class ConnectionManager:
@@ -183,11 +189,12 @@ class ConnectionManager:
         Returns:
             Connection: Database connection instance
         """
-        # Check if database can be used as target
-        if not self.config.can_be_target():
+        # A live connection serves a database that holds a graph, read or written.
+        if not self.config.abilities & _GRAPH_ABILITIES:
             raise ValueError(
-                f"Database type '{self.config.connection_type}' cannot be used as a target. "
-                f"Only these types can be targets: {[t.value for t in TARGET_DATABASES]}"
+                f"a {self.config.connection_type.value} connection neither reads nor "
+                "writes a graph; graph connections open only to "
+                + ", ".join(sorted(t.value for t in self.target_conn_mapping))
             )
 
         db_type = self.config.connection_type
@@ -227,6 +234,15 @@ class ConnectionManager:
         if exc_type is not None and self.conn is not None:
             self.conn.abandon()
         self.close()
+
+
+def elements_per_statement(conn_conf: DBConfig) -> int:
+    """Most elements one write statement carries for *conn_conf*'s backend."""
+    conn_cls = ConnectionManager.target_conn_mapping.get(conn_conf.connection_type)
+    # Read like the capability flags (`declares`): a class without it takes the default.
+    return getattr(
+        conn_cls, "elements_per_statement", Connection.elements_per_statement
+    )
 
 
 @contextmanager

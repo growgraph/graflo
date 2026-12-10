@@ -21,8 +21,8 @@ overwritten.
 from __future__ import annotations
 
 from graflo.architecture.schema.edge import Edge
-from graflo.architecture.schema.semantics import FieldSemantics, Semantics
-from graflo.architecture.schema.vertex import Field, FieldType, Vertex
+from graflo.architecture.schema.semantics import PropertySemantics, Semantics
+from graflo.architecture.schema.vertex import Property, PropertyType, Vertex
 
 from ..iris import (
     PROV_AGENT,
@@ -84,18 +84,18 @@ def source_record_vertex() -> Vertex:
         ),
         semantics=Semantics(iri=PROV_ENTITY, exact_match=[PROV_ENTITY]),
         properties=[
-            Field(name=SOURCE_RECORD_ID, type=FieldType.STRING),
-            Field(name=SOURCE_URI, type=FieldType.STRING),
-            Field(name=MEDIA_TYPE, type=FieldType.STRING),
-            Field(name=CONTENT_HASH, type=FieldType.STRING),
+            Property(name=SOURCE_RECORD_ID, type=PropertyType.STRING),
+            Property(name=SOURCE_URI, type=PropertyType.STRING),
+            Property(name=MEDIA_TYPE, type=PropertyType.STRING),
+            Property(name=CONTENT_HASH, type=PropertyType.STRING),
             # When the record itself was written, which is what relative times in
             # its text ("this morning") are read against.
-            Field(
+            Property(
                 name=WRITTEN_AT,
-                type=FieldType.DATETIME,
-                semantics=FieldSemantics(iri=PROV_GENERATED_AT),
+                type=PropertyType.DATETIME,
+                semantics=PropertySemantics(iri=PROV_GENERATED_AT),
             ),
-            Field(name=RETRIEVED_AT, type=FieldType.DATETIME),
+            Property(name=RETRIEVED_AT, type=PropertyType.DATETIME),
         ],
         identity=[SOURCE_RECORD_ID],
     )
@@ -108,13 +108,13 @@ def agent_vertex() -> Vertex:
         description="Who or what acted or measured.",
         semantics=Semantics(iri=PROV_AGENT, exact_match=[PROV_AGENT, SOSA_SENSOR]),
         properties=[
-            Field(name="agent_id", type=FieldType.STRING),
-            Field(
+            Property(name="agent_id", type=PropertyType.STRING),
+            Property(
                 name="label",
-                type=FieldType.STRING,
-                semantics=FieldSemantics(iri=RDFS_LABEL),
+                type=PropertyType.STRING,
+                semantics=PropertySemantics(iri=RDFS_LABEL),
             ),
-            Field(name="agent_kind", type=FieldType.STRING),
+            Property(name="agent_kind", type=PropertyType.STRING),
         ],
         identity=["agent_id"],
     )
@@ -122,7 +122,7 @@ def agent_vertex() -> Vertex:
 
 def assertion_vertex() -> Vertex:
     """One statement a record makes: one triple, with its quote, time and mood."""
-    string = FieldType.STRING
+    string = PropertyType.STRING
     return Vertex(
         name=ASSERTION,
         description=(
@@ -135,37 +135,37 @@ def assertion_vertex() -> Vertex:
         ),
         semantics=Semantics(iri=RDF_STATEMENT, exact_match=[RDF_STATEMENT]),
         properties=[
-            Field(name=ASSERTION_ID, type=string),
-            Field(
+            Property(name=ASSERTION_ID, type=string),
+            Property(
                 name=PREDICATE,
                 type=string,
-                semantics=FieldSemantics(iri=RDF_PREDICATE),
+                semantics=PropertySemantics(iri=RDF_PREDICATE),
             ),
             # A property's value as text, read back as the property's type; a
             # relation's target is its `object` edge instead.
-            Field(name=VALUE, type=string),
+            Property(name=VALUE, type=string),
             # `stated` or `denied`.
-            Field(name=POLARITY, type=string),
+            Property(name=POLARITY, type=string),
             # `actual`, `planned` or `hedged`.
-            Field(name=MODALITY, type=string),
-            Field(
+            Property(name=MODALITY, type=string),
+            Property(
                 name=VALID_FROM,
-                type=FieldType.DATETIME,
-                semantics=FieldSemantics(iri=TIME_HAS_BEGINNING),
+                type=PropertyType.DATETIME,
+                semantics=PropertySemantics(iri=TIME_HAS_BEGINNING),
             ),
-            Field(
+            Property(
                 name=VALID_TO,
-                type=FieldType.DATETIME,
-                semantics=FieldSemantics(iri=TIME_HAS_END),
+                type=PropertyType.DATETIME,
+                semantics=PropertySemantics(iri=TIME_HAS_END),
             ),
             # `instant`, `day`, `week`, `month` or `year`.
-            Field(name=GRANULARITY, type=string),
-            Field(name=QUOTE, type=string),
-            Field(name=SPAN_START, type=FieldType.INT),
-            Field(name=SPAN_END, type=FieldType.INT),
+            Property(name=GRANULARITY, type=string),
+            Property(name=QUOTE, type=string),
+            Property(name=SPAN_START, type=PropertyType.INT),
+            Property(name=SPAN_END, type=PropertyType.INT),
             # `extracted` (read from text by a model), `confirmed` (by a
             # person) or `recorded` (by a system of record).
-            Field(name=BASIS, type=string),
+            Property(name=BASIS, type=string),
         ],
         identity=[ASSERTION_ID],
     )
@@ -178,7 +178,7 @@ def grounded_edge(
     iri: str,
     description: str,
     *,
-    properties: list[Field] | None = None,
+    properties: list[Property] | None = None,
 ) -> Edge:
     """A directed edge grounded in one IRI, as every aspect edge is."""
     return Edge(
@@ -244,7 +244,7 @@ def attributed_to_edge() -> Edge:
         "wasAttributedTo",
         PROV_WAS_ATTRIBUTED_TO,
         "Who or what produced this record, and in which role.",
-        properties=[Field(name=ROLE, type=FieldType.STRING)],
+        properties=[Property(name=ROLE, type=PropertyType.STRING)],
     )
 
 

@@ -58,10 +58,12 @@ from graflo.db.conn import (
     consume_insert_edges_kwargs,
 )
 from graflo.db.cypher import (
+    ROW_INDEX,
     cypher_key_equals,
     cypher_keyed_node,
     cypher_name,
     cypher_rel_pattern,
+    indexed_rows,
     partition_by_absent_merge_props,
     rel_union_rows,
     rel_upsert_clause,
@@ -88,13 +90,12 @@ from graflo.db.cypher.sync import (
 from graflo.db.cypher.targets import relationship_targets
 from graflo.db.cypher.traversal import cypher_graph_neighbors
 from graflo.db.cypher.union import union_upsert_query, union_upsert_rows
-from graflo.db.field_type_support import assert_schema_supported
 from graflo.db.graph_introspection import (
     GraphSchemaInferencer,
     strip_internal_properties,
 )
 from graflo.db.neo4j.schema_rules import schema_rule_statements
-from graflo.db.resolve import absent_documents, present_documents
+from graflo.db.property_type_support import assert_schema_supported
 from graflo.db.sync import SyncEdgeType, SyncOwnerChunk, SyncWritten
 from graflo.filter.onto import (
     BoundParams,
@@ -387,14 +388,14 @@ class Neo4jConnection(Connection):
                 else []
             )
             if db_vertex:
-                identity_fields = db_vertex.identity_fields(c)
-                if identity_fields:
-                    identity_idx = Index(fields=identity_fields, unique=True)
+                identity_properties = db_vertex.identity_properties(c)
+                if identity_properties:
+                    identity_idx = Index(fields=identity_properties, unique=True)
                     seen = {tuple(ix.fields) for ix in index_list}
                     if tuple(identity_idx.fields) not in seen:
                         index_list = [identity_idx, *index_list]
             label = db_vertex.vertex_dbname(c) if db_vertex else c
-            identity = tuple(db_vertex.identity_fields(c)) if db_vertex else ()
+            identity = tuple(db_vertex.identity_properties(c)) if db_vertex else ()
             for index_obj in index_list:
                 self._add_index(
                     label, index_obj, is_identity=tuple(index_obj.fields) == identity
@@ -514,7 +515,7 @@ class Neo4jConnection(Connection):
         """Define vertex and edge classes based on schema.
 
         Note: This is a no-op in Neo4j as vertex/edge classes (labels/relationship types) are implicit.
-        Field types are still validated (LIST is storable; unsupported types raise).
+        Property types are still validated (LIST is storable; unsupported types raise).
 
         Args:
             schema: Schema containing vertex and edge class definitions
@@ -752,7 +753,7 @@ class Neo4jConnection(Connection):
         """Index every vertex identity, so edges find their endpoints."""
         vc = schema.resolve_db_aware(DBType.NEO4J).vertex_config
         for vertex in vc.vertex_set:
-            fields = vc.identity_fields(vertex)
+            fields = vc.identity_properties(vertex)
             if fields:
                 self._add_index(
                     vc.vertex_dbname(vertex),
@@ -862,16 +863,18 @@ class Neo4jConnection(Connection):
             match_keys: Keys to match for upsert operation
             **kwargs: Additional options:
                 - dry: If True, don't execute the query
-                - union_fields: List properties written as the union of the
+                - union_properties: List properties written as the union of the
                   stored and the given members rather than replaced.
         """
         dry = kwargs.pop("dry", False)
-        union_fields: tuple[str, ...] = tuple(kwargs.pop("union_fields", ()) or ())
+        union_properties: tuple[str, ...] = tuple(
+            kwargs.pop("union_properties", ()) or ()
+        )
 
         params: dict[str, Any]
-        if union_fields:
-            q = union_upsert_query(class_name, match_keys, union_fields)
-            params = {"data": union_upsert_rows(docs, union_fields)}
+        if union_properties:
+            q = union_upsert_query(class_name, match_keys, union_properties)
+            params = {"data": union_upsert_rows(docs, union_properties)}
         else:
             index_str = ", ".join(
                 [f"{cypher_name(k)}: row.{cypher_name(k)}" for k in match_keys]
@@ -904,8 +907,8 @@ class Neo4jConnection(Connection):
         filter_uniques: bool = True,
         head: int | None = None,
         **kwargs: Any,
-    ) -> None:
-        """Insert a batch of relationships using Cypher.
+    ) -> int | None:
+        """Insert a batch of relationships using Cypher; the rows matching no endpoint.
 
         Creates relationships between source and target nodes, with support for
         property matching and unique constraints.
@@ -926,13 +929,13 @@ class Neo4jConnection(Connection):
                 - uniq_weight_collections: Unused in Neo4j (ArangoDB-specific)
                 - relationship_merge_properties: Property names included in ``MERGE`` so parallel
                   edges (same endpoints and type, different weights) are distinct.
-                - union_fields: List properties written as the union of the
+                - union_properties: List properties written as the union of the
                   stored list and the row's.
         """
         opts = consume_insert_edges_kwargs(kwargs)
         dry = opts.dry
         relationship_merge_properties_raw = opts.relationship_merge_properties
-        union = opts.union_fields
+        union = opts.union_properties
 
         # Apply head limit if specified
         if head is not None and isinstance(docs_edges, list):
@@ -962,40 +965,32 @@ class Neo4jConnection(Connection):
             if merge_props or union
             else [((), rows)]
         )
+        unmatched = 0
         for absent, group in groups:
             upsert = rel_upsert_clause(relation_name, merge_props, absent, union=union)
             if union:
                 group = rel_union_rows(group, union)
+            indexed = indexed_rows(group)
             q = f"""
             WITH $batch AS batch
             UNWIND batch as row
             MATCH (source:{cypher_name(source_class)}),
                   (target:{cypher_name(target_class)}) {match_clause}
             {upsert}
+            RETURN count(DISTINCT {ROW_INDEX}) AS matched
             """
             if not dry:
                 # A managed write transaction: edge types sharing endpoint nodes
                 # are written concurrently, and the deadlocks that can cause are
                 # transient errors the driver retries.
                 query = cast(LiteralString, q)
-                self.conn.execute_write(
-                    lambda tx, query=query, group=group: tx.run(
-                        query, batch=group
-                    ).consume()
+                matched = self.conn.execute_write(
+                    lambda tx, query=query, batch=indexed: tx.run(
+                        query, batch=batch
+                    ).single(strict=True)["matched"]
                 )
-
-    def insert_return_batch(
-        self, docs: list[dict[str, Any]], class_name: str
-    ) -> list[dict[str, Any]] | str:
-        """Not supported: nodes are written with :meth:`upsert_docs_batch`.
-
-        Raises:
-            NotImplementedError: Always.
-        """
-        raise NotImplementedError(
-            f"insert_return_batch is not supported by {type(self).__name__}; "
-            "write nodes with upsert_docs_batch and read them back with fetch_docs"
-        )
+                unmatched += len(indexed) - int(matched)
+        return unmatched
 
     def fetch_docs(
         self,
@@ -1083,7 +1078,7 @@ class Neo4jConnection(Connection):
             return_keys: Keys to return (projection)
             unset_keys: Keys to exclude (projection) - not supported in Neo4j
             direction: Orientations to follow from the anchor
-            from_key: Property the anchor is matched on, its identity field
+            from_key: Property the anchor is matched on, its identity property
             to_key: Property the other endpoint is matched on
             timeout_s: Transaction timeout the server enforces; ``None`` for none.
             **kwargs: Additional parameters
@@ -1121,12 +1116,10 @@ class Neo4jConnection(Connection):
 
         where_clause = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
 
-        # Build return clause
+        # A map projection keeps one row shape, ``r``, with or without return_keys.
         if return_keys is not None:
-            return_clause = ", ".join(
-                [f"r.{k} as {k}" for k in map(cypher_name, return_keys)]
-            )
-            return_clause = f"RETURN {return_clause}"
+            keys = ", ".join(f".{k}" for k in map(cypher_name, return_keys))
+            return_clause = f"RETURN r{{{keys}}} AS r"
         else:
             return_clause = "RETURN r"
 
@@ -1242,26 +1235,6 @@ class Neo4jConnection(Connection):
             value,
         )
 
-    def fetch_present_documents(
-        self,
-        batch: list[dict[str, Any]],
-        class_name: str,
-        match_keys: list[str] | tuple[str, ...],
-        keep_keys: list[str] | tuple[str, ...] | None = None,
-        flatten: bool = False,
-        filters: list[Any] | dict[str, Any] | None = None,
-    ) -> list[dict[str, Any]] | dict[int, list[dict[str, Any]]]:
-        """Stored nodes matching *batch*, by batch position; see :func:`present_documents`.
-
-        With *flatten*, a list of the matches in batch order.
-        """
-        present = present_documents(
-            self, batch, class_name, match_keys, keep_keys=keep_keys, filters=filters
-        )
-        if flatten:
-            return [present[position][0] for position in sorted(present)]
-        return present
-
     def _aggregate(
         self,
         class_name: str,
@@ -1309,19 +1282,6 @@ class Neo4jConnection(Connection):
             function,
             [(row.get(KEY), row[VALUE]) for row in rows],
             grouped=discriminant is not None,
-        )
-
-    def keep_absent_documents(
-        self,
-        batch: list[dict[str, Any]],
-        class_name: str,
-        match_keys: list[str] | tuple[str, ...],
-        keep_keys: list[str] | tuple[str, ...] | None = None,
-        filters: list[Any] | dict[str, Any] | None = None,
-    ) -> list[dict[str, Any]]:
-        """The documents of *batch* with no stored node; see :func:`absent_documents`."""
-        return absent_documents(
-            self, batch, class_name, match_keys, keep_keys=keep_keys, filters=filters
         )
 
     def introspect_graph_schema(

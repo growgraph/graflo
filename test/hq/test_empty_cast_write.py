@@ -15,7 +15,7 @@ from graflo.architecture.graph_types import GraphContainer
 from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.edge import Edge, EdgeConfig
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
 from graflo.connections.onto import NebulaConfig, Neo4jConfig
 from graflo.filter.onto import FilterExpression
 from graflo.hq.caster import Caster
@@ -38,7 +38,7 @@ def _schema() -> Schema:
         core_schema=CoreSchema(
             vertex_config=VertexConfig(
                 vertices=[
-                    Vertex(name=name, properties=[Field(name="id")], identity=["id"])
+                    Vertex(name=name, properties=[Property(name="id")], identity=["id"])
                     for name in ("machine", "line")
                 ]
             ),
@@ -201,7 +201,7 @@ class TestTheCaster:
         caster = _caster()
         seen = _spy_on_writes(caster, monkeypatch)
 
-        async def _cast(data, resource_name=None) -> CastBatchResult:
+        async def _cast(data, resource_name=None, *, stage_as=None) -> CastBatchResult:
             return CastBatchResult(graph=_records_casting_to_nothing(2), failures=[])
 
         monkeypatch.setattr(caster, "cast_normal_resource", _cast)

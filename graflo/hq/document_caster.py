@@ -11,7 +11,7 @@ import traceback
 from collections import OrderedDict
 from collections.abc import Hashable, Iterable, Sequence
 from concurrent.futures import ProcessPoolExecutor
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from graflo.architecture.contract.ingestion import IngestionModel
 from graflo.architecture.graph_types import (
@@ -23,7 +23,7 @@ from graflo.architecture.pipeline.runtime.resource import (
     ResourceRuntime,
     resolve_effective_vertex_names,
 )
-from graflo.architecture.schema.derive import derive_fields
+from graflo.architecture.schema.derive import derive_properties
 from graflo.architecture.schema.vertex import VertexConfig
 from graflo.hq.cast_pool import (
     CastSpec,
@@ -37,6 +37,9 @@ from graflo.hq.ingestion_parameters import (
     DocCastFailure,
     IngestionParams,
 )
+
+if TYPE_CHECKING:
+    from graflo.hq.bulk.stage import Stager
 
 logger = logging.getLogger(__name__)
 
@@ -87,11 +90,13 @@ def _identity_value_is_empty(value: Any) -> bool:
 
 
 def _vertex_doc_has_empty_identity(
-    doc: dict[str, Any], identity_fields: list[str]
+    doc: dict[str, Any], identity_properties: list[str]
 ) -> bool:
-    if not identity_fields:
+    if not identity_properties:
         return False
-    return all(_identity_value_is_empty(doc.get(field)) for field in identity_fields)
+    return all(
+        _identity_value_is_empty(doc.get(field)) for field in identity_properties
+    )
 
 
 def filter_graph_container_drop_empty_identity_inplace(
@@ -120,16 +125,16 @@ def filter_graph_container_drop_empty_identity_inplace(
     for vcol, docs in list(gc.vertices.items()):
         if vcol in skip_minted or vcol not in vertex_set:
             continue
-        id_fields = vertex_config.identity_fields(vcol)
+        id_fields = vertex_config.identity_properties(vcol)
         vertex = vertex_config[vcol]
-        if vertex.derived_fields and set(id_fields) & {
-            f.name for f in vertex.derived_fields
+        if vertex.derived_properties and set(id_fields) & {
+            f.name for f in vertex.derived_properties
         }:
-            # A key on a derived field exists only once it is derived; the
-            # writer derives again, which changes nothing (derive_fields is
+            # A key on a derived property exists only once it is derived; the
+            # writer derives again, which changes nothing (derive_properties is
             # idempotent).
             for doc in docs:
-                derive_fields(vertex, doc)
+                derive_properties(vertex, doc)
         kept_docs = [
             d for d in docs if not _vertex_doc_has_empty_identity(d, id_fields)
         ]
@@ -149,9 +154,9 @@ def filter_graph_container_drop_empty_identity_inplace(
         selector = gc.attached_by.get(vcol)
         if vcol not in vertex_set or selector is None:
             continue
-        find_fields = vertex_config.match_fields(vcol, selector)
+        find_properties = vertex_config.match_properties(vcol, selector)
         kept_docs = [
-            d for d in docs if not _vertex_doc_has_empty_identity(d, find_fields)
+            d for d in docs if not _vertex_doc_has_empty_identity(d, find_properties)
         ]
         if len(kept_docs) < len(docs):
             logger.warning(
@@ -160,7 +165,7 @@ def filter_graph_container_drop_empty_identity_inplace(
                 len(docs) - len(kept_docs),
                 vcol,
                 selector,
-                find_fields,
+                find_properties,
             )
         gc.attached[vcol] = kept_docs
 
@@ -174,11 +179,11 @@ def filter_graph_container_drop_empty_identity_inplace(
             else None
         )
         if match is not None:
-            src_ids = vertex_config.match_fields(vfrom, match.source)
-            tgt_ids = vertex_config.match_fields(vto, match.target)
+            src_ids = vertex_config.match_properties(vfrom, match.source)
+            tgt_ids = vertex_config.match_properties(vto, match.target)
         else:
-            src_ids = vertex_config.identity_fields(vfrom)
-            tgt_ids = vertex_config.identity_fields(vto)
+            src_ids = vertex_config.identity_properties(vfrom)
+            tgt_ids = vertex_config.identity_properties(vto)
         # An assigned endpoint may still be minted; the other is checked.
         check_src = vfrom not in skip_minted
         check_tgt = vto not in skip_minted
@@ -359,10 +364,14 @@ class DocumentCaster:
         # Worker startup is dominated by importing graflo and rebuilding the runtime,
         # which costs far more than casting a batch. Pools are therefore kept alive
         # across batches, one per (resource, workers), LRU-bounded.
-        self._pools: OrderedDict[tuple[str, int], ProcessPoolExecutor] = OrderedDict()
+        self._pools: OrderedDict[tuple[str, int, str | None], ProcessPoolExecutor] = (
+            OrderedDict()
+        )
         # Serializing a resource + its schema is not free, and it is identical for
         # every batch of that resource.
         self._spec_cache: dict[str, CastSpec | None] = {}
+        # The same, with a stager's spec, per resource and staging directory.
+        self._staging_spec_cache: dict[tuple[str, str], CastSpec] = {}
         self._cache_lock = threading.Lock()
 
     def close(self) -> None:
@@ -376,7 +385,10 @@ class DocumentCaster:
     def _get_pool(
         self, spec: CastSpec, workers: int, *, resource_name: str
     ) -> ProcessPoolExecutor:
-        key = (resource_name, workers)
+        # A pool that stages is primed with a stager for one directory; it is
+        # never reused for a run that writes, or stages elsewhere.
+        staging = spec.stage["staging_dir"] if spec.stage is not None else None
+        key = (resource_name, workers, staging)
         evicted: ProcessPoolExecutor | None = None
         with self._cache_lock:
             pool = self._pools.get(key)
@@ -403,7 +415,16 @@ class DocumentCaster:
         *,
         params: IngestionParams,
         allowed_vertex_names: set[str] | None = None,
+        stager: Stager | None = None,
+        batch_seq: tuple[int, int, int] | None = None,
     ) -> CastBatchResult:
+        """Cast *data* through resource *resource_name*.
+
+        With *stager* and *batch_seq* ``(resource, source, batch)``, a batch cast
+        in worker processes is staged there, chunk *k* as part *k* of the
+        batch, and the result is ``staged`` with an empty graph. Cast in this
+        process, the batch comes back as a graph for the caller to stage.
+        """
         runtime = self.ingestion_model.fetch_resource(resource_name)
         resolved_name = runtime.name
         vertex_filter = resolve_effective_vertex_names(
@@ -417,6 +438,10 @@ class DocumentCaster:
 
         if mode == "process":
             spec = self._cast_spec(runtime, params=params)
+            staging = stager is not None and batch_seq is not None
+            if spec is not None and staging:
+                assert stager is not None
+                spec = self._staging_spec(spec, runtime.name, stager)
             if spec is None:
                 mode = "thread"
             else:
@@ -429,11 +454,17 @@ class DocumentCaster:
                         resolved_name=resolved_name,
                         vertex_filter=vertex_filter,
                         params=params,
+                        stage_seq=batch_seq if staging else None,
                     )
                 except WorkerCastError:
                     # on_doc_error="fail": a document failed, not the pool.
                     raise
                 except Exception as exc:
+                    if staging:
+                        # Workers may have staged parts of the batch already;
+                        # staging it again here would stage them twice.
+                        raise
+
                     logger.warning(
                         "Process-pool casting unavailable (%s: %s); falling back to "
                         "in-process casting for resource %r.",
@@ -576,6 +607,7 @@ class DocumentCaster:
             [r.entities for r in done],
             attached=[r.attached for r in done],
             attached_by=runtime.attached_selectors,
+            linear=runtime.keeps_linear,
         )
         filter_graph_container_by_vertices_inplace(
             graph, allowed_vertex_names=vertex_filter
@@ -677,6 +709,19 @@ class DocumentCaster:
         with self._cache_lock:
             return self._spec_cache.setdefault(runtime.name, spec)
 
+    def _staging_spec(
+        self, spec: CastSpec, resource_name: str, stager: Stager
+    ) -> CastSpec:
+        """*spec* with *stager*'s spec, built once per resource and directory."""
+        key = (resource_name, str(stager.root))
+        with self._cache_lock:
+            found = self._staging_spec_cache.get(key)
+        if found is None:
+            found = spec.model_copy(update={"stage": stager.spec()})
+            with self._cache_lock:
+                found = self._staging_spec_cache.setdefault(key, found)
+        return found
+
     def _build_cast_spec(
         self, runtime: ResourceRuntime, *, params: IngestionParams
     ) -> CastSpec | None:
@@ -713,12 +758,15 @@ class DocumentCaster:
         resolved_name: str,
         vertex_filter: set[str] | None,
         params: IngestionParams,
+        stage_seq: tuple[int, int, int] | None = None,
     ) -> CastBatchResult:
         """Cast *docs* across worker processes, preserving document order.
 
         Workers fold and filter their own contiguous chunks; the parent only
         concatenates the partial containers in chunk order, which yields the
-        identical graph to a serial fold over the whole batch.
+        identical graph to a serial fold over the whole batch. With
+        *stage_seq*, each worker stages its chunk *k* as part *k* of that
+        batch instead, which keeps document order, and nothing is concatenated.
         """
         n_workers = default_worker_count(workers)
         size = -(-len(docs) // n_workers)
@@ -737,8 +785,9 @@ class DocumentCaster:
                     chunk,
                     filter_names,
                     params.drop_empty_identity_docs,
+                    (*stage_seq, part) if stage_seq is not None else None,
                 )
-                for chunk in chunks
+                for part, chunk in enumerate(chunks)
             ]
         )
 
@@ -809,7 +858,9 @@ class DocumentCaster:
             attached=attached,
             attached_by=dict(attached_by),
         )
-        return CastBatchResult(graph=graph, failures=failures)
+        return CastBatchResult(
+            graph=graph, failures=failures, staged=stage_seq is not None
+        )
 
     async def _cast_documents(
         self,

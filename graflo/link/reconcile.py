@@ -21,8 +21,8 @@ edge cannot be kept single-valued there, so the writer refuses to write it.
 An exclusive edge whose source already holds another target is refused by the
 writer; the stored target stays and the refusal is reported, not raised.
 
-A written edge carries the reserved fields its statements' assertions carry (a
-list field takes the union), so it is visible where they are; a value whose
+A written edge carries the reserved properties its statements' assertions carry (a
+list property takes the union), so it is visible where they are; a value whose
 assertions do not all carry them is left unwritten and counted.
 """
 
@@ -40,10 +40,9 @@ from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.contract.ingestion import IngestionModel
 from graflo.architecture.evolution.aspects.provenance.vocabulary import ASSERTION
 from graflo.architecture.graph_types.container import GraphContainer
-from graflo.architecture.refusal import WriteRefusal
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge
-from graflo.architecture.schema.vertex import FieldType
+from graflo.architecture.schema.vertex import PropertyType
 from graflo.connections.onto import DBConfig
 from graflo.db.conn import ConnectionCapability
 from graflo.db.manager import ConnectionManager
@@ -78,7 +77,7 @@ class ReconcileReport(ConfigBaseModel):
     )
     unwritten: dict[str, int] = Field(
         default_factory=dict,
-        description="Values that hold but whose statements carry no reserved fields to write them with.",
+        description="Values that hold but whose statements carry no reserved properties to write them with.",
     )
     refused: list[str] = Field(
         default_factory=list,
@@ -95,11 +94,11 @@ def _count(into: dict[str, int], relation: str, n: int) -> None:
 
 
 def _identity(schema: Schema, vertex_type: str) -> list[str]:
-    return list(schema.core_schema.vertex_config.identity_fields(vertex_type))
+    return list(schema.core_schema.vertex_config.identity_properties(vertex_type))
 
 
 def _stamp(edge: Edge, supports: list[str], found: Evidence) -> dict[str, Any] | None:
-    """The reserved fields to write *edge* with, from its supports; None if unknown."""
+    """The reserved properties to write *edge* with, from its supports; None if unknown."""
     stamp: dict[str, Any] = {}
     for field in (f for f in edge.properties if f.reserved):
         values = [
@@ -109,7 +108,7 @@ def _stamp(edge: Edge, supports: list[str], found: Evidence) -> dict[str, Any] |
         ]
         if not values or len(values) != len(supports):
             return None
-        if field.type == FieldType.LIST:
+        if field.type == PropertyType.LIST:
             stamp[field.name] = sorted({m for v in values for m in v})
         elif all(v == values[0] for v in values):
             stamp[field.name] = values[0]
@@ -238,15 +237,13 @@ async def reconcile(
     if deletes:
         await asyncio.to_thread(_delete, schema, conn_conf, deletes)
     for label, rows in sorted(to_write.items()):
-        try:
-            await write_container(
-                schema,
-                GraphContainer(edges=dict(rows)),
-                conn_conf,
-                stamp=stamps[label],
-            )
-        except WriteRefusal as refusal:
-            report.refused.extend(refusal.subjects)
+        written = await write_container(
+            schema,
+            GraphContainer(edges=dict(rows)),
+            conn_conf,
+            stamp=stamps[label],
+        )
+        report.refused.extend(written.refused)
     return report
 
 

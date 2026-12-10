@@ -91,7 +91,7 @@ The target holds one vertex type per source vertex type and one edge type per
 source edge type, with the same records. On a PostgreSQL target the vertex
 types are tables, and each edge type is a table named
 `{source}_{target}_{relation}_edges` with `source_id` and `target_id` columns,
-or a column per identity field for a vertex type with a composite identity.
+or a column per identity property for a vertex type with a composite identity.
 A name longer than 63 bytes is shortened with a hash before `_edges`; the
 table comment records its source, target and relation. An edge whose
 relation is read from the data has one table, `{source}_{target}_relates_edges`,
@@ -111,9 +111,9 @@ with a `relation` column.
 
 ## A graph with access labels
 
-Reserved fields, such as the `access_zones` label the access aspect adds, are
+Reserved properties, such as the `access_zones` label the access aspect adds, are
 copied as each record stores them and stay reserved on the target; nothing is
-stamped anew. A schema recovered by sampling cannot tell a reserved field from
+stamped anew. A schema recovered by sampling cannot tell a reserved property from
 an ordinary one, so a source with an unmarked `access_zones` or `sync_hash`
 field is refused. Pass the manifest's schema instead:
 

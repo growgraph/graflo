@@ -25,9 +25,9 @@ Sanitize an inferred manifest a posteriori for TigerGraph::
 
 Equivalent low-level call (skip the policy layer)::
 
-    from graflo.architecture.evolution import SanitizeOp, apply_sanitize
+    from graflo.architecture.evolution import SanitizeOp, apply_evolution
 
-    apply_sanitize(manifest, SanitizeOp(db_flavor=DBType.TIGERGRAPH))
+    manifest = apply_evolution(manifest, [SanitizeOp(db_flavor=DBType.TIGERGRAPH)])
 """
 
 from __future__ import annotations

@@ -76,7 +76,7 @@
             ],
             "views": {
                 "members": "vertex-Equipment.members.svg",
-                "attributes": "vertex-Equipment.attributes.svg",
+                "properties": "vertex-Equipment.properties.svg",
                 "identity": "vertex-Equipment.identity.svg",
                 "lookups": "vertex-Equipment.lookups.svg"
             },

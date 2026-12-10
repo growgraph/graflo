@@ -64,7 +64,11 @@ The name of an edge type, its `relation` key; `(source, target, relation)` ident
 
 ### property
 
-A named value on a vertex or an edge, written as a bare name (`serial_number`) or as a mapping with a `type` (`INT`, `FLOAT`, `STRING`, `DATETIME`, `LIST` and others) and optional grounding, such as `{name: temp_c, type: FLOAT}`. Properties are not called weights; `vertex_weights` is a separate edge step option that copies vertex properties onto an edge. See [Core components](architecture/core_components.md).
+A named value declared on a vertex type or an edge type, written as a bare name (`serial_number`) or as a mapping with a `type` (`INT`, `FLOAT`, `STRING`, `DATETIME`, `LIST` and others) and optional grounding, such as `{name: temp_c, type: FLOAT}`; in Python a `Property`, its type a `PropertyType`, and in the `gf:` meta-ontology a `gf:Property`. Properties are not called weights; `vertex_weights` is a separate edge step option that copies vertex properties onto an edge. See [Core components](architecture/core_components.md).
+
+### field
+
+A key in a document: a column of a source record, or a key of a document as a database stores it. A vertex step maps fields onto properties. Attribute is only a database's own word (TigerGraph's attributes, ArangoDB's document attributes: the fields it stores), or a Python object's.
 
 ### grounding
 
@@ -84,7 +88,7 @@ Another set of properties, declared under `secondary_identities`, that finds an 
 
 ### identity funnel
 
-An ordered list of branches, each naming properties that identify a record; the first branch whose fields are all present is hashed into the vertex's identity field: `id`, or the one field `identity` names. A record that completes no branch gets no identity and is dropped, and a funnel with one branch equals `hash_identity_properties`.
+An ordered list of branches, each naming properties that identify a record; the first branch whose fields are all present is hashed into the vertex's identity property: `id`, or the one field `identity` names. A record that completes no branch gets no identity and is dropped, and a funnel with one branch equals `hash_identity_properties`.
 
 ```yaml
 identity_funnel:
@@ -197,7 +201,6 @@ A name on a vertex step or a vertex router that lets one record yield several ve
 - vertex: machine
   role: feeder
   from: {serial_number: feeder_serial}
-  extraction_scope: mapped_only
 - edge: {source_role: feeder, target_role: self, relation: feeds}
 ```
 
@@ -255,7 +258,7 @@ The runtime object that turns each connection proxy into a real connection confi
 
 ### target backend
 
-The database the graph is written to, chosen when you run ingestion by the connection config you pass. Nine are supported: ArangoDB, Neo4j, TigerGraph, FalkorDB, Memgraph, NebulaGraph, PostgreSQL, Grafeo and graph tables, listed in the `DBType` enum. See [Concepts overview](index.md).
+The database the graph is written to, chosen when you run ingestion by the connection config you pass. Nine are supported: ArangoDB, Neo4j, TigerGraph, FalkorDB, Memgraph, NebulaGraph, PostgreSQL, Grafeo and graph tables, the flavors whose config declares `ConnectionAbility.WRITE_GRAPH`. See [Concepts overview](index.md).
 
 ### graph tables
 
@@ -306,7 +309,7 @@ A group of a union taken as a whole: the types its equivalences name, every type
 
 ### identity branch
 
-One entry of a vertex equivalence's `identity`, the merged type's key in priority order: a property the members carry (`serial_number`, or a composite `[plant, tag]`), a derived branch that each resource computes from its own columns (`{name, sources}`, class `DerivedBranch`), or a name or composite over attributes declared in `derive`. One property branch is a natural key; any other list keys the type on an identity funnel over the branches. `fallback: own_key` appends one branch per member, over its own key. See [Merging manifests](schema/merging_manifests.md#keying-the-merged-type).
+One entry of a vertex equivalence's `identity`, the merged type's key in priority order: a name or a composite (`serial_number`, `[plant, tag]`), over properties the members carry or over derived keys, which each resource computes from its own columns, declared in `derive` (class `DerivedKey`); a branch over derived keys is a derived branch. One property branch is a natural key; any other list keys the type on an identity funnel over the branches. `fallback: own_key` appends one branch per member, over its own key. See [Merging manifests](schema/merging_manifests.md#keying-the-merged-type).
 
 ### union
 
@@ -365,7 +368,7 @@ The conformance profile named `world-model`, version 0.1, with six assertions: `
 
 ### aspect
 
-A vocabulary that every domain needs and none owns, added to a manifest by a lift and grounded in a standard: `provenance` and `state` today. `graflo lift --aspect NAME` picks one; by default both are lifted. See [Aspects](schema/aspects.md).
+A vocabulary that every domain needs and none owns, added to a manifest by a lift: `provenance`, `state`, `access` and `sync`. `graflo lift --aspect NAME` picks one; by default `provenance` and `state` are lifted, and `access` and `sync` only when named. See [Aspects](schema/aspects.md).
 
 ### provenance aspect
 
@@ -413,7 +416,7 @@ Producing a manifest, or its schema, from an existing source instead of writing 
 
 ### GSTL JSON Schema
 
-The JSON Schema of a manifest as GraFlo writes it, from `graflo json-schema` or `manifest_json_schema()`. It checks shape only; whether an identity field exists or an edge's endpoints are declared is checked when GraFlo loads the manifest. See [Exporting without GraFlo](../guides/exporting_without_graflo.md).
+The JSON Schema of a manifest as GraFlo writes it, from `graflo json-schema` or `manifest_json_schema()`. It checks shape only; whether an identity property exists or an edge's endpoints are declared is checked when GraFlo loads the manifest. See [Exporting without GraFlo](../guides/exporting_without_graflo.md).
 
 ### domain ontology
 

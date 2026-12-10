@@ -347,7 +347,7 @@ service decides both. Combine several conditions with `conjoin()`. Which
 backends apply a guard and write a `union` label is in the
 [backend table](../backends.md); the others refuse them. The guard
 names the field as stored, so do not rename `access_zones` in `db_profile`. A
-reserved field cannot be part of an identity.
+reserved property cannot be part of an identity.
 
 ## The sync aspect
 
@@ -401,7 +401,7 @@ for edge in members.edges:
 
 A relation counts only with the exact shape the aspect builds: its name, its
 two ends and its grounding IRI. A domain type or relation grounded in a PROV
-term is not an aspect's. `access` and `sync` add reserved fields, not types or
+term is not an aspect's. `access` and `sync` add reserved properties, not types or
 relations, so they have no members here.
 
 ## When a lift refuses

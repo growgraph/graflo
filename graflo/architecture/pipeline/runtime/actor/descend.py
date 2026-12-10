@@ -10,9 +10,11 @@ from graflo.architecture.contract.ingestion.steps import (
     DescendActorConfig,
     VertexActorConfig,
 )
+from graflo.architecture.contract.ingestion.steps.scope import subjects
 from graflo.architecture.graph_types import merge_observation_with_transform_buffer
+from graflo.architecture.graph_types.transform import apply_transform_buffer
 
-from .base import Actor, ActorInitContext
+from .base import Actor, ActorInitContext, VertexProducingActor
 from .edge import EdgeActor
 from .transform import TransformActor
 from .vertex import VertexActor
@@ -67,6 +69,9 @@ class DescendActor(Actor):
         from .wrapper import ActorWrapper
 
         wrappers = [ActorWrapper.from_config(c) for c in config.pipeline]
+        for wrapper, subject in zip(wrappers, subjects(config.pipeline)):
+            if isinstance(wrapper.actor, VertexProducingActor):
+                wrapper.actor.subject = subject
         return cls(key=config.key, any_key=config.any_key, _descendants=wrappers)
 
     def _infer_vertex_descendants_from_transforms(
@@ -93,10 +98,12 @@ class DescendActor(Actor):
 
         inferred_vertices: list[str] = []
         for vertex_name in sorted(init_ctx.vertex_config.vertex_set):
-            identity_fields = {
-                f for f in init_ctx.vertex_config.identity_fields(vertex_name)
+            identity_properties = {
+                f for f in init_ctx.vertex_config.identity_properties(vertex_name)
             }
-            if identity_fields and identity_fields.issubset(transform_output_fields):
+            if identity_properties and identity_properties.issubset(
+                transform_output_fields
+            ):
                 inferred_vertices.append(vertex_name)
 
         if not inferred_vertices:
@@ -163,32 +170,57 @@ class DescendActor(Actor):
         if not doc_expanded:
             return ctx
 
-        logger.debug("Expanding %s items", len(doc_expanded))
+        # Checked once: the arguments of a per-item debug call cost even when
+        # nothing is logged.
+        debug = logger.isEnabledFor(logging.DEBUG)
+        if debug:
+            logger.debug("Expanding %s items", len(doc_expanded))
 
         for idoc, (key, sub_doc) in enumerate(doc_expanded):
-            logger.debug("Processing item %s/%s", idoc + 1, len(doc_expanded))
+            if debug:
+                logger.debug("Processing item %s/%s", idoc + 1, len(doc_expanded))
             extra_step = (idoc,) if key is None else (key, idoc)
             child_lindex = lindex.extend(extra_step)
             if isinstance(sub_doc, dict):
                 nargs_tuple: tuple[Any, ...] = ()
             else:
                 nargs_tuple = (sub_doc,)
+            # The item merged with its transform outputs, kept across consecutive
+            # transform steps: each only appends to the buffer, so the next one
+            # applies what was appended instead of merging the item again. Any
+            # other step may change the buffer in place, so the view is dropped.
+            view: dict[str, Any] | None = None
+            view_buffer: list[Any] | None = None
+            view_len = 0
 
             for j, anw in enumerate(self.descendants):
-                logger.debug(
-                    "%s: %s/%s",
-                    type(anw.actor).__name__,
-                    j + 1,
-                    len(self.descendants),
-                )
+                if debug:
+                    logger.debug(
+                        "%s: %s/%s",
+                        type(anw.actor).__name__,
+                        j + 1,
+                        len(self.descendants),
+                    )
                 if isinstance(sub_doc, dict) and isinstance(anw.actor, TransformActor):
-                    buf = list(ctx.transform_buffer.get(child_lindex, []))
-                    feed_doc = merge_observation_with_transform_buffer(sub_doc, buf)
-                    child_kwargs = {**kwargs, "doc": feed_doc}
-                elif isinstance(sub_doc, dict):
-                    child_kwargs = {**kwargs, "doc": sub_doc}
+                    buf = ctx.transform_buffer.get(child_lindex)
+                    items = buf or []
+                    if (
+                        view is not None
+                        and buf is view_buffer
+                        and len(items) >= view_len
+                    ):
+                        apply_transform_buffer(view, items[view_len:])
+                    else:
+                        view = merge_observation_with_transform_buffer(sub_doc, items)
+                    view_buffer, view_len = buf, len(items)
+                    # A copy: a transform may change the document it is given.
+                    child_kwargs = {**kwargs, "doc": dict(view)}
                 else:
-                    child_kwargs = kwargs
+                    view = None
+                    if isinstance(sub_doc, dict):
+                        child_kwargs = {**kwargs, "doc": sub_doc}
+                    else:
+                        child_kwargs = kwargs
                 ctx = anw(ctx, child_lindex, *nargs_tuple, **child_kwargs)
         return ctx
 

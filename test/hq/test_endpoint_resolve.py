@@ -35,10 +35,10 @@ def _resolve(db: FakeConnection, docs: list, policy: str, **overrides):
     kwargs: dict[str, Any] = {
         "source_class": "instrument",
         "target_class": "issuer",
-        "source_match_fields": ["isin"],
-        "target_match_fields": ["iid"],
-        "source_identity_fields": ["sid"],
-        "target_identity_fields": ["iid"],
+        "source_match_properties": ["isin"],
+        "target_match_properties": ["iid"],
+        "source_identity_properties": ["sid"],
+        "target_identity_properties": ["iid"],
         "resolve_source": True,
         "resolve_target": False,
         "policy": policy,
@@ -76,7 +76,9 @@ class TestResolution:
     def test_partial_key_is_never_partially_matched(self) -> None:
         db = FakeConnection(ONE_MATCH)
         docs = [({"org": "acme"}, {"iid": "I1"}, {})]
-        resolved, stats = _resolve(db, docs, "all", source_match_fields=["org", "code"])
+        resolved, stats = _resolve(
+            db, docs, "all", source_match_properties=["org", "code"]
+        )
         assert resolved == []
         assert stats.unresolvable == 1 and stats.dropped == 1
 
@@ -132,7 +134,7 @@ class TestBothEndpointsResolved:
             db,
             docs,
             "all",
-            target_match_fields=["lei"],
+            target_match_properties=["lei"],
             resolve_target=True,
         )
         pairs = sorted((doc[0]["sid"], doc[1]["iid"]) for doc in resolved)
@@ -143,7 +145,7 @@ class TestBothEndpointsResolved:
         db = FakeConnection({"instrument": {0: [{"sid": "S1"}]}})
         docs = [({"isin": "US001"}, {"lei": "NOPE"}, {})]
         resolved, stats = _resolve(
-            db, docs, "all", target_match_fields=["lei"], resolve_target=True
+            db, docs, "all", target_match_properties=["lei"], resolve_target=True
         )
         assert resolved == []
         assert stats.dropped == 1
@@ -179,7 +181,7 @@ class TestSelectMatches:
         return select_matches(
             found,
             policy=policy,
-            identity_fields=["sid"],
+            identity_properties=["sid"],
             describe=self._describe,
         )
 

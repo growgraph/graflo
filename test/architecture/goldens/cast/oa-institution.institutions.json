@@ -1,0 +1,59 @@
+[
+    {
+        "attached": {},
+        "entities": {
+            "institution": [
+                {
+                    "_key": "I4210135853",
+                    "display_name": "Laboratoire Vision Action Cognition",
+                    "type": "facility"
+                },
+                {
+                    "_key": "I4210092671",
+                    "display_name": "Laboratory Orofacial Pathologies, Imaging and Biotherapies",
+                    "type": "facility"
+                },
+                {
+                    "_key": "I4210130609",
+                    "display_name": "Neuroimaging and Psychiatry",
+                    "type": "facility"
+                },
+                {
+                    "_key": "I220871436",
+                    "created_date": "2016-06-24",
+                    "display_name": "Sorbonne Paris Cit\u00e9",
+                    "updated_date": "2023-08-13T23:02:40.122052"
+                }
+            ],
+            "institution|institution|child": [
+                [
+                    {
+                        "_key": "I220871436"
+                    },
+                    {
+                        "_key": "I4210135853"
+                    },
+                    {}
+                ],
+                [
+                    {
+                        "_key": "I220871436"
+                    },
+                    {
+                        "_key": "I4210092671"
+                    },
+                    {}
+                ],
+                [
+                    {
+                        "_key": "I220871436"
+                    },
+                    {
+                        "_key": "I4210130609"
+                    },
+                    {}
+                ]
+            ]
+        }
+    }
+]

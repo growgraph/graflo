@@ -30,8 +30,10 @@ import logging
 import math
 import sys
 from collections.abc import Iterator, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import urlparse
+
+from suthing import backoff, retry
 
 from graflo.architecture.graph_types import EdgeDirection, GraphContainer, Index
 from graflo.architecture.query.timeout import (
@@ -58,10 +60,12 @@ from graflo.db.conn import (
     consume_insert_edges_kwargs,
 )
 from graflo.db.cypher import (
+    ROW_INDEX,
     cypher_key_equals,
     cypher_keyed_node,
     cypher_name,
     cypher_rel_pattern,
+    indexed_rows,
     partition_by_absent_merge_props,
     rel_union_rows,
     rel_upsert_clause,
@@ -89,12 +93,11 @@ from graflo.db.cypher.sync import (
 from graflo.db.cypher.targets import relationship_targets
 from graflo.db.cypher.union import union_upsert_query, union_upsert_rows
 from graflo.db.falkordb.bulk import bulk_args, edge_blob, node_blob
-from graflo.db.field_type_support import assert_schema_supported
 from graflo.db.graph_introspection import (
     GraphSchemaInferencer,
     strip_internal_properties,
 )
-from graflo.db.resolve import absent_documents, present_documents
+from graflo.db.property_type_support import assert_schema_supported
 from graflo.db.sync import SyncEdgeType, SyncOwnerChunk, SyncWritten
 from graflo.db.util import serialize_value
 from graflo.filter.onto import (
@@ -120,6 +123,21 @@ else:
     _redis_exceptions = lazy_module("redis.exceptions", "falkordb")
 
 logger = logging.getLogger(__name__)
+
+
+#: Wait between attempts of a query the server turned away: jittered, doubling, capped.
+_OVERLOAD_WAIT = backoff(base=0.05, cap=2.0)
+
+
+def _is_overloaded(error: BaseException) -> bool:
+    """Whether *error* is the server refusing a query because its queue is full.
+
+    The server rejects such a query before running it, so sending it again
+    cannot apply a write twice.
+    """
+    return isinstance(error, _redis_exceptions.ResponseError) and (
+        "max pending queries exceeded" in str(error).lower()
+    )
 
 
 def _read(
@@ -176,6 +194,10 @@ class FalkordbConnection(Connection):
     supports_sync = True
     # GRAPH.QUERY takes a TIMEOUT the server enforces.
     supports_query_timeout = True
+
+    #: Calls of a query while the server reports its queue full
+    #: ("Max pending queries exceeded"), with :data:`_OVERLOAD_WAIT` between them.
+    OVERLOAD_ATTEMPTS: ClassVar[int] = 8
 
     # Type annotations for instance attributes
     client: _falkordb.FalkorDB | None
@@ -252,22 +274,30 @@ class FalkordbConnection(Connection):
         ``checked`` means every number in *params* has already passed
         :meth:`_check_parameter_number`.
         """
-        if self.graph is None:
+        graph = self.graph
+        if graph is None:
             raise RuntimeError("Connection is closed")
         if not checked:
             self._check_parameter_number(params)
-        try:
+
+        def send() -> _falkordb_query_result.QueryResult:
             if timeout_ms is not None:
-                return self.graph.query(
-                    query, params=params or None, timeout=timeout_ms
-                )
+                return graph.query(query, params=params or None, timeout=timeout_ms)
             if not params:
-                return self.graph.query(query)
+                return graph.query(query)
             try:
-                return self.graph.query(query, params=params)
+                return graph.query(query, params=params)
             except TypeError:
                 # Fall back to positional argument if params keyword not supported
-                return self.graph.query(query, params)
+                return graph.query(query, params)
+
+        try:
+            return retry(
+                send,
+                attempts=self.OVERLOAD_ATTEMPTS,
+                should_retry=_is_overloaded,
+                delay=_OVERLOAD_WAIT,
+            )
         except _redis_exceptions.ResponseError as error:
             if "failed to parse the value of parameter" in str(error).lower():
                 raise ValueError(
@@ -523,14 +553,14 @@ class FalkordbConnection(Connection):
                 else []
             )
             if db_vertex:
-                identity_fields = db_vertex.identity_fields(c)
-                if identity_fields:
-                    identity_idx = Index(fields=identity_fields, unique=True)
+                identity_properties = db_vertex.identity_properties(c)
+                if identity_properties:
+                    identity_idx = Index(fields=identity_properties, unique=True)
                     seen = {tuple(ix.fields) for ix in index_list}
                     if tuple(identity_idx.fields) not in seen:
                         index_list = [identity_idx, *index_list]
             label = db_vertex.vertex_dbname(c) if db_vertex else c
-            identity = tuple(db_vertex.identity_fields(c)) if db_vertex else ()
+            identity = tuple(db_vertex.identity_properties(c)) if db_vertex else ()
             for index_obj in index_list:
                 self._add_index(
                     label, index_obj, is_identity=tuple(index_obj.fields) == identity
@@ -550,15 +580,24 @@ class FalkordbConnection(Connection):
             if schema is not None
             else None
         )
+        stored = (
+            schema.resolve_db_aware(DBType.FALKORDB).edge_config
+            if schema is not None
+            else None
+        )
         for edge in edges:
             index_list = (
                 profile.edge_secondary_indexes(edge.edge_id)
                 if profile is not None
                 else []
             )
+            # Indexed under the name the writer writes it as.
+            relation = (
+                stored.relation_dbname(edge) if stored is not None else edge.relation
+            )
             for index_obj in index_list:
-                if edge.relation is not None:
-                    self._add_index(edge.relation, index_obj, is_vertex_index=False)
+                if relation is not None:
+                    self._add_index(relation, index_obj, is_vertex_index=False)
 
     def _add_index(
         self,
@@ -654,7 +693,7 @@ class FalkordbConnection(Connection):
         """Define vertex and edge classes based on schema.
 
         Note: Labels/relationship types are implicit in FalkorDB.
-        Field types are still validated (LIST is storable; unsupported types raise).
+        Property types are still validated (LIST is storable; unsupported types raise).
 
         Args:
             schema: Schema containing vertex and edge class definitions
@@ -1014,14 +1053,16 @@ class FalkordbConnection(Connection):
             match_keys: Keys to match for upsert operation
             **kwargs: Additional options:
                 - dry (bool): If True, build query but don't execute
-                - union_fields: List properties written as the union of the
+                - union_properties: List properties written as the union of the
                   stored and the given members rather than replaced.
 
         Raises:
             ValueError: If any document is missing a required match_key or has None value
         """
         dry = kwargs.pop("dry", False)
-        union_fields: tuple[str, ...] = tuple(kwargs.pop("union_fields", ()) or ())
+        union_properties: tuple[str, ...] = tuple(
+            kwargs.pop("union_properties", ()) or ()
+        )
 
         if not docs:
             return
@@ -1035,11 +1076,11 @@ class FalkordbConnection(Connection):
         if not sanitized_docs:
             return
 
-        if union_fields:
-            q = union_upsert_query(class_name, match_keys_list, union_fields)
+        if union_properties:
+            q = union_upsert_query(class_name, match_keys_list, union_properties)
             if not dry:
                 self._execute_sanitized(
-                    q, data=union_upsert_rows(sanitized_docs, union_fields)
+                    q, data=union_upsert_rows(sanitized_docs, union_properties)
                 )
             return
 
@@ -1068,8 +1109,8 @@ class FalkordbConnection(Connection):
         filter_uniques: bool = True,
         head: int | None = None,
         **kwargs: Any,
-    ) -> None:
-        """Create relationships between existing nodes using Cypher MERGE.
+    ) -> int | None:
+        """Create relationships between existing nodes; the rows matching no endpoint.
 
         Args:
             docs_edges: Edge specifications as list of [source, target, props] triples
@@ -1086,14 +1127,14 @@ class FalkordbConnection(Connection):
         opts = consume_insert_edges_kwargs(kwargs)
         dry = opts.dry
         relationship_merge_properties_raw = opts.relationship_merge_properties
-        union = opts.union_fields
+        union = opts.union_properties
 
         # Apply head limit if specified
         if head is not None and isinstance(docs_edges, list):
             docs_edges = docs_edges[:head]
 
         if not docs_edges:
-            return
+            return 0
 
         # Note: filter_uniques is unused because FalkorDB's MERGE handles uniqueness automatically
 
@@ -1129,7 +1170,7 @@ class FalkordbConnection(Connection):
             )
 
         if not sanitized_edges:
-            return
+            return 0
 
         # Build match conditions for source and target nodes
         source_match_str = [
@@ -1153,32 +1194,24 @@ class FalkordbConnection(Connection):
             if merge_props or union
             else [((), list(sanitized_edges))]
         )
+        unmatched = 0
         for absent, group in groups:
             upsert = rel_upsert_clause(relation_name, merge_props, absent, union=union)
             if union:
                 group = rel_union_rows(group, union)
+            indexed = indexed_rows(group)
             # Datetime objects are converted to ISO-8601 strings during sanitization
             q = f"""
             UNWIND $data AS row
             MATCH (source:{cypher_name(source_class)}),
                   (target:{cypher_name(target_class)}) {match_clause}
             {upsert}
+            RETURN count(DISTINCT {ROW_INDEX}) AS matched
             """
             if not dry:
-                self._execute_sanitized(q, data=group)
-
-    def insert_return_batch(
-        self, docs: list[dict[str, Any]], class_name: str
-    ) -> list[dict[str, Any]] | str:
-        """Not supported: nodes are written with :meth:`upsert_docs_batch`.
-
-        Raises:
-            NotImplementedError: Always.
-        """
-        raise NotImplementedError(
-            f"insert_return_batch is not supported by {type(self).__name__}; "
-            "write nodes with upsert_docs_batch and read them back with fetch_docs"
-        )
+                result = self._execute_sanitized(q, data=indexed)
+                unmatched += len(indexed) - int(result.result_set[0][0])
+        return unmatched
 
     def fetch_docs(
         self,
@@ -1298,7 +1331,7 @@ class FalkordbConnection(Connection):
             return_keys: Keys to return (projection)
             unset_keys: Keys to exclude (projection) - not supported in FalkorDB
             direction: Orientations to follow from the anchor
-            from_key: Property the anchor is matched on, its identity field
+            from_key: Property the anchor is matched on, its identity property
             to_key: Property the other endpoint is matched on
             timeout_s: Query timeout the server enforces; ``None`` for none.
             **kwargs: Additional parameters
@@ -1622,26 +1655,6 @@ class FalkordbConnection(Connection):
             value,
         )
 
-    def fetch_present_documents(
-        self,
-        batch: list[dict[str, Any]],
-        class_name: str,
-        match_keys: list[str] | tuple[str, ...],
-        keep_keys: list[str] | tuple[str, ...] | None = None,
-        flatten: bool = False,
-        filters: list[Any] | dict[str, Any] | None = None,
-    ) -> list[dict[str, Any]] | dict[int, list[dict[str, Any]]]:
-        """Stored nodes matching *batch*, by batch position; see :func:`present_documents`.
-
-        With *flatten*, a list of the matches in batch order.
-        """
-        present = present_documents(
-            self, batch, class_name, match_keys, keep_keys=keep_keys, filters=filters
-        )
-        if flatten:
-            return [present[position][0] for position in sorted(present)]
-        return present
-
     def introspect_graph_schema(
         self,
         schema_name: str | None = None,
@@ -1703,16 +1716,3 @@ class FalkordbConnection(Connection):
             (row[0], row[1]) if key else (None, row[0]) for row in result.result_set
         ]
         return aggregation_result(function, pairs, grouped=key is not None)
-
-    def keep_absent_documents(
-        self,
-        batch: list[dict[str, Any]],
-        class_name: str,
-        match_keys: list[str] | tuple[str, ...],
-        keep_keys: list[str] | tuple[str, ...] | None = None,
-        filters: list[Any] | dict[str, Any] | None = None,
-    ) -> list[dict[str, Any]]:
-        """The documents of *batch* with no stored node; see :func:`absent_documents`."""
-        return absent_documents(
-            self, batch, class_name, match_keys, keep_keys=keep_keys, filters=filters
-        )

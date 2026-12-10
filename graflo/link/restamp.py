@@ -1,6 +1,6 @@
 """Reserved values follow lineage when a record is written under another stamp.
 
-A reserved field such as ``access_zones`` is set on what a record wrote from the
+A reserved property such as ``access_zones`` is set on what a record wrote from the
 record's stamp. Lineage keeps it right when a record's stamp changes:
 
 - an element derived from records (``<T> -wasDerivedFrom-> SourceRecord``, an
@@ -35,8 +35,8 @@ from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.physical_keys import PhysicalKeys
-from graflo.architecture.schema.vertex import Field as SchemaField
-from graflo.architecture.schema.vertex import FieldType
+from graflo.architecture.schema.vertex import Property as SchemaProperty
+from graflo.architecture.schema.vertex import PropertyType
 from graflo.connections.onto import DBConfig
 from graflo.db.conn import Connection
 from graflo.db.manager import ConnectionManager
@@ -46,9 +46,9 @@ from graflo.link.assertions import read_statements
 from graflo.link.statements import entity_key
 
 Label = dict[str, Any]
-"""Reserved field -> value, lists as frozensets."""
-_Row = tuple[tuple, list[Any], set[str], list[SchemaField]]
-"""``(element id, identity row, source records, reserved fields)``."""
+"""Reserved property -> value, lists as frozensets."""
+_Row = tuple[tuple, list[Any], set[str], list[SchemaProperty]]
+"""``(element id, identity row, source records, reserved properties)``."""
 
 _UNRESOLVED = object()
 
@@ -73,19 +73,19 @@ class RestampReport(ConfigBaseModel):
     )
 
 
-def _stamped(fields: Iterable[SchemaField]) -> list[SchemaField]:
+def _stamped(fields: Iterable[SchemaProperty]) -> list[SchemaProperty]:
     return [f for f in fields if f.reserved and f.set_by == "stamp"]
 
 
-def _normal(field: SchemaField, value: Any) -> Any:
-    if field.type == FieldType.LIST:
+def _normal(field: SchemaProperty, value: Any) -> Any:
+    if field.type == PropertyType.LIST:
         return frozenset(value or ())
     return value
 
 
-def _union(field: SchemaField, values: list[Any]) -> Any:
+def _union(field: SchemaProperty, values: list[Any]) -> Any:
     """The sources' *values* combined: a list's union, or the scalar they share."""
-    if field.type == FieldType.LIST:
+    if field.type == PropertyType.LIST:
         return frozenset(m for v in values for m in v)
     distinct = {repr(v) for v in values}
     return values[0] if len(distinct) == 1 else _UNRESOLVED
@@ -107,7 +107,7 @@ async def restamp_derived(
             written with.
 
     Raises:
-        ValueError: A stamp that does not set a reserved field of
+        ValueError: A stamp that does not set a reserved property of
             ``SourceRecord``, or a relabel the target refuses
             (:meth:`~graflo.hq.db_writer.DBWriter.relabel`).
     """
@@ -152,7 +152,7 @@ def _restamp(
 
 
 class _Reader:
-    """Reads in logical names, through one connection, with reserved fields."""
+    """Reads in logical names, through one connection, with reserved properties."""
 
     def __init__(self, conn: Connection, schema: Schema) -> None:
         named = with_physical_names(schema, conn.flavor)
@@ -162,14 +162,18 @@ class _Reader:
         self.db_aware = named.resolve_db_aware(conn.flavor)
 
     def identity(self, vertex_type: str) -> list[str]:
-        return list(self.schema.core_schema.vertex_config.identity_fields(vertex_type))
+        return list(
+            self.schema.core_schema.vertex_config.identity_properties(vertex_type)
+        )
 
-    def records(self, rids: list[str], fields: list[SchemaField]) -> dict[str, Label]:
+    def records(
+        self, rids: list[str], fields: list[SchemaProperty]
+    ) -> dict[str, Label]:
         """The stored reserved values of the records *rids*, by record id."""
         if not rids:
             return {}
         storage = self.db_aware.vertex_config.vertex_dbname(vocab.SOURCE_RECORD)
-        (stored_id,) = self.keys.vertex_fields(
+        (stored_id,) = self.keys.vertex_properties(
             vocab.SOURCE_RECORD, [vocab.SOURCE_RECORD_ID]
         )
         rows = self.conn.fetch_docs(
@@ -208,10 +212,10 @@ class _Reader:
             vc.vertex_dbname(edge.target),
             ec.relation_dbname(edge),
             match_keys_source=tuple(
-                self.keys.vertex_fields(edge.source, self.identity(edge.source))
+                self.keys.vertex_properties(edge.source, self.identity(edge.source))
             ),
             match_keys_target=tuple(
-                self.keys.vertex_fields(edge.target, self.identity(edge.target))
+                self.keys.vertex_properties(edge.target, self.identity(edge.target))
             ),
             collection_name=ec.runtime(edge).storage_name(),
         )
@@ -347,9 +351,9 @@ def _changes(
     after: dict[str, Label],
     names: set[str],
     report: RestampReport,
-) -> dict[tuple, tuple[list[Any], Label, list[SchemaField]]]:
+) -> dict[tuple, tuple[list[Any], Label, list[SchemaProperty]]]:
     """``element -> (identity row, label, fields)`` where the rules change a label."""
-    out: dict[tuple, tuple[list[Any], Label, list[SchemaField]]] = {}
+    out: dict[tuple, tuple[list[Any], Label, list[SchemaProperty]]] = {}
     for element, identity_row, sources, fields in rows:
         stored = identity_row[0] if element[0] == "vertex" else identity_row[2]
         held = {f.name: _normal(f, stored.get(f.name)) for f in fields}
@@ -378,7 +382,7 @@ def _key(element: tuple) -> str:
 def _write(
     schema: Schema,
     conn_conf: DBConfig,
-    changes: dict[tuple, tuple[list[Any], Label, list[SchemaField]]],
+    changes: dict[tuple, tuple[list[Any], Label, list[SchemaProperty]]],
     report: RestampReport,
 ) -> None:
     """Relabel the changed elements, one write per distinct label."""
@@ -390,7 +394,9 @@ def _write(
         changes.items(), key=lambda item: repr(item[0])
     ):
         written = {
-            f.name: sorted(label[f.name]) if f.type == FieldType.LIST else label[f.name]
+            f.name: sorted(label[f.name])
+            if f.type == PropertyType.LIST
+            else label[f.name]
             for f in fields
         }
         tag = repr(sorted((k, repr(v)) for k, v in written.items()))
@@ -399,7 +405,7 @@ def _write(
             vertex_type = element[1]
             doc = identity_row[0]
             gc.vertices.setdefault(vertex_type, []).append(
-                {f: doc.get(f) for f in vc.identity_fields(vertex_type)}
+                {f: doc.get(f) for f in vc.identity_properties(vertex_type)}
             )
         else:
             gc.edges.setdefault(element[1], []).append(

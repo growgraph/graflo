@@ -9,8 +9,8 @@ from graflo.architecture.graph_types.index_config import Index
 from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.edge import EdgeConfig
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
-from graflo.db.field_type_support import (
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
+from graflo.db.property_type_support import (
     UnsupportedIndexError,
     UnsupportedIndexKindError,
     assert_schema_supported,
@@ -26,7 +26,7 @@ def _schema(kind: IndexType) -> Schema:
                 vertices=[
                     Vertex(
                         name="page",
-                        properties=[Field(name="id"), Field(name="body")],
+                        properties=[Property(name="id"), Property(name="body")],
                         identity=["id"],
                     )
                 ]

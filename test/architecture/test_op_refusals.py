@@ -32,8 +32,12 @@ HANDLER_MODULES = [
     "physical.py",
     "project.py",
     "rewrite.py",
-    "semantics.py",
-    "structure.py",
+    # Each op family's laws: its apply functions and the helpers they share.
+    *sorted(
+        f"laws/{path.name}"
+        for path in (EVOLUTION / "laws").glob("*.py")
+        if path.name != "__init__.py"
+    ),
 ]
 
 #: ``(module, function, exception)`` raises that are not refusals of user input.
@@ -42,7 +46,6 @@ ALLOWED = {
     ("apply.py", "_dispatch_op", "TypeError"),
     # Internal invariants: states no op input can reach.
     ("rewrite.py", "rewrite_vertex_names_in_step", "ValueError"),
-    ("rewrite.py", "cast_step", "TypeError"),
     # Reached only from merge, which has its own refusal classes.
     ("db_profile.py", "_merge_vertex_default_maps", "ValueError"),
     ("db_profile.py", "_merge_declared_scalar", "ValueError"),
@@ -50,7 +53,7 @@ ALLOWED = {
 
 #: ``(module, function)`` whose ``check=`` is a ``RefusalKind`` computed elsewhere.
 COMPUTED_CHECK = {
-    ("ingestion.py", "apply_set_inverse_emission"),
+    ("inverses.py", "apply_set_inverse_emission"),
 }
 
 
@@ -127,7 +130,15 @@ def test_every_allowlisted_raise_still_exists() -> None:
 def _manifest(
     edges: list[dict] | None = None, with_schema: bool = True
 ) -> GraphManifest:
-    payload: dict = {} if with_schema else {"ingestion_model": {"resources": []}}
+    payload: dict = (
+        {}
+        if with_schema
+        else {
+            "ingestion_model": {
+                "resources": [{"name": "people", "pipeline": [{"vertex": "person"}]}]
+            }
+        }
+    )
     if with_schema:
         payload["schema"] = {
             "metadata": {"name": "t"},

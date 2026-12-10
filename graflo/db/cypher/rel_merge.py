@@ -148,6 +148,19 @@ def rel_union_rows(rows: Sequence[Any], union: Sequence[str]) -> list[list[Any]]
     return out
 
 
+ROW_INDEX = "row[4]"
+"""Where :func:`indexed_rows` puts a row's position in its batch."""
+
+
+def indexed_rows(rows: Sequence[Any]) -> list[list[Any]]:
+    """``[source, target, props, unioned]`` rows padded with ``None``, index last.
+
+    A query ending ``RETURN count(DISTINCT row[4])`` then counts the rows that
+    matched both endpoints once, however many relationships each touched.
+    """
+    return [[*row, *([None] * (4 - len(row))), i] for i, row in enumerate(rows)]
+
+
 def _union_set(var: str, union: Sequence[str], union_expr: str) -> str:
     """`` SET var.f = <union>, ...`` for *union* fields, or nothing."""
     if not union:

@@ -8,7 +8,7 @@ from graflo.architecture.evolution import (
     AddEdgePropertiesOp,
     AddVertexIndexesOp,
     AddVertexPropertiesOp,
-    ChangeFieldTypesOp,
+    ChangePropertyTypesOp,
     RemoveEdgeIndexesOp,
     RemoveVertexIndexesOp,
     SetEdgeDirectedOp,
@@ -59,7 +59,7 @@ def _manifest(
     return GraphManifest.model_validate(payload)
 
 
-def _field(manifest: GraphManifest, vertex_name: str, field_name: str):
+def _property(manifest: GraphManifest, vertex_name: str, field_name: str):
     assert manifest.graph_schema is not None
     for vertex in manifest.graph_schema.core_schema.vertex_config.vertices:
         if vertex.name == vertex_name:
@@ -69,20 +69,24 @@ def _field(manifest: GraphManifest, vertex_name: str, field_name: str):
     raise AssertionError(f"no field {vertex_name}.{field_name}")
 
 
-class TestChangeFieldTypes:
+class TestChangePropertyTypes:
     def test_sets_a_vertex_field_type(self):
         out = apply_evolution(
             _manifest(),
-            [ChangeFieldTypesOp(vertices={"party": {"as_of": {"type": "DATETIME"}}})],
+            [
+                ChangePropertyTypesOp(
+                    vertices={"party": {"as_of": {"type": "DATETIME"}}}
+                )
+            ],
         )
 
-        assert _field(out, "party", "as_of").type == "DATETIME"
+        assert _property(out, "party", "as_of").type == "DATETIME"
 
     def test_sets_a_list_type_with_item_type(self):
         out = apply_evolution(
             _manifest(),
             [
-                ChangeFieldTypesOp(
+                ChangePropertyTypesOp(
                     vertices={
                         "party": {"name": {"type": "LIST", "item_type": "STRING"}}
                     }
@@ -90,14 +94,14 @@ class TestChangeFieldTypes:
             ],
         )
 
-        field = _field(out, "party", "name")
+        field = _property(out, "party", "name")
         assert field.type == "LIST"
         assert field.item_type == "STRING"
 
     def test_sets_an_edge_field_type(self):
         out = apply_evolution(
             _manifest(),
-            [ChangeFieldTypesOp(edges={"holds": {"qty": {"type": "FLOAT"}}})],
+            [ChangePropertyTypesOp(edges={"holds": {"qty": {"type": "FLOAT"}}})],
         )
 
         assert out.graph_schema is not None
@@ -107,11 +111,11 @@ class TestChangeFieldTypes:
 
     def test_list_without_item_type_is_rejected(self):
         with pytest.raises(ValueError, match="requires item_type"):
-            ChangeFieldTypesOp(vertices={"party": {"name": {"type": "LIST"}}})
+            ChangePropertyTypesOp(vertices={"party": {"name": {"type": "LIST"}}})
 
     def test_item_type_without_list_is_rejected(self):
         with pytest.raises(ValueError, match="only meaningful for a LIST"):
-            ChangeFieldTypesOp(
+            ChangePropertyTypesOp(
                 vertices={"party": {"name": {"type": "STRING", "item_type": "STRING"}}}
             )
 
@@ -120,7 +124,7 @@ class TestChangeFieldTypes:
             apply_evolution(
                 _manifest(),
                 [
-                    ChangeFieldTypesOp(
+                    ChangePropertyTypesOp(
                         vertices={
                             "party": {"id": {"type": "LIST", "item_type": "STRING"}}
                         }
@@ -132,7 +136,11 @@ class TestChangeFieldTypes:
         with pytest.raises(ValueError, match="does not declare"):
             apply_evolution(
                 _manifest(),
-                [ChangeFieldTypesOp(vertices={"party": {"ghost": {"type": "STRING"}}})],
+                [
+                    ChangePropertyTypesOp(
+                        vertices={"party": {"ghost": {"type": "STRING"}}}
+                    )
+                ],
             )
 
     def test_a_relation_is_retyped_on_the_edges_that_carry_the_field(self):
@@ -148,7 +156,7 @@ class TestChangeFieldTypes:
         ]
         out = apply_evolution(
             _manifest(edges=edges),
-            [ChangeFieldTypesOp(edges={"holds": {"qty": {"type": "FLOAT"}}})],
+            [ChangePropertyTypesOp(edges={"holds": {"qty": {"type": "FLOAT"}}})],
         )
 
         assert out.graph_schema is not None
@@ -160,14 +168,14 @@ class TestChangeFieldTypes:
         with pytest.raises(ValueError, match="does not declare"):
             apply_evolution(
                 _manifest(),
-                [ChangeFieldTypesOp(edges={"holds": {"ghost": {"type": "FLOAT"}}})],
+                [ChangePropertyTypesOp(edges={"holds": {"ghost": {"type": "FLOAT"}}})],
             )
 
     def test_unknown_relation_is_rejected(self):
         with pytest.raises(ValueError, match="unknown relations"):
             apply_evolution(
                 _manifest(),
-                [ChangeFieldTypesOp(edges={"nope": {"qty": {"type": "FLOAT"}}})],
+                [ChangePropertyTypesOp(edges={"nope": {"qty": {"type": "FLOAT"}}})],
             )
 
     def test_backend_without_list_support_is_rejected(self):
@@ -178,7 +186,7 @@ class TestChangeFieldTypes:
             apply_evolution(
                 manifest,
                 [
-                    ChangeFieldTypesOp(
+                    ChangePropertyTypesOp(
                         vertices={
                             "party": {"name": {"type": "LIST", "item_type": "STRING"}}
                         }
@@ -190,7 +198,7 @@ class TestChangeFieldTypes:
         with pytest.raises(
             ValueError, match="at least one of vertices, edges or per_edge"
         ):
-            ChangeFieldTypesOp()
+            ChangePropertyTypesOp()
 
 
 class TestVertexIndexes:
@@ -509,7 +517,7 @@ class TestAddPropertiesRedeclaration:
             [AddVertexPropertiesOp(additions={"party": ["email"]})],
             bump_version=False,
         )
-        assert str(_field(out, "party", "email").type) == "STRING"
+        assert str(_property(out, "party", "email").type) == "STRING"
 
     def test_redeclaring_with_another_type_raises_and_names_the_remedy(self):
         with pytest.raises(ValueError) as excinfo:
@@ -524,7 +532,7 @@ class TestAddPropertiesRedeclaration:
             )
         message = str(excinfo.value)
         assert "already declares property 'email'" in message
-        assert "change_field_types" in message
+        assert "change_property_types" in message
 
     def test_redeclaring_an_edge_property_with_another_type_raises(self):
         manifest = _manifest(

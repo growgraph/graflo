@@ -14,7 +14,7 @@ from graflo.architecture.query.models import (
     GraphQuery,
     NeighborQuery,
     NodeQuery,
-    ReservedFieldError,
+    ReservedPropertyError,
     TraverseQuery,
 )
 from graflo.architecture.query.result import QueryResult
@@ -31,6 +31,6 @@ __all__ = [
     "QueryCaps",
     "QueryResult",
     "QueryTimeoutError",
-    "ReservedFieldError",
+    "ReservedPropertyError",
     "TraverseQuery",
 ]

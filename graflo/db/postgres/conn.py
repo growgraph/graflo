@@ -139,7 +139,9 @@ class PostgresConnection(PostgresBulkMixin, Connection):
             List of dictionaries, where each dictionary represents a row with column names as keys.
             Decimal values are converted to float for compatibility with graph databases.
 
-        A failed statement rolls the transaction back before the error is
+        A read that opens the transaction ends it, so no transaction is left
+        open and idle; one run inside a caller's transaction leaves it open. A
+        failed statement rolls the transaction back before the error is
         raised, so the connection stays usable.
 
         Raises:
@@ -149,16 +151,22 @@ class PostgresConnection(PostgresBulkMixin, Connection):
         from decimal import Decimal
 
         limit = check_timeout(timeout_s)
+        opens = (
+            self.conn.get_transaction_status()
+            == _psycopg2_extensions.TRANSACTION_STATUS_IDLE
+        )
         with self.conn.cursor(cursor_factory=_psycopg2_extras.RealDictCursor) as cursor:
             previous: str | None = None
-            if limit is not None:
-                cursor.execute("SHOW statement_timeout")
-                shown = cursor.fetchone()
-                previous = None if shown is None else str(shown["statement_timeout"])
-                # Whole milliseconds, at least one: zero would mean no limit.
-                timeout_ms = max(1, math.ceil(limit * 1000))
-                cursor.execute(f"SET LOCAL statement_timeout = {timeout_ms}")
             try:
+                if limit is not None:
+                    cursor.execute("SHOW statement_timeout")
+                    shown = cursor.fetchone()
+                    previous = (
+                        None if shown is None else str(shown["statement_timeout"])
+                    )
+                    # Whole milliseconds, at least one: zero would mean no limit.
+                    timeout_ms = max(1, math.ceil(limit * 1000))
+                    cursor.execute(f"SET LOCAL statement_timeout = {timeout_ms}")
                 if params:
                     cursor.execute(query, params)
                 else:
@@ -176,7 +184,10 @@ class PostgresConnection(PostgresBulkMixin, Connection):
                 # read on this connection would fail with it.
                 self.conn.rollback()
                 raise
-            if previous is not None:
+            if opens:
+                # Ending the transaction also drops the SET LOCAL.
+                self.conn.commit()
+            elif previous is not None:
                 cursor.execute(
                     "SELECT set_config('statement_timeout', %s, true)", (previous,)
                 )

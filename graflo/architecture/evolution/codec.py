@@ -6,128 +6,39 @@ union was only ever used as a type annotation: there was no way to load a
 transported or replayed. This module closes that gap.
 
 ``RevisionOp`` is ``ManifestOp`` minus
-:class:`~graflo.architecture.evolution.ops.MergeManifestsOp`, which is binary
+:class:`~graflo.architecture.evolution.ops.MergeManifestsOp`, derived from the
+union so a new op is a revision op without a second list. Merge is binary
 (two manifests in, one out) and is rejected by the unary dispatcher anyway. A
 revision applies to exactly one manifest, so merge is not a revision op.
 """
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+import typing
+from typing import TYPE_CHECKING, Annotated, Any, Union
 
 from pydantic import Field as PydanticField
 from pydantic import TypeAdapter
 from suthing import FileHandle, yaml_dumper, yaml_loader
 
-from .ops import (
-    AddEdgeIndexesOp,
-    AddEdgePropertiesOp,
-    AddEdgesOp,
-    AddInverseEdgesOp,
-    AddResourcesOp,
-    AddResourceTransformsOp,
-    AddSecondaryIdentitiesOp,
-    AddVertexIndexesOp,
-    AddVertexPropertiesOp,
-    AddVerticesOp,
-    CanonicalizeOp,
-    ChangeFieldTypesOp,
-    DeclareEdgeInversesOp,
-    EnsureExtractedFieldsOp,
-    ManifestOp,
-    MergeEdgesOp,
-    MergeManifestsOp,
-    MergeVerticesOp,
-    ProjectManifestOp,
-    RemoveEdgeIndexesOp,
-    RemoveEdgePropertiesOp,
-    RemoveEdgesOp,
-    RemoveResourcesOp,
-    RemoveSecondaryIdentitiesOp,
-    RemoveVertexIndexesOp,
-    RemoveVertexPropertiesOp,
-    RemoveVerticesOp,
-    RenameEdgePropertiesOp,
-    RenameRelationsOp,
-    RenameResourcesOp,
-    RenameVertexPropertiesOp,
-    RenameVerticesOp,
-    ReorderResourcesOp,
-    ReplaceEdgeIdentitiesOp,
-    ReplaceIdentityOp,
-    ReplaceResourcesOp,
-    RetargetEdgesOp,
-    RetractEdgeInversesOp,
-    SanitizeOp,
-    SetBindingsOp,
-    SetDbProfileOp,
-    SetEdgeDescriptionsOp,
-    SetEdgeDirectedOp,
-    SetEdgeSemanticsOp,
-    SetEdgeSubpropertyOfOp,
-    SetFieldSemanticsOp,
-    SetInverseEmissionOp,
-    SetNativeInversesOp,
-    SetVertexDescriptionsOp,
-    SetVertexSemanticsOp,
-    SetVertexSubclassOfOp,
-)
+from .ops import ManifestOp, MergeManifestsOp
 from .ops.accept import lift_removed_keys
 
 #: Every op that can appear in a revision: the full vocabulary except the
-#: binary ``merge_manifests``.
-RevisionOp = Annotated[
-    RemoveVerticesOp
-    | AddResourceTransformsOp
-    | EnsureExtractedFieldsOp
-    | AddResourcesOp
-    | RemoveResourcesOp
-    | ReplaceResourcesOp
-    | AddVerticesOp
-    | AddEdgesOp
-    | RetargetEdgesOp
-    | AddSecondaryIdentitiesOp
-    | RemoveSecondaryIdentitiesOp
-    | ReplaceEdgeIdentitiesOp
-    | ChangeFieldTypesOp
-    | AddVertexIndexesOp
-    | RemoveVertexIndexesOp
-    | AddEdgeIndexesOp
-    | RemoveEdgeIndexesOp
-    | SetBindingsOp
-    | SetDbProfileOp
-    | SetEdgeDirectedOp
-    | SetVertexSemanticsOp
-    | SetVertexSubclassOfOp
-    | SetVertexDescriptionsOp
-    | SetEdgeDescriptionsOp
-    | SetEdgeSubpropertyOfOp
-    | SetEdgeSemanticsOp
-    | SetFieldSemanticsOp
-    | MergeVerticesOp
-    | CanonicalizeOp
-    | RenameVertexPropertiesOp
-    | RemoveVertexPropertiesOp
-    | AddVertexPropertiesOp
-    | RenameVerticesOp
-    | RenameRelationsOp
-    | RenameResourcesOp
-    | ReorderResourcesOp
-    | RemoveEdgesOp
-    | MergeEdgesOp
-    | RenameEdgePropertiesOp
-    | RemoveEdgePropertiesOp
-    | AddEdgePropertiesOp
-    | DeclareEdgeInversesOp
-    | RetractEdgeInversesOp
-    | AddInverseEdgesOp
-    | SetNativeInversesOp
-    | SetInverseEmissionOp
-    | ProjectManifestOp
-    | ReplaceIdentityOp
-    | SanitizeOp,
-    PydanticField(discriminator="op"),
-]
+#: binary ``merge_manifests``, derived from ``ManifestOp``.
+_REVISION_MODELS: tuple[type, ...] = tuple(
+    model
+    for model in typing.get_args(typing.get_args(ManifestOp)[0])
+    if model is not MergeManifestsOp
+)
+
+if TYPE_CHECKING:
+    RevisionOp = ManifestOp
+else:
+    RevisionOp = Annotated[
+        Union[_REVISION_MODELS],  # noqa: UP007 - a union built from a tuple
+        PydanticField(discriminator="op"),
+    ]
 
 _op_adapter: TypeAdapter[Any] = TypeAdapter(RevisionOp)
 _op_list_adapter: TypeAdapter[list[Any]] = TypeAdapter(list[RevisionOp])
@@ -188,7 +99,7 @@ def op_to_dict(op: Any) -> dict[str, Any]:
         # Any validation failure means the compact form is not loadable.
         pass
     # The full form keeps ``None``: a required nullable field carries meaning
-    # there (``FieldTypeSpec.type=None`` clears a declared type).
+    # there (``PropertyTypeSpec.type=None`` clears a declared type).
     full = op.model_dump(mode="json", by_alias=True) | {"op": op.op}
     if _op_adapter.validate_python(full) != op:
         raise ValueError(f"{op.op} does not serialize to a payload that loads back")

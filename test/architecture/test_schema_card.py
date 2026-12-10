@@ -7,7 +7,7 @@ from graflo.architecture.schema.core import CoreSchema
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import EdgeConfig
 from graflo.architecture.schema.metadata import GraphMetadata
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
 
 
 @pytest.fixture()
@@ -41,7 +41,7 @@ def test_name_lists_are_bounded_but_counts_are_honest():
     vertices = [
         Vertex(
             name=f"v{i:03d}",
-            properties=[Field(name="p0", type="string")],
+            properties=[Property(name="p0", type="string")],
             identity=["p0"],
         )
         for i in range(400)
@@ -99,7 +99,7 @@ def test_card_stays_small_as_schema_grows():
                         Vertex(
                             name=f"v{i:03d}",
                             properties=[
-                                Field(name=f"p{j}", type="string") for j in range(6)
+                                Property(name=f"p{j}", type="string") for j in range(6)
                             ],
                             identity=["p0"],
                         )

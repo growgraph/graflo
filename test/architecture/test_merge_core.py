@@ -15,8 +15,8 @@ from graflo.architecture.evolution.merge_core import (
 )
 from graflo.architecture.graph_types import EdgeType
 from graflo.architecture.schema.edge import Edge
-from graflo.architecture.schema.semantics import FieldSemantics, Semantics
-from graflo.architecture.schema.vertex import Field, SecondaryIdentity, Vertex
+from graflo.architecture.schema.semantics import PropertySemantics, Semantics
+from graflo.architecture.schema.vertex import Property, SecondaryIdentity, Vertex
 
 
 def _vertex(
@@ -28,7 +28,11 @@ def _vertex(
 ) -> Vertex:
     return Vertex(
         name=name,
-        properties=[Field(name="id"), Field(name="email"), Field(name="phone")],
+        properties=[
+            Property(name="id"),
+            Property(name="email"),
+            Property(name="phone"),
+        ],
         identity=identity or ["id"],
         secondary_identities=secondary or [],
         filters=filters or [],
@@ -115,8 +119,8 @@ class TestPropertyMerge:
         left = Vertex(
             name="user",
             properties=[
-                Field(name="id"),
-                Field(name="tags", type="LIST", item_type="STRING"),
+                Property(name="id"),
+                Property(name="tags", type="LIST", item_type="STRING"),
             ],
             identity=["id"],
         )
@@ -128,16 +132,16 @@ class TestPropertyMerge:
         left = Vertex(
             name="user",
             properties=[
-                Field(name="id"),
-                Field(name="tags", type="LIST", item_type="STRING"),
+                Property(name="id"),
+                Property(name="tags", type="LIST", item_type="STRING"),
             ],
             identity=["id"],
         )
         right = Vertex(
             name="user",
             properties=[
-                Field(name="id"),
-                Field(name="tags", type="LIST", item_type="INT"),
+                Property(name="id"),
+                Property(name="tags", type="LIST", item_type="INT"),
             ],
             identity=["id"],
         )
@@ -157,18 +161,18 @@ class TestPropertyMerge:
         grounded = Vertex(
             name="user",
             properties=[
-                Field(name="id"),
-                Field(
+                Property(name="id"),
+                Property(
                     name="email",
                     type="STRING",
-                    semantics=FieldSemantics(iri="https://schema.org/email"),
+                    semantics=PropertySemantics(iri="https://schema.org/email"),
                 ),
             ],
             identity=["id"],
         )
         plain = Vertex(
             name="user",
-            properties=[Field(name="id"), Field(name="email", type="STRING")],
+            properties=[Property(name="id"), Property(name="email", type="STRING")],
             identity=["id"],
         )
         sources = [grounded, plain] if grounded_first else [plain, grounded]
@@ -182,8 +186,8 @@ class TestPropertyMerge:
             return Vertex(
                 name="reading",
                 properties=[
-                    Field(name="id"),
-                    Field(name="speed", semantics=FieldSemantics(unit=unit)),
+                    Property(name="id"),
+                    Property(name="speed", semantics=PropertySemantics(unit=unit)),
                 ],
                 identity=["id"],
             )
@@ -197,7 +201,7 @@ class TestPropertyMerge:
                 source="a",
                 target="b",
                 relation="r",
-                properties=[Field(name="tags", type="LIST", item_type=item_type)],
+                properties=[Property(name="tags", type="LIST", item_type=item_type)],
             )
 
         merged = merge_edge_pair(_edge("STRING"), _edge("STRING"))
@@ -218,7 +222,7 @@ class TestGroundingIsCarried:
         def _party(synonym: str) -> Vertex:
             return Vertex(
                 name="party",
-                properties=[Field(name="id")],
+                properties=[Property(name="id")],
                 identity=["id"],
                 semantics=Semantics(
                     iri="https://schema.org/Person", synonyms=[synonym]
@@ -235,13 +239,13 @@ class TestGroundingIsCarried:
             [
                 Vertex(
                     name="party",
-                    properties=[Field(name="id")],
+                    properties=[Property(name="id")],
                     identity=["id"],
                     semantics=Semantics(iri="https://schema.org/Person"),
                 ),
                 Vertex(
                     name="party",
-                    properties=[Field(name="id")],
+                    properties=[Property(name="id")],
                     identity=["id"],
                     semantics=Semantics(iri="http://xmlns.com/foaf/0.1/Agent"),
                 ),

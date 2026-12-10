@@ -1,6 +1,6 @@
 """Declaring a secondary identity must produce a real lookup index.
 
-Endpoint resolution filters on secondary-identity fields, so without an index
+Endpoint resolution filters on secondary-identity properties, so without an index
 the lookup degrades into a scan — and on NebulaGraph a tag index is required
 for the property lookup to run at all.
 """

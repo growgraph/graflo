@@ -48,7 +48,7 @@ def test_an_edge_registered_later_is_found() -> None:
 def test_reassigning_the_edges_rebuilds_the_lookup() -> None:
     config = _config()
 
-    config.edges = [Edge(source="c", target="b", relation="r7")]
+    config.edges = (Edge(source="c", target="b", relation="r7"),)
 
     assert config.ids_between({"a", "b"}) == []
     assert config.ids_between({"b", "c"}) == [("c", "b", "r7")]

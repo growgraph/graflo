@@ -28,16 +28,11 @@ from __future__ import annotations
 import json
 import logging
 from functools import cache, lru_cache
+from itertools import islice
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import Any, NamedTuple
 
 from graflo.onto import DBType
-from graflo.util.extras import lazy_module
-
-if TYPE_CHECKING:
-    import arango.exceptions as _arango_exceptions
-else:
-    _arango_exceptions = lazy_module("arango.exceptions", "arango")
 
 logger = logging.getLogger(__name__)
 
@@ -52,38 +47,16 @@ class TigerGraphIdentifierRules(NamedTuple):
 
 
 def get_data_from_cursor(cursor: Any, limit: int | None = None) -> list[Any]:
-    """Retrieve data from a cursor with optional limit.
+    """The items of *cursor*, at most *limit* of them.
 
-    This function iterates over a database cursor and collects the results
-    into a batch. It handles cursor iteration errors and supports an optional
-    limit on the number of items retrieved.
+    A cursor that fails partway raises: a partial result is never returned as
+    if it were whole.
 
     Args:
         cursor: Database cursor to iterate over
         limit: Optional maximum number of items to retrieve
-
-    Returns:
-        list: Batch of items retrieved from the cursor
-
-    Note:
-        The function will stop iteration if:
-        - The limit is reached
-        - The cursor is exhausted
-        - A CursorNextError occurs
     """
-    batch = []
-    cnt = 0
-    while True:
-        try:
-            if limit is not None and cnt >= limit:
-                raise StopIteration
-            item = next(cursor)
-            batch.append(item)
-            cnt += 1
-        except StopIteration:
-            return batch
-        except _arango_exceptions.CursorNextError:
-            return batch
+    return list(cursor if limit is None else islice(cursor, limit))
 
 
 def serialize_value(value: Any) -> Any:

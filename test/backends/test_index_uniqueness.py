@@ -6,10 +6,11 @@ from typing import Any, cast
 
 import pytest
 
+from graflo.architecture.graph_types.enums import IndexType
 from graflo.architecture.graph_types.index_config import Index
 from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.edge import EdgeConfig
-from graflo.architecture.schema.vertex import Field, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import Property, Vertex, VertexConfig
 from graflo.db.neo4j.conn import Neo4jConnection
 from graflo.onto import DBType
 
@@ -22,7 +23,7 @@ def _schema() -> Schema:
                 vertices=[
                     Vertex(
                         name="person",
-                        properties=[Field(name="id"), Field(name="email")],
+                        properties=[Property(name="id"), Property(name="email")],
                         identity=["id"],
                     )
                 ]
@@ -173,3 +174,31 @@ def test_a_refused_declared_composite_constraint_raises() -> None:
         Neo4jConnection._add_index(
             cast(Any, fake), "person", Index(fields=["name", "born"], unique=True)
         )
+
+
+class _ArangoCollection:
+    """The index calls python-arango 8 has; anything else raises AttributeError."""
+
+    def __init__(self) -> None:
+        self.added: list[dict] = []
+
+    def add_index(self, data: dict) -> dict:
+        self.added.append(data)
+        return data
+
+
+@pytest.mark.parametrize(
+    "kind", [IndexType.PERSISTENT, IndexType.HASH, IndexType.SKIPLIST]
+)
+def test_a_plain_index_kind_is_a_persistent_index_on_arango(kind) -> None:
+    from graflo.db.arango.conn import ArangoConnection
+
+    collection = _ArangoCollection()
+    ArangoConnection._add_index(
+        cast(Any, None), collection, Index(fields=["email"], type=kind, unique=True)
+    )
+
+    (data,) = collection.added
+    assert data["type"] == "persistent"
+    assert data["fields"] == ["email"]
+    assert data["unique"] is True

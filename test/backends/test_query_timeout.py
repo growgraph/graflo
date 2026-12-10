@@ -16,7 +16,11 @@ import pytest
 from arango.exceptions import AQLQueryExecuteError
 from neo4j import Query
 from neo4j.exceptions import Neo4jError
-from psycopg2.extensions import QueryCanceledError
+from psycopg2.extensions import (
+    TRANSACTION_STATUS_IDLE,
+    TRANSACTION_STATUS_INTRANS,
+    QueryCanceledError,
+)
 from redis.exceptions import ResponseError
 
 from graflo.architecture.contract.manifest import GraphManifest
@@ -422,20 +426,34 @@ class _Cursor:
 
 class _Pg:
     def __init__(
-        self, fails_on: str | None = None, error: Exception | None = None
+        self,
+        fails_on: str | None = None,
+        error: Exception | None = None,
+        *,
+        in_transaction: bool = False,
     ) -> None:
         self.statements: list[tuple[str, Any]] = []
         self.fails_on = fails_on
         self.error = error or QueryCanceledError(
             "canceling statement due to statement timeout"
         )
+        self.status = (
+            TRANSACTION_STATUS_INTRANS if in_transaction else TRANSACTION_STATUS_IDLE
+        )
         self.rolled_back = False
+        self.committed = False
 
     def cursor(self, **kwargs: Any) -> _Cursor:
         return _Cursor(self)
 
+    def get_transaction_status(self) -> int:
+        return self.status
+
     def rollback(self) -> None:
         self.rolled_back = True
+
+    def commit(self) -> None:
+        self.committed = True
 
 
 def _postgres(pg: _Pg) -> Any:
@@ -444,7 +462,8 @@ def _postgres(pg: _Pg) -> Any:
     return conn
 
 
-def test_postgres_sets_the_statement_timeout_for_the_read_and_restores_it() -> None:
+def test_postgres_sets_the_statement_timeout_and_ends_the_read_it_opened() -> None:
+    """Ending the transaction drops the SET LOCAL; none is left idle."""
     pg = _Pg()
 
     PostgresConnection.read(_postgres(pg), "SELECT 1", timeout_s=2.5)
@@ -453,8 +472,20 @@ def test_postgres_sets_the_statement_timeout_for_the_read_and_restores_it() -> N
         ("SHOW statement_timeout", None),
         ("SET LOCAL statement_timeout = 2500", None),
         ("SELECT 1", None),
-        ("SELECT set_config('statement_timeout', %s, true)", ("30s",)),
     ]
+    assert pg.committed
+
+
+def test_postgres_restores_the_timeout_inside_a_callers_transaction() -> None:
+    pg = _Pg(in_transaction=True)
+
+    PostgresConnection.read(_postgres(pg), "SELECT 1", timeout_s=2.5)
+
+    assert pg.statements[-1] == (
+        "SELECT set_config('statement_timeout', %s, true)",
+        ("30s",),
+    )
+    assert not pg.committed
 
 
 def test_postgres_sets_nothing_without_a_limit() -> None:
@@ -463,6 +494,15 @@ def test_postgres_sets_nothing_without_a_limit() -> None:
     PostgresConnection.read(_postgres(pg), "SELECT 1")
 
     assert pg.statements == [("SELECT 1", None)]
+    assert pg.committed
+
+
+def test_postgres_ends_the_transaction_when_setting_the_timeout_fails() -> None:
+    pg = _Pg(fails_on="SHOW statement_timeout", error=RuntimeError("lost"))
+
+    with pytest.raises(RuntimeError, match="lost"):
+        PostgresConnection.read(_postgres(pg), "SELECT 1", timeout_s=2.5)
+    assert pg.rolled_back
 
 
 def test_postgres_ends_the_transaction_of_a_failed_read() -> None:

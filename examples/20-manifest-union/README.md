@@ -88,9 +88,9 @@ it is keyed on its own key instead, so the conveyor `A2` is still written.
 vertex_equivalences:
 -   left: Asset
     right: Device
-    identity:
-    -   name: match_key
-        sources:
+    identity: [match_key]
+    derive:
+        match_key:
             assets: {input: [serial_number]}
             devices: {input: [serial]}
     fallback: own_key

@@ -1,7 +1,7 @@
 """Emit a graph-tables version from a bulk run: stage, fold with the parent, write Parquet.
 
 A version is the whole graph: its parent plus this run, merged by the fold's
-upsert rules. The run stages under the neutral flavor with every typed field
+upsert rules. The run stages under the neutral flavor with every typed property
 coerced (:class:`~graflo.hq.bulk.stage.Stager`); then, before the fold, the
 parent's rows of every table the run touches, and of the endpoint vertex types
 of the edges it touches, are staged as the earliest rows. Tables the run does
@@ -555,7 +555,7 @@ def _refuse_undeclared(
     if extra:
         raise ValueError(
             f"{owner} carries fields {extra} its schema does not declare; graph "
-            "tables write declared fields only"
+            "tables write declared properties only"
         )
 
 
@@ -608,7 +608,7 @@ def _write_table(
         tmp.unlink()
         raise ValueError(
             f"{label}: {total - distinct} rows share a _key with another once "
-            "their values are stored as typed; declare the identity fields' types"
+            "their values are stored as typed; declare the identity properties' types"
         )
     tmp.replace(part)
     typed.unlink()

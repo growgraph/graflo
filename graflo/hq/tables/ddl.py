@@ -17,7 +17,7 @@ is labelled by its relation, or by its table name when it has none, and tables
 sharing a label expose the same properties: a property one of them lacks is a
 typed null there. DuckPGQ requires every label to be unique, so there an edge
 table is labelled by its table name (``Person__knows__Person``). Properties
-are the declared fields; ``_key``, ``_hash`` and the endpoint columns stay
+are the declared properties; ``_key``, ``_hash`` and the endpoint columns stay
 columns of the tables. File paths are the store's relative paths under
 *location*, so a copied store mounts where it now lives.
 """
@@ -207,7 +207,7 @@ def _referenced(
 
 
 def _properties(columns: list[Column], entry: TableEntry) -> list[str]:
-    """The declared fields of a table that are columns of *entry*."""
+    """The declared properties of a table that are columns of *entry*."""
     return [
         c.name
         for c in columns

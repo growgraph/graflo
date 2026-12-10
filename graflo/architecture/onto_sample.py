@@ -30,7 +30,7 @@ from pydantic import model_validator
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.schema.identity_uuid import UUID_PATTERN
-from graflo.architecture.schema.vertex import FieldType
+from graflo.architecture.schema.vertex import PropertyType
 
 #: Path segment appended when descending into a list of objects, e.g. ``items[].sku``.
 LIST_MARKER = "[]"
@@ -200,8 +200,8 @@ class FieldProfile(ConfigBaseModel):
     path: str
     """Dotted path to the value, e.g. ``address.city`` or ``items[].sku``."""
 
-    type: FieldType = FieldType.STRING
-    item_type: FieldType | None = None
+    type: PropertyType = PropertyType.STRING
+    item_type: PropertyType | None = None
     """Element type; set only when ``type`` is ``LIST``."""
 
     depth: int = 0
@@ -291,42 +291,42 @@ def iter_paths(
             yield path, depth, value
 
 
-def infer_field_type(values: list[Any]) -> tuple[FieldType, FieldType | None]:
-    """Infer a ``FieldType`` (and ``item_type`` for lists) from observed values.
+def infer_field_type(values: list[Any]) -> tuple[PropertyType, PropertyType | None]:
+    """Infer a ``PropertyType`` (and ``item_type`` for lists) from observed values.
 
     Checks ``bool`` before ``int`` deliberately — ``bool`` is an ``int`` subclass
     in Python, so the naive order mistypes every boolean column as ``INT``.
     """
     non_null = [value for value in values if value is not None]
     if not non_null:
-        return FieldType.STRING, None
+        return PropertyType.STRING, None
 
     if all(isinstance(value, list) for value in non_null):
         items = [item for value in non_null for item in value]
-        item_type, _ = infer_field_type(items) if items else (FieldType.STRING, None)
-        return FieldType.LIST, item_type
+        item_type, _ = infer_field_type(items) if items else (PropertyType.STRING, None)
+        return PropertyType.LIST, item_type
 
     if all(isinstance(value, bool) for value in non_null):
-        return FieldType.BOOL, None
+        return PropertyType.BOOL, None
     if all(
         isinstance(value, int) and not isinstance(value, bool) for value in non_null
     ):
-        return FieldType.INT, None
+        return PropertyType.INT, None
     if all(
         isinstance(value, (int, float)) and not isinstance(value, bool)
         for value in non_null
     ):
-        return FieldType.FLOAT, None
+        return PropertyType.FLOAT, None
     if all(isinstance(value, (datetime, date, time)) for value in non_null):
-        return FieldType.DATETIME, None
+        return PropertyType.DATETIME, None
 
     if all(isinstance(value, str) for value in non_null):
         if all(UUID_PATTERN.match(value) for value in non_null):
-            return FieldType.UUID, None
+            return PropertyType.UUID, None
         if all(ISO_DATETIME_PATTERN.match(value) for value in non_null):
-            return FieldType.DATETIME, None
+            return PropertyType.DATETIME, None
 
-    return FieldType.STRING, None
+    return PropertyType.STRING, None
 
 
 def _example(value: Any) -> str:

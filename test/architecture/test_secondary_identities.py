@@ -136,24 +136,24 @@ class TestSelectorResolution:
                 _vertex(secondary_identities=[{"name": "by_isin", "fields": ["isin"]}])
             ]
         )
-        assert config.match_fields("VertexA", "by_isin") == ["isin"]
+        assert config.match_properties("VertexA", "by_isin") == ["isin"]
 
     def test_resolve_by_explicit_field_list_any_order(self) -> None:
         config = VertexConfig(
             vertices=[_vertex(secondary_identities=[["org", "code"]])]
         )
-        assert config.match_fields("VertexA", ["code", "org"]) == ["org", "code"]
+        assert config.match_properties("VertexA", ["code", "org"]) == ["org", "code"]
 
     def test_sugar_resolves_when_exactly_one_declared(self) -> None:
         config = VertexConfig(vertices=[_vertex(secondary_identities=[["isin"]])])
-        assert config.match_fields("VertexA", "secondary") == ["isin"]
+        assert config.match_properties("VertexA", "secondary") == ["isin"]
 
     def test_sugar_is_ambiguous_with_several_declared(self) -> None:
         config = VertexConfig(
             vertices=[_vertex(secondary_identities=[["isin"], ["org", "code"]])]
         )
         with pytest.raises(ValueError, match="no secondary identity matches"):
-            config.match_fields("VertexA", "secondary")
+            config.match_properties("VertexA", "secondary")
 
     def test_unknown_selector_lists_what_is_declared(self) -> None:
         config = VertexConfig(
@@ -162,13 +162,13 @@ class TestSelectorResolution:
             ]
         )
         with pytest.raises(ValueError, match="by_isin"):
-            config.match_fields("VertexA", "nope")
+            config.match_properties("VertexA", "nope")
 
     @pytest.mark.parametrize("selector", [None, "identity"])
     def test_primary_is_the_default(self, selector) -> None:
         """Every existing edge step keeps matching on the primary identity."""
         config = VertexConfig(vertices=[_vertex(secondary_identities=[["isin"]])])
-        assert config.match_fields("VertexA", selector) == ["IdA"]
+        assert config.match_properties("VertexA", selector) == ["IdA"]
 
     def test_db_aware_wrapper_resolves_the_same(self) -> None:
         config = VertexConfig(
@@ -177,8 +177,8 @@ class TestSelectorResolution:
             ]
         )
         db_aware = VertexConfigDBAware(config, DatabaseProfile(db_flavor=DBType.NEO4J))
-        assert db_aware.match_fields("VertexA", "by_isin") == ["isin"]
-        assert db_aware.match_fields("VertexA", None) == ["IdA"]
+        assert db_aware.match_properties("VertexA", "by_isin") == ["isin"]
+        assert db_aware.match_properties("VertexA", None) == ["IdA"]
         assert db_aware.secondary_identities("VertexA")[0].fields == ["isin"]
 
 

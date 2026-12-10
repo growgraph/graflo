@@ -26,8 +26,9 @@ from graflo.architecture.pipeline.runtime.actor import (
     ActorWrapper,
     EdgeActor,
 )
+from graflo.architecture.pipeline.runtime.actor.base import check_reference
 from graflo.architecture.pipeline.runtime.executor import ActorExecutor
-from graflo.architecture.schema.edge import EdgeConfig
+from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.vertex import VertexConfig
 from graflo.onto import DBType
 from graflo.util.casting import apply_type_casters, resolve_type_casters
@@ -115,8 +116,7 @@ class ResourceRuntime:
         edge_config: EdgeConfig,
         transforms: dict[str, ProtoTransform],
         *,
-        strict_references: bool = False,
-        dynamic_edge_feedback: bool = False,
+        strict_references: bool | None = None,
         allowed_vertex_names: set[str] | None = None,
         target_db_flavor: DBType | None = None,
         mint_assigned: bool = True,
@@ -178,8 +178,9 @@ class ResourceRuntime:
         logger.debug("total resource actor count : %s", self._root.count())
         try:
             self._root.finish_init(init_ctx=init_ctx)
-        except ValidationError:
+        except ValidationError as exc:
             # A step's own model refusing: its structured errors stay intact.
+            exc.add_note(f"in resource {config.name!r}")
             raise
         except ValueError as exc:
             raise ValueError(f"Resource {config.name!r}: {exc}") from exc
@@ -188,15 +189,18 @@ class ResourceRuntime:
             for actor in self._root.collect_actors()
         )
 
-        if dynamic_edge_feedback:
-            self._propagate_dynamic_edges(edge_config, vertex_config=vertex_config)
-
         logger.debug("total resource actor count (after init): %s", self._root.count())
         self._init_extra_weights()
 
     @property
     def name(self) -> str:
         return self.config.name
+
+    @property
+    def keeps_linear(self) -> bool:
+        """Whether a write of this resource reads each document's entities
+        (``GraphContainer.linear``): only an ``extra_weights`` rule does."""
+        return any(entry.vertex_weights for entry in self.config.extra_weights)
 
     @property
     def vertex_config(self) -> VertexConfig:
@@ -314,15 +318,15 @@ class ResourceRuntime:
         return runtime_vertex_config, local_edge_config
 
     def _validate_vertex_references(
-        self, vertex_config: VertexConfig, *, strict_references: bool = False
+        self, vertex_config: VertexConfig, *, strict_references: bool | None = None
     ) -> None:
         known_vertices = set(vertex_config.vertex_set)
 
-        if strict_references:
-            # Vertex *steps* naming an undeclared vertex are otherwise silently
-            # dropped by filter_vertex_config_for_resource, so a pipeline that
-            # writes nothing validates clean. Under strict references that is an
-            # error: the resource claims to produce a vertex the schema lacks.
+        # Vertex *steps* naming an undeclared vertex are otherwise silently
+        # dropped by filter_vertex_config_for_resource, so a pipeline that
+        # writes nothing validates clean. Under strict references that is an
+        # error: the resource claims to produce a vertex the schema lacks.
+        def refuse() -> None:
             undeclared = sorted(self.config.collect_vertex_names() - known_vertices)
             if undeclared:
                 raise ValueError(
@@ -331,6 +335,8 @@ class ResourceRuntime:
                     "the step names (a common cause is a naming mismatch between "
                     "the vertex definition and the pipeline step)."
                 )
+
+        check_reference(strict_references, refuse)
 
         referenced_vertices: set[str] = set()
 
@@ -380,7 +386,7 @@ class ResourceRuntime:
         transforms: dict[str, ProtoTransform],
         edge_derivation: EdgeDerivationRegistry,
         infer_edge_except: set[EdgeId],
-        strict_references: bool,
+        strict_references: bool | None,
         allowed_vertex_names: set[str] | None,
         target_db_flavor: DBType | None,
         mint_assigned: bool,
@@ -402,19 +408,14 @@ class ResourceRuntime:
             role_reach=role_reach(self.config.pipeline),
         )
 
-    def _propagate_dynamic_edges(
-        self,
-        edge_config: EdgeConfig,
-        *,
-        vertex_config: VertexConfig,
-    ) -> None:
-        baseline_edge_ids = {edge_id for edge_id, _ in edge_config.items()}
-        for edge_id, edge in self._edge_config.items():
-            if edge_id in baseline_edge_ids:
-                continue
-            edge_config.update_edges(
-                edge.model_copy(deep=True), vertex_config=vertex_config
-            )
+    def undeclared_edges(self, edge_config: EdgeConfig) -> list[Edge]:
+        """Copies of the edges this resource's steps register that *edge_config* lacks."""
+        declared = {edge_id for edge_id, _ in edge_config.items()}
+        return [
+            edge.model_copy(deep=True)
+            for edge_id, edge in self._edge_config.items()
+            if edge_id not in declared
+        ]
 
     def _init_extra_weights(self) -> None:
         reg = self._edge_derivation_registry
@@ -451,8 +452,7 @@ def build_resource_runtime(
     edge_config: EdgeConfig,
     transforms: dict[str, ProtoTransform] | None = None,
     *,
-    strict_references: bool = False,
-    dynamic_edge_feedback: bool = False,
+    strict_references: bool | None = None,
     allowed_vertex_names: set[str] | None = None,
     target_db_flavor: DBType | None = None,
     mint_assigned: bool = True,
@@ -464,7 +464,6 @@ def build_resource_runtime(
         edge_config,
         transforms or {},
         strict_references=strict_references,
-        dynamic_edge_feedback=dynamic_edge_feedback,
         allowed_vertex_names=allowed_vertex_names,
         target_db_flavor=target_db_flavor,
         mint_assigned=mint_assigned,

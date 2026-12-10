@@ -16,7 +16,12 @@ from graflo.architecture.schema import CoreSchema, GraphMetadata, Schema
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.physical_keys import PhysicalKeys
-from graflo.architecture.schema.vertex import Field, FieldType, Vertex, VertexConfig
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertyType,
+    Vertex,
+    VertexConfig,
+)
 from graflo.connections.onto import Neo4jConfig, TigergraphConfig
 from graflo.db.conn import Connection
 from graflo.filter.onto import FilterExpression
@@ -63,12 +68,14 @@ def _schema(flavor: DBType = DBType.TIGERGRAPH) -> Schema:
                     Vertex(
                         name="route",
                         properties=[
-                            Field(name="from", type=FieldType.STRING),
-                            Field(name="name"),
+                            Property(name="from", type=PropertyType.STRING),
+                            Property(name="name"),
                         ],
                         identity=["from"],
                     ),
-                    Vertex(name="stop", properties=[Field(name="id")], identity=["id"]),
+                    Vertex(
+                        name="stop", properties=[Property(name="id")], identity=["id"]
+                    ),
                 ]
             ),
             edge_config=EdgeConfig(
@@ -77,7 +84,7 @@ def _schema(flavor: DBType = DBType.TIGERGRAPH) -> Schema:
                         source="route",
                         target="stop",
                         relation="serves",
-                        properties=[Field(name="type")],
+                        properties=[Property(name="type")],
                     )
                 ]
             ),
@@ -199,13 +206,13 @@ def test_physical_keys_return_the_input_when_nothing_is_renamed():
 
 def test_extra_weights_project_fields_and_map_like_the_pipeline():
     from graflo.architecture.graph_types import Weight
-    from graflo.hq.db_writer import _weight_attributes, _weight_source_fields
+    from graflo.hq.db_writer import _weight_properties, _weight_source_fields
 
     weight = Weight(name="route", fields=["name"], map={"from": "origin"})
     doc = {"name": "first", "from": "A", "other": 1}
 
     assert _weight_source_fields(weight) == ["name", "from"]
-    assert _weight_attributes(weight, doc) == {"route@name": "first", "origin": "A"}
+    assert _weight_properties(weight, doc) == {"route@name": "first", "origin": "A"}
 
 
 # -- schema-aware reads: logical names in, logical names out ---------------------

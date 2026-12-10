@@ -27,7 +27,7 @@ resources:
 An edge belongs to the record of the owned vertex at its source, else at its
 target. An edge touching neither, such as `at` above, names the edge identity
 field that holds its owner's identity value as `owner_field`; the owned type
-then has a single identity field.
+then has a single identity property.
 
 When the ingestion model initialises, it refuses a type owned twice, an owned
 edge that another resource also writes, and an owned edge whose relation a step

@@ -7,7 +7,7 @@ spec: the manifest already says which records replace which vertices.
 from __future__ import annotations
 
 from graflo.architecture.contract.manifest import GraphManifest
-from graflo.architecture.schema.vertex import Field, FieldType
+from graflo.architecture.schema.vertex import Property, PropertyType
 
 from ...ops import ManifestOp
 from ..base import LiftError
@@ -17,11 +17,11 @@ from ..join import join
 SYNC_HASH = "sync_hash"
 
 
-def sync_field() -> Field:
+def sync_property() -> Property:
     """``sync_hash``: a reserved digest of what the owner record wrote."""
-    return Field(
+    return Property(
         name=SYNC_HASH,
-        type=FieldType.STRING,
+        type=PropertyType.STRING,
         reserved=True,
         set_by="sync",
         description=(
@@ -50,8 +50,8 @@ def plan_sync(manifest: GraphManifest) -> list[ManifestOp]:
         )
     return join(
         manifest.graph_schema.core_schema,
-        vertex_fields={name: [sync_field()] for name in owned},
+        vertex_properties={name: [sync_property()] for name in owned},
     )
 
 
-__all__ = ["SYNC_HASH", "plan_sync", "sync_field"]
+__all__ = ["SYNC_HASH", "plan_sync", "sync_property"]

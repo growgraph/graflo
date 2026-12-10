@@ -51,7 +51,7 @@ from pydantic import Field, model_validator
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.schema.document import Schema
-from graflo.architecture.schema.vertex import FieldType
+from graflo.architecture.schema.vertex import PropertyType
 
 Polarity = Literal["stated", "denied"]
 Modality = Literal["actual", "planned", "hedged"]
@@ -212,7 +212,7 @@ def slot_rules(schema: Schema) -> dict[SlotId, SlotRule]:
     rules: dict[SlotId, SlotRule] = {}
     for vertex in core.vertex_config.vertices:
         for field in vertex.properties:
-            many = field.type == FieldType.LIST and field.merge == "union"
+            many = field.type == PropertyType.LIST and field.merge == "union"
             if many or field.name in vertex.identity:
                 continue
             rules[vertex.name, field.name] = SlotRule(

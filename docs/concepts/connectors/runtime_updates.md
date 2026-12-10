@@ -120,7 +120,7 @@ The first argument is the old connector, by name, by hash or as the connector ob
 The rules:
 
 - `interval` needs `start` and cannot be combined with `end`. The window is then `start` included to `start + interval` excluded, whatever `start_inclusive` says.
-- An interval is a fixed length of time, written as a [pandas `Timedelta`](https://pandas.pydata.org/docs/reference/api/pandas.Timedelta.html) string. Months and years have no fixed length and are rejected; for a calendar month, give `start` and `end`.
+- An interval is a positive, fixed length of time: an ISO 8601 duration (`P7D`, `PT2H`, `P1DT12H`) or one or more number-and-unit terms (`7D`, `2h`, `90min`, `1 day 12 hours`), with units `w`, `d`, `h`, `m` or `min`, `s`, `ms` and `us`, or their words. Months and years have no fixed length and are rejected; for a calendar month, give `start` and `end`.
 - Quote dates in YAML (`start: "2026-01-08"`). An unquoted date is read as a date object, not a string, and the manifest fails to load.
 - The conditions are added to the query's `WHERE` clause with `AND`, next to the connector's `filters`.
 - A `time_filter` with only `column` adds no condition of its own. It names the column that a run's `datetime_after` and `datetime_before` apply to; a connector that names no column takes it from `datetime_column`. The run's range is added next to any window the connector declares.

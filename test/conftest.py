@@ -12,15 +12,17 @@ from suthing import FileHandle, diff
 
 from graflo.architecture.contract.bindings import Bindings, FileConnector
 from graflo.architecture.contract.manifest import GraphManifest
+from graflo.architecture.evolution.laws import checking_footprints
 from graflo.architecture.util import cast_graph_name_to_triple
 from graflo.util.misc import sorted_dicts
-from test.hypothesis_budget import register_profiles
+from test.hypothesis_budget import disable_local_constants, register_profiles
 
 logger = logging.getLogger(__name__)
 
 # Loaded at import, before pytest_configure, so `--hypothesis-profile` still wins.
 register_profiles()
 settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "ci"))
+disable_local_constants()
 
 
 def pytest_addoption(parser):
@@ -114,6 +116,13 @@ def _group_live_service_files(items) -> None:
 
 
 @pytest.fixture(scope="session", autouse=True)
+def _footprints_checked():
+    """Every op applied in a test keeps its cascade to its declared footprint."""
+    with checking_footprints():
+        yield
+
+
+@pytest.fixture(scope="session", autouse=True)
 def reset(request):
     return request.config.getoption("reset")
 
@@ -128,15 +137,23 @@ def fetch_schema_dict(mode):
     return schema_dict
 
 
-def fetch_manifest_obj(mode, *, dynamic_edge_feedback: bool = False) -> GraphManifest:
+def fetch_manifest_obj(mode, *, declare_pipeline_edges: bool = False) -> GraphManifest:
+    """The test manifest *mode*; with *declare_pipeline_edges*, the edges its
+    pipelines emit are declared in its schema."""
     manifest = GraphManifest.from_config(fetch_schema_dict(mode))
-    manifest.finish_init(dynamic_edge_feedback=dynamic_edge_feedback)
+    manifest.finish_init()
+    if declare_pipeline_edges and (edges := manifest.undeclared_pipeline_edges()):
+        from graflo.architecture.evolution import AddEdgesOp, apply_evolution
+
+        manifest = apply_evolution(
+            manifest, [AddEdgesOp(edges=edges)], bump_version=False
+        )
     return manifest
 
 
-def fetch_schema_obj(mode, *, dynamic_edge_feedback: bool = False):
+def fetch_schema_obj(mode, *, declare_pipeline_edges: bool = False):
     return fetch_manifest_obj(
-        mode, dynamic_edge_feedback=dynamic_edge_feedback
+        mode, declare_pipeline_edges=declare_pipeline_edges
     ).require_schema()
 
 
@@ -166,9 +183,14 @@ def ingest_atomic(conn_conf, current_path, test_db_name, schema_o, mode, n_cores
     # Map each resource to a FileConnector that matches files in the data directory
     bindings = Bindings()
     ingestion_model = fetch_manifest_obj(
-        mode, dynamic_edge_feedback=True
+        mode, declare_pipeline_edges=True
     ).require_ingestion_model()
-    ingestion_model.finish_init(schema_o.core_schema, dynamic_edge_feedback=True)
+    ingestion_model.finish_init(schema_o.core_schema)
+    # Ingested against *schema_o*, which declares what its pipelines emit.
+    for edge in ingestion_model.undeclared_pipeline_edges(schema_o.core_schema):
+        schema_o.core_schema.edge_config.update_edges(
+            edge, vertex_config=schema_o.core_schema.vertex_config
+        )
     for resource in ingestion_model.resources:
         resource_name = resource.name
         # Create a FileConnector that matches files for this resource
