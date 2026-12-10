@@ -80,6 +80,8 @@ class PropertyType(BaseEnum):
         BOOL: Boolean type
         STRING: String type
         DATETIME: DateTime type
+        DATE: Calendar date at year, month or day precision (ISO 8601
+            ``2010``, ``2010-03``, ``2010-03-15``); backends store it as STRING/TEXT
         UUID: Logical UUID scalar (backends store as STRING/TEXT)
         LIST: Homogeneous list of scalars (requires ``Property.item_type``)
     """
@@ -91,6 +93,7 @@ class PropertyType(BaseEnum):
     BOOL = "BOOL"
     STRING = "STRING"
     DATETIME = "DATETIME"
+    DATE = "DATE"
     UUID = "UUID"
     LIST = "LIST"
 
@@ -105,6 +108,7 @@ SCALAR_FIELD_TYPES: frozenset[PropertyType] = frozenset(
         PropertyType.BOOL,
         PropertyType.STRING,
         PropertyType.DATETIME,
+        PropertyType.DATE,
         PropertyType.UUID,
     }
 )
@@ -316,7 +320,7 @@ class Property(ConfigBaseModel):
         default=None,
         description=(
             "Element type when ``type`` is LIST. Must be a scalar "
-            "(INT, UINT, FLOAT, DOUBLE, BOOL, STRING, DATETIME, UUID)."
+            "(INT, UINT, FLOAT, DOUBLE, BOOL, STRING, DATETIME, DATE, UUID)."
         ),
     )
     description: str | None = PydanticField(
@@ -354,6 +358,14 @@ class Property(ConfigBaseModel):
             "How an upsert combines a value with the stored one: ``replace`` "
             "overwrites it; ``union`` keeps every member of both lists "
             "(LIST properties only)."
+        ),
+    )
+    strict: bool = PydanticField(
+        default=False,
+        exclude_if=lambda value: value is False,
+        description=(
+            "LIST only: refuse a list with a null or blank member. Without it such "
+            "members are dropped, because not every backend stores a null in a list."
         ),
     )
     # Left out of a dump when absent, as the flags above.
@@ -402,6 +414,11 @@ class Property(ConfigBaseModel):
             raise ValueError(
                 f"Property '{self.name}': item_type is only allowed when type is LIST, "
                 f"got type '{type_val}'"
+            )
+        if self.strict and type_val != PropertyType.LIST.value:
+            raise ValueError(
+                f"Property '{self.name}': strict needs type LIST, got "
+                f"{type_val or 'untyped'}"
             )
         if self.merge == "union" and type_val != PropertyType.LIST.value:
             raise ValueError(

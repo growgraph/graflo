@@ -1011,3 +1011,36 @@ def test_round_trip_keeps_push_connectors_and_watermarks() -> None:
     from graflo.architecture.evolution.canonicalize import canonical_payload
 
     assert canonical_payload(_round_trip(manifest)) == canonical_payload(manifest)
+
+
+def test_round_trip_keeps_a_strict_list() -> None:
+    manifest = GraphManifest.from_dict(
+        {
+            "schema": {
+                "metadata": {"name": "lists"},
+                "core_schema": {
+                    "vertex_config": {
+                        "vertices": [
+                            {
+                                "name": "Work",
+                                "properties": [
+                                    "id",
+                                    {
+                                        "name": "authors",
+                                        "type": "LIST",
+                                        "item_type": "STRING",
+                                        "strict": True,
+                                    },
+                                ],
+                                "identity": ["id"],
+                            }
+                        ]
+                    },
+                    "edge_config": {"edges": []},
+                },
+            }
+        }
+    )
+    assert _canonical(_round_trip(manifest)) == _canonical(manifest)
+    work = _round_trip(manifest).require_schema().core_schema.vertex_config["Work"]
+    assert work.properties[1].strict

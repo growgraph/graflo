@@ -57,6 +57,7 @@ _FROM_FIELD: dict[PropertyType, ScalarType] = {
     PropertyType.STRING: ScalarType.STRING,
     PropertyType.DATETIME: ScalarType.TIMESTAMP,
     PropertyType.UUID: ScalarType.STRING,
+    PropertyType.DATE: ScalarType.STRING,
 }
 
 _TO_FIELD: dict[ScalarType, PropertyType] = {
@@ -345,8 +346,9 @@ def stored_value(value: Any, field: Property) -> Any:
     The field's coercion (:func:`~graflo.architecture.schema.coerce.coerce_value`),
     then the column's canonical form (:func:`canonical_value`). A blank scalar
     is no value, as coercion defines it, and is stored as null; an empty list
-    is a list, and a null or blank member of a list is a null member. A timestamp must be a full date and time; a partial date
-    (``2020``) has no timestamp.
+    is a list, and a list drops a null or blank member unless its property is
+    ``strict``, which refuses it. A timestamp must be a full date and time; a
+    partial date (``2020``) has no timestamp.
 
     Raises:
         ValueError: *value* does not fit the declared type.
@@ -355,36 +357,17 @@ def stored_value(value: Any, field: Property) -> Any:
     if text is None or value is None:
         return value
     scalar, is_list = parse_column_type(text)
-    if is_list and isinstance(value, list | tuple):
-        coerced = [_stored_member(v, field) for v in value]
-    else:
-        try:
-            coerced = coerce_value(value, field)
-        except CoercionError as exc:
-            if exc.kind == "empty":
-                return None
-            raise
-    if scalar is ScalarType.TIMESTAMP:
-        coerced = (
-            [None if v is None else _timestamp(v) for v in coerced]
-            if is_list
-            else _timestamp(coerced)
-        )
-    return canonical_value(coerced, text)
-
-
-def _stored_member(value: Any, field: Property) -> Any:
-    """One member of a list *field*, coerced; a null or blank member is null."""
-    if value is None:
-        return None
+    if is_list and isinstance(value, list | tuple) and not value:
+        return canonical_value([], text)
     try:
-        (coerced,) = coerce_value([value], field)
+        coerced = coerce_value(value, field)
     except CoercionError as exc:
-        cause = exc.__cause__
-        if isinstance(cause, CoercionError) and cause.kind == "empty":
+        if exc.kind == "empty":
             return None
         raise
-    return coerced
+    if scalar is ScalarType.TIMESTAMP:
+        coerced = [_timestamp(v) for v in coerced] if is_list else _timestamp(coerced)
+    return canonical_value(coerced, text)
 
 
 def _timestamp(value: Any) -> dt.datetime:

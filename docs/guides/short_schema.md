@@ -47,7 +47,7 @@ relations:
 | `hashed: true` | the key is a value, not a name: the identity is its digest | `hash_identity_properties` |
 | no `key` | an entity keyed by the record that mentions it | `blank: true` |
 | `alt_keys` | other keys: a list (each named `by_<fields>`) or a mapping name → fields | `secondary_identities` |
-| `fields.<f>` | `str`, `int`, `float`, `bool`, `datetime`, `uuid` or `any`; or `{type, about, aka, unit}` | `properties` |
+| `fields.<f>` | `str`, `int`, `float`, `bool`, `datetime`, `date`, `uuid` or `any`; or `{type, about, aka, unit}` | `properties` |
 | `relations` | `"Source RELATION Target"`, or `{from, name, to, about, aka, fields}` | `edge_config.edges` |
 
 Quote a description that holds `: ` or `, ` inside braces, and a relation named
@@ -107,7 +107,8 @@ Left out on the way out:
   its type, and an edge identity only between one pair of endpoints;
 - filters, inverses and the database profile.
 
-A hashed identity is written as a `KEY` on the fields it digests.
+A hashed identity is written as a `KEY` on the fields it digests. A `DATE` is
+written as `STRING`, since a GraphSchema `DATE` holds a full day only.
 
 ## What you should see
 

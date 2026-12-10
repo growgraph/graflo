@@ -127,6 +127,18 @@ def test_typed_values_take_their_stored_form() -> None:
         "nick": " a ",
         "born": dt.datetime(2020, 1, 2, 1, 4, 5, tzinfo=dt.UTC),
         "score": 0.1,
-        "tags": ["x", None, None],
+        "tags": ["x"],
     }
     assert row == ({"pid": "p1"}, {"cid": "c1"}, {"since": 12, "role": " home "})
+
+
+def test_a_strict_list_with_a_blank_member_fails_its_record():
+    from graflo.architecture.pipeline.runtime.stored_values import (
+        PropertyValueError,
+        store_doc,
+    )
+    from graflo.architecture.schema.vertex import Property
+
+    strict = Property(name="tags", type="LIST", item_type="STRING", strict=True)
+    with pytest.raises(PropertyValueError, match="tags"):
+        store_doc({"tags": ["x", ""]}, {"tags": strict}, "Person")

@@ -293,6 +293,7 @@ class ManifestRdfDeserializer:
         semantics = self._read_semantics(graph, field_uri)
         reserved = self._literal(graph, field_uri, ns.propertyReserved)
         merge_mode = self._literal(graph, field_uri, ns.propertyMergeMode)
+        strict = self._literal(graph, field_uri, ns.propertyStrict)
         set_by = self._literal(graph, field_uri, ns.propertySetBy)
         match = self._read_match(graph, field_uri)
         derived_source = self._literal(graph, field_uri, ns.derivedSource)
@@ -307,6 +308,7 @@ class ManifestRdfDeserializer:
             and semantics is None
             and reserved is None
             and merge_mode is None
+            and strict is None
             and set_by is None
             and match is None
             and derived_source is None
@@ -329,6 +331,8 @@ class ManifestRdfDeserializer:
             field["reserved"] = reserved.lower() == "true"
         if merge_mode is not None:
             field["merge"] = merge_mode
+        if strict is not None:
+            field["strict"] = strict.lower() == "true"
         if set_by is not None:
             field["set_by"] = set_by
         if match is not None:

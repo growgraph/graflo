@@ -31,7 +31,6 @@ _FLOAT_TEXT = re.compile(rf"^{_NUMBER}$")
 _NUMBER_WITH_UNIT = re.compile(
     rf"^(?P<number>{_NUMBER})\s*(?P<unit>(?:[^\W\d_]|[%°‰$€£¥])\S*)$"
 )
-_PARTIAL_DATE = re.compile(r"^\d{4}(?:-(?:0[1-9]|1[0-2]))?$")
 
 _TRUE_TEXT = frozenset({"true", "yes", "1"})
 _FALSE_TEXT = frozenset({"false", "no", "0"})
@@ -75,11 +74,15 @@ def coerce_value(value: Any, field: Property) -> Any:
     - ``BOOL``: a ``bool``; ``true/false/yes/no/1/0`` in any case.
     - ``STRING``: a stripped ``str``; numbers are stringified.
     - ``DATETIME``: an ISO 8601 **string**, not a ``datetime``. A space
-      separator becomes ``T`` and ``z`` becomes ``Z``. The partial dates
-      ``YYYY`` and ``YYYY-MM`` are kept as written, never padded.
+      separator becomes ``T`` and ``z`` becomes ``Z``. A partial date
+      (``YYYY``, ``YYYY-MM``) is refused, as the store refuses it.
+    - ``DATE``: an ISO 8601 calendar date at year, month or day precision
+      (``2010``, ``2010-03``, ``2010-03-15``), as a string; a ``date`` gives
+      its day. A time of day, or a ``datetime``, is refused.
     - ``UUID``: a lower-cased UUID string.
     - ``LIST``: a list of ``item_type`` values; a bare scalar becomes a
-      one-item list.
+      one-item list. A null or blank member is dropped, or refused when the
+      property is ``strict``.
     - Untyped: the value unchanged.
 
     For a numeric field (or a list of numerics) whose ``semantics.unit`` is
@@ -102,6 +105,8 @@ def coerce_value(value: Any, field: Property) -> Any:
         items = list(value) if isinstance(value, (list, tuple)) else [value]
         out = []
         for index, item in enumerate(items):
+            if _is_empty(item) and not field.strict:
+                continue
             try:
                 out.append(_coerce_scalar(item, item_type, unit, field.name))
             except CoercionError as error:
@@ -148,6 +153,8 @@ def _coerce_scalar(value: Any, ftype: PropertyType, unit: str | None, name: str)
         return _coerce_string(value, name)
     if ftype == PropertyType.DATETIME:
         return _coerce_datetime(value, name)
+    if ftype == PropertyType.DATE:
+        return _coerce_date(value, name)
     if ftype == PropertyType.UUID:
         try:
             return validate_uuid_value(str(value).strip(), context=name).lower()
@@ -248,14 +255,32 @@ def _coerce_string(value: Any, name: str) -> str:
     raise _type_error(name, PropertyType.STRING, value)
 
 
+_DATE = re.compile(r"(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?")
+
+
+def _coerce_date(value: Any, name: str) -> str:
+    if isinstance(value, datetime) or not isinstance(value, (date, str)):
+        raise _type_error(name, PropertyType.DATE, value)
+    if isinstance(value, date):
+        return value.isoformat()
+    text = value.strip()
+    match = _DATE.fullmatch(text)
+    if match is None:
+        raise _type_error(name, PropertyType.DATE, value)
+    year, month, day = match.groups()
+    try:
+        date(int(year), int(month or 1), int(day or 1))
+    except ValueError:
+        raise _type_error(name, PropertyType.DATE, value) from None
+    return text
+
+
 def _coerce_datetime(value: Any, name: str) -> str:
     if isinstance(value, (datetime, date)):
         return value.isoformat()
     if not isinstance(value, str):
         raise _type_error(name, PropertyType.DATETIME, value)
     text = value.strip()
-    if _PARTIAL_DATE.match(text):
-        return text
     if len(text) > 10 and text[10] == " ":
         text = f"{text[:10]}T{text[11:]}"
     if text.endswith("z"):

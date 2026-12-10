@@ -45,6 +45,7 @@ FIELD_TYPES: dict[str, str | None] = {
     "float": "FLOAT",
     "bool": "BOOL",
     "datetime": "DATETIME",
+    "date": "DATE",
     "uuid": "UUID",
     "any": None,
 }

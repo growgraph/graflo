@@ -70,6 +70,13 @@ _BUILTIN: dict[str, str] = {
 _DATATYPE: dict[str, str] = {
     **_BUILTIN,
     PropertyType.UUID.value: "String",
+    PropertyType.DATE.value: "String",
+}
+
+#: Logical types written as a value type over ``String``.
+_STRING_VALUE_TYPES: dict[str, str] = {
+    PropertyType.UUID.value: "UUID",
+    PropertyType.DATE.value: "CalendarDate",
 }
 
 Doc = dict[str, Any]
@@ -136,8 +143,8 @@ class _OntologyBuilder:
             type_value = property_type_value(field.item_type)
         if type_value is None:
             name = "Any"
-        elif type_value == PropertyType.UUID.value:
-            name = "UUID"
+        elif type_value in _STRING_VALUE_TYPES:
+            name = _STRING_VALUE_TYPES[type_value]
             self.value_types.setdefault(
                 name, {"concept": name, "type": "ValueType", "extends": ["String"]}
             )

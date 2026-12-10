@@ -30,7 +30,7 @@ license-files = ["LICENSE", "NOTICE"]
 name = "graflo"
 readme = "README.md"
 requires-python = ">=3.12"
-version = "1.31.0"
+version = "1.31.1"
 
 [project.optional-dependencies]
 all = [

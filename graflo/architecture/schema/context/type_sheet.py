@@ -120,7 +120,7 @@ def render_type_sheet(schema: Schema) -> str:
     """Render *schema* as a type sheet.
 
     The notation legend comes first, then vertices sorted by name, then edges
-    sorted by ``(source, target, relation)``. A vertex lists its key fields
+    sorted by ``(source, target, relation)``. A vertex lists its key properties
     first, in identity order, then its other properties by name; an edge lists
     its properties by name. Declaration order never shows, so a manifest
     re-laid out renders the same sheet. Minted key properties are left out,

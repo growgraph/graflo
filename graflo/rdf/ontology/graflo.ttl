@@ -603,6 +603,11 @@ gf:propertyMergeMode a owl:DatatypeProperty ;
     rdfs:range xsd:string ;
     rdfs:comment "How an upsert combines a value with the stored one: `replace` or `union` (LIST properties). Absent means `replace`."@en .
 
+gf:propertyStrict a owl:DatatypeProperty ;
+    rdfs:domain gf:Property ;
+    rdfs:range xsd:boolean ;
+    rdfs:comment "Whether a LIST property refuses a list with a null or blank member; otherwise such members are dropped. Absent means false."@en .
+
 gf:propertySetBy a owl:DatatypeProperty ;
     rdfs:domain gf:Property ;
     rdfs:range xsd:string ;
@@ -927,6 +932,7 @@ gf:DOUBLE a gf:PropertyType ; gf:enumValue "DOUBLE" ; rdfs:label "DOUBLE" ; skos
 gf:BOOL a gf:PropertyType ; gf:enumValue "BOOL" ; rdfs:label "BOOL" ; skos:prefLabel "BOOL" .
 gf:STRING a gf:PropertyType ; gf:enumValue "STRING" ; rdfs:label "STRING" ; skos:prefLabel "STRING" .
 gf:DATETIME a gf:PropertyType ; gf:enumValue "DATETIME" ; rdfs:label "DATETIME" ; skos:prefLabel "DATETIME" .
+gf:DATE a gf:PropertyType ; gf:enumValue "DATE" ; rdfs:label "DATE" ; skos:prefLabel "DATE" .
 gf:UUID a gf:PropertyType ; gf:enumValue "UUID" ; rdfs:label "UUID" ; skos:prefLabel "UUID" .
 gf:LIST a gf:PropertyType ; gf:enumValue "LIST" ; rdfs:label "LIST" ; skos:prefLabel "LIST" .
 

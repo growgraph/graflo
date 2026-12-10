@@ -98,7 +98,7 @@ Properties can carry a type. Write a mapping instead of a bare name:
 ```
 
 The types are `INT`, `UINT`, `FLOAT`, `DOUBLE`, `BOOL`, `STRING`, `DATETIME`,
-`UUID` and `LIST`. `LIST` needs a scalar `item_type`, and a list property
+`DATE`, `UUID` and `LIST`. `LIST` needs a scalar `item_type`, and a list property
 cannot be part of an identity. Types are optional; TigerGraph, which needs a
 type for every property, gets `STRING` for a property without one.
 

@@ -59,8 +59,10 @@ Substation  id: hash(code)
 - Minted keys — the `id` of an `assigned`, `blank` or hash vertex — are not
   listed, because no text supplies them.
 - The output is byte-deterministic. Vertices are sorted by name and edges by
-  `(source, target, relation)`, and properties keep their declared order. The
-  same schema always renders the same bytes, so prompt caches keep hitting.
+  `(source, target, relation)`; a vertex lists its key properties first, in
+  identity order, then the rest by name, and an edge lists its properties by
+  name. Declaration order never shows, so the same schema always renders the
+  same bytes and prompt caches keep hitting.
 
 ### Answer shape: `instance_json_schema`
 
@@ -74,7 +76,7 @@ The JSON Schema of one extraction. It is flat:
   ],
   "edges": [
     {"relation": "WORKS_AT", "from": "v1", "to": "v2", "quote": "Ann joined Acme",
-     "props": [{"name": "since", "value": "2024-03", "quote": "2024-03"}]}
+     "props": [{"name": "since", "value": "2024-03-01", "quote": "1 March 2024"}]}
   ],
   "unmapped": [{"quote": "the north conveyor", "note": "no conveyor type"}]
 }
@@ -106,9 +108,10 @@ The JSON Schema of one extraction. It is flat:
 | `FLOAT`, `DOUBLE` | Finite `float` |
 | `BOOL` | `bool`. Also accepts `true/false/yes/no/1/0` in any case |
 | `STRING` | Stripped `str`. Numbers are stringified |
-| `DATETIME` | ISO 8601 **string**. `YYYY` and `YYYY-MM` are kept as written, never padded |
+| `DATETIME` | ISO 8601 **string**; a partial date (`YYYY`, `YYYY-MM`) is refused |
+| `DATE` | ISO 8601 date **string** at year, month or day precision (`2010`, `2010-03`, `2010-03-15`); a time of day is refused |
 | `UUID` | Lower-cased UUID string |
-| `LIST` | List of `item_type` values. A bare scalar becomes a one-item list |
+| `LIST` | List of `item_type` values. A bare scalar becomes a one-item list. A null or blank member is dropped; with `strict: true` it is refused |
 | untyped | The value unchanged |
 
 On a numeric field with a declared unit, `"200 kV"` becomes `200.0` when the

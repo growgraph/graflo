@@ -131,6 +131,7 @@ _LIST_ITEM_TO_PG_ARRAY: dict[str, str] = {
     PropertyType.STRING.value: "TEXT[]",
     PropertyType.DATETIME.value: "TEXT[]",
     PropertyType.UUID.value: "TEXT[]",
+    PropertyType.DATE.value: "TEXT[]",
 }
 
 
