@@ -124,7 +124,7 @@ class TestADigestKeyStaysFindable:
     def test_its_hash_fields_become_a_lookup_key(self) -> None:
         z = self._merged(self.HASHED_WITH_K, ["k"])
 
-        assert [(s.name, s.fields) for s in z.secondary_identities] == [
+        assert [(s.name, s.properties) for s in z.secondary_identities] == [
             ("b", ["b__x", "b__y"])
         ]
 
@@ -132,7 +132,7 @@ class TestADigestKeyStaysFindable:
         z = self._merged(self.HASHED_WITH_K, [["x", "y"]])
 
         assert z.identity == ["x", "y"]
-        assert [s.fields for s in z.secondary_identities] == [["a__k"]]
+        assert [s.properties for s in z.secondary_identities] == [["a__k"]]
 
     def test_a_funnel_of_several_branches_is_refused(self) -> None:
         funnel = {
@@ -140,8 +140,8 @@ class TestADigestKeyStaysFindable:
             "properties": ["k", "x", "y"],
             "identity_funnel": {
                 "branches": [
-                    {"id": "bx", "fields": ["x"]},
-                    {"id": "by", "fields": ["y"]},
+                    {"id": "bx", "properties": ["x"]},
+                    {"id": "by", "properties": ["y"]},
                 ]
             },
         }
@@ -158,8 +158,8 @@ class TestADigestKeyStaysFindable:
             "properties": ["k", "x", "y"],
             "identity_funnel": {
                 "branches": [
-                    {"id": "y", "fields": ["y"]},
-                    {"id": "x_y", "fields": ["x", "y"]},
+                    {"id": "y", "properties": ["y"]},
+                    {"id": "x_y", "properties": ["x", "y"]},
                 ]
             },
         }
@@ -167,7 +167,7 @@ class TestADigestKeyStaysFindable:
         z = self._merged(funnel, ["y", ["x", "y"]])
 
         assert z.identity_funnel is not None
-        assert [b.fields for b in z.identity_funnel.branches] == [["y"], ["x", "y"]]
+        assert [b.properties for b in z.identity_funnel.branches] == [["y"], ["x", "y"]]
 
 
 def _with_finds(
@@ -207,7 +207,7 @@ def _finds(manifest: GraphManifest) -> dict[str, list[str]]:
         assert isinstance(step, VertexActorConfig) and step.find is not None
         entry = vc[step.vertex].secondary_identity(step.find)
         assert entry is not None, (resource.name, step.find)
-        out[resource.name] = list(entry.fields)
+        out[resource.name] = list(entry.properties)
     return out
 
 
@@ -215,13 +215,13 @@ EMAIL = {
     "name": "X",
     "properties": ["k", "email"],
     "identity": ["k"],
-    "secondary_identities": [{"fields": ["email"]}],
+    "secondary_identities": [{"properties": ["email"]}],
 }
 PHONE = {
     "name": "Y",
     "properties": ["k", "phone"],
     "identity": ["k"],
-    "secondary_identities": [{"fields": ["phone"]}],
+    "secondary_identities": [{"properties": ["phone"]}],
 }
 
 

@@ -347,8 +347,8 @@ uv run graflo tables load s3://lake/graph --target-path neo4j.yaml \
   ```yaml
   endpoint_url: http://127.0.0.1:8333
   region: us-east-1
-  access_key_id: ...
-  secret_access_key: ...
+  access_key_id: '...'
+  secret_access_key: '...'
   ```
 
   From Python, pass a `FilesConnConfig` as `GraphTablesConfig(root=...)`.

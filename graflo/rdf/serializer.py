@@ -232,7 +232,7 @@ class ManifestRdfSerializer:
             add_literal(graph, secondary_node, ns.artifactIndex, index)
             add_literal(graph, secondary_node, ns.name, secondary.name)
             self._emit_identity_names(
-                graph, secondary_node, ns.hasIdentity, secondary.fields
+                graph, secondary_node, ns.hasIdentity, secondary.properties
             )
 
         payload = {}
@@ -271,7 +271,9 @@ class ManifestRdfSerializer:
             graph.add((branch_node, RDF.type, ns.IdentityBranch))
             add_literal(graph, branch_node, ns.artifactIndex, index)
             add_literal(graph, branch_node, ns.branchId, branch.id)
-            self._emit_identity_names(graph, branch_node, ns.hasIdentity, branch.fields)
+            self._emit_identity_names(
+                graph, branch_node, ns.hasIdentity, branch.properties
+            )
             if branch.when_all_present is not None:
                 self._emit_identity_names(
                     graph,

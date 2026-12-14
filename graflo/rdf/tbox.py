@@ -220,7 +220,7 @@ def schema_to_owl(schema: Schema, base_iri: str | None = None) -> Graph:
             if not _is_list(field):
                 graph.add((prop, RDF.type, OWL.FunctionalProperty))
 
-        keys = [vertex.identity] + [s.fields for s in vertex.secondary_identities]
+        keys = [vertex.identity] + [s.properties for s in vertex.secondary_identities]
         for number, key in enumerate(keys):
             if key and all(name in field_iris for name in key):
                 label = f"{slugify(vertex.name, fallback='vertex')}_{number}"

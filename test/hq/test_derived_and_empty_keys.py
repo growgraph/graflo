@@ -41,7 +41,7 @@ SCHEMA: dict[str, Any] = {
                     "properties": ["code", LABEL, NORMAL],
                     "identity": ["code"],
                     "secondary_identities": [
-                        {"name": "by_name", "fields": ["label_n"]}
+                        {"name": "by_name", "properties": ["label_n"]}
                     ],
                 },
                 {

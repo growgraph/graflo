@@ -10,39 +10,18 @@ with the old manifest. The ops themselves are listed on
 ## What you need
 
 - GraFlo installed (`pip install graflo`). No database is needed.
-- The starting manifest below, saved as `maintenance.yaml`. It describes a
-  maintenance system: assets, and work orders raised against them. Work orders
-  name their asset by `asset_id`, and only look assets up
-  (`lookup_only: true`); they do not create them.
+- The scripts and files of this guide, from
+  [`docs/guides/evolving_a_manifest/`](https://github.com/growgraph/graflo/tree/main/docs/guides/evolving_a_manifest).
+  Run each script from that directory, for example
+  `python 02_rename.py`.
+
+The starting manifest, `maintenance.yaml`, describes a maintenance system:
+assets, and work orders raised against them. Work orders name their asset by
+`asset_id`, and only look assets up (`lookup_only: true`); they do not create
+them.
 
 ```yaml
-schema:
-  metadata:
-    name: maintenance
-    version: 1.0.0
-  graph:
-    vertex_config:
-      vertices:
-      - name: Asset
-        properties: [asset_id, serial_number, name, location_code]
-        identity: [asset_id]
-      - name: WorkOrder
-        properties: [work_order_id, opened_at]
-        identity: [work_order_id]
-    edge_config:
-      edges:
-      - {source: WorkOrder, target: Asset, relation: targets}
-ingestion_model:
-  resources:
-  - name: assets
-    pipeline:
-    - vertex: Asset
-  - name: work_orders
-    pipeline:
-    - vertex: WorkOrder
-    - vertex: Asset
-      lookup_only: true
-    - edge: {source: WorkOrder, target: Asset, relation: targets}
+--8<-- "docs/guides/evolving_a_manifest/maintenance.yaml"
 ```
 
 The plant wants four changes: call assets machines, record when each
@@ -52,51 +31,51 @@ obsolete location code. It also wants to go from a machine to its work orders.
 
 ## Steps
 
-Run the snippets in one Python session, in order; each one uses the result of
-the one before.
+Each step is one script, and each repeats the earlier steps it builds on, so
+it runs on its own. The page shows what the step adds; the whole script is one
+click away, and the output below it is what the script prints.
 
 ### 1. Load the manifest
 
 ```python
-import yaml
-from suthing import FileHandle
+--8 < --"docs/guides/evolving_a_manifest/01_load.py:step"
+```
 
-from graflo import GraphManifest
+??? example "The whole script: `01_load.py`"
 
-manifest = GraphManifest.from_config(FileHandle.load("maintenance.yaml"))
-manifest.finish_init()
+    ```python
+    --8 < --"docs/guides/evolving_a_manifest/01_load.py"
+    ```
 
-
-def show_pipeline(m, resource):
-    """Print one resource's pipeline as YAML."""
-    found = next(r for r in m.ingestion_model.resources if r.name == resource)
-    print(
-        yaml.safe_dump(found.to_minimal_canonical_dict()["pipeline"], sort_keys=False)
-    )
+```text
+--8<-- "docs/guides/evolving_a_manifest/01_load.out"
 ```
 
 `finish_init` validates the manifest, as every GraFlo command does when it
-loads one. `show_pipeline` is only for looking at the results.
+loads one. Later steps print a resource's pipeline with `show_pipeline`, a
+helper that is only for looking at the results:
+
+??? example "The helper: `show.py`"
+
+    ```python
+    --8 < --"docs/guides/evolving_a_manifest/show.py"
+    ```
+
 
 ### 2. Rename a type
 
 ```python
-from graflo.architecture.evolution import RenameVerticesOp, apply_evolution
-
-renamed = apply_evolution(manifest, [RenameVerticesOp(renames={"Asset": "Machine"})])
-print(renamed.graph_schema.metadata.version)
-show_pipeline(renamed, "work_orders")
+--8 < --"docs/guides/evolving_a_manifest/02_rename.py:step"
 ```
 
+??? example "The whole script: `02_rename.py`"
+
+    ```python
+    --8 < --"docs/guides/evolving_a_manifest/02_rename.py"
+    ```
+
 ```text
-1.1.0
-- vertex: WorkOrder
-- vertex: Machine
-  lookup_only: true
-- edge:
-    source: WorkOrder
-    target: Machine
-    relation: targets
+--8<-- "docs/guides/evolving_a_manifest/02_rename.out"
 ```
 
 `apply_evolution` returned a new manifest and left `manifest` unchanged. The
@@ -106,22 +85,17 @@ rename reached the edge and both resources, and the schema version went from
 ### 3. Add a property
 
 ```python
-from graflo.architecture.evolution import AddVertexPropertiesOp
-
-added = apply_evolution(
-    renamed,
-    [
-        AddVertexPropertiesOp(
-            additions={"Machine": [{"name": "commissioned_on", "type": "DATETIME"}]}
-        )
-    ],
-)
-machine = added.graph_schema.core_schema.vertex_config["Machine"]
-print([(p.name, p.type) for p in machine.properties])
+--8 < --"docs/guides/evolving_a_manifest/03_add_property.py:step"
 ```
 
+??? example "The whole script: `03_add_property.py`"
+
+    ```python
+    --8 < --"docs/guides/evolving_a_manifest/03_add_property.py"
+    ```
+
 ```text
-[('asset_id', None), ('serial_number', None), ('name', None), ('location_code', None), ('commissioned_on', 'DATETIME')]
+--8<-- "docs/guides/evolving_a_manifest/03_add_property.out"
 ```
 
 A property can be added as a bare name or, as here, with its type.
@@ -132,38 +106,17 @@ Replacing a key is the change with the most consequences, so the op asks what
 becomes of the old key and of the edge steps that match on it:
 
 ```python
-from graflo.architecture.evolution import ReplaceIdentityOp
-
-rekeyed = apply_evolution(
-    added,
-    [
-        ReplaceIdentityOp(
-            replacements={
-                "Machine": {
-                    "to": {"mode": "natural", "identity": ["serial_number"]},
-                    "retire": "demote",
-                    "retire_as": "by_asset_id",
-                    "endpoints": "pin_to_retired",
-                }
-            }
-        )
-    ],
-)
-machine = rekeyed.graph_schema.core_schema.vertex_config["Machine"]
-print(machine.identity, [(s.name, s.fields) for s in machine.secondary_identities])
-show_pipeline(rekeyed, "work_orders")
+--8 < --"docs/guides/evolving_a_manifest/04_replace_identity.py:step"
 ```
 
+??? example "The whole script: `04_replace_identity.py`"
+
+    ```python
+    --8 < --"docs/guides/evolving_a_manifest/04_replace_identity.py"
+    ```
+
 ```text
-['serial_number'] [('by_asset_id', ['asset_id'])]
-- vertex: WorkOrder
-- vertex: Machine
-  lookup_only: true
-- edge:
-    source: WorkOrder
-    target: Machine
-    relation: targets
-    target_match: by_asset_id
+--8<-- "docs/guides/evolving_a_manifest/04_replace_identity.out"
 ```
 
 Machines become one vertex per serial number. The old key survives as a
@@ -192,21 +145,17 @@ type cannot have secondary identities, so demoting into one is refused; use
 ### 5. Remove a property
 
 ```python
-from graflo.architecture.evolution import RemoveVertexPropertiesOp
-
-trimmed = apply_evolution(
-    rekeyed, [RemoveVertexPropertiesOp(removals={"Machine": ["location_code"]})]
-)
-print(
-    [
-        p.name
-        for p in trimmed.graph_schema.core_schema.vertex_config["Machine"].properties
-    ]
-)
+--8 < --"docs/guides/evolving_a_manifest/05_remove_property.py:step"
 ```
 
+??? example "The whole script: `05_remove_property.py`"
+
+    ```python
+    --8 < --"docs/guides/evolving_a_manifest/05_remove_property.py"
+    ```
+
 ```text
-['asset_id', 'serial_number', 'name', 'commissioned_on']
+--8<-- "docs/guides/evolving_a_manifest/05_remove_property.out"
 ```
 
 Indexes, `from` mappings and `keep_fields` entries that named the property are
@@ -218,17 +167,17 @@ fails instead of doing nothing.
 Declare `has_work_order` as the inverse of `targets`, then audit the pair:
 
 ```python
-from graflo.architecture.evolution import DeclareEdgeInversesOp
-from graflo.architecture.profile import audit_inverses
-
-machines = apply_evolution(
-    trimmed, [DeclareEdgeInversesOp(inverses={"targets": "has_work_order"})]
-)
-print("\n".join(audit_inverses(machines).to_lines()))
+--8 < --"docs/guides/evolving_a_manifest/06_declare_inverses.py:declare"
 ```
 
+??? example "The whole script: `06_declare_inverses.py`"
+
+    ```python
+    --8 < --"docs/guides/evolving_a_manifest/06_declare_inverses.py"
+    ```
+
 ```text
-has_work_order <-> targets: declared
+--8<-- "docs/guides/evolving_a_manifest/06_declare_inverses.out"
 ```
 
 The declaration stores nothing: a read of `has_work_order` follows `targets`
@@ -236,18 +185,17 @@ edges backwards, which most databases do at no extra cost. If a consumer needs
 the reverse edges stored, a planner returns the ops that store them:
 
 ```python
-from graflo.architecture.evolution import plan_realize_inverses
-
-plan = plan_realize_inverses(machines, strategy="materialized")
-print(plan.ops)
-both_ways = apply_evolution(machines, plan.ops)
-print("\n".join(audit_inverses(both_ways).to_lines()))
+--8 < --"docs/guides/evolving_a_manifest/06_store_inverses.py:step"
 ```
 
+??? example "The whole script: `06_store_inverses.py`"
+
+    ```python
+    --8 < --"docs/guides/evolving_a_manifest/06_store_inverses.py"
+    ```
+
 ```text
-[AddInverseEdgesOp(op='add_inverse_edges', relations=['targets'])]
-has_work_order <-> targets: materialized (2/2 mirrored)
-    fed in work_orders: emit_inverse
+--8<-- "docs/guides/evolving_a_manifest/06_store_inverses.out"
 ```
 
 The rest of this guide continues with `machines`, where the pair is declared
@@ -263,40 +211,25 @@ declarations and, if asked, the realization in one list of ops; see
 ### 7. Write the change set down
 
 Steps 2 to 6 applied one op at a time. Written as one change set, the same
-changes are a file you can review, keep with the manifest and apply again.
-Save this as `changes.yaml`:
+changes are a file you can review, keep with the manifest and apply again,
+`changes.yaml`:
 
 ```yaml
-- op: rename_vertices
-  renames: {Asset: Machine}
-- op: add_vertex_properties
-  additions:
-    Machine:
-    - {name: commissioned_on, type: DATETIME}
-- op: replace_identity
-  replacements:
-    Machine:
-      to: {mode: natural, identity: [serial_number]}
-      retire: demote
-      retire_as: by_asset_id
-      endpoints: pin_to_retired
-- op: remove_vertex_properties
-  removals: {Machine: [location_code]}
-- op: declare_edge_inverses
-  inverses: {targets: has_work_order}
+--8<-- "docs/guides/evolving_a_manifest/changes.yaml"
 ```
 
 ```python
-from graflo.architecture.evolution import manifest_hash, ops_from_yaml
-
-ops = ops_from_yaml("changes.yaml")
-changed = apply_evolution(manifest, ops)
-print(manifest_hash(changed) == manifest_hash(machines))
-changed.to_yaml("machines.yaml")
+--8 < --"docs/guides/evolving_a_manifest/07_change_set.py:step"
 ```
 
+??? example "The whole script: `07_change_set.py`"
+
+    ```python
+    --8 < --"docs/guides/evolving_a_manifest/07_change_set.py"
+    ```
+
 ```text
-True
+--8<-- "docs/guides/evolving_a_manifest/07_change_set.out"
 ```
 
 `manifest_hash` is the manifest's content hash; it ignores the name and version,
@@ -306,14 +239,17 @@ from ops built in Python to YAML.
 ### 8. Undo the change
 
 ```python
-from graflo.architecture.evolution import invert_ops
-
-inverses, blockers = invert_ops(ops, manifest=manifest)
-print(blockers)
+--8 < --"docs/guides/evolving_a_manifest/08_undo.py:step"
 ```
 
+??? example "The whole script: `08_undo.py`"
+
+    ```python
+    --8 < --"docs/guides/evolving_a_manifest/08_undo.py"
+    ```
+
 ```text
-['replace_identity: no inverse could be derived']
+--8<-- "docs/guides/evolving_a_manifest/08_undo.out"
 ```
 
 Four of the five ops can be undone. The key replacement cannot: demoting the
@@ -329,14 +265,17 @@ A commit stores a change set with the content hash before and after it, so the
 history can be replayed and checked later:
 
 ```python
-from graflo.architecture.evolution import FileCommitStore, build_commit
-
-commit = build_commit(manifest, ops, label="key machines by serial number")
-print(FileCommitStore(".graflo/commits").append(commit))
+--8 < --"docs/guides/evolving_a_manifest/09_commit.py:step"
 ```
 
+??? example "The whole script: `09_commit.py`"
+
+    ```python
+    --8 < --"docs/guides/evolving_a_manifest/09_commit.py"
+    ```
+
 ```text
-.graflo/commits/0000_b4c026b926d2_key_machines_by_serial_number.yaml
+--8<-- "docs/guides/evolving_a_manifest/09_commit.out"
 ```
 
 Then, from the shell:
@@ -368,7 +307,7 @@ a hints file and pass it with `--hints hints.yaml`:
 
 ```yaml
 vertices:
-  Asset: Machine
+    Asset: Machine
 ```
 
 The derived ops then rename the type and rewrite the work orders pipeline whole

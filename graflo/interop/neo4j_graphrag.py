@@ -212,7 +212,7 @@ def _property_in(owner: str, prop: _Property, losses: list[str]) -> dict[str, An
 
 
 def _alt_keys(keys: list[list[str]]) -> list[dict[str, Any]]:
-    return [{"name": "by_" + "_".join(k), "fields": k} for k in keys]
+    return [{"name": "by_" + "_".join(k), "properties": k} for k in keys]
 
 
 def from_graph_schema(data: Mapping[str, Any], name: str) -> tuple[Schema, list[str]]:
@@ -413,12 +413,12 @@ def _node_out(
     if key:
         constraints.append({"type": "KEY", "node_type": name, "property_names": key})
     for alt in vertex.get("secondary_identities") or []:
-        if alt["fields"] != key:
+        if alt["properties"] != key:
             constraints.append(
                 {
                     "type": "UNIQUENESS",
                     "node_type": name,
-                    "property_names": alt["fields"],
+                    "property_names": alt["properties"],
                 }
             )
     _semantics_lost(name, vertex, losses)

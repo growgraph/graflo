@@ -46,37 +46,37 @@ class TestSecondaryIdentityNames:
         """One source's `k` equals the *merged* primary and is dropped; another
         source's `k` over a different set must still not slip through."""
         a = _vertex(
-            "a", secondary=[SecondaryIdentity(name="k", fields=["id", "phone"])]
+            "a", secondary=[SecondaryIdentity(name="k", properties=["id", "phone"])]
         )
         b = _vertex(
             "b",
             identity=["id", "phone"],
-            secondary=[SecondaryIdentity(name="k", fields=["email"])],
+            secondary=[SecondaryIdentity(name="k", properties=["email"])],
         )
         with pytest.raises(ValueError, match="name 'k' refers to"):
             merge_vertex_models([a, b], "ab")
 
     def test_one_field_set_under_two_names_raises(self) -> None:
         """Edge steps select by name; silently dropping the second breaks them."""
-        a = _vertex("a", secondary=[SecondaryIdentity(name="k", fields=["email"])])
-        b = _vertex("b", secondary=[SecondaryIdentity(name="j", fields=["email"])])
+        a = _vertex("a", secondary=[SecondaryIdentity(name="k", properties=["email"])])
+        b = _vertex("b", secondary=[SecondaryIdentity(name="j", properties=["email"])])
         with pytest.raises(ValueError, match="named 'k' and 'j'"):
             merge_vertex_models([a, b], "ab")
 
     def test_an_authored_name_wins_over_a_positional_one(self) -> None:
-        a = _vertex("a", secondary=[SecondaryIdentity(fields=["email"])])
-        b = _vertex("b", secondary=[SecondaryIdentity(name="k", fields=["email"])])
+        a = _vertex("a", secondary=[SecondaryIdentity(properties=["email"])])
+        b = _vertex("b", secondary=[SecondaryIdentity(name="k", properties=["email"])])
         merged = merge_vertex_models([a, b], "ab")
-        assert [(s.name, s.fields) for s in merged.secondary_identities] == [
+        assert [(s.name, s.properties) for s in merged.secondary_identities] == [
             ("k", ["email"])
         ]
 
     def test_positional_names_are_renumbered_rather_than_collided(self) -> None:
         """Two sources each auto-name their first secondary `secondary_0`."""
-        a = _vertex("a", secondary=[SecondaryIdentity(fields=["email"])])
-        b = _vertex("b", secondary=[SecondaryIdentity(fields=["phone"])])
+        a = _vertex("a", secondary=[SecondaryIdentity(properties=["email"])])
+        b = _vertex("b", secondary=[SecondaryIdentity(properties=["phone"])])
         merged = merge_vertex_models([a, b], "ab")
-        assert [(s.name, s.fields) for s in merged.secondary_identities] == [
+        assert [(s.name, s.properties) for s in merged.secondary_identities] == [
             ("secondary_0", ["email"]),
             ("secondary_1", ["phone"]),
         ]

@@ -77,6 +77,11 @@ class RunType(BaseModel):
     """For an owned edge: the vertex type that owns it."""
     owner_side: str | None = None
     """For an owned edge: where its owner key is read (``source``, ``target``, ``field``)."""
+    child: str | None = None
+    """For an edge owned through a child: the child type whose key ``okey`` holds."""
+    via: str | None = None
+    """For the edge a child is owned through: the child endpoint, whose key the
+    folded rows carry as ``ckey``."""
 
     @property
     def label(self) -> str:
@@ -448,6 +453,8 @@ class Stager:
             union=edge_union_properties(edge),
             owner=owned.owner if owned else None,
             owner_side=owned.side if owned else None,
+            child=owned.child if owned else None,
+            via=owned.via if owned else None,
         )
 
     def owner_key(

@@ -108,7 +108,7 @@ def test_named_alternate_keys_keep_their_names() -> None:
     }
     schema = from_compact(data)
     (person,) = schema.core_schema.vertex_config.vertices
-    assert [(s.name, s.fields) for s in person.secondary_identities] == [
+    assert [(s.name, s.properties) for s in person.secondary_identities] == [
         ("crm", ["crm_id"]),
         ("by_name_city", ["name", "city"]),
     ]

@@ -14,12 +14,12 @@ Declare a push connector and bind it to the `findings` resource:
 
 ```yaml
 bindings:
-  connectors:
-    - name: findings
-      kind: push
-  resource_connector:
-    - resource: findings
-      connector: findings
+    connectors:
+    -   name: findings
+        kind: push
+    resource_connector:
+    -   resource: findings
+        connector: findings
 ```
 
 `kind: push` is required: it is how GraFlo tells a push connector from the other connector kinds. The name is the connector's identity, so one manifest can hold several push connectors with different names.

@@ -45,7 +45,7 @@ class TestIdentityModeIsVisible:
         new = {
             "name": "party",
             "properties": ["email", "phone"],
-            "identity_funnel": {"branches": [{"id": "email", "fields": ["email"]}]},
+            "identity_funnel": {"branches": [{"id": "email", "properties": ["email"]}]},
         }
 
         ops = _op_types(old, new)
@@ -60,8 +60,8 @@ class TestIdentityModeIsVisible:
                 "identity_funnel": {"branches": branches},
             }
 
-        email = {"id": "email", "fields": ["email"]}
-        phone = {"id": "phone", "fields": ["phone"]}
+        email = {"id": "email", "properties": ["email"]}
+        phone = {"id": "phone", "properties": ["phone"]}
 
         ops = _op_types(_with_branches([email, phone]), _with_branches([phone, email]))
         assert OperationType.REKEY_VERTEX in ops
@@ -70,7 +70,7 @@ class TestIdentityModeIsVisible:
         vertex = {
             "name": "party",
             "properties": ["email"],
-            "identity_funnel": {"branches": [{"id": "email", "fields": ["email"]}]},
+            "identity_funnel": {"branches": [{"id": "email", "properties": ["email"]}]},
         }
 
         ops = _op_types(vertex, dict(vertex))
@@ -177,7 +177,7 @@ class TestSecondaryIdentityDiff:
             "name": "party",
             "properties": ["id", "uid", "email"],
             "identity": ["id"],
-            "secondary_identities": [{"name": "by_email", "fields": ["email"]}],
+            "secondary_identities": [{"name": "by_email", "properties": ["email"]}],
         }
         ops = SchemaDiff(_schema(NATURAL), _schema(new)).operations()
         change = next(
@@ -191,7 +191,7 @@ class TestSecondaryIdentityDiff:
             "name": "party",
             "properties": ["id", "uid", "email"],
             "identity": ["id"],
-            "secondary_identities": [{"name": "by_email", "fields": ["email"]}],
+            "secondary_identities": [{"name": "by_email", "properties": ["email"]}],
         }
 
         assert OperationType.CHANGE_SECONDARY_IDENTITY in _op_types(old, NATURAL)
@@ -223,7 +223,7 @@ class TestDigestInputOrder:
             return {
                 "name": "party",
                 "properties": ["email", "phone"],
-                "identity_funnel": {"branches": [{"id": "c", "fields": fields}]},
+                "identity_funnel": {"branches": [{"id": "c", "properties": fields}]},
             }
 
         assert _op_types(funnel(["email", "phone"]), funnel(["phone", "email"])) == []

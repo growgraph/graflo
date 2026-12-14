@@ -1,0 +1,9 @@
+['serial_number'] [('by_asset_id', ['asset_id'])]
+- vertex: WorkOrder
+- vertex: Machine
+  lookup_only: true
+- edge:
+    target_match: by_asset_id
+    from: WorkOrder
+    to: Machine
+    relation: targets

@@ -19,12 +19,12 @@ Ops are written in YAML or built in Python. This change set renames a type and
 adds a typed property to it:
 
 ```yaml
-- op: rename_vertices
-  renames: {Asset: Machine}
-- op: add_vertex_properties
-  additions:
-    Machine:
-    - {name: commissioned_on, type: DATETIME}
+-   op: rename_vertices
+    renames: {Asset: Machine}
+-   op: add_vertex_properties
+    additions:
+        Machine:
+        -   {name: commissioned_on, type: DATETIME}
 ```
 
 Every op is checked when it is applied. An op that names a type the manifest
@@ -73,9 +73,9 @@ map. Each entry names one edge by `source`, `target` and `relation` (`null` for
 an edge with no relation) and leaves its sibling edges alone:
 
 ```yaml
-- op: remove_edge_properties
-  per_edge:
-    - {source: person, target: city, relation: works_at, fields: [weight]}
+-   op: remove_edge_properties
+    per_edge:
+    -   {source: person, target: city, relation: works_at, fields: [weight]}
 ```
 
 An op may name a property for a relation or for one of its edges, not both. A
@@ -596,7 +596,7 @@ enumerated connector loses the values whose relation was removed:
 
 ```yaml
 connectors:
-  - name: links_api
+-   name: links_api
     path: /links/{rel}
     values: {rel: [knows, mentors]}   # remove_edges relations: [mentors] -> [knows]
     resource_name: person_links

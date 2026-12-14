@@ -13,6 +13,7 @@ assume you have a manifest or a graph to work with.
 | Connect GraFlo to my database, with settings from environment variables, code or a YAML file | [Database connections](database_connections.md) | [Credentials outside the manifest (11)](../examples/connection-proxy/index.md) |
 | Choose which database, graph or namespace my data is written to, or use one an administrator created | [Graph namespace and schema](graph_namespace_and_schema.md) | — |
 | Find which fields identify my records before I write the manifest | [Identity inference](identity_inference.md) | [Find what identifies a record (15)](../examples/identity-inference/index.md) |
+| Join classes from two manifests into one, step by step from a shared key to one declared for the join | [Joining classes by identity](identity_joins/index.md) | [Combine two manifests (20)](../examples/manifest-union/index.md) |
 | Get a first manifest from a SQL database I already have | [SQL schema inference](sql_schema_inference.md) | [A graph from a PostgreSQL database (09)](../examples/infer-from-postgres/index.md) |
 | Change my manifest: rename, add, re-key or remove a type or a property | [Evolving a manifest](evolving_a_manifest.md) | [Version control for a manifest (22)](../examples/version-control/index.md) |
 | Keep manifests in one order so `git diff` shows only real changes, and see a change as operations | [Reviewing manifest changes](reviewing_manifest_changes.md) | — |
@@ -34,7 +35,7 @@ These tasks are covered by a concept page or an example instead.
 |---|---|
 | Ingest messages from Kafka topics | [Kafka connector](../concepts/connectors/kafka_connector.md) |
 | Look at a source before writing a manifest | [Sampling and profiling](../concepts/schema/sampling_and_profiling.md) |
-| Link records that carry only an alternative identifier, such as a serial number | [Vertex identity](../concepts/schema/vertex_identity.md#a-source-that-knows-only-an-alternative-identifier), [Link by an alternative identifier (16)](../examples/secondary-identities/index.md) |
+| Link records that carry only an alternative identifier, such as a serial number | [Vertex identity](../concepts/schema/vertex_identity.md#a-source-that-knows-only-another-identifier), [Link by an alternative identifier (16)](../examples/secondary-identities/index.md) |
 | Change the schema of a database that already holds data | [Schema migration](../concepts/operations/migration_and_practices.md) |
 | Keep the history of a manifest and merge branches | [Version control](../concepts/schema/versioning.md), [Version control for a manifest (22)](../examples/version-control/index.md) |
 | Build a graph from an ontology and RDF data | [A graph from an ontology and RDF data (10)](../examples/infer-from-rdf/index.md) |

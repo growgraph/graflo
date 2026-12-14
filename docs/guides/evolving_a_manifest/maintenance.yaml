@@ -1,0 +1,27 @@
+schema:
+    metadata:
+        name: maintenance
+        version: 1.0.0
+    graph:
+        vertex_config:
+            vertices:
+            -   name: Asset
+                properties: [asset_id, serial_number, name, location_code]
+                identity: [asset_id]
+            -   name: WorkOrder
+                properties: [work_order_id, opened_at]
+                identity: [work_order_id]
+        edge_config:
+            edges:
+            -   {source: WorkOrder, target: Asset, relation: targets}
+ingestion_model:
+    resources:
+    -   name: assets
+        pipeline:
+        -   vertex: Asset
+    -   name: work_orders
+        pipeline:
+        -   vertex: WorkOrder
+        -   vertex: Asset
+            lookup_only: true
+        -   edge: {from: WorkOrder, to: Asset, relation: targets}

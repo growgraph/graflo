@@ -126,7 +126,7 @@ REVERSIBLE_CASES = {
     },
     "add_secondary_identities": {
         "op": "add_secondary_identities",
-        "additions": {"party": [{"name": "by_email", "fields": ["email"]}]},
+        "additions": {"party": [{"name": "by_email", "properties": ["email"]}]},
     },
     "retarget_edges": {
         "op": "retarget_edges",
@@ -278,7 +278,7 @@ class TestReversibleRoundTrip:
                     {
                         "op": "add_secondary_identities",
                         "additions": {
-                            "party": [{"name": "by_email", "fields": ["email"]}]
+                            "party": [{"name": "by_email", "properties": ["email"]}]
                         },
                     }
                 )
@@ -307,7 +307,7 @@ class TestReversibleRoundTrip:
                     {
                         "op": "add_secondary_identities",
                         "additions": {
-                            "party": [{"name": "by_email", "fields": ["email"]}]
+                            "party": [{"name": "by_email", "properties": ["email"]}]
                         },
                     }
                 )

@@ -1,0 +1,8 @@
+*Machine*, one row per record; rows with the same `serial_number` are one vertex
+
+| record | `serial_number` | `name` | `firmware` |
+| --- | --- | --- | --- |
+| *register* #1 | SN-100 | Press 1 | · |
+| *sensors* #1 | SN-100 | · | 4.2 |
+| *register* #2 | SN-200 | Lathe 2 | · |
+| *sensors* #2 | SN-300 | · | 4.0 |

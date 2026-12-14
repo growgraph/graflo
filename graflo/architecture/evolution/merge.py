@@ -51,6 +51,7 @@ from .equivalence import Cluster, ClusterIndex, Side, subject
 from .merge_core import (
     merge_edge_pair,
     merge_vertex_models,
+    synthetic_key_fields,
 )
 from .merge_errors import MergeIdentityError, MergeNameConflictError
 from .merge_refusals import (
@@ -450,9 +451,9 @@ def _member_identity_properties(
 ) -> dict[str, set[str]]:
     """Per merged name, the identity properties its members' records carry.
 
-    Canonical names, captured before the sides are rewritten, for every
-    identity mode (a funnel member contributes its synthetic key field). A
-    derived identity checks its attribute names against these rather than
+    Canonical names, captured before the sides are rewritten. A member's
+    synthetic key field (a digest or a generated id) is carried by no record
+    and is left out. A derived identity checks its attribute names against these rather than
     the merged class's intermediate identity, which it replaces. A demoted
     key counts under both names: the origin-prefixed property still reads
     the raw field a derivation named like it would overwrite.
@@ -466,7 +467,11 @@ def _member_identity_properties(
             vertex_config = schema.core_schema.vertex_config
             for member in cluster.members(side):
                 rename = side_maps[side].properties.get(member, {})
-                carried.update(rename.get(f, f) for f in vertex_config[member].identity)
+                vertex = vertex_config[member]
+                synthetic = synthetic_key_fields(vertex)
+                carried.update(
+                    rename.get(f, f) for f in vertex.identity if f not in synthetic
+                )
                 carried.update(demoted_keys.get((side, member), ()))
     return fields
 
@@ -538,19 +543,17 @@ def _composed_identity(
 def _check_digest_property_free(
     cluster: Cluster,
     digest_property: str,
-    member_keys: dict[tuple[Side, str], tuple[str, ...] | None],
     member_property_names: dict[tuple[Side, str], set[str]],
 ) -> None:
     """Refuse a funnel over a merged class whose members declare *digest_property*.
 
     A funnel keys a record on a synthetic digest stored in *digest_property*, and
     the cast discards a record's own value there for it. A member that
-    declares the field as a real property would lose its values silently.
+    carries the field as a real property would lose its values silently; a
+    member's own synthetic key field is no such property.
     """
     for side in ("left", "right"):
         for member in cluster.members(side):
-            if member_keys.get((side, member)) is None:
-                continue  # its own identity is synthetic; its key is no column
             if digest_property in member_property_names.get((side, member), set()):
                 raise MergeIdentityError(
                     f"merge_manifests: merged vertex {cluster.into!r} is keyed "
@@ -726,7 +729,7 @@ def _retire_member_keys(
             key_spaces or {},
             origins,
             {
-                entry.name: entry.fields
+                entry.name: entry.properties
                 for entry in vertex.secondary_identities
                 if entry.name is not None
             },
@@ -1417,7 +1420,7 @@ def _union_schema(
     member_keys: dict[tuple[Side, str], tuple[str, ...] | None],
     member_property_names: dict[tuple[Side, str], set[str]],
     semantics: RelationSemantics | None = None,
-) -> tuple[Schema, set[str], set[str]]:
+) -> tuple[Schema, set[str], set[str], dict[str, set[str]]]:
     """Assemble both schemas by name, merging at every name they share.
 
     *semantics*, when the canonical maps declare any, is the union's inverse
@@ -1433,7 +1436,12 @@ def _union_schema(
     declared -- whose members' pre-merge keys :func:`_retire_member_keys`
     demotes once the manifest is complete -- and, among them, the ones with a
     derived branch, which :func:`_apply_derived_identities`
-    lowers onto the assembled manifest.
+    lowers onto the assembled manifest. Last, per re-keyed name, the
+    members' synthetic key fields the merged class no longer declares, whose
+    references
+    :func:`~graflo.architecture.evolution.laws.vertices.cascade_property_removal`
+    drops from the assembled
+    manifest.
     """
     left_vc = left.core_schema.vertex_config
     right_vc = right.core_schema.vertex_config
@@ -1444,6 +1452,7 @@ def _union_schema(
     seen: set[str] = set()
     rekeyed: set[str] = set()
     derived: set[str] = set()
+    stripped: dict[str, set[str]] = {}
 
     for cluster in index.vertices:
         name = cluster.into
@@ -1469,7 +1478,6 @@ def _union_schema(
                 _check_digest_property_free(
                     cluster,
                     declaration.digest_property,
-                    member_keys,
                     member_property_names,
                 )
             if declaration.has_derivation:
@@ -1482,6 +1490,11 @@ def _union_schema(
             declared=declared and not declaration.has_derivation,
             digest_property=declaration.digest_property,
         )
+        if gone := (
+            {*left_by_name[name].property_names, *right_by_name[name].property_names}
+            - set(merged.property_names)
+        ):
+            stripped[name] = gone
         out_vertices.append(merged)
         seen.add(name)
 
@@ -1552,7 +1565,7 @@ def _union_schema(
         ),
         db_profile=db_profile,
     )
-    return schema, rekeyed, derived
+    return schema, rekeyed, derived, stripped
 
 
 def _undirect(edges: list[Edge], relations: Collection[str]) -> list[Edge]:
@@ -1999,9 +2012,10 @@ def _merge_manifests(
     )
     rekeyed: set[str] = set()
     derived: set[str] = set()
+    stripped: dict[str, set[str]] = {}
     composed_schema: Schema | None
     if post_left is not None and post_right is not None:
-        composed_schema, rekeyed, derived = _union_schema(
+        composed_schema, rekeyed, derived, stripped = _union_schema(
             post_left,
             post_right,
             index,
@@ -2044,6 +2058,10 @@ def _merge_manifests(
         metadata=_merge_manifest_metadata(left.metadata, right.metadata),
     )
     _bump_schema_version(result, bump_version)
+    if stripped:
+        from .laws.vertices import cascade_property_removal
+
+        cascade_property_removal(result, stripped)
 
     plans: list[tuple[Cluster, IdentityPlan]] = []
     if derived:

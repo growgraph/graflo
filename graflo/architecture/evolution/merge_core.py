@@ -169,6 +169,18 @@ def _union_secondary_identities(
     return list(by_field_set.values())
 
 
+def synthetic_key_fields(vertex: Vertex) -> frozenset[str]:
+    """The fields *vertex* keys on that no record carries.
+
+    Only a digest identity (hash or funnel) has them: the cast replaces a
+    record's own value there with the digest, and ``Vertex`` refuses a real
+    column there. A blank or assigned key keeps a value the record supplies.
+    """
+    if vertex.identity_mode != "hash":
+        return frozenset()
+    return frozenset(vertex.identity)
+
+
 def _plain_key(vertex: Vertex) -> tuple[str, ...] | None:
     """*vertex*'s natural key, or ``None`` if it keys another way."""
     if (
@@ -233,11 +245,20 @@ def merge_vertex_models(
     ``rekeyed``: the caller replaces the merged identity with one it declares,
     so the sources' own key modes (funnel, hash properties, ``blank``,
     ``assigned``) are set aside rather than reconciled; their disagreement
-    cannot reach the result.
+    cannot reach the result. Their synthetic key fields go with them, unless
+    another source carries the name as a real column.
     """
     if not vertices:
         raise ValueError("merge_vertex_models requires at least one vertex")
+    synthetic: set[str] = set()
     if rekeyed:
+        synthetic = set().union(*(synthetic_key_fields(v) for v in vertices))
+        synthetic -= {
+            name
+            for v in vertices
+            for name in v.property_names
+            if name not in synthetic_key_fields(v)
+        }
         vertices = [
             v.model_copy(
                 update={
@@ -251,13 +272,13 @@ def merge_vertex_models(
         ]
 
     props = union_property_lists(
-        (f for v in vertices for f in v.properties),
+        (f for v in vertices for f in v.properties if f.name not in synthetic),
         owner=f"vertex {into_name!r}",
         retype_remedy=retype_remedy,
     )
 
     identity_out: list[str] = []
-    seen_id: set[str] = set()
+    seen_id: set[str] = set(synthetic)
     for v in vertices:
         for x in v.identity:
             if x not in seen_id:
@@ -347,7 +368,7 @@ def merge_vertex_models(
             check="secondary-identity-conflict",
             into_name=into_name,
             properties=tuple(
-                sorted({f for entry in secondary_out for f in entry.fields})
+                sorted({f for entry in secondary_out for f in entry.properties})
             ),
         )
 

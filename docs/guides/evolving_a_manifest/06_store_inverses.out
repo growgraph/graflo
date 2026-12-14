@@ -1,0 +1,3 @@
+[AddInverseEdgesOp(op='add_inverse_edges', relations=['targets'])]
+has_work_order <-> targets: materialized (2/2 mirrored)
+    fed in work_orders: emit_inverse

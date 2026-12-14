@@ -221,10 +221,10 @@ class SchemaDiff:
     def _secondary_identity_state(vertex: Vertex) -> list[dict[str, Any]]:
         return sorted(
             (
-                {"name": entry.name, "fields": sorted(entry.fields)}
+                {"name": entry.name, "properties": sorted(entry.properties)}
                 for entry in vertex.secondary_identities
             ),
-            key=lambda entry: (entry["name"] or "", tuple(entry["fields"])),
+            key=lambda entry: (entry["name"] or "", tuple(entry["properties"])),
         )
 
     @staticmethod

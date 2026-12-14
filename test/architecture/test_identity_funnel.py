@@ -40,13 +40,13 @@ PARTY_PROPERTIES = ["name", "email", "phone", "country", "dob"]
 def _funnel() -> IdentityFunnel:
     return IdentityFunnel(
         branches=[
-            IdentityBranch(id="email", fields=["email"]),
+            IdentityBranch(id="email", properties=["email"]),
             IdentityBranch(
                 id="phone",
                 when_all_present=["phone", "country"],
-                fields=["phone", "country"],
+                properties=["phone", "country"],
             ),
-            IdentityBranch(id="weak", fields=["name", "dob"]),
+            IdentityBranch(id="weak", properties=["name", "dob"]),
         ]
     )
 
@@ -66,13 +66,13 @@ def _party(**kwargs) -> Vertex:
 
 class TestFunnelModel:
     def test_branch_defaults_condition_to_its_fields(self) -> None:
-        branch = IdentityBranch(id="email", fields=["email"])
+        branch = IdentityBranch(id="email", properties=["email"])
         assert branch.when_all_present is None
         assert branch.required_fields == ["email"]
 
     def test_explicit_condition_is_used_as_required_fields(self) -> None:
         branch = IdentityBranch(
-            id="phone", when_all_present=["phone"], fields=["phone", "country"]
+            id="phone", when_all_present=["phone"], properties=["phone", "country"]
         )
         assert branch.required_fields == ["phone"]
 
@@ -80,14 +80,14 @@ class TestFunnelModel:
         with pytest.raises(ValueError, match="duplicate branch ids"):
             IdentityFunnel(
                 branches=[
-                    IdentityBranch(id="a", fields=["email"]),
-                    IdentityBranch(id="a", fields=["phone"]),
+                    IdentityBranch(id="a", properties=["email"]),
+                    IdentityBranch(id="a", properties=["phone"]),
                 ]
             )
 
     def test_condition_outside_branch_fields_rejected(self) -> None:
         with pytest.raises(ValueError, match="when_all_present names"):
-            IdentityBranch(id="a", when_all_present=["zip"], fields=["email"])
+            IdentityBranch(id="a", when_all_present=["zip"], properties=["email"])
 
     def test_empty_branch_list_rejected(self) -> None:
         with pytest.raises(ValueError):
@@ -137,7 +137,7 @@ class TestFunnelOnVertex:
                     )
                 ],
                 identity_funnel=IdentityFunnel(
-                    branches=[IdentityBranch(id="email", fields=["email"])]
+                    branches=[IdentityBranch(id="email", properties=["email"])]
                 ),
             )
 
@@ -181,8 +181,8 @@ class TestDigest:
         """Two branches over the same value must not collide."""
         funnel = IdentityFunnel(
             branches=[
-                IdentityBranch(id="primary", fields=["email"]),
-                IdentityBranch(id="secondary", fields=["email"]),
+                IdentityBranch(id="primary", properties=["email"]),
+                IdentityBranch(id="secondary", properties=["email"]),
             ]
         )
         with_branch = compute_funnel_identity({"email": "a@b.c"}, funnel)
@@ -196,7 +196,7 @@ class TestDigest:
         """A one-branch funnel is not byte-compatible with a flat hash by design."""
         flat = compute_hash_identity({"email": "a@b.c"}, ["email"])
         single_branch = IdentityFunnel(
-            branches=[IdentityBranch(id="email", fields=["email"])],
+            branches=[IdentityBranch(id="email", properties=["email"])],
             include_branch_id=False,
         )
         assert compute_funnel_identity({"email": "a@b.c"}, single_branch) == flat
@@ -434,7 +434,7 @@ class TestARecordCannotSupplyTheDigestKey:
                 "name": "reading",
                 "properties": ["serial", "label"],
                 "identity_funnel": {
-                    "branches": [{"id": "serial", "fields": ["serial"]}]
+                    "branches": [{"id": "serial", "properties": ["serial"]}]
                 },
             },
             pipeline=[

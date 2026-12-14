@@ -15,15 +15,15 @@ or how they are transformed; that belongs to the `ingestion_model`.
 
 ```yaml
 schema:
-  metadata:
-    name: plant
-    version: "1.0.0"
-  graph:
-    vertex_config:
-      vertices: [...]
-    edge_config:
-      edges: [...]
-  db_profile: {}
+    metadata:
+        name: plant
+        version: "1.0.0"
+    graph:
+        vertex_config:
+            vertices: ['...']
+        edge_config:
+            edges: ['...']
+    db_profile: {}
 ```
 
 `metadata.name` labels the schema. It also names the namespace in the target
@@ -39,7 +39,7 @@ A vertex type has a name, its properties, and the properties that identify it.
 
 ```yaml
 vertices:
-  - name: machine
+-   name: machine
     properties: [serial, model, installed_on]
     identity: [serial]
 ```
@@ -80,13 +80,13 @@ record or through `from`. The
 (5) keeps only measurements with a positive value:
 
 ```yaml
-- name: metric
-  properties: [name, value]
-  identity: [name, value]
-  filters:
-    - field: value
-      operator: __gt__
-      value: 0
+-   name: metric
+    properties: [name, value]
+    identity: [name, value]
+    filters:
+    -   field: value
+        operator: __gt__
+        value: 0
 ```
 
 `description` and `semantics` document the type for people and for
@@ -103,10 +103,10 @@ need types, and the mapping form when you do:
 
 ```yaml
 properties:
-  - serial
-  - { name: model, type: STRING }
-  - { name: installed_on, type: DATETIME }
-  - { name: tags, type: LIST, item_type: STRING }
+-   serial
+-   {name: model, type: STRING}
+-   {name: installed_on, type: DATETIME}
+-   {name: tags, type: LIST, item_type: STRING}
 ```
 
 | Type | Holds |
@@ -163,7 +163,7 @@ under a relation name.
 
 ```yaml
 edges:
-  - source: machine
+-   source: machine
     target: line
     relation: installed_on
     properties: [since]
@@ -228,13 +228,13 @@ cannot be part of an inverse pair, because it already reads both ways.
 
 ```yaml
 edge_config:
-  edges:
-    - source: machine
-      target: machine
-      relation: standby_for
-  inverses:
-    - relation: standby_for
-      inverse: covered_by
+    edges:
+    -   source: machine
+        target: machine
+        relation: standby_for
+    inverses:
+    -   relation: standby_for
+        inverse: covered_by
 ```
 
 A declared inverse is a statement about the model: a read may ask for
@@ -290,17 +290,17 @@ steps that run on every record.
 
 ```yaml
 ingestion_model:
-  resources:
-    - name: work_orders
-      pipeline:
-        - transform:
-            rename: { wo_id: id }
-        - vertex: work_order
-        - vertex: machine
-          from: { serial: machine_serial }
-        - edge:
-            from: work_order
-            to: machine
+    resources:
+    -   name: work_orders
+        pipeline:
+        -   transform:
+                rename: {wo_id: id}
+        -   vertex: work_order
+        -   vertex: machine
+            from: {serial: machine_serial}
+        -   edge:
+                from: work_order
+                to: machine
 ```
 
 From the record `{wo_id: W1, machine_serial: HP-1, model: X}`, this resource
@@ -326,8 +326,8 @@ Two rules explain most results:
 ### The `vertex` step
 
 ```yaml
-- vertex: machine
-  from: { serial: machine_serial }
+-   vertex: machine
+    from: {serial: machine_serial}
 ```
 
 - `vertex`: the vertex type to produce.
@@ -369,11 +369,11 @@ named by its vertex type or, when a record holds several vertices of one type
 or the type varies, by a role.
 
 ```yaml
-- edge:
-    from: machine
-    to: line
-    relation_field: rel_type
-    properties: [since]
+-   edge:
+        from: machine
+        to: line
+        relation_field: rel_type
+        properties: [since]
 ```
 
 Endpoints, one for each side:
@@ -443,13 +443,13 @@ step reads them. `rename` maps field names; `call` runs a Python function,
 named by `module` and `foo`, on chosen fields.
 
 ```yaml
-- transform:
-    rename: { wo_id: id }
-- transform:
-    call:
-      module: builtins
-      foo: int
-      input: [quantity]
+-   transform:
+        rename: {wo_id: id}
+-   transform:
+        call:
+            module: builtins
+            foo: int
+            input: [quantity]
 ```
 
 A transform used by several resources is declared once under
@@ -462,9 +462,9 @@ JSON records nest. A `descend` step runs its own pipeline on one part of the
 record: the value under `key`, or each value in turn with `any_key: true`.
 
 ```yaml
-- key: sensors
-  pipeline:
-    - vertex: sensor
+-   key: sensors
+    pipeline:
+    -   vertex: sensor
 ```
 
 When the value is a list, the inner pipeline runs once per element. Inside,
@@ -482,10 +482,10 @@ kind. A `vertex_router` step reads that column and produces a vertex of the
 matching type.
 
 ```yaml
-- vertex_router:
-    type_field: kind
-    type_map: { M: machine, L: line }
-    from: { serial: object_id }
+-   vertex_router:
+        type_field: kind
+        type_map: {M: machine, L: line}
+        from: {serial: object_id}
 ```
 
 - `type_field`: the field whose value chooses the vertex type. A record
@@ -520,8 +520,8 @@ routers keep ([A router's types reach the query](../connectors/table_views.md#a-
 Two routers can split one column between them, each with its own `role`:
 
 ```yaml
-- vertex_router: {type_field: kind, role: plant, vertex_types: [machine, line]}
-- vertex_router: {type_field: kind, role: probe, type_map: {S: sensor}, vertex_types: [sensor]}
+-   vertex_router: {type_field: kind, role: plant, vertex_types: [machine, line]}
+-   vertex_router: {type_field: kind, role: probe, type_map: {S: sensor}, vertex_types: [sensor]}
 ```
 
 Schema changes keep what a router routes: each value still reaches its type,

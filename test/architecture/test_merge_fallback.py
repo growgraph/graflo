@@ -114,7 +114,7 @@ def _merged(manifest: GraphManifest, name: str = "M") -> Vertex:
 
 def _branches(vertex: Vertex) -> list[list[str]]:
     assert vertex.identity_funnel is not None
-    return [list(b.fields) for b in vertex.identity_funnel.branches]
+    return [list(b.properties) for b in vertex.identity_funnel.branches]
 
 
 def _ab() -> GraphManifest:
@@ -127,7 +127,7 @@ class TestOneBranchPerSource:
 
         assert m.identity == ["id"]
         assert _branches(m) == [["name", "sku"], ["a__i_a"], ["b__i_b"]]
-        assert [(s.name, s.fields) for s in m.secondary_identities] == [
+        assert [(s.name, s.properties) for s in m.secondary_identities] == [
             ("a", ["a__i_a"]),
             ("b", ["b__i_b"]),
         ]
@@ -186,7 +186,7 @@ class TestOneBranchPerSource:
         m = _merged(merge_manifests(_a(), _b(), op))
 
         assert _branches(m) == [["i_a"], ["b__i_b"]]
-        assert [(s.name, s.fields) for s in m.secondary_identities] == [
+        assert [(s.name, s.properties) for s in m.secondary_identities] == [
             ("a", ["i_a"]),
             ("b", ["b__i_b"]),
         ]
@@ -249,11 +249,11 @@ class TestChaining:
                                         "branches": [
                                             {
                                                 "id": "name_sku",
-                                                "fields": ["name", "sku"],
+                                                "properties": ["name", "sku"],
                                             },
                                             {
                                                 "id": "local_key",
-                                                "fields": ["local_key"],
+                                                "properties": ["local_key"],
                                             },
                                         ]
                                     },
@@ -443,8 +443,8 @@ class TestMemberKinds:
                 "identity": ["id"],
                 "identity_funnel": {
                     "branches": [
-                        {"id": "ean", "fields": ["ean"]},
-                        {"id": "upc", "fields": ["upc"]},
+                        {"id": "ean", "properties": ["ean"]},
+                        {"id": "upc", "properties": ["upc"]},
                     ]
                 },
             }

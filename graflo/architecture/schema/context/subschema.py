@@ -42,7 +42,7 @@ def protected_property_names(vertex: Vertex) -> set[str]:
     """
     protected: set[str] = set(vertex.identity)
     for entry in vertex.secondary_identities:
-        protected.update(entry.fields)
+        protected.update(entry.properties)
     protected.update(vertex.digest_source_properties)
     return protected
 

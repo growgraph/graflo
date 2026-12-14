@@ -213,13 +213,13 @@ def _declared_keys(
 
     def add(cls_name: str, name: str, fields: list[str]) -> None:
         declared = keys.setdefault(cls_name, [])
-        if any(set(k.fields) == set(fields) for k in declared):
+        if any(set(k.properties) == set(fields) for k in declared):
             return
         taken = {k.name for k in declared}
         unique, n = name, 2
         while unique in taken:
             unique, n = f"{name}_{n}", n + 1
-        declared.append(SecondaryIdentity(name=unique, fields=fields))
+        declared.append(SecondaryIdentity(name=unique, properties=fields))
 
     for cls_name, uri in classes.items():
         fields = set(fields_by_class[cls_name])

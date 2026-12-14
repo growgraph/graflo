@@ -408,12 +408,12 @@ def _identity_planes(vertex: Vertex) -> list[tuple[str, set[str]]]:
                 {
                     field
                     for branch in vertex.identity_funnel.branches
-                    for field in [*branch.fields, *(branch.when_all_present or [])]
+                    for field in [*branch.properties, *(branch.when_all_present or [])]
                 },
             )
         )
     for entry in vertex.secondary_identities:
-        planes.append((f"secondary identity {entry.name!r}", set(entry.fields)))
+        planes.append((f"secondary identity {entry.name!r}", set(entry.properties)))
     return planes
 
 
@@ -493,6 +493,19 @@ def apply_remove_vertex_properties(
             field for field in vertex.properties if field.name not in remove_fields
         ]
 
+    cascade_property_removal(manifest, removals)
+
+
+def cascade_property_removal(
+    manifest: GraphManifest, removals: dict[str, set[str]]
+) -> None:
+    """Drop every reference to properties already gone from their vertices.
+
+    The DB profile's indexes, the pipeline steps reading or writing them
+    (``from`` maps included), resource weights, and the transforms producing
+    the vertices whose output no other step then reads.
+    """
+    schema = manifest.require_schema()
     apply_property_removal_to_db_profile(schema.db_profile, removals)
 
     schema.db_profile = _revalidate_db_profile(schema.db_profile)

@@ -27,7 +27,7 @@ def _manifest(lookup: dict[str, Any], edge: dict[str, Any]) -> GraphManifest:
                                 "properties": ["id", "email", "name"],
                                 "identity": ["id"],
                                 "secondary_identities": [
-                                    {"name": "by_email", "fields": ["email"]}
+                                    {"name": "by_email", "properties": ["email"]}
                                 ],
                             }
                         ]

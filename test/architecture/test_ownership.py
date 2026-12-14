@@ -12,7 +12,9 @@ SCHEMA = {
                     "name": name,
                     "properties": ["key", "email"],
                     "identity": ["key"],
-                    "secondary_identities": [{"name": "by_email", "fields": ["email"]}],
+                    "secondary_identities": [
+                        {"name": "by_email", "properties": ["email"]}
+                    ],
                 }
                 for name in ("Ticket", "Comment", "Customer", "Agent", "Note")
             ]

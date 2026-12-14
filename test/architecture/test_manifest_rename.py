@@ -252,7 +252,7 @@ def test_remove_edges_prunes_schema_ingestion_and_profile() -> None:
                 "name": "team",
                 "identity": ["id"],
                 "properties": ["id", "email"],
-                "secondary_identities": [{"name": "by_email", "fields": ["email"]}],
+                "secondary_identities": [{"name": "by_email", "properties": ["email"]}],
             },
             "secondary identity 'by_email'",
         ),
@@ -270,8 +270,8 @@ def test_remove_edges_prunes_schema_ingestion_and_profile() -> None:
                 "properties": ["email", "code"],
                 "identity_funnel": {
                     "branches": [
-                        {"id": "e", "fields": ["email"]},
-                        {"id": "c", "fields": ["code"]},
+                        {"id": "e", "properties": ["email"]},
+                        {"id": "c", "properties": ["code"]},
                     ]
                 },
             },

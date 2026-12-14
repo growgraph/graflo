@@ -137,33 +137,81 @@ UUID, or records that are ingested once. A natural key that happens to be a
 UUID (`identity: [external_id]` with `external_id` typed `UUID`) is a natural
 key, not an assigned one.
 
-## A source that knows only an alternative identifier
+## A source that knows only another identifier
 
 A source that only describes relations often names its endpoints by a business
 key that is not the primary identity, and carries no primary key at all. A
 work-order export names machines by `asset_tag`, while `machine` upserts on
-`serial_number`.
+`serial_number`. Declare `asset_tag` as a secondary identity of `machine`, and
+the work orders can find their machine by it.
 
-Declare the alternative key as a
-[secondary identity](../glossary.md#secondary-identity) on the vertex.
-Upserts keep using `identity`; a secondary identity is used only to find a
-vertex that already exists.
+### What a secondary identity is
+
+A [secondary identity](../glossary.md#secondary-identity) is a set of a
+vertex's properties, other than its `identity`, whose values also point to one
+vertex. There is only one kind, and it differs from the identity in three ways:
+
+- **It finds, it never decides.** Records become one vertex only when their
+  `identity` values are equal. A secondary identity is used only to find a
+  vertex that is already written; it never creates a vertex, merges two, or
+  upserts one.
+- **It is softly unique.** GraFlo gives it a non-unique index, so the database
+  accepts two vertices with the same values, and a lookup can find several;
+  [When a lookup matches several vertices](#when-a-lookup-matches-several-vertices)
+  says what happens then.
+- **A vertex may declare several**, each over a different set of properties.
 
 ```yaml
 -   name: machine
-    properties: [serial_number, asset_tag, model]
+    properties: [serial_number, asset_tag, plant, line_tag, model]
     identity: [serial_number]
     secondary_identities:
     -   name: by_tag
-        fields: [asset_tag]
+        properties: [asset_tag]
+    -   name: by_line_tag
+        properties: [plant, line_tag]
 ```
 
-Then, in the [resource](../glossary.md#resource) that refers to machines
-without owning them, mark the [vertex step](../glossary.md#vertex-step)
+`by_line_tag` spans two properties: a lookup needs both values, and a record
+that carries only one of them finds nothing. A property a secondary identity
+names but `properties` leaves out is added to the vertex.
+
+### What the name is for
+
+The name is a handle, not a type: it is how the rest of the manifest refers to
+one secondary identity. These are the places that name one:
+
+| Where | Field | What it does |
+|---|---|---|
+| Edge step | `source_match`, `target_match` | Finds that endpoint by the secondary identity instead of the identity |
+| Edge step whose endpoint a vertex router fills | `target_match: {machine: by_tag}` | Chooses the secondary identity per type |
+| Vertex step | `find: by_tag` | Writes onto the vertex it finds and never creates one; with `lookup_only`, only finds it for edges |
+| Manifest evolution | `add_secondary_identities`, `remove_secondary_identities: {machine: [by_tag]}` | Adds or withdraws it; withdrawing one that a step still names is refused |
+| Manifest evolution | `retire_as` on `replace_identity` | Names the secondary identity the old key becomes |
+| `graflo.hq.identify` | `alternate`, `alternates` in the result | Which secondary identity found the vertex, and which ones the values complete |
+
+A step can also select a secondary identity by its property list
+(`target_match: [asset_tag]`), or as `secondary` when the vertex declares
+exactly one. `identity`, the default, means the primary identity. An unknown
+selector is refused when the manifest is initialized, before any record is
+read, and the error lists the declared names.
+
+A secondary identity may be written without a name, as a list of properties
+(`[plant, line_tag]`) or as one property (`asset_tag`). It is then named
+`secondary_<n>`, where `n` is its position in the list, counting from zero.
+Merging types renumbers those positions, so before a merge each such name a
+step uses becomes `<type>_secondary_<n>`, named by the type it came from, and
+the step is pointed at it. Name a secondary identity that any step or
+operation refers to.
+
+### Finding endpoints from a resource
+
+In the [resource](../glossary.md#resource) that refers to machines without
+owning them, mark the [vertex step](../glossary.md#vertex-step)
 `lookup_only: true`. Its records take part in edges but are never written as
 vertices; without the flag, each record would be written as a machine with no
 `serial_number`. On the [edge step](../glossary.md#edge-step), choose the
-secondary identity per endpoint with `source_match` or `target_match`:
+secondary identity for the endpoint with `target_match` (or `source_match`):
 
 ```yaml
 resources:
@@ -177,16 +225,6 @@ resources:
         relation: targets
         target_match: by_tag
 ```
-
-A selector is a declared name, a field list equal to a declared property set, or
-`secondary` when the vertex declares exactly one. Omitted, or `identity`, means
-the primary identity. An unknown selector is refused when the manifest is
-initialized, before any record is read, and the error lists the declared names.
-A secondary identity written as a bare field list, without `name`, is named
-`secondary_<n>`, where `n` is its position in the list, counting from zero.
-Merging types renumbers those positions, so before a merge each such name a
-step uses becomes `<type>_secondary_<n>`, named by the type it came from, and
-the step is pointed at it.
 
 When the endpoint is filled by a [vertex router](../glossary.md#vertex-router),
 its records belong to several vertex types, which need not declare the same
@@ -218,9 +256,10 @@ usual.
 Endpoints are found by reading the database immediately before the edge is
 written. The resource that owns the vertices must therefore be ingested before
 the resource that refers to them. Resources run in the order they are declared,
-each one finishing before the next starts. A record whose key matches no vertex,
-or whose composite key is incomplete, produces no edge and is counted in the
-log. A partial key is never partially matched.
+each one finishing before the next starts. A record whose values match no
+vertex, or whose values for a composite secondary identity are incomplete,
+produces no edge and is counted in the log. A partial key is never partially
+matched.
 
 Each secondary identity gets a non-unique index automatically, and on
 NebulaGraph the lookup cannot run without it; see
@@ -229,6 +268,31 @@ NebulaGraph the lookup cannot run without it; see
 [The secondary identities example (16)](../../examples/secondary-identities/index.md)
 runs a source that describes only relations and finds its endpoints by
 alternative identifiers.
+
+### Secondary identities GraFlo declares for you
+
+Some operations declare a secondary identity themselves, and name it:
+
+| When | The secondary identity | Its name |
+|---|---|---|
+| `replace_identity` with `retire: demote`, the default | The old identity, so sources that know only the old key still find the vertex | `retire_as`, by default `retired_identity`; a secondary identity already declared over the same properties is reused under its own name |
+| `merge_manifests` gives a merged type a new key | Each member's own key, renamed `<space>__<field>` | The member's key space: its side's origin, unless `key_spaces` names another; see [Merging manifests](merging_manifests.md#keying-the-merged-type) |
+| SQL schema inference | Each `UNIQUE` constraint | `unique_<columns>` |
+| RDF schema inference | Each `owl:hasKey` list whose properties the class has; each inverse-functional datatype property | `has_key`, `has_key_2`, …; the property's name |
+| Reading a neo4j-graphrag schema | Each uniqueness constraint | `by_<properties>` |
+| [The short notation](../../guides/short_schema.md) | Each entry of an `alt_keys` list | `by_<properties>` |
+
+### Rules
+
+- A secondary identity may not repeat the primary identity, two secondary
+  identities may not share a set of properties, and two may not share a name.
+  A violation is refused when the vertex is loaded.
+- A `LIST`-typed property cannot be part of a secondary identity.
+- A vertex needs a primary identity to declare a secondary one, and a
+  [blank vertex](#a-blank-vertex) cannot declare one: its identity is generated,
+  so no source can know it.
+- A secondary identity cannot be derived from a hash or a funnel, and a vertex
+  is never upserted by its secondary identity.
 
 ## Sources that fill different identifiers
 
@@ -245,9 +309,9 @@ present and non-empty wins, and its values are hashed into `id`.
     identity_funnel:
         branches:
         -   id: email
-            fields: [email]
+            properties: [email]
         -   id: phone
-            fields: [phone, country]
+            properties: [phone, country]
 ```
 
 A funnel is the general form of `hash_identity_properties`: a funnel with one
@@ -309,8 +373,8 @@ On a vertex:
 |---|---|---|
 | `identity` | all properties, when `identity_from_all_properties` is `true` | Fields the vertex upserts on. GraFlo sets it to `[id]` for hash, funnel, blank and assigned vertices |
 | `hash_identity_properties` | `[]` | Fields hashed into `id` |
-| `identity_funnel` | none | Ordered branches hashed into `id`: `branches` (each with `id`, `fields`, and `when_all_present`, which defaults to `fields` and must be a subset of them), `include_branch_id` (`true`), `digest` (`sha256`, the only value) |
-| `secondary_identities` | `[]` | Alternative field sets for lookups; each has `fields` and an optional `name` |
+| `identity_funnel` | none | Ordered branches hashed into `id`: `branches` (each with `id`, `properties`, and `when_all_present`, which defaults to `properties` and must be a subset of them), `include_branch_id` (`true`), `digest` (`sha256`, the only value) |
+| `secondary_identities` | `[]` | Other sets of properties that find a vertex; each has `properties` and an optional `name` |
 | `blank` | `false` | Placeholder that gets a random UUID when the graph is written |
 | `assigned` | `false` | UUID primary key, filled when empty |
 
@@ -336,18 +400,12 @@ or `assigned` applies to a vertex. A funnel reports `hash`;
   either of them with `hash_identity_properties` or `identity_funnel`, or
   `hash_identity_properties` with `identity_funnel` is refused when it is
   loaded. Otherwise GraFlo would use one declaration and ignore the other.
-- A blank vertex cannot declare secondary identities. Its identity is
-  generated, so no source can know it.
-- A secondary identity may not repeat the primary identity, and two secondary
-  identities may not share a field set.
 - The hashed fields, the funnel branches and their order all feed the hash.
   Changing any of them gives every stored vertex a different `id`. The schema
   migration planner reports this as `REKEY_VERTEX` at critical risk; see
   [migration and practices](../operations/migration_and_practices.md). To
   change an identity in a manifest, use the `replace_identity` operation
   described in [manifest evolution](manifest_evolution.md).
-- A secondary identity cannot be derived from a hash or a funnel, and a vertex
-  cannot be upserted by its secondary identity.
 - Hash and assigned ids exist from the moment the records are cast, so edges
   built from the same records can use them. Blank ids exist only once the graph
   is written.

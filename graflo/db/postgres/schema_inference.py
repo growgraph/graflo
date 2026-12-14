@@ -63,7 +63,7 @@ def secondary_identities_from_unique(
         while name in names:
             name, n = f"{base}_{n}", n + 1
         names.add(name)
-        out.append(SecondaryIdentity(name=name, fields=list(constraint)))
+        out.append(SecondaryIdentity(name=name, properties=list(constraint)))
     return out
 
 

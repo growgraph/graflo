@@ -63,11 +63,11 @@ identity: [id]
 identity_funnel:
     branches:
     -   id: email
-        fields: [email]
+        properties: [email]
     -   id: phone
-        fields: [phone, country]
+        properties: [phone, country]
     -   id: weak
-        fields: [name, dob]
+        properties: [name, dob]
 ```
 
 Each branch names the fields that identify a record. GraFlo tries the branches

@@ -20,7 +20,7 @@ core_schema:
             # A customer named only by email can still be pointed at.
             secondary_identities:
             -   name: by_email
-                fields: [email]
+                properties: [email]
         -   name: Agent
             description: A support agent.
             properties:

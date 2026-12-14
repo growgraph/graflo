@@ -214,7 +214,7 @@ def _vertex(name: str, spec: CompactType) -> dict[str, Any]:
     alt = spec.alt_key_map()
     if alt:
         vertex["secondary_identities"] = [
-            {"name": n, "fields": fields} for n, fields in alt.items()
+            {"name": n, "properties": fields} for n, fields in alt.items()
         ]
     return vertex
 
@@ -306,7 +306,7 @@ def _compact_type(vertex: dict[str, Any]) -> dict[str, Any]:
         spec["key"] = key[0] if len(key) == 1 else key
     secondary = vertex.get("secondary_identities") or []
     if secondary:
-        named = {s["name"]: s["fields"] for s in secondary}
+        named = {s["name"]: s["properties"] for s in secondary}
         generated = all(n == "by_" + "_".join(f) for n, f in named.items())
         if generated:
             spec["alt_keys"] = [f[0] if len(f) == 1 else f for f in named.values()]

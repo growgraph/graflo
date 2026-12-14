@@ -1868,7 +1868,7 @@ def _identity_target(vertex: Vertex) -> dict[str, Any]:
 
 
 def _secondary_key(secondary: Any) -> tuple:
-    return (secondary.name, tuple(sorted(secondary.fields)))
+    return (secondary.name, tuple(sorted(secondary.properties)))
 
 
 def _residual(replayed: GraphManifest, target: GraphManifest) -> str:

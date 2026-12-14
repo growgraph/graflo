@@ -19,20 +19,20 @@ schema:
                 identity_funnel:
                     branches:
                     -   id: match_key
-                        fields:
+                        properties:
                         -   match_key
                     -   id: maintenance__asset_id
-                        fields:
+                        properties:
                         -   maintenance__asset_id
                     -   id: sensors__device_id
-                        fields:
+                        properties:
                         -   sensors__device_id
                 secondary_identities:
                 -   name: maintenance
-                    fields:
+                    properties:
                     -   maintenance__asset_id
                 -   name: sensors
-                    fields:
+                    properties:
                     -   sensors__device_id
             -   name: ProductionLine
                 properties:

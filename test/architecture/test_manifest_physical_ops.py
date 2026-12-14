@@ -263,7 +263,9 @@ class TestVertexIndexes:
                     "name": "party",
                     "properties": ["id", "name"],
                     "identity": ["id"],
-                    "secondary_identities": [{"name": "by_name", "fields": ["name"]}],
+                    "secondary_identities": [
+                        {"name": "by_name", "properties": ["name"]}
+                    ],
                 },
                 {"name": "asset", "properties": ["id"], "identity": ["id"]},
             ]

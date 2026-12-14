@@ -629,7 +629,7 @@ def _funnel(name: str, branch_id: str, field: str) -> dict:
     return {
         "name": name,
         "properties": ["p", "q"],
-        "identity_funnel": {"branches": [{"id": branch_id, "fields": [field]}]},
+        "identity_funnel": {"branches": [{"id": branch_id, "properties": [field]}]},
     }
 
 
@@ -833,7 +833,7 @@ def _authored_reuse_pair() -> tuple[GraphManifest, GraphManifest, MergeManifests
                     "name": "B",
                     "properties": ["p", "q", "k"],
                     "identity": ["k"],
-                    "secondary_identities": [{"name": "by_p", "fields": ["p"]}],
+                    "secondary_identities": [{"name": "by_p", "properties": ["p"]}],
                 }
             ],
             [],
@@ -879,11 +879,13 @@ def _union_cases() -> dict[str, tuple[GraphManifest, GraphManifest, MergeManifes
         "divergent-funnels": _pair(_funnel("A", "b1", "p"), _funnel("B", "b2", "q")),
         "blank-x-secondary": _pair(
             _natural("A", blank=True),
-            _natural("B", secondary_identities=[{"name": "k", "fields": ["q"]}]),
+            _natural("B", secondary_identities=[{"name": "k", "properties": ["q"]}]),
         ),
         "secondary-name-clash": _pair(
-            _natural("A", secondary_identities=[{"name": "k", "fields": ["q"]}]),
-            _natural("B", secondary_identities=[{"name": "k", "fields": ["p", "q"]}]),
+            _natural("A", secondary_identities=[{"name": "k", "properties": ["q"]}]),
+            _natural(
+                "B", secondary_identities=[{"name": "k", "properties": ["p", "q"]}]
+            ),
         ),
         "type-clash": _pair(
             {
@@ -913,7 +915,7 @@ def _union_cases() -> dict[str, tuple[GraphManifest, GraphManifest, MergeManifes
         "key-space-invalid-name": _key_space_pair("o:ne", "two"),
         # A key space named like a secondary identity a member declares.
         "key-space-named-like-a-secondary": _key_space_pair(
-            "sec", "sec", l1_secondaries=[{"name": "sec", "fields": ["name"]}]
+            "sec", "sec", l1_secondaries=[{"name": "sec", "properties": ["name"]}]
         ),
         # A router writing members in two key spaces cannot find by one key.
         "attached-across-key-spaces": _key_space_pair(
@@ -930,12 +932,12 @@ def _union_cases() -> dict[str, tuple[GraphManifest, GraphManifest, MergeManifes
             "one",
             "two",
             lid_branch=True,
-            r_secondaries=[{"name": "legacy", "fields": ["lid"]}],
+            r_secondaries=[{"name": "legacy", "properties": ["lid"]}],
         ),
         # One origin demotes two key field sets, so each is named
         # `<origin>__<field>`, and a member already declares `l__p`.
         "fallback-key-name-like-a-secondary": _fallback_key_pair(
-            right_secondaries=[{"name": "l__p", "fields": ["s"]}]
+            right_secondaries=[{"name": "l__p", "properties": ["s"]}]
         ),
         # A re-keyed cluster demotes both members' `p`, named by the origins.
         "origin-invalid-name": _rekeyed_pair("union-left", "union-right"),
@@ -944,7 +946,7 @@ def _union_cases() -> dict[str, tuple[GraphManifest, GraphManifest, MergeManifes
             "l",
             "r",
             left_vertex=_natural(
-                "A", secondary_identities=[{"name": "l", "fields": ["q"]}]
+                "A", secondary_identities=[{"name": "l", "properties": ["q"]}]
             ),
         ),
         "edge-kind-clash": _edge_pair(

@@ -120,7 +120,7 @@ def _remove_secondary_identities_reads(
                     field
                     for entry in vertex.secondary_identities
                     if _matches_selector(entry, selector, count)
-                    for field in entry.fields
+                    for field in entry.properties
                 }
             reads |= {property_slot(name, field) for field in fields}
     return reads
@@ -146,7 +146,7 @@ def _identity_target_properties(target: Any) -> list[str]:
         return [
             field
             for branch in target.funnel.branches
-            for field in [*branch.fields, *(branch.when_all_present or [])]
+            for field in [*branch.properties, *(branch.when_all_present or [])]
         ]
     return []
 
@@ -192,7 +192,7 @@ def _add_secondary_identities_reads(
     reads: set[Slot] = set()
     for vertex, entries in op.additions.items():
         for entry in entries:
-            reads |= _key_property_reads(vertex, list(entry.fields))
+            reads |= _key_property_reads(vertex, list(entry.properties))
     return reads
 
 
@@ -420,12 +420,12 @@ def _demoted_secondary_identities(
             raise OpRefusal(
                 f"replace_identity: vertex '{vertex.name}' already declares a "
                 f"secondary identity named '{requested}' with fields "
-                f"{entry.fields}; pass a different retire_as",
+                f"{entry.properties}; pass a different retire_as",
                 check="name-collision",
                 subjects=(prop_subject(vertex.name, requested),),
             )
 
-    retired = SecondaryIdentity(name=requested, fields=list(old_identity))
+    retired = SecondaryIdentity(name=requested, properties=list(old_identity))
     return [*vertex.secondary_identities, retired], requested
 
 
@@ -606,7 +606,7 @@ def apply_replace_identity(manifest: GraphManifest, op: ReplaceIdentityOp) -> No
                 set(identity)
                 | set(hash_properties)
                 | set(funnel.field_names if funnel else [])
-                | {name for entry in secondary_identities for name in entry.fields}
+                | {name for entry in secondary_identities for name in entry.properties}
             )
             to_drop = [name for name in old_identity if name not in preserved]
             if to_drop:
@@ -753,7 +753,7 @@ def apply_add_secondary_identities(
         known_names = {entry.name for entry in combined if entry.name}
 
         for entry in additions:
-            missing = [name for name in entry.fields if name not in declared]
+            missing = [name for name in entry.properties if name not in declared]
             if missing:
                 raise OpRefusal(
                     f"add_secondary_identities: vertex '{vertex.name}' does not "
@@ -764,9 +764,9 @@ def apply_add_secondary_identities(
             if entry.field_set in known_field_sets:
                 raise OpRefusal(
                     f"add_secondary_identities: vertex '{vertex.name}' already "
-                    f"declares a secondary identity on {entry.fields}",
+                    f"declares a secondary identity on {entry.properties}",
                     check="already-exists",
-                    subjects=_selector_subjects(vertex.name, list(entry.fields)),
+                    subjects=_selector_subjects(vertex.name, list(entry.properties)),
                 )
             if entry.name is not None and entry.name in known_names:
                 raise OpRefusal(

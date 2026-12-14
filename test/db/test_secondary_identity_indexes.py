@@ -37,7 +37,7 @@ SCHEMA_WITH_SECONDARY: dict[str, Any] = {
                     ],
                     "identity": ["id"],
                     "secondary_identities": [
-                        {"name": "by_isin", "fields": ["isin"]},
+                        {"name": "by_isin", "properties": ["isin"]},
                         ["org", "code"],
                     ],
                 }

@@ -463,7 +463,7 @@ def _identity_signature(vertex: Vertex, renames: dict[str, str]) -> tuple:
 def _secondary_signature(vertex: Vertex, renames: dict[str, str]) -> tuple:
     return tuple(
         sorted(
-            tuple(sorted(renames.get(f, f) for f in s.fields))
+            tuple(sorted(renames.get(f, f) for f in s.properties))
             for s in vertex.secondary_identities
         )
     )
@@ -507,7 +507,9 @@ def _vertex_side(vertex: Vertex) -> VertexSide:
         description=vertex.description,
         identity=list(vertex.identity),
         identity_mode=_identity_target(vertex)["mode"],
-        secondary_identities=[sorted(s.fields) for s in vertex.secondary_identities],
+        secondary_identities=[
+            sorted(s.properties) for s in vertex.secondary_identities
+        ],
     )
 
 

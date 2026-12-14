@@ -14,14 +14,14 @@ Add this `bindings` block to a [manifest](../glossary.md#manifest) that has a `r
 
 ```yaml
 bindings:
-  connectors:
-    - name: sensor_readings
-      topics: [sensor-readings]
-      group_id: graflo-readings
-      resource_name: readings
-  connector_connection:
-    - connector: sensor_readings
-      conn_proxy: sensor_feed
+    connectors:
+    -   name: sensor_readings
+        topics: [sensor-readings]
+        group_id: graflo-readings
+        resource_name: readings
+    connector_connection:
+    -   connector: sensor_readings
+        conn_proxy: sensor_feed
 ```
 
 - `topics` lists the topics to subscribe to.

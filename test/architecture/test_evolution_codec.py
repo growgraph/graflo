@@ -43,7 +43,7 @@ OP_PAYLOADS: dict[str, dict] = {
         "edges": [{"source": "party", "target": "order", "new_target": "invoice"}]
     },
     "add_secondary_identities": {
-        "additions": {"party": [{"name": "by_email", "fields": ["email"]}]}
+        "additions": {"party": [{"name": "by_email", "properties": ["email"]}]}
     },
     "remove_secondary_identities": {"removals": {"party": ["by_email"]}},
     "replace_edge_identities": {
@@ -188,7 +188,7 @@ SCHEMA_ONLY_FIXTURE: dict = {
                         "properties": ["id", "email", "amount"],
                         "identity": ["id"],
                         "secondary_identities": [
-                            {"name": "by_email", "fields": ["email"]}
+                            {"name": "by_email", "properties": ["email"]}
                         ],
                     },
                     {"name": "order", "properties": ["oid"], "identity": ["oid"]},
@@ -230,7 +230,7 @@ SCHEMA_ONLY_PAYLOADS: dict[str, dict] = {
         "edges": [{"source": "party", "target": "invoice", "relation": "pays"}]
     },
     "add_secondary_identities": {
-        "additions": {"party": [{"name": "by_amount", "fields": ["amount"]}]}
+        "additions": {"party": [{"name": "by_amount", "properties": ["amount"]}]}
     },
     "add_vertex_indexes": {"indexes": {"party": [{"fields": ["email", "amount"]}]}},
     "add_vertex_properties": {"additions": {"party": ["nickname"]}},
@@ -605,11 +605,11 @@ class TestRoundTrip:
                             "mode": "funnel",
                             "funnel": {
                                 "branches": [
-                                    {"id": "email", "fields": ["email"]},
+                                    {"id": "email", "properties": ["email"]},
                                     {
                                         "id": "phone",
                                         "when_all_present": ["phone", "country"],
-                                        "fields": ["phone", "country"],
+                                        "properties": ["phone", "country"],
                                     },
                                 ]
                             },

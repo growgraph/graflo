@@ -121,7 +121,7 @@ class TestRealRuntimeSurface:
                                     "properties": ["oid", "name"],
                                     "identity": ["oid"],
                                     "secondary_identities": [
-                                        {"name": "by_name", "fields": ["name"]}
+                                        {"name": "by_name", "properties": ["name"]}
                                     ],
                                 },
                             ]

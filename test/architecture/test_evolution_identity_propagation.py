@@ -70,11 +70,11 @@ class TestRenamePropagation:
                     "properties": ["email", "phone", "country"],
                     "identity_funnel": {
                         "branches": [
-                            {"id": "email", "fields": ["email"]},
+                            {"id": "email", "properties": ["email"]},
                             {
                                 "id": "phone",
                                 "when_all_present": ["phone", "country"],
-                                "fields": ["phone", "country"],
+                                "properties": ["phone", "country"],
                             },
                         ]
                     },
@@ -94,8 +94,8 @@ class TestRenamePropagation:
         party = _vertex(out, "party")
         assert party.identity_mode == "hash"
         assert party.identity_funnel is not None
-        assert party.identity_funnel.branches[0].fields == ["email_address"]
-        assert party.identity_funnel.branches[1].fields == ["phone_no", "country"]
+        assert party.identity_funnel.branches[0].properties == ["email_address"]
+        assert party.identity_funnel.branches[1].properties == ["phone_no", "country"]
         assert party.identity_funnel.branches[1].when_all_present == [
             "phone_no",
             "country",
@@ -110,8 +110,8 @@ class TestRenamePropagation:
                     "properties": ["id", "isin", "venue"],
                     "identity": ["id"],
                     "secondary_identities": [
-                        {"name": "by_isin", "fields": ["isin"]},
-                        {"name": "by_venue_code", "fields": ["venue", "isin"]},
+                        {"name": "by_isin", "properties": ["isin"]},
+                        {"name": "by_venue_code", "properties": ["venue", "isin"]},
                     ],
                 }
             ]
@@ -123,7 +123,7 @@ class TestRenamePropagation:
         )
 
         instrument = _vertex(out, "instrument")
-        assert [entry.fields for entry in instrument.secondary_identities] == [
+        assert [entry.properties for entry in instrument.secondary_identities] == [
             ["isin_code"],
             ["venue", "isin_code"],
         ]
@@ -142,7 +142,7 @@ class TestRenamePropagation:
                     "properties": ["id", "first", "last"],
                     "identity": ["id"],
                     "secondary_identities": [
-                        {"name": "by_name", "fields": ["first", "last"]}
+                        {"name": "by_name", "properties": ["first", "last"]}
                     ],
                 }
             ]
@@ -158,7 +158,9 @@ class TestRenamePropagation:
         )
 
         party = _vertex(out, "party")
-        assert [entry.fields for entry in party.secondary_identities] == [["full_name"]]
+        assert [entry.properties for entry in party.secondary_identities] == [
+            ["full_name"]
+        ]
 
 
 class TestMergePropagation:
@@ -205,7 +207,7 @@ class TestMergePropagation:
         assert party.identity_mode == "hash"
 
     def test_identical_identity_funnels_merge_cleanly(self):
-        funnel = {"branches": [{"id": "email", "fields": ["email"]}]}
+        funnel = {"branches": [{"id": "email", "properties": ["email"]}]}
         manifest = _manifest(
             [
                 {"name": "party_a", "properties": ["email"], "identity_funnel": funnel},
@@ -233,14 +235,14 @@ class TestMergePropagation:
                     "name": "party_a",
                     "properties": ["email"],
                     "identity_funnel": {
-                        "branches": [{"id": "email", "fields": ["email"]}]
+                        "branches": [{"id": "email", "properties": ["email"]}]
                     },
                 },
                 {
                     "name": "party_b",
                     "properties": ["email", "country"],
                     "identity_funnel": {
-                        "branches": [{"id": "country", "fields": ["country"]}]
+                        "branches": [{"id": "country", "properties": ["country"]}]
                     },
                 },
             ]
@@ -258,7 +260,7 @@ class TestMergePropagation:
                     "name": "party_a",
                     "properties": ["email"],
                     "identity_funnel": {
-                        "branches": [{"id": "email", "fields": ["email"]}]
+                        "branches": [{"id": "email", "properties": ["email"]}]
                     },
                 },
                 {
@@ -281,15 +283,17 @@ class TestMergePropagation:
                     "name": "inst_a",
                     "properties": ["id", "isin"],
                     "identity": ["id"],
-                    "secondary_identities": [{"name": "by_isin", "fields": ["isin"]}],
+                    "secondary_identities": [
+                        {"name": "by_isin", "properties": ["isin"]}
+                    ],
                 },
                 {
                     "name": "inst_b",
                     "properties": ["id", "isin", "lei"],
                     "identity": ["id"],
                     "secondary_identities": [
-                        {"name": "by_isin", "fields": ["isin"]},
-                        {"name": "by_lei", "fields": ["lei"]},
+                        {"name": "by_isin", "properties": ["isin"]},
+                        {"name": "by_lei", "properties": ["lei"]},
                     ],
                 },
             ]
@@ -320,7 +324,7 @@ class TestMergePropagation:
                         "properties": ["id", "code"],
                         "identity": ["id"],
                         "secondary_identities": [
-                            {"name": "by_pair", "fields": ["id", "code"]}
+                            {"name": "by_pair", "properties": ["id", "code"]}
                         ],
                     }
                 ),
@@ -344,7 +348,7 @@ class TestMergePropagation:
                         "properties": ["id", "code"],
                         "identity": ["id"],
                         "secondary_identities": [
-                            {"name": "by_code", "fields": ["code"]}
+                            {"name": "by_code", "properties": ["code"]}
                         ],
                     }
                 ),
@@ -356,7 +360,7 @@ class TestMergePropagation:
         )
 
         assert merged.identity == ["id", "code"]
-        assert [entry.fields for entry in merged.secondary_identities] == [["code"]]
+        assert [entry.properties for entry in merged.secondary_identities] == [["code"]]
 
     def test_name_reused_for_different_field_sets_is_a_conflict(self):
         with pytest.raises(ValueError, match="refers to"):
@@ -368,7 +372,7 @@ class TestMergePropagation:
                             "properties": ["id", "isin"],
                             "identity": ["id"],
                             "secondary_identities": [
-                                {"name": "by_code", "fields": ["isin"]}
+                                {"name": "by_code", "properties": ["isin"]}
                             ],
                         }
                     ),
@@ -378,7 +382,7 @@ class TestMergePropagation:
                             "properties": ["id", "lei"],
                             "identity": ["id"],
                             "secondary_identities": [
-                                {"name": "by_code", "fields": ["lei"]}
+                                {"name": "by_code", "properties": ["lei"]}
                             ],
                         }
                     ),
@@ -431,7 +435,7 @@ class TestMergePropagation:
                             "properties": ["id", "lei"],
                             "identity": ["id"],
                             "secondary_identities": [
-                                {"name": "by_lei", "fields": ["lei"]}
+                                {"name": "by_lei", "properties": ["lei"]}
                             ],
                         }
                     ),

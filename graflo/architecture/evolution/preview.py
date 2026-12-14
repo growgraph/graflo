@@ -85,6 +85,7 @@ from .merge_core import (
     VertexMergeError,
     merge_edge_pair,
     merge_vertex_models,
+    synthetic_key_fields,
 )
 from .merge_errors import MergeIdentityError, MergeNameConflictError
 from .merge_refusals import (
@@ -1421,8 +1422,8 @@ class _Builder:
         hash and funnel identities are reconciled (or refused) by the vertex
         merge itself. A declared key of property branches must be one every
         member can complete; one with a derived branch is checked by its own
-        lowering. A funnel must not meet a member declaring its
-        ``digest_property``.
+        lowering. A funnel must not meet a member carrying its
+        ``digest_property`` as a real column.
         """
         for cluster in self.index.vertices:
             declaration = cluster.declaration
@@ -1433,7 +1434,7 @@ class _Builder:
                 raw = declaration.raw_branches()
                 if declaration.has_derivation or len(raw) > 1:
                     self._digest_property_collision(
-                        cluster, declaration.digest_property, keys, properties
+                        cluster, declaration.digest_property, properties
                     )
                 if not declaration.has_derivation:
                     self._identity_coverage(
@@ -1529,13 +1530,12 @@ class _Builder:
         self,
         cluster: Cluster,
         digest_property: str,
-        keys: Sequence[tuple[Side, str, tuple[str, ...]]],
         properties: Mapping[tuple[Side, str], set[str]],
     ) -> None:
         colliding = [
             (side, member)
-            for side, member, _key in keys
-            if digest_property in properties.get((side, member), set())
+            for (side, member), names in properties.items()
+            if digest_property in names
         ]
         if colliding:
             self.finding(
@@ -1555,7 +1555,8 @@ class _Builder:
     ) -> tuple[
         list[tuple[Side, str, tuple[str, ...]]], dict[tuple[Side, str], set[str]]
     ]:
-        """Each member's plain natural key and property names, in canonical names."""
+        """Each member's plain natural key and the names of the properties its
+        records carry (synthetic key fields excluded), in canonical names."""
         keys: list[tuple[Side, str, tuple[str, ...]]] = []
         properties: dict[tuple[Side, str], set[str]] = {}
         for side in _SIDES:
@@ -1569,8 +1570,11 @@ class _Builder:
                     continue
                 vertex = vertex_config[member]
                 rename = renames.get(member, {})
+                synthetic = synthetic_key_fields(vertex)
                 properties[(side, member)] = {
-                    rename.get(f, f) for f in vertex.property_names
+                    rename.get(f, f)
+                    for f in vertex.property_names
+                    if f not in synthetic
                 }
                 if (
                     vertex.blank

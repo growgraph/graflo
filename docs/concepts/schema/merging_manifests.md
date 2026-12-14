@@ -471,8 +471,8 @@ values, so they would be lost (`identity collision`). To keep a member's own
 `id`, store the digest in another field:
 
 ```yaml
-    identity: [asset_id, device_id]
-    digest_property: machine_key
+identity: [asset_id, device_id]
+digest_property: machine_key
 ```
 
 `digest_property` must not be a field of any branch, since the digest would
@@ -623,12 +623,12 @@ columns, so that records from both sources that describe the same thing compute
 the same value. `derive` says how; `identity` names the property:
 
 ```yaml
-    identity: [match_key]
-    derive:
-        match_key:
-            assets: {input: [serial_number]}
-            devices: {input: [serial]}
-    fallback: own_key
+identity: [match_key]
+derive:
+    match_key:
+        assets: {input: [serial_number]}
+        devices: {input: [serial]}
+fallback: own_key
 ```
 
 - `derive` is keyed by property name. The union adds each property to the
@@ -674,16 +674,16 @@ belongs to, declare each part in `derive` and list the parts as one composite
 branch:
 
 ```yaml
-    derive:
-        machine_key:
-            inventory: {foo: affix_gated_key, input: [machine], params: {prefix: "m_"}}
-            api_vertex: {input: [machine_name]}
-        group_key:
-            inventory: {input: [group]}
-            api_vertex: {input: [group_id]}
-    identity:
-    -   [machine_key, group_key]
-    fallback: own_key
+derive:
+    machine_key:
+        inventory: {foo: affix_gated_key, input: [machine], params: {prefix: "m_"}}
+        api_vertex: {input: [machine_name]}
+    group_key:
+        inventory: {input: [group]}
+        api_vertex: {input: [group_id]}
+identity:
+-   [machine_key, group_key]
+fallback: own_key
 ```
 
 - `derive` is keyed by property name, and each entry gives, per resource, one
@@ -815,10 +815,10 @@ the merged property name:
 
 ```yaml
 property_types:
-  vertices:
-    Machine: {ram: {type: INT}}
-  edges:
-    has: {speed: {type: FLOAT}}
+    vertices:
+        Machine: {ram: {type: INT}}
+    edges:
+        has: {speed: {type: FLOAT}}
 ```
 
 Before folding, the union retypes every member, on either side, that carries
@@ -838,11 +838,11 @@ merged names:
 
 ```yaml
 canonical_maps:
-  right:
-    relations: {belongs_to: owned_by}
-  both:
-    inverses: {owns: owned_by}
-    symmetric: [knows]
+    right:
+        relations: {belongs_to: owned_by}
+    both:
+        inverses: {owns: owned_by}
+        symmetric: [knows]
 ```
 
 The merged manifest declares them, as
@@ -900,16 +900,16 @@ carries only the old key. So the union points its edge steps at its side's
 demoted key:
 
 ```yaml
-- name: work_orders
-  pipeline:
-  - vertex: WorkOrder
-  - vertex: Machine
-    lookup_only: true
-    from: {maintenance__asset_id: asset_id}
-  - source: WorkOrder
-    target: Machine
-    relation: targets
-    target_match: maintenance
+-   name: work_orders
+    pipeline:
+    -   vertex: WorkOrder
+    -   vertex: Machine
+        lookup_only: true
+        from: {maintenance__asset_id: asset_id}
+    -   source: WorkOrder
+        target: Machine
+        relation: targets
+        target_match: maintenance
 ```
 
 `target_match` (and `source_match`) tells an edge step to match that end on a

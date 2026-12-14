@@ -134,6 +134,11 @@ nav:
     -   Record sync: guides/record_sync.md
     -   API env wiring: guides/api_env_wiring.md
     -   Finding a key for your data: guides/identity_inference.md
+    -   Joining classes by identity:
+        -   Overview: guides/identity_joins/index.md
+        -   The key of a class: guides/identity_joins/key_of_a_class.md
+        -   Joining on a shared key: guides/identity_joins/joining_on_a_shared_key.md
+        -   Joining on a new key: guides/identity_joins/joining_on_a_new_key.md
     -   Evolving a manifest: guides/evolving_a_manifest.md
     -   Reviewing manifest changes: guides/reviewing_manifest_changes.md
     -   Drawing a manifest: guides/drawing_a_manifest.md
@@ -185,7 +190,8 @@ markdown_extensions:
         line_spans: __span
         pygments_lang_class: true
 -   pymdownx.inlinehilite
--   pymdownx.snippets
+-   pymdownx.snippets:
+        dedent_subsections: true
 -   pymdownx.superfences:
         custom_fences:
         -   name: mermaid

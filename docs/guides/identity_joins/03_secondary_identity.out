@@ -1,0 +1,21 @@
+*Machine*: key `serial_number`
+
+| property | identity |
+| --- | --- |
+| `serial_number` | key |
+| `asset_tag` | lookup `by_tag` |
+| `name` |  |
+
+*Machine*, one row per record; rows with the same `serial_number` are one vertex
+
+| record | `serial_number` | `asset_tag` | `name` |
+| --- | --- | --- | --- |
+| *register* #1 | SN-100 | A-1 | Press 1 |
+| *register* #2 | SN-200 | A-2 | Lathe 2 |
+
+*WorkOrder* → *Machine*, edge `targets`: each record's *Machine* is found by `asset_tag` among those already written
+
+| record | *WorkOrder* `work_order_id` | *Machine* `asset_tag` |
+| --- | --- | --- |
+| *work_orders* #1 | WO-7 | A-2 |
+| *work_orders* #2 | WO-8 | A-9 |

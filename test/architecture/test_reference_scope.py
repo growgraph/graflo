@@ -17,7 +17,7 @@ EMPLOYEE = {
     "name": "Employee",
     "properties": ["id", "email", "name"],
     "identity": ["id"],
-    "secondary_identities": [{"name": "by_email", "fields": ["email"]}],
+    "secondary_identities": [{"name": "by_email", "properties": ["email"]}],
 }
 DEPARTMENT = {"name": "Department", "properties": ["id", "name"], "identity": ["id"]}
 ROWS = [

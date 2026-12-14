@@ -96,8 +96,8 @@ vertex has no identity:
     -   name: category
     -   name: updated_at
     identity:
-    - product_code
-    - org
+    -   product_code
+    -   org
 ```
 
 ### 3. Ingest with the proposed identities

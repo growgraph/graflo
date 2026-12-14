@@ -7,8 +7,9 @@ target stores. Every call is safe to repeat: a chunk whose commit was not
 recorded is simply written again.
 
 An owner chunk is written as one unit: for each owner whose stored sync hash
-differs from the one it carries, its properties are replaced, the edges it
-owns are deleted and its edges created, and its hash is stored last.
+differs from the one it carries, its properties are replaced, its child
+vertices are deleted with all their edges, the edges it owns are deleted, its
+children and edges are created, and its hash is stored last.
 """
 
 from __future__ import annotations
@@ -30,15 +31,28 @@ class SyncEdgeType(BaseModel):
     """The endpoint that is the owner, or ``field``: the owner is ``owner_property``."""
     owner_property: str | None = None
     """For ``side == "field"``: the edge property holding the owner's identity value."""
+    with_children: bool = False
+    """Every such edge touches a child of its owner, so deleting the children deletes it."""
+
+
+class SyncChildType(BaseModel):
+    """One child vertex type an owner type owns, as stored."""
+
+    class_name: str
+    match_keys: list[str]
+    via: int
+    """The index, in the chunk's ``edge_types``, of the edge linking a child to its owner."""
 
 
 class SyncOwner(BaseModel):
-    """One owner record: its vertex and, per edge type, the edges it owns."""
+    """One owner record: its vertex, its children and, per edge type, its edges."""
 
     doc: dict[str, Any]
     """The vertex as stored, its sync hash included."""
     edges: list[list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]]
     """``edges[i]``: ``(source keys, target keys, properties)`` of edge type ``i``."""
+    children: list[list[dict[str, Any]]] = []
+    """``children[i]``: the documents, as stored, of child type ``i``."""
 
 
 class SyncOwnerChunk(BaseModel):
@@ -49,6 +63,7 @@ class SyncOwnerChunk(BaseModel):
     match_keys: list[str]
     hash_field: str
     edge_types: list[SyncEdgeType]
+    child_types: list[SyncChildType] = []
     owners: list[SyncOwner]
 
 

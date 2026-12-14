@@ -56,7 +56,7 @@ def _manifest(*steps: dict[str, Any]) -> GraphManifest:
                                 "properties": ["x_id", "code"],
                                 "identity": ["x_id"],
                                 "secondary_identities": [
-                                    {"name": "by_code", "fields": ["code"]}
+                                    {"name": "by_code", "properties": ["code"]}
                                 ],
                             },
                             {

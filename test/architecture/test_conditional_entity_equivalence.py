@@ -211,7 +211,9 @@ class TestComposedSchema:
             "a__company_id",
             "b__org_id",
         ]
-        funnel_fields = {f for b in vertex.identity_funnel.branches for f in b.fields}
+        funnel_fields = {
+            f for b in vertex.identity_funnel.branches for f in b.properties
+        }
         assert funnel_fields == {"match_key", "a__company_id", "b__org_id"}
         assert "local_key" not in vertex.property_names
         # The retired side keys survive as lookup-only secondary identities,
@@ -1247,7 +1249,7 @@ class TestCompositeDerivedKey:
         for name in ("Machine", "Dev"):
             funnel = vc[name].identity_funnel
             assert funnel is not None
-            assert [(b.id, b.fields) for b in funnel.branches] == [
+            assert [(b.id, b.properties) for b in funnel.branches] == [
                 ("machine_key_group_key", ["machine_key", "group_key"]),
                 ("inventory__aid", ["inventory__aid"]),
                 ("api__key", ["api__key"]),

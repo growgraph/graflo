@@ -292,7 +292,9 @@ def _vertices(draw: st.DrawFn, name: str, extras: bool) -> dict[str, Any]:
     if draw(st.booleans()):
         vertex["semantics"] = {"iri": draw(st.sampled_from(IRI_POOL))}
     if "email" in fields and draw(st.booleans()):
-        vertex["secondary_identities"] = [{"name": "email_key", "fields": ["email"]}]
+        vertex["secondary_identities"] = [
+            {"name": "email_key", "properties": ["email"]}
+        ]
     return vertex
 
 
@@ -877,7 +879,7 @@ class _View:
         }
         #: Each lookup key as a removal addresses it: by name, else by fields.
         self.secondaries: list[tuple[str, str | list[str]]] = [
-            (v.name, s.name if s.name else list(s.fields))
+            (v.name, s.name if s.name else list(s.properties))
             for v in core.vertex_config.vertices
             for s in v.secondary_identities
         ]
@@ -1068,7 +1070,7 @@ def _identity_payloads(view: _View) -> Payloads:
         lambda d: {
             "op": "add_secondary_identities",
             "additions": {
-                v: [{"name": f"{f}_key", "fields": [f]}] for v, f in d.items()
+                v: [{"name": f"{f}_key", "properties": [f]}] for v, f in d.items()
             },
         }
     )
@@ -1930,7 +1932,9 @@ def _registry(manifest: GraphManifest) -> list[str]:
 
 
 _EMAIL_KEYED = _type(
-    "person", "email", secondary_identities=[{"name": "email_key", "fields": ["email"]}]
+    "person",
+    "email",
+    secondary_identities=[{"name": "email_key", "properties": ["email"]}],
 )
 
 #: Pairs of manifests whose diff does not replay to the target, each with the
@@ -1995,7 +1999,7 @@ def _keyed(key_properties: list[str] | None, *steps: dict[str, Any]) -> GraphMan
     person = _type("person", "email", "phone")
     if key_properties is not None:
         person["secondary_identities"] = [
-            {"name": "email_key", "fields": key_properties}
+            {"name": "email_key", "properties": key_properties}
         ]
     return GraphManifest.from_dict(
         _doc(

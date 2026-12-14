@@ -1,11 +1,14 @@
 """Record sync ownership: which resource's records replace which elements.
 
-A resource that declares ``sync`` **owns** one vertex type and a set of edges.
-In sync mode, re-ingesting one of its records replaces that record's vertex
-properties and deletes and recreates the edges it owns. Each owned edge belongs
-to one owner record, its **owner key**: the source endpoint when the resource
-owns the source type, else the target endpoint when it owns the target type,
-else the value of the edge's ``owner_field``.
+A resource that declares ``sync`` **owns** one vertex type, a set of edges and,
+optionally, child vertex types. In sync mode, re-ingesting one of its records
+replaces that record's vertex properties, deletes and recreates its children,
+and deletes and recreates the edges it owns. A child belongs to the owner its
+``via`` edge links it to. Each owned edge belongs to one owner record, its
+**owner key**: the source endpoint when the resource owns the source type, else
+the target endpoint when it owns the target type, else the child endpoint (the
+edge then belongs to that child's owner), else the value of the edge's
+``owner_field``.
 """
 
 from __future__ import annotations
@@ -32,6 +35,10 @@ class OwnedEdge(NamedTuple):
     owner: str
     side: OwnerSide
     owner_field: str | None
+    child: str | None = None
+    """The child type at ``side``: the edge belongs to that child's owner."""
+    via: Literal["source", "target"] | None = None
+    """For the edge a child is owned through: the endpoint that is the child."""
 
 
 class SyncEdge(ConfigBaseModel):
@@ -53,6 +60,19 @@ class SyncEdge(ConfigBaseModel):
         return self.source, self.target, self.relation
 
 
+class SyncVertex(ConfigBaseModel):
+    """A vertex type a resource's records own whole: each one belongs to one record."""
+
+    type: str = PydanticField(..., description="The child vertex type.")
+    via: SyncEdge = PydanticField(
+        ...,
+        description=(
+            "The owned edge between the child type and the owned type; a child "
+            "belongs to the owner it links."
+        ),
+    )
+
+
 class ResourceSync(ConfigBaseModel):
     """What a resource's records replace when re-ingested in sync mode."""
 
@@ -63,22 +83,43 @@ class ResourceSync(ConfigBaseModel):
         default_factory=list,
         description="Edges the resource's records replace, each owned by one record.",
     )
+    vertices: list[SyncVertex] = PydanticField(
+        default_factory=list,
+        description=(
+            "Child vertex types the resource's records replace: a changed record's "
+            "children are deleted, with their edges, and created again."
+        ),
+    )
+
+    @property
+    def children(self) -> set[str]:
+        return {v.type for v in self.vertices}
 
     def owner_side(self, edge: SyncEdge) -> OwnerSide:
-        """Where *edge*'s owner key is read; the source wins when both endpoints are owned."""
-        if edge.source == self.owns:
-            return "source"
-        if edge.target == self.owns:
-            return "target"
+        """Where *edge*'s owner key is read; the source wins when both endpoints qualify."""
+        for owners in ({self.owns}, self.children):
+            if edge.source in owners:
+                return "source"
+            if edge.target in owners:
+                return "target"
         return "field"
+
+    def owned(self, edge: SyncEdge) -> OwnedEdge:
+        """How *edge* is owned."""
+        side = self.owner_side(edge)
+        endpoint = {"source": edge.source, "target": edge.target}.get(side)
+        child = endpoint if endpoint is not None and endpoint != self.owns else None
+        via: Literal["source", "target"] | None = None
+        for vertex in self.vertices:
+            if vertex.via.edge_id == edge.edge_id:
+                via = "source" if edge.source == vertex.type else "target"
+        return OwnedEdge(self.owns, side, edge.owner_field, child, via)
 
 
 def owned_edges(resources: Iterable[ResourceConfig]) -> dict[EdgeId, OwnedEdge]:
     """Every edge the *resources* own, by its declared id."""
     return {
-        entry.edge_id: OwnedEdge(
-            resource.sync.owns, resource.sync.owner_side(entry), entry.owner_field
-        )
+        entry.edge_id: resource.sync.owned(entry)
         for resource in resources
         if resource.sync is not None
         for entry in resource.sync.edges
@@ -88,6 +129,15 @@ def owned_edges(resources: Iterable[ResourceConfig]) -> dict[EdgeId, OwnedEdge]:
 def owned_types(resources: Iterable[ResourceConfig]) -> set[str]:
     """Every vertex type the *resources* own."""
     return {r.sync.owns for r in resources if r.sync is not None}
+
+
+def owned_children(resources: Iterable[ResourceConfig]) -> dict[str, list[SyncVertex]]:
+    """Each owned vertex type with a child, mapped to its children."""
+    return {
+        r.sync.owns: list(r.sync.vertices)
+        for r in resources
+        if r.sync is not None and r.sync.vertices
+    }
 
 
 def sync_errors(
@@ -181,6 +231,66 @@ def sync_errors(
                     f"{name}: edge {edge_id} names its owner by owner_field, which "
                     f"needs {sync.owns!r} to have a single identity property"
                 )
+    children: dict[str, str] = {}
+    for resource in resources:
+        sync = resource.sync
+        if sync is None:
+            continue
+        name = resource.name
+        own_edges = {entry.edge_id for entry in sync.edges}
+        for child in sync.vertices:
+            if child.type in children:
+                errors.append(
+                    f"{name}: owns vertices {child.type!r}, already owned by "
+                    f"{children[child.type]!r}"
+                )
+                continue
+            children[child.type] = name
+            if child.type not in vertices:
+                errors.append(
+                    f"{name}: owns vertices {child.type!r}, which the schema does "
+                    "not declare"
+                )
+            elif child.type not in produced[name]:
+                errors.append(
+                    f"{name}: owns vertices {child.type!r}, which it does not produce"
+                )
+            if child.type in owners:
+                errors.append(
+                    f"{name}: owns vertices {child.type!r}, which {owners[child.type]!r} "
+                    "owns as its record type"
+                )
+            via = child.via
+            if {via.source, via.target} != {child.type, sync.owns}:
+                errors.append(
+                    f"{name}: child {child.type!r} is owned via edge {via.edge_id}, "
+                    f"which does not join {child.type!r} to {sync.owns!r}"
+                )
+            elif via.edge_id not in own_edges:
+                errors.append(
+                    f"{name}: child {child.type!r} is owned via edge {via.edge_id}, "
+                    "which the block does not own"
+                )
+    for child, owner in sorted(children.items()):
+        others = [
+            resource.name
+            for resource in resources
+            if resource.name != owner and child in produced[resource.name]
+        ]
+        if others:
+            errors.append(
+                f"vertices {child!r} are owned by {owner!r} but also written by {others}"
+            )
+    for edge_id in declared:
+        source, target, _ = edge_id
+        for end in (source, target):
+            if end in children and edge_owners.get(edge_id) != children[end]:
+                # Deleting a child deletes its edges: each must be its owner's.
+                errors.append(
+                    f"edge {edge_id} touches {end!r}, owned by {children[end]!r}, "
+                    "whose sync block does not own the edge"
+                )
+                break
     for edge_id, owner in edge_owners.items():
         others = [
             resource.name

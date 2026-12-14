@@ -270,7 +270,7 @@ class TestVocabularyGroupWithPartialEquivalence:
         )
 
         machine = union.require_schema().core_schema.vertex_config["Machine"]
-        assert {s.name: list(s.fields) for s in machine.secondary_identities} == {
+        assert {s.name: list(s.properties) for s in machine.secondary_identities} == {
             "press": ["press__asset_id"],
             "lathe": ["lathe__asset_id"],
             "maintenance": ["maintenance__asset_id"],
@@ -395,7 +395,7 @@ class TestVocabularyGroupWithPartialEquivalence:
         union = merge_manifests(_register_manifest(), _devices_manifest(), op)
 
         machine = union.require_schema().core_schema.vertex_config["Machine"]
-        secondaries = {s.name: list(s.fields) for s in machine.secondary_identities}
+        secondaries = {s.name: list(s.properties) for s in machine.secondary_identities}
         assert secondaries["maintenance"] == ["maintenance__asset_id"]
         assert secondaries["lathe"] == ["lathe__asset_id"]
         assert "press" not in secondaries
@@ -560,7 +560,7 @@ class TestVocabularyGroupWithPartialEquivalence:
         machine = union.require_schema().core_schema.vertex_config["Machine"]
         funnel = machine.identity_funnel
         assert funnel is not None
-        assert [b.fields for b in funnel.branches][3] == [
+        assert [b.properties for b in funnel.branches][3] == [
             "maintenance__asset_id",
             "maintenance__name",
         ]

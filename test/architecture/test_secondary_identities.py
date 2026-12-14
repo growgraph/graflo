@@ -26,14 +26,16 @@ def _vertex(**overrides) -> Vertex:
 
 class TestAuthoredShape:
     def test_mapping_form_keeps_name(self) -> None:
-        vertex = _vertex(secondary_identities=[{"name": "by_isin", "fields": ["isin"]}])
+        vertex = _vertex(
+            secondary_identities=[{"name": "by_isin", "properties": ["isin"]}]
+        )
         assert vertex.secondary_identities[0].name == "by_isin"
-        assert vertex.secondary_identities[0].fields == ["isin"]
+        assert vertex.secondary_identities[0].properties == ["isin"]
 
     def test_bare_list_is_accepted_and_auto_named(self) -> None:
         """The originally specified list-of-lists shape still loads."""
         vertex = _vertex(secondary_identities=[["isin"], ["org", "code"]])
-        assert [e.fields for e in vertex.secondary_identities] == [
+        assert [e.properties for e in vertex.secondary_identities] == [
             ["isin"],
             ["org", "code"],
         ]
@@ -42,18 +44,18 @@ class TestAuthoredShape:
     def test_mixed_forms_coexist(self) -> None:
         vertex = _vertex(
             secondary_identities=[
-                {"name": "by_isin", "fields": ["isin"]},
+                {"name": "by_isin", "properties": ["isin"]},
                 ["org", "code"],
             ]
         )
         assert vertex.secondary_identity_names == ["by_isin", "secondary_1"]
 
     def test_bare_string_is_accepted(self) -> None:
-        assert SecondaryIdentity.model_validate("isin").fields == ["isin"]
+        assert SecondaryIdentity.model_validate("isin").properties == ["isin"]
 
     def test_fields_are_deduped(self) -> None:
         vertex = _vertex(secondary_identities=[["org", "org", "code"]])
-        assert vertex.secondary_identities[0].fields == ["org", "code"]
+        assert vertex.secondary_identities[0].properties == ["org", "code"]
 
     def test_empty_field_set_is_rejected(self) -> None:
         with pytest.raises(ValueError):
@@ -107,8 +109,8 @@ class TestValidation:
         with pytest.raises(ValueError, match="duplicate secondary identity name"):
             _vertex(
                 secondary_identities=[
-                    {"name": "dup", "fields": ["isin"]},
-                    {"name": "dup", "fields": ["org"]},
+                    {"name": "dup", "properties": ["isin"]},
+                    {"name": "dup", "properties": ["org"]},
                 ]
             )
 
@@ -126,14 +128,16 @@ class TestValidation:
             payload["hash_identity_properties"] = ["src"]
         vertex = Vertex.model_validate(payload)
         assert vertex.identity_mode == mode
-        assert vertex.secondary_identities[0].fields == ["isin"]
+        assert vertex.secondary_identities[0].properties == ["isin"]
 
 
 class TestSelectorResolution:
     def test_resolve_by_name(self) -> None:
         config = VertexConfig(
             vertices=[
-                _vertex(secondary_identities=[{"name": "by_isin", "fields": ["isin"]}])
+                _vertex(
+                    secondary_identities=[{"name": "by_isin", "properties": ["isin"]}]
+                )
             ]
         )
         assert config.match_properties("VertexA", "by_isin") == ["isin"]
@@ -158,7 +162,9 @@ class TestSelectorResolution:
     def test_unknown_selector_lists_what_is_declared(self) -> None:
         config = VertexConfig(
             vertices=[
-                _vertex(secondary_identities=[{"name": "by_isin", "fields": ["isin"]}])
+                _vertex(
+                    secondary_identities=[{"name": "by_isin", "properties": ["isin"]}]
+                )
             ]
         )
         with pytest.raises(ValueError, match="by_isin"):
@@ -173,25 +179,27 @@ class TestSelectorResolution:
     def test_db_aware_wrapper_resolves_the_same(self) -> None:
         config = VertexConfig(
             vertices=[
-                _vertex(secondary_identities=[{"name": "by_isin", "fields": ["isin"]}])
+                _vertex(
+                    secondary_identities=[{"name": "by_isin", "properties": ["isin"]}]
+                )
             ]
         )
         db_aware = VertexConfigDBAware(config, DatabaseProfile(db_flavor=DBType.NEO4J))
         assert db_aware.match_properties("VertexA", "by_isin") == ["isin"]
         assert db_aware.match_properties("VertexA", None) == ["IdA"]
-        assert db_aware.secondary_identities("VertexA")[0].fields == ["isin"]
+        assert db_aware.secondary_identities("VertexA")[0].properties == ["isin"]
 
 
 class TestRoundTrip:
     def test_survives_model_dump_and_reload(self) -> None:
         vertex = _vertex(
             secondary_identities=[
-                {"name": "by_isin", "fields": ["isin"]},
+                {"name": "by_isin", "properties": ["isin"]},
                 ["org", "code"],
             ]
         )
         reloaded = Vertex.model_validate(vertex.model_dump())
-        assert [e.fields for e in reloaded.secondary_identities] == [
+        assert [e.properties for e in reloaded.secondary_identities] == [
             ["isin"],
             ["org", "code"],
         ]

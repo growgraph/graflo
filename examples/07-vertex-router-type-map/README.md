@@ -130,15 +130,15 @@ apart when both are persons, as in `COLLEAGUE_OF`. These vertices carry only an
 ### 4. Take the edge type from the row
 
 ```yaml
-    -   edge:
-            source_role: source
-            target_role: target
-            relation_field: relation
-            relation_map:
-                EMPLOYED_BY: employed_by
-                COLLEAGUE_OF: colleague_of
-                OWNS: owns
-                FUNDS: funds
+-   edge:
+        source_role: source
+        target_role: target
+        relation_field: relation
+        relation_map:
+            EMPLOYED_BY: employed_by
+            COLLEAGUE_OF: colleague_of
+            OWNS: owns
+            FUNDS: funds
 ```
 
 The `edge` step connects the two roles. `relation_field` takes the relation from

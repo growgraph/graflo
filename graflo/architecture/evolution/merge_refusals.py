@@ -23,7 +23,7 @@ from graflo.onto import DBType
 from .canonical import ClusterResolution, SideMaps
 from .db_profile import _merge_declared_scalar
 from .equivalence import Cluster, ClusterIndex, Side, subject
-from .merge_core import is_positional_secondary_name
+from .merge_core import is_positional_secondary_name, synthetic_key_fields
 from .merge_errors import MergeIdentityError
 from .naming_graph import key_space_name_problem
 from .ops import MergeManifestsOp, VertexEquivalence
@@ -39,8 +39,9 @@ def _member_state(
     dict[tuple[Side, str], set[str]],
 ]:
     """Per-member canonical-name identity key (or ``None`` if not a plain
-    natural key) and canonical-name property set, captured **before** the
-    per-side property-rename / merge ops run.
+    natural key) and the canonical names of the properties its records carry
+    (its synthetic key fields excluded), captured **before** the per-side
+    property-rename / merge ops run.
 
     A plain natural key is the only identity mode this module has to
     reconcile across members on its own: ``blank`` / ``assigned`` /
@@ -56,7 +57,10 @@ def _member_state(
             continue  # a naming problem the resolution reports
         vertex = vertex_config[member]
         rename = property_rename.get(member, {})
-        names[(side, member)] = {rename.get(f, f) for f in vertex.property_names}
+        synthetic = synthetic_key_fields(vertex)
+        names[(side, member)] = {
+            rename.get(f, f) for f in vertex.property_names if f not in synthetic
+        }
         if (
             vertex.blank
             or vertex.assigned
@@ -189,7 +193,7 @@ def plan_demoted_key_names(
                             subjects=(subject("merged", into),),
                         )
                     )
-            entry = SecondaryIdentity(name=name, fields=list(fields))
+            entry = SecondaryIdentity(name=name, properties=list(fields))
             by_fields[frozenset(fields)] = name
             additions.append(entry)
         names[(side, member)] = by_fields[frozenset(fields)]
@@ -228,7 +232,7 @@ def _demoted_key_plans(
                     continue
                 rename = renames.get(member, {})
                 declared.extend(
-                    (entry.name, tuple(rename.get(f, f) for f in entry.fields))
+                    (entry.name, tuple(rename.get(f, f) for f in entry.properties))
                     for entry in vertex_config[member].secondary_identities
                 )
         if members:

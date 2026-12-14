@@ -45,7 +45,7 @@ WORK = {
     "name": "Work",
     "properties": ["id", "doi", "title"],
     "identity": ["id"],
-    "secondary_identities": [{"name": "by_doi", "fields": ["doi"]}],
+    "secondary_identities": [{"name": "by_doi", "properties": ["doi"]}],
 }
 AUTHOR = {"name": "Author", "properties": ["id", "name"], "identity": ["id"]}
 INSTITUTION = {"name": "Institution", "properties": ["ror"], "identity": ["ror"]}

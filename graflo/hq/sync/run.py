@@ -4,7 +4,8 @@ The input is staged, folded and grouped exactly as a bulk load's (see
 :mod:`graflo.hq.bulk.run` and :mod:`graflo.hq.sync.group`), so a sync of a
 release writes what a bulk load of it would. Vertices come first, key-only for
 the owned types, so an owned edge finds both endpoints whichever chunk writes
-it. Every chunk is recorded in the run ledger; a stopped run resumes.
+it; child vertices are written only with their owner. Every chunk is recorded
+in the run ledger; a stopped run resumes.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from graflo.connections.onto import DBConfig
 from graflo.db.bulk import BulkVertexChunk
 from graflo.db.conn import ConnectionCapability
 from graflo.db.manager import ConnectionManager
-from graflo.db.sync import SyncEdgeType, SyncOwner, SyncOwnerChunk
+from graflo.db.sync import SyncChildType, SyncEdgeType, SyncOwner, SyncOwnerChunk
 from graflo.hq.bulk.encode import read_rows
 from graflo.hq.bulk.fold import FoldCounts, RunCounts, folded_path
 from graflo.hq.bulk.ledger import Phase, RunLedger
@@ -55,7 +56,7 @@ def check_key_only(
 
     Such a type is only ever created by a sync run, never updated, so a
     property on it would go stale. Identity and reserved properties are its key and
-    its stamp, and may be set.
+    its stamp, and may be set. *owned* holds the owned types and their children.
 
     Raises:
         SyncKeyOnlyError: Naming each type and the fields found.
@@ -109,8 +110,13 @@ def write_sync(
     ctx = WriteContext.for_flavor(schema, conn_conf.connection_type)
     target_schema = physical_schema(schema, conn_conf.connection_type)
     owner_types = {run.owner for run in owner_runs}
+    children = {child for run in owner_runs for child in run.children}
     edge_types = {
         run.owner: _edge_types(schema, ctx, run.owner, owned) for run in owner_runs
+    }
+    child_types = {
+        run.owner: _child_types(ctx, run, edge_types[run.owner], owned)
+        for run in owner_runs
     }
     with ConnectionManager(connection_config=conn_conf) as db:
         db.sync_begin(
@@ -132,7 +138,7 @@ def write_sync(
             (
                 c
                 for run in counts.runs
-                if run.type.kind == "vertex"
+                if run.type.kind == "vertex" and str(run.type.name) not in children
                 for c in _ensure_chunks(ctx, staging_dir, run, owner_types, cfg)
             ),
             lambda chunk: conns.get().sync_ensure_vertices(target_schema, chunk),
@@ -144,7 +150,13 @@ def write_sync(
                 c
                 for run in owner_runs
                 for c in _owner_chunks(
-                    schema, ctx, staging_dir, run, edge_types[run.owner], cfg
+                    schema,
+                    ctx,
+                    staging_dir,
+                    run,
+                    edge_types[run.owner],
+                    child_types[run.owner],
+                    cfg,
                 )
             ),
             lambda chunk: owners(chunk, chunk.chunk_id.split(":")[1]),
@@ -190,6 +202,7 @@ def _edge_types(
                     match_keys_target=list(stored.match_keys_target),
                     side=how.side,
                     owner_property=prop,
+                    with_children=how.child is not None or how.via is not None,
                 ),
             )
         )
@@ -234,6 +247,7 @@ def _owner_chunks(
     staging_dir: Path,
     run: OwnerRun,
     edge_types: list[tuple[EdgeId, SyncEdgeType]],
+    child_types: list[SyncChildType],
     cfg: BulkConfig,
 ) -> Iterator[_Chunk]:
     """Chunks of *run*'s owners, ids ``owners:<owner>:<slot>:<index>``."""
@@ -266,16 +280,56 @@ def _owner_chunks(
                 ).docs
                 for (i, _), triple in zip(items, projected, strict=True):
                     owned[i][t].append(tuple(triple))
+            children: list[list[list[dict[str, Any]]]] = [
+                [[] for _ in run.children] for _ in rows
+            ]
+            for c, child in enumerate(run.children):
+                of_child = [
+                    (i, entry["doc"])
+                    for i, row in enumerate(rows)
+                    for entry in row["children"]
+                    if entry["type"] == child
+                ]
+                docs = project_vertices(ctx, child, [doc for _, doc in of_child]).docs
+                for (i, _), doc in zip(of_child, docs, strict=True):
+                    children[i][c].append(doc)
             return SyncOwnerChunk(
                 chunk_id=chunk_id,
                 class_name=stored.class_name,
                 match_keys=stored.match_keys,
                 hash_field=hash_field,
                 edge_types=[t for _, t in edge_types],
+                child_types=child_types,
                 owners=[
-                    SyncOwner(doc=doc, edges=owned[i])
+                    SyncOwner(doc=doc, edges=owned[i], children=children[i])
                     for i, doc in enumerate(stored.docs)
                 ],
             )
 
         yield chunk_id, build
+
+
+def _child_types(
+    ctx: WriteContext,
+    run: OwnerRun,
+    edge_types: list[tuple[EdgeId, SyncEdgeType]],
+    owned: Mapping[EdgeId, OwnedEdge],
+) -> list[SyncChildType]:
+    """Each child type of *run*, as stored, with the index of the edge it is owned through."""
+    out: list[SyncChildType] = []
+    for child in run.children:
+        via = next(
+            i
+            for i, (edge_id, _) in enumerate(edge_types)
+            if owned[edge_id].via is not None
+            and edge_id[0 if owned[edge_id].via == "source" else 1] == child
+        )
+        stored = project_vertices(ctx, child, [])
+        out.append(
+            SyncChildType(
+                class_name=stored.class_name,
+                match_keys=list(stored.match_keys),
+                via=via,
+            )
+        )
+    return out

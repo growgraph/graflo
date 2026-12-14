@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from graflo.architecture.contract.manifest import GraphManifest
 from graflo.connections.onto import DBConfig
 from graflo.data_source.factory import DataSourceFactory
 from graflo.data_source.registry import DataSourceRegistry
@@ -36,7 +37,12 @@ Release = dict[str, list[dict[str, Any]]]
 CHANGED = {"Work": 3, "Author": 1}
 
 
-def ingest(conf: DBConfig, release: Release, params: IngestionParams) -> None:
+def ingest(
+    conf: DBConfig,
+    release: Release,
+    params: IngestionParams,
+    manifest: GraphManifest | None = None,
+) -> None:
     registry = DataSourceRegistry()
     for resource, rows in release.items():
         registry.register(
@@ -44,15 +50,17 @@ def ingest(conf: DBConfig, release: Release, params: IngestionParams) -> None:
             resource_name=resource,
         )
     engine = GraphEngine(target_db_flavor=conf.connection_type)
-    manifest = _manifest()
+    manifest = manifest or _manifest()
     if params.mode == "upsert":
         engine.define_schema(manifest, conf)
     engine.ingest(manifest, conf, params, data_source_registry=registry)
 
 
-def export(conf: DBConfig) -> dict[str, list[str]]:
+def export(
+    conf: DBConfig, manifest: GraphManifest | None = None
+) -> dict[str, list[str]]:
     """Every vertex and edge *conf* holds, as sorted canonical JSON."""
-    schema = _manifest().require_schema()
+    schema = (manifest or _manifest()).require_schema()
     ctx = WriteContext.for_flavor(schema, conf.connection_type)
     vc = ctx.db_aware.vertex_config
     out: dict[str, list[str]] = {}

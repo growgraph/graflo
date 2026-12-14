@@ -1,0 +1,16 @@
+*Machine*: key `serial_number`
+
+| property | identity |
+| --- | --- |
+| `serial_number` | key |
+| `name` |  |
+| `firmware` |  |
+
+*Machine*, one row per record; rows with the same `serial_number` are one vertex
+
+| record | `serial_number` | `name` | `firmware` |
+| --- | --- | --- | --- |
+| *assets* #1 | SN-100 | Press 1 | · |
+| *devices* #1 | SN-100 | · | 4.2 |
+| *assets* #2 | SN-200 | Lathe 2 | · |
+| *devices* #2 | SN-300 | · | 4.0 |

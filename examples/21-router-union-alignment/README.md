@@ -107,31 +107,31 @@ In [`artifacts/manifest_union.yaml`](artifacts/manifest_union.yaml) the
 the key:
 
 ```yaml
-- vertex_router:
-    type_field: type
-    type_map:
-      machine: Machine
-      line: ProductionLine
-      Machine: Machine
-      ProductionLine: ProductionLine
-    vertex_from_map:
-      Machine:
-        maintenance__asset_id: asset_id
-    type_map_only: true
-- transform:
-    call:
-      module: graflo.util.transform
-      foo: normalized_key
-      params: {}
-      output:
-      - match_key
-      input:
-      - serial_number
-    when:
-      field: type
-      in:
-      - Machine
-      - machine
+-   vertex_router:
+        type_field: type
+        type_map:
+            machine: Machine
+            line: ProductionLine
+            Machine: Machine
+            ProductionLine: ProductionLine
+        vertex_from_map:
+            Machine:
+                maintenance__asset_id: asset_id
+        type_map_only: true
+-   transform:
+        call:
+            module: graflo.util.transform
+            foo: normalized_key
+            params: {}
+            output:
+            -   match_key
+            input:
+            -   serial_number
+        when:
+            field: type
+            in:
+            -   Machine
+            -   machine
 ```
 
 The router is not split. GraFlo adds the type names themselves to `type_map`

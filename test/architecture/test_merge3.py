@@ -1005,7 +1005,7 @@ def test_a_resolution_takes_the_place_of_the_ops_it_replaces() -> None:
             vertex["secondary_identities"] = secondary
         return _manifest([vertex])
 
-    demoted = [{"name": "secondary_1", "fields": ["id"]}]
+    demoted = [{"name": "secondary_1", "properties": ["id"]}]
     base = keyed(["id"])
     left = keyed(["ssn"], demoted)
     right = keyed(["email"], demoted)
@@ -1022,7 +1022,7 @@ def test_a_resolution_takes_the_place_of_the_ops_it_replaces() -> None:
 
     vertex = _core(merged).vertex_config.vertices[0]
     assert vertex.identity == ["ssn"]
-    assert [s.fields for s in vertex.secondary_identities] == [["id"]]
+    assert [s.properties for s in vertex.secondary_identities] == [["id"]]
 
 
 def test_a_replayed_resolution_is_reported_as_replayed_not_unused() -> None:

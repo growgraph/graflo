@@ -8,6 +8,7 @@ from __future__ import annotations
 from graflo.connections.onto import Neo4jConfig
 from graflo.db.manager import ConnectionManager
 from graflo.db.neo4j.conn import Neo4jConnection
+from test.sync.children import assert_children_are_replaced
 from test.sync.live import (
     assert_sync_after_upsert_rewrites_every_owner,
     assert_update_equals_rebuild,
@@ -29,3 +30,7 @@ def test_update_equals_rebuild_and_a_second_sync_writes_nothing(
 
 def test_a_sync_onto_an_upserted_graph_rewrites_it_to_b(tmp_path) -> None:
     assert_sync_after_upsert_rewrites_every_owner(_fresh, tmp_path)
+
+
+def test_a_sync_replaces_a_changed_records_children(tmp_path, monkeypatch) -> None:
+    assert_children_are_replaced(_fresh, tmp_path, Neo4jConnection, monkeypatch)

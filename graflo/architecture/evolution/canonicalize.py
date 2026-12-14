@@ -54,7 +54,7 @@ from typing import Any
 #: hashes. Bump it whenever :data:`LIST_ORDER` or the sort rule changes, a
 #: contract field's default does (the hashed payload leaves defaults out), or
 #: normalization declares something it did not before.
-CANON_VERSION: str = "graflo/canon@8"
+CANON_VERSION: str = "graflo/canon@9"
 
 
 class ListOrder(str, Enum):
@@ -104,14 +104,14 @@ LIST_ORDER: dict[tuple[str, str], ListOrder] = {
     # object `{field: value}` hashed with sorted keys, so these name a set of
     # digest inputs. `when_all_present` is a presence test over a set.
     ("Vertex", "hash_identity_properties"): SORTED,
-    ("IdentityBranch", "fields"): SORTED,
+    ("IdentityBranch", "properties"): SORTED,
     ("IdentityBranch", "when_all_present"): SORTED,
-    # First branch whose fields are all present wins: this is a precedence
+    # First branch whose properties are all present wins: this is a precedence
     # chain, and the ontology records it with an explicit `gf:artifactIndex`.
     ("IdentityFunnel", "branches"): PRESERVED,
     # A composite lookup key: order decides the key tuple and the index column
     # order, exactly as for `Vertex.identity`.
-    ("SecondaryIdentity", "fields"): PRESERVED,
+    ("SecondaryIdentity", "properties"): PRESERVED,
     # ── Indexes and physical profile ────────────────────────────────────────
     # Compound-index column order is significant to every backend that has one.
     ("Index", "fields"): PRESERVED,
@@ -173,6 +173,8 @@ LIST_ORDER: dict[tuple[str, str], ListOrder] = {
     ("ResourceExtraWeightEntry", "vertex_weights"): SORTED,
     # Owned edges: a set; each names its edge and owner, so order says nothing.
     ("ResourceSync", "edges"): SORTED,
+    # Owned child types: a set, each named by its type.
+    ("ResourceSync", "vertices"): SORTED,
     # Vertex fields copied onto an edge under their own names: a set.
     ("Weight", "fields"): SORTED,
     # A transform's argument binding: these name the doc fields fed to a

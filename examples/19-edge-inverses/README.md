@@ -160,11 +160,11 @@ Each change fixes one finding. The third one sets a flag on the registry's edge
 step in [`artifacts/manifest_repaired.yaml`](artifacts/manifest_repaired.yaml):
 
 ```yaml
-- edge:
-    from: person
-    to: institution
-    relation: employed_by
-    emit_inverse: true
+-   edge:
+        from: person
+        to: institution
+        relation: employed_by
+        emit_inverse: true
 ```
 
 `emit_inverse: true` makes the step also write the declared inverse of every

@@ -80,7 +80,7 @@ def _shaped(
                             "properties": ["tenant", "id", "name", "born", "code"],
                             "identity": ["tenant", "id"],
                             "secondary_identities": [
-                                {"name": "by_name", "fields": ["name", "born"]}
+                                {"name": "by_name", "properties": ["name", "born"]}
                             ],
                         }
                     ]

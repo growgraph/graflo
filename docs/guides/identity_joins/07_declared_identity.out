@@ -1,0 +1,22 @@
+*Machine*: key `serial_number`
+
+| property | identity |
+| --- | --- |
+| `maintenance__asset_id` | lookup `maintenance` |
+| `serial_number` | key |
+| `sensors__device_id` | lookup `sensors` |
+
+*Machine*, one row per record; rows with the same `serial_number` are one vertex
+
+| record | `serial_number` | `maintenance__asset_id` | `sensors__device_id` |
+| --- | --- | --- | --- |
+| *assets* #1 | SN-100 | A1 | · |
+| *devices* #1 | SN-100 | · | D7 |
+| *assets* #2 | SN-200 | A2 | · |
+| *devices* #2 | SN-300 | · | D9 |
+
+*WorkOrder* → *Machine*, edge `targets`: each record's *Machine* is found by `maintenance__asset_id` among those already written
+
+| record | *WorkOrder* `work_order_id` | *Machine* `maintenance__asset_id` |
+| --- | --- | --- |
+| *work_orders* #1 | WO-7 | A1 |

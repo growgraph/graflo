@@ -39,9 +39,9 @@ The Python class you call to act on a manifest: it defines the schema in a datab
 A node of the graph. A vertex type, declared under `vertex_config.vertices`, describes many vertices: its name, its properties and its identity.
 
 ```yaml
-- name: machine
-  properties: [serial_number, model]
-  identity: [serial_number]
+-   name: machine
+    properties: [serial_number, model]
+    identity: [serial_number]
 ```
 
 See [Core components](architecture/core_components.md).
@@ -51,9 +51,9 @@ See [Core components](architecture/core_components.md).
 A link between two vertices. An edge type, declared under `edge_config.edges`, names a source and a target vertex type and optionally a relation, and it is directed unless it sets `directed: false`.
 
 ```yaml
-- source: work_order
-  target: machine
-  relation: targets
+-   source: work_order
+    target: machine
+    relation: targets
 ```
 
 See [Core components](architecture/core_components.md).
@@ -92,9 +92,9 @@ An ordered list of branches, each naming properties that identify a record; the 
 
 ```yaml
 identity_funnel:
-  branches:
-    - {id: serial, fields: [serial_number]}
-    - {id: tag, fields: [plant_code, asset_tag]}
+    branches:
+    -   {id: serial, properties: [serial_number]}
+    -   {id: tag, properties: [plant_code, asset_tag]}
 ```
 
 See [Vertex identity](schema/vertex_identity.md).
@@ -109,9 +109,9 @@ A second relation name for reading an edge type from its target, such as `has_wo
 
 ```yaml
 edge_config:
-  inverses:
-    - {relation: targets, inverse: has_work_order}
-  symmetric: [adjacent_to]
+    inverses:
+    -   {relation: targets, inverse: has_work_order}
+    symmetric: [adjacent_to]
 ```
 
 See [Manifest evolution](schema/manifest_evolution.md#inverse-relations-in-detail).
@@ -143,11 +143,11 @@ One item a connector yields: a CSV row, a JSON object, an element of an API resp
 The recipe that turns one kind of record into vertices and edges: a `name` and a pipeline of steps. Which files, tables or topics feed it is set in the bindings, and the class is `ResourceConfig`.
 
 ```yaml
-- name: work_orders
-  pipeline:
-    - vertex: work_order
-    - vertex: machine
-    - edge: {from: work_order, to: machine, relation: targets}
+-   name: work_orders
+    pipeline:
+    -   vertex: work_order
+    -   vertex: machine
+    -   edge: {from: work_order, to: machine, relation: targets}
 ```
 
 See [Core components](architecture/core_components.md).
@@ -181,9 +181,9 @@ A step that runs a nested pipeline on one part of the record: the value under `k
 A step that reads the vertex type from a field of the record, for a table that holds several kinds of things. `type_field` names the field and `type_map` translates its values; a value with no entry is used as the type name unless `type_map_only: true`. `vertex_types` limits the types it may produce.
 
 ```yaml
-- vertex_router:
-    type_field: kind
-    type_map: {M: machine, S: sensor}
+-   vertex_router:
+        type_field: kind
+        type_map: {M: machine, S: sensor}
 ```
 
 See [Core components](architecture/core_components.md).
@@ -198,10 +198,10 @@ A name on a vertex step or a vertex router that lets one record yield several ve
 
 ```yaml
 - {vertex: machine, role: self}
-- vertex: machine
-  role: feeder
-  from: {serial_number: feeder_serial}
-- edge: {source_role: feeder, target_role: self, relation: feeds}
+-   vertex: machine
+    role: feeder
+    from: {serial_number: feeder_serial}
+-   edge: {source_role: feeder, target_role: self, relation: feeds}
 ```
 
 See [the vertex roles example (06)](../examples/vertex-roles-edge-links/index.md).
@@ -229,10 +229,10 @@ A gzip JSON Lines file, set with `IngestionParams(doc_error_sink_path=...)`, tha
 An entry of `bindings.connectors` that says where a resource's records come from: a file connector (`regex`, `sub_path`), a table connector (`table_name`), a SPARQL connector (`rdf_class`), an API connector (`path`) or a Kafka connector (`topics`). GraFlo tells the kind from its fields, and a connector holds no credentials.
 
 ```yaml
-- name: work_orders
-  regex: "^work_orders.*\\.csv$"
-  sub_path: data
-  resource_name: work_orders
+-   name: work_orders
+    regex: "^work_orders.*\\.csv$"
+    sub_path: data
+    resource_name: work_orders
 ```
 
 See [Creating a manifest](../getting_started/creating_manifest.md).
@@ -247,7 +247,7 @@ A label in the bindings, the `conn_proxy` key, that stands for a connection whos
 
 ```yaml
 connector_connection:
-  - {connector: work_orders, conn_proxy: plant_db}
+-   {connector: work_orders, conn_proxy: plant_db}
 ```
 
 See [the connection proxy example (11)](../examples/connection-proxy/index.md).
@@ -279,10 +279,10 @@ One typed change to a manifest, such as `rename_vertices` or `add_edges`, writte
 An ordered list of ops that turns one manifest into another. `apply_evolution` applies it, `invert_ops` computes the ops that undo it where that is possible, and a commit records it.
 
 ```yaml
-- op: rename_vertices
-  renames: {Asset: Machine}
-- op: add_vertex_properties
-  additions: {Machine: [{name: commissioned_on, type: DATETIME}]}
+-   op: rename_vertices
+    renames: {Asset: Machine}
+-   op: add_vertex_properties
+    additions: {Machine: [{name: commissioned_on, type: DATETIME}]}
 ```
 
 See [Manifest evolution](schema/manifest_evolution.md#what-an-operation-is).
