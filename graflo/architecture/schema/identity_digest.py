@@ -103,7 +103,7 @@ def compute_funnel_identity(
         ):
             continue
         payload: dict[str, Any] = {
-            field: _payload_value(doc, field) for field in branch.fields
+            field: _payload_value(doc, field) for field in branch.properties
         }
         if funnel.include_branch_id:
             payload[BRANCH_PAYLOAD_KEY] = branch.id

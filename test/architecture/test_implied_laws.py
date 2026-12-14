@@ -88,7 +88,7 @@ SECONDARY_INDEX_MERGED = (
                 "person",
                 "name",
                 "email",
-                secondary_identities=[{"name": "email_key", "fields": ["email"]}],
+                secondary_identities=[{"name": "email_key", "properties": ["email"]}],
             ),
             _type("company"),
         ]

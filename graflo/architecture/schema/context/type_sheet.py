@@ -96,7 +96,7 @@ def _vertex_lines(vertex: Vertex) -> list[str]:
             _synonyms(vertex.semantics),
             f"id: {identity_label(vertex)}",
             *(
-                f"alt id: {', '.join(secondary.fields)}"
+                f"alt id: {', '.join(secondary.properties)}"
                 for secondary in vertex.secondary_identities
             ),
         ]

@@ -31,7 +31,7 @@ def vertex_config() -> VertexConfig:
                     "properties": ["sid", "isin", "org", "local_code"],
                     "identity": ["sid"],
                     "secondary_identities": [
-                        {"name": "by_isin", "fields": ["isin"]},
+                        {"name": "by_isin", "properties": ["isin"]},
                         ["org", "local_code"],
                     ],
                 }
@@ -41,7 +41,7 @@ def vertex_config() -> VertexConfig:
                     "name": "issuer",
                     "properties": ["iid", "lei"],
                     "identity": ["iid"],
-                    "secondary_identities": [{"name": "by_lei", "fields": ["lei"]}],
+                    "secondary_identities": [{"name": "by_lei", "properties": ["lei"]}],
                 }
             ),
         ]

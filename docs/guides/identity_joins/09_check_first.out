@@ -1,0 +1,7 @@
+`preview_merge`, one row per finding
+
+| declarations | `kind` | `message` |
+| --- | --- | --- |
+| no key declared | `identity-disagreement` | merged vertex 'Machine' has members that disagree on identity (left:Asset=['asset_id']; right:Device=['device_id']) and nothing resolves it |
+| a funnel over the members' own keys | `identity-collision` | merge_manifests: merged vertex 'Machine' is keyed on a funnel whose digest is stored in `id`, but right:Device declares a property `id`, whose values the digest would replace. Rename the property with a PropertyEquivalence, or store the digest in another field with `digest_property` on the VertexEquivalence. |
+| the same funnel, its digest stored elsewhere | none |  |

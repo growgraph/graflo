@@ -130,7 +130,7 @@ class TestDerivedIndexes:
     ) -> None:
         keyed = {
             **PARTY,
-            "secondary_identities": [{"name": "by_name", "fields": ["name"]}],
+            "secondary_identities": [{"name": "by_name", "properties": ["name"]}],
         }
         base, target = _manifest([keyed]), _manifest([PARTY])
 
@@ -360,7 +360,9 @@ def _type(name: str, *fields: str, **extra: Any) -> dict[str, Any]:
 
 
 EMAIL_KEYED = _type(
-    "person", "email", secondary_identities=[{"name": "email_key", "fields": ["email"]}]
+    "person",
+    "email",
+    secondary_identities=[{"name": "email_key", "properties": ["email"]}],
 )
 SELF_EMPLOYS = {"source": "person", "target": "person", "relation": "employs"}
 WEIGHTED = {**SELF_EMPLOYS, "properties": ["weight"]}

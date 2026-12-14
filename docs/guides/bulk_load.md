@@ -95,7 +95,7 @@ An optional `bulk` section on the database config sets how the load runs:
 
 ```yaml
 bulk:
-  chunk_size: 50000    # rows per chunk: the unit written and resumed
-  parallelism: 4       # chunks written at once
-  memory_limit: 8GB    # memory the fold uses before spilling to the staging directory
+    chunk_size: 50000  # rows per chunk: the unit written and resumed
+    parallelism: 4     # chunks written at once
+    memory_limit: 8GB  # memory the fold uses before spilling to the staging directory
 ```

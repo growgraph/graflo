@@ -657,8 +657,8 @@ def _pump_schema(flavor: str = "neo4j") -> Schema:
                             "properties": ["id", "serial", "site", "tag", "owner"],
                             "identity": ["id"],
                             "secondary_identities": [
-                                {"name": "by_serial", "fields": ["serial"]},
-                                {"name": "by_site_tag", "fields": ["site", "tag"]},
+                                {"name": "by_serial", "properties": ["serial"]},
+                                {"name": "by_site_tag", "properties": ["site", "tag"]},
                             ],
                         },
                         {
@@ -666,7 +666,7 @@ def _pump_schema(flavor: str = "neo4j") -> Schema:
                             "properties": ["name", "serial", "owner"],
                             "hash_identity_properties": ["name"],
                             "secondary_identities": [
-                                {"name": "by_serial", "fields": ["serial"]}
+                                {"name": "by_serial", "properties": ["serial"]}
                             ],
                         },
                     ]
@@ -1040,7 +1040,7 @@ def _located_schema() -> Schema:
                             "properties": ["id", "serial"],
                             "identity": ["id"],
                             "secondary_identities": [
-                                {"name": "by_serial", "fields": ["serial"]}
+                                {"name": "by_serial", "properties": ["serial"]}
                             ],
                         },
                         {"name": "site", "properties": ["id"], "identity": ["id"]},
@@ -1136,7 +1136,7 @@ def test_attached_records_are_resolved_and_written_under_stored_names(monkeypatc
                             "properties": ["from", "type", "name"],
                             "identity": ["from"],
                             "secondary_identities": [
-                                {"name": "by_type", "fields": ["type"]}
+                                {"name": "by_type", "properties": ["type"]}
                             ],
                         }
                     ]

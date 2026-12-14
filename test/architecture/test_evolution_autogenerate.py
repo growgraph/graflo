@@ -134,8 +134,8 @@ class TestReplayInvariant:
             "properties": ["name", "email"],
             "identity_funnel": {
                 "branches": [
-                    {"id": "email", "fields": ["email"]},
-                    {"id": "weak", "fields": ["name"]},
+                    {"id": "email", "properties": ["email"]},
+                    {"id": "weak", "properties": ["name"]},
                 ]
             },
         }

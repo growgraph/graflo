@@ -301,10 +301,10 @@ _FUNNEL: dict[str, typing.Any] = {
     "properties": ["email", "phone", "name"],
     "identity_funnel": {
         "branches": [
-            {"id": "contact", "fields": ["email", "phone"]},
+            {"id": "contact", "properties": ["email", "phone"]},
             {
                 "id": "named",
-                "fields": ["name", "phone"],
+                "properties": ["name", "phone"],
                 "when_all_present": ["phone", "name"],
             },
         ]
@@ -317,7 +317,7 @@ def _reversed_digest_inputs(vertex: dict) -> dict:
     if "hash_identity_properties" in vertex:
         vertex["hash_identity_properties"].reverse()
     for branch in vertex.get("identity_funnel", {}).get("branches", []):
-        branch["fields"].reverse()
+        branch["properties"].reverse()
         if "when_all_present" in branch:
             branch["when_all_present"].reverse()
     return vertex

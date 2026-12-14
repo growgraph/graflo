@@ -665,8 +665,8 @@ def _long_secondaries_schema() -> Schema:
                             "properties": ["id", f"{prefix}__x_id", f"{prefix}__y_id"],
                             "identity": ["id"],
                             "secondary_identities": [
-                                {"name": "x", "fields": [f"{prefix}__x_id"]},
-                                {"name": "y", "fields": [f"{prefix}__y_id"]},
+                                {"name": "x", "properties": [f"{prefix}__x_id"]},
+                                {"name": "y", "properties": [f"{prefix}__y_id"]},
                             ],
                         }
                     ]

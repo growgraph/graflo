@@ -134,8 +134,8 @@ A vertex's `subclass_of` lists its superclasses (`rdfs:subClassOf`, as `gf:subcl
 ```yaml
 vertices:
 -   {name: asset, identity: [id]}
--   {name: press, identity: [id], subclass_of: [{vertex: asset}]}
--   {name: controller, identity: [id], subclass_of: [{vertex: asset}]}
+-   {name: press, identity: [id], subclass_of: [vertex: asset]}
+-   {name: controller, identity: [id], subclass_of: [vertex: asset]}
 edges:
 -   {source: asset, target: asset, relation: depends_on}
 -   source: controller
@@ -167,9 +167,9 @@ These are reified, string-valued terms describing a manifest, not OWL axioms ove
 
 ```yaml
 properties:
-    - name: tags
-      type: LIST
-      item_type: STRING
+-   name: tags
+    type: LIST
+    item_type: STRING
 ```
 
 **Naming convention** (optional)

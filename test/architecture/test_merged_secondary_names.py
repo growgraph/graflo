@@ -32,7 +32,7 @@ def _member(name: str, secondaries: list[tuple[str | None, tuple[str, ...]]]) ->
             "properties": ["id", "serial", "tag"],
             "identity": ["id"],
             "secondary_identities": [
-                {"fields": list(fields), **({"name": n} if n else {})}
+                {"properties": list(fields), **({"name": n} if n else {})}
                 for n, fields in secondaries
             ],
         }
@@ -54,11 +54,11 @@ def test_the_plan_names_secondaries_as_the_merged_vertex_does(members) -> None:
         }
     )
     declared = [
-        (entry.name, tuple(entry.fields))
+        (entry.name, tuple(entry.properties))
         for vertex in vertices
         for entry in vertex.secondary_identities
     ]
 
     assert _merged_secondary_names(declared) == {
-        entry.name: tuple(entry.fields) for entry in merged.secondary_identities
+        entry.name: tuple(entry.properties) for entry in merged.secondary_identities
     }

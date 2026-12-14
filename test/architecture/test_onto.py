@@ -60,7 +60,9 @@ def test_actor_executor_results_carry_the_attached_rows_of_a_find_step():
                     "name": "author",
                     "properties": ["id", "orcid", "name"],
                     "identity": ["id"],
-                    "secondary_identities": [{"name": "by_orcid", "fields": ["orcid"]}],
+                    "secondary_identities": [
+                        {"name": "by_orcid", "properties": ["orcid"]}
+                    ],
                 }
             ]
         }

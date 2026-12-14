@@ -21,7 +21,11 @@ from suthing import Timer
 
 from graflo.architecture.contract.bindings import Bindings
 from graflo.architecture.contract.ingestion import IngestionModel
-from graflo.architecture.contract.ingestion.sync import owned_edges, owned_types
+from graflo.architecture.contract.ingestion.sync import (
+    owned_children,
+    owned_edges,
+    owned_types,
+)
 from graflo.architecture.graph_types import EncodingType, GraphContainer
 from graflo.architecture.schema import Schema
 from graflo.connections.bulk import BulkConfig
@@ -1068,7 +1072,11 @@ class Caster:
         counts = fold_staged(staging_dir, ledger, cfg, dense_ids=False)
         owner_runs = self._group(staging_dir, counts, ledger, allowed_resource_names)
         check_key_only(
-            self.schema, staging_dir, counts, {run.owner for run in owner_runs}
+            self.schema,
+            staging_dir,
+            counts,
+            {run.owner for run in owner_runs}
+            | {child for run in owner_runs for child in run.children},
         )
         write_sync(
             self.schema,
@@ -1196,10 +1204,13 @@ class Caster:
 
         if ledger.has(Phase.GROUPED):
             return grouped_owners(staging_dir)
-        fields = hash_fields(
-            self.schema, owned_types(self._in_scope(allowed_resource_names))
-        )
-        runs = group_owners(staging_dir, counts, fields)
+        in_scope = self._in_scope(allowed_resource_names)
+        fields = hash_fields(self.schema, owned_types(in_scope))
+        children = {
+            owner: [v.type for v in vertices]
+            for owner, vertices in owned_children(in_scope).items()
+        }
+        runs = group_owners(staging_dir, counts, fields, children)
         ledger.mark(Phase.GROUPED)
         return runs
 

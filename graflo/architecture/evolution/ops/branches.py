@@ -154,7 +154,7 @@ def identity_branches_funnel(branches: Sequence[IdentityBranchDecl]) -> Identity
     """The funnel *branches* declare, in declared order."""
     return IdentityFunnel(
         branches=[
-            IdentityBranch(id=branch_id(branch), fields=branch_fields(branch))
+            IdentityBranch(id=branch_id(branch), properties=branch_fields(branch))
             for branch in branches
         ]
     )

@@ -100,8 +100,8 @@ class TestTargetModes:
                 "mode": "funnel",
                 "funnel": {
                     "branches": [
-                        {"id": "uid", "fields": ["party_uid"]},
-                        {"id": "weak", "fields": ["name"]},
+                        {"id": "uid", "properties": ["party_uid"]},
+                        {"id": "weak", "properties": ["name"]},
                     ]
                 },
             },
@@ -122,7 +122,7 @@ class TestTargetModes:
                     "name": "party",
                     "properties": ["email", "party_uid"],
                     "identity_funnel": {
-                        "branches": [{"id": "email", "fields": ["email"]}]
+                        "branches": [{"id": "email", "properties": ["email"]}]
                     },
                 }
             ]
@@ -140,12 +140,12 @@ class TestTargetModes:
                 _manifest(),
                 to={
                     "mode": "funnel",
-                    "funnel": {"branches": [{"id": "a", "fields": ["nope"]}]},
+                    "funnel": {"branches": [{"id": "a", "properties": ["nope"]}]},
                 },
             )
 
     def test_replacing_a_funnel_with_the_same_funnel_is_a_noop(self):
-        funnel = {"branches": [{"id": "email", "fields": ["email"]}]}
+        funnel = {"branches": [{"id": "email", "properties": ["email"]}]}
         manifest = _manifest(
             [
                 {
@@ -186,7 +186,7 @@ class TestRetirePolicy:
 
         party = _vertex(out, "party")
         assert party.identity == ["party_uid"]
-        assert [(e.name, e.fields) for e in party.secondary_identities] == [
+        assert [(e.name, e.properties) for e in party.secondary_identities] == [
             ("retired_identity", ["legacy_id"])
         ]
 
@@ -255,7 +255,7 @@ class TestRetirePolicy:
                     "properties": ["legacy_id", "party_uid"],
                     "identity": ["legacy_id"],
                     "secondary_identities": [
-                        {"name": "by_uid", "fields": ["party_uid"]}
+                        {"name": "by_uid", "properties": ["party_uid"]}
                     ],
                 }
             ]
@@ -266,7 +266,7 @@ class TestRetirePolicy:
         party = _vertex(out, "party")
         # by_uid restated the new primary and is dropped by validation; the retired
         # legacy_id set is what remains.
-        assert [e.fields for e in party.secondary_identities] == [["legacy_id"]]
+        assert [e.properties for e in party.secondary_identities] == [["legacy_id"]]
 
     def test_demote_rejects_a_colliding_retire_as(self):
         manifest = _manifest(
@@ -275,7 +275,7 @@ class TestRetirePolicy:
                     "name": "party",
                     "properties": ["legacy_id", "party_uid", "lei"],
                     "identity": ["legacy_id"],
-                    "secondary_identities": [{"name": "by_lei", "fields": ["lei"]}],
+                    "secondary_identities": [{"name": "by_lei", "properties": ["lei"]}],
                 }
             ]
         )
@@ -299,7 +299,7 @@ class TestRetirePolicy:
                     "properties": ["legacy_id", "party_uid"],
                     "identity": ["legacy_id"],
                     "secondary_identities": [
-                        {"name": "by_uid", "fields": ["party_uid"]}
+                        {"name": "by_uid", "properties": ["party_uid"]}
                     ],
                 }
             ],
@@ -380,7 +380,7 @@ class TestEndpointCascade:
                     "name": "party",
                     "properties": ["legacy_id", "party_uid", "lei"],
                     "identity": ["legacy_id"],
-                    "secondary_identities": [{"name": "by_lei", "fields": ["lei"]}],
+                    "secondary_identities": [{"name": "by_lei", "properties": ["lei"]}],
                 },
                 {"name": "asset", "properties": ["id"], "identity": ["id"]},
             ],

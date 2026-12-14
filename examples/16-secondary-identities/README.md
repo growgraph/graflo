@@ -65,7 +65,7 @@ vertex that already exists.
     identity: [sid]
     secondary_identities:
     -   name: by_isin
-        fields: [isin]
+        properties: [isin]
 ```
 
 `issuer` declares `by_lei` over `lei` the same way.
@@ -171,7 +171,7 @@ An edge step can override the setting for itself with `on_ambiguous`.
 
 - [One vertex per thing across sources](../17-identity-funnel/README.md):
   records that carry different identifiers.
-- [Vertex identity](../../docs/concepts/schema/vertex_identity.md#a-source-that-knows-only-an-alternative-identifier):
+- [Vertex identity](../../docs/concepts/schema/vertex_identity.md#a-source-that-knows-only-another-identifier):
   secondary identities and the ambiguity policies in detail.
 - [Backend indexes](../../docs/concepts/schema/backend_indexes.md): the index
   that each secondary identity gets in the database.

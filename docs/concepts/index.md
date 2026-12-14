@@ -25,26 +25,26 @@ A complete manifest for one CSV file of machines:
 
 ```yaml
 schema:
-  metadata:
-    name: plant
-  graph:
-    vertex_config:
-      vertices:
-        - name: machine
-          properties: [serial, model]
-          identity: [serial]
-    edge_config:
-      edges: []
+    metadata:
+        name: plant
+    graph:
+        vertex_config:
+            vertices:
+            -   name: machine
+                properties: [serial, model]
+                identity: [serial]
+        edge_config:
+            edges: []
 ingestion_model:
-  resources:
-    - name: machines
-      pipeline:
-        - vertex: machine
+    resources:
+    -   name: machines
+        pipeline:
+        -   vertex: machine
 bindings:
-  connectors:
-    - regex: "^machines\\.csv$"
-      sub_path: data
-      resource_name: machines
+    connectors:
+    -   regex: "^machines\\.csv$"
+        sub_path: data
+        resource_name: machines
 ```
 
 The manifest names no database and holds no credentials. You choose the

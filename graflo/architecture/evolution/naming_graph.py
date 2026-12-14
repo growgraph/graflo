@@ -2227,10 +2227,10 @@ class _Naming:
         if funnel is None:
             return tuple(vertex.identity)
         if len(funnel.branches) == 1:
-            return tuple(funnel.branches[0].fields)
+            return tuple(funnel.branches[0].properties)
         declared = {frozenset(branch_fields(branch)) for branch in identity}
         if fallback or all(
-            frozenset(renames.get(f, f) for f in branch.fields) in declared
+            frozenset(renames.get(f, f) for f in branch.properties) in declared
             for branch in funnel.branches
         ):
             return None
@@ -2353,7 +2353,7 @@ class _Naming:
         if funnel is None or vertex.blank or vertex.assigned:
             return []
         return [
-            tuple(renames.get(f, f) for f in branch.fields)
+            tuple(renames.get(f, f) for f in branch.properties)
             for branch in funnel.branches
         ]
 

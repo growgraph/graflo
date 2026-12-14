@@ -19,7 +19,7 @@ def _vertex(**payload) -> Vertex:
 ROOM = _vertex(
     properties=["building", "number", "code"],
     identity=["building", "number"],
-    secondary_identities=[{"name": "by_code", "fields": ["code"]}],
+    secondary_identities=[{"name": "by_code", "properties": ["code"]}],
 )
 TAG = _vertex(
     properties=["label", "group"], hash_identity_properties=["label", "group"]
@@ -28,8 +28,8 @@ PARTY = _vertex(
     properties=["email", "phone", "country"],
     identity_funnel={
         "branches": [
-            {"id": "email", "fields": ["email"]},
-            {"id": "phone", "fields": ["phone", "country"]},
+            {"id": "email", "properties": ["email"]},
+            {"id": "phone", "properties": ["phone", "country"]},
         ]
     },
 )
@@ -37,7 +37,7 @@ NOTE = _vertex(properties=["body"], blank=True)
 ORDER = _vertex(
     properties=["ref"],
     assigned=True,
-    secondary_identities=[{"name": "by_ref", "fields": ["ref"]}],
+    secondary_identities=[{"name": "by_ref", "properties": ["ref"]}],
 )
 
 

@@ -25,18 +25,18 @@ supplied at run time (see [connection proxy](../concepts/glossary.md#connection-
 
 ```yaml
 bindings:
-  connectors:
-    - name: work_orders_api
-      path: /api/work-orders
-      resource_name: work_orders
-    - name: readings_api
-      path: /api/readings
-      resource_name: readings
-  connector_connection:
-    - connector: work_orders_api
-      conn_proxy: maintenance_api
-    - connector: readings_api
-      conn_proxy: sensor_feed
+    connectors:
+    -   name: work_orders_api
+        path: /api/work-orders
+        resource_name: work_orders
+    -   name: readings_api
+        path: /api/readings
+        resource_name: readings
+    connector_connection:
+    -   connector: work_orders_api
+        conn_proxy: maintenance_api
+    -   connector: readings_api
+        conn_proxy: sensor_feed
 ```
 
 Here work orders come from the maintenance system's API and readings from the

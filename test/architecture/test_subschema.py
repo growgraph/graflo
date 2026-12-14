@@ -140,7 +140,7 @@ def test_protected_names_cover_every_identity_flavour():
         name="thing",
         properties=[Property(name=n, type="string") for n in ("a", "b", "c", "d")],
         identity=["a"],
-        secondary_identities=[{"name": "alt", "fields": ["b"]}],
+        secondary_identities=[{"name": "alt", "properties": ["b"]}],
         hash_identity_properties=["c"],
     )
     assert protected_property_names(vertex) == {"a", "b", "c"}

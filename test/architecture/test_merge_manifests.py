@@ -857,7 +857,7 @@ def test_nary_cluster_composes_schema_and_ingestion() -> None:
     )
     assert company.identity == ["id"]
     assert company.identity_funnel is not None
-    assert [b.fields for b in company.identity_funnel.branches] == [
+    assert [b.properties for b in company.identity_funnel.branches] == [
         ["company_id"],
         ["shop_id"],
         ["org_id"],
@@ -874,7 +874,7 @@ def test_nary_cluster_composes_schema_and_ingestion() -> None:
     # Every member's own key stays addressable beside the synthetic primary,
     # unprefixed (each is a branch), named by its origin and its fields since
     # each origin contributes two.
-    assert {(s.name, tuple(s.fields)) for s in company.secondary_identities} == {
+    assert {(s.name, tuple(s.properties)) for s in company.secondary_identities} == {
         ("l__company_id", ("company_id",)),
         ("l__shop_id", ("shop_id",)),
         ("r__org_id", ("org_id",)),
@@ -1112,14 +1112,14 @@ def test_property_branches_lower_to_one_funnel_in_declared_order() -> None:
     )
     assert company.identity == ["id"]
     assert company.identity_funnel is not None
-    assert [b.fields for b in company.identity_funnel.branches] == [
+    assert [b.properties for b in company.identity_funnel.branches] == [
         ["tax_id"],
         ["company_id"],
         ["org_id"],
     ]
     # Each member's own key is demoted beside the funnel, unprefixed: a
     # property branch names it.
-    assert {(s.name, tuple(s.fields)) for s in company.secondary_identities} == {
+    assert {(s.name, tuple(s.properties)) for s in company.secondary_identities} == {
         ("l", ("company_id",)),
         ("r", ("org_id",)),
     }
@@ -1236,7 +1236,7 @@ def test_a_demoted_key_keeps_its_declared_field_order() -> None:
     out = merge_manifests(left, right, op, bump_version=False)
     assert out.graph_schema is not None
     company = out.graph_schema.core_schema.vertex_config["Company"]
-    assert {(s.name, tuple(s.fields)) for s in company.secondary_identities} == {
+    assert {(s.name, tuple(s.properties)) for s in company.secondary_identities} == {
         ("l", ("l__b", "l__a")),
         ("r", ("r__org_id",)),
     }

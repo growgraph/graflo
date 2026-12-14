@@ -13,7 +13,7 @@ schema:
                 identity: [sid]
                 secondary_identities:
                 -   name: by_isin
-                    fields: [isin]
+                    properties: [isin]
             -   name: issuer
                 properties:
                 -   {name: iid, type: STRING}
@@ -22,7 +22,7 @@ schema:
                 identity: [iid]
                 secondary_identities:
                 -   name: by_lei
-                    fields: [lei]
+                    properties: [lei]
         edge_config:
             edges:
             -   source: instrument

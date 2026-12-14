@@ -70,10 +70,10 @@ manifest. A name of letters and digits only is valid on every backend:
 
 ```yaml
 schema:
-  metadata:
-    name: maintenance+sensors
-  db_profile:
-    target_namespace: plantnorth
+    metadata:
+        name: maintenance+sensors
+    db_profile:
+        target_namespace: plantnorth
 ```
 
 `target_namespace` is part of the schema's content hash. The rewritten

@@ -209,7 +209,7 @@ class _OntologyBuilder:
                     out[key] = list(getattr(semantics, key))
         if vertex.secondary_identities:
             out["secondary_identities"] = [
-                s.fields for s in vertex.secondary_identities
+                s.properties for s in vertex.secondary_identities
             ]
             self.losses.append(
                 f"vertex `{vertex.name}`: secondary identities (Ossie names one "

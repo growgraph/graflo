@@ -58,7 +58,9 @@ class TestAddSecondaryIdentities:
             _manifest(),
             [
                 AddSecondaryIdentitiesOp(
-                    additions={"instrument": [{"name": "by_isin", "fields": ["isin"]}]}
+                    additions={
+                        "instrument": [{"name": "by_isin", "properties": ["isin"]}]
+                    }
                 )
             ],
         )
@@ -77,7 +79,9 @@ class TestAddSecondaryIdentities:
         )
 
         instrument = _vertex(out, "instrument")
-        assert [entry.fields for entry in instrument.secondary_identities] == [["isin"]]
+        assert [entry.properties for entry in instrument.secondary_identities] == [
+            ["isin"]
+        ]
         assert instrument.secondary_identities[0].name is not None
 
     def test_composite_sets_are_supported(self):
@@ -87,7 +91,7 @@ class TestAddSecondaryIdentities:
                 AddSecondaryIdentitiesOp(
                     additions={
                         "instrument": [
-                            {"name": "by_venue", "fields": ["venue", "isin"]}
+                            {"name": "by_venue", "properties": ["venue", "isin"]}
                         ]
                     }
                 )
@@ -95,14 +99,16 @@ class TestAddSecondaryIdentities:
         )
 
         instrument = _vertex(out, "instrument")
-        assert instrument.secondary_identities[0].fields == ["venue", "isin"]
+        assert instrument.secondary_identities[0].properties == ["venue", "isin"]
 
     def test_a_lookup_index_is_derived(self):
         out = apply_evolution(
             _manifest(),
             [
                 AddSecondaryIdentitiesOp(
-                    additions={"instrument": [{"name": "by_isin", "fields": ["isin"]}]}
+                    additions={
+                        "instrument": [{"name": "by_isin", "properties": ["isin"]}]
+                    }
                 )
             ],
         )
@@ -130,7 +136,9 @@ class TestAddSecondaryIdentities:
                     "name": "instrument",
                     "properties": ["id", "isin"],
                     "identity": ["id"],
-                    "secondary_identities": [{"name": "by_isin", "fields": ["isin"]}],
+                    "secondary_identities": [
+                        {"name": "by_isin", "properties": ["isin"]}
+                    ],
                 }
             ]
         )
@@ -154,7 +162,9 @@ class TestAddSecondaryIdentities:
                     "name": "instrument",
                     "properties": ["id", "isin", "lei"],
                     "identity": ["id"],
-                    "secondary_identities": [{"name": "by_code", "fields": ["isin"]}],
+                    "secondary_identities": [
+                        {"name": "by_code", "properties": ["isin"]}
+                    ],
                 }
             ]
         )
@@ -167,7 +177,7 @@ class TestAddSecondaryIdentities:
                 [
                     AddSecondaryIdentitiesOp(
                         additions={
-                            "instrument": [{"name": "by_code", "fields": ["lei"]}]
+                            "instrument": [{"name": "by_code", "properties": ["lei"]}]
                         }
                     )
                 ],
@@ -208,8 +218,8 @@ class TestRemoveSecondaryIdentities:
                     "properties": ["id", "isin", "lei"],
                     "identity": ["id"],
                     "secondary_identities": [
-                        {"name": "by_isin", "fields": ["isin"]},
-                        {"name": "by_lei", "fields": ["lei"]},
+                        {"name": "by_isin", "properties": ["isin"]},
+                        {"name": "by_lei", "properties": ["lei"]},
                     ],
                 },
                 {"name": "issuer", "properties": ["id"], "identity": ["id"]},
@@ -257,7 +267,9 @@ class TestRemoveSecondaryIdentities:
                     "name": "instrument",
                     "properties": ["id", "isin"],
                     "identity": ["id"],
-                    "secondary_identities": [{"name": "by_isin", "fields": ["isin"]}],
+                    "secondary_identities": [
+                        {"name": "by_isin", "properties": ["isin"]}
+                    ],
                 },
                 {"name": "issuer", "properties": ["id"], "identity": ["id"]},
             ],

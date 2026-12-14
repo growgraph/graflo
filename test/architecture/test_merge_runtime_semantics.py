@@ -484,7 +484,7 @@ def _attach_manifest(
                                 "properties": ["k", "name"],
                                 "hash_identity_properties": ["name"],
                                 "secondary_identities": [
-                                    {"name": "by_k", "fields": ["k"]}
+                                    {"name": "by_k", "properties": ["k"]}
                                 ],
                             },
                             {
@@ -492,7 +492,7 @@ def _attach_manifest(
                                 "properties": ["d_id", "code"],
                                 "identity": ["d_id"],
                                 "secondary_identities": [
-                                    {"name": "by_code", "fields": ["code"]}
+                                    {"name": "by_code", "properties": ["code"]}
                                 ],
                             },
                         ]

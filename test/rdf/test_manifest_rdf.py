@@ -45,9 +45,11 @@ def _sample_funnel() -> IdentityFunnel:
     """Two-branch funnel: a strong unary key, then a weaker composite fallback."""
     return IdentityFunnel(
         branches=[
-            IdentityBranch(id="by_isin", fields=["isin"]),
+            IdentityBranch(id="by_isin", properties=["isin"]),
             IdentityBranch(
-                id="by_name", when_all_present=["name", "sid"], fields=["name", "sid"]
+                id="by_name",
+                when_all_present=["name", "sid"],
+                properties=["name", "sid"],
             ),
         ]
     )
@@ -196,7 +198,7 @@ def test_round_trip_example_16_secondary_identities() -> None:
     vertices = restored.graph_schema.core_schema.vertex_config.vertices
     by_isin = vertices[0].secondary_identities[0]
     assert by_isin.name == "by_isin"
-    assert by_isin.fields == ["isin"]
+    assert by_isin.properties == ["isin"]
 
 
 @pytest.mark.parametrize(
@@ -251,7 +253,7 @@ def test_round_trip_preserves_identity_funnel() -> None:
     assert funnel.digest == "sha256"
     assert funnel.include_branch_id is True
     assert funnel.branch_ids == ["by_isin", "by_name"]
-    assert funnel.branches[0].fields == ["isin"]
+    assert funnel.branches[0].properties == ["isin"]
     # Absent condition must read back as None ("default to fields"), not as [].
     assert funnel.branches[0].when_all_present is None
     assert funnel.branches[1].when_all_present == ["name", "sid"]

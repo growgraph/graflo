@@ -19,24 +19,24 @@ a manifest every `graflo` command reads, and a list of anything left out.
 name: plant
 version: 1.0.0
 types:
-  Machine:
-    about: A machine on the shop floor.
-    aka: [press, station]
-    key: serial
-    alt_keys: [asset_tag]
-    fields:
-      serial: str
-      asset_tag: str
-      power: {type: float, about: Rated power., unit: kW}
-  ProductionLine:
-    key: code
-    fields: {code: str, name: str}
-  Inspection:
-    about: One inspection of a machine.
-    fields: {at: datetime, passed: bool}
+    Machine:
+        about: A machine on the shop floor.
+        aka: [press, station]
+        key: serial
+        alt_keys: [asset_tag]
+        fields:
+            serial: str
+            asset_tag: str
+            power: {type: float, about: Rated power., unit: kW}
+    ProductionLine:
+        key: code
+        fields: {code: str, name: str}
+    Inspection:
+        about: One inspection of a machine.
+        fields: {at: datetime, passed: bool}
 relations:
-  - Machine PART_OF ProductionLine
-  - {from: Inspection, name: CHECKED, to: Machine, fields: {by: str}}
+-   Machine PART_OF ProductionLine
+-   {from: Inspection, name: CHECKED, to: Machine, fields: {by: str}}
 ```
 
 | Key | Means | In the schema |

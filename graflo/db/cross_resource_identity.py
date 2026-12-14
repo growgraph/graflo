@@ -669,8 +669,8 @@ class CrossResourceIdentityInferencer:
             if local is None:
                 continue
             per_resource[name] = local
-            if not any(set(branch.fields) == set(local) for branch in branches):
-                branches.append(IdentityBranch(id=name, fields=local))
+            if not any(set(branch.properties) == set(local) for branch in branches):
+                branches.append(IdentityBranch(id=name, properties=local))
 
         evidence = {**evidence, "per_resource_keys": per_resource}
 

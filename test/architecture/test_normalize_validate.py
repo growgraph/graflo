@@ -253,7 +253,7 @@ def test_an_implicit_identity_is_the_declared_properties() -> None:
     vertex = _config(properties=["x"], secondary_identities=[["z"]])["v"]
     assert vertex.identity == ["x"]
     assert vertex.property_names == ["x", "z"]
-    assert [entry.fields for entry in vertex.secondary_identities] == [["z"]]
+    assert [entry.properties for entry in vertex.secondary_identities] == [["z"]]
 
 
 def test_an_implicit_identity_survives_a_round_trip() -> None:

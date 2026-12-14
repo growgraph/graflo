@@ -86,7 +86,7 @@ def test_keys_become_identities_and_uniqueness_alternate_keys(library) -> None:
     schema, _ = library
     author = _vertex(schema, "Author")
     assert author.identity == ["orcid"]
-    assert [(s.name, s.fields) for s in author.secondary_identities] == [
+    assert [(s.name, s.properties) for s in author.secondary_identities] == [
         ("by_name_born", ["name", "born"])
     ]
     assert author.description == "A person who writes books."

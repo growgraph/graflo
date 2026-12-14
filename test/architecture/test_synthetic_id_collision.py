@@ -19,7 +19,7 @@ from graflo.architecture.evolution import (
 )
 from graflo.architecture.schema.vertex import VertexConfig
 
-_FUNNEL = {"branches": [{"id": "by_email", "fields": ["email"]}]}
+_FUNNEL = {"branches": [{"id": "by_email", "properties": ["email"]}]}
 
 
 def _manifest(vertex: dict) -> GraphManifest:

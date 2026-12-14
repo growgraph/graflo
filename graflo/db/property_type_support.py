@@ -196,7 +196,7 @@ def assert_schema_indexes_supported(db_type: DBType, schema: Schema) -> None:
     for vertex in vertex_config.vertices:
         derived = {
             tuple(vertex_config.identity_properties(vertex.name)),
-            *(tuple(entry.fields) for entry in vertex.secondary_identities),
+            *(tuple(entry.properties) for entry in vertex.secondary_identities),
         }
         for index in profile.vertex_secondary_indexes(vertex.name):
             assert_index_kind_supported(db_type, index, vertex.name)

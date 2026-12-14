@@ -8,17 +8,17 @@ The [bindings](../glossary.md#bindings) of this manifest read one week of work o
 
 ```yaml
 bindings:
-  connectors:
-    - name: work_orders
-      table_name: work_orders
-      time_filter:
-        column: opened_at
-        start: "2026-01-01"
-        interval: 7D
-  resource_connector:
-    - {resource: work_orders, connector: work_orders}
-  connector_connection:
-    - {connector: work_orders, conn_proxy: plant_pg}
+    connectors:
+    -   name: work_orders
+        table_name: work_orders
+        time_filter:
+            column: opened_at
+            start: "2026-01-01"
+            interval: 7D
+    resource_connector:
+    -   {resource: work_orders, connector: work_orders}
+    connector_connection:
+    -   {connector: work_orders, conn_proxy: plant_pg}
 ```
 
 The next run reads the following week. It loads the manifest and patches the connector before anything else:
@@ -78,10 +78,10 @@ GraFlo identifies each connector by a hash of its fields: all of them except `na
 Patches are not part of the manifest. The bindings have no key for them, and an unknown key such as `connector_updates` makes the manifest fail to load. To keep patches in a file, choose your own format. A YAML list of mappings with a `connector` key matches `ConnectorUpdate` directly:
 
 ```yaml
-- connector: work_orders
-  time_filter: {column: opened_at, start: "2026-01-08", interval: 7D}
-  filters:
-    - {field: plant, cmp_operator: "==", value: north}
+-   connector: work_orders
+    time_filter: {column: opened_at, start: "2026-01-08", interval: 7D}
+    filters:
+    -   {field: plant, cmp_operator: "==", value: north}
 ```
 
 ```python

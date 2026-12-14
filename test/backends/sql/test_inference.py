@@ -257,14 +257,14 @@ def test_a_single_column_unique_becomes_a_secondary_identity(
 ) -> None:
     person = _inferred_vertices(unique_provider)["person"]
     assert person.identity == ["id"]
-    assert [(s.name, s.fields) for s in person.secondary_identities] == [
+    assert [(s.name, s.properties) for s in person.secondary_identities] == [
         ("unique_email", ["email"])
     ]
 
 
 def test_a_composite_unique_becomes_one_secondary_identity(unique_provider) -> None:
     listing = _inferred_vertices(unique_provider)["listing"]
-    assert [(s.name, s.fields) for s in listing.secondary_identities] == [
+    assert [(s.name, s.properties) for s in listing.secondary_identities] == [
         ("unique_exchange_ticker", ["exchange", "ticker"])
     ]
 
@@ -287,4 +287,4 @@ class TestSecondaryIdentitiesFromUnique:
             ["id", "tags", "a", "b"],
             list_columns={"tags"},
         )
-        assert [(s.name, s.fields) for s in found] == [("unique_a_b", ["a", "b"])]
+        assert [(s.name, s.properties) for s in found] == [("unique_a_b", ["a", "b"])]

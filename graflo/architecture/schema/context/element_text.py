@@ -154,13 +154,13 @@ def key_properties(vertex: Vertex) -> list[str]:
         primary: list[str] = []
     elif vertex.identity_funnel is not None:
         primary = [
-            f for branch in vertex.identity_funnel.branches for f in branch.fields
+            f for branch in vertex.identity_funnel.branches for f in branch.properties
         ]
     elif mode == "hash":
         primary = derived_sources(vertex, vertex.hash_identity_properties)
     else:
         primary = derived_sources(vertex, vertex.identity)
-    secondary = [f for s in vertex.secondary_identities for f in s.fields]
+    secondary = [f for s in vertex.secondary_identities for f in s.properties]
     return list(dict.fromkeys([*primary, *secondary]))
 
 
@@ -173,7 +173,7 @@ def identity_label(vertex: Vertex) -> str:
         return "assigned"
     if vertex.identity_funnel is not None:
         branches = " | ".join(
-            ", ".join(branch.fields) for branch in vertex.identity_funnel.branches
+            ", ".join(branch.properties) for branch in vertex.identity_funnel.branches
         )
         return f"hash(first of: {branches})"
     # A derived property is named by its source, the field a text states.
@@ -206,7 +206,7 @@ def vertex_text(vertex: Vertex) -> str:
     parts.append(f"fields: {fields or 'none'}")
     parts.append(f"identity: {identity_label(vertex)}")
     for secondary in vertex.secondary_identities:
-        parts.append(f"alt identity: {', '.join(secondary.fields)}")
+        parts.append(f"alt identity: {', '.join(secondary.properties)}")
     return " | ".join(parts)
 
 

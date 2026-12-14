@@ -52,10 +52,10 @@ def compile_secondary_identity_indexes(
     """
     for vertex in vertex_config.vertices:
         for entry in vertex.secondary_identities:
-            if not entry.fields:
+            if not entry.properties:
                 continue
             db_profile.add_vertex_index(
-                vertex.name, Index(fields=list(entry.fields), unique=False)
+                vertex.name, Index(fields=list(entry.properties), unique=False)
             )
 
 

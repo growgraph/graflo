@@ -43,7 +43,7 @@ MANIFEST: dict[str, Any] = {
                         ],
                         "identity": ["sid"],
                         "secondary_identities": [
-                            {"name": "by_isin", "fields": ["isin"]}
+                            {"name": "by_isin", "properties": ["isin"]}
                         ],
                     },
                     {
@@ -53,7 +53,9 @@ MANIFEST: dict[str, Any] = {
                             {"name": "lei", "type": "STRING"},
                         ],
                         "identity": ["iid"],
-                        "secondary_identities": [{"name": "by_lei", "fields": ["lei"]}],
+                        "secondary_identities": [
+                            {"name": "by_lei", "properties": ["lei"]}
+                        ],
                     },
                 ]
             },

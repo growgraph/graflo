@@ -2,7 +2,8 @@
 
 :func:`owner_statements` turns an owner chunk into the statements one unit of
 work runs, in order: replace the changed owners' properties (their hash left
-unset), delete the edges they own, create their edges, store their hashes.
+unset), delete their children with every edge of theirs, delete the edges they
+own, create their children, create their edges, store their hashes.
 A backend runs them in one transaction, or, without one, in one batch with the
 hash last, so that an owner whose batch failed half-way keeps no hash and is
 rewritten by the next sync.
@@ -15,7 +16,7 @@ from typing import Any
 
 from graflo.db.cypher.bulk import create_relationships_query
 from graflo.db.cypher.escape import cypher_map_key, cypher_name
-from graflo.db.sync import SyncEdgeType, SyncOwnerChunk
+from graflo.db.sync import SyncChildType, SyncEdgeType, SyncOwnerChunk
 
 #: A statement and its parameters.
 Statement = tuple[str, dict[str, Any]]
@@ -85,6 +86,21 @@ def delete_owned_query(edge: SyncEdgeType, owner_keys: Sequence[str]) -> str:
     return f"UNWIND $rows AS row MATCH {pattern} DELETE r"
 
 
+def delete_children_query(
+    child: SyncChildType, via: SyncEdgeType, owner_keys: Sequence[str]
+) -> str:
+    """Delete, with all their edges, the *child* vertices linked by *via* to the owners in ``$rows``."""
+    rel = cypher_name(via.relation_name)
+    kid = f"(c:{cypher_name(child.class_name)})"
+    if via.side == "source":
+        owner = f"(n:{cypher_name(via.source_class)} {_match(owner_keys, 'row')})"
+        pattern = f"{owner}-[:{rel}]->{kid}"
+    else:
+        owner = f"(n:{cypher_name(via.target_class)} {_match(owner_keys, 'row')})"
+        pattern = f"{kid}-[:{rel}]->{owner}"
+    return f"UNWIND $rows AS row MATCH {pattern} DETACH DELETE c"
+
+
 def changed_owners(chunk: SyncOwnerChunk, stored: dict[int, Any]) -> list[int]:
     """Indexes of the owners whose hash differs from the stored one (*stored*: by index)."""
     return [
@@ -121,11 +137,28 @@ def owner_statements(chunk: SyncOwnerChunk, changed: Sequence[int]) -> list[Stat
         )
     ]
     key_rows = [{k: o.doc[k] for k in keys} for o in owners]
-    for index, edge in enumerate(chunk.edge_types):
-        rows: list[Any] = (
-            [o.doc[keys[0]] for o in owners] if edge.side == "field" else key_rows
+    for child in chunk.child_types:
+        statements.append(
+            (
+                delete_children_query(child, chunk.edge_types[child.via], keys),
+                {"rows": key_rows},
+            )
         )
-        statements.append((delete_owned_query(edge, keys), {"rows": rows}))
+    for index, child in enumerate(chunk.child_types):
+        docs = [doc for o in owners for doc in o.children[index]]
+        if docs:
+            statements.append(
+                (
+                    replace_nodes_query(child.class_name, child.match_keys),
+                    {"rows": docs},
+                )
+            )
+    for index, edge in enumerate(chunk.edge_types):
+        if not edge.with_children:
+            rows: list[Any] = (
+                [o.doc[keys[0]] for o in owners] if edge.side == "field" else key_rows
+            )
+            statements.append((delete_owned_query(edge, keys), {"rows": rows}))
         created = [list(row) for o in owners for row in o.edges[index]]
         if created:
             statements.append(

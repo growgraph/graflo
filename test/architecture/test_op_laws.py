@@ -269,7 +269,7 @@ REGRESSIONS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
         _pinned([_v("person", "name")]),
         {
             "op": "add_secondary_identities",
-            "additions": {"person": [{"name": "name_key", "fields": ["name"]}]},
+            "additions": {"person": [{"name": "name_key", "properties": ["name"]}]},
         },
     ),
     "remove_secondary_identities": (
@@ -278,7 +278,9 @@ REGRESSIONS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
                 _v(
                     "person",
                     "email",
-                    secondary_identities=[{"name": "email_key", "fields": ["email"]}],
+                    secondary_identities=[
+                        {"name": "email_key", "properties": ["email"]}
+                    ],
                 )
             ]
         ),

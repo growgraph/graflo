@@ -528,7 +528,7 @@ ex:mentor a owl:ObjectProperty , owl:InverseFunctionalProperty ;
     def _keys(self, tmp_path: Path) -> dict[str, list[tuple[str | None, list[str]]]]:
         schema, _ = _infer_all(tmp_path, self._BODY)
         return {
-            v.name: [(k.name, k.fields) for k in v.secondary_identities]
+            v.name: [(k.name, k.properties) for k in v.secondary_identities]
             for v in schema.core_schema.vertex_config.vertices
         }
 

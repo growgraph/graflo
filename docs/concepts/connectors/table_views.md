@@ -8,13 +8,13 @@ A plant's maintenance database has a `work_orders` table. This connector reads o
 
 ```yaml
 bindings:
-  connectors:
-    - name: open_work_orders
-      table_name: work_orders
-      filters:
-        - {field: status, cmp_operator: "==", value: open}
-  resource_connector:
-    - {resource: work_orders, connector: open_work_orders}
+    connectors:
+    -   name: open_work_orders
+        table_name: work_orders
+        filters:
+        -   {field: status, cmp_operator: "==", value: open}
+    resource_connector:
+    -   {resource: work_orders, connector: open_work_orders}
 ```
 
 GraFlo turns the connector into one SQL query and reads the result in batches:
@@ -57,14 +57,14 @@ These filters keep the work orders that are open or in progress at the north pla
 
 ```yaml
 filters:
-  - AND:
-      - OR:
-          - {field: status, cmp_operator: "==", value: open}
-          - {field: status, cmp_operator: "==", value: in_progress}
-      - {field: plant, cmp_operator: "==", value: north}
-  - IF_THEN:
-      - {field: order_type, cmp_operator: "==", value: repair}
-      - {field: labor_hours, cmp_operator: ">", value: 0}
+-   AND:
+    -   OR:
+        -   {field: status, cmp_operator: "==", value: open}
+        -   {field: status, cmp_operator: "==", value: in_progress}
+    -   {field: plant, cmp_operator: "==", value: north}
+-   IF_THEN:
+    -   {field: order_type, cmp_operator: "==", value: repair}
+    -   {field: labor_hours, cmp_operator: ">", value: 0}
 ```
 
 ```sql
@@ -79,10 +79,10 @@ The same holds at the top level. GraFlo joins the `filters` entries, the window 
 
 ```yaml
 filters:
-  - OR:
-      - {field: status, cmp_operator: "==", value: open}
-      - {field: status, cmp_operator: "==", value: in_progress}
-  - {field: plant, cmp_operator: "==", value: north}
+-   OR:
+    -   {field: status, cmp_operator: "==", value: open}
+    -   {field: status, cmp_operator: "==", value: in_progress}
+-   {field: plant, cmp_operator: "==", value: north}
 ```
 
 ```sql
@@ -100,17 +100,17 @@ A work order names the asset it concerns by `asset_id`. The asset's kind and nam
 
 ```yaml
 connectors:
-  - name: machine_work_orders
+-   name: machine_work_orders
     table_name: work_orders
     joins:
-      - table: equipment
+    -   table: equipment
         alias: asset
         on_self: asset_id
         on_other: id
         select_fields: [kind, name]
     filters:
-      - {field: status, cmp_operator: "==", value: open}
-      - {field: asset.kind, cmp_operator: "==", value: Machine}
+    -   {field: status, cmp_operator: "==", value: open}
+    -   {field: asset.kind, cmp_operator: "==", value: Machine}
 ```
 
 ```sql
@@ -160,16 +160,16 @@ To make an edge out of a link, the resource needs the kind of both ends, and tha
 
 ```yaml
 connectors:
-  - name: equipment_links
+-   name: equipment_links
     table_name: equipment_links
     view:
-      kind: type_lookup
-      table: equipment
-      identity: id
-      type_column: kind
-      source: source_id
-      target: target_id
-      relation: relation
+        kind: type_lookup
+        table: equipment
+        identity: id
+        type_column: kind
+        source: source_id
+        target: target_id
+        relation: relation
 ```
 
 `table` is the lookup table, `identity` its key column and `type_column` the column that holds the kind. `source` and `target` are the columns of the links table that refer to the lookup table, and `relation` is an optional column to pass through. The query joins the lookup table once for each end:
@@ -198,23 +198,23 @@ The output columns always have these names: `source_id`, `source_type`, `target_
 
 ```yaml
 ingestion_model:
-  resources:
-    - name: equipment_links
-      pipeline:
-        - vertex_router:
-            type_field: source_type
-            role: source
-            from: {id: source_id}
-            type_map: {Machine: machine, ProductionLine: production_line, Sensor: sensor}
-        - vertex_router:
-            type_field: target_type
-            role: target
-            from: {id: target_id}
-            type_map: {Machine: machine, ProductionLine: production_line, Sensor: sensor}
-        - edge:
-            source_role: source
-            target_role: target
-            relation_field: relation
+    resources:
+    -   name: equipment_links
+        pipeline:
+        -   vertex_router:
+                type_field: source_type
+                role: source
+                from: {id: source_id}
+                type_map: {Machine: machine, ProductionLine: production_line, Sensor: sensor}
+        -   vertex_router:
+                type_field: target_type
+                role: target
+                from: {id: target_id}
+                type_map: {Machine: machine, ProductionLine: production_line, Sensor: sensor}
+        -   edge:
+                source_role: source
+                target_role: target
+                relation_field: relation
 ```
 
 Each router reads the vertex type from a `*_type` column, maps the table's words to vertex types with `type_map`, takes the vertex's `id` from the matching `*_id` column, and names its node with a [role](../glossary.md#role). The edge step links the two roles and takes the relation of each edge from the `relation` column. On the rows above it writes two `part_of` edges from a machine to a production line and one `monitors` edge from a sensor to a machine. The example of [one table that holds many kinds of things (07)](../../examples/vertex-router-type-map/index.md) builds the same kind of pipeline over CSV files.
@@ -229,19 +229,19 @@ When GraFlo writes the bindings for a whole PostgreSQL database with `GraphEngin
 
 ```yaml
 connectors:
-  - name: work_order_assets
+-   name: work_order_assets
     table_name: work_orders
     view:
-      kind: select
-      select:
-        - {base: id, as: work_order_id}
-        - asset_id
-        - {from_join: asset, column: kind, as: asset_type}
-        - {from_join: line, column: name, as: line_name}
-      joins:
-        - {table: equipment, alias: asset, on_self: asset_id, on_other: id}
-        - {table: equipment, alias: line, on_self: line_id, on_other: id}
-      where: {field: base.status, cmp_operator: "==", value: open}
+        kind: select
+        select:
+        -   {base: id, as: work_order_id}
+        -   asset_id
+        -   {from_join: asset, column: kind, as: asset_type}
+        -   {from_join: line, column: name, as: line_name}
+        joins:
+        -   {table: equipment, alias: asset, on_self: asset_id, on_other: id}
+        -   {table: equipment, alias: line, on_self: line_id, on_other: id}
+        where: {field: base.status, cmp_operator: "==", value: open}
 ```
 
 ```sql

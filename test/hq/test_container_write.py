@@ -32,7 +32,9 @@ SCHEMA = {
                         {"name": "phone", "type": "STRING"},
                     ],
                     "identity": ["email"],
-                    "secondary_identities": [{"name": "by_phone", "fields": ["phone"]}],
+                    "secondary_identities": [
+                        {"name": "by_phone", "properties": ["phone"]}
+                    ],
                 },
             ]
         },

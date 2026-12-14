@@ -259,9 +259,9 @@ class ManifestRdfDeserializer:
     ) -> dict[str, Any]:
         branch: dict[str, Any] = {
             "id": self._literal(graph, node, ns.branchId),
-            "fields": self._identity_names(graph, node, ns.hasIdentity),
+            "properties": self._identity_names(graph, node, ns.hasIdentity),
         }
-        # Omit rather than null: an absent condition means "default to fields",
+        # Omit rather than null: an absent condition means "default to properties",
         # which is not the same as an empty condition (the model rejects that).
         condition = self._identity_names(graph, node, ns.hasBranchCondition)
         if condition:
@@ -272,7 +272,7 @@ class ManifestRdfDeserializer:
         self, graph: Graph, node: URIRef | BNode
     ) -> dict[str, Any]:
         secondary: dict[str, Any] = {
-            "fields": self._identity_names(graph, node, ns.hasIdentity)
+            "properties": self._identity_names(graph, node, ns.hasIdentity)
         }
         # Omit rather than null: an unnamed entry must reach SecondaryIdentity's
         # auto-naming validator, which assigns ``secondary_{position}``.

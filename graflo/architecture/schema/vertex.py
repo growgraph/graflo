@@ -536,7 +536,7 @@ def _normalize_property_item(item: str | Property | dict[str, Any]) -> Property:
 
 
 class SecondaryIdentity(ConfigBaseModel):
-    """An alternate field-set that identifies a vertex without upserting it.
+    """An alternative set of properties that finds a vertex without upserting it.
 
     Vertices upsert on their primary ``identity``. Edge-only sources often
     reference endpoints by another field-set — a business key, an ISIN, a
@@ -547,7 +547,7 @@ class SecondaryIdentity(ConfigBaseModel):
     decides what happens.
 
     Examples:
-        >>> SecondaryIdentity(name="by_isin", fields=["isin"])
+        >>> SecondaryIdentity(name="by_isin", properties=["isin"])
         >>> SecondaryIdentity.model_validate(["org", "local_code"])  # auto-named
     """
 
@@ -558,10 +558,10 @@ class SecondaryIdentity(ConfigBaseModel):
             "(e.g. source_match: by_isin)."
         ),
     )
-    fields: list[str] = PydanticField(
+    properties: list[str] = PydanticField(
         ...,
         min_length=1,
-        description="Property names forming this alternate key.",
+        description="Properties forming this alternate key.",
     )
 
     @model_validator(mode="before")
@@ -569,19 +569,19 @@ class SecondaryIdentity(ConfigBaseModel):
     def normalize_authored_shape(cls, data: Any) -> Any:
         """Accept a bare ``[field, ...]`` list alongside the mapping form."""
         if isinstance(data, (list, tuple)):
-            return {"fields": list(data)}
+            return {"properties": list(data)}
         if isinstance(data, str):
-            return {"fields": [data]}
+            return {"properties": [data]}
         return data
 
-    @field_validator("fields", mode="after")
+    @field_validator("properties", mode="after")
     @classmethod
-    def dedupe_fields(cls, v: list[str]) -> list[str]:
+    def dedupe_properties(cls, v: list[str]) -> list[str]:
         return _dedupe_ordered(v)
 
     @property
     def field_set(self) -> frozenset[str]:
-        return frozenset(self.fields)
+        return frozenset(self.properties)
 
 
 class SuperClass(ConfigBaseModel):
@@ -1155,7 +1155,7 @@ class Vertex(ConfigBaseModel):
             # Deferred while the identity is still to be drawn from the declared
             # properties: a secondary field materialized now would join it.
             for entry in secondary:
-                for name in entry.fields:
+                for name in entry.properties:
                     if name not in seen_names:
                         augmented.append(Property(name=name, type=None))
                         seen_names.add(name)
@@ -1233,7 +1233,7 @@ class Vertex(ConfigBaseModel):
         validated: list[SecondaryIdentity] = []
 
         for position, entry in enumerate(self.secondary_identities):
-            for field_name in entry.fields:
+            for field_name in entry.properties:
                 if field_name in list_prop_names:
                     raise ValueError(
                         f"Vertex '{self.name}': LIST-typed property '{field_name}' "
@@ -1241,12 +1241,12 @@ class Vertex(ConfigBaseModel):
                     )
             if entry.field_set == primary_set:
                 raise ValueError(
-                    f"Vertex '{self.name}': secondary identity {entry.fields} "
+                    f"Vertex '{self.name}': secondary identity {entry.properties} "
                     "duplicates the primary identity"
                 )
             if entry.field_set in seen_field_sets:
                 raise ValueError(
-                    f"Vertex '{self.name}': duplicate secondary identity {entry.fields}"
+                    f"Vertex '{self.name}': duplicate secondary identity {entry.properties}"
                 )
             seen_field_sets.add(entry.field_set)
 
@@ -1574,7 +1574,7 @@ class VertexConfig(ConfigBaseModel):
         letting callers raise with their own context.
         """
         entry = self._get_vertex_by_name(vertex_name).secondary_identity(selector)
-        return list(entry.fields) if entry is not None else None
+        return list(entry.properties) if entry is not None else None
 
     def match_properties(
         self, vertex_name: VertexName, selector: str | list[str] | None

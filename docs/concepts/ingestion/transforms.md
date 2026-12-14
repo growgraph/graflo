@@ -14,23 +14,23 @@ A sensor feed calls the serial number `sn`, and the `machine` vertex calls it
 
 ```yaml
 resources:
-  - name: readings
+-   name: readings
     pipeline:
-      - transform:
-          rename: { sn: serial }
-      - vertex: machine
+    -   transform:
+            rename: {sn: serial}
+    -   vertex: machine
 ```
 
 Every transform step holds exactly one of two keys: `rename`, a map of old
 field names to new ones, or `call`, a Python function to run on chosen fields.
 
 ```yaml
-- transform:
-    call:
-      module: builtins
-      foo: int
-      input: [reading]
-      output: [reading_int]
+-   transform:
+        call:
+            module: builtins
+            foo: int
+            input: [reading]
+            output: [reading_int]
 ```
 
 - `module`: the Python module that holds the function. It must be importable
@@ -81,19 +81,19 @@ to `id`:
 
 ```yaml
 ingestion_model:
-  transforms:
-    - name: short_id
-      module: graflo.util.transform
-      foo: split_keep_part
-      params: { sep: "/", keep: -1 }
-      input: [id]
-      output: [id]
-  resources:
-    - name: works
-      pipeline:
-        - transform:
-            call: { use: short_id }
-        - vertex: work
+    transforms:
+    -   name: short_id
+        module: graflo.util.transform
+        foo: split_keep_part
+        params: {sep: "/", keep: -1}
+        input: [id]
+        output: [id]
+    resources:
+    -   name: works
+        pipeline:
+        -   transform:
+                call: {use: short_id}
+        -   vertex: work
 ```
 
 A named transform takes the keys of `call` except `use` and `strategy`, plus
@@ -104,19 +104,19 @@ the shared parts on the named transform and vary the rest per step:
 
 ```yaml
 ingestion_model:
-  transforms:
-    - name: round_metric
-      module: graflo.util.transform
-      foo: round_str
-      params: { ndigits: 3 }
-      dress: { key: name, value: value }
-  resources:
-    - name: prices
-      pipeline:
-        - transform:
-            call: { use: round_metric, input: [Open] }
-        - transform:
-            call: { use: round_metric, input: [Close] }
+    transforms:
+    -   name: round_metric
+        module: graflo.util.transform
+        foo: round_str
+        params: {ndigits: 3}
+        dress: {key: name, value: value}
+    resources:
+    -   name: prices
+        pipeline:
+        -   transform:
+                call: {use: round_metric, input: [Open]}
+        -   transform:
+                call: {use: round_metric, input: [Close]}
 ```
 
 ## Reference
@@ -126,10 +126,10 @@ The forms below are ordered from most used to least used.
 ### `rename`
 
 ```yaml
-- transform:
-    rename:
-      Date: observed_at
-      Open: open_price
+-   transform:
+        rename:
+            Date: observed_at
+            Open: open_price
 ```
 
 A field mapping with no function. Later steps see each field under its new
@@ -140,12 +140,12 @@ be present, or the record fails.
 ### `call` with `input` and `output`
 
 ```yaml
-- transform:
-    call:
-      module: graflo.util.transform
-      foo: parse_date_ibes
-      input: [ANNDATS, ANNTIMS]
-      output: [datetime_announce]
+-   transform:
+        call:
+            module: graflo.util.transform
+            foo: parse_date_ibes
+            input: [ANNDATS, ANNTIMS]
+            output: [datetime_announce]
 ```
 
 The function is called once with all input values (`strategy: single`, the
@@ -160,23 +160,23 @@ measurements becomes one small record per measurement, which a vertex step can
 turn into one vertex each.
 
 ```yaml
-- transform:
-    call:
-      module: graflo.util.transform
-      foo: round_str
-      input: [Open]
-      params: { ndigits: 3 }
-      dress: { key: name, value: value }
+-   transform:
+        call:
+            module: graflo.util.transform
+            foo: round_str
+            input: [Open]
+            params: {ndigits: 3}
+            dress: {key: name, value: value}
 ```
 
 Given `{Open: "6.430062"}`, this writes `{name: "Open", value: 6.43}`. Without
 a function, `dress` copies the value as it is:
 
 ```yaml
-- transform:
-    call:
-      input: [vol]
-      dress: { key: type, value: value }
+-   transform:
+        call:
+            input: [vol]
+            dress: {key: type, value: value}
 ```
 
 Given `{vol: 0.123}`, this writes `{type: "vol", value: 0.123}`. A `dress`
@@ -192,14 +192,14 @@ record value matches only when it is equal to one of them: the number `1`
 does not match `"1"`.
 
 ```yaml
-- transform:
-    when: { field: kind, in: [sensor] }
-    call:
-      module: graflo.util.transform
-      foo: remove_prefix
-      input: [device_tag]
-      output: [serial]
-      params: { prefix: "SN-" }
+-   transform:
+        when: {field: kind, in: [sensor]}
+        call:
+            module: graflo.util.transform
+            foo: remove_prefix
+            input: [device_tag]
+            output: [serial]
+            params: {prefix: "SN-"}
 ```
 
 A row whose `kind` is `sensor` gets `serial` without the `SN-` prefix. Any
@@ -214,12 +214,12 @@ decides, a function that returns `null` is enough. A record without the
 ### `strategy: each`
 
 ```yaml
-- transform:
-    call:
-      module: builtins
-      foo: int
-      input: [x, y]
-      strategy: each
+-   transform:
+        call:
+            module: builtins
+            foo: int
+            input: [x, y]
+            strategy: each
 ```
 
 The function is called once per input field, with that field's value alone:
@@ -231,14 +231,14 @@ per input field.
 A grouped call runs the same function once per group of fields:
 
 ```yaml
-- transform:
-    call:
-      module: operator
-      foo: add
-      input_groups:
-        - [first_shift, second_shift]
-        - [first_idle, second_idle]
-      output: [run_hours, idle_hours]
+-   transform:
+        call:
+            module: operator
+            foo: add
+            input_groups:
+            -   [first_shift, second_shift]
+            -   [first_idle, second_idle]
+            output: [run_hours, idle_hours]
 ```
 
 - Each group is a list of fields passed as positional arguments to one call.
@@ -256,13 +256,13 @@ Use groups for one function over different sets of arguments, and
 ### `strategy: all`
 
 ```yaml
-- transform:
-    call:
-      module: graflo.util.transform
-      foo: coalesce_fields
-      strategy: all
-      params: { fields: [serial, serial_no] }
-      output: [serial_number]
+-   transform:
+        call:
+            module: graflo.util.transform
+            foo: coalesce_fields
+            strategy: all
+            params: {fields: [serial, serial_no]}
+            output: [serial_number]
 ```
 
 The whole record is passed to the function as one argument. Here the first
@@ -275,25 +275,25 @@ A key transform renames the fields themselves by running a function on each
 field name:
 
 ```yaml
-- transform:
-    call:
-      module: graflo.util.transform
-      foo: camel_to_snake
-      target: keys
-      keys: { mode: all }
+-   transform:
+        call:
+            module: graflo.util.transform
+            foo: camel_to_snake
+            target: keys
+            keys: {mode: all}
 ```
 
 `keys.mode` selects the fields: `all`, `include` (only `keys.names`) or
 `exclude` (all but `keys.names`):
 
 ```yaml
-- transform:
-    call:
-      module: graflo.util.transform
-      foo: remove_prefix
-      params: { prefix: "raw_" }
-      target: keys
-      keys: { mode: include, names: [raw_serial, raw_model] }
+-   transform:
+        call:
+            module: graflo.util.transform
+            foo: remove_prefix
+            params: {prefix: "raw_"}
+            target: keys
+            keys: {mode: include, names: [raw_serial, raw_model]}
 ```
 
 The function is called once per selected field name and must return a

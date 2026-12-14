@@ -169,7 +169,7 @@ def _z(manifest: GraphManifest):
 
 
 def _secondaries(manifest: GraphManifest) -> dict[str, list[str]]:
-    return {s.name: list(s.fields) for s in _z(manifest).secondary_identities}
+    return {s.name: list(s.properties) for s in _z(manifest).secondary_identities}
 
 
 def _pipeline(manifest: GraphManifest, resource: str) -> list[ActorConfig]:
@@ -471,6 +471,277 @@ class TestDigestField:
         )
         kinds = {f.kind for f in preview.findings}
         assert ("identity-collision" in kinds) is colliding
+
+
+def _keyed_side(
+    name: str,
+    vertex: dict,
+    metadata: str,
+    resource: str,
+    *,
+    step: dict | None = None,
+) -> GraphManifest:
+    """One side holding *vertex* (named *name*) and a resource creating it."""
+    manifest = GraphManifest.from_config(
+        {
+            "schema": {
+                "metadata": {"name": metadata, "version": "1.0.0"},
+                "graph": {
+                    "vertex_config": {"vertices": [{"name": name, **vertex}]},
+                    "edge_config": {"edges": []},
+                },
+            },
+            "ingestion_model": {
+                "resources": [
+                    {"name": resource, "pipeline": [step or {"vertex": name}]}
+                ]
+            },
+        }
+    )
+    manifest.finish_init()
+    return manifest
+
+
+def _merge_sides(
+    equivalence: VertexEquivalence, left: GraphManifest, right: GraphManifest
+) -> GraphManifest:
+    """Merge two single-class sides, with no canonical map."""
+    return merge_manifests(
+        left,
+        right,
+        MergeManifestsOp(vertex_equivalences=[equivalence]),
+        bump_version=False,
+    )
+
+
+def _y_side(**vertex: Any) -> GraphManifest:
+    return _keyed_side("Y", {"properties": ["y_id", "cname"], **vertex}, "b", "r_y")
+
+
+_DIGEST_MODES = {
+    "funnel": {
+        "identity_funnel": {"branches": [{"id": "by_y", "properties": ["y_id"]}]}
+    },
+    "hash": {"hash_identity_properties": ["y_id"]},
+}
+_GENERATED_MODES = {"blank": {"blank": True}, "assigned": {"assigned": True}}
+
+
+class TestSyntheticMemberKeys:
+    """A digest member's key field is no property its records carry.
+
+    The cast replaces a record's own value there with the digest, and a re-key
+    sets the member's digest aside, so the field reaches no record of the
+    merged class. A blank or assigned key is different: the cast keeps a value
+    the record supplies, so it stays a carried property.
+    """
+
+    @pytest.mark.parametrize("mode", _DIGEST_MODES.values(), ids=_DIGEST_MODES)
+    def test_a_derived_identity_over_a_digest_member_keyed_in_id_is_accepted(
+        self, mode: dict
+    ) -> None:
+        """``Y`` keys on a digest in ``id``; the merged digest may go there too."""
+        merged = _merge(
+            VertexEquivalence(
+                left="X",
+                right="Y",
+                into="Z",
+                **split_identity(_derived_identity()),
+                fallback="own_key",
+            ),
+            right=_y_side(**mode),
+        )
+        assert _z(merged).identity == ["id"]
+        assert _z(merged).identity_funnel is not None
+
+    @pytest.mark.parametrize("mode", _GENERATED_MODES.values(), ids=_GENERATED_MODES)
+    def test_a_digest_over_a_supplied_blank_or_assigned_key_is_refused(
+        self, mode: dict
+    ) -> None:
+        """``Y``'s records may supply their ``id``; the digest would replace it."""
+        with pytest.raises(MergeIdentityError, match="right:Y") as excinfo:
+            _merge(
+                VertexEquivalence(
+                    left="X",
+                    right="Y",
+                    into="Z",
+                    **split_identity(_derived_identity()),
+                    fallback="own_key",
+                ),
+                right=_y_side(**mode),
+            )
+        assert excinfo.value.check == "identity-collision"
+
+    @pytest.mark.parametrize("mode", _DIGEST_MODES.values(), ids=_DIGEST_MODES)
+    def test_a_funnel_over_a_digest_member_with_a_real_id_is_refused(
+        self, mode: dict
+    ) -> None:
+        """``Y``'s digest is in ``uid``; its ``id`` is a real column the digest would replace."""
+        with pytest.raises(MergeIdentityError, match="right:Y") as excinfo:
+            _merge(
+                VertexEquivalence(
+                    left="X", right="Y", into="Z", identity=["x_id", "y_id"]
+                ),
+                right=_y_side(
+                    properties=["y_id", "cname", "id"], identity=["uid"], **mode
+                ),
+            )
+        assert excinfo.value.check == "identity-collision"
+
+    @pytest.mark.parametrize("mode", _DIGEST_MODES.values(), ids=_DIGEST_MODES)
+    def test_the_preview_finds_the_same_collision(self, mode: dict) -> None:
+        preview = preview_merge(
+            _side_a(),
+            _y_side(properties=["y_id", "cname", "id"], identity=["uid"], **mode),
+            MergeManifestsOp(
+                vertex_equivalences=[
+                    VertexEquivalence(
+                        left="X",
+                        right="Y",
+                        into="Z",
+                        identity=["x_id", "y_id"],
+                        accept=accept_of("self-relation"),
+                    )
+                ],
+                canonical_maps={"left": CanonicalMap(vertices={"Ap": "Zp"})},
+            ),
+        )
+        assert "identity-collision" in {f.kind for f in preview.findings}
+
+    def test_the_preview_finds_no_collision_with_a_members_own_key(self) -> None:
+        preview = preview_merge(
+            _side_a(),
+            _y_side(**_DIGEST_MODES["funnel"]),
+            MergeManifestsOp(
+                vertex_equivalences=[
+                    VertexEquivalence(
+                        left="X",
+                        right="Y",
+                        into="Z",
+                        **split_identity(_derived_identity()),
+                        fallback="own_key",
+                        accept=accept_of("self-relation"),
+                    )
+                ],
+                canonical_maps={"left": CanonicalMap(vertices={"Ap": "Zp"})},
+            ),
+        )
+        assert "identity-collision" not in {f.kind for f in preview.findings}
+
+    @pytest.mark.parametrize("mode", _DIGEST_MODES.values(), ids=_DIGEST_MODES)
+    def test_a_members_old_digest_field_leaves_the_merged_class(
+        self, mode: dict
+    ) -> None:
+        merged = _merge(
+            VertexEquivalence(
+                left="X",
+                right="Y",
+                into="Z",
+                identity=["x_id", "y_id"],
+                digest_property="cid",
+            ),
+            right=_y_side(identity=["uid"], **mode),
+        )
+        assert _z(merged).identity == ["cid"]
+        assert "uid" not in _z(merged).property_names
+
+    def test_a_step_mapping_into_the_old_digest_field_loses_that_entry(self) -> None:
+        """The field leaves the class, so a ``from`` entry into it leaves the step."""
+        right = _keyed_side(
+            "Y",
+            {
+                "properties": ["y_id", "cname"],
+                "identity": ["uid"],
+                **_DIGEST_MODES["hash"],
+            },
+            "b",
+            "r_y",
+            step={
+                "vertex": "Y",
+                "from": {"uid": "legacy_uid", "y_id": "y_id", "cname": "cname"},
+            },
+        )
+        merged = merge_manifests(
+            _side_a(),
+            right,
+            MergeManifestsOp(
+                vertex_equivalences=[
+                    VertexEquivalence(
+                        left="X",
+                        right="Y",
+                        into="Z",
+                        identity=["x_id", "y_id"],
+                        digest_property="cid",
+                        accept=accept_of("self-relation"),
+                    )
+                ],
+                canonical_maps={"left": CanonicalMap(vertices={"Ap": "Zp"})},
+            ),
+            bump_version=False,
+            strict_references=True,
+        )
+        step = _vertex_step(_pipeline(merged, "r_y"), "Z")
+        assert step.from_doc == {"y_id": "y_id", "cname": "cname"}
+
+    def test_a_derived_identity_over_digest_members_only_lowers_to_the_funnel(
+        self,
+    ) -> None:
+        """No member has a natural key: the class is keyed by the funnel alone."""
+        x = _keyed_side(
+            "X",
+            {"properties": ["x_id", "name"], "hash_identity_properties": ["x_id"]},
+            "a",
+            "r_x",
+        )
+        merged = _merge_sides(
+            VertexEquivalence(
+                left="X",
+                right="Y",
+                into="Z",
+                **split_identity(_derived_identity()),
+                fallback="own_key",
+            ),
+            x,
+            _y_side(**_DIGEST_MODES["hash"]),
+        )
+        funnel = _z(merged).identity_funnel
+        assert funnel is not None
+        assert _z(merged).identity == ["id"]
+        assert funnel.branches[0].id == "name_key"
+
+    @pytest.mark.parametrize("mode", _GENERATED_MODES.values(), ids=_GENERATED_MODES)
+    def test_a_blank_or_assigned_key_covers_a_declared_key(self, mode: dict) -> None:
+        """``Y``'s records may supply their ``id``, so a key over it covers them."""
+        x = _keyed_side(
+            "X", {"properties": ["id", "name"], "identity": ["id"]}, "a", "r_x"
+        )
+        merged = _merge_sides(
+            VertexEquivalence(left="X", right="Y", into="Z", identity=["id"]),
+            x,
+            _y_side(**mode),
+        )
+        assert _z(merged).identity == ["id"]
+
+    def test_a_field_beside_an_assigned_key_is_carried(self) -> None:
+        """Only an assigned vertex's first key field is generated; ``tenant`` is real."""
+        x = _keyed_side(
+            "X", {"properties": ["x_id", "tenant"], "identity": ["x_id"]}, "a", "r_x"
+        )
+        merged = _merge_sides(
+            VertexEquivalence(left="X", right="Y", into="Z", identity=["tenant"]),
+            x,
+            _keyed_side(
+                "Y",
+                {
+                    "properties": ["tenant"],
+                    "identity": ["id", "tenant"],
+                    "assigned": True,
+                },
+                "b",
+                "r_y",
+            ),
+        )
+        assert _z(merged).identity == ["tenant"]
 
 
 def _owns_edge(pipeline: list[ActorConfig]) -> EdgeActorConfig:
@@ -938,7 +1209,7 @@ class TestOwnersAndAttachedResources:
     ) -> None:
         merged, report = _asset_union(key_spaces={"left": {"L1": "l1", "L2": "l2"}})
         asset = merged.require_schema().core_schema.vertex_config["Asset"]
-        assert {s.name: list(s.fields) for s in asset.secondary_identities} == {
+        assert {s.name: list(s.properties) for s in asset.secondary_identities} == {
             "l1": ["l1__lid"],
             "l2": ["l2__lid"],
             "right": ["right__rid"],
@@ -1946,7 +2217,7 @@ class TestOriginNaming:
         right = _named_side(
             _side_b(properties=["y_id", "cname", "extra"]),
             "b",
-            secondaries=[{"name": "a__x_id", "fields": ["extra"]}],
+            secondaries=[{"name": "a__x_id", "properties": ["extra"]}],
         )
         with pytest.raises(MergeIdentityError, match="'a__x_id'") as excinfo:
             merge_manifests(
@@ -2005,7 +2276,7 @@ class TestOriginNaming:
         right = _named_side(
             _side_b(properties=["y_id", "cname", "x_id"]),
             "b",
-            secondaries=[{"name": "legacy", "fields": ["x_id"]}],
+            secondaries=[{"name": "legacy", "properties": ["x_id"]}],
         )
         merged = _merge(
             VertexEquivalence(left="X", right="Y", into="Z", identity=["x_id", "y_id"]),
@@ -2027,7 +2298,7 @@ class TestOriginNaming:
             {},
         )
         assert plan.names == {("left", "X"): "a", ("right", "Y"): "a"}
-        assert [(e.name, e.fields) for e in plan.additions] == [("a", ["lid"])]
+        assert [(e.name, e.properties) for e in plan.additions] == [("a", ["lid"])]
         assert not plan.refusals
 
     def test_key_spaces_of_one_side_on_an_authored_secondary_are_refused(
@@ -2188,7 +2459,7 @@ class TestOriginNaming:
     ) -> None:
         """``Z`` demotes ``X``'s key by origin ``a``; ``W`` on ``U`` declares ``a``."""
         left, right = _two_cluster_sides(
-            w_secondaries=[{"name": "a", "fields": ["label"]}]
+            w_secondaries=[{"name": "a", "properties": ["label"]}]
         )
         with pytest.raises(MergeIdentityError, match="left:W declare") as excinfo:
             merge_manifests(left, right, _two_clusters())
@@ -2197,7 +2468,7 @@ class TestOriginNaming:
 
     def test_an_origin_named_like_an_authored_secondary_is_refused(self) -> None:
         left = _named_side(
-            _side_a(), "a", secondaries=[{"name": "a", "fields": ["name"]}]
+            _side_a(), "a", secondaries=[{"name": "a", "properties": ["name"]}]
         )
         with pytest.raises(MergeIdentityError, match="'a'") as excinfo:
             _merge(_rekey(), left=left)
@@ -2421,7 +2692,8 @@ def _funnel_side(name: str, vertex: str, branch_order: list[str]) -> GraphManife
                                 "properties": ["email", "phone"],
                                 "identity_funnel": {
                                     "branches": [
-                                        {"id": f, "fields": [f]} for f in branch_order
+                                        {"id": f, "properties": [f]}
+                                        for f in branch_order
                                     ]
                                 },
                             }

@@ -328,7 +328,9 @@ def relabel_vertex_properties(vertex: Vertex, renames: Mapping[str, str]) -> Ver
                 "branches": [
                     branch.model_copy(
                         update={
-                            "fields": _rename_property_list(branch.fields, renames),
+                            "properties": _rename_property_list(
+                                branch.properties, renames
+                            ),
                             "when_all_present": (
                                 _rename_property_list(branch.when_all_present, renames)
                                 if branch.when_all_present is not None
@@ -343,7 +345,7 @@ def relabel_vertex_properties(vertex: Vertex, renames: Mapping[str, str]) -> Ver
     if vertex.secondary_identities:
         payload["secondary_identities"] = [
             entry.model_copy(
-                update={"fields": _rename_property_list(entry.fields, renames)}
+                update={"properties": _rename_property_list(entry.properties, renames)}
             ).to_dict(skip_defaults=False)
             for entry in vertex.secondary_identities
         ]

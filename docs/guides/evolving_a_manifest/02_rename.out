@@ -1,0 +1,8 @@
+1.1.0
+- vertex: WorkOrder
+- vertex: Machine
+  lookup_only: true
+- edge:
+    from: WorkOrder
+    to: Machine
+    relation: targets

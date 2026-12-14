@@ -612,7 +612,7 @@ def extraction_schema():
                 Property(name="tags", type="list", item_type="string"),
             ],
             identity=["email"],
-            secondary_identities=[SecondaryIdentity(fields=["phone"])],
+            secondary_identities=[SecondaryIdentity(properties=["phone"])],
         ),
         Vertex(
             name="Company",
@@ -636,8 +636,8 @@ def extraction_schema():
             properties=[Property(name="serial"), Property(name="plate_no")],
             identity_funnel={
                 "branches": [
-                    {"id": "by_serial", "fields": ["serial"]},
-                    {"id": "by_plate", "fields": ["plate_no"]},
+                    {"id": "by_serial", "properties": ["serial"]},
+                    {"id": "by_plate", "properties": ["plate_no"]},
                 ]
             },
         ),

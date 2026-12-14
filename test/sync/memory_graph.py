@@ -3,7 +3,7 @@
 It applies the semantics the Cypher writers give their statements: a node is
 its label and key, ``SET n = row`` drops nulls, an edge is created between
 existing endpoints, and an owner chunk rewrites only the owners whose stored
-hash differs. Registered in place of a backend, it lets a whole bulk or sync
+hash differs, deleting their children with every edge of theirs. Registered in place of a backend, it lets a whole bulk or sync
 run be checked without a database.
 """
 
@@ -15,7 +15,7 @@ from typing import Any, ClassVar
 from graflo.connections.bulk import BulkConfig
 from graflo.db.bulk import BulkCounts, BulkEdgeChunk, BulkPlan, BulkVertexChunk
 from graflo.db.cypher.sync import changed_owners
-from graflo.db.sync import SyncEdgeType, SyncOwnerChunk, SyncWritten
+from graflo.db.sync import SyncChildType, SyncEdgeType, SyncOwnerChunk, SyncWritten
 
 Node = tuple[str, tuple]
 
@@ -170,12 +170,20 @@ class MemoryGraph:
             node = self._node(chunk.class_name, chunk.match_keys, owner.doc)
             nodes[node] = _props(owner.doc)
             self.writes.append(f"{chunk.class_name}:{node[1]}")
+            for child in chunk.child_types:
+                self._detach_delete(_children(self.state, chunk, child, node))
+            for c, child in enumerate(chunk.child_types):
+                for doc in owner.children[c]:
+                    nodes[self._node(child.class_name, child.match_keys, doc)] = _props(
+                        doc
+                    )
             for t, edge in enumerate(chunk.edge_types):
-                self.state["edges"] = [
-                    e
-                    for e in self.state["edges"]
-                    if not _owned_by(e, edge, node, owner.doc, chunk)
-                ]
+                if not edge.with_children:
+                    self.state["edges"] = [
+                        e
+                        for e in self.state["edges"]
+                        if not _owned_by(e, edge, node, owner.doc, chunk)
+                    ]
                 for source, target, props in owner.edges[t]:
                     self._create(
                         edge.relation_name,
@@ -186,6 +194,28 @@ class MemoryGraph:
         return SyncWritten(
             written=len(changed), skipped=len(chunk.owners) - len(changed)
         )
+
+    def _detach_delete(self, gone: set[Node]) -> None:
+        for node in gone:
+            self.state["nodes"].pop(node, None)
+        self.state["edges"] = [
+            e for e in self.state["edges"] if e["s"] not in gone and e["t"] not in gone
+        ]
+
+
+def _children(
+    state: dict[str, Any], chunk: SyncOwnerChunk, child: SyncChildType, node: Node
+) -> set[Node]:
+    """The *child* nodes linked to the owner *node* by the child type's via edge."""
+    via = chunk.edge_types[child.via]
+    owner_end, child_end = ("s", "t") if via.side == "source" else ("t", "s")
+    return {
+        e[child_end]
+        for e in state["edges"]
+        if e["rel"] == via.relation_name
+        and e[owner_end] == node
+        and e[child_end][0] == child.class_name
+    }
 
 
 def _owned_by(

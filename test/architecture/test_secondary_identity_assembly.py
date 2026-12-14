@@ -31,7 +31,9 @@ def vertex_config() -> VertexConfig:
                     "name": "instrument",
                     "properties": ["sid", "isin"],
                     "identity": ["sid"],
-                    "secondary_identities": [{"name": "by_isin", "fields": ["isin"]}],
+                    "secondary_identities": [
+                        {"name": "by_isin", "properties": ["isin"]}
+                    ],
                 }
             ),
             Vertex.model_validate(
@@ -39,7 +41,7 @@ def vertex_config() -> VertexConfig:
                     "name": "issuer",
                     "properties": ["iid", "lei"],
                     "identity": ["iid"],
-                    "secondary_identities": [{"name": "by_lei", "fields": ["lei"]}],
+                    "secondary_identities": [{"name": "by_lei", "properties": ["lei"]}],
                 }
             ),
         ]

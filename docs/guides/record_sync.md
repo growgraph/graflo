@@ -2,9 +2,9 @@
 
 Run the ingestion in sync mode with the records that changed, or with all of
 them. A record's re-ingest replaces what it wrote before: its vertex's
-properties and the edges it owns. A record whose content did not change is
-skipped. The result is the graph a bulk load of the new records into an empty
-target would hold.
+properties, the child vertices it owns and the edges it owns. A record whose
+content did not change is skipped. The result is the graph a bulk load of the
+new records into an empty target would hold.
 
 Sync mode needs the `bulk` extra and runs on Neo4j, FalkorDB and Grafeo.
 
@@ -15,13 +15,13 @@ the edges they own:
 
 ```yaml
 resources:
-  - name: works
+-   name: works
     sync:
-      owns: Work
-      edges:
-        - {source: Work, target: Topic, relation: about}
-        - {source: Author, target: Work, relation: wrote}
-        - {source: Author, target: Place, relation: at, owner_field: work}
+        owns: Work
+        edges:
+        -   {source: Work, target: Topic, relation: about}
+        -   {source: Author, target: Work, relation: wrote}
+        -   {source: Author, target: Place, relation: at, owner_field: work}
 ```
 
 An edge belongs to the record of the owned vertex at its source, else at its
@@ -32,6 +32,38 @@ then has a single identity property.
 When the ingestion model initialises, it refuses a type owned twice, an owned
 edge that another resource also writes, and an owned edge whose relation a step
 reads from the data.
+
+## Records that own vertices
+
+A record can own vertices of its own, such as the assertions extracted from
+its text. Name each child type and the owned edge that links a child to its
+owner, `via`:
+
+```yaml
+resources:
+-   name: records
+    sync:
+        owns: Record
+        edges:
+        -   {source: Assertion, target: Record, relation: derivedFrom}
+        -   {source: Assertion, target: Entity, relation: about}
+        vertices:
+        -   type: Assertion
+            via: {source: Assertion, target: Record, relation: derivedFrom}
+```
+
+A child belongs to the record its `via` edge links it to, and an owned edge
+touching a child, such as `about`, belongs to that child's record. When a
+record changes, its children are deleted with all their edges and created
+again from the new record; its child vertices count towards its `sync_hash`.
+
+The ingestion model refuses a `via` edge the block does not own or that does
+not join the child type to the owned type, a child type owned twice or owned as
+another block's record type, a child type another resource writes, and an edge
+touching a child type that the child's block does not own. A run refuses a
+child that its `via` edge links to no record, or to more than one.
+
+## Lift the hash field
 
 Then lift the `sync` aspect, which adds a reserved `sync_hash` to every owned
 type:
@@ -52,10 +84,10 @@ From Python, set `IngestionParams(mode="sync", staging_dir=...)`.
 The run stages and folds its input as a [bulk load](bulk_load.md) does, so
 records of one owner in several batches fold together. It then:
 
-1. creates every vertex the target lacks, by key;
+1. creates every vertex the target lacks, by key, except child vertices;
 2. for each owner whose stored `sync_hash` differs from the new one, replaces
-   its properties, deletes the edges it owns and creates its edges, then stores
-   the new hash.
+   its properties, deletes its children and the edges it owns, creates its
+   children and its edges, then stores the new hash.
 
 On Neo4j and Grafeo a chunk of owners is one transaction. On FalkorDB it is one
 `MULTI`/`EXEC`, with the hashes stored only after it succeeded. An owner whose
@@ -74,8 +106,9 @@ It refuses, before reading anything:
 - an edge that a resource in the run writes and no `sync` block owns;
 - an owned type without the `sync_hash` field.
 
-A vertex type the run does not own is written key-only: created if missing,
-never changed. A run that would set its properties is refused before it writes.
+A vertex type the run neither owns nor owns as a child is written key-only:
+created if missing, never changed. A run that would set its properties is
+refused before it writes.
 
 Records deleted at the source are not removed: find their ids and call
 `delete_vertices`, which removes their edges too.

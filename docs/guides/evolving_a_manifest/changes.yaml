@@ -1,0 +1,17 @@
+-   op: rename_vertices
+    renames: {Asset: Machine}
+-   op: add_vertex_properties
+    additions:
+        Machine:
+        -   {name: commissioned_on, type: DATETIME}
+-   op: replace_identity
+    replacements:
+        Machine:
+            to: {mode: natural, identity: [serial_number]}
+            retire: demote
+            retire_as: by_asset_id
+            endpoints: pin_to_retired
+-   op: remove_vertex_properties
+    removals: {Machine: [location_code]}
+-   op: declare_edge_inverses
+    inverses: {targets: has_work_order}

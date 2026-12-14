@@ -313,7 +313,7 @@ class TestDeriveModel:
         assert isinstance(identity, ReplaceIdentityOp)
         target = identity.replacements["Company"].to
         assert isinstance(target, FunnelIdentityTarget)
-        assert [(b.id, b.fields) for b in target.funnel.branches] == [
+        assert [(b.id, b.properties) for b in target.funnel.branches] == [
             ("machine_key_group_key", ["machine_key", "group_key"]),
         ]
         assert plan.raw == []
@@ -345,7 +345,7 @@ class TestComposedOps:
         assert isinstance(replacement.to, FunnelIdentityTarget)
         funnel = replacement.to.funnel
         assert [b.id for b in funnel.branches] == ["match_key"]
-        assert all(b.fields == [b.id] for b in funnel.branches)
+        assert all(b.properties == [b.id] for b in funnel.branches)
 
     def test_a_restrictive_router_adds_ensure_before_the_funnel(self) -> None:
         ops = identity_to_ops(
@@ -401,7 +401,7 @@ class TestIdentityPlan:
 
         funnel = _funnel(identity_to_ops(plan, manifest=_union_manifest()))
 
-        assert [(b.id, b.fields) for b in funnel.branches] == [
+        assert [(b.id, b.properties) for b in funnel.branches] == [
             ("company_id", ["company_id"]),
             ("match_key", ["match_key"]),
             ("org_id_shared_raw", ["org_id", "shared_raw"]),
@@ -421,7 +421,7 @@ class TestIdentityPlan:
         ops = identity_to_ops(_plan("company_id", "org_id"), manifest=_union_manifest())
 
         assert [type(o) for o in ops] == [ReplaceIdentityOp]
-        assert [b.fields for b in _funnel(ops).branches] == [
+        assert [b.properties for b in _funnel(ops).branches] == [
             ["company_id"],
             ["org_id"],
         ]

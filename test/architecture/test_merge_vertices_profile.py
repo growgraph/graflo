@@ -63,7 +63,7 @@ def test_an_index_both_types_carry_is_kept_once() -> None:
 
 def test_a_secondary_identity_s_lookup_index_is_kept_once() -> None:
     manifest = _manifest(
-        {}, secondary_identities=[{"name": "email_key", "fields": ["email"]}]
+        {}, secondary_identities=[{"name": "email_key", "properties": ["email"]}]
     )
 
     merged = _merged(manifest)

@@ -20,20 +20,20 @@ Add this `bindings` block to a [manifest](../glossary.md#manifest) that has a `w
 
 ```yaml
 bindings:
-  connectors:
-    - name: work_orders_api
-      path: /api/work-orders
-      resource_name: work_orders
-      pagination:
-        request:
-          strategy: offset
-          page_size: 100
-        response:
-          records_path: data
-          has_more_path: has_more
-  connector_connection:
-    - connector: work_orders_api
-      conn_proxy: maintenance_api
+    connectors:
+    -   name: work_orders_api
+        path: /api/work-orders
+        resource_name: work_orders
+        pagination:
+            request:
+                strategy: offset
+                page_size: 100
+            response:
+                records_path: data
+                has_more_path: has_more
+    connector_connection:
+    -   connector: work_orders_api
+        conn_proxy: maintenance_api
 ```
 
 - `path` is appended to the base URL of the API.
@@ -159,14 +159,14 @@ An API that names its offset parameters `skip` and `take`:
 
 ```yaml
 pagination:
-  request:
-    strategy: offset
-    offset_param: skip
-    limit_param: take
-    page_size: 50
-  response:
-    records_path: data
-    has_more_path: has_more
+    request:
+        strategy: offset
+        offset_param: skip
+        limit_param: take
+        page_size: 50
+    response:
+        records_path: data
+        has_more_path: has_more
 ```
 
 The requests carry `skip=0&take=50`, then `skip=50&take=50`, and so on. Set `limit_param: null` for an API that rejects a page-size parameter.
@@ -175,25 +175,25 @@ An API with numbered pages that answers `{"results": {"items": [...], "has_next_
 
 ```yaml
 pagination:
-  request:
-    strategy: page
-    per_page_param: page_size
-    page_size: 25
-  response:
-    records_path: results.items
-    has_more_path: results.has_next_page
+    request:
+        strategy: page
+        per_page_param: page_size
+        page_size: 25
+    response:
+        records_path: results.items
+        has_more_path: results.has_next_page
 ```
 
 An API that returns a token for the next page, as in `{"items": [...], "pagination": {"next_cursor": "eyJpZCI6MTF9"}}`:
 
 ```yaml
 pagination:
-  request:
-    strategy: cursor
-    cursor_param: cursor
-  response:
-    records_path: items
-    cursor_path: pagination.next_cursor
+    request:
+        strategy: cursor
+        cursor_param: cursor
+    response:
+        records_path: items
+        cursor_path: pagination.next_cursor
 ```
 
 The cursor strategy sends no page-size parameter. If the API expects one, put it in the connector's `params`.
@@ -251,10 +251,10 @@ Without `pagination`, GraFlo sends a single request and expects the body to be a
 
 ```yaml
 pagination:
-  request:
-    strategy: cursor
-  response:
-    records_path: data
+    request:
+        strategy: cursor
+    response:
+        records_path: data
 ```
 
 ### Page size and batch size
@@ -288,14 +288,14 @@ For the array that wraps one object:
 
 ```yaml
 pagination:
-  request:
-    strategy: offset
-    page_size: 100
-  response:
-    records_path: 0.results
-    total_count_path: 0.count
-    offset_path: 0.offset
-    next_offset_path: 0.next_offset
+    request:
+        strategy: offset
+        page_size: 100
+    response:
+        records_path: 0.results
+        total_count_path: 0.count
+        offset_path: 0.offset
+        next_offset_path: 0.next_offset
 ```
 
 The paging signals read these paths as they would on an object body.
@@ -323,13 +323,13 @@ Detection looks only at the top level of an object body, so it misses nested key
 
 ```yaml
 connectors:
-  - name: open_work_orders
+-   name: open_work_orders
     path: /api/work-orders
     params:
-      status: open
-      plant: north
+        status: open
+        plant: north
     headers:
-      Accept: application/json
+        Accept: application/json
 ```
 
 Every request of this connector carries `status=open&plant=north`. `params` go in the query string whatever the `method`.
@@ -340,11 +340,11 @@ Every request of this connector carries `status=open&plant=north`. `params` go i
 
 ```yaml
 connectors:
-  - name: open_work_orders
+-   name: open_work_orders
     path: /api/work-orders/search
     method: POST
     body:
-      filter: {status: open, plant: north}
+        filter: {status: open, plant: north}
 ```
 
 A body can hold variables like `path` and `params`; see [One connector, many values](#one-connector-many-values).
@@ -370,14 +370,14 @@ Some search APIs return a session token with the first page and expect it back a
 
 ```yaml
 pagination:
-  request:
-    strategy: offset
-    limit_param: null
-    carry_params:
-      results_id: 0.results_id
-  response:
-    records_path: 0.results
-    next_offset_path: 0.next_offset
+    request:
+        strategy: offset
+        limit_param:
+        carry_params:
+            results_id: 0.results_id
+    response:
+        records_path: 0.results
+        next_offset_path: 0.next_offset
 ```
 
 If the first response is `[{"results_id": "s-81", "results": [...], "next_offset": 100}]`, the second request carries `offset=100&results_id=s-81`. The value is read again from every page, so a token that changes stays current.
@@ -392,36 +392,36 @@ A typical use: an endpoint returns links between several kinds of things as unif
 
 ```yaml
 bindings:
-  connector_templates:
-    - name: relations_base
-      path: /api/relations
-      resource_name: relations
-      conn_proxy: maintenance_api
-      pagination:
-        request:
-          page_size: 200
-        response:
-          records_path: data
-          has_more_path: has_more
-  connectors:
-    - name: sensors_on_machines
-      base: relations_base
-      params: {kind: installed_on}
-      row_annotations: {_src_type: sensor, _tgt_type: machine, _rel: installed_on}
-    - name: machines_on_lines
-      base: relations_base
-      params: {kind: part_of}
-      row_annotations: {_src_type: machine, _tgt_type: production_line, _rel: part_of}
+    connector_templates:
+    -   name: relations_base
+        path: /api/relations
+        resource_name: relations
+        conn_proxy: maintenance_api
+        pagination:
+            request:
+                page_size: 200
+            response:
+                records_path: data
+                has_more_path: has_more
+    connectors:
+    -   name: sensors_on_machines
+        base: relations_base
+        params: {kind: installed_on}
+        row_annotations: {_src_type: sensor, _tgt_type: machine, _rel: installed_on}
+    -   name: machines_on_lines
+        base: relations_base
+        params: {kind: part_of}
+        row_annotations: {_src_type: machine, _tgt_type: production_line, _rel: part_of}
 ```
 
 ```yaml
 ingestion_model:
-  resources:
-    - name: relations
-      pipeline:
-        - vertex_router: {type_field: _src_type, role: src, from: {id: source}}
-        - vertex_router: {type_field: _tgt_type, role: tgt, from: {id: target}}
-        - edge: {source_role: src, target_role: tgt, relation_field: _rel}
+    resources:
+    -   name: relations
+        pipeline:
+        -   vertex_router: {type_field: _src_type, role: src, from: {id: source}}
+        -   vertex_router: {type_field: _tgt_type, role: tgt, from: {id: target}}
+        -   edge: {source_role: src, target_role: tgt, relation_field: _rel}
 ```
 
 A record `{"source": "TMP-12", "target": "SN-4471"}` from the first connector becomes a `sensor`, a `machine` and an `installed_on` edge between them. The two connectors share their path, resource, label and pagination through a template, described next. Connectors that differ only in a value they send can also be one connector; see [One connector, many values](#one-connector-many-values).
@@ -444,7 +444,7 @@ Many APIs return one kind of record per request and take the kind as a request v
 
 ```yaml
 connectors:
-  - name: objects
+-   name: objects
     path: /objects
     params: {class: "{cls}"}
     values: {cls: [person, organization, place]}
@@ -453,9 +453,9 @@ connectors:
 
 ```yaml
 resources:
-  - name: objects
+-   name: objects
     pipeline:
-      - vertex_router: {type_field: cls, from: {id: id}}
+    -   vertex_router: {type_field: cls, from: {id: id}}
 ```
 
 - GraFlo makes one paginated request per value, in the order listed. With several variables it makes one request per combination, the last variable varying fastest.
@@ -468,7 +468,7 @@ The relations example under [Row annotations](#row-annotations) becomes one conn
 
 ```yaml
 connectors:
-  - name: relations
+-   name: relations
     path: /api/relations
     params: {kind: "{kind}"}
     values: {kind: [installed_on, part_of]}
@@ -477,19 +477,19 @@ connectors:
 
 ```yaml
 pipeline:
-  - vertex_router:
-      type_field: kind
-      role: src
-      from: {id: source}
-      type_map: {installed_on: sensor, part_of: machine}
-      type_map_only: true
-  - vertex_router:
-      type_field: kind
-      role: tgt
-      from: {id: target}
-      type_map: {installed_on: machine, part_of: production_line}
-      type_map_only: true
-  - edge: {source_role: src, target_role: tgt, relation_field: kind}
+-   vertex_router:
+        type_field: kind
+        role: src
+        from: {id: source}
+        type_map: {installed_on: sensor, part_of: machine}
+        type_map_only: true
+-   vertex_router:
+        type_field: kind
+        role: tgt
+        from: {id: target}
+        type_map: {installed_on: machine, part_of: production_line}
+        type_map_only: true
+-   edge: {source_role: src, target_role: tgt, relation_field: kind}
 ```
 
 ### Where variables go
@@ -509,7 +509,7 @@ A SPARQL connector reads one class per value the same way:
 
 ```yaml
 connectors:
-  - name: things
+-   name: things
     endpoint_url: https://example.org/sparql
     rdf_class: "http://example.org/onto#{cls}"
     values: {cls: [Person, Organization]}
@@ -525,18 +525,18 @@ Some endpoints need a value from another endpoint's records: the messages of eac
 
 ```yaml
 connectors:
-  - name: channels
+-   name: channels
     path: /conversations.list
     pagination:
-      request: {strategy: cursor}
-      response: {records_path: channels, cursor_path: response_metadata.next_cursor}
-  - name: messages
+        request: {strategy: cursor}
+        response: {records_path: channels, cursor_path: response_metadata.next_cursor}
+-   name: messages
     path: /conversations.history
     params: {channel: "{channel}"}
     parent: {connector: channels, fields: {channel: id}}
     pagination:
-      request: {strategy: cursor}
-      response: {records_path: messages, cursor_path: response_metadata.next_cursor}
+        request: {strategy: cursor}
+        response: {records_path: messages, cursor_path: response_metadata.next_cursor}
 ```
 
 - GraFlo pages through `channels`, then makes one paginated `messages` request per channel record.
@@ -553,12 +553,12 @@ connectors:
 A run reads every record the endpoint returns. Re-reading records already in the graph is safe, because each one is upserted by its identity, but it is slow on an API with a rate limit. A `watermark` lets a run start where the previous one stopped:
 
 ```yaml
-    - name: work_orders_api
-      path: /api/work-orders
-      resource_name: work_orders
-      params:
+-   name: work_orders_api
+    path: /api/work-orders
+    resource_name: work_orders
+    params:
         q: "plant = 'P1' order by updated"
-      watermark:
+    watermark:
         field: updated
         param: q
         template: "plant = 'P1' and updated >= '{value}' order by updated"

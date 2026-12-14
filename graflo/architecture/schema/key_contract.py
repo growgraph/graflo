@@ -97,7 +97,7 @@ def _complete(key: KeySet, values: Mapping[str, Any]) -> bool:
 def key_contract(vertex: Vertex) -> KeyContract:
     """The key contract of *vertex*."""
     alternates = tuple(
-        KeySet(name=s.name or f"secondary_{i}", fields=tuple(s.fields))
+        KeySet(name=s.name or f"secondary_{i}", fields=tuple(s.properties))
         for i, s in enumerate(vertex.secondary_identities)
     )
     mode = vertex.identity_mode

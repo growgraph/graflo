@@ -43,13 +43,17 @@ SCHEMA: dict[str, Any] = {
                         {"name": "name", "semantics": NAME},
                     ],
                     "identity": ["account"],
-                    "secondary_identities": [{"name": "by_email", "fields": ["email"]}],
+                    "secondary_identities": [
+                        {"name": "by_email", "properties": ["email"]}
+                    ],
                 },
                 {
                     "name": "Ticket",
                     "properties": ["number", {"name": "title", "semantics": NAME}],
                     "identity": ["number"],
-                    "secondary_identities": [{"name": "by_title", "fields": ["title"]}],
+                    "secondary_identities": [
+                        {"name": "by_title", "properties": ["title"]}
+                    ],
                 },
                 {
                     "name": "Product",

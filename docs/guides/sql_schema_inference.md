@@ -203,7 +203,7 @@ The second step reads `machine_serial` as the machine's `serial_number`.
 machine vertex from the work order row. This finds the machine when
 `serial_number` is its identity. When the machine is keyed on another column,
 declare `serial_number` as a secondary identity and select it on the edge; see
-[A source that knows only an alternative identifier](../concepts/schema/vertex_identity.md#a-source-that-knows-only-an-alternative-identifier).
+[A source that knows only another identifier](../concepts/schema/vertex_identity.md#a-source-that-knows-only-another-identifier).
 Keep the edges and resources the draft already has; the snippet shows only what
 to add.
 

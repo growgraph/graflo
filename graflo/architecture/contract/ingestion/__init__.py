@@ -16,7 +16,7 @@ from .resource import (
     ResourceExtraWeightEntry,
     collect_vertex_names_from_pipeline,
 )
-from .sync import ResourceSync, SyncEdge
+from .sync import ResourceSync, SyncEdge, SyncVertex
 from .transform import (
     DressConfig,
     KeySelectionConfig,
@@ -36,6 +36,7 @@ __all__ = [
     "ResourceExtraWeightEntry",
     "ResourceSync",
     "SyncEdge",
+    "SyncVertex",
     "Transform",
     "TransformException",
     "collect_vertex_names_from_pipeline",

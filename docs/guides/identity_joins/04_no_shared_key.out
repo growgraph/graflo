@@ -1,0 +1,33 @@
+*Part*: key `id`, a digest of `vendor`, `part_no`
+
+| property | identity |
+| --- | --- |
+| `vendor` | in the digest |
+| `part_no` | in the digest |
+| `description` |  |
+| `id` | key |
+
+*Machine*: key `id`, a digest of the first branch a record fills
+
+| property | identity |
+| --- | --- |
+| `serial_number` | branch 1 |
+| `mac` | branch 2 |
+| `name` |  |
+| `id` | key |
+
+*Part*, one row per record; rows with the same `id` are one vertex
+
+| record | `id` | `vendor` | `part_no` | `description` |
+| --- | --- | --- | --- | --- |
+| *parts* #1 | 46b7573c | Acme | B-12 | belt |
+| *parts* #2 | 46b7573c | Acme | B-12 | drive belt |
+| *parts* #3 | 5fb2dba9 | Bolt & Co | B-12 | bolt |
+
+*Machine*, one row per record; rows with the same `id` are one vertex
+
+| record | `id` | `serial_number` | `mac` | `name` |
+| --- | --- | --- | --- | --- |
+| *network* #1 | 273c348c | SN-100 | 00:1a:3c | Press 1 |
+| *network* #2 | 273c348c | SN-100 | · | Press 1 |
+| *network* #3 | 5f17b4f1 | · | 00:1a:3c | Press 1 |

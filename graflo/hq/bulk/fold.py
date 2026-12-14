@@ -288,7 +288,13 @@ def _fold_edges(
         ORDER BY key""",
         root / REJECTS / f"{slot}.endpoints.jsonl.zst",
     )
-    kept = "key, okey, source, target, doc" + (", sdense, tdense" if dense else "")
+    # A child's via edge carries the child's key, for grouping children by owner.
+    ckey = {"source": ", skey AS ckey", "target": ", tkey AS ckey"}.get(
+        run.via or "", ""
+    )
+    kept = f"key, okey, source, target, doc{ckey}" + (
+        ", sdense, tdense" if dense else ""
+    )
     con.execute(
         f"CREATE OR REPLACE TABLE kept AS SELECT {kept}, skey, tkey FROM checked "
         "WHERE has_source AND has_target AND has_owner"

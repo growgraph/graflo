@@ -138,7 +138,7 @@ describe the same graph hash differently.
 profile: world-model
 subject: maintenance           # for the reader; nothing checks it
 waivers:
-  - assertion: temporal
+-   assertion: temporal
     reason: the register records no validity time
 ```
 

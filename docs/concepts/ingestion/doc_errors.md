@@ -38,13 +38,13 @@ resource:
 
 ```yaml
 ingestion_model:
-  resources:
-    - name: readings
-      tolerate_transform_errors: false
-      pipeline:
-        - transform:
-            call: { use: parse_reading }
-        - vertex: reading
+    resources:
+    -   name: readings
+        tolerate_transform_errors: false
+        pipeline:
+        -   transform:
+                call: {use: parse_reading}
+        -   vertex: reading
 ```
 
 ## Keeping the failures in a file

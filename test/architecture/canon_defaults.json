@@ -1,5 +1,5 @@
 {
-    "canon": "graflo/canon@8",
+    "canon": "graflo/canon@9",
     "defaults": {
         "APIConnector.body": null,
         "APIConnector.hash": "",
@@ -173,8 +173,8 @@
         "GraphMetadata.provenance": null,
         "GraphMetadata.semantics": null,
         "GraphMetadata.version": null,
-        "IdentityBranch.fields": "<required>",
         "IdentityBranch.id": "<required>",
+        "IdentityBranch.properties": "<required>",
         "IdentityBranch.when_all_present": null,
         "IdentityFunnel.branches": "<required>",
         "IdentityFunnel.digest": "sha256",
@@ -317,6 +317,7 @@
         "ResourceExtraWeightEntry.vertex_weights": [],
         "ResourceSync.edges": [],
         "ResourceSync.owns": "<required>",
+        "ResourceSync.vertices": [],
         "Schema.core_schema": "<required>",
         "Schema.db_profile": {
             "db_flavor": "arango",
@@ -327,8 +328,8 @@
             "vertex_storage_names": {}
         },
         "Schema.metadata": "<required>",
-        "SecondaryIdentity.fields": "<required>",
         "SecondaryIdentity.name": null,
+        "SecondaryIdentity.properties": "<required>",
         "Semantics.broader": [],
         "Semantics.close_match": [],
         "Semantics.exact_match": [],
@@ -355,6 +356,8 @@
         "SyncEdge.relation": null,
         "SyncEdge.source": "<required>",
         "SyncEdge.target": "<required>",
+        "SyncVertex.type": "<required>",
+        "SyncVertex.via": "<required>",
         "TableConnector.base_alias": "base",
         "TableConnector.database": null,
         "TableConnector.filters": [],
