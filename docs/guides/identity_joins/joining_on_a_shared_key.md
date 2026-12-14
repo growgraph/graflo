@@ -28,7 +28,7 @@ flowchart LR
 ??? example "The whole script: `05_two_classes.py`"
 
     ```python
-    --8 < --"docs/guides/identity_joins/05_two_classes.py"
+    --8<-- "docs/guides/identity_joins/05_two_classes.py"
     ```
 
 It prints the class, then the vertex each record becomes:
@@ -66,7 +66,7 @@ flowchart LR
 ??? example "The whole script: `06_canonical_maps.py`"
 
     ```python
-    --8 < --"docs/guides/identity_joins/06_canonical_maps.py"
+    --8<-- "docs/guides/identity_joins/06_canonical_maps.py"
     ```
 
 It prints the class, then the vertex each record becomes:

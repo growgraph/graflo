@@ -38,13 +38,13 @@ click away, and the output below it is what the script prints.
 ### 1. Load the manifest
 
 ```python
---8 < --"docs/guides/evolving_a_manifest/01_load.py:step"
+--8<-- "docs/guides/evolving_a_manifest/01_load.py:step"
 ```
 
 ??? example "The whole script: `01_load.py`"
 
     ```python
-    --8 < --"docs/guides/evolving_a_manifest/01_load.py"
+    --8<-- "docs/guides/evolving_a_manifest/01_load.py"
     ```
 
 ```text
@@ -58,20 +58,20 @@ helper that is only for looking at the results:
 ??? example "The helper: `show.py`"
 
     ```python
-    --8 < --"docs/guides/evolving_a_manifest/show.py"
+    --8<-- "docs/guides/evolving_a_manifest/show.py"
     ```
 
 
 ### 2. Rename a type
 
 ```python
---8 < --"docs/guides/evolving_a_manifest/02_rename.py:step"
+--8<-- "docs/guides/evolving_a_manifest/02_rename.py:step"
 ```
 
 ??? example "The whole script: `02_rename.py`"
 
     ```python
-    --8 < --"docs/guides/evolving_a_manifest/02_rename.py"
+    --8<-- "docs/guides/evolving_a_manifest/02_rename.py"
     ```
 
 ```text
@@ -85,13 +85,13 @@ rename reached the edge and both resources, and the schema version went from
 ### 3. Add a property
 
 ```python
---8 < --"docs/guides/evolving_a_manifest/03_add_property.py:step"
+--8<-- "docs/guides/evolving_a_manifest/03_add_property.py:step"
 ```
 
 ??? example "The whole script: `03_add_property.py`"
 
     ```python
-    --8 < --"docs/guides/evolving_a_manifest/03_add_property.py"
+    --8<-- "docs/guides/evolving_a_manifest/03_add_property.py"
     ```
 
 ```text
@@ -106,13 +106,13 @@ Replacing a key is the change with the most consequences, so the op asks what
 becomes of the old key and of the edge steps that match on it:
 
 ```python
---8 < --"docs/guides/evolving_a_manifest/04_replace_identity.py:step"
+--8<-- "docs/guides/evolving_a_manifest/04_replace_identity.py:step"
 ```
 
 ??? example "The whole script: `04_replace_identity.py`"
 
     ```python
-    --8 < --"docs/guides/evolving_a_manifest/04_replace_identity.py"
+    --8<-- "docs/guides/evolving_a_manifest/04_replace_identity.py"
     ```
 
 ```text
@@ -145,13 +145,13 @@ type cannot have secondary identities, so demoting into one is refused; use
 ### 5. Remove a property
 
 ```python
---8 < --"docs/guides/evolving_a_manifest/05_remove_property.py:step"
+--8<-- "docs/guides/evolving_a_manifest/05_remove_property.py:step"
 ```
 
 ??? example "The whole script: `05_remove_property.py`"
 
     ```python
-    --8 < --"docs/guides/evolving_a_manifest/05_remove_property.py"
+    --8<-- "docs/guides/evolving_a_manifest/05_remove_property.py"
     ```
 
 ```text
@@ -167,13 +167,13 @@ fails instead of doing nothing.
 Declare `has_work_order` as the inverse of `targets`, then audit the pair:
 
 ```python
---8 < --"docs/guides/evolving_a_manifest/06_declare_inverses.py:declare"
+--8<-- "docs/guides/evolving_a_manifest/06_declare_inverses.py:declare"
 ```
 
 ??? example "The whole script: `06_declare_inverses.py`"
 
     ```python
-    --8 < --"docs/guides/evolving_a_manifest/06_declare_inverses.py"
+    --8<-- "docs/guides/evolving_a_manifest/06_declare_inverses.py"
     ```
 
 ```text
@@ -185,13 +185,13 @@ edges backwards, which most databases do at no extra cost. If a consumer needs
 the reverse edges stored, a planner returns the ops that store them:
 
 ```python
---8 < --"docs/guides/evolving_a_manifest/06_store_inverses.py:step"
+--8<-- "docs/guides/evolving_a_manifest/06_store_inverses.py:step"
 ```
 
 ??? example "The whole script: `06_store_inverses.py`"
 
     ```python
-    --8 < --"docs/guides/evolving_a_manifest/06_store_inverses.py"
+    --8<-- "docs/guides/evolving_a_manifest/06_store_inverses.py"
     ```
 
 ```text
@@ -219,13 +219,13 @@ changes are a file you can review, keep with the manifest and apply again,
 ```
 
 ```python
---8 < --"docs/guides/evolving_a_manifest/07_change_set.py:step"
+--8<-- "docs/guides/evolving_a_manifest/07_change_set.py:step"
 ```
 
 ??? example "The whole script: `07_change_set.py`"
 
     ```python
-    --8 < --"docs/guides/evolving_a_manifest/07_change_set.py"
+    --8<-- "docs/guides/evolving_a_manifest/07_change_set.py"
     ```
 
 ```text
@@ -239,13 +239,13 @@ from ops built in Python to YAML.
 ### 8. Undo the change
 
 ```python
---8 < --"docs/guides/evolving_a_manifest/08_undo.py:step"
+--8<-- "docs/guides/evolving_a_manifest/08_undo.py:step"
 ```
 
 ??? example "The whole script: `08_undo.py`"
 
     ```python
-    --8 < --"docs/guides/evolving_a_manifest/08_undo.py"
+    --8<-- "docs/guides/evolving_a_manifest/08_undo.py"
     ```
 
 ```text
@@ -265,13 +265,13 @@ A commit stores a change set with the content hash before and after it, so the
 history can be replayed and checked later:
 
 ```python
---8 < --"docs/guides/evolving_a_manifest/09_commit.py:step"
+--8<-- "docs/guides/evolving_a_manifest/09_commit.py:step"
 ```
 
 ??? example "The whole script: `09_commit.py`"
 
     ```python
-    --8 < --"docs/guides/evolving_a_manifest/09_commit.py"
+    --8<-- "docs/guides/evolving_a_manifest/09_commit.py"
     ```
 
 ```text

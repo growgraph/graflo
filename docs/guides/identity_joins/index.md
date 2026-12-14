@@ -54,7 +54,7 @@ and prints the result.
 ??? example "`show_keys.py`"
 
     ```python
-    --8 < --"docs/guides/identity_joins/show_keys.py"
+    --8<-- "docs/guides/identity_joins/show_keys.py"
     ```
 
 ## What to read next

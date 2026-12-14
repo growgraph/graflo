@@ -7,19 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
+## [1.32.0] - 2026-12-14
 
-- **Breaking:** a secondary identity and a funnel branch list their properties under
-  `properties`, not `fields` (`{name: by_tag, properties: [asset_tag]}`); `fields` is refused.
-  Content hashes move to `graflo/canon@9`; run `graflo rehash --base`.
+### Breaking
+
+- A secondary identity and a funnel branch list their properties under `properties`, not
+  `fields` (`{name: by_tag, properties: [asset_tag]}`); `fields` is refused. Content hashes move
+  to `graflo/canon@9`; run `graflo rehash --base`.
 
 ### Added
 
-- Guide *Joining classes by identity*: nine runnable steps, from the key of one class to two
-  manifests' classes joined on a key declared for the join.
 - Record sync owns child vertices: `sync.vertices: [{type, via}]` names child types linked to the
   owned type by an owned edge; a changed record's children are deleted with their edges and
-  created again, and count towards its `sync_hash`.
+  created again, and count towards its `sync_hash`. An owner without children keeps its hash.
+- Guide *Joining classes by identity*: nine runnable steps, from the key of one class to two
+  manifests' classes joined on a key declared for the join.
+- *Vertex identity* documents secondary identities: what the name is for, where it is used, and
+  the ones GraFlo declares when it infers a schema.
 
 ### Fixed
 

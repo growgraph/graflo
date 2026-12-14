@@ -25,7 +25,7 @@ flowchart LR
 ??? example "The whole script: `01_one_key.py`"
 
     ```python
-    --8 < --"docs/guides/identity_joins/01_one_key.py"
+    --8<-- "docs/guides/identity_joins/01_one_key.py"
     ```
 
 It prints the vertex each record becomes:
@@ -62,7 +62,7 @@ flowchart LR
 ??? example "The whole script: `02_two_resources.py`"
 
     ```python
-    --8 < --"docs/guides/identity_joins/02_two_resources.py"
+    --8<-- "docs/guides/identity_joins/02_two_resources.py"
     ```
 
 It prints the vertex each record becomes:
@@ -99,7 +99,7 @@ flowchart LR
 ??? example "The whole script: `03_secondary_identity.py`"
 
     ```python
-    --8 < --"docs/guides/identity_joins/03_secondary_identity.py"
+    --8<-- "docs/guides/identity_joins/03_secondary_identity.py"
     ```
 
 It prints the class, the vertex each record becomes, and the machine each
@@ -167,7 +167,7 @@ flowchart LR
 ??? example "The whole script: `04_no_shared_key.py`"
 
     ```python
-    --8 < --"docs/guides/identity_joins/04_no_shared_key.py"
+    --8<-- "docs/guides/identity_joins/04_no_shared_key.py"
     ```
 
 It prints the class, then the vertex each record becomes:

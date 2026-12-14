@@ -133,6 +133,10 @@ include = ["graflo"]
 [tool.hatch.build.targets.wheel]
 include = ["graflo"]
 
+[tool.ruff]
+# Markdown stays out: the formatter rewrites the `--8<--` snippet lines in docs code blocks.
+extend-exclude = ["*.md"]
+
 [tool.ruff.lint]
 # Ruff 0.16 expanded defaults (~413 rules). Keep the new set, but silence
 # categories that conflict with intentional patterns in this codebase:

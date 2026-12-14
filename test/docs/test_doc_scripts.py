@@ -58,7 +58,9 @@ def test_a_step_prints_its_recorded_output(
         for name in set(sys.modules) - loaded:
             if str(workdir) in str(getattr(sys.modules[name], "__file__", "") or ""):
                 del sys.modules[name]
-    assert capsys.readouterr().out == script.with_suffix(".out").read_text()
+    # Compared as recorded: the end-of-file hook leaves a file one final newline.
+    printed = capsys.readouterr().out.rstrip("\n") + "\n"
+    assert printed == script.with_suffix(".out").read_text()
 
 
 def test_the_pages_include_every_step_and_its_output() -> None:

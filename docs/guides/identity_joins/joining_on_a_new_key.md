@@ -48,7 +48,7 @@ erDiagram
 ??? example "The whole script: `07_declared_identity.py`"
 
     ```python
-    --8 < --"docs/guides/identity_joins/07_declared_identity.py"
+    --8<-- "docs/guides/identity_joins/07_declared_identity.py"
     ```
 
 It prints the class, the vertex each record becomes, and the machine each
@@ -95,7 +95,7 @@ flowchart TB
 ??? example "The whole script: `08_derived_key.py`"
 
     ```python
-    --8 < --"docs/guides/identity_joins/08_derived_key.py"
+    --8<-- "docs/guides/identity_joins/08_derived_key.py"
     ```
 
 It prints the class, then the vertex each record becomes:
@@ -137,7 +137,7 @@ flowchart LR
 ???+ example "The whole script: `09_check_first.py`"
 
     ```python
-    --8 < --"docs/guides/identity_joins/09_check_first.py"
+    --8<-- "docs/guides/identity_joins/09_check_first.py"
     ```
 
 It prints what each declaration would be refused for:
