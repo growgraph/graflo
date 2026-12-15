@@ -1,4 +1,4 @@
-"""Planning the provenance aspect: ``SourceRecord``, ``Agent`` and their edges.
+"""Planning the provenance aspect: ``SourceRecord``, ``Agent``, ``Activity`` and their edges.
 
 A pure planner over the same op vocabulary as every other manifest change.
 It needs no spec: which types read their facts from a source record and which a
@@ -26,9 +26,11 @@ def plan_provenance(
 ) -> list[ManifestOp]:
     """The ops that make lineage expressible in *manifest*.
 
-    ``SourceRecord -wasAttributedTo-> Agent`` is emitted even when there is
-    nothing else to attach: it is what makes the schema *able* to say where a
-    fact came from, which is the question the world-model profile asks.
+    ``SourceRecord -wasAttributedTo-> Agent`` and ``SourceRecord
+    -wasGeneratedBy-> Activity`` are emitted even when there is nothing else to
+    attach: they make the schema *able* to say where a fact came from, who
+    produced it and in which run, which is the question the world-model
+    profile asks.
 
     The vocabulary is joined with what the manifest has
     (:func:`~graflo.architecture.evolution.aspects.join.join`): a
@@ -69,12 +71,14 @@ def plan_provenance(
         vertices=[
             vocab.source_record_vertex(),
             vocab.agent_vertex(),
+            vocab.activity_vertex(),
             *([vocab.assertion_vertex()] if named else []),
         ],
         edges=[
             *(vocab.derived_from_edge(name) for name in attach),
             *(vocab.mentions_edge(name) for name in named),
             vocab.attributed_to_edge(),
+            vocab.generated_by_edge(),
             *statements,
         ],
     )

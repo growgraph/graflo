@@ -42,9 +42,12 @@ PROV_ENTITY = f"{PROV}Entity"
 PROV_ACTIVITY = f"{PROV}Activity"
 PROV_AGENT = f"{PROV}Agent"
 PROV_GENERATED_AT = f"{PROV}generatedAtTime"
+PROV_STARTED_AT = f"{PROV}startedAtTime"
+PROV_ENDED_AT = f"{PROV}endedAtTime"
 PROV_INVALIDATED_AT = f"{PROV}invalidatedAtTime"
 PROV_SPECIALIZATION_OF = f"{PROV}specializationOf"
 PROV_WAS_DERIVED_FROM = f"{PROV}wasDerivedFrom"
+PROV_WAS_GENERATED_BY = f"{PROV}wasGeneratedBy"
 PROV_WAS_ATTRIBUTED_TO = f"{PROV}wasAttributedTo"
 PROV_WAS_INFLUENCED_BY = f"{PROV}wasInfluencedBy"
 
@@ -67,12 +70,15 @@ __all__ = [
     "PROV",
     "PROV_ACTIVITY",
     "PROV_AGENT",
+    "PROV_ENDED_AT",
     "PROV_ENTITY",
     "PROV_GENERATED_AT",
     "PROV_INVALIDATED_AT",
     "PROV_SPECIALIZATION_OF",
+    "PROV_STARTED_AT",
     "PROV_WAS_ATTRIBUTED_TO",
     "PROV_WAS_DERIVED_FROM",
+    "PROV_WAS_GENERATED_BY",
     "PROV_WAS_INFLUENCED_BY",
     "QUDT",
     "QUDT_UCUM_CODE",

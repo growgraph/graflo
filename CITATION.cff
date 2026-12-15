@@ -1,17 +1,25 @@
 abstract: >-
-  Manifest-driven graph schema and ingestion for labeled property graphs:
-  define schemas in GraphManifest (YAML/Python), ingest from CSV/JSON/Parquet/SQL/RDF/SPARQL/API/Kafka,
-  infer from PostgreSQL 3NF or OWL/RDFS, apply schema migrations, and project to ArangoDB, Neo4j,
-  TigerGraph, FalkorDB, Memgraph, NebulaGraph, PostgreSQL, or the file backend.
+  GraFlo is the reference implementation of GSTL (Graph Schema & Transformation Language), an open
+  language for declaring, building and evolving property graphs. A GSTL manifest declares the graph's
+  types, how records from CSV/JSON/Parquet/SQL/RDF/SPARQL/API/Kafka sources become vertices and edges,
+  and the typed operations that change the manifest, recorded as commits that can be replayed,
+  reverted and merged. GraFlo infers manifests from PostgreSQL 3NF or OWL/RDFS and projects them to
+  ArangoDB, Neo4j, TigerGraph, FalkorDB, Memgraph, NebulaGraph, PostgreSQL, or the file backend.
 authors:
 - affiliation: GrowGraph
   family-names: Belikov
   given-names: Alexander
   orcid: https://orcid.org/0000-0002-5649-0913
 cff-version: 1.2.0
-date-released: '2026-10-01'
+date-released: '2026-12-14'
+doi: 10.5281/zenodo.20601697
+identifiers:
+- type: doi
+  value: 10.5281/zenodo.20601697
+  description: Concept DOI, resolving to the latest archived release
 license: "Apache-2.0"
 message: If you use this software, please cite it using the metadata from this file.
+repository-code: https://github.com/growgraph/graflo
 title: GraFlo — Graph Schema & Transformation Language (GSTL)
 type: software
-version: 1.15.0
+version: 1.32.0

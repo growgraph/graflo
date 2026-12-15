@@ -3,8 +3,9 @@
 GraFlo loads records from files, SQL tables, RDF data, REST APIs and Kafka
 topics into a labeled property graph. You describe the graph, and how each
 kind of record maps onto it, once in a manifest written in GSTL, the Graph
-Schema & Transformation Language; the same manifest then loads any of nine
-targets. This page is the map of the concept pages: it follows a record from
+Schema & Transformation Language. GSTL is an open language for declaring,
+building and evolving property graphs, and GraFlo is its reference
+implementation. The same manifest loads any of nine targets. This page is the map of the concept pages: it follows a record from
 its source to the database, lists what GraFlo reads and writes, and says which
 page answers which question. Terms are defined in the
 [glossary](glossary.md).

@@ -26,11 +26,13 @@ flowchart LR
         O["MachineObservation<br>machine_id, observed_property,<br>result_value, result_unit, result_time"]
         E[SourceRecord]
         A[Agent]
+        R[Activity]
         S -- specializationOf --> M2
         O -- hasFeatureOfInterest --> M2
         S -- wasDerivedFrom --> E
         O -- wasDerivedFrom --> E
         E -- wasAttributedTo --> A
+        E -- wasGeneratedBy --> R
     end
     M1 -.-> M2
 ```
@@ -177,10 +179,12 @@ true` on the two edges. Then the lift adds new types and their edges:
   value, its unit, and the time. The unit is a property of each row
   (`result_unit`), because one observation type holds temperatures and
   pressures alike.
-- `SourceRecord` and `Agent`, with the edges `wasDerivedFrom` and
-  `wasAttributedTo`, record where a state or an observation came from and who
-  reported it. A `SourceRecord` holds the address and hash of the record a fact
-  was read from, never its content; `wasAttributedTo` carries the agent's `role`.
+- `SourceRecord`, `Agent` and `Activity`, with the edges `wasDerivedFrom`,
+  `wasAttributedTo` and `wasGeneratedBy`, record where a state or an observation
+  came from, who reported it and in which run. A `SourceRecord` holds the
+  address and hash of the record a fact was read from, never its content;
+  `wasAttributedTo` carries the agent's `role`, and `wasGeneratedBy` names the
+  run that produced the record's current version.
 
 The last operation removes `status` from `Machine` and `operating_mode` from
 `ProductionLine`: they now live on the state types. Everything before it only
@@ -202,19 +206,19 @@ uv run graflo check --profile world-model artifacts/manifest_lifted.yaml
 profile world-model v0.1 -- artifacts/manifest_lifted.yaml
   overall: PASS
 
-  [  PASS] grounded-types: Types are grounded in an external vocabulary  (16 checked)
-  [  PASS] declared-identity: Every vertex declares an identity mode  (7 checked)
-  [  PASS] declared-directionality: Every edge declares its directionality  (9 checked)
+  [  PASS] grounded-types: Types are grounded in an external vocabulary  (18 checked)
+  [  PASS] declared-identity: Every vertex declares an identity mode  (8 checked)
+  [  PASS] declared-directionality: Every edge declares its directionality  (10 checked)
   [  PASS] declared-units: Every measured property carries a unit  (2 checked)
            - vertex:MachineObservation.result_value: unit carried per row by a unit-valued property
   [  PASS] temporal: Temporal validity is declared or waived  (1 checked)
-           - manifest: temporal validity modelled by 6 property/properties
-  [  PASS] provenance: Provenance is expressible and attached  (16 checked)
-           - manifest: provenance is expressible: an agent type and 4 provenance relation(s)
+           - manifest: temporal validity modelled by 8 property/properties
+  [  PASS] provenance: Provenance is expressible and attached  (18 checked)
+           - manifest: provenance is expressible: an agent type and 5 provenance relation(s)
            - manifest: manifest declares no ingestion model, so whether provenance is attached at ingest was not checked
 ```
 
-The manifest has 7 vertex types and 9 edges. The last line is a limit of the
+The manifest has 8 vertex types and 10 edges. The last line is a limit of the
 lift: it changes the manifest, not how data is loaded. Nothing writes to the
 new types yet. In a manifest with an ingestion model, you add resources, or
 steps to existing ones, that fill them.

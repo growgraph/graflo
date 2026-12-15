@@ -9,7 +9,7 @@
 [![Downloads](https://img.shields.io/pepy/dt/graflo?color=224777)](https://pepy.tech/projects/graflo)
 [![Docs](https://img.shields.io/badge/docs-growgraph.github.io-224777)](https://growgraph.github.io/graflo/)
 [![License](https://img.shields.io/pypi/l/graflo?color=224777)](https://github.com/growgraph/graflo/blob/main/LICENSE)
-[![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.15446131-224777)](https://doi.org/10.5281/zenodo.15446131)
+[![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.20601697-224777)](https://doi.org/10.5281/zenodo.20601697)
 
 GraFlo is a Python library that turns records from files, SQL databases, RDF,
 REST APIs or Kafka topics into a labeled property graph. You describe the graph
@@ -19,6 +19,10 @@ a directory on disk.
 
 It is for engineers who build a graph from several sources and want its
 description in one reviewable file rather than spread across load scripts.
+
+Manifests are written in GSTL, the Graph Schema & Transformation Language: an
+open language for declaring, building and evolving property graphs. GraFlo is
+its reference implementation.
 
 **Documentation:** [growgraph.github.io/graflo](https://growgraph.github.io/graflo/) ·
 **Project page:** [growgraph.dev/open-source/graflo](https://growgraph.dev/open-source/graflo)

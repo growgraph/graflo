@@ -7,13 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The provenance aspect adds `Activity` (`prov:Activity`: `activity_id`, `activity_kind`,
+  `started_at`, `ended_at`) and `SourceRecord -wasGeneratedBy-> Activity` (`merge: replace`):
+  the run that produced a record's current version. Every provenance lift now emits them.
+
 ### Fixed
 
+- `CITATION.cff` and the README badge cite the Zenodo concept DOI that collects every release,
+  `10.5281/zenodo.20601697`; the citation names the current release, and a test keeps it in step
+  with the changelog.
 - `retarget_edges` refuses to leave an `emit_inverse` step without a declared inverse edge,
   instead of producing a manifest that does not load.
 - A two-way merge no longer reorders two resources one side declares with the referrer first,
   so merging a manifest with itself returns it unchanged.
 - Merged descriptions keep each paragraph (or ` / ` part) once, so two-way merges associate.
+- A graph-tables run that ingests one resource and then another inside one `write_run` is no
+  longer refused for "another scope": the run's scope covers both.
 
 ## [1.32.0] - 2026-12-14
 
