@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `retarget_edges` refuses to leave an `emit_inverse` step without a declared inverse edge,
+  instead of producing a manifest that does not load.
+- A two-way merge no longer reorders two resources one side declares with the referrer first,
+  so merging a manifest with itself returns it unchanged.
+- Merged descriptions keep each paragraph (or ` / ` part) once, so two-way merges associate.
+
 ## [1.32.0] - 2026-12-14
 
 ### Breaking

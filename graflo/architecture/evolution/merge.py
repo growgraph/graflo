@@ -29,7 +29,7 @@ from graflo.architecture.schema.identity_funnel import IdentityFunnel
 from graflo.architecture.schema.metadata import GraphMetadata
 from graflo.architecture.schema.namespace import validate_namespace
 from graflo.architecture.schema.naming import NamingConvention, canonical_slug
-from graflo.architecture.schema.semantics import merge_semantics
+from graflo.architecture.schema.semantics import fold_descriptions, merge_semantics
 from graflo.architecture.schema.vertex import Vertex, VertexConfig
 
 from .apply import (
@@ -1249,13 +1249,6 @@ def _fold_version(left: str | None, right: str | None) -> str | None:
     return left
 
 
-def _fold_description(left: str | None, right: str | None) -> str | None:
-    """Both descriptions, in side order — neither side's prose is authoritative."""
-    if left and right and left != right:
-        return f"{left}\n\n{right}"
-    return left or right
-
-
 def _merge_naming(
     left: NamingConvention | None, right: NamingConvention | None
 ) -> NamingConvention | None:
@@ -1289,7 +1282,7 @@ def _merge_graph_metadata(left: GraphMetadata, right: GraphMetadata) -> GraphMet
     return GraphMetadata(
         name=_fold_name(left.name, right.name) or left.name,
         version=_fold_version(left.version, right.version),
-        description=_fold_description(left.description, right.description),
+        description=fold_descriptions((left.description, right.description), "\n\n"),
         semantics=merge_semantics(left.semantics, right.semantics),
         naming=_merge_naming(left.naming, right.naming),
         base_iri=_merge_base_iri(left.base_iri, right.base_iri),
@@ -1340,9 +1333,9 @@ def _merge_manifest_metadata(
         left.name if left else None,
         right.name if right else None,
     )
-    description = _fold_description(
-        left.description if left else None,
-        right.description if right else None,
+    description = fold_descriptions(
+        (left.description if left else None, right.description if right else None),
+        "\n\n",
     )
     if name is None and description is None:
         return None
@@ -2104,7 +2097,16 @@ def _merge_manifests(
         _close_side_routers(result, sides)
     # Last among the pipeline rewrites: the order is read from the steps as
     # attached, pinned and closed.
-    order_cycles = _order_after_merge(result, owners, attached)
+    order_cycles = _order_after_merge(
+        result,
+        owners,
+        attached,
+        [
+            [r.name for r in side.ingestion_model.resources]
+            for side in sides.values()
+            if side.ingestion_model is not None
+        ],
+    )
 
     _apply_merge_naming(result, op)
 

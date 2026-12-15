@@ -77,7 +77,10 @@ the position matters.
     of a type before the resources that only find it (a router counts only for
     the types it names, not those it passes through). An owner of the other
     side does not constrain an attached resource, because it never writes the
-    key that resource finds by. The resources in a cycle keep their declared
+    key that resource finds by. Two resources one side declares keep that
+    side's order: writer before referrer is kept as a constraint, referrer
+    before writer is left alone, so merging a manifest with itself changes
+    nothing. The resources in a cycle keep their declared
     order among themselves, and the constraints it leaves unmet are reported
     as `MergeReport.order_cycles`. Last among the pipeline rewrites, so it
     reads the steps as attached, pinned and closed.

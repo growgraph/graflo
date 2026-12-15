@@ -91,7 +91,7 @@ relation are fixed; it is refused when a step that may write other edges too
 | `remove_edges` | Removes edges by relation (`relations`, every pair of types) or by exact `(source, target, relation)` (`edges`), the pipeline steps that write them, and the link resources and connector requests left with nothing to write (see [Link resources](#link-resources)). | only when nothing else was removed with it |
 | `rename_relations` | Renames relations everywhere they are named. | yes |
 | `merge_edges` | Merges several relation names into one. | no |
-| `retarget_edges` | Changes which vertex types an edge connects, keeping its properties, keys, direction and database settings. | yes |
+| `retarget_edges` | Changes which vertex types an edge connects, keeping its properties, keys, direction and database settings. Refused when a step with `emit_inverse` would be left without a declared inverse edge: retarget the inverse in the same op, or clear the flag first with `set_inverse_emission`. | yes |
 | `set_edge_directed` | Sets `directed` on selected edges. | yes |
 
 ### Inverse relations

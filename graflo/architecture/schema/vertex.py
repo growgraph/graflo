@@ -43,6 +43,7 @@ from graflo.architecture.schema.semantics import (
     PropertySemantics,
     Semantics,
     check_iri,
+    fold_descriptions,
     merge_property_semantics,
 )
 from graflo.filter.onto import FilterExpression
@@ -706,13 +707,6 @@ _FIELD_CHECK: dict[str, RefusalKind] = {
 }
 
 
-def _fold_property_description(left: str | None, right: str | None) -> str | None:
-    """Both descriptions, in argument order -- neither side's prose is authoritative."""
-    if left and right and left != right:
-        return f"{left}\n\n{right}"
-    return left or right
-
-
 def merge_properties(
     a: Property, b: Property, *, owner: str, retype_remedy: str | None = None
 ) -> Property:
@@ -793,8 +787,8 @@ def merge_properties(
     return Property.model_validate(
         {
             **base.to_dict(skip_defaults=False),
-            "description": _fold_property_description(
-                base.description, other.description
+            "description": fold_descriptions(
+                (base.description, other.description), "\n\n"
             ),
             "semantics": semantics,
             **declared,

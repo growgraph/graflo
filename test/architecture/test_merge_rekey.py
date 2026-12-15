@@ -1283,7 +1283,8 @@ def _cyclic_side() -> GraphManifest:
     return manifest
 
 
-def test_writers_run_before_the_resources_that_only_reference_their_class() -> None:
+def test_a_sides_own_order_is_kept_with_its_referrer_first() -> None:
+    """``r_ap`` looks ``X`` up before ``r_x`` writes it, as its side declares."""
     from graflo.architecture.evolution import merge_manifests_with_report
 
     left = _side_a()
@@ -1304,23 +1305,36 @@ def test_writers_run_before_the_resources_that_only_reference_their_class() -> N
         reordered, _side_b(), MergeManifestsOp(), bump_version=False
     )
     assert [r.name for r in merged.require_ingestion_model().resources] == [
-        "r_x",
         "r_ap",
+        "r_x",
         "r_y",
     ]
     assert report.order_cycles == []
 
 
-def test_a_resource_order_cycle_keeps_the_declared_order() -> None:
+def test_a_resource_order_cycle_across_sides_keeps_the_declared_order() -> None:
+    """``r1`` on the left and ``r2`` on the right each reference what the other writes."""
     from graflo.architecture.evolution import merge_manifests_with_report
 
+    def only(name: str) -> GraphManifest:
+        doc = _cyclic_side().to_dict(skip_defaults=True)
+        resources = doc["ingestion_model"]["resources"]
+        doc["ingestion_model"]["resources"] = [
+            r for r in resources if r["name"] == name
+        ]
+        manifest = GraphManifest.from_config(doc)
+        manifest.finish_init()
+        return manifest
+
     merged, report = merge_manifests_with_report(
-        _cyclic_side(), _side_b(), MergeManifestsOp(), bump_version=False
+        only("r1"),
+        only("r2"),
+        MergeManifestsOp(name_conflict="union_right"),
+        bump_version=False,
     )
     assert [r.name for r in merged.require_ingestion_model().resources] == [
         "r1",
         "r2",
-        "r_y",
     ]
     assert [(c.resource, c.before, c.vertex) for c in report.order_cycles] == [
         ("r1", "r2", "Q")
@@ -1543,10 +1557,10 @@ class TestOpenRoutersInResourceOrder:
             (c.resource, c.before, c.vertex) for c in report.order_cycles
         ]
 
-    def test_its_lookup_of_a_passed_through_class_runs_after_the_writers(
+    def test_its_lookup_declared_before_the_writer_keeps_its_sides_order(
         self,
     ) -> None:
-        """``RA`` looks ``C`` up; its router reaching ``C`` does not make it a writer."""
+        """``RA`` looks ``C`` up before ``r_c`` writes it, as its side declares."""
         order, cycles = self._order(
             _side_a_routed_with(
                 [
@@ -1556,7 +1570,7 @@ class TestOpenRoutersInResourceOrder:
                 ]
             )
         )
-        assert order == ["r_x", "r_c", "RA", "r_y", "r_org"]
+        assert order == ["r_x", "RA", "r_c", "r_y", "r_org"]
         assert cycles == []
 
     def test_it_runs_after_the_writers_of_the_class_it_finds(self) -> None:

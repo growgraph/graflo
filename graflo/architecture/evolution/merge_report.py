@@ -144,13 +144,18 @@ def _order_after_merge(
     manifest: GraphManifest,
     owners: Sequence[KeyOwner],
     attached: Sequence[AttachedProducer],
+    inputs: Sequence[Sequence[str]],
 ) -> list[OrderCycle]:
     """Run each resource after the resources whose nodes it needs.
 
     A resource whose every step producing a class only looks it up or finds
     it runs after every resource writing that class -- otherwise, in one
-    ingest, it finds nothing. A router step counts toward a class only when
-    it names it (:func:`_names_class`). A resource attached to a merged class
+    ingest, it finds nothing. Between two resources one input declares
+    (*inputs*: each input's resource names, in declared order) that input's
+    order is its author's: kept as a constraint when the writer comes first,
+    left alone when the referrer does, so merging a manifest with itself
+    changes nothing. A router step counts toward a class only when it names it
+    (:func:`_names_class`). A resource attached to a merged class
     runs after the class's key owners on its own side, and is not constrained
     by the other side's: those never write the key it finds by. The declared
     order is moved only as far as that requires
@@ -165,6 +170,7 @@ def _order_after_merge(
     if ingestion is None or schema is None:
         return []
     known = schema.core_schema.vertex_config.vertex_set
+    positions = [{name: i for i, name in enumerate(names)} for names in inputs]
     because: dict[tuple[str, str], set[str]] = {}
     other_side: set[tuple[str, str, str]] = set()
     for producer in attached:
@@ -194,8 +200,13 @@ def _order_after_merge(
                 writers.append(resource.name)
         for writer in writers:
             for referrer in referrers:
-                if (writer, referrer, vertex) not in other_side:
-                    because.setdefault((writer, referrer), set()).add(vertex)
+                if (writer, referrer, vertex) in other_side or any(
+                    position[referrer] < position[writer]
+                    for position in positions
+                    if writer in position and referrer in position
+                ):
+                    continue
+                because.setdefault((writer, referrer), set()).add(vertex)
 
     declared = [resource.name for resource in ingestion.resources]
     order, unmet = order_resources(declared, because)

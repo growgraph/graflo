@@ -248,6 +248,70 @@ def test_a_resource_name_both_sides_carry_differently_is_refused() -> None:
     assert _compose(left, right) == "refused"
 
 
+_FINDS = {"name": "intake", "pipeline": [{"vertex": "person", "find": "email_key"}]}
+_WRITES = {"name": "feed", "pipeline": [{"vertex": "person"}]}
+
+
+def _people(*resources: dict[str, Any]) -> GraphManifest:
+    """``person`` with an email key, and *resources* in declared order."""
+    return GraphManifest.from_dict(
+        _doc(
+            {"ingestion_model": {"resources": list(resources)}},
+            vertices=[
+                _type(
+                    "person",
+                    "email",
+                    secondary_identities=[
+                        {"name": "email_key", "properties": ["email"]}
+                    ],
+                )
+            ],
+        )
+    )
+
+
+def test_a_self_merge_keeps_an_inputs_own_resource_order() -> None:
+    """A finder declared before its writer is its author's order, kept by a self-merge."""
+    manifest = _people(_FINDS, _WRITES)
+
+    _is(_compose(manifest, manifest), manifest)
+
+
+def test_a_merge_runs_one_sides_finder_after_the_other_sides_writer() -> None:
+    merged = _compose(_people(_FINDS), _people(_WRITES))
+
+    assert not isinstance(merged, str)
+    assert merged.ingestion_model is not None
+    assert [r.name for r in merged.ingestion_model.resources] == ["feed", "intake"]
+
+
+def _described(description: str) -> GraphManifest:
+    return GraphManifest.from_dict(
+        _doc(
+            vertices=[_type("person")],
+            edges=[
+                _edge(
+                    "person",
+                    "person",
+                    "employs",
+                    properties=[{"name": "weight", "description": description}],
+                )
+            ],
+        )
+    )
+
+
+def test_descriptions_fold_associatively() -> None:
+    """A folded description adds none of its parts a second time."""
+    a, b, c = _described("a"), _described("a"), _described("b")
+
+    first = _compose(_compose(a, b), c)
+    last = _compose(a, _compose(b, c))
+
+    assert not isinstance(first, str) and not isinstance(last, str)
+    assert manifest_hash(first) == manifest_hash(last)
+
+
 @pytest.mark.parametrize("scope", MERGE_SCOPES)
 @LAWS
 @given(data=st.data())
