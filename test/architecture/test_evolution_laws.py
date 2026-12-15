@@ -1601,6 +1601,82 @@ def test_an_op_that_applies_leaves_a_manifest_that_loads(kind, data) -> None:
     _loads(*data.draw(manifest_and_op(kind)))
 
 
+#: ``knows`` mirrored into its declared inverse ``known_by`` by a flagged step.
+_MIRRORED_KNOWS = _doc(
+    {
+        "ingestion_model": {
+            "resources": [
+                {
+                    "name": "feed",
+                    "pipeline": [
+                        {"vertex": "company"},
+                        {
+                            "source": "company",
+                            "target": "company",
+                            "relation": "knows",
+                            "emit_inverse": True,
+                        },
+                    ],
+                }
+            ]
+        }
+    },
+    vertices=[_type("company"), _type("city")],
+    edges=[
+        _edge("company", "company", "knows"),
+        _edge("company", "company", "known_by"),
+    ],
+    inverses=[{"relation": "known_by", "inverse": "knows"}],
+)
+
+
+def test_a_retarget_that_strands_an_emit_inverse_step_is_refused() -> None:
+    """The step would mirror into ``city -> company known_by``, which no one declares."""
+    manifest = GraphManifest.from_dict(_MIRRORED_KNOWS)
+    op = _op(
+        {
+            "op": "retarget_edges",
+            "edges": [
+                {
+                    "source": "company",
+                    "target": "company",
+                    "relation": "knows",
+                    "new_target": "city",
+                }
+            ],
+        }
+    )
+
+    with pytest.raises(OpRefusal, match="emit_inverse") as refused:
+        apply_evolution(manifest, [op], bump_version=False, finish_init=False)
+    assert refused.value.check == "invalid-result"
+
+
+def test_a_retarget_that_moves_the_inverse_too_keeps_the_flag_live() -> None:
+    manifest = GraphManifest.from_dict(_MIRRORED_KNOWS)
+    op = _op(
+        {
+            "op": "retarget_edges",
+            "edges": [
+                {
+                    "source": "company",
+                    "target": "company",
+                    "relation": "knows",
+                    "new_target": "city",
+                },
+                {
+                    "source": "company",
+                    "target": "company",
+                    "relation": "known_by",
+                    "new_source": "city",
+                },
+            ],
+        }
+    )
+
+    _loads(manifest, op)
+
+
 def _declared_edges(manifest: GraphManifest) -> set[EdgeId]:
     schema = manifest.graph_schema
     if schema is None:

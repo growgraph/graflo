@@ -15,7 +15,7 @@ Four aspects ship with GraFlo:
 
 | Aspect | Adds | Answers | Standard | Needs a spec |
 |---|---|---|---|---|
-| `provenance` | `SourceRecord`, `Agent`, `wasDerivedFrom`, `wasAttributedTo` | where a fact was read from, and who produced that record | PROV-O | no |
+| `provenance` | `SourceRecord`, `Agent`, `Activity`, `wasDerivedFrom`, `wasAttributedTo`, `wasGeneratedBy` | where a fact was read from, who produced that record, and in which run | PROV-O | no |
 | `state` | `<Type>State`, `<Type>Observation`, `specializationOf`, `hasFeatureOfInterest` | how a fact changed over time, and what was measured in which unit | PROV-O, SOSA, QUDT | yes |
 | `access` | a reserved `access_zones` label on every type and edge | which readers may see each element | — | yes |
 | `sync` | a reserved `sync_hash` on the types a resource's `sync` block owns | whether a record changed since it was last written | — | no |
@@ -121,18 +121,20 @@ is still read from its schema.
 
 ## The provenance aspect
 
-Three types and their edges:
+Four types and their edges:
 
 | Type | Key | Properties | Grounded as |
 |---|---|---|---|
 | `SourceRecord` | `source_record_id` | `source_uri`, `media_type`, `content_hash`, `written_at`, `retrieved_at` | `prov:Entity` |
 | `Agent` | `agent_id` | `label`, `agent_kind` | `prov:Agent`, `sosa:Sensor` |
+| `Activity` | `activity_id` | `activity_kind`, `started_at` (`prov:startedAtTime`), `ended_at` (`prov:endedAtTime`) | `prov:Activity` |
 | `Assertion` | `assertion_id` | `predicate` (`rdf:predicate`), `value`, `polarity`, `modality`, `valid_from` (`time:hasBeginning`), `valid_to` (`time:hasEnd`), `granularity`, `quote`, `span_start`, `span_end`, `basis` | `rdf:Statement` |
 
 | Edge | Properties | Grounded as |
 |---|---|---|
 | `<Type> -wasDerivedFrom-> SourceRecord` | — | `prov:wasDerivedFrom` |
 | `SourceRecord -wasAttributedTo-> Agent` | `role` | `prov:wasAttributedTo` |
+| `SourceRecord -wasGeneratedBy-> Activity` (`merge: replace`) | — | `prov:wasGeneratedBy` |
 | `SourceRecord -mentions-> <Type>` | — | `schema:mentions` |
 | `Assertion -wasDerivedFrom-> SourceRecord` | — | `prov:wasDerivedFrom` |
 | `Assertion -subject-> <Type>` | — | `rdf:subject` |
@@ -146,6 +148,10 @@ API response, a table row. It holds the record's **address and content hash,
 never its content**; the content stays where it was stored, and the graph
 points at it. An `Agent` is whoever or whatever produced the record: a person,
 a team, a sensor, a system. `role` says how, such as `author` or `reporter`.
+An `Activity` is the run that produced records: a pull from a source, an
+upload. `ended_at` stays unset while the run is open. A record folds its
+versions, so its one `wasGeneratedBy` edge names the run behind its current
+version; earlier runs are in the history of the store.
 
 Which types gain `wasDerivedFrom`:
 
@@ -153,8 +159,9 @@ Which types gain `wasDerivedFrom`:
 - every `<Type>State` and `<Type>Observation`, when the `state` aspect is
   lifted too.
 
-`SourceRecord -wasAttributedTo-> Agent` is added even when nothing else is, so
-the schema can always say who produced a record.
+`SourceRecord -wasAttributedTo-> Agent` and `SourceRecord -wasGeneratedBy->
+Activity` are added even when nothing else is, so the schema can always say who
+produced a record and in which run.
 
 An `Assertion` is one statement a record makes, one triple: its `subject` edge
 is the entity, `predicate` names the property or relation stated, and the value
@@ -393,7 +400,7 @@ defines, the relations it lifted, and the other types it was lifted onto.
 from graflo.architecture.evolution.aspects import aspect_members
 
 members = aspect_members(manifest.require_schema())
-members.types  # {"SourceRecord": "provenance", "Agent": "provenance"}
+members.types  # {"SourceRecord": "provenance", "Agent": "provenance", "Activity": "provenance"}
 members.lifted_onto  # {"Ticket": ["provenance"], ...}
 for edge in members.edges:
     print(edge.source, edge.relation, edge.target, edge.aspect)

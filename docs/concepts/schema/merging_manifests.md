@@ -794,7 +794,7 @@ combined:
   that cannot be compared. The union refuses both, naming every conflicting
   property at once and, for a type, every member on each side that carries
   each type; declare the merged type with `property_types` (below). Descriptions
-  from both sides are kept. Grounding unions its `exact_match` and `synonyms`; two
+  from both sides are kept, each paragraph once. Grounding unions its `exact_match` and `synonyms`; two
   different `iri` values are cleared rather than choosing one.
 - **Edges** of the same source, target and relation combine by the same rules.
 - **Schema metadata**: the name becomes `left+right` unless the op sets `name`,

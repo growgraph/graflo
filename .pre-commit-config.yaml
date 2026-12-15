@@ -17,7 +17,7 @@ repos:
 
   # Python linting and formatting
 -   repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.2
+    rev: v0.17.7
     hooks:
     -   id: ruff-check
         args: [--fix]
@@ -59,7 +59,7 @@ repos:
   # tomlrt (toml-sort's engine) is pinned because `rev` does not pin a hook's
   # dependencies, so a fresh environment could format differently from a cached one.
 -   repo: https://github.com/pappasam/toml-sort
-    rev: v0.25.0
+    rev: v0.26.0
     hooks:
     -   id: toml-sort
         args: [-ia]

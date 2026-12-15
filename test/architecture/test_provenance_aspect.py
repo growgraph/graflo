@@ -43,7 +43,7 @@ def _manifest(config: dict = TICKETS) -> GraphManifest:
     return manifest
 
 
-def test_provenance_alone_adds_exactly_the_two_types_and_the_attribution() -> None:
+def test_provenance_alone_adds_the_three_types_attribution_and_generation() -> None:
     ops = plan_provenance(_manifest())
     assert [op.op for op in ops] == ["add_vertices", "add_edges"]
     core = apply_evolution(_manifest(), ops).require_schema().core_schema
@@ -52,14 +52,42 @@ def test_provenance_alone_adds_exactly_the_two_types_and_the_attribution() -> No
         "Claim",
         "SourceRecord",
         "Agent",
+        "Activity",
     }
-    (edge,) = core.edge_config.edges
-    assert (edge.source, edge.relation, edge.target) == (
+    attributed, generated = core.edge_config.edges
+    assert (attributed.source, attributed.relation, attributed.target) == (
         "SourceRecord",
         "wasAttributedTo",
         "Agent",
     )
-    assert [f.name for f in edge.properties] == ["role"]
+    assert [f.name for f in attributed.properties] == ["role"]
+    assert (generated.source, generated.relation, generated.target) == (
+        "SourceRecord",
+        "wasGeneratedBy",
+        "Activity",
+    )
+
+
+def test_a_record_names_the_one_run_behind_its_current_version() -> None:
+    core = apply_evolution(_manifest(), plan_provenance(_manifest()))
+    schema = core.require_schema().core_schema
+    activity = schema.vertex_config["Activity"]
+    assert activity.identity == ["activity_id"]
+    assert activity.semantics is not None
+    assert activity.semantics.iri == f"{PROV}Activity"
+    iris = {
+        f.name: f.semantics.iri if f.semantics else None for f in activity.properties
+    }
+    assert iris == {
+        "activity_id": None,
+        "activity_kind": None,
+        "started_at": f"{PROV}startedAtTime",
+        "ended_at": f"{PROV}endedAtTime",
+    }
+    (edge,) = [e for e in schema.edge_config.edges if e.relation == "wasGeneratedBy"]
+    assert edge.merge == "replace"
+    assert edge.semantics is not None
+    assert edge.semantics.iri == f"{PROV}wasGeneratedBy"
 
 
 def test_the_source_record_carries_an_address_and_a_hash_never_content() -> None:
@@ -212,6 +240,7 @@ def test_types_that_conform_are_kept_and_nothing_is_added_twice() -> None:
     core = apply_evolution(manifest, ops).require_schema().core_schema
     assert "email" in core.vertex_config.property_names("Agent")
     assert sorted(e.edge_id for e in core.edge_config.edges) == [
+        ("SourceRecord", "Activity", "wasGeneratedBy"),
         ("SourceRecord", "Agent", "wasAttributedTo"),
         ("Ticket", "SourceRecord", "wasDerivedFrom"),
     ]
@@ -280,9 +309,11 @@ def test_a_kit_that_carries_part_of_the_vocabulary_gains_the_rest() -> None:
             assert have[field.name].semantics == field.semantics
         assert core.vertex_config[name].semantics == whole.vertex_config[name].semantics
     assert "repo_id" in core.vertex_config.property_names("SourceRecord")
-    (edge,) = core.edge_config.edges
+    assert core.vertex_config["Activity"] == whole.vertex_config["Activity"]
+    edge, generated = core.edge_config.edges
     assert [f.name for f in edge.properties] == ["role"]
     assert edge.semantics == whole.edge_config.edges[0].semantics
+    assert generated == whole.edge_config.edges[1]
     assert plan_provenance(lifted) == []
 
 

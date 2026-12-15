@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from graflo.architecture.contract.ingestion import IngestionModel
 from graflo.architecture.contract.ingestion.steps.ref import (
     EdgeStepRef,
@@ -83,16 +85,22 @@ def _flag_is_live(
 
 
 def stranded_emission_flags(
-    manifest: GraphManifest, before: EdgeConfig, after: EdgeConfig
+    manifest: GraphManifest,
+    before: EdgeConfig,
+    after: EdgeConfig,
+    moved: Mapping[EdgeId, EdgeId] | None = None,
 ) -> dict[str, list[EdgeStepRef]]:
     """Flagged steps that mirrored into something under *before* and into nothing under *after*.
 
     Removing an inverse edge strands the flags that fed it. A flag that was
-    already idle before the change is not the change's to clear.
+    already idle before the change is not the change's to clear. A step whose
+    edge the change re-ids (*moved*, old id to new) is read at its new id
+    under *after*.
     """
     ingestion = manifest.ingestion_model
     if ingestion is None:
         return {}
+    moved = moved or {}
     stranded: dict[str, list[EdgeStepRef]] = {}
     for resource in ingestion.resources:
         refs = [
@@ -100,7 +108,13 @@ def stranded_emission_flags(
             for view in iter_edge_steps(resource.pipeline)
             if view.emit_inverse
             and _flag_is_live(view.static_edge_id, view.relations_written(), before)
-            and not _flag_is_live(view.static_edge_id, view.relations_written(), after)
+            and not _flag_is_live(
+                moved.get(view.static_edge_id, view.static_edge_id)
+                if view.static_edge_id is not None
+                else None,
+                view.relations_written(),
+                after,
+            )
         ]
         if refs:
             stranded[resource.name] = refs

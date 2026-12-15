@@ -187,6 +187,27 @@
             exact_match:
             -   http://www.w3.org/ns/prov#Agent
             -   http://www.w3.org/ns/sosa/Sensor
+    -   name: Activity
+        properties:
+        -   name: activity_id
+            type: STRING
+        -   name: activity_kind
+            type: STRING
+        -   name: started_at
+            type: DATETIME
+            semantics:
+                iri: http://www.w3.org/ns/prov#startedAtTime
+        -   name: ended_at
+            type: DATETIME
+            semantics:
+                iri: http://www.w3.org/ns/prov#endedAtTime
+        identity:
+        -   activity_id
+        description: 'A run that produced records: a pull from a source, an upload. When it started and, once it is over, when it ended.'
+        semantics:
+            iri: http://www.w3.org/ns/prov#Activity
+            exact_match:
+            -   http://www.w3.org/ns/prov#Activity
     op: add_vertices
 -   edges:
     -   source: MachineState
@@ -224,6 +245,15 @@
         properties:
         -   name: role
             type: STRING
+    -   source: SourceRecord
+        target: Activity
+        relation: wasGeneratedBy
+        description: The run that produced this record's current version.
+        semantics:
+            iri: http://www.w3.org/ns/prov#wasGeneratedBy
+            exact_match:
+            -   http://www.w3.org/ns/prov#wasGeneratedBy
+        merge: replace
     op: add_edges
 -   removals:
         Machine:

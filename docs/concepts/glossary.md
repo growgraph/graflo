@@ -10,7 +10,7 @@ A Python library that loads records from files, SQL tables, RDF, REST APIs and K
 
 ### GSTL
 
-Graph Schema & Transformation Language: the language a manifest is written in, covering the graph's types, how records become vertices and edges, and the operations that change a manifest. GraFlo implements it. See [Concepts overview](index.md).
+Graph Schema & Transformation Language: the language a manifest is written in, covering the graph's types, how records become vertices and edges, and the operations that change a manifest. GSTL is an open language, and GraFlo is its reference implementation. See [Concepts overview](index.md).
 
 ### manifest
 
@@ -372,7 +372,7 @@ A vocabulary that every domain needs and none owns, added to a manifest by a lif
 
 ### provenance aspect
 
-The types a lift adds so that a manifest can say where a fact came from: `SourceRecord`, the record a fact was read from (its address and content hash, never its content), and `Agent`, who produced it, linked by `wasDerivedFrom` and `wasAttributedTo` (PROV-O). `SourceRecord -mentions-> <Type>` says a record names an entity. A type named in the spec's `provenance_for` gains a `wasDerivedFrom` edge; the state and observation types always do. See [Aspects](schema/aspects.md#the-provenance-aspect).
+The types a lift adds so that a manifest can say where a fact came from: `SourceRecord`, the record a fact was read from (its address and content hash, never its content), `Agent`, who produced it, and `Activity`, the run that produced it, linked by `wasDerivedFrom`, `wasAttributedTo` and `wasGeneratedBy` (PROV-O). `SourceRecord -mentions-> <Type>` says a record names an entity. A type named in the spec's `provenance_for` gains a `wasDerivedFrom` edge; the state and observation types always do. See [Aspects](schema/aspects.md#the-provenance-aspect).
 
 ### state aspect
 

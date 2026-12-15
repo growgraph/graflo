@@ -237,11 +237,12 @@ def _check_joins(
     """Refuse a ``begin`` that cannot join *writer*, the run open on the store.
 
     A nested run writes into the open one, so it must ask for nothing the
-    open run does not give: the same tables, no rebuild of its own, and the
-    same scope (a scope is taken when the open run has none).
+    open run does not give: the same tables and no rebuild of its own. Its
+    scope widens the open run's: a run that ingests one resource, then
+    another, covers both.
 
     Raises:
-        ValueError: The nested run asks for other tables, a rebuild or another scope.
+        ValueError: The nested run asks for other tables or a rebuild.
     """
     if rebuild and not writer.plan.rebuild:
         raise ValueError(
@@ -256,13 +257,23 @@ def _check_joins(
             "must write the same tables"
         )
     if scope is not None:
-        if writer.scope is None:
-            writer.scope = scope
-        elif writer.scope != scope:
-            raise ValueError(
-                "a run is open on the store with another scope; a run joining it "
-                "must have the same scope"
-            )
+        writer.scope = scope if writer.scope is None else _widen(writer.scope, scope)
+
+
+def _widen(held: RunScope, joined: RunScope) -> RunScope:
+    """*held* covering *joined* too: the union of their resources and sources."""
+
+    def union(a: list[str], b: list[str]) -> list[str]:
+        return [*a, *(item for item in b if item not in a)]
+
+    sources = {
+        name: union(held.sources.get(name, []), joined.sources.get(name, []))
+        for name in union(list(held.sources), list(joined.sources))
+    }
+    return RunScope(
+        resources=sorted(set(held.resources) | set(joined.resources)),
+        sources=sources,
+    )
 
 
 #: The runs of this process.

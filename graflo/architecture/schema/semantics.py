@@ -141,6 +141,27 @@ def union_anchors(values: Iterable[str]) -> list[str]:
     return out
 
 
+def fold_descriptions(descriptions: Iterable[str | None], separator: str) -> str | None:
+    """Every description, in order, each adding only the parts none before it holds.
+
+    A part is the text between two *separator*s. The first non-empty description
+    is kept as written; a later one contributes its parts not yet held. Folding
+    part by part, not text by text, makes the fold idempotent and associative: a
+    description that is already the fold of two others adds nothing twice.
+    """
+    parts: list[str] = []
+    for description in descriptions:
+        if not description:
+            continue
+        if not parts:
+            parts = description.split(separator)
+            continue
+        for part in description.split(separator):
+            if part and part not in parts:
+                parts.append(part)
+    return separator.join(parts) if parts else None
+
+
 def merge_semantics(
     left: Semantics | None, right: Semantics | None
 ) -> Semantics | None:

@@ -5,6 +5,27 @@ schema:
     core_schema:
         vertex_config:
             vertices:
+            -   name: Activity
+                properties:
+                -   name: activity_id
+                    type: STRING
+                -   name: activity_kind
+                    type: STRING
+                -   name: ended_at
+                    type: DATETIME
+                    semantics:
+                        iri: http://www.w3.org/ns/prov#endedAtTime
+                -   name: started_at
+                    type: DATETIME
+                    semantics:
+                        iri: http://www.w3.org/ns/prov#startedAtTime
+                identity:
+                -   activity_id
+                description: 'A run that produced records: a pull from a source, an upload. When it started and, once it is over, when it ended.'
+                semantics:
+                    iri: http://www.w3.org/ns/prov#Activity
+                    exact_match:
+                    -   http://www.w3.org/ns/prov#Activity
             -   name: Agent
                 properties:
                 -   name: agent_id
@@ -232,6 +253,16 @@ schema:
                     iri: http://www.w3.org/ns/prov#wasDerivedFrom
                     exact_match:
                     -   http://www.w3.org/ns/prov#wasDerivedFrom
+                directed: true
+            -   source: SourceRecord
+                target: Activity
+                relation: wasGeneratedBy
+                description: The run that produced this record's current version.
+                semantics:
+                    iri: http://www.w3.org/ns/prov#wasGeneratedBy
+                    exact_match:
+                    -   http://www.w3.org/ns/prov#wasGeneratedBy
+                merge: replace
                 directed: true
             -   source: SourceRecord
                 target: Agent

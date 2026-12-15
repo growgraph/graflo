@@ -12,7 +12,7 @@ from graflo.architecture.refusal import Refusal, RefusalKind
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.hierarchy import rewrite_edge_refs
 from graflo.architecture.schema.identity_funnel import IdentityFunnel
-from graflo.architecture.schema.semantics import merge_semantics
+from graflo.architecture.schema.semantics import fold_descriptions, merge_semantics
 from graflo.architecture.schema.vertex import (
     SecondaryIdentity,
     SuperClass,
@@ -92,15 +92,6 @@ def _merge_identity_funnels(
 
 
 _POSITIONAL_SECONDARY_NAME = re.compile(r"secondary_\d+")
-
-
-def _joined_descriptions(descriptions: list[str | None]) -> str | None:
-    """The distinct non-empty *descriptions*, in order, joined by `` / ``.
-
-    Distinct, so merging a concept with an identical one keeps its description.
-    """
-    distinct = list(dict.fromkeys(d for d in descriptions if d))
-    return " / ".join(distinct) if distinct else None
 
 
 def is_positional_secondary_name(name: str | None) -> bool:
@@ -298,7 +289,7 @@ def merge_vertex_models(
                 seen_filters.add(key)
                 filters_out.append(f)
 
-    desc_out = _joined_descriptions([v.description for v in vertices])
+    desc_out = fold_descriptions((v.description for v in vertices), " / ")
 
     blank_out = any(v.blank for v in vertices)
     assigned_out = any(v.assigned for v in vertices)
@@ -451,7 +442,7 @@ def merge_edge_pair(a: Edge, b: Edge, *, retype_remedy: str | None = None) -> Ed
         )
     identities_out = [list(identity) for identity in (a.identities or b.identities)]
 
-    desc_out = _joined_descriptions([a.description, b.description])
+    desc_out = fold_descriptions((a.description, b.description), " / ")
 
     return Edge(
         source=a.source,

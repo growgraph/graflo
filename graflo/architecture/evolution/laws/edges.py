@@ -1003,6 +1003,7 @@ def apply_retarget_edges(manifest: GraphManifest, op: RetargetEdgesOp) -> None:
         )
 
     edge_config = schema.core_schema.edge_config
+    edge_config_before = edge_config.model_copy(deep=True)
     by_edge_id = {edge.edge_id: edge for edge in edge_config.edges}
     known_vertices = schema.core_schema.vertex_config.vertex_set
 
@@ -1087,6 +1088,8 @@ def apply_retarget_edges(manifest: GraphManifest, op: RetargetEdgesOp) -> None:
             subjects=edges(entry.edge_id() for entry in op.edges),
         ) from exc
 
+    _refuse_stranded_emission(manifest, op, edge_config_before, edge_config)
+
     if manifest.ingestion_model is not None:
         from ..apply import _rebuild_ingestion_with_pipeline_rewrite
         from ..rewrite import rewrite_edge_endpoints_in_pipeline
@@ -1094,6 +1097,36 @@ def apply_retarget_edges(manifest: GraphManifest, op: RetargetEdgesOp) -> None:
         _rebuild_ingestion_with_pipeline_rewrite(
             manifest,
             lambda pipeline: rewrite_edge_endpoints_in_pipeline(pipeline, mapping),
+        )
+
+
+def _refuse_stranded_emission(
+    manifest: GraphManifest,
+    op: RetargetEdgesOp,
+    before: EdgeConfig,
+    after: EdgeConfig,
+) -> None:
+    """Refuse a retarget that leaves an ``emit_inverse`` step no inverse to write.
+
+    Read before the steps are repointed, each at its retargeted id. Clearing the
+    flag instead would make the op's inverse unable to restore it.
+    """
+    from ..ingestion import stranded_emission_flags
+
+    stranded = stranded_emission_flags(
+        manifest,
+        before,
+        after,
+        {entry.edge_id(): entry.retargeted_edge_id() for entry in op.edges},
+    )
+    if stranded:
+        steps = [f"{name}:{ref}" for name, refs in stranded.items() for ref in refs]
+        raise OpRefusal(
+            f"retarget_edges: emit_inverse on steps {steps} would mirror into an "
+            "inverse edge that is not declared; retarget the inverse edge in the "
+            "same op, or clear the flag first with set_inverse_emission",
+            check="invalid-result",
+            subjects=tuple(steps),
         )
 
 

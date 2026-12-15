@@ -17,6 +17,7 @@ from graflo.architecture.schema.vertex import (
     Vertex,
     VertexConfig,
 )
+from graflo.architecture.tables.manifest import RunScope
 from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.connections.kinds import Role, roles
 from graflo.data_source.factory import DataSourceFactory
@@ -196,6 +197,26 @@ class TestRuns:
             ):
                 pass
         assert _ids(conf) == {"1"}
+
+    def test_runs_joining_one_widen_its_scope(self, conf: GraphTablesConfig) -> None:
+        """A run that ingests one resource, then another, covers both."""
+        store = TablesStore(conf.root)
+        first = RunScope(resources=["people"], sources={"people": ["memory"]})
+        second = RunScope(
+            resources=["accounts", "people"],
+            sources={"accounts": ["memory"], "people": ["api"]},
+        )
+        with write_run(conf, _schema()) as db:
+            with write_run(conf, _schema(), scope=first):
+                db.upsert_docs_batch([{"id": "1"}], "person", ["id"])
+            with write_run(conf, _schema(), scope=second):
+                db.upsert_docs_batch([{"id": "2"}], "person", ["id"])
+
+        assert store.snapshot(store.versions()[-1]).run.scope == RunScope(
+            resources=["accounts", "people"],
+            sources={"people": ["memory", "api"], "accounts": ["memory"]},
+        )
+        assert _ids(conf) == {"1", "2"}
 
     @pytest.mark.parametrize("end", ["commit", "checkpoint"])
     def test_a_run_whose_version_cannot_be_written_frees_the_store(
