@@ -148,6 +148,7 @@ _LAZY_MODULES: dict[str, tuple[str, ...]] = {
         "History",
         "checkout",
         "checkout_parent",
+        "rehash_ids",
         "rehash_trees",
         "verify_history",
     ),

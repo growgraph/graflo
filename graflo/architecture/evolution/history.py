@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import logging
 from collections import deque
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -175,24 +175,7 @@ class History(ConfigBaseModel):
         Ties break on commit id, so the same history always linearizes the same
         way -- a log that reorders itself between runs is not a log.
         """
-        by_id = {commit.id: commit for commit in self.commits}
-        indegree = {cid: len(commit.parents) for cid, commit in by_id.items()}
-        children: dict[str, list[str]] = {cid: [] for cid in by_id}
-        for cid, commit in by_id.items():
-            for parent in commit.parents:
-                children[parent].append(cid)
-
-        ready = sorted(cid for cid, degree in indegree.items() if degree == 0)
-        ordered: list[Commit] = []
-        while ready:
-            current = ready.pop(0)
-            ordered.append(by_id[current])
-            for child in sorted(children[current]):
-                indegree[child] -= 1
-                if indegree[child] == 0:
-                    ready.append(child)
-            ready.sort()
-        return ordered
+        return _topological(self.commits)
 
     def first_parent_path(self, commit_id: str) -> list[Commit]:
         """Root → *commit_id* along first-parent edges, oldest first.
@@ -253,6 +236,36 @@ class History(ConfigBaseModel):
     def extend(self, commit: Commit) -> History:
         """A new history with *commit* added; validation re-runs on the copy."""
         return History(commits=[*self.commits, commit])
+
+
+def _topological(commits: list[Commit]) -> list[Commit]:
+    """*commits*, parents before children, ties broken on id.
+
+    A parent outside *commits* does not hold its child back; a commit on a cycle
+    is left out.
+    """
+    by_id = {commit.id: commit for commit in commits}
+    indegree = {
+        cid: sum(parent in by_id for parent in commit.parents)
+        for cid, commit in by_id.items()
+    }
+    children: dict[str, list[str]] = {cid: [] for cid in by_id}
+    for cid, commit in by_id.items():
+        for parent in commit.parents:
+            if parent in by_id:
+                children[parent].append(cid)
+
+    ready = sorted(cid for cid, degree in indegree.items() if degree == 0)
+    ordered: list[Commit] = []
+    while ready:
+        current = ready.pop(0)
+        ordered.append(by_id[current])
+        for child in sorted(children[current]):
+            indegree[child] -= 1
+            if indegree[child] == 0:
+                ready.append(child)
+        ready.sort()
+    return ordered
 
 
 def checkout(
@@ -413,8 +426,7 @@ def rehash_trees(
     A ``CANON_VERSION`` bump moves every content hash, so trees recorded under
     the previous canon no longer verify. This replays each commit from the base
     of its first-parent root and records the trees the replay produces. Ids are
-    kept: a commit id hashes ops and parents, not trees, and a naming root's id
-    stays the name its descendants already point at.
+    left as they were; :func:`rehash_ids` recomputes them from the new trees.
 
     Args:
         history: The commit DAG.
@@ -450,6 +462,54 @@ def rehash_trees(
             )
         )
     return History(commits=rebuilt), skipped
+
+
+def rehash_ids(commits: Iterable[Commit]) -> tuple[list[Commit], dict[str, str]]:
+    """Recompute the id of each of *commits* under :func:`~.commit.compute_commit_id`.
+
+    A commit id covers its tree, base, ops, parents and scope, so a moved tree or
+    a re-serialized op moves the id, and through the parents every id after it.
+    Commits are rewritten parents first; a parent outside *commits* keeps its id.
+
+    Returns:
+        The rewritten commits, parents first, and the new id of each keyed by its
+        old one.
+
+    Raises:
+        CommitError: two commits share an id or would share one (roots naming
+            the same tree with no scope), or the parents form a cycle.
+    """
+    from .commit import compute_commit_id
+
+    given = list(commits)
+    ordered = _topological(given)
+    if len(ordered) != len(given):
+        raise CommitError("the commits repeat an id or their parents form a cycle")
+    mapping: dict[str, str] = {}
+    rebuilt: list[Commit] = []
+    for commit in ordered:
+        parents = [mapping.get(parent, parent) for parent in commit.parents]
+        new_id = compute_commit_id(
+            tree=commit.tree,
+            ops=list(commit.ops),
+            parents=parents,
+            base=commit.tree_before,
+            scope=commit.scope,
+        )
+        mapping[commit.id] = new_id
+        rebuilt.append(commit.model_copy(update={"id": new_id, "parents": parents}))
+
+    olds_by_new: dict[str, list[str]] = {}
+    for old, new in mapping.items():
+        olds_by_new.setdefault(new, []).append(old)
+    collisions = sorted(olds for olds in olds_by_new.values() if len(olds) > 1)
+    if collisions:
+        raise CommitError(
+            "these commits would share one id: "
+            + "; ".join(", ".join(olds) for olds in collisions)
+            + ". Roots naming the same tree need a scope recorded on each."
+        )
+    return rebuilt, mapping
 
 
 class FileCommitStore:
@@ -553,5 +613,8 @@ __all__ = [
     "FileCommitStore",
     "History",
     "checkout",
+    "checkout_parent",
+    "rehash_ids",
+    "rehash_trees",
     "verify_history",
 ]

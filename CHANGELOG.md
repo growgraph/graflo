@@ -22,6 +22,8 @@ funnel or a blank key.
   which refuses every short spelling and wants `type` on every step.
 - `Vertex.blank_key_properties`, the properties a blank key reads; `INT_RANGE`, the range of `INT`
   and `UINT`.
+- `rehash_ids(commits)`: each commit id recomputed, parents remapped, a collision refused;
+  `graflo rehash` uses it.
 
 ### Changed
 
