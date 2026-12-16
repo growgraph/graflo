@@ -1,488 +1,488 @@
 {
-    "canon": "gstl/canon@1",
-    "generated_by": "GraFlo 2.0.0",
-    "subject": "blank",
-    "vectors": [
-        {
-            "id": "blank/empty-document",
-            "input": {
-                "document": {},
-                "neighbours": [
-                    [
-                        "Person",
-                        [
-                            "p1"
-                        ]
-                    ]
-                ],
-                "path": [
-                    "notes",
-                    0
-                ],
-                "vertex": {
-                    "blank": true,
-                    "name": "Note",
-                    "properties": [
-                        {
-                            "name": "text",
-                            "type": "STRING"
-                        }
-                    ]
-                }
-            },
-            "key": "6c5b1e5c1057d221158258dc93e1bbb81b246168b9bb118cc044a335b818bd86",
-            "payload": "{\"neighbours\":[[\"Person\",[\"p1\"]]],\"path\":[\"notes\",0],\"properties\":{},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
-            "section": "6.10"
-        },
-        {
-            "id": "blank/empty-list",
-            "input": {
-                "document": {
-                    "tags": [],
-                    "text": "a"
-                },
-                "neighbours": [],
-                "path": [],
-                "vertex": {
-                    "blank": true,
-                    "name": "Note",
-                    "properties": [
-                        {
-                            "name": "text",
-                            "type": "STRING"
-                        },
-                        {
-                            "item_type": "STRING",
-                            "name": "tags",
-                            "type": "LIST"
-                        }
-                    ]
-                }
-            },
-            "key": "86a6584e15ab831e4500bd574e6764fca510f518d4e9dd6fa2a0e49e6e8a3ed2",
-            "payload": "{\"neighbours\":[],\"path\":[],\"properties\":{\"text\":\"a\"},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
-            "section": "6.10"
-        },
-        {
-            "id": "blank/key-not-read",
-            "input": {
-                "document": {
-                    "id": "n-1",
-                    "text": "a"
-                },
-                "neighbours": [],
-                "path": [],
-                "vertex": {
-                    "blank": true,
-                    "name": "Note",
-                    "properties": [
-                        {
-                            "name": "text",
-                            "type": "STRING"
-                        }
-                    ]
-                }
-            },
-            "key": "86a6584e15ab831e4500bd574e6764fca510f518d4e9dd6fa2a0e49e6e8a3ed2",
-            "payload": "{\"neighbours\":[],\"path\":[],\"properties\":{\"text\":\"a\"},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
-            "section": "6.10"
-        },
-        {
-            "id": "blank/list",
-            "input": {
-                "document": {
-                    "tags": [
-                        "2",
-                        1,
-                        " "
-                    ]
-                },
-                "neighbours": [],
-                "path": [],
-                "vertex": {
-                    "blank": true,
-                    "name": "Note",
-                    "properties": [
-                        {
-                            "item_type": "INT",
-                            "name": "tags",
-                            "type": "LIST"
-                        }
-                    ]
-                }
-            },
-            "key": "174f3a11fd300cd3248ef87c45976b7a2032b95e729691cf6767e6144830b482",
-            "payload": "{\"neighbours\":[],\"path\":[],\"properties\":{\"tags\":[\"2\",\"1\"]},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
-            "section": "6.10"
-        },
-        {
-            "id": "blank/named-key",
-            "input": {
-                "document": {
-                    "nid": null,
-                    "text": "a"
-                },
-                "neighbours": [],
-                "path": [],
-                "vertex": {
-                    "blank": true,
-                    "identity": [
-                        "nid"
-                    ],
-                    "name": "Note",
-                    "properties": [
-                        {
-                            "name": "text",
-                            "type": "STRING"
-                        },
-                        {
-                            "name": "nid",
-                            "type": "STRING"
-                        }
-                    ]
-                }
-            },
-            "key": "86a6584e15ab831e4500bd574e6764fca510f518d4e9dd6fa2a0e49e6e8a3ed2",
-            "payload": "{\"neighbours\":[],\"path\":[],\"properties\":{\"text\":\"a\"},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
-            "section": "6.10"
-        },
-        {
-            "id": "blank/no-neighbours",
-            "input": {
-                "document": {
-                    "text": "a"
-                },
-                "neighbours": [],
-                "path": [],
-                "vertex": {
-                    "blank": true,
-                    "name": "Note",
-                    "properties": [
-                        {
-                            "name": "text",
-                            "type": "STRING"
-                        }
-                    ]
-                }
-            },
-            "key": "86a6584e15ab831e4500bd574e6764fca510f518d4e9dd6fa2a0e49e6e8a3ed2",
-            "payload": "{\"neighbours\":[],\"path\":[],\"properties\":{\"text\":\"a\"},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
-            "section": "6.10"
-        },
-        {
-            "id": "blank/no-value",
-            "input": {
-                "document": {
-                    "lang": "  ",
-                    "text": "a"
-                },
-                "neighbours": [],
-                "path": [],
-                "vertex": {
-                    "blank": true,
-                    "name": "Note",
-                    "properties": [
-                        {
-                            "name": "text",
-                            "type": "STRING"
-                        },
-                        {
-                            "name": "lang",
-                            "type": "STRING"
-                        }
-                    ]
-                }
-            },
-            "key": "86a6584e15ab831e4500bd574e6764fca510f518d4e9dd6fa2a0e49e6e8a3ed2",
-            "payload": "{\"neighbours\":[],\"path\":[],\"properties\":{\"text\":\"a\"},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
-            "section": "6.10"
-        },
-        {
-            "id": "blank/other-neighbour",
-            "input": {
-                "document": {
-                    "text": "a"
-                },
-                "neighbours": [
-                    [
-                        "Person",
-                        [
-                            "p2"
-                        ]
-                    ]
-                ],
-                "path": [
-                    "notes",
-                    0
-                ],
-                "vertex": {
-                    "blank": true,
-                    "name": "Note",
-                    "properties": [
-                        {
-                            "name": "text",
-                            "type": "STRING"
-                        }
-                    ]
-                }
-            },
-            "key": "e2fa46a6e93faa037ac36265c7fe734b34d17cee2eebff0925bf58ce3997fcea",
-            "payload": "{\"neighbours\":[[\"Person\",[\"p2\"]]],\"path\":[\"notes\",0],\"properties\":{\"text\":\"a\"},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
-            "section": "6.10"
-        },
-        {
-            "id": "blank/other-position",
-            "input": {
-                "document": {
-                    "text": "a"
-                },
-                "neighbours": [
-                    [
-                        "Person",
-                        [
-                            "p1"
-                        ]
-                    ]
-                ],
-                "path": [
-                    "notes",
-                    1
-                ],
-                "vertex": {
-                    "blank": true,
-                    "name": "Note",
-                    "properties": [
-                        {
-                            "name": "text",
-                            "type": "STRING"
-                        }
-                    ]
-                }
-            },
-            "key": "f1b3419283899b2edb7cff397142e8e42c6affafb88ac77e15458555a264869f",
-            "payload": "{\"neighbours\":[[\"Person\",[\"p1\"]]],\"path\":[\"notes\",1],\"properties\":{\"text\":\"a\"},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
-            "section": "6.10"
-        },
-        {
-            "id": "blank/reserved-not-read",
-            "input": {
-                "document": {
-                    "_seen": "2024-01-01T00:00:00Z",
-                    "text": "a"
-                },
-                "neighbours": [],
-                "path": [],
-                "vertex": {
-                    "blank": true,
-                    "name": "Note",
-                    "properties": [
-                        {
-                            "name": "text",
-                            "type": "STRING"
-                        },
-                        {
-                            "name": "_seen",
-                            "reserved": true,
-                            "type": "DATETIME"
-                        }
-                    ]
-                }
-            },
-            "key": "86a6584e15ab831e4500bd574e6764fca510f518d4e9dd6fa2a0e49e6e8a3ed2",
-            "payload": "{\"neighbours\":[],\"path\":[],\"properties\":{\"text\":\"a\"},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
-            "section": "6.10"
-        },
-        {
-            "id": "blank/several-neighbours",
-            "input": {
-                "document": {
-                    "text": "a"
-                },
-                "neighbours": [
-                    [
-                        "Person",
-                        [
-                            "p1"
-                        ]
-                    ],
-                    [
-                        "Ticker",
-                        [
-                            7,
-                            "x"
-                        ]
-                    ]
-                ],
-                "path": [
-                    "notes",
-                    0
-                ],
-                "vertex": {
-                    "blank": true,
-                    "name": "Note",
-                    "properties": [
-                        {
-                            "name": "text",
-                            "type": "STRING"
-                        }
-                    ]
-                }
-            },
-            "key": "d090360a33124679f1a7a6d01baa515e60e85d9e4c67bb45d372094d4de37c9f",
-            "payload": "{\"neighbours\":[[\"Person\",[\"p1\"]],[\"Ticker\",[7,\"x\"]]],\"path\":[\"notes\",0],\"properties\":{\"text\":\"a\"},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
-            "section": "6.10"
-        },
-        {
-            "id": "blank/stripped-text",
-            "input": {
-                "document": {
-                    "text": " a "
-                },
-                "neighbours": [
-                    [
-                        "Person",
-                        [
-                            "p1"
-                        ]
-                    ]
-                ],
-                "path": [
-                    "notes",
-                    0
-                ],
-                "vertex": {
-                    "blank": true,
-                    "name": "Note",
-                    "properties": [
-                        {
-                            "name": "text",
-                            "type": "STRING"
-                        }
-                    ]
-                }
-            },
-            "key": "90f357d2ffcf2237083e20421d9a4e507c8692df82aa245b1531205808b58760",
-            "payload": "{\"neighbours\":[[\"Person\",[\"p1\"]]],\"path\":[\"notes\",0],\"properties\":{\"text\":\"a\"},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
-            "section": "6.10"
-        },
-        {
-            "id": "blank/text",
-            "input": {
-                "document": {
-                    "text": "a"
-                },
-                "neighbours": [
-                    [
-                        "Person",
-                        [
-                            "p1"
-                        ]
-                    ]
-                ],
-                "path": [
-                    "notes",
-                    0
-                ],
-                "vertex": {
-                    "blank": true,
-                    "name": "Note",
-                    "properties": [
-                        {
-                            "name": "text",
-                            "type": "STRING"
-                        }
-                    ]
-                }
-            },
-            "key": "90f357d2ffcf2237083e20421d9a4e507c8692df82aa245b1531205808b58760",
-            "payload": "{\"neighbours\":[[\"Person\",[\"p1\"]]],\"path\":[\"notes\",0],\"properties\":{\"text\":\"a\"},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
-            "section": "6.10"
-        },
-        {
-            "id": "blank/typed-values",
-            "input": {
-                "document": {
-                    "at": "2024-03-05 12:00:00+02:00",
-                    "n": "007",
-                    "ok": "yes",
-                    "on": "2024-03",
-                    "x": 2.5
-                },
-                "neighbours": [],
-                "path": [],
-                "vertex": {
-                    "blank": true,
-                    "name": "Note",
-                    "properties": [
-                        {
-                            "name": "n",
-                            "type": "INT"
-                        },
-                        {
-                            "name": "x",
-                            "type": "FLOAT"
-                        },
-                        {
-                            "name": "ok",
-                            "type": "BOOL"
-                        },
-                        {
-                            "name": "at",
-                            "type": "DATETIME"
-                        },
-                        {
-                            "name": "on",
-                            "type": "DATE"
-                        }
-                    ]
-                }
-            },
-            "key": "1450f8592188c47a34f4413a6f9f9ca0b06ec722ff8b89735b64ca7e7cbf2c76",
-            "payload": "{\"neighbours\":[],\"path\":[],\"properties\":{\"at\":\"2024-03-05T10:00:00Z\",\"n\":\"7\",\"ok\":\"true\",\"on\":\"2024-03\",\"x\":\"2.5\"},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
-            "section": "6.10"
-        },
-        {
-            "fails": true,
-            "id": "blank/unfit-value",
-            "input": {
-                "document": {
-                    "n": "seven"
-                },
-                "neighbours": [],
-                "path": [],
-                "vertex": {
-                    "blank": true,
-                    "name": "Note",
-                    "properties": [
-                        {
-                            "name": "n",
-                            "type": "INT"
-                        }
-                    ]
-                }
-            },
-            "section": "6.10"
-        },
-        {
-            "id": "blank/untyped",
-            "input": {
-                "document": {
-                    "text": "a"
-                },
-                "neighbours": [],
-                "path": [],
-                "vertex": {
-                    "blank": true,
-                    "name": "Note",
-                    "properties": [
-                        {
-                            "name": "text"
-                        }
-                    ]
-                }
-            },
-            "refused": true,
-            "section": "6.10"
+  "canon": "gstl/canon@1",
+  "generated_by": "GraFlo 2.0.0",
+  "subject": "blank",
+  "vectors": [
+    {
+      "id": "blank/empty-document",
+      "input": {
+        "document": {},
+        "neighbours": [
+          [
+            "Person",
+            [
+              "p1"
+            ]
+          ]
+        ],
+        "path": [
+          "notes",
+          0
+        ],
+        "vertex": {
+          "blank": true,
+          "name": "Note",
+          "properties": [
+            {
+              "name": "text",
+              "type": "STRING"
+            }
+          ]
         }
-    ]
+      },
+      "key": "6c5b1e5c1057d221158258dc93e1bbb81b246168b9bb118cc044a335b818bd86",
+      "payload": "{\"neighbours\":[[\"Person\",[\"p1\"]]],\"path\":[\"notes\",0],\"properties\":{},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
+      "section": "6.10"
+    },
+    {
+      "id": "blank/empty-list",
+      "input": {
+        "document": {
+          "tags": [],
+          "text": "a"
+        },
+        "neighbours": [],
+        "path": [],
+        "vertex": {
+          "blank": true,
+          "name": "Note",
+          "properties": [
+            {
+              "name": "text",
+              "type": "STRING"
+            },
+            {
+              "item_type": "STRING",
+              "name": "tags",
+              "type": "LIST"
+            }
+          ]
+        }
+      },
+      "key": "86a6584e15ab831e4500bd574e6764fca510f518d4e9dd6fa2a0e49e6e8a3ed2",
+      "payload": "{\"neighbours\":[],\"path\":[],\"properties\":{\"text\":\"a\"},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
+      "section": "6.10"
+    },
+    {
+      "id": "blank/key-not-read",
+      "input": {
+        "document": {
+          "id": "n-1",
+          "text": "a"
+        },
+        "neighbours": [],
+        "path": [],
+        "vertex": {
+          "blank": true,
+          "name": "Note",
+          "properties": [
+            {
+              "name": "text",
+              "type": "STRING"
+            }
+          ]
+        }
+      },
+      "key": "86a6584e15ab831e4500bd574e6764fca510f518d4e9dd6fa2a0e49e6e8a3ed2",
+      "payload": "{\"neighbours\":[],\"path\":[],\"properties\":{\"text\":\"a\"},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
+      "section": "6.10"
+    },
+    {
+      "id": "blank/list",
+      "input": {
+        "document": {
+          "tags": [
+            "2",
+            1,
+            " "
+          ]
+        },
+        "neighbours": [],
+        "path": [],
+        "vertex": {
+          "blank": true,
+          "name": "Note",
+          "properties": [
+            {
+              "item_type": "INT",
+              "name": "tags",
+              "type": "LIST"
+            }
+          ]
+        }
+      },
+      "key": "174f3a11fd300cd3248ef87c45976b7a2032b95e729691cf6767e6144830b482",
+      "payload": "{\"neighbours\":[],\"path\":[],\"properties\":{\"tags\":[\"2\",\"1\"]},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
+      "section": "6.10"
+    },
+    {
+      "id": "blank/named-key",
+      "input": {
+        "document": {
+          "nid": null,
+          "text": "a"
+        },
+        "neighbours": [],
+        "path": [],
+        "vertex": {
+          "blank": true,
+          "identity": [
+            "nid"
+          ],
+          "name": "Note",
+          "properties": [
+            {
+              "name": "text",
+              "type": "STRING"
+            },
+            {
+              "name": "nid",
+              "type": "STRING"
+            }
+          ]
+        }
+      },
+      "key": "86a6584e15ab831e4500bd574e6764fca510f518d4e9dd6fa2a0e49e6e8a3ed2",
+      "payload": "{\"neighbours\":[],\"path\":[],\"properties\":{\"text\":\"a\"},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
+      "section": "6.10"
+    },
+    {
+      "id": "blank/no-neighbours",
+      "input": {
+        "document": {
+          "text": "a"
+        },
+        "neighbours": [],
+        "path": [],
+        "vertex": {
+          "blank": true,
+          "name": "Note",
+          "properties": [
+            {
+              "name": "text",
+              "type": "STRING"
+            }
+          ]
+        }
+      },
+      "key": "86a6584e15ab831e4500bd574e6764fca510f518d4e9dd6fa2a0e49e6e8a3ed2",
+      "payload": "{\"neighbours\":[],\"path\":[],\"properties\":{\"text\":\"a\"},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
+      "section": "6.10"
+    },
+    {
+      "id": "blank/no-value",
+      "input": {
+        "document": {
+          "lang": "  ",
+          "text": "a"
+        },
+        "neighbours": [],
+        "path": [],
+        "vertex": {
+          "blank": true,
+          "name": "Note",
+          "properties": [
+            {
+              "name": "text",
+              "type": "STRING"
+            },
+            {
+              "name": "lang",
+              "type": "STRING"
+            }
+          ]
+        }
+      },
+      "key": "86a6584e15ab831e4500bd574e6764fca510f518d4e9dd6fa2a0e49e6e8a3ed2",
+      "payload": "{\"neighbours\":[],\"path\":[],\"properties\":{\"text\":\"a\"},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
+      "section": "6.10"
+    },
+    {
+      "id": "blank/other-neighbour",
+      "input": {
+        "document": {
+          "text": "a"
+        },
+        "neighbours": [
+          [
+            "Person",
+            [
+              "p2"
+            ]
+          ]
+        ],
+        "path": [
+          "notes",
+          0
+        ],
+        "vertex": {
+          "blank": true,
+          "name": "Note",
+          "properties": [
+            {
+              "name": "text",
+              "type": "STRING"
+            }
+          ]
+        }
+      },
+      "key": "e2fa46a6e93faa037ac36265c7fe734b34d17cee2eebff0925bf58ce3997fcea",
+      "payload": "{\"neighbours\":[[\"Person\",[\"p2\"]]],\"path\":[\"notes\",0],\"properties\":{\"text\":\"a\"},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
+      "section": "6.10"
+    },
+    {
+      "id": "blank/other-position",
+      "input": {
+        "document": {
+          "text": "a"
+        },
+        "neighbours": [
+          [
+            "Person",
+            [
+              "p1"
+            ]
+          ]
+        ],
+        "path": [
+          "notes",
+          1
+        ],
+        "vertex": {
+          "blank": true,
+          "name": "Note",
+          "properties": [
+            {
+              "name": "text",
+              "type": "STRING"
+            }
+          ]
+        }
+      },
+      "key": "f1b3419283899b2edb7cff397142e8e42c6affafb88ac77e15458555a264869f",
+      "payload": "{\"neighbours\":[[\"Person\",[\"p1\"]]],\"path\":[\"notes\",1],\"properties\":{\"text\":\"a\"},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
+      "section": "6.10"
+    },
+    {
+      "id": "blank/reserved-not-read",
+      "input": {
+        "document": {
+          "_seen": "2024-01-01T00:00:00Z",
+          "text": "a"
+        },
+        "neighbours": [],
+        "path": [],
+        "vertex": {
+          "blank": true,
+          "name": "Note",
+          "properties": [
+            {
+              "name": "text",
+              "type": "STRING"
+            },
+            {
+              "name": "_seen",
+              "reserved": true,
+              "type": "DATETIME"
+            }
+          ]
+        }
+      },
+      "key": "86a6584e15ab831e4500bd574e6764fca510f518d4e9dd6fa2a0e49e6e8a3ed2",
+      "payload": "{\"neighbours\":[],\"path\":[],\"properties\":{\"text\":\"a\"},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
+      "section": "6.10"
+    },
+    {
+      "id": "blank/several-neighbours",
+      "input": {
+        "document": {
+          "text": "a"
+        },
+        "neighbours": [
+          [
+            "Person",
+            [
+              "p1"
+            ]
+          ],
+          [
+            "Ticker",
+            [
+              7,
+              "x"
+            ]
+          ]
+        ],
+        "path": [
+          "notes",
+          0
+        ],
+        "vertex": {
+          "blank": true,
+          "name": "Note",
+          "properties": [
+            {
+              "name": "text",
+              "type": "STRING"
+            }
+          ]
+        }
+      },
+      "key": "d090360a33124679f1a7a6d01baa515e60e85d9e4c67bb45d372094d4de37c9f",
+      "payload": "{\"neighbours\":[[\"Person\",[\"p1\"]],[\"Ticker\",[7,\"x\"]]],\"path\":[\"notes\",0],\"properties\":{\"text\":\"a\"},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
+      "section": "6.10"
+    },
+    {
+      "id": "blank/stripped-text",
+      "input": {
+        "document": {
+          "text": " a "
+        },
+        "neighbours": [
+          [
+            "Person",
+            [
+              "p1"
+            ]
+          ]
+        ],
+        "path": [
+          "notes",
+          0
+        ],
+        "vertex": {
+          "blank": true,
+          "name": "Note",
+          "properties": [
+            {
+              "name": "text",
+              "type": "STRING"
+            }
+          ]
+        }
+      },
+      "key": "90f357d2ffcf2237083e20421d9a4e507c8692df82aa245b1531205808b58760",
+      "payload": "{\"neighbours\":[[\"Person\",[\"p1\"]]],\"path\":[\"notes\",0],\"properties\":{\"text\":\"a\"},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
+      "section": "6.10"
+    },
+    {
+      "id": "blank/text",
+      "input": {
+        "document": {
+          "text": "a"
+        },
+        "neighbours": [
+          [
+            "Person",
+            [
+              "p1"
+            ]
+          ]
+        ],
+        "path": [
+          "notes",
+          0
+        ],
+        "vertex": {
+          "blank": true,
+          "name": "Note",
+          "properties": [
+            {
+              "name": "text",
+              "type": "STRING"
+            }
+          ]
+        }
+      },
+      "key": "90f357d2ffcf2237083e20421d9a4e507c8692df82aa245b1531205808b58760",
+      "payload": "{\"neighbours\":[[\"Person\",[\"p1\"]]],\"path\":[\"notes\",0],\"properties\":{\"text\":\"a\"},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
+      "section": "6.10"
+    },
+    {
+      "id": "blank/typed-values",
+      "input": {
+        "document": {
+          "at": "2024-03-05 12:00:00+02:00",
+          "n": "007",
+          "ok": "yes",
+          "on": "2024-03",
+          "x": 2.5
+        },
+        "neighbours": [],
+        "path": [],
+        "vertex": {
+          "blank": true,
+          "name": "Note",
+          "properties": [
+            {
+              "name": "n",
+              "type": "INT"
+            },
+            {
+              "name": "x",
+              "type": "FLOAT"
+            },
+            {
+              "name": "ok",
+              "type": "BOOL"
+            },
+            {
+              "name": "at",
+              "type": "DATETIME"
+            },
+            {
+              "name": "on",
+              "type": "DATE"
+            }
+          ]
+        }
+      },
+      "key": "1450f8592188c47a34f4413a6f9f9ca0b06ec722ff8b89735b64ca7e7cbf2c76",
+      "payload": "{\"neighbours\":[],\"path\":[],\"properties\":{\"at\":\"2024-03-05T10:00:00Z\",\"n\":\"7\",\"ok\":\"true\",\"on\":\"2024-03\",\"x\":\"2.5\"},\"rule\":\"gstl/blank@1\",\"type\":\"Note\"}",
+      "section": "6.10"
+    },
+    {
+      "fails": true,
+      "id": "blank/unfit-value",
+      "input": {
+        "document": {
+          "n": "seven"
+        },
+        "neighbours": [],
+        "path": [],
+        "vertex": {
+          "blank": true,
+          "name": "Note",
+          "properties": [
+            {
+              "name": "n",
+              "type": "INT"
+            }
+          ]
+        }
+      },
+      "section": "6.10"
+    },
+    {
+      "id": "blank/untyped",
+      "input": {
+        "document": {
+          "text": "a"
+        },
+        "neighbours": [],
+        "path": [],
+        "vertex": {
+          "blank": true,
+          "name": "Note",
+          "properties": [
+            {
+              "name": "text"
+            }
+          ]
+        }
+      },
+      "refused": true,
+      "section": "6.10"
+    }
+  ]
 }
