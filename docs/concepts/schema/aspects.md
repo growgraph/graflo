@@ -125,7 +125,7 @@ Four types and their edges:
 
 | Type | Key | Properties | Grounded as |
 |---|---|---|---|
-| `SourceRecord` | `source_record_id` | `source_uri`, `media_type`, `content_hash`, `written_at`, `retrieved_at` | `prov:Entity` |
+| `SourceRecord` | `source_record_id` | `source_uri`, `media_type`, `content_hash`, `written_at`, `retrieved_at`, `lake_key`, `lake_pointer` | `prov:Entity` |
 | `Agent` | `agent_id` | `label`, `agent_kind` | `prov:Agent`, `sosa:Sensor` |
 | `Activity` | `activity_id` | `activity_kind`, `started_at` (`prov:startedAtTime`), `ended_at` (`prov:endedAtTime`) | `prov:Activity` |
 | `Assertion` | `assertion_id` | `predicate` (`rdf:predicate`), `value`, `polarity`, `modality`, `valid_from` (`time:hasBeginning`), `valid_to` (`time:hasEnd`), `granularity`, `quote`, `span_start`, `span_end`, `basis` | `rdf:Statement` |
@@ -142,6 +142,8 @@ Four types and their edges:
 
 `written_at` is when the record itself was written, grounded as `prov:generatedAtTime`: a
 relative time in its text ("this morning") is read against it. `retrieved_at` is when it was read.
+`lake_key` is the opaque address a [lake](../../guides/lake.md) returned for the stored payload, and
+`lake_pointer` a JSON pointer into it (`""` for the whole payload).
 
 A `SourceRecord` is the record a fact was read from: a document, a message, an
 API response, a table row. It holds the record's **address and content hash,

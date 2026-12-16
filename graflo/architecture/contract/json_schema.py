@@ -32,10 +32,10 @@ from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.contract.provenance import GSTL_VERSION
 
 #: The ``$id`` of the GSTL 1.x manifest schema, authoring form.
-GSTL_SCHEMA_ID = "https://ontology.growgraph.dev/gstl/1.0/schema.json"
+GSTL_SCHEMA_ID = "https://w3id.org/gstl/1.0/schema.json"
 
 #: The ``$id`` of the GSTL 1.x manifest schema, normal form.
-GSTL_NORMAL_SCHEMA_ID = "https://ontology.growgraph.dev/gstl/1.0/schema-normal.json"
+GSTL_NORMAL_SCHEMA_ID = "https://w3id.org/gstl/1.0/schema-normal.json"
 
 _DRAFT = "https://json-schema.org/draft/2020-12/schema"
 

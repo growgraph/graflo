@@ -100,6 +100,8 @@ def test_the_source_record_carries_an_address_and_a_hash_never_content() -> None
         "content_hash",
         "written_at",
         "retrieved_at",
+        "lake_key",
+        "lake_pointer",
     }
     assert record.identity == ["source_record_id"]
     assert record.semantics is not None

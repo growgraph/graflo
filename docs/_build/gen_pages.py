@@ -22,6 +22,9 @@ An overview that skips generation this way is responsible for the package's own
 API docs: include ``::: graflo.<pkg>`` in it, or the package docstring and its
 members are documented nowhere.
 
+For the same reason a module named ``index`` gets the page
+``reference/<pkg>/index_module.md``.
+
 ``reference/index.md`` is also hand-written; nothing is generated for it, since
 the top-level ``graflo/__init__.py`` is skipped below.
 """
@@ -45,9 +48,14 @@ for path in sorted(Path(PACKAGE).rglob("*.py")):
         doc_path = pkg_dir.with_suffix(".md")
     else:
         doc_path = path.relative_to(PACKAGE).with_suffix(".md")
+        # `<pkg>/index.md` would be the package's own URL; see the docstring.
+        if path.stem == "index":
+            doc_path = doc_path.with_name("index_module.md")
     full_doc_path = Path("reference", doc_path)
 
-    parts = list(doc_path.with_suffix("").parts)
+    parts = list(path.relative_to(PACKAGE).with_suffix("").parts)
+    if is_pkg_init:
+        parts = parts[:-1]
     if not parts:
         continue
 

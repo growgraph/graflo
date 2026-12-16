@@ -37,6 +37,8 @@ RECORD_FIELDS = {
     "content_hash": "STRING",
     "written_at": "DATETIME",
     "retrieved_at": "DATETIME",
+    "lake_key": "STRING",
+    "lake_pointer": "STRING",
 }
 AGENT_FIELDS = {"label": "STRING", "agent_kind": "STRING"}
 

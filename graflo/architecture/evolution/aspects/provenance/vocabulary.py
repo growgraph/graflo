@@ -3,7 +3,9 @@
 ``SourceRecord`` is the record a fact was read from -- a document, a message,
 an API response, a table row. It carries the *address* of that record and a
 hash of its content, never the content: the text or the row stays where it
-was landed, and the graph points at it. ``Agent`` is who or what produced the
+was landed, and the graph points at it. ``lake_key`` is the opaque address of
+the landed payload (:mod:`graflo.lake`), ``lake_pointer`` a JSON pointer into
+it, ``""`` for the whole payload. ``Agent`` is who or what produced the
 record. ``Activity`` is the run that produced a record -- a pull from a
 source, an upload -- and ``wasGeneratedBy`` points a record at it: a record
 folds its versions, so the edge names the run that produced the current one.
@@ -64,6 +66,8 @@ MEDIA_TYPE = "media_type"
 CONTENT_HASH = "content_hash"
 WRITTEN_AT = "written_at"
 RETRIEVED_AT = "retrieved_at"
+LAKE_KEY = "lake_key"
+LAKE_POINTER = "lake_pointer"
 ROLE = "role"
 
 ACTIVITY_ID = "activity_id"
@@ -115,6 +119,10 @@ def source_record_vertex() -> Vertex:
                 semantics=PropertySemantics(iri=PROV_GENERATED_AT),
             ),
             Property(name=RETRIEVED_AT, type=PropertyType.DATETIME),
+            # Where the payload is: an address a lake returned, moved only by
+            # a lake rewrite, and a pointer into it.
+            Property(name=LAKE_KEY, type=PropertyType.STRING),
+            Property(name=LAKE_POINTER, type=PropertyType.STRING),
         ],
         identity=[SOURCE_RECORD_ID],
     )

@@ -131,6 +131,7 @@ nav:
     -   Graph export and replay: guides/graph_export_and_replay.md
     -   Bulk load: guides/bulk_load.md
     -   Graph tables: guides/graph_tables.md
+    -   Keeping payloads in a lake: guides/lake.md
     -   Record sync: guides/record_sync.md
     -   API env wiring: guides/api_env_wiring.md
     -   Finding a key for your data: guides/identity_inference.md

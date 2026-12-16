@@ -8,8 +8,8 @@ The package is layered (low to high):
     L3  connections (configs), architecture.contract
     L4  architecture.pipeline, architecture.evolution,
         data_source, connections.provider
-    L5  db, object_storage
-    L6  hq, migrate, rdf, interop, plot, cli
+    L5  db, object_storage, lake
+    L6  hq, migrate, rdf, interop, plot, cli, lake.index
     L7  link
 
 Rules enforced here (import-time = top-level, non-``TYPE_CHECKING`` imports):
@@ -74,6 +74,9 @@ LAYERS: dict[str, int] = {
     "graflo.data_source": 4,
     "graflo.db": 5,
     "graflo.object_storage": 5,
+    # The lake: segments over a directory, memory or S3; its index casts through hq.
+    "graflo.lake": 5,
+    "graflo.lake.index": 6,
     "graflo.hq": 6,
     "graflo.migrate": 6,
     "graflo.rdf": 6,
