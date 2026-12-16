@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import copy
+import json
 import pathlib
+import re
 from collections.abc import Callable
 
 import jsonschema
@@ -12,15 +14,26 @@ import yaml
 from jsonschema.protocols import Validator
 
 from graflo.architecture.contract.json_schema import (
+    GSTL_NORMAL_SCHEMA_ID,
     GSTL_SCHEMA_ID,
     SUGAR,
     manifest_json_schema,
+    normal_json_schema,
 )
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.contract.provenance import GSTL_VERSION
 from graflo.architecture.evolution.normal_form import RULES
 
 EXAMPLES = pathlib.Path(__file__).resolve().parents[2] / "examples"
+#: The specification's Appendix G names, by kind (a copy of
+#: ``spec/appendix/G-schema-names.json``).
+SCHEMA_NAMES = json.loads(
+    (
+        pathlib.Path(__file__).parent / "spec_appendix" / "G-schema-names.json"
+    ).read_text()
+)
+#: Named after the manifest members ``vertex_config`` and ``edge_config``.
+CONFIG_NAMES = {"EdgeConfig", "VertexConfig"}
 MANIFESTS = sorted(EXAMPLES.glob("**/manifest*.yaml"))
 
 
@@ -204,3 +217,56 @@ def test_a_typed_step_validates(validator: Validator) -> None:
     document = _canonical(EXAMPLES / "02-json-self-edges" / "manifest.yaml")
     _pipeline(document).append({"type": "edge", "source": "work", "target": "work"})
     assert [e.message for e in validator.iter_errors(document)] == []
+
+
+@pytest.mark.parametrize("build", [manifest_json_schema, normal_json_schema])
+def test_every_definition_has_a_language_level_name(build) -> None:
+    for name in build()["$defs"]:
+        assert re.fullmatch(r"[A-Z][A-Za-z0-9]*", name), name
+        assert not name.endswith("Config") or name in CONFIG_NAMES, name
+
+
+@pytest.mark.parametrize("build", [manifest_json_schema, normal_json_schema])
+def test_the_definitions_are_the_specification_names(build) -> None:
+    pinned = sorted(name for names in SCHEMA_NAMES.values() for name in names)
+    assert sorted(build()["$defs"]) == pinned
+
+
+def test_the_operation_definitions_are_named_by_kind() -> None:
+    mapping = normal_json_schema()["$defs"]["Operation"]["discriminator"]["mapping"]
+    assert {ref.rsplit("/", 1)[-1] for ref in mapping.values()} == set(
+        SCHEMA_NAMES["operation"]
+    )
+    assert all(
+        ref.rsplit("/", 1)[-1] == "".join(p.capitalize() for p in kind.split("_"))
+        for kind, ref in mapping.items()
+    )
+
+
+def test_the_normal_schema_declares_its_identity() -> None:
+    schema = normal_json_schema()
+    jsonschema.Draft202012Validator.check_schema(schema)
+    assert schema["$id"] == GSTL_NORMAL_SCHEMA_ID
+    assert schema["x-gstl-version"] == GSTL_VERSION
+    assert normal_json_schema() == schema
+
+
+def test_the_normal_schema_wants_a_typed_step() -> None:
+    normal = jsonschema.Draft202012Validator(normal_json_schema())
+    manifest = {
+        "metadata": {"name": "m"},
+        "ingestion_model": {
+            "resources": [{"name": "r", "pipeline": [{"vertex": "person"}]}]
+        },
+    }
+    assert not normal.is_valid(manifest)
+    manifest["ingestion_model"]["resources"][0]["pipeline"][0]["type"] = "vertex"
+    assert [e.message for e in normal.iter_errors(manifest)] == []
+
+
+def test_the_normal_schema_refuses_an_ingestion_model_at_its_defaults() -> None:
+    normal = jsonschema.Draft202012Validator(normal_json_schema())
+    for model in ({}, {"resources": [], "transforms": []}):
+        assert not normal.is_valid(
+            {"metadata": {"name": "m"}, "ingestion_model": model}
+        )

@@ -65,7 +65,7 @@ class DocCastFailure(BaseModel):
     )
     transform_label: str | None = Field(
         default=None,
-        description="Transform name or module.foo when failure_kind is transform.",
+        description="Transform name or function when failure_kind is transform.",
     )
     nulled_fields: tuple[str, ...] | None = Field(
         default=None,

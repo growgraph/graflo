@@ -120,8 +120,7 @@ the key:
         type_map_only: true
 -   transform:
         call:
-            module: graflo.util.transform
-            foo: normalized_key
+            function: normalized_key
             params: {}
             output:
             -   match_key

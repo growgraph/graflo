@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from typing import Any, get_args, get_origin
 
 from graflo.architecture.base import ConfigBaseModel
+from graflo.architecture.contract.json_schema import spec_name
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution.canonicalize import (
     CANON_VERSION,
@@ -84,16 +85,16 @@ def defaults_table(models: list[type[ConfigBaseModel]]) -> dict[str, Any]:
     """
     table: dict[str, dict[str, Any]] = {}
     for model in models:
-        entries = table.setdefault(model.__name__, {})
+        entries = table.setdefault(spec_name(model), {})
         for name, key, _ in _members(model):
             value = default_of(model, name)
             if key in entries and entries[key] != value:
                 raise ValueError(
-                    f"two object types named {model.__name__!r} disagree on the "
+                    f"two object types named {spec_name(model)!r} disagree on the "
                     f"default of {key!r}"
                 )
             entries[key] = value
-    return {"canon": CANON_VERSION, "defaults": table}
+    return {"canon": CANON_VERSION, "defaults": dict(sorted(table.items()))}
 
 
 def list_order_table(models: list[type[ConfigBaseModel]]) -> dict[str, Any]:
@@ -103,14 +104,20 @@ def list_order_table(models: list[type[ConfigBaseModel]]) -> dict[str, Any]:
         for model in models
         for name, key, _ in _members(model)
     }
+    named = {model.__name__: spec_name(model) for model in models}
+
+    def path(model: str, name: str) -> str:
+        return f"{named.get(model, model)}.{member.get((model, name), name)}"
+
     return {
         "canon": CANON_VERSION,
-        "list_order": {
-            f"{model}.{member.get((model, name), name)}": order.value
-            for (model, name), order in sorted(LIST_ORDER.items())
-        },
+        "list_order": dict(
+            sorted(
+                (path(model, name), order.value)
+                for (model, name), order in LIST_ORDER.items()
+            )
+        ),
         "classified_mappings": sorted(
-            f"{model}.{member.get((model, name), name)}"
-            for model, name in CLASSIFIED_MAPPINGS
+            path(model, name) for model, name in CLASSIFIED_MAPPINGS
         ),
     }

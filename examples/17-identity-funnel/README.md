@@ -70,21 +70,21 @@ identity_funnel:
         properties: [name, dob]
 ```
 
-Each branch names the fields that identify a record. GraFlo tries the branches
-in order, takes the first whose fields are all filled in, and hashes their
+Each branch names the properties that identify a record. GraFlo tries the branches
+in order, takes the first whose properties are all filled in, and hashes their
 values (SHA-256) into the property `id`, which is the identity. The branch id
 goes into the hash as well, so two branches can never produce the same id.
 `weak` comes last because two different people can share a name and a birth
 date.
 
-A single fixed list of fields to hash is declared with
+A single fixed list of properties to hash is declared with
 `hash_identity_properties`; a funnel with one branch does the same. Here one
-list is not enough, because no list of fields is filled in on every record.
+list is not enough, because no list of properties is filled in on every record.
 
-In the fields figure only `id`, the hash, is the identity. The fields the
+In the properties figure only `id`, the hash, is the identity. The properties the
 branches read are ordinary properties of `party`:
 
-![party with identity id and the fields email, phone, country, name and dob](figs/fields.svg)
+![party with identity id and the properties email, phone, country, name and dob](figs/properties.svg)
 
 ### 2. See which identifier keys each record
 

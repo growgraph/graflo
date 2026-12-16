@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any, ClassVar, Literal
@@ -14,7 +15,7 @@ from graflo.architecture.schema.edge import SuperProperty
 from graflo.architecture.schema.semantics import PropertySemantics, Semantics
 from graflo.architecture.schema.vertex import SuperClass
 
-from .edges import EdgeSelector, _validate_unique_edge_selectors
+from .edges import EdgeRef, _validate_unique_edge_selectors
 
 
 class SetVertexSemanticsOp(ConfigBaseModel):
@@ -82,7 +83,7 @@ class SetVertexDescriptionsOp(ConfigBaseModel):
     )
 
 
-class EdgeDescriptionTarget(EdgeSelector):
+class EdgeDescriptionTarget(EdgeRef):
     """One edge triple and the description to put on it."""
 
     description: str | None = PydanticField(
@@ -111,7 +112,7 @@ class SetEdgeDescriptionsOp(ConfigBaseModel):
         return self
 
 
-class EdgeSubpropertyTarget(EdgeSelector):
+class EdgeSubpropertyTarget(EdgeRef):
     """One edge triple and the superproperties to put on it."""
 
     subproperty_of: list[SuperProperty] = PydanticField(
@@ -150,7 +151,7 @@ class SetEdgeSemanticsOp(ConfigBaseModel):
     """
 
     op: Literal["set_edge_semantics"] = "set_edge_semantics"
-    edges: list[EdgeSelector] = PydanticField(
+    edges: list[EdgeRef] = PydanticField(
         ...,
         description="Edge triples whose grounding changes.",
         min_length=1,
@@ -208,6 +209,7 @@ class EdgePropertySemanticsTarget(ConfigBaseModel):
         description="Grounding for the property; ``None`` clears it.",
     )
 
+    @builtins.property
     def edge_id(self) -> tuple[str, str, str | None]:
         return self.source, self.target, self.relation
 
@@ -279,6 +281,7 @@ class EdgePropertyDescriptionTarget(ConfigBaseModel):
         default=None, description="The description; ``None`` clears it."
     )
 
+    @builtins.property
     def edge_id(self) -> tuple[str, str, str | None]:
         return self.source, self.target, self.relation
 

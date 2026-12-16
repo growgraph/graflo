@@ -56,8 +56,7 @@ def test_manifest_accepts_ingestion_transform_list():
             "transforms": [
                 {
                     "name": "normalize_id",
-                    "foo": "split_keep_part",
-                    "module": "graflo.util.transform",
+                    "function": "split_keep_part",
                     "input": ["id"],
                     "output": ["_key"],
                     "params": {"sep": "/", "keep": -1},
@@ -77,8 +76,7 @@ def test_manifest_rejects_ingestion_transform_without_name():
             "resources": [],
             "transforms": [
                 {
-                    "foo": "split_keep_part",
-                    "module": "graflo.util.transform",
+                    "function": "split_keep_part",
                     "input": ["id"],
                     "output": ["_key"],
                 }
@@ -97,15 +95,13 @@ def test_manifest_rejects_duplicate_ingestion_transform_names():
             "transforms": [
                 {
                     "name": "normalize_id",
-                    "foo": "split_keep_part",
-                    "module": "graflo.util.transform",
+                    "function": "split_keep_part",
                     "input": ["id"],
                     "output": ["_key"],
                 },
                 {
                     "name": "normalize_id",
-                    "foo": "split_keep_part",
-                    "module": "graflo.util.transform",
+                    "function": "split_keep_part",
                     "input": ["other_id"],
                     "output": ["_key"],
                 },

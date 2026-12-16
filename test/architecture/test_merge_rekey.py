@@ -1114,12 +1114,12 @@ def _asset_op(
                         "phys_b": {
                             "left_resource_A": {
                                 "L1": {
-                                    "foo": "affix_gated_key",
+                                    "function": "affix_gated_key",
                                     "input": ["left_attr_b"],
                                     "params": {"prefix": "l1_"},
                                 },
                                 "L2": {
-                                    "foo": "affix_gated_key",
+                                    "function": "affix_gated_key",
                                     "input": ["left_attr_b"],
                                     "params": {"prefix": "l2_"},
                                 },

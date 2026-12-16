@@ -114,7 +114,7 @@ SCALAR_FIELD_TYPES: frozenset[PropertyType] = frozenset(
         PropertyType.UUID,
     }
 )
-SCALAR_FIELD_TYPE_VALUES: frozenset[str] = frozenset(
+SCALAR_PROPERTY_TYPE_VALUES: frozenset[str] = frozenset(
     ft.value for ft in SCALAR_FIELD_TYPES
 )
 
@@ -408,12 +408,12 @@ class Property(ConfigBaseModel):
             if item_val is None:
                 raise ValueError(
                     f"Property '{self.name}': type LIST requires item_type "
-                    f"(one of {', '.join(sorted(SCALAR_FIELD_TYPE_VALUES))})"
+                    f"(one of {', '.join(sorted(SCALAR_PROPERTY_TYPE_VALUES))})"
                 )
-            if item_val not in SCALAR_FIELD_TYPE_VALUES:
+            if item_val not in SCALAR_PROPERTY_TYPE_VALUES:
                 raise ValueError(
                     f"Property '{self.name}': LIST item_type must be a scalar "
-                    f"({', '.join(sorted(SCALAR_FIELD_TYPE_VALUES))}), "
+                    f"({', '.join(sorted(SCALAR_PROPERTY_TYPE_VALUES))}), "
                     f"got '{item_val}'"
                 )
         elif item_val is not None:

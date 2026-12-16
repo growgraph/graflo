@@ -10,7 +10,7 @@ from pydantic import AliasChoices, field_validator, model_validator
 from pydantic import Field as PydanticField
 
 from graflo.architecture.base import ConfigBaseModel
-from graflo.architecture.schema.edge import Edge
+from graflo.architecture.schema.edge import Edge, EdgeRef
 from graflo.architecture.schema.vertex import (
     Property,
 )
@@ -47,24 +47,8 @@ class RenameRelationsOp(ConfigBaseModel):
         return self
 
 
-class EdgeSelector(ConfigBaseModel):
-    """Schema edge triple selector matching :data:`~graflo.architecture.graph_types.EdgeId`."""
-
-    source: str = PydanticField(..., description="Source vertex type name.")
-    target: str = PydanticField(..., description="Target vertex type name.")
-    relation: str | None = PydanticField(
-        default=None,
-        description="Relation name; ``None`` matches edges with no relation set.",
-    )
-
-    def edge_id(self) -> tuple[str, str, str | None]:
-        return self.source, self.target, self.relation
-
-
-def _validate_unique_edge_selectors(
-    selectors: Sequence[EdgeSelector], *, kind: str
-) -> None:
-    edge_ids = [selector.edge_id() for selector in selectors]
+def _validate_unique_edge_selectors(selectors: Sequence[EdgeRef], *, kind: str) -> None:
+    edge_ids = [selector.edge_id for selector in selectors]
     if len(edge_ids) != len(set(edge_ids)):
         raise ValueError(
             f"{kind} edges entries must be unique by (source, target, relation)"
@@ -85,7 +69,7 @@ class RemoveEdgesOp(ConfigBaseModel):
         default_factory=list,
         description="Relation names to remove from edge definitions and references.",
     )
-    edges: list[EdgeSelector] = PydanticField(
+    edges: list[EdgeRef] = PydanticField(
         default_factory=list,
         description="Edge triples ``(source, target, relation)`` to remove.",
     )
@@ -120,7 +104,7 @@ class MergeEdgesOp(ConfigBaseModel):
 
 def validate_per_edge(
     by_relation: Mapping[str, Collection[str]],
-    per_edge: Sequence[EdgeSelector],
+    per_edge: Sequence[EdgeRef],
     names: Callable[[Any], Collection[str]],
     *,
     kind: str,
@@ -139,12 +123,12 @@ def validate_per_edge(
         both = sorted(set(names(entry)) & set(by_relation.get(entry.relation, ())))
         if both:
             raise ValueError(
-                f"{kind}: {both} on {entry.edge_id()} are named both for relation "
+                f"{kind}: {both} on {entry.edge_id} are named both for relation "
                 f"{entry.relation!r} and for the edge"
             )
 
 
-class EdgePropertyRenames(EdgeSelector):
+class EdgePropertyRenames(EdgeRef):
     """Property renames on one edge triple."""
 
     renames: dict[str, str] = PydanticField(
@@ -152,7 +136,7 @@ class EdgePropertyRenames(EdgeSelector):
     )
 
 
-class EdgePropertyRemovals(EdgeSelector):
+class EdgePropertyRemovals(EdgeRef):
     """Property removals on one edge triple."""
 
     RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType({"fields": "properties"})
@@ -162,7 +146,7 @@ class EdgePropertyRemovals(EdgeSelector):
     )
 
 
-class EdgePropertyAdditions(EdgeSelector):
+class EdgePropertyAdditions(EdgeRef):
     """Property additions on one edge triple."""
 
     properties: list[str | Property] = PydanticField(
@@ -220,7 +204,7 @@ class RenameEdgePropertiesOp(ConfigBaseModel):
             )
         for entry in self.per_edge:
             validate_rename_map_moves(
-                entry.renames, kind=f"rename_edge_properties{entry.edge_id()}"
+                entry.renames, kind=f"rename_edge_properties{entry.edge_id}"
             )
         return self
 
@@ -228,7 +212,7 @@ class RenameEdgePropertiesOp(ConfigBaseModel):
         """The renames that reach the edge *edge_id*, from either form."""
         out = dict(self.renames.get(edge_id[2], {})) if edge_id[2] is not None else {}
         for entry in self.per_edge:
-            if entry.edge_id() == edge_id:
+            if entry.edge_id == edge_id:
                 out |= entry.renames
         return out
 
@@ -267,7 +251,7 @@ class RemoveEdgePropertiesOp(ConfigBaseModel):
             set(self.removals.get(edge_id[2], [])) if edge_id[2] is not None else set()
         )
         for entry in self.per_edge:
-            if entry.edge_id() == edge_id:
+            if entry.edge_id == edge_id:
                 out |= set(entry.properties)
         return out
 
@@ -333,7 +317,7 @@ class AddEdgePropertiesOp(ConfigBaseModel):
         """The entries that reach the edge *edge_id*, from either form."""
         out = list(self.additions.get(edge_id[2], [])) if edge_id[2] is not None else []
         for entry in self.per_edge:
-            if entry.edge_id() == edge_id:
+            if entry.edge_id == edge_id:
                 out += entry.properties
         return out
 
@@ -358,15 +342,9 @@ class AddEdgesOp(ConfigBaseModel):
         return self
 
 
-class EdgeRetargetEntry(ConfigBaseModel):
+class EdgeRetargetEntry(EdgeRef):
     """Repoint one edge triple at a different source and/or target vertex type."""
 
-    source: str = PydanticField(..., description="Current source vertex type name.")
-    target: str = PydanticField(..., description="Current target vertex type name.")
-    relation: str | None = PydanticField(
-        default=None,
-        description="Relation name; ``None`` matches the edge with no relation set.",
-    )
     new_source: str | None = PydanticField(
         default=None,
         description="Replacement source vertex type; omit to keep the current one.",
@@ -375,9 +353,6 @@ class EdgeRetargetEntry(ConfigBaseModel):
         default=None,
         description="Replacement target vertex type; omit to keep the current one.",
     )
-
-    def edge_id(self) -> tuple[str, str, str | None]:
-        return self.source, self.target, self.relation
 
     def retargeted_edge_id(self) -> tuple[str, str, str | None]:
         return (
@@ -392,9 +367,9 @@ class EdgeRetargetEntry(ConfigBaseModel):
             raise ValueError(
                 "retarget_edges requires at least one of new_source or new_target"
             )
-        if self.retargeted_edge_id() == self.edge_id():
+        if self.retargeted_edge_id() == self.edge_id:
             raise ValueError(
-                f"retarget_edges: edge {self.edge_id()} would not change endpoints"
+                f"retarget_edges: edge {self.edge_id} would not change endpoints"
             )
         return self
 
@@ -416,7 +391,7 @@ class RetargetEdgesOp(ConfigBaseModel):
 
     @model_validator(mode="after")
     def _validate_unique_selectors(self) -> RetargetEdgesOp:
-        edge_ids = [entry.edge_id() for entry in self.edges]
+        edge_ids = [entry.edge_id for entry in self.edges]
         if len(edge_ids) != len(set(edge_ids)):
             raise ValueError(
                 "retarget_edges entries must be unique by (source, target, relation)"
@@ -438,7 +413,7 @@ class SetEdgeDirectedOp(ConfigBaseModel):
     """
 
     op: Literal["set_edge_directed"] = "set_edge_directed"
-    edges: list[EdgeSelector] = PydanticField(
+    edges: list[EdgeRef] = PydanticField(
         ...,
         description="Edge triples whose ``directed`` flag changes.",
         min_length=1,

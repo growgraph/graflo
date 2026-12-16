@@ -1693,7 +1693,7 @@ def test_set_edge_directed_splits_by_relation() -> None:
     assert all(isinstance(piece, ops_module.SetEdgeDirectedOp) for piece in pieces)
     assert [
         [
-            edge.edge_id()
+            edge.edge_id
             for edge in typing.cast(ops_module.SetEdgeDirectedOp, piece).edges
         ]
         for piece in pieces

@@ -639,8 +639,7 @@ class ManifestRdfDeserializer:
     ) -> dict[str, Any]:
         transform: dict[str, Any] = {
             "name": self._literal(graph, transform_uri, ns.name),
-            "module": self._literal(graph, transform_uri, ns.transformModule),
-            "foo": self._literal(graph, transform_uri, ns.transformFunction),
+            "function": self._literal(graph, transform_uri, ns.transformFunction),
             "input": self._literals(graph, transform_uri, ns.transformInput),
             "output": self._literals(graph, transform_uri, ns.transformOutput),
         }

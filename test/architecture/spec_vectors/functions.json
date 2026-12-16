@@ -1,0 +1,672 @@
+{
+    "canon": "gstl/canon@1",
+    "generated_by": "GraFlo 1.32.1",
+    "subject": "function",
+    "vectors": [
+        {
+            "id": "fn/affix_gated_key/bracket",
+            "input": {
+                "args": [
+                    "[Key]"
+                ],
+                "function": "affix_gated_key",
+                "params": {
+                    "prefix": "[",
+                    "suffix": "]"
+                }
+            },
+            "result": "key",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/affix_gated_key/case-sensitive-marker",
+            "input": {
+                "args": [
+                    "AST_42"
+                ],
+                "function": "affix_gated_key",
+                "params": {
+                    "prefix": "ast_"
+                }
+            },
+            "result": null,
+            "section": "11.3"
+        },
+        {
+            "id": "fn/affix_gated_key/empty-rest",
+            "input": {
+                "args": [
+                    "ast_"
+                ],
+                "function": "affix_gated_key",
+                "params": {
+                    "prefix": "ast_"
+                }
+            },
+            "result": null,
+            "section": "11.3"
+        },
+        {
+            "id": "fn/affix_gated_key/neutral",
+            "input": {
+                "args": [
+                    "  K1 "
+                ],
+                "function": "affix_gated_key"
+            },
+            "result": "k1",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/affix_gated_key/overlap",
+            "input": {
+                "args": [
+                    "ABCX"
+                ],
+                "function": "affix_gated_key",
+                "params": {
+                    "prefix": "ABC",
+                    "suffix": "BCX"
+                }
+            },
+            "result": null,
+            "section": "11.3"
+        },
+        {
+            "id": "fn/affix_gated_key/prefix",
+            "input": {
+                "args": [
+                    "ast_42"
+                ],
+                "function": "affix_gated_key",
+                "params": {
+                    "prefix": "ast_"
+                }
+            },
+            "result": "42",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/affix_gated_key/unmarked",
+            "input": {
+                "args": [
+                    "eq_42"
+                ],
+                "function": "affix_gated_key",
+                "params": {
+                    "prefix": "ast_"
+                }
+            },
+            "result": null,
+            "section": "11.3"
+        },
+        {
+            "id": "fn/camel_to_snake/acronym",
+            "input": {
+                "args": [
+                    "HTTPServerError"
+                ],
+                "function": "camel_to_snake"
+            },
+            "result": "http_server_error",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/camel_to_snake/camel",
+            "input": {
+                "args": [
+                    "homeAddress"
+                ],
+                "function": "camel_to_snake"
+            },
+            "result": "home_address",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/camel_to_snake/digits",
+            "input": {
+                "args": [
+                    "version2Name"
+                ],
+                "function": "camel_to_snake"
+            },
+            "result": "version2_name",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/camel_to_snake/empty",
+            "input": {
+                "args": [
+                    ""
+                ],
+                "function": "camel_to_snake"
+            },
+            "result": "",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/coalesce_fields/absent",
+            "input": {
+                "args": [
+                    {
+                        "z": 1
+                    }
+                ],
+                "function": "coalesce_fields",
+                "params": {
+                    "fields": [
+                        "a",
+                        "b"
+                    ]
+                }
+            },
+            "result": null,
+            "section": "11.3"
+        },
+        {
+            "id": "fn/coalesce_fields/first",
+            "input": {
+                "args": [
+                    {
+                        "a": null,
+                        "b": "  ",
+                        "c": "x",
+                        "d": "y"
+                    }
+                ],
+                "function": "coalesce_fields",
+                "params": {
+                    "fields": [
+                        "a",
+                        "b",
+                        "c",
+                        "d"
+                    ]
+                }
+            },
+            "result": "x",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/gated_normalized_key/empty-prefix",
+            "input": {
+                "args": [
+                    "anything",
+                    "Key"
+                ],
+                "function": "gated_normalized_key"
+            },
+            "result": "key",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/gated_normalized_key/gate-fails",
+            "input": {
+                "args": [
+                    "X123",
+                    "Key"
+                ],
+                "function": "gated_normalized_key",
+                "params": {
+                    "prefix": "U"
+                }
+            },
+            "result": null,
+            "section": "11.3"
+        },
+        {
+            "id": "fn/gated_normalized_key/gate-passes",
+            "input": {
+                "args": [
+                    "U123",
+                    " Key "
+                ],
+                "function": "gated_normalized_key",
+                "params": {
+                    "prefix": "U"
+                }
+            },
+            "result": "key",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/gated_normalized_key/null-gate",
+            "input": {
+                "args": [
+                    null,
+                    "Key"
+                ],
+                "function": "gated_normalized_key"
+            },
+            "result": null,
+            "section": "11.3"
+        },
+        {
+            "id": "fn/normalize_label/nfkc",
+            "input": {
+                "args": [
+                    "\uff30ump \u2460"
+                ],
+                "function": "normalize_label"
+            },
+            "result": "pump 1",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/normalize_label/no-word",
+            "input": {
+                "args": [
+                    "--!"
+                ],
+                "function": "normalize_label"
+            },
+            "result": null,
+            "section": "11.3"
+        },
+        {
+            "id": "fn/normalize_label/null",
+            "input": {
+                "args": [
+                    null
+                ],
+                "function": "normalize_label"
+            },
+            "result": null,
+            "section": "11.3"
+        },
+        {
+            "id": "fn/normalize_label/punctuation",
+            "input": {
+                "args": [
+                    " PUMP-x1! "
+                ],
+                "function": "normalize_label"
+            },
+            "result": "pump x1",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/normalize_label/underscore",
+            "input": {
+                "args": [
+                    "pump_x1"
+                ],
+                "function": "normalize_label"
+            },
+            "result": "pump x1",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/normalized_key/empty-is-null",
+            "input": {
+                "args": [
+                    "   "
+                ],
+                "function": "normalized_key"
+            },
+            "result": null,
+            "section": "11.3"
+        },
+        {
+            "id": "fn/normalized_key/full-case-folding",
+            "input": {
+                "args": [
+                    "Stra\u00dfe"
+                ],
+                "function": "normalized_key"
+            },
+            "result": "strasse",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/normalized_key/keep-case",
+            "input": {
+                "args": [
+                    " Abc "
+                ],
+                "function": "normalized_key",
+                "params": {
+                    "casefold": false
+                }
+            },
+            "result": "Abc",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/normalized_key/null",
+            "input": {
+                "args": [
+                    null
+                ],
+                "function": "normalized_key"
+            },
+            "result": null,
+            "section": "11.3"
+        },
+        {
+            "id": "fn/normalized_key/strip-chars",
+            "input": {
+                "args": [
+                    "--Abc--"
+                ],
+                "function": "normalized_key",
+                "params": {
+                    "strip_chars": "-"
+                }
+            },
+            "result": "abc",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/normalized_key/strip-prefix",
+            "input": {
+                "args": [
+                    "ext_ABC"
+                ],
+                "function": "normalized_key",
+                "params": {
+                    "strip_prefix": "ext_"
+                }
+            },
+            "result": "abc",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/normalized_key/trim-casefold",
+            "input": {
+                "args": [
+                    "  Acme Corp "
+                ],
+                "function": "normalized_key"
+            },
+            "result": "acme corp",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/normalized_key/unicode-white-space",
+            "input": {
+                "args": [
+                    "\u00a0\u2028Abc\u3000"
+                ],
+                "function": "normalized_key"
+            },
+            "result": "abc",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/remove_prefix/absent",
+            "input": {
+                "args": [
+                    "x"
+                ],
+                "function": "remove_prefix",
+                "params": {
+                    "prefix": "ext_"
+                }
+            },
+            "result": "x",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/remove_prefix/present",
+            "input": {
+                "args": [
+                    "ext_x"
+                ],
+                "function": "remove_prefix",
+                "params": {
+                    "prefix": "ext_"
+                }
+            },
+            "result": "x",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/remove_suffix/present",
+            "input": {
+                "args": [
+                    "x_old"
+                ],
+                "function": "remove_suffix",
+                "params": {
+                    "suffix": "_old"
+                }
+            },
+            "result": "x",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/snake_to_camel/all-caps-parts",
+            "input": {
+                "args": [
+                    "USER_ID"
+                ],
+                "function": "snake_to_camel"
+            },
+            "result": "userId",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/snake_to_camel/idempotent",
+            "input": {
+                "args": [
+                    "customerID"
+                ],
+                "function": "snake_to_camel"
+            },
+            "result": "customerID",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/snake_to_camel/leading-run",
+            "input": {
+                "args": [
+                    "HTTPServer"
+                ],
+                "function": "snake_to_camel"
+            },
+            "result": "httpServer",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/snake_to_camel/only-underscores",
+            "input": {
+                "args": [
+                    "___"
+                ],
+                "function": "snake_to_camel"
+            },
+            "result": "___",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/snake_to_camel/plural",
+            "input": {
+                "args": [
+                    "IDs"
+                ],
+                "function": "snake_to_camel"
+            },
+            "result": "ids",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/snake_to_camel/snake",
+            "input": {
+                "args": [
+                    "home_address"
+                ],
+                "function": "snake_to_camel"
+            },
+            "result": "homeAddress",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/snake_to_camel/underscores-kept",
+            "input": {
+                "args": [
+                    "__private_name_"
+                ],
+                "function": "snake_to_camel"
+            },
+            "result": "__privateName_",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/snake_to_camel/upper-first",
+            "input": {
+                "args": [
+                    "home_address"
+                ],
+                "function": "snake_to_camel",
+                "params": {
+                    "upper_first": true
+                }
+            },
+            "result": "HomeAddress",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/split_keep_part/index",
+            "input": {
+                "args": [
+                    "a/b/c"
+                ],
+                "function": "split_keep_part",
+                "params": {
+                    "keep": 0
+                }
+            },
+            "result": "a",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/split_keep_part/indexes",
+            "input": {
+                "args": [
+                    "a/b/c"
+                ],
+                "function": "split_keep_part",
+                "params": {
+                    "keep": [
+                        2,
+                        0
+                    ]
+                }
+            },
+            "result": "c/a",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/split_keep_part/last",
+            "input": {
+                "args": [
+                    "https://openalex.org/I123"
+                ],
+                "function": "split_keep_part"
+            },
+            "result": "I123",
+            "section": "11.3"
+        },
+        {
+            "fails": true,
+            "id": "fn/split_keep_part/out-of-range",
+            "input": {
+                "args": [
+                    "a/b"
+                ],
+                "function": "split_keep_part",
+                "params": {
+                    "keep": 5
+                }
+            },
+            "section": "11.3"
+        },
+        {
+            "id": "fn/split_keep_part/sep",
+            "input": {
+                "args": [
+                    "a:b:c"
+                ],
+                "function": "split_keep_part",
+                "params": {
+                    "keep": 1,
+                    "sep": ":"
+                }
+            },
+            "result": "b",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/tagged_key/empty-tag",
+            "input": {
+                "args": [
+                    "f2"
+                ],
+                "function": "tagged_key",
+                "params": {
+                    "tag": ""
+                }
+            },
+            "result": "f2",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/tagged_key/empty-value",
+            "input": {
+                "args": [
+                    "  "
+                ],
+                "function": "tagged_key",
+                "params": {
+                    "tag": "a"
+                }
+            },
+            "result": null,
+            "section": "11.3"
+        },
+        {
+            "id": "fn/tagged_key/null-tag",
+            "input": {
+                "args": [
+                    "f2"
+                ],
+                "function": "tagged_key",
+                "params": {
+                    "tag": null
+                }
+            },
+            "result": "f2",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/tagged_key/sep",
+            "input": {
+                "args": [
+                    "f2"
+                ],
+                "function": "tagged_key",
+                "params": {
+                    "sep": "/",
+                    "tag": "a"
+                }
+            },
+            "result": "a/f2",
+            "section": "11.3"
+        },
+        {
+            "id": "fn/tagged_key/tag",
+            "input": {
+                "args": [
+                    " f2 "
+                ],
+                "function": "tagged_key",
+                "params": {
+                    "tag": "a"
+                }
+            },
+            "result": "a:f2",
+            "section": "11.3"
+        }
+    ]
+}

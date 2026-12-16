@@ -16,7 +16,7 @@ import pytest
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import (
     AddVertexPropertiesOp,
-    EdgeSelector,
+    EdgeRef,
     RemoveEdgesOp,
     apply_evolution,
 )
@@ -108,7 +108,7 @@ def test_an_edge_step_taking_its_relation_from_the_data_reads_every_relation() -
 def test_removing_an_edge_a_wired_resource_may_write_claims_its_bindings() -> None:
     manifest = _manifest({"people": PEOPLE, "links": LINKS})
     op = RemoveEdgesOp(
-        edges=[EdgeSelector(source="person", target="person", relation="knows")]
+        edges=[EdgeRef(source="person", target="person", relation="knows")]
     )
 
     slots = op_slots(op, manifest)

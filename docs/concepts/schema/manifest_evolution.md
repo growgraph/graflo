@@ -352,7 +352,7 @@ comparison = compare_schemas(
     right_hints=RenameHints.from_ops(right_ops, base=base),
 )
 for row in comparison.vertices:
-    print(row.id, row.status, row.changed_on, [f.id for f in row.fields])
+    print(row.id, row.status, row.changed_on, [f.id for f in row.properties])
 ```
 
 A row's `status` reads left to right: `added` (right only), `removed` (left

@@ -1,6 +1,7 @@
 """Verbs that write a manifest in formats readable without graflo.
 
-- ``graflo json-schema``: the GSTL JSON Schema a manifest validates against;
+- ``graflo json-schema``: the GSTL JSON Schema a manifest validates against
+  (``--normal``: the normal-form schema);
 - ``graflo schema-to-owl`` / ``graflo schema-to-shacl``: the schema as an
   OWL 2 RL ontology and as SHACL shapes for instance data;
 - ``graflo schema-to-ossie``: the manifest as Apache Ossie documents
@@ -22,7 +23,10 @@ import yaml
 from pydantic import ValidationError
 from suthing import yaml_dumper
 
-from graflo.architecture.contract.json_schema import manifest_json_schema
+from graflo.architecture.contract.json_schema import (
+    manifest_json_schema,
+    normal_json_schema,
+)
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.contract.provenance import stamp_gstl
 from graflo.architecture.schema.document import Schema
@@ -105,9 +109,15 @@ _output_opt = click.option(
 
 @click.command("json-schema")
 @_output_opt
-def json_schema(output: Path | None) -> None:
-    """Print the GSTL JSON Schema of a manifest."""
-    _write(json.dumps(manifest_json_schema(), indent=2) + "\n", output)
+@click.option(
+    "--normal",
+    is_flag=True,
+    help="The normal-form schema: no sugar spellings, every step with `type`.",
+)
+def json_schema(output: Path | None, normal: bool) -> None:
+    """Print the GSTL JSON Schema of a manifest, in authoring or normal form."""
+    schema = normal_json_schema() if normal else manifest_json_schema()
+    _write(json.dumps(schema, indent=2) + "\n", output)
 
 
 @click.command("schema-to-owl")

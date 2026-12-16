@@ -104,8 +104,8 @@ def test_schema_diff_detects_structural_changes():
 
     assert OperationType.ADD_VERTEX in op_types
     assert OperationType.ADD_EDGE in op_types
-    assert OperationType.ADD_VERTEX_FIELD in op_types
-    assert OperationType.REMOVE_VERTEX_FIELD in op_types
+    assert OperationType.ADD_VERTEX_PROPERTY in op_types
+    assert OperationType.REMOVE_VERTEX_PROPERTY in op_types
     assert any("vertex:country" in target for target in targets)
     assert any("full_name" in target for target in targets)
 
@@ -178,7 +178,7 @@ class TestListItemTypeIsVisible:
         changes = [
             op
             for op in result.operations
-            if op.op_type == OperationType.CHANGE_VERTEX_FIELD_TYPE
+            if op.op_type == OperationType.CHANGE_VERTEX_PROPERTY_TYPE
         ]
         assert len(changes) == 1
         assert changes[0].old_value == {"type": "LIST", "item_type": "STRING"}
@@ -191,7 +191,7 @@ class TestListItemTypeIsVisible:
         changes = [
             op
             for op in result.operations
-            if op.op_type == OperationType.CHANGE_EDGE_FIELD_TYPE
+            if op.op_type == OperationType.CHANGE_EDGE_PROPERTY_TYPE
         ]
         assert len(changes) == 1
         assert changes[0].new_value == {"type": "LIST", "item_type": "INT"}
@@ -205,7 +205,7 @@ class TestListItemTypeIsVisible:
         added = [
             op
             for op in result.operations
-            if op.op_type == OperationType.ADD_VERTEX_FIELD
+            if op.op_type == OperationType.ADD_VERTEX_PROPERTY
         ]
         assert len(added) == 1
         assert added[0].new_value == {

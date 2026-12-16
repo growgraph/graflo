@@ -533,7 +533,7 @@ def apply_add_resource_transforms(
     im.resources = resources
     im.transforms = registry
     # Full round-trip re-validation: rebuilds the name maps and runtimes, and
-    # ProtoTransform's eager module import fails loudly here on a bad foo.
+    # ProtoTransform resolves its function eagerly: a bad one fails here.
     manifest.ingestion_model = IngestionModel.model_validate(
         im.to_dict(skip_defaults=False)
     )

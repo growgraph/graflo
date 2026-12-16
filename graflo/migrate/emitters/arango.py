@@ -10,8 +10,8 @@ from graflo.migrate.models import MigrationOperation, OperationType
 SUPPORTED_OPS = {
     OperationType.ADD_VERTEX,
     OperationType.ADD_EDGE,
-    OperationType.ADD_VERTEX_FIELD,
-    OperationType.ADD_EDGE_FIELD,
+    OperationType.ADD_VERTEX_PROPERTY,
+    OperationType.ADD_EDGE_PROPERTY,
     OperationType.ADD_VERTEX_INDEX,
     OperationType.ADD_EDGE_INDEX,
 }

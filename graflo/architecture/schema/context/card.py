@@ -273,8 +273,9 @@ class TransformCard(BaseCard):
     functional: bool = PydanticField(
         ..., description="True if it wraps a Python function."
     )
-    module: str | None = PydanticField(default=None, description="Python module path.")
-    foo: str | None = PydanticField(default=None, description="Python function name.")
+    function: str | None = PydanticField(
+        default=None, description="Function reference (built-in or python:...)."
+    )
     input_count: int = PydanticField(default=0, description="Number of input fields.")
     output_count: int = PydanticField(default=0, description="Number of output fields.")
     strategy: str = PydanticField(
@@ -431,8 +432,7 @@ def build_transform_card(transform: Transform, id: str | None = None) -> Transfo
         id=id,
         name=transform.name,
         functional=transform.functional_transform,
-        module=transform.module,
-        foo=transform.foo,
+        function=transform.function,
         input_count=len(transform.input),
         output_count=len(transform.output),
         strategy=str(transform.strategy),

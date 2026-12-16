@@ -647,7 +647,7 @@ class TestAttachedVertices:
         """A scalar transform result keys a ``find`` record on its find fields."""
         to_str = {
             "transform": {
-                "call": {"module": "builtins", "foo": "str", "strategy": "all"}
+                "call": {"function": "python:builtins.str", "strategy": "all"}
             }
         }
         found = {"vertex": "C", "find": "by_k", **_MAPPED}

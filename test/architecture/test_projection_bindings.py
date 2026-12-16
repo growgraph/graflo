@@ -13,7 +13,7 @@ import pytest
 
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import (
-    EdgeSelector,
+    EdgeRef,
     ProjectManifestOp,
     RemoveEdgesOp,
     RemoveResourcesOp,
@@ -309,9 +309,7 @@ def test_an_edge_removal_takes_its_step_and_only_its_step(spelling, by) -> None:
     manifest.finish_init()
     op = (
         RemoveEdgesOp(
-            edges=[
-                EdgeSelector(source="employee", target="customer", relation="manages")
-            ]
+            edges=[EdgeRef(source="employee", target="customer", relation="manages")]
         )
         if by == "triple"
         else RemoveEdgesOp(relations=["manages"])

@@ -9,7 +9,7 @@ from graflo.architecture.contract.ingestion.steps.normalize import (
 )
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import (
-    EdgeSelector,
+    EdgeRef,
     MergeVerticesOp,
     ProjectManifestOp,
     RemoveVerticesOp,
@@ -311,7 +311,7 @@ def test_project_manifest_keeps_the_router_resource() -> None:
         [
             ProjectManifestOp(
                 keep_vertices=["a", "b"],
-                keep_edges=[EdgeSelector(source="a", target="b")],
+                keep_edges=[EdgeRef(source="a", target="b")],
             )
         ],
         bump_version=False,

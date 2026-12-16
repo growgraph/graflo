@@ -7,9 +7,16 @@ from types import MappingProxyType
 from typing import Annotated, Any, ClassVar, Literal, cast
 
 from pydantic import Field as PydanticField
-from pydantic import SerializationInfo, TypeAdapter, field_validator, model_validator
+from pydantic import (
+    SerializationInfo,
+    TypeAdapter,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
-from graflo.architecture.base import ConfigBaseModel
+from graflo.architecture.base import ConfigBaseModel, lifts_renamed
+from graflo.architecture.contract.ingestion.functions import read_function
 from graflo.architecture.contract.ingestion.transform import (
     KEYS_SHAPE,
     DressConfig,
@@ -341,46 +348,18 @@ class TransformActorConfig(ConfigBaseModel):
 class TransformCallConfig(ConfigBaseModel):
     """Explicit function call transform DSL payload."""
 
-    class KeySelectionConfig(ConfigBaseModel):
-        """Selection of document keys for key-target transforms."""
-
-        mode: Literal["all", "include", "exclude"] = PydanticField(
-            default="all",
-            description=(
-                "How keys are selected when target='keys': "
-                "all=all keys, include=only provided keys, "
-                "exclude=all except provided keys."
-            ),
-        )
-        names: list[str] = PydanticField(
-            default_factory=list,
-            description="Key names used by include/exclude selection modes.",
-        )
-
-        @model_validator(mode="after")
-        def validate_mode_names(self) -> TransformCallConfig.KeySelectionConfig:
-            if self.mode == "all" and self.names:
-                raise ValueError(
-                    "call.keys.names must be empty when call.keys.mode='all'."
-                )
-            if self.mode in {"include", "exclude"} and not self.names:
-                raise ValueError(
-                    "call.keys.names must be provided when call.keys.mode is include/exclude."
-                )
-            return self
-
     use: str | None = PydanticField(
         default=None,
         description=(
             "Named transform reference from ingestion_model.transforms. "
-            "When provided, module/foo must be omitted."
+            "When provided, function must be omitted."
         ),
     )
-    module: str | None = PydanticField(
-        default=None, description="Module containing transform function."
-    )
-    foo: str | None = PydanticField(
-        default=None, description="Transform function name in module."
+    function: str | None = PydanticField(
+        default=None,
+        description=(
+            "The function to run: a built-in (GSTL §11) or python:<module>.<name>."
+        ),
     )
     params: dict[str, Any] = PydanticField(
         default_factory=dict, description="Function call keyword arguments."
@@ -422,10 +401,10 @@ class TransformCallConfig(ConfigBaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def normalize_io(cls, data: Any) -> Any:
+    def normalize_io(cls, data: Any, info: ValidationInfo) -> Any:
         if not isinstance(data, dict):
             return data
-        data = dict(data)
+        data = dict(read_function(data, lift=lifts_renamed(info)))
         for key in ("input", "output"):
             value = data.get(key)
             if isinstance(value, str):
@@ -463,17 +442,12 @@ class TransformCallConfig(ConfigBaseModel):
 
     @model_validator(mode="after")
     def validate_target(self) -> TransformCallConfig:
-        if self.use is not None and (self.module is not None or self.foo is not None):
-            raise ValueError("call.use cannot be combined with call.module/call.foo.")
+        if self.use is not None and self.function is not None:
+            raise ValueError("call.use cannot be combined with call.function.")
         if self.use is None:
-            has_inline_callable = self.module is not None or self.foo is not None
-            if has_inline_callable and (self.module is None or self.foo is None):
+            if self.function is None and self.dress is None:
                 raise ValueError(
-                    "Inline call functions require both call.module and call.foo."
-                )
-            if not has_inline_callable and self.dress is None:
-                raise ValueError(
-                    "call must provide either use, both module+foo, or dress shorthand."
+                    "call must provide either use, function, or dress shorthand."
                 )
             if self.dress is not None and not self.input:
                 raise ValueError("dress shorthand requires call.input.")
@@ -557,8 +531,7 @@ class TransformCallConfig(ConfigBaseModel):
             kwargs: dict[str, Any] = {
                 "name": None,
                 "params": self.params,
-                "module": self.module,
-                "foo": self.foo,
+                "function": self.function,
                 "input": tuple(self.input or ()),
                 "output": tuple(self.output or ()),
                 "input_groups": tuple(tuple(g) for g in self.input_groups or ()),
@@ -568,9 +541,7 @@ class TransformCallConfig(ConfigBaseModel):
                 "target": self.target if self.target is not None else "values",
             }
             if self.keys is not None:
-                kwargs["keys"] = KeySelectionConfig.model_validate(
-                    self.keys.model_dump()
-                )
+                kwargs["keys"] = self.keys.model_copy(deep=True)
             return kwargs
         if named is None:
             raise ValueError(f"call.use {self.use!r} needs its named transform")
@@ -637,8 +608,7 @@ class TransformCallConfig(ConfigBaseModel):
         return {
             "dress": next_dress,
             "name": self.use,
-            "module": pt.module,
-            "foo": pt.foo,
+            "function": pt.function,
             "params": next_params,
             "input": next_input,
             "output": next_output,
@@ -647,7 +617,7 @@ class TransformCallConfig(ConfigBaseModel):
             "strategy": self.strategy or "single",
             "target": next_target,
             "keys": (
-                KeySelectionConfig.model_validate(self.keys.model_dump())
+                self.keys.model_copy(deep=True)
                 if self.keys is not None
                 else pt.keys.model_copy(deep=True)
             ),

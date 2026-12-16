@@ -14,7 +14,7 @@ from graflo.architecture.schema.vertex import (
     PropertyType,
 )
 
-from .edges import EdgeSelector, validate_per_edge
+from .edges import EdgeRef, validate_per_edge
 
 
 class PropertyTypeSpec(ConfigBaseModel):
@@ -38,7 +38,7 @@ class PropertyTypeSpec(ConfigBaseModel):
         return self
 
 
-class EdgePropertyTypes(EdgeSelector):
+class EdgePropertyTypes(EdgeRef):
     """Retypes on one edge triple."""
 
     RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType({"fields": "properties"})
@@ -51,7 +51,7 @@ class EdgePropertyTypes(EdgeSelector):
 class ChangePropertyTypesOp(ConfigBaseModel):
     """Set the logical type of existing vertex or edge properties.
 
-    Makes the differ's ``CHANGE_VERTEX_FIELD_TYPE`` / ``CHANGE_EDGE_FIELD_TYPE``
+    Makes the differ's ``CHANGE_VERTEX_PROPERTY_TYPE`` / ``CHANGE_EDGE_PROPERTY_TYPE``
     authorable. Targets are validated against the profile's ``db_flavor`` so an
     unsupported type fails here rather than at define time.
     """
@@ -91,7 +91,7 @@ class ChangePropertyTypesOp(ConfigBaseModel):
         """The retypes that reach the edge *edge_id*, from either form."""
         out = dict(self.edges.get(edge_id[2], {})) if edge_id[2] is not None else {}
         for entry in self.per_edge:
-            if entry.edge_id() == edge_id:
+            if entry.edge_id == edge_id:
                 out |= entry.properties
         return out
 

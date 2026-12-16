@@ -53,8 +53,7 @@ ingestion_model:
             relation_field: relationship
     transforms:
     -   name: keep_suffix_id
-        foo: split_keep_part
-        module: graflo.util.transform
+        function: split_keep_part
         params:
             sep: /
             keep: -1

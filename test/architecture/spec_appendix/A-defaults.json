@@ -1,7 +1,56 @@
 {
     "canon": "gstl/canon@1",
     "defaults": {
-        "APIConnector": {
+        "AcceptEntry": {
+            "kind": "required",
+            "reason": null,
+            "subjects": []
+        },
+        "AddEdgeIndexes": {
+            "edges": "required",
+            "op": "add_edge_indexes"
+        },
+        "AddEdgeProperties": {
+            "additions": {},
+            "op": "add_edge_properties",
+            "per_edge": []
+        },
+        "AddEdges": {
+            "edges": "required",
+            "op": "add_edges"
+        },
+        "AddInverseEdges": {
+            "op": "add_inverse_edges",
+            "relations": null
+        },
+        "AddResourceTransforms": {
+            "additions": "required",
+            "at": {},
+            "op": "add_resource_transforms",
+            "transforms": []
+        },
+        "AddResources": {
+            "op": "add_resources",
+            "resources": "required",
+            "transforms": []
+        },
+        "AddSecondaryIdentities": {
+            "additions": "required",
+            "op": "add_secondary_identities"
+        },
+        "AddVertexIndexes": {
+            "indexes": "required",
+            "op": "add_vertex_indexes"
+        },
+        "AddVertexProperties": {
+            "additions": "required",
+            "op": "add_vertex_properties"
+        },
+        "AddVertices": {
+            "op": "add_vertices",
+            "vertices": "required"
+        },
+        "ApiConnector": {
             "body": null,
             "hash": "",
             "headers": {},
@@ -27,71 +76,10 @@
             "verify": true,
             "watermark": null
         },
-        "AcceptEntry": {
-            "kind": "required",
-            "reason": null,
-            "subjects": []
-        },
-        "AddEdgeIndexesOp": {
-            "edges": "required",
-            "op": "add_edge_indexes"
-        },
-        "AddEdgePropertiesOp": {
-            "additions": {},
-            "op": "add_edge_properties",
-            "per_edge": []
-        },
-        "AddEdgesOp": {
-            "edges": "required",
-            "op": "add_edges"
-        },
-        "AddInverseEdgesOp": {
-            "op": "add_inverse_edges",
-            "relations": null
-        },
-        "AddResourceTransformsOp": {
-            "additions": "required",
-            "at": {},
-            "op": "add_resource_transforms",
-            "transforms": []
-        },
-        "AddResourcesOp": {
-            "op": "add_resources",
-            "resources": "required",
-            "transforms": []
-        },
-        "AddSecondaryIdentitiesOp": {
-            "additions": "required",
-            "op": "add_secondary_identities"
-        },
-        "AddVertexIndexesOp": {
-            "indexes": "required",
-            "op": "add_vertex_indexes"
-        },
-        "AddVertexPropertiesOp": {
-            "additions": "required",
-            "op": "add_vertex_properties"
-        },
-        "AddVerticesOp": {
-            "op": "add_vertices",
-            "vertices": "required"
-        },
-        "ApiResponseStructure": {
-            "auto_detect": false,
-            "batch_metadata_paths": {},
-            "cursor_path": null,
-            "error_path": null,
-            "has_more_path": null,
-            "next_offset_path": null,
-            "offset_path": null,
-            "ok_path": null,
-            "records_path": null,
-            "total_count_path": null
-        },
         "AssignedIdentityTarget": {
             "mode": "assigned"
         },
-        "BindingsRegistry": {
+        "Bindings": {
             "conn_proxy": null,
             "connector_connection": [],
             "connector_templates": [],
@@ -109,14 +97,14 @@
             "symmetric": [],
             "vertices": {}
         },
-        "CanonicalizeOp": {
+        "Canonicalize": {
             "accept": [],
             "op": "canonicalize",
             "properties": {},
             "relations": {},
             "vertices": {}
         },
-        "ChangePropertyTypesOp": {
+        "ChangePropertyTypes": {
             "edges": {},
             "op": "change_property_types",
             "per_edge": [],
@@ -153,7 +141,7 @@
             "vertex_property_names": {},
             "vertex_storage_names": {}
         },
-        "DeclareEdgeInversesOp": {
+        "DeclareEdgeInverses": {
             "inverses": {},
             "op": "declare_edge_inverses",
             "symmetric": []
@@ -163,19 +151,18 @@
             "vertices": {}
         },
         "DerivationSpec": {
-            "foo": "normalized_key",
+            "function": "normalized_key",
             "input": "required",
-            "module": "graflo.util.transform",
             "params": {},
             "when": null
         },
-        "DescendActorConfig": {
+        "DescendStep": {
             "any_key": false,
             "key": null,
             "pipeline": [],
             "type": "descend"
         },
-        "DressConfig": {
+        "Dress": {
             "key": "required",
             "value": "required"
         },
@@ -193,32 +180,6 @@
             "subproperty_of": [],
             "target": "required",
             "type": "direct"
-        },
-        "EdgeActorConfig": {
-            "description": null,
-            "emit_inverse": false,
-            "exclude_source": null,
-            "exclude_target": null,
-            "links": null,
-            "match": null,
-            "match_source": null,
-            "match_target": null,
-            "on_ambiguous": null,
-            "properties": [],
-            "relation": null,
-            "relation_field": null,
-            "relation_from_key": false,
-            "relation_map": null,
-            "relation_map_only": false,
-            "source": null,
-            "source_match": null,
-            "source_role": null,
-            "strict_edge_types": false,
-            "target": null,
-            "target_match": null,
-            "target_role": null,
-            "type": "edge",
-            "vertex_weights": []
         },
         "EdgeConfig": {
             "edges": [],
@@ -245,16 +206,11 @@
             "source": "required",
             "target": "required"
         },
-        "EdgeInferSpec": {
-            "relation": null,
-            "source": "required",
-            "target": "required"
-        },
         "EdgeInverse": {
             "inverse": "required",
             "relation": "required"
         },
-        "EdgeLinkConfig": {
+        "EdgeLink": {
             "emit_inverse": false,
             "match_source": null,
             "match_target": null,
@@ -268,13 +224,8 @@
             "target_match": null,
             "target_role": null
         },
-        "EdgePhysicalSpec": {
-            "indexes": [],
-            "indexes_mode": "inherit",
-            "property_names": {},
-            "purpose": null,
+        "EdgePattern": {
             "relation": null,
-            "relation_name": null,
             "source": "required",
             "target": "required"
         },
@@ -334,10 +285,41 @@
             "source": "required",
             "target": "required"
         },
-        "EdgeSelector": {
+        "EdgeSpec": {
+            "indexes": [],
+            "indexes_mode": "inherit",
+            "property_names": {},
+            "purpose": null,
             "relation": null,
+            "relation_name": null,
             "source": "required",
             "target": "required"
+        },
+        "EdgeStep": {
+            "description": null,
+            "emit_inverse": false,
+            "exclude_source": null,
+            "exclude_target": null,
+            "links": null,
+            "match": null,
+            "match_source": null,
+            "match_target": null,
+            "on_ambiguous": null,
+            "properties": [],
+            "relation": null,
+            "relation_field": null,
+            "relation_from_key": false,
+            "relation_map": null,
+            "relation_map_only": false,
+            "source": null,
+            "source_match": null,
+            "source_role": null,
+            "strict_edge_types": false,
+            "target": null,
+            "target_match": null,
+            "target_role": null,
+            "type": "edge",
+            "vertex_weights": []
         },
         "EdgeStepRef": {
             "at": [],
@@ -350,9 +332,13 @@
             "subproperty_of": [],
             "target": "required"
         },
-        "EnsureExtractedPropertiesOp": {
+        "EnsureExtractedProperties": {
             "additions": "required",
             "op": "ensure_extracted_properties"
+        },
+        "ExtraWeight": {
+            "edge": "required",
+            "vertex_weights": []
         },
         "ExtractedProperties": {
             "at": [],
@@ -383,12 +369,6 @@
             "digest_property": "id",
             "funnel": "required",
             "mode": "funnel"
-        },
-        "GraphManifest": {
-            "bindings": null,
-            "ingestion_model": null,
-            "metadata": null,
-            "schema": null
         },
         "GraphMetadata": {
             "base_iri": null,
@@ -457,7 +437,7 @@
             "topics": "required",
             "value_encoding": "json"
         },
-        "KeySelectionConfig": {
+        "KeySelection": {
             "mode": "all",
             "names": []
         },
@@ -467,12 +447,12 @@
             "name": null,
             "provenance": null
         },
-        "MergeEdgesOp": {
+        "MergeEdges": {
             "into": "required",
             "op": "merge_edges",
             "sources": "required"
         },
-        "MergeManifestsOp": {
+        "MergeManifests": {
             "accept": [],
             "canonical_maps": {},
             "name": null,
@@ -494,7 +474,7 @@
             "left": {},
             "right": {}
         },
-        "MergeVerticesOp": {
+        "MergeVertices": {
             "accept": [],
             "into": "required",
             "op": "merge_vertices",
@@ -510,11 +490,11 @@
             "identity": "required",
             "mode": "natural"
         },
-        "PaginationConfig": {
+        "Pagination": {
             "request": {},
             "response": {}
         },
-        "PaginationRequestConfig": {
+        "PaginationRequest": {
             "carry_params": {},
             "cursor_param": "cursor",
             "initial_cursor": null,
@@ -527,11 +507,23 @@
             "per_page_param": "per_page",
             "strategy": "offset"
         },
+        "PaginationResponse": {
+            "auto_detect": false,
+            "batch_metadata_paths": {},
+            "cursor_path": null,
+            "error_path": null,
+            "has_more_path": null,
+            "next_offset_path": null,
+            "offset_path": null,
+            "ok_path": null,
+            "records_path": null,
+            "total_count_path": null
+        },
         "ParentRequest": {
             "connector": "required",
             "fields": "required"
         },
-        "ProjectManifestOp": {
+        "ProjectManifest": {
             "connectivity": "induced_prune",
             "depth": 0,
             "direction": "any",
@@ -598,19 +590,6 @@
             "item_type": null,
             "type": "required"
         },
-        "ProtoTransform": {
-            "dress": null,
-            "foo": null,
-            "input": [],
-            "input_groups": [],
-            "keys": {},
-            "module": null,
-            "name": null,
-            "output": [],
-            "output_groups": [],
-            "params": {},
-            "target": "values"
-        },
         "Provenance": {
             "canon": null,
             "commit": null,
@@ -631,79 +610,79 @@
             "left": "required",
             "right": "required"
         },
-        "RemoveEdgeIndexesOp": {
+        "RemoveEdgeIndexes": {
             "edges": "required",
             "op": "remove_edge_indexes"
         },
-        "RemoveEdgePropertiesOp": {
+        "RemoveEdgeProperties": {
             "op": "remove_edge_properties",
             "per_edge": [],
             "removals": {}
         },
-        "RemoveEdgesOp": {
+        "RemoveEdges": {
             "edges": [],
             "op": "remove_edges",
             "relations": []
         },
-        "RemoveResourcesOp": {
+        "RemoveResources": {
             "names": "required",
             "op": "remove_resources"
         },
-        "RemoveSecondaryIdentitiesOp": {
+        "RemoveSecondaryIdentities": {
             "op": "remove_secondary_identities",
             "removals": "required"
         },
-        "RemoveVertexIndexesOp": {
+        "RemoveVertexIndexes": {
             "indexes": "required",
             "op": "remove_vertex_indexes"
         },
-        "RemoveVertexPropertiesOp": {
+        "RemoveVertexProperties": {
             "op": "remove_vertex_properties",
             "removals": "required"
         },
-        "RemoveVerticesOp": {
+        "RemoveVertices": {
             "names": "required",
             "op": "remove_vertices"
         },
-        "RenameEdgePropertiesOp": {
+        "RenameEdgeProperties": {
             "op": "rename_edge_properties",
             "per_edge": [],
             "renames": {}
         },
-        "RenameRelationsOp": {
+        "RenameRelations": {
             "op": "rename_relations",
             "renames": "required"
         },
-        "RenameResourcesOp": {
+        "RenameResources": {
             "op": "rename_resources",
             "renames": "required"
         },
-        "RenameVertexPropertiesOp": {
+        "RenameVertexProperties": {
             "op": "rename_vertex_properties",
             "renames": "required"
         },
-        "RenameVerticesOp": {
+        "RenameVertices": {
             "op": "rename_vertices",
             "renames": "required"
         },
-        "ReorderResourcesOp": {
+        "ReorderResources": {
             "op": "reorder_resources",
             "order": "required"
         },
-        "ReplaceEdgeIdentitiesOp": {
+        "ReplaceEdgeIdentities": {
             "edges": "required",
             "op": "replace_edge_identities"
         },
-        "ReplaceIdentityOp": {
+        "ReplaceIdentity": {
             "op": "replace_identity",
             "replacements": "required"
         },
-        "ReplaceResourcesOp": {
+        "ReplaceResources": {
             "op": "replace_resources",
             "resources": "required",
             "transforms": []
         },
-        "ResourceConfig": {
+        "Resource": {
             "drop_trivial_input_fields": false,
             "encoding": "utf-8",
             "extra_weights": [],
@@ -722,24 +701,20 @@
             "connector": "required",
             "resource": "required"
         },
-        "ResourceExtraWeightEntry": {
-            "edge": "required",
-            "vertex_weights": []
-        },
         "ResourceSync": {
             "edges": [],
             "owns": "required",
             "vertices": []
         },
-        "RetargetEdgesOp": {
+        "RetargetEdges": {
             "edges": "required",
             "op": "retarget_edges"
         },
-        "RetractEdgeInversesOp": {
+        "RetractEdgeInverses": {
             "op": "retract_edge_inverses",
             "relations": "required"
         },
-        "SanitizeOp": {
+        "Sanitize": {
             "db_flavor": "required",
             "op": "sanitize",
             "reserved_words": null
@@ -761,59 +736,59 @@
             "label": null,
             "synonyms": []
         },
-        "SetBindingsOp": {
+        "SetBindings": {
             "bindings": null,
             "op": "set_bindings"
         },
-        "SetDbProfileOp": {
+        "SetDbProfile": {
             "op": "set_db_profile",
             "profile": "required"
         },
-        "SetEdgeDescriptionsOp": {
+        "SetEdgeDescriptions": {
             "edges": "required",
             "op": "set_edge_descriptions"
         },
-        "SetEdgeDirectedOp": {
+        "SetEdgeDirected": {
             "directed": "required",
             "edges": "required",
             "op": "set_edge_directed"
         },
-        "SetEdgeSemanticsOp": {
+        "SetEdgeSemantics": {
             "edges": "required",
             "op": "set_edge_semantics",
             "semantics": null
         },
-        "SetEdgeSubpropertyOfOp": {
+        "SetEdgeSubpropertyOf": {
             "edges": "required",
             "op": "set_edge_subproperty_of"
         },
-        "SetInverseEmissionOp": {
+        "SetInverseEmission": {
             "enabled": true,
             "op": "set_inverse_emission",
             "steps": "required"
         },
-        "SetNativeInversesOp": {
+        "SetNativeInverses": {
             "enabled": true,
             "op": "set_native_inverses",
             "relations": "required"
         },
-        "SetPropertyDescriptionsOp": {
+        "SetPropertyDescriptions": {
             "op": "set_property_descriptions",
             "targets": "required"
         },
-        "SetPropertySemanticsOp": {
+        "SetPropertySemantics": {
             "op": "set_property_semantics",
             "targets": "required"
         },
-        "SetVertexDescriptionsOp": {
+        "SetVertexDescriptions": {
             "descriptions": "required",
             "op": "set_vertex_descriptions"
         },
-        "SetVertexSemanticsOp": {
+        "SetVertexSemantics": {
             "op": "set_vertex_semantics",
             "semantics": "required"
         },
-        "SetVertexSubclassOfOp": {
+        "SetVertexSubclassOf": {
             "op": "set_vertex_subclass_of",
             "subclass_of": "required"
         },
@@ -871,19 +846,24 @@
             "time_filter": null,
             "view": null
         },
-        "TransformActorConfig": {
-            "call": null,
-            "rename": null,
-            "type": "transform",
-            "when": null
-        },
-        "TransformCallConfig": {
+        "Transform": {
             "dress": null,
-            "foo": null,
+            "function": null,
+            "input": [],
+            "input_groups": [],
+            "keys": {},
+            "name": null,
+            "output": [],
+            "output_groups": [],
+            "params": {},
+            "target": "values"
+        },
+        "TransformCall": {
+            "dress": null,
+            "function": null,
             "input": null,
             "input_groups": null,
             "keys": null,
-            "module": null,
             "output": null,
             "output_groups": null,
             "params": {},
@@ -891,9 +871,15 @@
             "target": null,
             "use": null
         },
-        "TransformGuardConfig": {
+        "TransformGuard": {
             "field": "required",
             "in": "required"
+        },
+        "TransformStep": {
+            "call": null,
+            "rename": null,
+            "type": "transform",
+            "when": null
         },
         "Vertex": {
             "assigned": false,
@@ -908,17 +894,6 @@
             "secondary_identities": [],
             "semantics": null,
             "subclass_of": []
-        },
-        "VertexActorConfig": {
-            "extraction_scope": null,
-            "find": null,
-            "from": null,
-            "identity_optional": false,
-            "keep_properties": null,
-            "lookup_only": false,
-            "role": null,
-            "type": "vertex",
-            "vertex": "required"
         },
         "VertexConfig": {
             "force_types": {},
@@ -939,7 +914,7 @@
             "retire": "demote",
             "right": "required"
         },
-        "VertexRouterActorConfig": {
+        "VertexRouterStep": {
             "extraction_scope": null,
             "find": null,
             "from": null,
@@ -953,18 +928,35 @@
             "vertex_from_map": null,
             "vertex_types": null
         },
-        "WatermarkConfig": {
-            "field": "required",
-            "format": null,
-            "param": "required",
-            "template": null
+        "VertexStep": {
+            "extraction_scope": null,
+            "find": null,
+            "from": null,
+            "identity_optional": false,
+            "keep_properties": null,
+            "lookup_only": false,
+            "role": null,
+            "type": "vertex",
+            "vertex": "required"
         },
-        "Weight": {
+        "VertexWeight": {
             "filter": {},
             "keep_vertex_name": true,
             "map": {},
             "name": null,
             "properties": []
+        },
+        "Watermark": {
+            "field": "required",
+            "format": null,
+            "param": "required",
+            "template": null
+        },
+        "manifest": {
+            "bindings": null,
+            "ingestion_model": null,
+            "metadata": null,
+            "schema": null
         }
     }
 }

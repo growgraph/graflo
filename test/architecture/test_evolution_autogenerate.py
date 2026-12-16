@@ -97,7 +97,7 @@ class TestReplayInvariant:
         )
         (removal,) = ops
         assert removal.relations == []
-        assert [e.edge_id() for e in removal.edges] == [("order", "party", "places")]
+        assert [e.edge_id for e in removal.edges] == [("order", "party", "places")]
 
     def test_moving_an_edge_within_its_relation_replays(self) -> None:
         """The relation survives, so the old edge goes by triple, before the new one."""
@@ -107,7 +107,7 @@ class TestReplayInvariant:
             _manifest([PARTY, ORDER], edges=[moved]),
         )
         assert [op.op for op in ops] == ["remove_edges", "add_edges"]
-        assert (ops[0].relations, [s.edge_id() for s in ops[0].edges]) == (
+        assert (ops[0].relations, [s.edge_id for s in ops[0].edges]) == (
             [],
             [("party", "order", "places")],
         )
@@ -245,7 +245,7 @@ class TestEdgePropertiesAreAddressedPerRelation:
         ops = _assert_replays(base, target)
         assert [op.op for op in ops] == ["add_edge_properties"]
         assert ops[0].additions == {}
-        assert [(e.edge_id(), e.properties) for e in ops[0].per_edge] == [
+        assert [(e.edge_id, e.properties) for e in ops[0].per_edge] == [
             (("order", "invoice", "places"), ["p2"]),
             (("party", "order", "places"), ["p1"]),
         ]
@@ -260,7 +260,7 @@ class TestEdgePropertiesAreAddressedPerRelation:
         )
         ops = _assert_replays(base, target)
         assert [op.op for op in ops] == ["remove_edge_properties"]
-        assert [(e.edge_id(), e.properties) for e in ops[0].per_edge] == [
+        assert [(e.edge_id, e.properties) for e in ops[0].per_edge] == [
             (("party", "order", "places"), ["p"])
         ]
 
@@ -279,7 +279,7 @@ class TestEdgePropertiesAreAddressedPerRelation:
         ops = _assert_replays(base, target)
         assert [op.op for op in ops] == ["change_property_types"]
         assert ops[0].edges == {}
-        assert [e.edge_id() for e in ops[0].per_edge] == [("party", "order", "places")]
+        assert [e.edge_id for e in ops[0].per_edge] == [("party", "order", "places")]
 
     def test_a_gain_on_every_sibling_edge_replays(self) -> None:
         base = _manifest([PARTY, ORDER, INVOICE], edges=[PLACES, BILLS])
@@ -350,7 +350,7 @@ class TestEdgePropertiesAreAddressedPerRelation:
         base = _manifest([PARTY, ORDER], edges=[bare])
         target = _manifest([PARTY, ORDER], edges=[{**bare, "properties": ["p"]}])
         ops = _assert_replays(base, target)
-        assert [(e.edge_id(), e.properties) for e in ops[0].per_edge] == [
+        assert [(e.edge_id, e.properties) for e in ops[0].per_edge] == [
             (("party", "order", None), ["p"])
         ]
 
@@ -417,7 +417,7 @@ class TestTypedAndGroundedFieldsReplay:
         )
         ops = _assert_replays(base, target)
         assert [op.op for op in ops] == ["set_property_semantics"]
-        assert ops[0].targets[0].edge_id() == ("party", "order", "places")
+        assert ops[0].targets[0].edge_id == ("party", "order", "places")
 
     def test_edge_groundings_are_grouped_by_value(self) -> None:
         base = _manifest([PARTY, ORDER, INVOICE], edges=[PLACES, BILLS])

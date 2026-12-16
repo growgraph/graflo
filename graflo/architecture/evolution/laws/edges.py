@@ -54,8 +54,8 @@ from ..ops import (
     EdgePropertyAdditions,
     EdgePropertyRemovals,
     EdgePropertyRenames,
+    EdgeRef,
     EdgeRetargetEntry,
-    EdgeSelector,
     ManifestOp,
     MergeEdgesOp,
     RemoveEdgePropertiesOp,
@@ -195,7 +195,7 @@ def apply_remove_edges(manifest: GraphManifest, op: RemoveEdgesOp) -> None:
             subjects=name_subjects(unknown_relations),
         )
     if op.edges:
-        wanted = {selector.edge_id() for selector in op.edges}
+        wanted = {selector.edge_id for selector in op.edges}
         existing = {edge.edge_id for edge in schema.core_schema.edge_config.edges}
         unknown = sorted(wanted - existing, key=str)
         if unknown:
@@ -400,7 +400,7 @@ def apply_rename_edge_properties(
         "rename_edge_properties",
         schema,
         {relation: set(renames) for relation, renames in op.renames.items()},
-        {entry.edge_id(): set(entry.renames) for entry in op.per_edge},
+        {entry.edge_id: set(entry.renames) for entry in op.per_edge},
     )
     for edge in schema.core_schema.edge_config.edges:
         if renames := op.renames_for(edge.edge_id):
@@ -430,7 +430,7 @@ def apply_rename_edge_properties(
             ]
             for identity in edge.identities
         ]
-    renames_by_edge = {entry.edge_id(): dict(entry.renames) for entry in op.per_edge}
+    renames_by_edge = {entry.edge_id: dict(entry.renames) for entry in op.per_edge}
     apply_edge_property_rename_to_db_profile(
         schema.db_profile, op.renames, renames_by_edge=renames_by_edge
     )
@@ -457,7 +457,7 @@ def apply_remove_edge_properties(
             subjects=("schema",),
         )
     removals = {relation: set(fields) for relation, fields in op.removals.items()}
-    removals_by_edge = {entry.edge_id(): set(entry.properties) for entry in op.per_edge}
+    removals_by_edge = {entry.edge_id: set(entry.properties) for entry in op.per_edge}
     _refuse_unknown_edge_properties(
         "remove_edge_properties", schema, removals, removals_by_edge
     )
@@ -523,7 +523,7 @@ def apply_add_edge_properties(manifest: GraphManifest, op: AddEdgePropertiesOp) 
             subjects=name_subjects(unknown),
         )
     edge_ids = {edge.edge_id for edge in edges}
-    unknown_edges = [e.edge_id() for e in op.per_edge if e.edge_id() not in edge_ids]
+    unknown_edges = [e.edge_id for e in op.per_edge if e.edge_id not in edge_ids]
     if unknown_edges:
         raise OpRefusal(
             f"add_edge_properties: unknown edges: {unknown_edges}",
@@ -561,14 +561,14 @@ def _retarget_edges_writes(
     return {
         edge_slot(*edge_id)
         for entry in op.edges
-        for edge_id in (entry.edge_id(), entry.retargeted_edge_id())
+        for edge_id in (entry.edge_id, entry.retargeted_edge_id())
     }
 
 
 def _set_edge_directed_writes(
     op: ops.SetEdgeDirectedOp, base: GraphManifest | None
 ) -> set[Slot]:
-    return {(*edge_slot(*entry.edge_id()), "directed") for entry in op.edges}
+    return {(*edge_slot(*entry.edge_id), "directed") for entry in op.edges}
 
 
 @_pruning
@@ -577,7 +577,7 @@ def _remove_edges_writes(
     op: ops.RemoveEdgesOp, base: GraphManifest | None
 ) -> set[Slot]:
     slots = {relation_slot(relation) for relation in op.relations}
-    slots |= {edge_slot(*selector.edge_id()) for selector in op.edges}
+    slots |= {edge_slot(*selector.edge_id) for selector in op.edges}
     return slots
 
 
@@ -603,7 +603,7 @@ def _add_edge_properties_writes(
     op: ops.AddEdgePropertiesOp, base: GraphManifest | None
 ) -> set[Slot]:
     slots: set[Slot] = {(*relation_slot(rel), PROPERTY) for rel in op.additions}
-    slots |= {edge_property_slot(*entry.edge_id()) for entry in op.per_edge}
+    slots |= {edge_property_slot(*entry.edge_id) for entry in op.per_edge}
     return slots
 
 
@@ -612,7 +612,7 @@ def _remove_edge_properties_writes(
     op: ops.RemoveEdgePropertiesOp, base: GraphManifest | None
 ) -> set[Slot]:
     slots: set[Slot] = {(*relation_slot(rel), PROPERTY) for rel in op.removals}
-    slots |= {edge_property_slot(*entry.edge_id()) for entry in op.per_edge}
+    slots |= {edge_property_slot(*entry.edge_id) for entry in op.per_edge}
     return slots
 
 
@@ -621,7 +621,7 @@ def _rename_edge_properties_writes(
     op: ops.RenameEdgePropertiesOp, base: GraphManifest | None
 ) -> set[Slot]:
     slots: set[Slot] = {(*relation_slot(rel), PROPERTY) for rel in op.renames}
-    slots |= {edge_property_slot(*entry.edge_id()) for entry in op.per_edge}
+    slots |= {edge_property_slot(*entry.edge_id) for entry in op.per_edge}
     return slots
 
 
@@ -740,7 +740,7 @@ def _invert_remove_edges(
 ) -> ManifestOp | None:
     """Restore every edge the op addressed, by relation and by triple alike."""
     relations = set(op.relations)
-    edge_ids = {selector.edge_id() for selector in op.edges}
+    edge_ids = {selector.edge_id for selector in op.edges}
     edges = [
         edge
         for edge in _edges(manifest)
@@ -799,7 +799,7 @@ def _invert_add_edge_properties(
     edges = {edge.edge_id: edge for edge in _edges(manifest)}
     relations = {edge_id[2] for edge_id in edges if edge_id[2] is not None}
     if set(op.additions) - relations or any(
-        entry.edge_id() not in edges for entry in op.per_edge
+        entry.edge_id not in edges for entry in op.per_edge
     ):
         return None
     added: dict[EdgeId, list[Any]] = {}
@@ -862,7 +862,7 @@ def _invert_rename_edge_properties(
         renames={name: _flip(mapping) for name, mapping in op.renames.items()},
         per_edge=[
             EdgePropertyRenames(
-                **_selector(entry.edge_id()), renames=_flip(entry.renames)
+                **_selector(entry.edge_id), renames=_flip(entry.renames)
             )
             for entry in op.per_edge
         ],
@@ -873,7 +873,7 @@ def _invert_set_edge_directed(
     op: SetEdgeDirectedOp, manifest: GraphManifest
 ) -> ManifestOp | None:
     """Flip back only the edges that actually change, grouped by prior value."""
-    by_prior: dict[bool, list[EdgeSelector]] = {True: [], False: []}
+    by_prior: dict[bool, list[EdgeRef]] = {True: [], False: []}
     existing = {(e.source, e.target, e.relation): e for e in _edges(manifest)}
     for selector in op.edges:
         edge = existing.get((selector.source, selector.target, selector.relation))
@@ -918,9 +918,7 @@ def apply_set_edge_directed(manifest: GraphManifest, op: SetEdgeDirectedOp) -> N
 
     by_edge_id = {edge.edge_id: edge for edge in schema.core_schema.edge_config.edges}
     unknown_ids = [
-        selector.edge_id()
-        for selector in op.edges
-        if selector.edge_id() not in by_edge_id
+        selector.edge_id for selector in op.edges if selector.edge_id not in by_edge_id
     ]
     unknown = sorted(str(edge_id) for edge_id in unknown_ids)
     if unknown:
@@ -931,7 +929,7 @@ def apply_set_edge_directed(manifest: GraphManifest, op: SetEdgeDirectedOp) -> N
         )
 
     for selector in op.edges:
-        by_edge_id[selector.edge_id()].directed = op.directed
+        by_edge_id[selector.edge_id].directed = op.directed
 
     schema.finish_init()
 
@@ -1007,7 +1005,7 @@ def apply_retarget_edges(manifest: GraphManifest, op: RetargetEdgesOp) -> None:
     known_vertices = schema.core_schema.vertex_config.vertex_set
 
     unknown_ids = [
-        entry.edge_id() for entry in op.edges if entry.edge_id() not in by_edge_id
+        entry.edge_id for entry in op.edges if entry.edge_id not in by_edge_id
     ]
     unknown_edges = sorted(str(edge_id) for edge_id in unknown_ids)
     if unknown_edges:
@@ -1049,21 +1047,21 @@ def apply_retarget_edges(manifest: GraphManifest, op: RetargetEdgesOp) -> None:
     mapping: dict[EdgeId, tuple[str, str]] = {}
     retargeted: dict[EdgeId, Edge] = {}
     for entry in op.edges:
-        edge = by_edge_id[entry.edge_id()]
+        edge = by_edge_id[entry.edge_id]
         new_source, new_target, _ = entry.retargeted_edge_id()
-        mapping[entry.edge_id()] = (new_source, new_target)
+        mapping[entry.edge_id] = (new_source, new_target)
 
         for spec in schema.db_profile.edge_specs:
-            if (spec.source, spec.target, spec.relation) == entry.edge_id():
+            if (spec.source, spec.target, spec.relation) == entry.edge_id:
                 spec.source = new_source
                 spec.target = new_target
 
         # An edge's endpoints are its id, so a retargeted edge is a new edge.
-        retargeted[entry.edge_id()] = edge.model_copy(
+        retargeted[entry.edge_id] = edge.model_copy(
             update={"source": new_source, "target": new_target}
         )
         logger.debug(
-            "retarget_edges: %s -> %s", entry.edge_id(), entry.retargeted_edge_id()
+            "retarget_edges: %s -> %s", entry.edge_id, entry.retargeted_edge_id()
         )
 
     # A superproperty names its edge by id, so it follows the retarget too.
@@ -1072,7 +1070,7 @@ def apply_retarget_edges(manifest: GraphManifest, op: RetargetEdgesOp) -> None:
             rewrite_edge_refs(
                 [retargeted.get(e.edge_id, e) for e in edge_config.edges],
                 edge_map={
-                    entry.edge_id(): entry.retargeted_edge_id() for entry in op.edges
+                    entry.edge_id: entry.retargeted_edge_id() for entry in op.edges
                 },
             )
         )
@@ -1084,7 +1082,7 @@ def apply_retarget_edges(manifest: GraphManifest, op: RetargetEdgesOp) -> None:
         raise OpRefusal(
             str(exc),
             check="invalid-result",
-            subjects=edges(entry.edge_id() for entry in op.edges),
+            subjects=edges(entry.edge_id for entry in op.edges),
         ) from exc
 
     _refuse_stranded_emission(manifest, op, edge_config_before, edge_config)
@@ -1116,7 +1114,7 @@ def _refuse_stranded_emission(
         manifest,
         before,
         after,
-        {entry.edge_id(): entry.retargeted_edge_id() for entry in op.edges},
+        {entry.edge_id: entry.retargeted_edge_id() for entry in op.edges},
     )
     if stranded:
         steps = [f"{name}:{ref}" for name, refs in stranded.items() for ref in refs]
@@ -1138,21 +1136,21 @@ def _revalidated_profile(schema):
 
 def _edge_ids_summary(op: ops.SetEdgeDirectedOp | ops.RemoveEdgesOp) -> str:
     """The edges the op addresses."""
-    return ", ".join(str(selector.edge_id()) for selector in op.edges)
+    return ", ".join(str(selector.edge_id) for selector in op.edges)
 
 
 def _add_edge_properties_summary(op: ops.AddEdgePropertiesOp) -> str:
     """The fields the op adds, per relation and per edge."""
     return ", ".join(
         [f"{r}: {op.field_names(r)}" for r in op.additions]
-        + [f"{e.edge_id()}: {e.field_names()}" for e in op.per_edge]
+        + [f"{e.edge_id}: {e.field_names()}" for e in op.per_edge]
     )
 
 
 def _retarget_edges_summary(op: ops.RetargetEdgesOp) -> str:
     """Each edge the op retargets, and where to."""
     return ", ".join(
-        f"{entry.edge_id()} -> {entry.retargeted_edge_id()}" for entry in op.edges
+        f"{entry.edge_id} -> {entry.retargeted_edge_id()}" for entry in op.edges
     )
 
 

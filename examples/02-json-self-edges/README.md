@@ -95,15 +95,14 @@ URL and writes it to the field `id`.
 ```yaml
 transforms:
 -   name: short_id
-    foo: split_keep_part
-    module: graflo.util.transform
+    function: split_keep_part
     params: {sep: /, keep: -1}
     input: [id]
     output: [id]
 ```
 
-`module` and `foo` name the Python function to call: `split_keep_part` from
-`graflo.util.transform`. `params` are passed to it on every call. On a record,
+`function` names the function to call: `split_keep_part`, a built-in of the
+language. `params` are passed to it on every call. On a record,
 the function gets the value of the `id` field; on a bare string, it gets the
 string. Both give `W2169528473` from `https://openalex.org/W2169528473`.
 

@@ -40,8 +40,6 @@ BranchKind = Literal["raw", "derived", "own_key"]
 #: identity declared, the members' agreeing key carried through.
 IdentityMode = Literal["natural", "funnel", "carried"]
 
-_DEFAULT_MODULE = DerivationSpec.model_fields["module"].default
-
 
 class BranchSource(ConfigBaseModel):
     """One thing that feeds a branch: a resource's derivation, or a member that carries a property branch or owns a fallback key."""
@@ -66,8 +64,9 @@ class BranchSource(ConfigBaseModel):
     input: list[str] = PydanticField(
         default_factory=list, description="Raw fields a derivation reads."
     )
-    module: str | None = PydanticField(default=None, description="Transform module.")
-    foo: str | None = PydanticField(default=None, description="Transform function.")
+    function: str | None = PydanticField(
+        default=None, description="Derivation function reference."
+    )
     params: dict[str, Any] = PydanticField(
         default_factory=dict, description="Transform keyword arguments."
     )
@@ -195,8 +194,7 @@ def identity_block(
                         update={
                             "member": member,
                             "input": list(spec.input),
-                            "module": spec.module,
-                            "foo": spec.foo,
+                            "function": spec.function,
                             "params": dict(spec.params),
                             "when": _guard(spec),
                             "label": derivation_label(spec),
@@ -276,8 +274,7 @@ def declared_identity(declaration: VertexEquivalence) -> PreviewIdentity:
                     update={
                         "member": member,
                         "input": list(spec.input),
-                        "module": spec.module,
-                        "foo": spec.foo,
+                        "function": spec.function,
                         "params": dict(spec.params),
                         "when": _guard(spec),
                         "label": derivation_label(spec),
@@ -315,8 +312,8 @@ def declared_identity(declaration: VertexEquivalence) -> PreviewIdentity:
 
 
 def derivation_label(spec: DerivationSpec) -> str:
-    """``normalized_key(serial_number)``, with params, module and guard when set."""
-    name = spec.foo if spec.module == _DEFAULT_MODULE else f"{spec.module}.{spec.foo}"
+    """``normalized_key(serial_number)``, with params and guard when set."""
+    name = spec.function
     args = ", ".join(spec.input)
     if spec.params:
         args += "; " + ", ".join(f"{k}={v!r}" for k, v in spec.params.items())

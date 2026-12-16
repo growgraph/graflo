@@ -47,8 +47,7 @@ PLACES: dict[str, Any] = {"source": "party", "target": "order", "relation": "pla
 
 TAGGER: dict[str, Any] = {
     "name": "tagger",
-    "module": "graflo.util.transform",
-    "foo": "tagged_key",
+    "function": "tagged_key",
     "params": {"tag": "crm", "sep": ":"},
     "input": ["id"],
     "output": ["own_ref"],
@@ -170,8 +169,7 @@ class TestRegistryTransforms:
         inline = {
             "transform": {
                 "call": {
-                    "module": "graflo.util.transform",
-                    "foo": "tagged_key",
+                    "function": "tagged_key",
                     "params": {"tag": "crm", "sep": ":"},
                     "input": ["id"],
                     "output": ["own_ref"],
@@ -213,7 +211,7 @@ class TestDescriptions:
         [op] = _replays(base, target)
 
         assert isinstance(op, SetEdgeDescriptionsOp)
-        assert [(e.edge_id(), e.description) for e in op.edges] == [
+        assert [(e.edge_id, e.description) for e in op.edges] == [
             (("party", "party", "refers"), "A party refers another.")
         ]
         inverse = invert_op(op, manifest=base)

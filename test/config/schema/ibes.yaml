@@ -84,8 +84,7 @@ ingestion_model:
         -   vertex: agency
         -   transform:
                 call:
-                    module: graflo.util.transform
-                    foo: parse_date_ibes
+                    function: python:graflo.util.transform.parse_date_ibes
                     input:
                     -   ANNDATS
                     -   ANNTIMS
@@ -93,8 +92,7 @@ ingestion_model:
                     -   datetime_announce
         -   transform:
                 call:
-                    module: graflo.util.transform
-                    foo: parse_date_ibes
+                    function: python:graflo.util.transform.parse_date_ibes
                     input:
                     -   REVDATS
                     -   REVTIMS
@@ -102,8 +100,7 @@ ingestion_model:
                     -   datetime_review
         -   transform:
                 call:
-                    module: graflo.util.transform
-                    foo: cast_ibes_analyst
+                    function: python:graflo.util.transform.cast_ibes_analyst
                     input:
                     -   ANALYST
                     output:

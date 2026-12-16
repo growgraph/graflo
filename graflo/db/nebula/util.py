@@ -59,7 +59,7 @@ DEFAULT_NEBULA_TYPE = "string"
 #: type shared with something else), so a recovered ``string`` column is
 #: reported as ``STRING`` and any narrower intent has to be re-declared by the
 #: modeller rather than guessed at here.
-NEBULA_TYPE_TO_FIELD_TYPE: dict[str, PropertyType] = {
+NEBULA_TYPE_TO_PROPERTY_TYPE: dict[str, PropertyType] = {
     "int": PropertyType.INT,
     "int8": PropertyType.INT,
     "int16": PropertyType.INT,
@@ -88,7 +88,7 @@ def property_type_from_nebula(declared: str | None) -> PropertyType | None:
     base = declared.strip().lower().split("(", 1)[0].strip()
     if base == "fixed_string":
         return PropertyType.STRING
-    return NEBULA_TYPE_TO_FIELD_TYPE.get(base)
+    return NEBULA_TYPE_TO_PROPERTY_TYPE.get(base)
 
 
 def nebula_type(ft: PropertyType | None) -> str:

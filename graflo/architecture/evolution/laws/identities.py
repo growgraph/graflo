@@ -256,7 +256,7 @@ def _invert_replace_edge_identities(
     existing = {(e.source, e.target, e.relation): e for e in _edges(manifest)}
     entries: list[EdgeIdentitiesEntry] = []
     for entry in op.edges:
-        edge = existing.get(entry.edge_id())
+        edge = existing.get(entry.edge_id)
         if edge is None:
             return None
         declared = {field.name for field in edge.properties} | {"source", "target"}
@@ -902,7 +902,7 @@ def apply_replace_edge_identities(
     by_edge_id = {edge.edge_id: edge for edge in edges}
 
     unknown_ids = [
-        entry.edge_id() for entry in op.edges if entry.edge_id() not in by_edge_id
+        entry.edge_id for entry in op.edges if entry.edge_id not in by_edge_id
     ]
     unknown = sorted(str(edge_id) for edge_id in unknown_ids)
     if unknown:
@@ -913,19 +913,19 @@ def apply_replace_edge_identities(
         )
 
     for entry in op.edges:
-        edge = by_edge_id[entry.edge_id()]
+        edge = by_edge_id[entry.edge_id]
         for key in entry.identities:
             if not key:
                 raise OpRefusal(
-                    f"replace_edge_identities: edge {entry.edge_id()} declares an "
+                    f"replace_edge_identities: edge {entry.edge_id} declares an "
                     "empty uniqueness key",
                     check="invalid-op",
-                    subjects=(edge_subject(*entry.edge_id()),),
+                    subjects=(edge_subject(*entry.edge_id),),
                 )
         edge.identities = [list(key) for key in entry.identities]
         logger.debug(
             "replace_edge_identities: edge %s identities -> %s",
-            entry.edge_id(),
+            entry.edge_id,
             edge.identities,
         )
 

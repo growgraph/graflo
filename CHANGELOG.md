@@ -47,6 +47,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A filter over source records (`TableConnector.filters`, a view's `where`) names its operand
   `field` and refuses `property`; a vertex filter names it `property` and refuses `field`.
 - An RDF property node's IRI ends in `/property/<name>` instead of `/field/<name>`.
+- **Breaking:** migration operation types `*_VERTEX_FIELD*` / `*_EDGE_FIELD*` are
+  `*_VERTEX_PROPERTY*` / `*_EDGE_PROPERTY*`, their targets `vertex:<v>:property:<p>`; a plan
+  naming an old type is refused with the new one.
+- **Breaking:** schema comparison rows list `properties` (was `fields`), the changed aspect is
+  `properties`, and `CompareFocus.property_row_id` replaces `field_row_id`.
+- **Breaking:** the `fields` figure of `graflo plot` is `properties` (`plot_properties()`, files
+  `*.properties.*`); `--only fields` is refused with the new name.
+- **Breaking:** the JSON Schema's `$defs` carry the GSTL specification's names (`Resource`,
+  `TransformStep`, `EdgePattern`, `KeySelection`, …); each operation is named by its kind
+  (`RenameVertices`).
+- **Breaking:** a transform, a `call` and a merge derivation name their function in one member,
+  `function`: a built-in (`split_keep_part`, `normalized_key`, … — GSTL §11) or
+  `python:<module>.<name>`. `module` and `foo` are refused with the `function` to write;
+  `graflo rehash` translates stored commits. RDF drops `gf:transformModule`.
+- **Breaking:** the operations' `EdgeSelector` is `EdgeRef`, and its `edge_id` is a property; the
+  two `KeySelectionConfig` classes are one.
 
 ### Removed
 
@@ -65,6 +81,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `graflo json-schema` describes every operation as `$defs/Operation`, and every authoring spelling
   the normal-form rules accept as well as the normal form.
+- `graflo json-schema --normal` and `normal_json_schema()`: the schema of a manifest in normal form,
+  which refuses every short spelling and wants `type` on every step.
 - The provenance aspect adds `Activity` (`prov:Activity`: `activity_id`, `activity_kind`,
   `started_at`, `ended_at`) and `SourceRecord -wasGeneratedBy-> Activity` (`merge: replace`):
   the run that produced a record's current version. Every provenance lift now emits them.

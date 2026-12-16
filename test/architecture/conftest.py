@@ -108,8 +108,7 @@ def resource_concept():
         -   vertex: concept
         -   transform:
                 call:
-                    module: graflo.util.transform
-                    foo: split_keep_part
+                    function: split_keep_part
                     params:
                         sep: "/"
                         keep: -1
@@ -218,8 +217,7 @@ def action_node_transform():
     an = yaml.safe_load("""
         transform:
             call:
-                module: graflo.util.transform
-                foo: parse_date_ibes
+                function: python:graflo.util.transform.parse_date_ibes
                 input:
                 -   ANNDATS
                 -   ANNTIMS
@@ -336,8 +334,7 @@ def resource_openalex_authors():
     -   vertex: author
     -   transform:
             call:
-                module: graflo.util.transform
-                foo: split_keep_part
+                function: split_keep_part
                 params:
                     sep: "/"
                     keep: -1
@@ -350,8 +347,7 @@ def resource_openalex_authors():
         -   vertex: institution
         -   transform:
                 call:
-                    module: graflo.util.transform
-                    foo: split_keep_part
+                    function: split_keep_part
                     params:
                         sep: "/"
                         keep: -1

@@ -9,6 +9,7 @@ from typing import Any, ClassVar, Literal
 from pydantic import Field as PydanticField
 from pydantic import (
     SerializationInfo,
+    ValidationInfo,
     field_serializer,
     field_validator,
     model_validator,
@@ -74,7 +75,7 @@ class AddResourceTransformsOp(ConfigBaseModel):
     Steps may reference a registry transform via ``call.use`` (resolved
     against the manifest's existing ``ingestion_model.transforms`` union the
     op's own ``transforms``) or carry a fully inline ``call``
-    (``module`` + ``foo`` + ``params``), which cannot collide by name.
+    (``function`` + ``params``), which cannot collide by name.
     """
 
     op: Literal["add_resource_transforms"] = "add_resource_transforms"
@@ -107,7 +108,7 @@ class AddResourceTransformsOp(ConfigBaseModel):
 
     @field_validator("additions", mode="before")
     @classmethod
-    def _steps_as_transforms(cls, value: Any) -> Any:
+    def _steps_as_transforms(cls, value: Any, info: ValidationInfo) -> Any:
         if not isinstance(value, dict):
             return value
         out: dict[str, Any] = {}
@@ -117,7 +118,7 @@ class AddResourceTransformsOp(ConfigBaseModel):
                 continue
             typed = []
             for step in steps:
-                model = as_actor_step(step)
+                model = as_actor_step(step, info.context)
                 if not isinstance(model, TransformActorConfig):
                     raise ValueError(
                         f"add_resource_transforms: step for resource "

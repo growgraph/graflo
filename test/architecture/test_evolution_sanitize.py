@@ -222,8 +222,7 @@ def test_rename_vertex_fields_preserves_call_transform_without_rename():
             {
                 "type": "transform",
                 "call": {
-                    "module": "builtins",
-                    "foo": "str",
+                    "function": "python:builtins.str",
                     "input": ["id"],
                     "output": ["aux"],
                 },
@@ -425,8 +424,7 @@ def test_apply_sanitize_preserves_call_transform_without_rename():
             {
                 "type": "transform",
                 "call": {
-                    "module": "builtins",
-                    "foo": "str",
+                    "function": "python:builtins.str",
                     "input": ["id"],
                     "output": ["sink"],
                 },

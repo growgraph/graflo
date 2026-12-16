@@ -983,27 +983,21 @@ def _check_uncovered_producers(
 def _check_derivation_signatures(plan: IdentityPlan) -> None:
     """Refuse a derivation whose function cannot take its inputs and parameters.
 
-    The call is ``foo(*input, **params)``. One that cannot bind fails for
+    The call is ``function(*input, **params)``. One that cannot bind fails for
     every document at ingestion, the property is never derived, and every
     record falls through to a lower funnel branch or is dropped — with nothing
     at merge time to say so. Binding against the signature here turns that
     into a refusal naming the call.
     """
-    import importlib
     import inspect
+
+    from graflo.architecture.contract.ingestion.functions import resolve_function
 
     for branch in plan.derived:
         for resource in branch.sources:
             for spec in branch.specs_for(resource):
-                try:
-                    function = getattr(importlib.import_module(spec.module), spec.foo)
-                except (ImportError, AttributeError) as exc:
-                    raise _conflict(
-                        "derivation signature",
-                        f"resource {resource!r} derives {branch.name!r} with "
-                        f"{spec.module}.{spec.foo}, which cannot be imported ({exc})",
-                        "Name a function the module defines.",
-                    ) from exc
+                # The spec resolved its function when it was read.
+                function = resolve_function(spec.function)
                 try:
                     signature = inspect.signature(function)
                 except (TypeError, ValueError):
@@ -1014,8 +1008,8 @@ def _check_derivation_signatures(plan: IdentityPlan) -> None:
                     raise _conflict(
                         "derivation signature",
                         f"resource {resource!r} derives {branch.name!r} as "
-                        f"{spec.foo}(*{spec.input}, **{spec.params}), which "
-                        f"{spec.foo}{signature} cannot take ({exc})",
+                        f"{spec.function}(*{spec.input}, **{spec.params}), which "
+                        f"{spec.function}{signature} cannot take ({exc})",
                         "Give `input` one field per positional parameter — "
                         "`normalized_key` (the default) takes one, "
                         "`gated_normalized_key` a gate and a value. A key "
@@ -1249,16 +1243,14 @@ def identity_to_ops(
 
 def _call_step(
     *,
-    module: str,
-    foo: str,
+    function: str,
     params: dict[str, Any],
     output: str,
     input_fields: list[str],
     when: dict[str, Any] | None = None,
 ) -> TransformActorConfig:
     call: dict[str, Any] = {
-        "module": module,
-        "foo": foo,
+        "function": function,
         "params": params,
         "output": [output],
         "input": list(input_fields),
@@ -1299,8 +1291,7 @@ def _branch_steps(
     for spec, guard in zip(specs, guards, strict=True):
         steps.append(
             _call_step(
-                module=spec.module,
-                foo=spec.foo,
+                function=spec.function,
                 params=dict(spec.params),
                 output=branch.name,
                 input_fields=list(spec.input),

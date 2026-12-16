@@ -148,8 +148,7 @@ OP_PAYLOADS: dict[str, dict] = {
                 {
                     "transform": {
                         "call": {
-                            "module": "graflo.util.transform",
-                            "foo": "tagged_key",
+                            "function": "tagged_key",
                             "params": {"tag": "a"},
                             "input": ["party_id"],
                             "output": ["own_ref"],

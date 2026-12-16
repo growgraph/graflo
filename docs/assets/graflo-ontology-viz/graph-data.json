@@ -1412,10 +1412,6 @@
                     "range": "string"
                 },
                 {
-                    "label": "transformModule",
-                    "range": "string"
-                },
-                {
                     "label": "transformOutput",
                     "range": "string"
                 },

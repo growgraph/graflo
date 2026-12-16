@@ -4,7 +4,7 @@
 Each vector is an input document with the canonical rendering (spec §6.4) of
 its payload and that payload's content hash (§6.5): the operation payload
 (§8.1) of an operation, the payload a manifest hash digests (§6.6) of a
-manifest. A failure here means a canonical form changed: change the
+manifest. A function vector is a call of a built-in (§11) and its result. A failure here means a canonical form changed: change the
 specification with it, regenerate the vectors there, then copy them here.
 """
 
@@ -19,7 +19,11 @@ import pytest
 from jsonschema.protocols import Validator
 from pydantic import TypeAdapter
 
-from graflo.architecture.contract.json_schema import manifest_json_schema
+from graflo.architecture.contract.ingestion.functions import BUILTINS
+from graflo.architecture.contract.json_schema import (
+    manifest_json_schema,
+    normal_json_schema,
+)
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution.canonicalize import (
     CANON_VERSION,
@@ -37,8 +41,16 @@ FILES = {
 VECTORS = [
     pytest.param(document["subject"], vector, id=vector["id"])
     for document in FILES.values()
+    if document["subject"] != "function"
     for vector in document["vectors"]
 ]
+FUNCTION_VECTORS = [
+    vector
+    for document in FILES.values()
+    if document["subject"] == "function"
+    for vector in document["vectors"]
+]
+CALLS = [pytest.param(vector, id=vector["id"]) for vector in FUNCTION_VECTORS]
 OPERATIONS = [
     vector
     for document in FILES.values()
@@ -68,9 +80,33 @@ def validators() -> dict[str, Validator]:
     }
 
 
+@pytest.fixture(scope="module")
+def normal_validators() -> dict[str, Validator]:
+    schema = normal_json_schema()
+    operation = {
+        "$schema": schema["$schema"],
+        "$defs": schema["$defs"],
+        "$ref": "#/$defs/Operation",
+    }
+    return {
+        "manifest": jsonschema.Draft202012Validator(schema),
+        "operation": jsonschema.Draft202012Validator(operation),
+    }
+
+
+def _with_metadata(subject: str, document: dict[str, Any]) -> dict[str, Any]:
+    """A manifest hash payload leaves the metadata out; the schema requires it."""
+    if subject == "manifest":
+        document.setdefault("metadata", {"name": "m"})
+        if "schema" in document:
+            document["schema"].setdefault("metadata", {"name": "m"})
+    return document
+
+
 def test_vectors_are_for_this_canonical_version() -> None:
     assert {document["canon"] for document in FILES.values()} == {CANON_VERSION}
     assert {document["subject"] for document in FILES.values()} == {
+        "function",
         "manifest",
         "operation",
     }
@@ -116,3 +152,37 @@ def test_the_schema_refuses_an_undeclared_member(
     operation = validators["operation"]
     assert not operation.is_valid({"op": "remove_vertices", "names": ["a"], "x": 1})
     assert not operation.is_valid({"op": "no_such_kind"})
+
+
+@pytest.mark.parametrize(("subject", "vector"), VECTORS)
+def test_the_normal_schema_accepts_the_canonical_form(
+    subject: str, vector: dict[str, Any], normal_validators: dict[str, Validator]
+) -> None:
+    document = _with_metadata(subject, json.loads(vector["canonical"]))
+    errors = [e.message for e in normal_validators[subject].iter_errors(document)]
+    assert errors == []
+
+
+@pytest.mark.parametrize(
+    ("subject", "vector"),
+    [p for p in VECTORS if str(p.id).startswith("rule/S")],
+)
+def test_the_normal_schema_refuses_a_sugar_spelling(
+    subject: str, vector: dict[str, Any], normal_validators: dict[str, Validator]
+) -> None:
+    assert not normal_validators[subject].is_valid(vector["input"])
+
+
+def test_every_built_in_has_a_vector() -> None:
+    assert {v["input"]["function"] for v in FUNCTION_VECTORS} == set(BUILTINS)
+
+
+@pytest.mark.parametrize("vector", CALLS)
+def test_graflo_reproduces_the_call(vector: dict[str, Any]) -> None:
+    call = vector["input"]
+    function = BUILTINS[call["function"]]
+    if vector.get("fails"):
+        with pytest.raises(Exception):  # any failure fails the call (§11.2)
+            function(*call["args"], **call.get("params", {}))
+    else:
+        assert function(*call["args"], **call.get("params", {})) == vector["result"]

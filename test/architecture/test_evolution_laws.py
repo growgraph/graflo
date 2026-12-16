@@ -149,8 +149,7 @@ IRI_POOL = ["https://example.org/a", "https://example.org/b"]
 #: The one registry transform; a step references it by name.
 TAG = {
     "name": "tag",
-    "module": "graflo.util.transform",
-    "foo": "tagged_key",
+    "function": "tagged_key",
     "params": {"tag": "a"},
     "input": ["id"],
     "output": ["name"],

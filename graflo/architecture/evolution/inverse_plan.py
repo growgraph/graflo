@@ -53,8 +53,8 @@ from .ops import (
     AddEdgePropertiesOp,
     AddInverseEdgesOp,
     DeclareEdgeInversesOp,
+    EdgeRef,
     EdgeRetargetEntry,
-    EdgeSelector,
     ManifestOp,
     MergeEdgesOp,
     RemoveEdgesOp,
@@ -145,9 +145,9 @@ def _summary(op: ManifestOp) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _selectors(edge_ids: Iterable[EdgeId]) -> list[EdgeSelector]:
+def _selectors(edge_ids: Iterable[EdgeId]) -> list[EdgeRef]:
     return [
-        EdgeSelector(source=source, target=target, relation=relation)
+        EdgeRef(source=source, target=target, relation=relation)
         for source, target, relation in edge_ids
     ]
 

@@ -31,7 +31,7 @@ works offline and loads nothing from the network. `--only` draws only the
 figures you name; it is repeatable:
 
 ```bash
-graflo plot manifest.yaml -o figures/ --only vertices --only fields
+graflo plot manifest.yaml -o figures/ --only vertices --only properties
 ```
 
 Each file is named `<schema>-v<version>.<figure>[.<part>].<ext>`, so
@@ -85,16 +85,16 @@ The figure is drawn only for a schema that declares `subclass_of`, and always
 with the `twopi` engine. `--only hierarchy` on a schema without one stops with
 an error; `--only vertices --engine twopi` draws its types in rings instead.
 
-### What identifies each type? (`fields`)
+### What identifies each type? (`properties`)
 
 Each vertex type with its properties. The **identity**, the properties that make two
 records the same vertex, sits in the grey *identity* box as orange square boxes;
 every other property is a rounded box:
 
-![instrument with identity sid and fields isin and name; issuer with identity iid and fields lei and name](../assets/plot/fields.svg)
+![instrument with identity sid and properties isin and name; issuer with identity iid and properties lei and name](../assets/plot/properties.svg)
 
-A schema with more than 400 vertex types and fields is drawn one file per vertex
-type, `fields.<vertex>`, since one picture that size would be unreadable.
+A schema with more than 400 vertex types and properties is drawn one file per vertex
+type, `properties.<vertex>`, since one picture that size would be unreadable.
 
 ### Which resource writes which type? (`sources`, `sources_detailed`)
 
@@ -197,7 +197,7 @@ graflo plot manifest.yaml -o figures/ --only vertices --unflatten
 
 `--unflatten` applies to `vertices`, `relations`, `resources`, `sources` and
 `sources_detailed`, and only with the default `dot` engine, since the other
-engines draw no ranks. The `fields` figure stacks the fields of a type with
+engines draw no ranks. The `properties` figure stacks the properties of a type with
 many of them without it.
 
 ## What if a figure is too large to draw?
@@ -207,16 +207,16 @@ proportion to how deep the graph is. A very large schema can need more than the
 WebAssembly stack allows. The command then reports the figure:
 
 ```text
-figure fields not drawn: Graphviz ran out of stack laying out a graph of …
-Error: not drawn: fields. Leave a figure out with --only, …
+figure properties not drawn: Graphviz ran out of stack laying out a graph of …
+Error: not drawn: properties. Leave a figure out with --only, …
 ```
 
 It still draws the other figures and exits with status 1. To get the figure
 anyway, write its DOT source and lay it out with a native Graphviz:
 
 ```bash
-graflo plot manifest.yaml -o figures/ --only fields --output-format dot
-dot -Tsvg figures/<schema>-v<version>.fields.dot -o fields.svg
+graflo plot manifest.yaml -o figures/ --only properties --output-format dot
+dot -Tsvg figures/<schema>-v<version>.properties.dot -o properties.svg
 ```
 
 ## What to read next

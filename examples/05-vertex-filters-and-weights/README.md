@@ -84,18 +84,17 @@ Two named transforms, in the `ingestion_model` block:
 ```yaml
 transforms:
 -   name: round_metric
-    module: graflo.util.transform
-    foo: round_str
+    function: python:graflo.util.transform.round_str
     params: {ndigits: 3}
     dress: {key: name, value: value}
 -   name: int_metric
-    module: builtins
-    foo: int
+    function: python:builtins.int
     dress: {key: name, value: value}
 ```
 
-`module` and `foo` name the Python function to call: `round_str` from
-`graflo.util.transform` rounds a price, `int` from `builtins` reads a volume.
+`function` names the function to call. These two are Python callables, written
+`python:<module>.<name>`: `round_str` from `graflo.util.transform` rounds a
+price, `int` from `builtins` reads a volume.
 `dress` packs the result with the column it came from: the column name goes
 into `name` and the result into `value`. From a row with `Open` of
 `369.010009765625`, `round_metric` makes `{name: Open, value: 369.01}`, which
@@ -115,8 +114,7 @@ pipeline:
         call: {use: int_metric, input: [Volume]}
 -   transform:
         call:
-            module: graflo.util.transform
-            foo: parse_date_yahoo
+            function: python:graflo.util.transform.parse_date_yahoo
             input: [Date]
             output: [date]
 -   vertex: ticker

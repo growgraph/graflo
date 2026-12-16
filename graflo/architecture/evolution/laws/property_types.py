@@ -36,7 +36,7 @@ def _change_property_types_writes(
         }
     for entry in op.per_edge:
         slots |= {
-            (*edge_property_slot(*entry.edge_id()), str(name), "type")
+            (*edge_property_slot(*entry.edge_id), str(name), "type")
             for name in entry.properties
         }
     return slots
@@ -150,20 +150,20 @@ def apply_change_property_types(
                 )
         on_edge = {edge.edge_id: {f.name for f in edge.properties} for edge in edges}
         for entry in op.per_edge:
-            if entry.edge_id() not in on_edge:
+            if entry.edge_id not in on_edge:
                 raise OpRefusal(
-                    f"change_property_types: unknown edge: {entry.edge_id()}",
+                    f"change_property_types: unknown edge: {entry.edge_id}",
                     check="unknown-edge",
-                    subjects=(edge_subject(*entry.edge_id()),),
+                    subjects=(edge_subject(*entry.edge_id),),
                 )
-            missing = sorted(set(entry.properties) - on_edge[entry.edge_id()])
+            missing = sorted(set(entry.properties) - on_edge[entry.edge_id])
             if missing:
                 raise OpRefusal(
-                    f"change_property_types: edge {entry.edge_id()} does not declare "
+                    f"change_property_types: edge {entry.edge_id} does not declare "
                     f"{missing}",
                     check="unknown-property",
                     subjects=names(
-                        prop_subject(edge_subject(*entry.edge_id()), name)
+                        prop_subject(edge_subject(*entry.edge_id), name)
                         for name in missing
                     ),
                 )

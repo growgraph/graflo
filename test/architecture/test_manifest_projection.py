@@ -7,7 +7,7 @@ import pytest
 from graflo.architecture.contract.ingestion.steps import EdgeActorConfig
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import (
-    EdgeSelector,
+    EdgeRef,
     ProjectManifestOp,
     apply_evolution,
 )
@@ -113,7 +113,7 @@ def test_project_keep_edges_by_triple() -> None:
             ProjectManifestOp(
                 keep_vertices=["person", "company"],
                 keep_edges=[
-                    EdgeSelector(source="person", target="company", relation="works_at")
+                    EdgeRef(source="person", target="company", relation="works_at")
                 ],
             )
         ],
@@ -175,7 +175,7 @@ def test_project_same_relation_different_dyads() -> None:
         [
             ProjectManifestOp(
                 keep_edges=[
-                    EdgeSelector(source="person", target="company", relation="works_at")
+                    EdgeRef(source="person", target="company", relation="works_at")
                 ]
             )
         ],
@@ -212,9 +212,7 @@ def test_project_strict_unknown_edge_raises() -> None:
             manifest,
             [
                 ProjectManifestOp(
-                    keep_edges=[
-                        EdgeSelector(source="a", target="b", relation="missing")
-                    ]
+                    keep_edges=[EdgeRef(source="a", target="b", relation="missing")]
                 )
             ],
             bump_version=False,
@@ -394,8 +392,8 @@ def test_project_depth_is_bounded_by_keep_edges() -> None:
             keep_vertices=["hub"],
             depth=2,
             keep_edges=[
-                EdgeSelector(source="hub", target="right", relation="hr"),
-                EdgeSelector(source="right", target="far", relation="rf"),
+                EdgeRef(source="hub", target="right", relation="hr"),
+                EdgeRef(source="right", target="far", relation="rf"),
             ],
         )
     )
@@ -425,7 +423,7 @@ def test_project_depth_ignores_unknown_seeds_when_not_strict() -> None:
 def test_project_depth_requires_keep_vertices() -> None:
     with pytest.raises(ValueError, match="depth > 0 requires keep_vertices"):
         ProjectManifestOp(
-            keep_edges=[EdgeSelector(source="hub", target="left", relation="hl")],
+            keep_edges=[EdgeRef(source="hub", target="left", relation="hl")],
             depth=1,
         )
 

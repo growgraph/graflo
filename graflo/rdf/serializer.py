@@ -637,8 +637,7 @@ class ManifestRdfSerializer:
     ) -> None:
         graph.add((transform_uri, RDF.type, ns.ProtoTransform))
         add_literal(graph, transform_uri, ns.name, transform.name)
-        add_literal(graph, transform_uri, ns.transformModule, transform.module)
-        add_literal(graph, transform_uri, ns.transformFunction, transform.foo)
+        add_literal(graph, transform_uri, ns.transformFunction, transform.function)
 
         for item in transform.input:
             add_literal(graph, transform_uri, ns.transformInput, item)

@@ -220,6 +220,7 @@ class EdgeIdentitiesEntry(ConfigBaseModel):
         ),
     )
 
+    @property
     def edge_id(self) -> tuple[str, str, str | None]:
         return self.source, self.target, self.relation
 
@@ -241,7 +242,7 @@ class ReplaceEdgeIdentitiesOp(ConfigBaseModel):
 
     @model_validator(mode="after")
     def _validate_unique_selectors(self) -> ReplaceEdgeIdentitiesOp:
-        edge_ids = [entry.edge_id() for entry in self.edges]
+        edge_ids = [entry.edge_id for entry in self.edges]
         if len(edge_ids) != len(set(edge_ids)):
             raise ValueError(
                 "replace_edge_identities entries must be unique by "

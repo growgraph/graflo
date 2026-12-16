@@ -108,12 +108,12 @@ def _match_key() -> DerivedKey:
         sources={
             "r_a": DerivationSpec(
                 input=["secondary_key", "shared_raw"],
-                foo="gated_normalized_key",
+                function="gated_normalized_key",
                 params={"prefix": "abc_", "strip_prefix": "ABC-"},
             ),
             "r_b": DerivationSpec(
                 input=["org_id", "shared_raw"],
-                foo="gated_normalized_key",
+                function="gated_normalized_key",
                 params={"prefix": "", "strip_prefix": "ABC-"},
             ),
         },
@@ -206,7 +206,9 @@ class TestModel:
             derive={
                 "match_key": {
                     "r_a": {"input": ["shared_raw"]},
-                    "r_b": {"Org": {"input": ["org_id"], "foo": "affix_gated_key"}},
+                    "r_b": {
+                        "Org": {"input": ["org_id"], "function": "affix_gated_key"}
+                    },
                 },
             },
             derive_at={"r_a": []},
@@ -219,7 +221,7 @@ class TestModel:
         ]
         (derived,) = equivalence.derivations()
         assert derived.members_for("r_b") == ["Org"]
-        assert derived.specs_for("r_a")[0].foo == "normalized_key"
+        assert derived.specs_for("r_a")[0].function == "normalized_key"
 
         reloaded = VertexEquivalence.model_validate(equivalence.to_dict())
         assert reloaded == equivalence
@@ -569,10 +571,10 @@ def _routed_match_key() -> DerivedKey:
         name="match_key",
         sources={
             "r_view": DerivationSpec(
-                input=["secondary_key", "company_ref"], foo="gated_normalized_key"
+                input=["secondary_key", "company_ref"], function="gated_normalized_key"
             ),
             "r_b": DerivationSpec(
-                input=["org_id", "shared_raw"], foo="gated_normalized_key"
+                input=["org_id", "shared_raw"], function="gated_normalized_key"
             ),
         },
     )
@@ -709,7 +711,7 @@ class TestSpecLowering:
         )
 
         assert [c.output for c in calls] == [["match_key"]]
-        assert [c.foo for c in calls] == ["gated_normalized_key"]
+        assert [c.function for c in calls] == ["gated_normalized_key"]
         assert all(c.strategy is None for c in calls)
 
     def test_an_affix_gated_spec_lowers_to_a_single_input_call(self) -> None:
@@ -720,12 +722,12 @@ class TestSpecLowering:
                 sources={
                     "r_view": DerivationSpec(
                         input=["firm_ref"],
-                        foo="affix_gated_key",
+                        function="affix_gated_key",
                         params={"prefix": "ABC-"},
                     ),
                     "r_b": DerivationSpec(
                         input=["shared_raw"],
-                        foo="affix_gated_key",
+                        function="affix_gated_key",
                         params={"prefix": "ABC-"},
                     ),
                 },
@@ -734,7 +736,7 @@ class TestSpecLowering:
         calls = self._calls(
             identity_to_ops(plan, manifest=_routed_manifest()), "r_view"
         )
-        marker = [c for c in calls if c.foo == "affix_gated_key"]
+        marker = [c for c in calls if c.function == "affix_gated_key"]
 
         assert [c.input for c in marker] == [["firm_ref"]]
         assert marker[0].params == {"prefix": "ABC-"}
@@ -1121,7 +1123,7 @@ _CLUSTER = {"left": {"Company", "Shop"}, "right": {"Org"}}
 
 def _member_spec(prefix: str) -> DerivationSpec:
     return DerivationSpec(
-        input=["secondary_key"], foo="affix_gated_key", params={"prefix": prefix}
+        input=["secondary_key"], function="affix_gated_key", params={"prefix": prefix}
     )
 
 
@@ -1132,7 +1134,7 @@ def _member_match_key_with(r_view: dict[str, DerivationSpec]) -> DerivedKey:
             "r_view": r_view,
             "r_b": DerivationSpec(
                 input=["shared_raw"],
-                foo="affix_gated_key",
+                function="affix_gated_key",
                 params={"prefix": ""},
             ),
         },
@@ -1202,7 +1204,7 @@ class TestMemberKeyedLowering:
         ]
         assert [_call(s).params["prefix"] for s in match] == ["abc_", "def_"]
         assert [_call(s).input for s in match] == [["secondary_key"]] * 2
-        assert not any(_call(s).foo == "coalesce_fields" for s in steps)
+        assert not any(_call(s).function == "coalesce_fields" for s in steps)
 
     def test_an_unkeyed_resource_is_lowered_as_before(self) -> None:
         steps = self._calls(_member_ops(), "r_b")
@@ -1268,7 +1270,9 @@ class TestMemberKeyedValidation:
                 name="match_key",
                 sources={
                     "r_view": {"Company": _member_spec("abc_")},
-                    "r_b": DerivationSpec(input=["shared_raw"], foo="affix_gated_key"),
+                    "r_b": DerivationSpec(
+                        input=["shared_raw"], function="affix_gated_key"
+                    ),
                 },
             ),
         )

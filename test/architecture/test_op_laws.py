@@ -136,8 +136,7 @@ WIRED_ROWS = {
 }
 TAG = {
     "name": "tag",
-    "module": "graflo.util.transform",
-    "foo": "tagged_key",
+    "function": "tagged_key",
     "params": {"tag": "a"},
     "input": ["id"],
     "output": ["name"],

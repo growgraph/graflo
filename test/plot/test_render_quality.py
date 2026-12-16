@@ -90,7 +90,7 @@ def _dot_sources(out: Path) -> dict[str, str]:
         output_format="dot",
     )
     plotter.plot_vertices()
-    plotter.plot_fields()
+    plotter.plot_properties()
     plotter.plot_resources()
     plotter.plot_sources()
 

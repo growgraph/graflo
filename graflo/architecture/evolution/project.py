@@ -23,14 +23,14 @@ from graflo.architecture.schema.inverse_realization import (
 )
 from graflo.architecture.schema.projection import SubschemaSelection, select_induced
 
-from .ops import EdgeSelector, ProjectManifestOp
+from .ops import EdgeRef, ProjectManifestOp
 from .refusal_subjects import edges, names
 
 
 def _selector_edge_ids(
-    selectors: list[EdgeSelector],
+    selectors: list[EdgeRef],
 ) -> set[tuple[str, str, str | None]]:
-    return {selector.edge_id() for selector in selectors}
+    return {selector.edge_id for selector in selectors}
 
 
 def _validate_strict(manifest: GraphManifest, op: ProjectManifestOp) -> None:

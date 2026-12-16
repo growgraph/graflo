@@ -371,7 +371,7 @@ class TestAdditiveInversesUndoOnlyWhatWasAdded:
             manifest=manifest,
         )
         assert inverse.removals == {}
-        assert [(e.edge_id(), e.properties) for e in inverse.per_edge] == [
+        assert [(e.edge_id, e.properties) for e in inverse.per_edge] == [
             (("party", "order", "places"), ["channel"])
         ]
 
@@ -393,9 +393,7 @@ class TestAdditiveInversesUndoOnlyWhatWasAdded:
             manifest=manifest,
         )
         assert inverse.additions == {}
-        assert [e.edge_id() for e in inverse.per_edge] == [
-            ("order", "invoice", "places")
-        ]
+        assert [e.edge_id for e in inverse.per_edge] == [("order", "invoice", "places")]
 
     def test_a_per_edge_rename_inverts_per_edge(self) -> None:
         manifest = _manifest(
@@ -450,7 +448,7 @@ class TestAdditiveInversesUndoOnlyWhatWasAdded:
             }
         )
         assert inverse.relations == []
-        assert [s.edge_id() for s in inverse.edges] == [("order", "invoice", "places")]
+        assert [s.edge_id for s in inverse.edges] == [("order", "invoice", "places")]
 
     def test_add_inverse_edges_removes_only_the_created_edges(self) -> None:
         """A pre-existing edge under the inverse relation must survive the inverse."""
@@ -464,7 +462,7 @@ class TestAdditiveInversesUndoOnlyWhatWasAdded:
             {"op": "add_inverse_edges", "relations": ["places"]},
             manifest=manifest,
         )
-        assert [s.edge_id() for s in inverse.edges] == [("order", "party", "placed_by")]
+        assert [s.edge_id for s in inverse.edges] == [("order", "party", "placed_by")]
 
     def test_a_forward_op_that_changed_nothing_needs_no_inverse(self) -> None:
         op = op_from_dict(
@@ -525,7 +523,7 @@ class TestAnInverseIsExactOrAbsent:
         )
 
         assert inverse.additions == {}
-        assert [e.edge_id() for e in inverse.per_edge] == [("party", "order", "places")]
+        assert [e.edge_id for e in inverse.per_edge] == [("party", "order", "places")]
 
     def test_a_rename_onto_a_name_already_taken_has_no_inverse(self) -> None:
         """Two fields became one; renaming back cannot make them two again."""

@@ -703,13 +703,10 @@ gf:stepPayload a owl:DatatypeProperty ;
     rdfs:range xsd:string ;
     rdfs:comment "JSON-encoded pipeline step dict for lossless round-trip." .
 
-gf:transformModule a owl:DatatypeProperty ;
-    rdfs:domain gf:ProtoTransform ;
-    rdfs:range xsd:string .
-
 gf:transformFunction a owl:DatatypeProperty ;
     rdfs:domain gf:ProtoTransform ;
-    rdfs:range xsd:string .
+    rdfs:range xsd:string ;
+    rdfs:comment "The function a transform runs: a built-in name or python:<module>.<name>." .
 
 gf:transformInput a owl:DatatypeProperty ;
     rdfs:domain gf:ProtoTransform ;

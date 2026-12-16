@@ -103,11 +103,10 @@
                         {
                             "call": {
                                 "dress": null,
-                                "foo": null,
+                                "function": null,
                                 "input": null,
                                 "input_groups": null,
                                 "keys": null,
-                                "module": null,
                                 "output": null,
                                 "output_groups": null,
                                 "params": {},

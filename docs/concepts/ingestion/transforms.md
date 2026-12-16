@@ -22,22 +22,21 @@ resources:
 ```
 
 Every transform step holds exactly one of two keys: `rename`, a map of old
-field names to new ones, or `call`, a Python function to run on chosen fields.
+field names to new ones, or `call`, a function to run on chosen fields.
 
 ```yaml
 -   transform:
         call:
-            module: builtins
-            foo: int
-            input: [reading]
-            output: [reading_int]
+            function: split_keep_part
+            params: {keep: -1}
+            input: [url]
+            output: [short_id]
 ```
 
-- `module`: the Python module that holds the function. It must be importable
-  where the ingest runs.
-- `foo`: the name of the function in `module`, such as `int` or
-  `split_keep_part`; the key is literally `foo`. It is a plain name, not a
-  dotted path.
+- `function`: the function to run. A bare name is a
+  [built-in](#built-in-functions), the same in every GSTL implementation.
+  `python:<module>.<name>` is any Python callable, such as
+  `python:builtins.int`; its module must be importable where the ingest runs.
 - `input`: the fields whose values are passed to the function, in order, as
   positional arguments. One name may be written without the list.
 - `output`: the fields that receive the result. A single value goes into the
@@ -83,8 +82,7 @@ to `id`:
 ingestion_model:
     transforms:
     -   name: short_id
-        module: graflo.util.transform
-        foo: split_keep_part
+        function: split_keep_part
         params: {sep: "/", keep: -1}
         input: [id]
         output: [id]
@@ -97,8 +95,8 @@ ingestion_model:
 ```
 
 A named transform takes the keys of `call` except `use` and `strategy`, plus
-its `name`. A step that uses it may set any key of `call` except `module` and
-`foo`; each key it sets replaces the named transform's value as a whole, so
+its `name`. A step that uses it may set any key of `call` except `function`;
+each key it sets replaces the named transform's value as a whole, so
 `params` on the step replace the named `params` rather than add to them. Put
 the shared parts on the named transform and vary the rest per step:
 
@@ -106,8 +104,7 @@ the shared parts on the named transform and vary the rest per step:
 ingestion_model:
     transforms:
     -   name: round_metric
-        module: graflo.util.transform
-        foo: round_str
+        function: python:graflo.util.transform.round_str
         params: {ndigits: 3}
         dress: {key: name, value: value}
     resources:
@@ -142,8 +139,7 @@ be present, or the record fails.
 ```yaml
 -   transform:
         call:
-            module: graflo.util.transform
-            foo: parse_date_ibes
+            function: python:graflo.util.transform.parse_date_ibes
             input: [ANNDATS, ANNTIMS]
             output: [datetime_announce]
 ```
@@ -162,8 +158,7 @@ turn into one vertex each.
 ```yaml
 -   transform:
         call:
-            module: graflo.util.transform
-            foo: round_str
+            function: python:graflo.util.transform.round_str
             input: [Open]
             params: {ndigits: 3}
             dress: {key: name, value: value}
@@ -195,8 +190,7 @@ does not match `"1"`.
 -   transform:
         when: {field: kind, in: [sensor]}
         call:
-            module: graflo.util.transform
-            foo: remove_prefix
+            function: remove_prefix
             input: [device_tag]
             output: [serial]
             params: {prefix: "SN-"}
@@ -216,8 +210,7 @@ decides, a function that returns `null` is enough. A record without the
 ```yaml
 -   transform:
         call:
-            module: builtins
-            foo: int
+            function: python:builtins.int
             input: [x, y]
             strategy: each
 ```
@@ -233,8 +226,7 @@ A grouped call runs the same function once per group of fields:
 ```yaml
 -   transform:
         call:
-            module: operator
-            foo: add
+            function: python:operator.add
             input_groups:
             -   [first_shift, second_shift]
             -   [first_idle, second_idle]
@@ -258,8 +250,7 @@ Use groups for one function over different sets of arguments, and
 ```yaml
 -   transform:
         call:
-            module: graflo.util.transform
-            foo: coalesce_fields
+            function: coalesce_fields
             strategy: all
             params: {fields: [serial, serial_no]}
             output: [serial_number]
@@ -277,8 +268,7 @@ field name:
 ```yaml
 -   transform:
         call:
-            module: graflo.util.transform
-            foo: camel_to_snake
+            function: camel_to_snake
             target: keys
             keys: {mode: all}
 ```
@@ -289,8 +279,7 @@ field name:
 ```yaml
 -   transform:
         call:
-            module: graflo.util.transform
-            foo: remove_prefix
+            function: remove_prefix
             params: {prefix: "raw_"}
             target: keys
             keys: {mode: include, names: [raw_serial, raw_model]}
@@ -304,23 +293,30 @@ resources only write `use`: a step with `use` takes the target of the named
 transform unless it sets its own, while a step without `use` works on values
 unless it says `target: keys`.
 
-## Functions shipped with GraFlo
+## Built-in functions
 
-`graflo.util.transform` holds functions for common cases. Any other function
-works the same way: name its module and its name.
+The GSTL specification defines these functions (§11), so a manifest that uses
+only them runs the same in any implementation. Name them bare:
+`function: normalized_key`.
 
 | Function | Does |
 |---|---|
 | `split_keep_part(s, sep="/", keep=-1)` | split on `sep` and keep one part, or several parts joined by `sep` (`keep: [-2, -1]`) |
 | `remove_prefix(s, prefix)`, `remove_suffix(s, suffix)` | strip a prefix or suffix when present |
 | `camel_to_snake(s)`, `snake_to_camel(s, upper_first=False)` | convert naming styles; usual with `target: keys` |
-| `round_str(x, ndigits=...)` | read a number from a string and round it |
-| `try_int(x)` | convert to `int`, and keep the value when that fails |
-| `parse_date_yahoo(date0)`, `parse_date_ibes(date0, time0)` | turn two vendor date formats into ISO 8601 strings |
 | `normalized_key(value, strip_prefix=None, casefold=True, strip_chars=None)` | trim, strip a prefix and casefold a key, so two sources spell it alike |
+| `gated_normalized_key(gate, value, prefix="", ...)` | `normalized_key`, only when `gate` starts with `prefix`; `null` otherwise |
 | `affix_gated_key(value, prefix="", suffix="", casefold=True, strip_chars=None)` | strip a marker prefix and suffix, or return `null` when the value lacks either |
 | `tagged_key(value, tag, sep=":")` | prefix a key with a tag, so keys from different sources cannot collide |
+| `normalize_label(value)` | NFKC, casefold, punctuation read as spaces: `" PUMP-x1! "` gives `"pump x1"` |
 | `coalesce_fields(doc, fields)` | the first non-empty value among `fields`; use with `strategy: all` |
+
+`graflo.util.transform` holds more functions, reached as Python references
+(`python:graflo.util.transform.round_str`): `round_str(x, ndigits=...)` reads a
+number from a string and rounds it, `try_int(x)` converts to `int` and keeps the
+value when that fails, and `parse_date_yahoo(date0)` and
+`parse_date_ibes(date0, time0)` turn two vendor date formats into ISO 8601
+strings.
 
 ## Rules
 
@@ -329,8 +325,11 @@ GraFlo checks these when the manifest is loaded or initialized
 read.
 
 - A step holds exactly one of `rename` and `call`.
-- A `call` names `use`, or both `module` and `foo`, or `dress` with `input`.
-- `module` must import and `foo` must exist in it.
+- A `call` names `use`, or `function`, or `dress` with `input`.
+- A bare `function` is a built-in. A `python:` one imports, is callable, and is
+  no built-in (write `normalized_key`, not
+  `python:graflo.util.transform.normalized_key`).
+- `module` and `foo` are refused, with the `function` to write.
 - `input` and `input_groups` are exclusive. `output_groups` requires
   `input_groups` and the same number of groups. With `input_groups`, `output`
   has one name per group, and `output` and `output_groups` are exclusive.

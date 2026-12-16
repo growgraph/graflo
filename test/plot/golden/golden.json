@@ -7,7 +7,7 @@
         "pypdfium2": "5.15.2"
     },
     "figures": [
-        "family.fields",
+        "family.properties",
         "family.resources.family",
         "family.sources",
         "family.vertices",

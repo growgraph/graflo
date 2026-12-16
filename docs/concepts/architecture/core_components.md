@@ -439,16 +439,15 @@ Payload and selection:
 ### The `transform` step
 
 A transform renames fields or computes new ones before a `vertex` or `edge`
-step reads them. `rename` maps field names; `call` runs a Python function,
-named by `module` and `foo`, on chosen fields.
+step reads them. `rename` maps field names; `call` runs a function, a
+built-in or a Python callable named by `function`, on chosen fields.
 
 ```yaml
 -   transform:
         rename: {wo_id: id}
 -   transform:
         call:
-            module: builtins
-            foo: int
+            function: python:builtins.int
             input: [quantity]
 ```
 

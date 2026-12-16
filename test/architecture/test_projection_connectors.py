@@ -274,8 +274,7 @@ def test_a_transform_writing_other_fields_does_not_hide_the_router() -> None:
         pytest.param(
             {
                 "call": {
-                    "module": "graflo.util.transform",
-                    "foo": "snake_to_camel",
+                    "function": "snake_to_camel",
                     "target": "keys",
                 }
             },

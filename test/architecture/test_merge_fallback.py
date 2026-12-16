@@ -272,8 +272,7 @@ class TestChaining:
                                 {
                                     "transform": {
                                         "call": {
-                                            "module": "graflo.util.transform",
-                                            "foo": "tagged_key",
+                                            "function": "tagged_key",
                                             "params": {"tag": "a", "sep": ":"},
                                             "input": ["ref"],
                                             "output": ["local_key"],

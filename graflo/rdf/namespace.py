@@ -182,7 +182,6 @@ connProxy = GF.connProxy
 actorType = GF.actorType
 stepIndex = GF.stepIndex
 stepPayload = GF.stepPayload
-transformModule = GF.transformModule
 transformFunction = GF.transformFunction
 transformInput = GF.transformInput
 transformOutput = GF.transformOutput

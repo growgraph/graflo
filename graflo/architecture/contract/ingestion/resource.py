@@ -10,6 +10,7 @@ from typing import Any, ClassVar
 from pydantic import Field as PydanticField
 from pydantic import (
     SerializationInfo,
+    ValidationInfo,
     field_serializer,
     field_validator,
     model_validator,
@@ -460,10 +461,10 @@ class ResourceConfig(ConfigBaseModel):
 
     @field_validator("pipeline", mode="before")
     @classmethod
-    def _steps_as_models(cls, value: Any) -> Any:
+    def _steps_as_models(cls, value: Any, info: ValidationInfo) -> Any:
         if not isinstance(value, list):
             return value
-        return [as_actor_step(step) for step in value]
+        return [as_actor_step(step, info.context) for step in value]
 
     @field_serializer("pipeline", mode="plain")
     def _dump_steps_as_shorthand(

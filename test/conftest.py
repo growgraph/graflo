@@ -286,8 +286,7 @@ def resource_openalex_works():
     -   vertex: work
     -   transform:
             call:
-                module: graflo.util.transform
-                foo: split_keep_part
+                function: split_keep_part
                 params:
                     sep: "/"
                     keep: -1
@@ -297,8 +296,7 @@ def resource_openalex_works():
                 -   _key
     -   transform:
             call:
-                module: graflo.util.transform
-                foo: split_keep_part
+                function: split_keep_part
                 params:
                     sep: "/"
                     keep: [-2, -1]
@@ -311,8 +309,7 @@ def resource_openalex_works():
         -   vertex: work
         -   transform:
                 call:
-                    module: graflo.util.transform
-                    foo: split_keep_part
+                    function: split_keep_part
                     params:
                         sep: "/"
                         keep: -1
@@ -411,8 +408,7 @@ def resource_ticker():
     apply:
     -   transform:
             call:
-                module: graflo.util.transform
-                foo: round_str
+                function: python:graflo.util.transform.round_str
                 params:
                     ndigits: 3
                 input:
@@ -422,8 +418,7 @@ def resource_ticker():
                     value: value
     -   transform:
             call:
-                module: graflo.util.transform
-                foo: round_str
+                function: python:graflo.util.transform.round_str
                 params:
                     ndigits: 3
                 input:
@@ -433,8 +428,7 @@ def resource_ticker():
                     value: value
     -   transform:
             call:
-                module: builtins
-                foo: int
+                function: python:builtins.int
                 input:
                 -   Volume
                 dress:
@@ -442,8 +436,7 @@ def resource_ticker():
                     value: value
     -   transform:
             call:
-                module: graflo.util.transform
-                foo: parse_date_yahoo
+                function: python:graflo.util.transform.parse_date_yahoo
                 input:
                 -   Date
                 output:

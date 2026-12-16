@@ -244,7 +244,7 @@ def test_vertex_figure_file_carries_the_schema_version(monkeypatch):
     assert captured.draws[0]["path"] == "test_schema-v2.3.4.vertices.pdf"
 
 
-def test_fields_figure_file_carries_the_schema_version(monkeypatch):
+def test_properties_figure_file_carries_the_schema_version(monkeypatch):
     plotter = _build_plotter(
         configured_edges={},
         vertex_set={"a"},
@@ -253,9 +253,9 @@ def test_fields_figure_file_carries_the_schema_version(monkeypatch):
     )
     plotter.schema.metadata.version = "2.3.4"
     captured = _capture(monkeypatch)
-    plotter.plot_fields()
+    plotter.plot_properties()
 
-    assert captured.draws[0]["path"] == "test_schema-v2.3.4.fields.pdf"
+    assert captured.draws[0]["path"] == "test_schema-v2.3.4.properties.pdf"
 
 
 def test_assemble_tree_styles_router_actor_classes():
@@ -349,24 +349,24 @@ def test_vertex_figure_partition_legend_lists_only_drawn_groups(monkeypatch):
     assert labels == ["left", "right"]
 
 
-def test_fields_figure_legend_keys_identity_and_other_fields(monkeypatch):
+def test_properties_figure_legend_keys_identity_and_other_properties(monkeypatch):
     plotter = _build_plotter(
         configured_edges={},
         vertex_set={"a"},
         identity_by_vertex={"a": ["id"]},
-        # More than FIELDS_IN_A_ROW, so the fields are staggered too.
+        # More than PROPERTIES_IN_A_ROW, so the properties are staggered too.
         property_names_by_vertex={"a": ["id", *(f"f{i}" for i in range(9))]},
     )
     captured = _capture(monkeypatch)
 
-    plotter.plot_fields()
+    plotter.plot_properties()
 
     dot = captured.draws[0]["dot"]
     entries = dict(_legend(dot))
-    assert list(entries) == ["vertex type", "identity property", "field"]
+    assert list(entries) == ["vertex type", "identity property", "property"]
     # Told apart without colour: a square box against a rounded one.
     assert entries["identity property"]["style"] == "filled"
-    assert entries["field"]["style"] == "filled,rounded"
+    assert entries["property"]["style"] == "filled,rounded"
     # unflatten ran before the legend was added, so no layout edge reaches it
     legend_nodes = {n for n in dot.nodes if n.startswith("legend__")}
     for tail, head, _ in dot.edges:
@@ -453,7 +453,7 @@ from pathlib import Path
 from graflo.plot.plotter import ManifestPlotter
 plotter = ManifestPlotter(sys.argv[1], sys.argv[2], output_format="dot")
 plotter.plot_vertices()
-plotter.plot_fields()
+plotter.plot_properties()
 plotter.plot_resources()
 plotter.plot_sources()
 plotter.plot_sources_detailed()

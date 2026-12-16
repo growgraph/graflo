@@ -85,7 +85,7 @@ Each line is one failure, with these fields:
 | `traceback` | the formatted traceback, cut to 16,384 characters |
 | `doc_preview` | a JSON copy of the record, to find it again |
 | `location_path` | for a transform failure, where in the record the step ran |
-| `transform_label` | for a transform failure, the named transform or `module.foo` |
+| `transform_label` | for a transform failure, the named transform or its `function` |
 | `nulled_fields` | for a transform failure, the output fields set to `null` |
 
 `doc_index` counts within one batch, so use `doc_preview` to find the record

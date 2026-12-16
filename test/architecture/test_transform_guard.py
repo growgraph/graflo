@@ -19,8 +19,7 @@ def _upper_step(when: dict | None, *, input_field: str, output: str) -> dict:
     step: dict = {
         "transform": {
             "call": {
-                "module": "graflo.util.transform",
-                "foo": "affix_gated_key",
+                "function": "affix_gated_key",
                 "input": [input_field],
                 "output": [output],
                 "params": {"prefix": ""},

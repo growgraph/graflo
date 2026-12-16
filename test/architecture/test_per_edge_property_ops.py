@@ -338,7 +338,7 @@ class TestMerge:
         pieces = split_by_slot(op, None)
         assert all(isinstance(p, RemoveEdgePropertiesOp) for p in pieces)
         assert [
-            (p.removals, [e.edge_id() for e in p.per_edge])
+            (p.removals, [e.edge_id for e in p.per_edge])
             for p in pieces
             if isinstance(p, RemoveEdgePropertiesOp)
         ] == [

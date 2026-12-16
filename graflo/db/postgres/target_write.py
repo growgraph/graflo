@@ -154,7 +154,7 @@ def _pg_column_type_for_property(field: Property) -> str:
 #: scalar as ``TEXT``: reading back a graflo-written table therefore reports
 #: ``STRING`` throughout, which is accurate. The wider mapping matters for a
 #: graph-shaped database graflo did not create.
-_PG_TYPE_TO_FIELD_TYPE: dict[str, PropertyType] = {
+_PG_TYPE_TO_PROPERTY_TYPE: dict[str, PropertyType] = {
     "text": PropertyType.STRING,
     "varchar": PropertyType.STRING,
     "character varying": PropertyType.STRING,
@@ -217,7 +217,7 @@ def property_type_from_postgres(declared: str | None) -> PropertyType | None:
     base = declared.strip().lower().split("(", 1)[0].strip()
     if base.endswith("[]"):
         return PropertyType.LIST
-    return _PG_TYPE_TO_FIELD_TYPE.get(base)
+    return _PG_TYPE_TO_PROPERTY_TYPE.get(base)
 
 
 def _pg_schema_name(config) -> str:

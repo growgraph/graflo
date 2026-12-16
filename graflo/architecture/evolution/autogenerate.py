@@ -70,7 +70,6 @@ from .ops import (
     EdgePropertyRemovals,
     EdgePropertySemanticsTarget,
     EdgePropertyTypes,
-    EdgeSelector,
     EdgeSubpropertyTarget,
     ManifestOp,
     PropertyDescriptionTarget,
@@ -519,12 +518,12 @@ def _edge_structure_ops(
     base_edges = _edges_after_renames(base, hints)
     target_edges = _edges(target)
 
-    flipped: dict[bool, list[EdgeSelector]] = {True: [], False: []}
+    flipped: dict[bool, list[EdgeRef]] = {True: [], False: []}
     for key, edge in target_edges.items():
         old = base_edges.get(key)
         if old is not None and bool(old.directed) != bool(edge.directed):
             flipped[bool(edge.directed)].append(
-                EdgeSelector(source=key[0], target=key[1], relation=key[2])
+                EdgeRef(source=key[0], target=key[1], relation=key[2])
             )
     for directed, selectors in flipped.items():
         if selectors:
@@ -970,7 +969,7 @@ def _semantics_ops(
         ops.append(SetVertexSubclassOfOp(subclass_of=vertex_parents))
 
     base_edges = _edges_after_renames(base, hints)
-    groups: dict[str, tuple[Any, list[EdgeSelector]]] = {}
+    groups: dict[str, tuple[Any, list[EdgeRef]]] = {}
     edge_descriptions: list[EdgeDescriptionTarget] = []
     edge_parents: list[EdgeSubpropertyTarget] = []
     for key, new_edge in _edges(target).items():
@@ -1030,7 +1029,7 @@ def _semantics_ops(
             )
         )
         groups.setdefault(canon, (new_edge.semantics, []))[1].append(
-            EdgeSelector(source=key[0], target=key[1], relation=key[2])
+            EdgeRef(source=key[0], target=key[1], relation=key[2])
         )
     if edge_descriptions:
         ops.append(SetEdgeDescriptionsOp(edges=edge_descriptions))
@@ -1576,7 +1575,7 @@ def _edge_removal_ops(
         RemoveEdgesOp(
             relations=gone_relations,
             edges=[
-                EdgeSelector(source=source, target=target_name, relation=relation)
+                EdgeRef(source=source, target=target_name, relation=relation)
                 for source, target_name, relation in gone_edges
             ],
         )

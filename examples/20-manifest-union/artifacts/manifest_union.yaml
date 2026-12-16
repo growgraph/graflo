@@ -60,8 +60,7 @@ ingestion_model:
                 maintenance__asset_id: asset_id
         -   transform:
                 call:
-                    module: graflo.util.transform
-                    foo: normalized_key
+                    function: normalized_key
                     input:
                     -   serial_number
                     output:
@@ -74,8 +73,7 @@ ingestion_model:
                 sensors__device_id: device_id
         -   transform:
                 call:
-                    module: graflo.util.transform
-                    foo: normalized_key
+                    function: normalized_key
                     input:
                     -   serial
                     output:

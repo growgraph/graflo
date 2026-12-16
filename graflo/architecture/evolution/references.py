@@ -1108,7 +1108,6 @@ def _declare_rest() -> None:
         ConnectorConnectionBinding,
         ConnectorTemplate,
         TransformCallConfig,
-        TransformCallConfig.KeySelectionConfig,
         TransformGuardConfig,
         DressConfig,
         KeySelectionConfig,

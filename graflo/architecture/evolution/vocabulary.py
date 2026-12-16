@@ -64,7 +64,7 @@ from .merge_semantics import SemanticsConflict, unsettled
 from .ops import (
     CanonicalMap,
     DeclareEdgeInversesOp,
-    EdgeSelector,
+    EdgeRef,
     ManifestOp,
     RetractEdgeInversesOp,
     SetEdgeDirectedOp,
@@ -361,7 +361,7 @@ def _semantics_ops(
         ops.append(
             SetEdgeDirectedOp(
                 edges=[
-                    EdgeSelector(source=e.source, target=e.target, relation=e.relation)
+                    EdgeRef(source=e.source, target=e.target, relation=e.relation)
                     for e in config.edges
                     if e.relation in undirect and e.directed
                 ],

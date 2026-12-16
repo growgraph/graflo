@@ -226,8 +226,8 @@
             "section": "F D12"
         },
         {
-            "canonical": "{\"bindings\":null,\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"type\":\"vertex\",\"vertex\":\"person\"}]}],\"transforms\":[{\"foo\":\"str\",\"input\":[\"name\"],\"module\":\"builtins\",\"name\":\"clean\",\"output\":[\"name\"]}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
-            "hash": "4595040450862ed68bdc23a62fa35afb2488aea4947cc00101d53c38cde9fc09",
+            "canonical": "{\"bindings\":null,\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"type\":\"vertex\",\"vertex\":\"person\"}]}],\"transforms\":[{\"function\":\"normalized_key\",\"input\":[\"name\"],\"name\":\"clean\",\"output\":[\"name\"]}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "85a5b52a483808b9feaf06c33817e0fdd6bb75a062967cb8fd43ff5425e9ab1b",
             "id": "rule/D13/output-from-input",
             "input": {
                 "ingestion_model": {
@@ -243,11 +243,10 @@
                     ],
                     "transforms": [
                         {
-                            "foo": "str",
+                            "function": "normalized_key",
                             "input": [
                                 "name"
                             ],
-                            "module": "builtins",
                             "name": "clean"
                         }
                     ]
@@ -1101,8 +1100,8 @@
             "section": "F S11"
         },
         {
-            "canonical": "{\"bindings\":null,\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"call\":{\"input\":[\"name\"],\"use\":\"lower\"},\"type\":\"transform\"},{\"type\":\"vertex\",\"vertex\":\"person\"}]}],\"transforms\":[{\"foo\":\"str\",\"input\":[\"name\"],\"module\":\"builtins\",\"name\":\"lower\",\"output\":[\"name\"]}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
-            "hash": "7d7e00b7ca75b7caa0c967a39c5d996027ab66a0be4ef97986d8b1389f62dcd5",
+            "canonical": "{\"bindings\":null,\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"call\":{\"input\":[\"name\"],\"use\":\"lower\"},\"type\":\"transform\"},{\"type\":\"vertex\",\"vertex\":\"person\"}]}],\"transforms\":[{\"function\":\"normalized_key\",\"input\":[\"name\"],\"name\":\"lower\",\"output\":[\"name\"]}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "741c14b9fe0f8e46d18149b66c026c1051123ec053e08b95e64894e84d36b072",
             "id": "rule/S11/one-element-array",
             "input": {
                 "ingestion_model": {
@@ -1125,9 +1124,8 @@
                     ],
                     "transforms": [
                         {
-                            "foo": "str",
+                            "function": "normalized_key",
                             "input": "name",
-                            "module": "builtins",
                             "name": "lower"
                         }
                     ]
@@ -2264,8 +2262,8 @@
             "section": "F S6"
         },
         {
-            "canonical": "{\"bindings\":null,\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"type\":\"vertex\",\"vertex\":\"person\"}]}],\"transforms\":[{\"foo\":\"str\",\"keys\":{\"mode\":\"include\",\"names\":[\"name\"]},\"module\":\"builtins\",\"name\":\"lower_keys\",\"target\":\"keys\"}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
-            "hash": "b5b4983c2cd90dbf0d0fcb2753f8bdb49e62ed4ef2f93588fb2d5e3326892101",
+            "canonical": "{\"bindings\":null,\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"type\":\"vertex\",\"vertex\":\"person\"}]}],\"transforms\":[{\"function\":\"camel_to_snake\",\"keys\":{\"mode\":\"include\",\"names\":[\"name\"]},\"name\":\"lower_keys\",\"target\":\"keys\"}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "1957bcad09d6e3809608de03de8e65fbfa595f7c9331222104fcc31f9726cfab",
             "id": "rule/S7/key-names",
             "input": {
                 "ingestion_model": {
@@ -2281,12 +2279,11 @@
                     ],
                     "transforms": [
                         {
-                            "foo": "str",
+                            "function": "camel_to_snake",
                             "keys": {
                                 "mode": "include",
                                 "names": "name"
                             },
-                            "module": "builtins",
                             "name": "lower_keys",
                             "target": "keys"
                         }

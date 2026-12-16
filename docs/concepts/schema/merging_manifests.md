@@ -645,9 +645,9 @@ fallback: own_key
   records whose raw column holds one of the listed values:
   `when: {field: kind, in: [firm]}`.
 
-Each derivation calls a function from `graflo.util.transform` by the name in
-`foo` (another module is named with `module`), with the `input` columns and the
-keyword `params`:
+Each derivation calls the built-in its `function` names (any other callable is
+written `python:<module>.<name>`), with the `input` columns and the keyword
+`params`:
 
 | Function | Inputs | Returns |
 |---|---|---|
@@ -676,7 +676,7 @@ branch:
 ```yaml
 derive:
     machine_key:
-        inventory: {foo: affix_gated_key, input: [machine], params: {prefix: "m_"}}
+        inventory: {function: affix_gated_key, input: [machine], params: {prefix: "m_"}}
         api_vertex: {input: [machine_name]}
     group_key:
         inventory: {input: [group]}
@@ -711,8 +711,8 @@ property in `derive` says how each member derives it:
 derive:
     match_key:
         registry:
-            Asset: {foo: affix_gated_key, input: [external_ref], params: {prefix: "ast_"}}
-            Equipment: {foo: affix_gated_key, input: [external_ref], params: {prefix: "eq_"}}
+            Asset: {function: affix_gated_key, input: [external_ref], params: {prefix: "ast_"}}
+            Equipment: {function: affix_gated_key, input: [external_ref], params: {prefix: "eq_"}}
 ```
 
 You do not write which rows belong to which member. The union reads how the

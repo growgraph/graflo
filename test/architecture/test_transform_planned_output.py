@@ -11,8 +11,7 @@ from graflo.architecture.contract.ingestion.transform import (
 
 def test_planned_output_field_names_from_output() -> None:
     t = Transform(
-        module="builtins",
-        foo="int",
+        function="python:builtins.int",
         input=("a",),
         output=("age",),
     )
@@ -21,8 +20,7 @@ def test_planned_output_field_names_from_output() -> None:
 
 def test_planned_output_field_names_from_dress() -> None:
     t = Transform(
-        module="builtins",
-        foo="str",
+        function="python:builtins.str",
         input=("Open",),
         dress=DressConfig(key="name", value="value"),
     )
@@ -36,8 +34,7 @@ def test_planned_output_field_names_from_rename() -> None:
 
 def test_planned_output_field_names_from_output_groups() -> None:
     t = Transform(
-        module="builtins",
-        foo="int",
+        function="python:builtins.int",
         input_groups=(("a", "b"),),
         output_groups=(("x", "y"),),
     )
@@ -46,8 +43,7 @@ def test_planned_output_field_names_from_output_groups() -> None:
 
 def test_planned_output_field_names_target_keys() -> None:
     t = Transform(
-        module="builtins",
-        foo="str",
+        function="python:builtins.str",
         target="keys",
         keys=KeySelectionConfig(mode="include", names=("a", "c")),
     )

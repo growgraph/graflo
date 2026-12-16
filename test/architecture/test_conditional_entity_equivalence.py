@@ -123,12 +123,12 @@ _IDENTITY: list[Any] = [
             # Two inputs (gate, value): the gated function, named explicitly.
             "r_a": DerivationSpec(
                 input=["secondary_key", "shared_raw"],
-                foo="gated_normalized_key",
+                function="gated_normalized_key",
                 params={"prefix": "abc_", "strip_prefix": "ABC-"},
             ),
             "r_b": DerivationSpec(
                 input=["org_id", "shared_raw"],
-                foo="gated_normalized_key",
+                function="gated_normalized_key",
                 params={"prefix": "", "strip_prefix": "ABC-"},
             ),
         },
@@ -284,7 +284,7 @@ class TestPrefixMarkerAdmission:
 
     def _marker_identity(self) -> list[Any]:
         spec = DerivationSpec(
-            input=["shared_raw"], foo="affix_gated_key", params={"prefix": "ABC-"}
+            input=["shared_raw"], function="affix_gated_key", params={"prefix": "ABC-"}
         )
         return [
             # Literally the same call on both sides: one normal form.
@@ -323,12 +323,12 @@ class TestPriorityFunnel:
                 sources={
                     "r_a": DerivationSpec(
                         input=["secondary_key", "shared_raw"],
-                        foo="gated_normalized_key",
+                        function="gated_normalized_key",
                         params={"prefix": "abc_", "strip_prefix": "ABC-"},
                     ),
                     "r_b": DerivationSpec(
                         input=["org_id", "shared_raw"],
-                        foo="gated_normalized_key",
+                        function="gated_normalized_key",
                         params={"prefix": "", "strip_prefix": "ABC-"},
                     ),
                 },
@@ -338,12 +338,12 @@ class TestPriorityFunnel:
                 sources={
                     "r_a": DerivationSpec(
                         input=["firm_id", "tax_no"],
-                        foo="gated_normalized_key",
+                        function="gated_normalized_key",
                         params={"prefix": ""},
                     ),
                     "r_b": DerivationSpec(
                         input=["org_id", "tax_no"],
-                        foo="gated_normalized_key",
+                        function="gated_normalized_key",
                         params={"prefix": ""},
                     ),
                 },
@@ -468,18 +468,18 @@ _ROUTED_IDENTITY: list[Any] = [
             "r_view": {
                 "Company": DerivationSpec(
                     input=["secondary_key", "firm_ref"],
-                    foo="gated_normalized_key",
+                    function="gated_normalized_key",
                     params={"prefix": "abc_", "strip_prefix": "ABC-"},
                 ),
                 "Shop": DerivationSpec(
                     input=["secondary_key", "shop_ref"],
-                    foo="gated_normalized_key",
+                    function="gated_normalized_key",
                     params={"prefix": "abc_", "strip_prefix": "ABC-"},
                 ),
             },
             "r_b": DerivationSpec(
                 input=["org_id", "shared_raw"],
-                foo="gated_normalized_key",
+                function="gated_normalized_key",
                 params={"prefix": "", "strip_prefix": "ABC-"},
             ),
         },
@@ -679,7 +679,7 @@ class TestRoutedSourceFusion:
 
 def _marker(prefix: str) -> DerivationSpec:
     return DerivationSpec(
-        input=["secondary_key"], foo="affix_gated_key", params={"prefix": prefix}
+        input=["secondary_key"], function="affix_gated_key", params={"prefix": prefix}
     )
 
 
@@ -692,7 +692,7 @@ _MEMBER_IDENTITY: list[Any] = [
             # canonical map renamed `Firm` before the merge.
             "r_view": {"Company": _marker("abc_"), "Shop": _marker("def_")},
             "r_b": DerivationSpec(
-                input=["shared_raw"], foo="affix_gated_key", params={"prefix": ""}
+                input=["shared_raw"], function="affix_gated_key", params={"prefix": ""}
             ),
         },
     ),
@@ -1163,7 +1163,7 @@ def _physical_equivalence(left: str, right: str, into: str, marker: str):
             "machine_key": {
                 "all_classes": {
                     left: DerivationSpec(
-                        foo="affix_gated_key",
+                        function="affix_gated_key",
                         input=["machine"],
                         params={"prefix": marker},
                     )

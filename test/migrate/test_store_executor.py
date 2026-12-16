@@ -100,8 +100,8 @@ def test_executor_blocks_high_risk_when_not_allowed(tmp_path: Path):
     plan = MigrationPlan(
         operations=[
             MigrationOperation(
-                op_type=OperationType.REMOVE_VERTEX_FIELD,
-                target="vertex:person:field:name",
+                op_type=OperationType.REMOVE_VERTEX_PROPERTY,
+                target="vertex:person:property:name",
                 risk=RiskLevel.HIGH,
             )
         ]
@@ -183,8 +183,8 @@ def test_an_applied_migration_records_its_operations_in_full(
     executor = MigrationExecutor(store=store)
     executor._emitters[DBType.ARANGO] = cast(Any, _RecordingEmitter())
     operation = MigrationOperation(
-        op_type=OperationType.ADD_VERTEX_FIELD,
-        target="vertex:person:field:age",
+        op_type=OperationType.ADD_VERTEX_PROPERTY,
+        target="vertex:person:property:age",
         new_value={"name": "age", "type": "INT"},
         risk=RiskLevel.LOW,
     )

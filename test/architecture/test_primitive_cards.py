@@ -88,8 +88,7 @@ def transform_rename():
 def transform_functional():
     return Transform(
         name="date_parser",
-        module="graflo.util.transform",
-        foo="parse_date_ibes",
+        function="python:graflo.util.transform.parse_date_ibes",
         input=("raw_date",),
         output=("parsed_date",),
         strategy="single",
@@ -366,16 +365,14 @@ class TestTransformCard:
     def test_rename_transform(self, transform_rename):
         card = build_transform_card(transform_rename)
         assert card.functional is False
-        assert card.module is None
-        assert card.foo is None
+        assert card.function is None
         assert card.estimated_tokens > 0
 
     def test_functional_transform(self, transform_functional):
         card = build_transform_card(transform_functional)
         assert card.name == "date_parser"
         assert card.functional is True
-        assert card.module == "graflo.util.transform"
-        assert card.foo == "parse_date_ibes"
+        assert card.function == "python:graflo.util.transform.parse_date_ibes"
         assert card.input_count == 1
         assert card.output_count == 1
         assert card.strategy == "single"

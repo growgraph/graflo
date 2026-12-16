@@ -96,17 +96,18 @@ def _raise_step_validation_error(data: dict[str, Any], err: ValidationError) -> 
     ) from err
 
 
-def validate_actor_step(
-    data: dict[str, Any],
-) -> ActorConfig:
-    """Validate a normalized step dict as ActorConfig (discriminated union)."""
+def validate_actor_step(data: dict[str, Any], context: Any = None) -> ActorConfig:
+    """Validate a normalized step dict as ActorConfig (discriminated union),
+    under validation *context*."""
     try:
-        return _actor_config_adapter.validate_python(data)
+        return _actor_config_adapter.validate_python(data, context=context)
     except ValidationError as err:
         _raise_step_validation_error(data, err)
 
 
-def as_actor_step(step: ActorConfig | dict[str, Any]) -> ActorConfig:
+def as_actor_step(
+    step: ActorConfig | dict[str, Any], context: Any = None
+) -> ActorConfig:
     """*step* as its actor model: a model is returned as is, a dict in any spelling is validated.
 
     Raises:
@@ -117,7 +118,7 @@ def as_actor_step(step: ActorConfig | dict[str, Any]) -> ActorConfig:
     if isinstance(step, ACTOR_CONFIG_TYPES):
         return step
     if isinstance(step, dict):
-        return validate_actor_step(normalize_actor_step(step))
+        return validate_actor_step(normalize_actor_step(step), context)
     raise TypeError(
         f"a pipeline step is an actor config or a dict, not {type(step).__name__}"
     )
