@@ -25,6 +25,7 @@ DRIVERS = (
     "psycopg2",
     "redis",
     "sqlalchemy",
+    "zstandard",
 )
 
 
@@ -40,6 +41,7 @@ def test_importing_every_backend_and_source_loads_no_driver() -> None:
         "import importlib, pkgutil, sys\n"
         "import graflo, graflo.db, graflo.data_source, graflo.hq, graflo.cli.main\n"
         "import graflo.db.manager, graflo.hq.discovery, graflo.object_storage.bucket\n"
+        "import graflo.lake\n"
         "for pkg in (graflo.db, graflo.data_source):\n"
         "    for m in pkgutil.walk_packages(pkg.__path__, pkg.__name__ + '.'):\n"
         "        importlib.import_module(m.name)\n"

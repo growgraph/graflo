@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `graflo.lake`: payloads stored once in content-addressed zstd segments (`FileLake`, `MemoryLake`,
+  `S3Lake`), read back by opaque address; `Lake.rewrite` drops payloads and returns where the
+  rest moved. Needs the `bulk` extra (`s3` for `S3Lake`).
+- `graflo.lake.index`: a graph-tables index of what a lake holds, in the provenance aspect's
+  types (`open_index`, `LakeIndex.held`/`record`/`remap`, `index_manifest` for a writer's own
+  columns).
+- The provenance aspect's `SourceRecord` has `lake_key` and `lake_pointer`; lifting a manifest
+  lifted before adds them.
+
+### Changed
+
+- The JSON Schemas' `$id` is `https://w3id.org/gstl/1.0/schema.json` (`schema-normal.json` for
+  normal form), the GSTL specification's permanent identifier.
+
 ## [2.0.0] - 2026-12-16
 
 GraFlo 2.0 implements the GSTL specification's canonical form and identity keys. To upgrade:

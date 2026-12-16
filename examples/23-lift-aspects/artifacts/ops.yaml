@@ -151,6 +151,10 @@
         properties:
         -   name: content_hash
             type: STRING
+        -   name: lake_key
+            type: STRING
+        -   name: lake_pointer
+            type: STRING
         -   name: media_type
             type: STRING
         -   name: retrieved_at

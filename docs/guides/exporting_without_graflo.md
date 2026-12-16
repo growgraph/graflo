@@ -25,9 +25,9 @@ graflo json-schema --normal -o gstl.schema-normal.json
 
 Both schemas are JSON Schema draft 2020-12 and carry the same definitions, named
 as in the GSTL specification. The first (`$id`
-`https://ontology.growgraph.dev/gstl/1.0/schema.json`) accepts a manifest as
+`https://w3id.org/gstl/1.0/schema.json`) accepts a manifest as
 people write it, short forms included (`{edge: {...}}`). The second (`$id`
-`https://ontology.growgraph.dev/gstl/1.0/schema-normal.json`) accepts only the
+`https://w3id.org/gstl/1.0/schema-normal.json`) accepts only the
 normal form: every step typed, no short spelling. Any JSON Schema validator can
 use them. They check shape only: whether an identity property exists, or an
 edge's endpoints are declared, is checked by `GraphManifest.finish_init()`.
