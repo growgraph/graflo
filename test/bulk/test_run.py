@@ -18,6 +18,7 @@ from graflo.architecture.graph_types import GraphContainer
 from graflo.connections.bulk import BulkConfig
 from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.db.bulk import BulkCounts, BulkEdgeChunk, BulkPlan, BulkVertexChunk
+from graflo.hq.bulk.database import RunDatabase
 from graflo.hq.bulk.ledger import Phase, RunLedger
 from graflo.hq.bulk.run import (
     BulkVerifyError,
@@ -157,7 +158,8 @@ def _staged(root: Path, *, edge_buckets: int | None = None) -> RunLedger:
         GraphContainer(vertices={"V": [{"id": 3, "a": "later"}]}), (0, 0, 1, 0)
     )
     ledger.mark(Phase.STAGED)
-    fold_staged(root, ledger, CFG, dense_ids=False, edge_buckets=edge_buckets)
+    with RunDatabase.for_staging(root, CFG) as database:
+        fold_staged(root, ledger, database, dense_ids=False, edge_buckets=edge_buckets)
     return ledger
 
 

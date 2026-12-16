@@ -32,6 +32,7 @@ from pydantic import BaseModel
 
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.tables.layout import edge_table_name, vertex_table_name
+from graflo.hq.bulk.database import RunDatabase
 from graflo.hq.bulk.fold import FoldCounts
 from graflo.hq.bulk.ledger import Phase
 from graflo.hq.bulk.run import (
@@ -155,9 +156,14 @@ def stage_version(
         for batch, gc in enumerate(iter_version(store, snapshot_id, cfg.chunk_size)):
             stager.stage(gc, (0, 0, batch, 0), copy_reserved=True)
         ledger.mark(Phase.STAGED)
-    counts = fold_staged(
-        staging_dir, ledger, cfg, dense_ids=dense_ids, edge_buckets=edge_buckets
-    )
+    with RunDatabase.for_staging(staging_dir, cfg) as database:
+        counts = fold_staged(
+            staging_dir,
+            ledger,
+            database,
+            dense_ids=dense_ids,
+            edge_buckets=edge_buckets,
+        )
     _check_kept(store, snapshot_id, counts, staging_dir)
     return counts
 

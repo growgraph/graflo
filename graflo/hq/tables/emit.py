@@ -67,7 +67,7 @@ from graflo.architecture.tables.types import (
     duckdb_type,
 )
 from graflo.architecture.tables.version import VersionSchema
-from graflo.hq.bulk import _deps
+from graflo.hq.bulk.database import RunDatabase
 from graflo.hq.bulk.encode import dumps, encode, read_rows, typed_key, write_rows
 from graflo.hq.bulk.fold import FoldCounts, folded_path
 from graflo.hq.bulk.fold import RunCounts as FoldRun
@@ -431,8 +431,11 @@ def write_tables(
     store: TablesStore,
     plan: EmitPlan,
     counts: FoldCounts,
+    database: RunDatabase,
 ) -> None:
     """Write every folded table of the run as Parquet into the version's directory.
+
+    The tables are written in a session of the run's *database*.
 
     A table already recorded in *ledger* is skipped unless the store lost its
     file; one started but not recorded is written again.
@@ -442,12 +445,7 @@ def write_tables(
             rows of a table share a ``_key``.
     """
     contract = tables_contract(schema)
-    duckdb = _deps.duckdb()
-    con = duckdb.connect()
-    try:
-        con.execute(
-            f"SET temp_directory = {sql_literal(str(staging_dir / 'duckdb.tmp'))}"
-        )
+    with database.session() as con:
         for run in counts.runs:
             chunk = f"table:{run.slot}"
             if _shared(run, plan):
@@ -464,8 +462,6 @@ def write_tables(
             write_run_table(con, staging_dir, run, contract, local)
             store.publish(local, part)
             ledger.committed(chunk)
-    finally:
-        con.close()
 
 
 def _shared(run: FoldRun, plan: EmitPlan) -> bool:
@@ -672,8 +668,7 @@ def commit_version(
     parent = store.snapshot(plan.parent) if plan.parent else None
     vertices: dict[str, VertexTable] = dict(parent.vertices) if parent else {}
     edges: dict[str, EdgeTable] = dict(parent.edges) if parent else {}
-    duckdb = _deps.duckdb()
-    con = duckdb.connect()
+    con = store.connect()
     try:
         for run in counts.runs:
             if _shared(run, plan):
@@ -798,14 +793,16 @@ def emit_version(
     counts: FoldCounts,
     scope: RunScope,
     schema: Schema,
+    database: RunDatabase,
     *,
     kind: Literal["bulk", "export", "upsert"] = "bulk",
 ) -> SnapshotManifest:
     """Infer, write the tables and commit the version of a folded run.
 
     *schema* is the schema the run staged under (the parent's types pinned);
-    *kind* names the run, a bulk ingestion or a database export. A finished
-    run returns the version it committed.
+    the tables are written in the run's *database*. *kind* names the run, a
+    bulk ingestion or a database export. A finished run returns the version
+    it committed.
     """
     current = store.catalog()
     if plan.snapshot_id in current.versions:
@@ -819,7 +816,7 @@ def emit_version(
     else:
         pinned = pin_types(schema, plan.inferred.vertices, plan.inferred.edge_map())
         pinned.finish_init()
-    write_tables(pinned, staging_dir, ledger, store, plan, counts)
+    write_tables(pinned, staging_dir, ledger, store, plan, counts, database)
     manifest = commit_version(
         base,
         pinned,

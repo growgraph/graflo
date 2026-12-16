@@ -24,6 +24,7 @@ from hypothesis import strategies as st
 
 from graflo.architecture.graph_types import GraphContainer
 from graflo.architecture.schema.document import Schema
+from graflo.hq.bulk.database import TEMP_DIR, RunDatabase
 from graflo.hq.bulk.encode import (
     IdentityKeyError,
     decode,
@@ -39,6 +40,13 @@ from graflo.hq.write_prepare import WriteContext
 from graflo.onto import DBType
 from test.hypothesis_budget import examples
 from test.reference_fold import fold_edges, fold_vertices
+
+
+def _fold(root: Path, *, dense_ids: bool = False) -> FoldCounts:
+    """Fold *root* in a database of its own, as a bulk run does."""
+    with RunDatabase(root / TEMP_DIR) as database:
+        return fold(root, database, dense_ids=dense_ids)
+
 
 UNION = "u"
 SCHEMA = Schema.model_validate(
@@ -185,7 +193,7 @@ def test_the_duckdb_fold_equals_the_reference_fold(vertices, edges, cut, flags) 
     root = Path(tempfile.mkdtemp())
     try:
         _stage(root, vertices, edges, cut, flags)
-        counts = fold(root)
+        counts = _fold(root)
         v_run = counts.vertex("V")
         assert v_run is not None
         got_v = [r["doc"] for r in read_rows(folded_path(root, v_run.slot))]
@@ -228,7 +236,7 @@ def test_an_edge_to_a_vertex_never_staged_is_rejected_and_counted(tmp_path) -> N
         ),
         (0, 0, 0, 0),
     )
-    counts = fold(tmp_path)
+    counts = _fold(tmp_path)
 
     (edge_run,) = [r for r in counts.runs if r.type.kind == "edge"]
     assert (edge_run.staged, edge_run.folded, edge_run.rejected) == (2, 1, 1)
@@ -242,7 +250,7 @@ def test_a_row_with_an_incomplete_identity_is_rejected_at_staging(tmp_path) -> N
     Stager(SCHEMA, ctx, tmp_path).stage(
         GraphContainer(vertices={"V": [{"id": 1}, {"id": float("nan")}]}), (0, 0, 0, 0)
     )
-    (run,) = fold(tmp_path).runs
+    (run,) = _fold(tmp_path).runs
     assert (run.staged, run.folded, run.rejected) == (1, 1, 1)
 
 
@@ -257,7 +265,7 @@ def test_dense_ids_number_vertices_across_types_and_reach_edge_endpoints(
         ),
         (0, 0, 0, 0),
     )
-    counts = fold(tmp_path, dense_ids=True)
+    counts = _fold(tmp_path, dense_ids=True)
     v_run = counts.vertex("V")
     assert v_run is not None and v_run.dense == (0, 2)
     dense = {

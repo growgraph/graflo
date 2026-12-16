@@ -789,15 +789,19 @@ def test_a_profile_that_renames_is_kept_but_the_store_holds_logical_names(
 def test_a_run_folds_with_the_store_s_bulk_settings(
     conf: GraphTablesConfig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    import duckdb
+
     from graflo.connections.bulk import BulkConfig
     from graflo.hq.tables import writer as tables_run
 
-    seen: list[dict] = []
+    settings = "SELECT current_setting('memory_limit'), current_setting('threads')"
+    seen: list[tuple] = []
     fold = tables_run.fold
 
-    def recording(staging_dir, **kwargs):
-        seen.append(kwargs)
-        return fold(staging_dir, **kwargs)
+    def recording(staging_dir, database, **kwargs):
+        with database.session() as con:
+            seen.append(con.execute(settings).fetchone())
+        return fold(staging_dir, database, **kwargs)
 
     monkeypatch.setattr(tables_run, "fold", recording)
     tuned = conf.model_copy(
@@ -807,6 +811,5 @@ def test_a_run_folds_with_the_store_s_bulk_settings(
         db.upsert_docs_batch([{"id": "1"}], "person", ["id"])
         assert [d["id"] for d in db.fetch_docs("person")] == ["1"]
 
-    assert seen and all(
-        (kw["memory_limit"], kw["threads"]) == ("512MB", 1) for kw in seen
-    )
+    expected = duckdb.connect(config={"memory_limit": "512MB", "threads": 1})
+    assert seen and set(seen) == {expected.execute(settings).fetchone()}

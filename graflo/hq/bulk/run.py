@@ -26,6 +26,7 @@ from graflo.db.bulk import BulkCounts, BulkEdgeChunk, BulkVertexChunk, StoredEdg
 from graflo.db.conn import ConnectionCapability
 from graflo.db.manager import ConnectionManager
 from graflo.hq.bulk import _deps
+from graflo.hq.bulk.database import RunDatabase
 from graflo.hq.bulk.encode import read_rows
 from graflo.hq.bulk.fold import (
     COUNTS,
@@ -120,21 +121,15 @@ def edge_buckets_for(conn_conf: DBConfig, cfg: BulkConfig) -> int | None:
 def fold_staged(
     staging_dir: Path,
     ledger: RunLedger,
-    cfg: BulkConfig,
+    database: RunDatabase,
     *,
     dense_ids: bool,
     edge_buckets: int | None = None,
 ) -> FoldCounts:
-    """Fold the staged runs once; a resumed run reuses the fold."""
+    """Fold the staged runs once, in *database*; a resumed run reuses the fold."""
     if ledger.has(Phase.FOLDED):
         return FoldCounts.load(staging_dir)
-    counts = fold(
-        staging_dir,
-        dense_ids=dense_ids,
-        edge_buckets=edge_buckets,
-        memory_limit=cfg.memory_limit,
-        threads=cfg.fold_threads,
-    )
+    counts = fold(staging_dir, database, dense_ids=dense_ids, edge_buckets=edge_buckets)
     ledger.mark(Phase.FOLDED)
     for run in counts.runs:
         logger.info(

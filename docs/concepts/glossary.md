@@ -10,7 +10,7 @@ A Python library that loads records from files, SQL tables, RDF, REST APIs and K
 
 ### GSTL
 
-Graph Schema & Transformation Language: the language a manifest is written in, covering the graph's types, how records become vertices and edges, and the operations that change a manifest. GSTL is an open language, and GraFlo is its reference implementation. See [Concepts overview](index.md).
+Graph Schema & Transformation Language: the language a manifest is written in, covering the graph's types, how records become vertices and edges, and the operations that change a manifest. GSTL is an open language, specified independently of GraFlo in [GSTL 1.0-draft](https://github.com/growgraph/gstl), and GraFlo is its reference implementation. See [Concepts overview](index.md).
 
 ### manifest
 

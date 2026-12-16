@@ -35,7 +35,6 @@ from graflo.architecture.tables.contract import (
 from graflo.architecture.tables.layout import edge_table_name, vertex_table_name
 from graflo.architecture.tables.manifest import TableEntry
 from graflo.architecture.tables.types import duckdb_type
-from graflo.hq.bulk import _deps
 from graflo.hq.bulk.encode import read_rows
 from graflo.hq.bulk.fold import FoldCounts
 from graflo.hq.bulk.stage import STAGE, TYPE_FILE, staged_runs
@@ -129,11 +128,16 @@ def _staged_rows(slot_dir: Path) -> Iterator[dict[str, Any]]:
 
 
 def write_delta(
-    schema: Schema, staging_dir: Path, counts: FoldCounts, deleted: Tombstones
+    store: TablesStore,
+    schema: Schema,
+    staging_dir: Path,
+    counts: FoldCounts,
+    deleted: Tombstones,
 ) -> Delta:
     """Write the folded tables of *counts* and the run's deletes under ``view/``.
 
-    *schema* types every column, the run's inferred types included.
+    *schema* types every column, the run's inferred types included; *store*
+    gives the connection.
 
     Raises:
         ValueError: A row does not fit the tables, as a commit would refuse it.
@@ -143,7 +147,7 @@ def write_delta(
     root.mkdir(parents=True)
     contract = tables_contract(schema.model_copy(deep=True))
     delta = Delta()
-    con = _deps.duckdb().connect()
+    con = store.connect()
     try:
         for run in counts.runs:
             path = root / f"{run.slot}.parquet"

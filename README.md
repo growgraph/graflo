@@ -21,8 +21,10 @@ It is for engineers who build a graph from several sources and want its
 description in one reviewable file rather than spread across load scripts.
 
 Manifests are written in GSTL, the Graph Schema & Transformation Language: an
-open language for declaring, building and evolving property graphs. GraFlo is
-its reference implementation.
+open language for declaring, building and evolving property graphs. GSTL is
+specified independently of GraFlo ([GSTL 1.0-draft](https://github.com/growgraph/gstl),
+[doi:10.5281/zenodo.25306481](https://doi.org/10.5281/zenodo.25306481)), with a published JSON Schema and
+conformance vectors. GraFlo is its reference implementation.
 
 **Documentation:** [growgraph.github.io/graflo](https://growgraph.github.io/graflo/) ·
 **Project page:** [growgraph.dev/open-source/graflo](https://growgraph.dev/open-source/graflo)
