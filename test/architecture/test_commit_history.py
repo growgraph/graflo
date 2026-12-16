@@ -26,6 +26,7 @@ from graflo.architecture.evolution.history import (
     FileCommitStore,
     History,
     checkout,
+    rehash_ids,
     rehash_trees,
     verify_history,
 )
@@ -416,6 +417,46 @@ def test_rehash_trees_leaves_a_root_without_a_base_alone() -> None:
 
     assert skipped == [root.id]
     assert rehashed.require(root.id).tree == root.tree[::-1]
+
+
+def test_rehash_ids_recomputes_each_id_with_its_parents_remapped() -> None:
+    base = _manifest(["id"])
+    root = build_root_commit(base, scope="artifact-1")
+    edit = build_commit(base, [_add("y")], parents=[root.id])
+    recorded = [
+        edit.model_copy(update={"id": "old-edit", "parents": ["old-root"]}),
+        root.model_copy(update={"id": "old-root"}),
+    ]
+
+    rehashed, mapping = rehash_ids(recorded)
+
+    assert mapping == {"old-root": root.id, "old-edit": edit.id}
+    assert [(c.id, c.parents) for c in rehashed] == [
+        (root.id, []),
+        (edit.id, [root.id]),
+    ]
+
+
+def test_rehash_ids_keeps_a_parent_it_was_not_given() -> None:
+    base = _manifest(["id"])
+    edit = build_commit(base, [_add("y")], parents=["kept"])
+
+    rehashed, mapping = rehash_ids([edit.model_copy(update={"id": "old-edit"})])
+
+    assert rehashed[0].parents == ["kept"]
+    assert mapping == {"old-edit": edit.id}
+
+
+def test_rehash_ids_refuses_two_commits_it_would_fold_into_one() -> None:
+    base = _manifest(["id"])
+    root = build_root_commit(base)
+    recorded = [
+        root.model_copy(update={"id": "first"}),
+        root.model_copy(update={"id": "second"}),
+    ]
+
+    with pytest.raises(CommitError, match="share one id"):
+        rehash_ids(recorded)
 
 
 def test_a_revert_the_head_refuses_is_a_commit_error() -> None:
