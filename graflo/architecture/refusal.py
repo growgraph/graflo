@@ -44,7 +44,7 @@ RefusalKind = Literal[
     "unknown-step",
     "already-exists",
     "name-collision",
-    "identity-field",
+    "identity-property",
     "still-referenced",
     "definition-conflict",
     "pipeline-conflict",
@@ -90,11 +90,11 @@ RefusalKind = Literal[
     "secondary-identity-conflict",
     # ── merge: schema union ─────────────────────────────────────────────────
     "edge-type-disagreement",
-    "field-type-conflict",
-    "field-units-conflict",
-    "field-type-declaration",
+    "property-type-conflict",
+    "property-units-conflict",
+    "property-type-declaration",
     # ── query ────────────────────────────────────────────────────────────────
-    "reserved-field",
+    "reserved-property",
     # ── write ────────────────────────────────────────────────────────────────
     "exclusive-conflict",
     "zone-relabel",
@@ -199,10 +199,10 @@ REFUSAL_KINDS: dict[RefusalKind, RefusalRule] = {
         ("fix",),
         "a rename or merge lands on a name that is already taken",
     ),
-    "identity-field": RefusalRule(
+    "identity-property": RefusalRule(
         "op",
         ("fix",),
-        "the op removes or retypes a field an identity uses",
+        "the op removes or retypes a property an identity uses",
     ),
     "still-referenced": RefusalRule(
         "op",
@@ -253,7 +253,7 @@ REFUSAL_KINDS: dict[RefusalKind, RefusalRule] = {
     "unknown-key-member": RefusalRule(
         "merge-names",
         ("fix",),
-        "a declared key names a field its member does not declare",
+        "a declared key names a property its member does not declare",
     ),
     "into-disagreement": RefusalRule(
         "merge-names",
@@ -411,22 +411,22 @@ REFUSAL_KINDS: dict[RefusalKind, RefusalRule] = {
         ("fix",),
         "merged edges disagree on what the edge is: its type, merge mode or parallel-edge keys",
     ),
-    "field-type-conflict": RefusalRule(
+    "property-type-conflict": RefusalRule(
         "schema-union",
         ("fix",),
-        "merged fields declare different types",
+        "merged properties declare different types",
     ),
-    "field-units-conflict": RefusalRule(
+    "property-units-conflict": RefusalRule(
         "schema-union",
         ("fix",),
-        "merged fields declare different units",
+        "merged properties declare different units",
     ),
-    "field-type-declaration": RefusalRule(
+    "property-type-declaration": RefusalRule(
         "schema-union",
         ("fix",),
-        "a property type declaration names a field that does not exist",
+        "a property type declaration names a property that does not exist",
     ),
-    "reserved-field": RefusalRule(
+    "reserved-property": RefusalRule(
         "query", ("fix",), "a reserved property name is used"
     ),
     "exclusive-conflict": RefusalRule(

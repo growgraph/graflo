@@ -84,8 +84,8 @@ ingestion_model:
                     Vehicle: vehicle
                     Institution: institution
         -   edge:
-                source_type_field: source_type
-                target_type_field: target_type
+                source_role: source_type
+                target_role: target_type
                 relation_field: relation_type
                 relation_map:
                     EMPLOYED_BY: employed_by

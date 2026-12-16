@@ -91,18 +91,20 @@ def _render(
 
 
 def _leaf(expr: FilterExpression, columns: Mapping[str, str], params: list[Any]) -> str:
-    if expr.field is None:
+    if expr.property is None:
         return "FALSE"
     op = expr.cmp_operator
-    column = columns.get(expr.field)
+    column = columns.get(expr.property)
     if op == ComparisonOperator.IS_NULL:
-        return "TRUE" if column is None else f"({sql_ident(expr.field)} IS NULL)"
+        return "TRUE" if column is None else f"({sql_ident(expr.property)} IS NULL)"
     if op == ComparisonOperator.IS_NOT_NULL:
-        return "FALSE" if column is None else f"({sql_ident(expr.field)} IS NOT NULL)"
+        return (
+            "FALSE" if column is None else f"({sql_ident(expr.property)} IS NOT NULL)"
+        )
     if column is None:
         # Never set: every other comparison is false on a missing field.
         return "FALSE"
-    name = sql_ident(expr.field)
+    name = sql_ident(expr.property)
     scalar, is_list = parse_column_type(column)
     if op == ComparisonOperator.IN:
         members = expr._in_members()

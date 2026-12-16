@@ -40,7 +40,7 @@ class ReservedPropertyError(Refusal):
     def __init__(self) -> None:
         super().__init__(
             "the query names a property that cannot be read",
-            check="reserved-field",
+            check="reserved-property",
         )
 
 
@@ -334,4 +334,4 @@ class AggregateQuery(GraphQuery):
 
 
 def _filter_fields(filters: FilterExpression | None) -> set[str]:
-    return filters.fields() if filters is not None else set()
+    return filters.property_names() if filters is not None else set()

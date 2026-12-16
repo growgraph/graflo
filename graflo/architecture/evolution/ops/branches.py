@@ -6,9 +6,14 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
 from pydantic import Field as PydanticField
-from pydantic import model_validator
+from pydantic import ValidationInfo, field_validator, model_validator
 
-from graflo.architecture.base import ConfigBaseModel
+from graflo.architecture.base import ConfigBaseModel, lifts_renamed
+from graflo.architecture.contract.ingestion.functions import (
+    BUILTIN_MODULE,
+    read_function,
+    resolve_function,
+)
 from graflo.architecture.contract.ingestion.steps.models import TransformGuardConfig
 from graflo.architecture.schema.identity_funnel import IdentityBranch, IdentityFunnel
 
@@ -25,15 +30,12 @@ class DerivationSpec(ConfigBaseModel):
             "canonical property names are usually wrong here."
         ),
     )
-    module: str = PydanticField(
-        default="graflo.util.transform",
-        description="Module holding the derivation function.",
-    )
-    foo: str = PydanticField(
+    function: str = PydanticField(
         default="normalized_key",
         description=(
-            "Function name; called as ``foo(*values, **params)``. The default "
-            "trims and casefolds one value."
+            "The function, a built-in (GSTL §11) or ``python:<module>.<name>``; "
+            "called as ``function(*values, **params)``. The default trims and "
+            "casefolds one value."
         ),
     )
     params: dict[str, Any] = PydanticField(
@@ -49,6 +51,24 @@ class DerivationSpec(ConfigBaseModel):
             "Not allowed on a spec keyed by member: the member decides."
         ),
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _read_function(cls, data: Any, info: ValidationInfo) -> Any:
+        if not isinstance(data, Mapping):
+            return data
+        return read_function(
+            data,
+            lift=lifts_renamed(info),
+            default_module=BUILTIN_MODULE,
+            default_name="normalized_key",
+        )
+
+    @field_validator("function")
+    @classmethod
+    def _resolves(cls, value: str) -> str:
+        resolve_function(value)
+        return value
 
 
 def _refuse_member_keyed_guards(

@@ -98,7 +98,7 @@ gf:IdentityFunnel a owl:Class ;
     rdfs:subClassOf gf:GrafloArtifact ;
     rdfs:label "Identity funnel"@en ;
     skos:prefLabel "IdentityFunnel"@en ;
-    rdfs:comment "Ordered fallback branches deriving a deterministic synthetic id. The first branch whose fields are all present wins. Generalizes hash_identity_properties, which is the single-branch case."@en .
+    rdfs:comment "Ordered fallback branches deriving a deterministic synthetic id. The first branch whose properties are all present wins. Generalizes hash_identity_properties, which is the single-branch case."@en .
 
 gf:IdentityBranch a owl:Class ;
     rdfs:subClassOf gf:GrafloArtifact ;
@@ -703,13 +703,10 @@ gf:stepPayload a owl:DatatypeProperty ;
     rdfs:range xsd:string ;
     rdfs:comment "JSON-encoded pipeline step dict for lossless round-trip." .
 
-gf:transformModule a owl:DatatypeProperty ;
-    rdfs:domain gf:ProtoTransform ;
-    rdfs:range xsd:string .
-
 gf:transformFunction a owl:DatatypeProperty ;
     rdfs:domain gf:ProtoTransform ;
-    rdfs:range xsd:string .
+    rdfs:range xsd:string ;
+    rdfs:comment "The function a transform runs: a built-in name or python:<module>.<name>." .
 
 gf:transformInput a owl:DatatypeProperty ;
     rdfs:domain gf:ProtoTransform ;

@@ -75,7 +75,7 @@ def test_without_the_flag_the_keyless_document_is_still_emitted():
 def test_the_flag_is_refused_on_a_minted_identity():
     digest = {
         "name": "Person",
-        "properties": ["email", "label", "id"],
+        "properties": [{"name": "email", "type": "STRING"}, "label", "id"],
         "identity": ["id"],
         "hash_identity_properties": ["email"],
     }

@@ -3,13 +3,22 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
-from typing import Annotated, Any, Literal, cast
+from types import MappingProxyType
+from typing import Annotated, Any, ClassVar, Literal, cast
 
 from pydantic import Field as PydanticField
-from pydantic import TypeAdapter, field_validator, model_validator
+from pydantic import (
+    SerializationInfo,
+    TypeAdapter,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
-from graflo.architecture.base import ConfigBaseModel
+from graflo.architecture.base import ConfigBaseModel, lifts_renamed
+from graflo.architecture.contract.ingestion.functions import read_function
 from graflo.architecture.contract.ingestion.transform import (
+    KEYS_SHAPE,
     DressConfig,
     KeySelectionConfig,
     ProtoTransform,
@@ -40,29 +49,47 @@ def _minimal(
     )
 
 
+def dump_step_normal(step: ConfigBaseModel, info: SerializationInfo) -> dict[str, Any]:
+    """*step* in its normal form (spec §9.1): ``type`` named, children typed too."""
+    return step.model_dump(
+        mode=info.mode, by_alias=bool(info.by_alias), context=info.context
+    )
+
+
 class VertexExtractionOptionsConfig(ConfigBaseModel):
     """Shared field-extraction options for vertex-like actors."""
+
+    # `from` is a Python keyword: the field is `from_doc` in code, `from` in a
+    # document, and a dump writes `from` so that it reads back.
+    model_config = {**ConfigBaseModel.model_config, "serialize_by_alias": True}
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {"from_doc": "from", "keep_fields": "keep_properties"}
+    )
 
     from_doc: dict[str, str] | None = PydanticField(
         default=None,
         alias="from",
         description=(
-            "Projection: {vertex_field: doc_field}. A doc_field that is not a key "
-            "of the document is read as a dot path (fields.status.name); a "
-            "missing segment yields None."
+            "Projection: {property: field}. A field that is not a key of the "
+            "document is read as a dot path (fields.status.name); a missing "
+            "segment yields None."
         ),
     )
-    keep_fields: list[str] | None = PydanticField(
-        default=None, description="Optional list of fields to keep"
+    keep_properties: list[str] | None = PydanticField(
+        default=None,
+        description=(
+            "Properties passed through from same-named fields; unset, every "
+            "declared property is."
+        ),
     )
     extraction_scope: Literal["full", "mapped_only"] | None = PydanticField(
         default=None,
         description=(
-            "Field extraction policy. full includes passthrough for remaining "
+            "Property extraction policy. full includes passthrough for remaining "
             "schema properties from the merged observation "
             "(doc + same-location transform buffer); mapped_only limits extraction "
-            "to explicit field mappings declared in from. Unset: mapped_only for a "
-            "step whose from names an identity or lookup-key field and that is not "
+            "to the mappings declared in from. Unset: mapped_only for a "
+            "step whose from names an identity or lookup-key property and that is not "
             "the first non-lookup vertex step of its level, full otherwise."
         ),
     )
@@ -107,8 +134,8 @@ class VertexActorConfig(VertexExtractionOptionsConfig):
     identity_optional: bool = PydanticField(
         default=False,
         description=(
-            "When true a record with no value for the fields this step is keyed "
-            "by (the identity, or the find fields) has no such vertex: the step "
+            "When true a record with no value for the properties this step is keyed "
+            "by (the identity, or the find properties) has no such vertex: the step "
             "emits nothing for it, so neither the vertex nor its edges are "
             "written, and no keyless document is reported. For a source that "
             "omits the key by contract, such as an account whose email is "
@@ -141,6 +168,10 @@ class TransformGuardConfig(ConfigBaseModel):
     later ``None`` overwrites an earlier real value, whereas a step that did
     not run leaves the value alone. A missing ``field`` fails the guard.
     """
+
+    # `in` is a Python keyword: the field is `values` in code, `in` in a document.
+    model_config = {**ConfigBaseModel.model_config, "serialize_by_alias": True}
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType({"values": "in"})
 
     field: str = PydanticField(
         ...,
@@ -201,13 +232,9 @@ class TransformActorConfig(ConfigBaseModel):
                 elif isinstance(value, tuple):
                     call[key] = list(value)
             keys = call.get("keys")
-            if isinstance(keys, str):
-                call["keys"] = {"mode": "include", "names": [keys]}
-            elif isinstance(keys, tuple):
-                call["keys"] = {"mode": "include", "names": list(keys)}
-            elif isinstance(keys, list):
-                call["keys"] = {"mode": "include", "names": keys}
-            elif isinstance(keys, dict):
+            if isinstance(keys, (str, list, tuple)):
+                raise ValueError(KEYS_SHAPE.format(keys=keys))
+            if isinstance(keys, dict):
                 keys = dict(keys)
                 names = keys.get("names")
                 if isinstance(names, str):
@@ -321,46 +348,18 @@ class TransformActorConfig(ConfigBaseModel):
 class TransformCallConfig(ConfigBaseModel):
     """Explicit function call transform DSL payload."""
 
-    class KeySelectionConfig(ConfigBaseModel):
-        """Selection of document keys for key-target transforms."""
-
-        mode: Literal["all", "include", "exclude"] = PydanticField(
-            default="all",
-            description=(
-                "How keys are selected when target='keys': "
-                "all=all keys, include=only provided keys, "
-                "exclude=all except provided keys."
-            ),
-        )
-        names: list[str] = PydanticField(
-            default_factory=list,
-            description="Key names used by include/exclude selection modes.",
-        )
-
-        @model_validator(mode="after")
-        def validate_mode_names(self) -> TransformCallConfig.KeySelectionConfig:
-            if self.mode == "all" and self.names:
-                raise ValueError(
-                    "call.keys.names must be empty when call.keys.mode='all'."
-                )
-            if self.mode in {"include", "exclude"} and not self.names:
-                raise ValueError(
-                    "call.keys.names must be provided when call.keys.mode is include/exclude."
-                )
-            return self
-
     use: str | None = PydanticField(
         default=None,
         description=(
             "Named transform reference from ingestion_model.transforms. "
-            "When provided, module/foo must be omitted."
+            "When provided, function must be omitted."
         ),
     )
-    module: str | None = PydanticField(
-        default=None, description="Module containing transform function."
-    )
-    foo: str | None = PydanticField(
-        default=None, description="Transform function name in module."
+    function: str | None = PydanticField(
+        default=None,
+        description=(
+            "The function to run: a built-in (GSTL §11) or python:<module>.<name>."
+        ),
     )
     params: dict[str, Any] = PydanticField(
         default_factory=dict, description="Function call keyword arguments."
@@ -402,10 +401,10 @@ class TransformCallConfig(ConfigBaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def normalize_io(cls, data: Any) -> Any:
+    def normalize_io(cls, data: Any, info: ValidationInfo) -> Any:
         if not isinstance(data, dict):
             return data
-        data = dict(data)
+        data = dict(read_function(data, lift=lifts_renamed(info)))
         for key in ("input", "output"):
             value = data.get(key)
             if isinstance(value, str):
@@ -429,13 +428,9 @@ class TransformCallConfig(ConfigBaseModel):
                         normalized_groups.append(group)
                 data[key] = normalized_groups
         keys = data.get("keys")
-        if isinstance(keys, str):
-            data["keys"] = {"mode": "include", "names": [keys]}
-        elif isinstance(keys, tuple):
-            data["keys"] = {"mode": "include", "names": list(keys)}
-        elif isinstance(keys, list):
-            data["keys"] = {"mode": "include", "names": keys}
-        elif isinstance(keys, dict):
+        if isinstance(keys, (str, list, tuple)):
+            raise ValueError(KEYS_SHAPE.format(keys=keys))
+        if isinstance(keys, dict):
             keys = dict(keys)
             names = keys.get("names")
             if isinstance(names, str):
@@ -447,17 +442,12 @@ class TransformCallConfig(ConfigBaseModel):
 
     @model_validator(mode="after")
     def validate_target(self) -> TransformCallConfig:
-        if self.use is not None and (self.module is not None or self.foo is not None):
-            raise ValueError("call.use cannot be combined with call.module/call.foo.")
+        if self.use is not None and self.function is not None:
+            raise ValueError("call.use cannot be combined with call.function.")
         if self.use is None:
-            has_inline_callable = self.module is not None or self.foo is not None
-            if has_inline_callable and (self.module is None or self.foo is None):
+            if self.function is None and self.dress is None:
                 raise ValueError(
-                    "Inline call functions require both call.module and call.foo."
-                )
-            if not has_inline_callable and self.dress is None:
-                raise ValueError(
-                    "call must provide either use, both module+foo, or dress shorthand."
+                    "call must provide either use, function, or dress shorthand."
                 )
             if self.dress is not None and not self.input:
                 raise ValueError("dress shorthand requires call.input.")
@@ -541,8 +531,7 @@ class TransformCallConfig(ConfigBaseModel):
             kwargs: dict[str, Any] = {
                 "name": None,
                 "params": self.params,
-                "module": self.module,
-                "foo": self.foo,
+                "function": self.function,
                 "input": tuple(self.input or ()),
                 "output": tuple(self.output or ()),
                 "input_groups": tuple(tuple(g) for g in self.input_groups or ()),
@@ -552,9 +541,7 @@ class TransformCallConfig(ConfigBaseModel):
                 "target": self.target if self.target is not None else "values",
             }
             if self.keys is not None:
-                kwargs["keys"] = KeySelectionConfig.model_validate(
-                    self.keys.model_dump()
-                )
+                kwargs["keys"] = self.keys.model_copy(deep=True)
             return kwargs
         if named is None:
             raise ValueError(f"call.use {self.use!r} needs its named transform")
@@ -621,8 +608,7 @@ class TransformCallConfig(ConfigBaseModel):
         return {
             "dress": next_dress,
             "name": self.use,
-            "module": pt.module,
-            "foo": pt.foo,
+            "function": pt.function,
             "params": next_params,
             "input": next_input,
             "output": next_output,
@@ -631,7 +617,7 @@ class TransformCallConfig(ConfigBaseModel):
             "strategy": self.strategy or "single",
             "target": next_target,
             "keys": (
-                KeySelectionConfig.model_validate(self.keys.model_dump())
+                self.keys.model_copy(deep=True)
                 if self.keys is not None
                 else pt.keys.model_copy(deep=True)
             ),
@@ -657,7 +643,7 @@ class EdgeEndpointMatchOptionsConfig(ConfigBaseModel):
         description=(
             "Which identity to match the source endpoint on: omitted or 'identity' "
             "for the primary identity (default), a declared secondary identity name, "
-            "an explicit field list equal to a declared secondary identity, or "
+            "an explicit property list equal to a declared secondary identity, or "
             "'secondary' when the vertex declares exactly one. For an endpoint of "
             "several classes, a mapping {class: selector}; unnamed classes match "
             "on their primary identity."
@@ -694,51 +680,42 @@ class EdgeLinkConfig(EdgeEndpointMatchOptionsConfig):
     binding to emit per document. Equivalent to a single-intent ``edge`` step without the
     ``links`` field itself.
 
-    Slot resolution uses role-first semantics (``source_role`` / ``target_role``).
-    Legacy aliases (``source_type_field`` / ``target_type_field``) are accepted and
-    canonicalized to their role counterparts. The slot name is the accumulator segment
+    Slot resolution uses ``source_role`` / ``target_role``. The slot name is the
+    accumulator segment
     populated by an upstream ``vertex`` step with a matching ``role``, or by
     ``vertex_router.role`` (which defaults to ``type_field`` when omitted).
     """
+
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {"source_type_field": "source_role", "target_type_field": "target_role"}
+    )
 
     model_config = {"extra": "forbid", "populate_by_name": True}
 
     source: str | None = PydanticField(
         default=None,
         alias="from",
-        description="Static source vertex type name. Exclusive with source_type_field / source_role.",
+        serialization_alias="source",
+        description="Static source vertex type name. Exclusive with source_role.",
     )
     target: str | None = PydanticField(
         default=None,
         alias="to",
-        description="Static target vertex type name. Exclusive with target_type_field / target_role.",
-    )
-    source_type_field: str | None = PydanticField(
-        default=None,
-        description=(
-            "Accumulator slot segment for the source vertex (same name as upstream "
-            "vertex/vertex_router role). Exclusive with 'from' and source_role."
-        ),
-    )
-    target_type_field: str | None = PydanticField(
-        default=None,
-        description=(
-            "Accumulator slot segment for the target vertex (same name as upstream "
-            "vertex/vertex_router role). Exclusive with 'to' and target_role."
-        ),
+        serialization_alias="target",
+        description="Static target vertex type name. Exclusive with target_role.",
     )
     source_role: str | None = PydanticField(
         default=None,
         description=(
-            "Role-first alias for source_type_field (same accumulator segment name). "
-            "When both are set, values must match."
+            "Accumulator slot segment for the source vertex: the role of an upstream "
+            "vertex or vertex_router step. Exclusive with 'source'."
         ),
     )
     target_role: str | None = PydanticField(
         default=None,
         description=(
-            "Role-first alias for target_type_field (same accumulator segment name). "
-            "When both are set, values must match."
+            "Accumulator slot segment for the target vertex: the role of an upstream "
+            "vertex or vertex_router step. Exclusive with 'target'."
         ),
     )
     relation: str | None = PydanticField(
@@ -773,66 +750,17 @@ class EdgeLinkConfig(EdgeEndpointMatchOptionsConfig):
         ),
     )
 
-    @staticmethod
-    def _canonicalize_slot_key(
-        role: str | None,
-        legacy_type_field: str | None,
-        *,
-        role_name: str,
-        type_field_name: str,
-        context: str,
-    ) -> str | None:
-        """Canonicalize legacy slot-name fields to role-first semantics."""
-        if (
-            role is not None
-            and legacy_type_field is not None
-            and role != legacy_type_field
-        ):
-            raise ValueError(
-                f"{role_name} and {type_field_name} must match when both are set in {context}."
-            )
-        return role if role is not None else legacy_type_field
-
     @model_validator(mode="after")
     def resolve_and_validate(self) -> EdgeLinkConfig:
-        # Canonicalize to role-first slot names while preserving legacy key input.
-        # Use object.__setattr__ to bypass validate_assignment re-triggering this validator.
-        source_role = self._canonicalize_slot_key(
-            self.source_role,
-            self.source_type_field,
-            role_name="source_role",
-            type_field_name="source_type_field",
-            context="an edge link",
-        )
-        target_role = self._canonicalize_slot_key(
-            self.target_role,
-            self.target_type_field,
-            role_name="target_role",
-            type_field_name="target_type_field",
-            context="an edge link",
-        )
-        object.__setattr__(self, "source_role", source_role)
-        object.__setattr__(self, "target_role", target_role)
-        object.__setattr__(self, "source_type_field", None)
-        object.__setattr__(self, "target_type_field", None)
-
         # Each side needs exactly one of: static type or slot reference.
         if self.source is None and self.source_role is None:
-            raise ValueError(
-                "edge link requires 'from' (source), source_role, or source_type_field."
-            )
+            raise ValueError("edge link requires 'from' (source) or source_role.")
         if self.target is None and self.target_role is None:
-            raise ValueError(
-                "edge link requires 'to' (target), target_role, or target_type_field."
-            )
+            raise ValueError("edge link requires 'to' (target) or target_role.")
         if self.source is not None and self.source_role is not None:
-            raise ValueError(
-                "'from' and source_type_field/source_role are mutually exclusive."
-            )
+            raise ValueError("'from' and source_role are mutually exclusive.")
         if self.target is not None and self.target_role is not None:
-            raise ValueError(
-                "'to' and target_type_field/target_role are mutually exclusive."
-            )
+            raise ValueError("'to' and target_role are mutually exclusive.")
         return self
 
 
@@ -841,7 +769,7 @@ class EdgeActorConfig(EdgeEndpointMatchOptionsConfig):
 
     **Single-intent mode** (default): declare source/target via ``from``/``to`` (static
     vertex type names) or ``source_role``/``target_role`` (slot-based dynamic
-    resolution; ``source_type_field``/``target_type_field`` remain accepted aliases).
+    resolution).
     One edge intent is emitted per document.
 
     **Multi-link mode** (``links`` list): declare a list of :class:`EdgeLinkConfig` items.
@@ -850,48 +778,37 @@ class EdgeActorConfig(EdgeEndpointMatchOptionsConfig):
     source/target fields.
     """
 
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {"source_type_field": "source_role", "target_type_field": "target_role"}
+    )
+
     type: Literal["edge"] = PydanticField(
         default="edge", description="Actor type discriminator"
     )
     source: str | None = PydanticField(
         default=None,
         alias="from",
-        description="Source vertex type name (optional if source_type_field/source_role is set).",
+        serialization_alias="source",
+        description="Source vertex type name (optional if source_role is set).",
     )
     target: str | None = PydanticField(
         default=None,
         alias="to",
-        description="Target vertex type name (optional if target_type_field/target_role is set).",
-    )
-    source_type_field: str | None = PydanticField(
-        default=None,
-        description=(
-            "Accumulator slot segment for the source vertex (same name as the upstream "
-            "VertexRouterActor role, inferred from type_field when role is omitted). EdgeActor scans "
-            "acc_vertex for data at lindex.extend((source_type_field, 0)) to resolve the "
-            "source type dynamically. Legacy alias for source_role."
-        ),
-    )
-    target_type_field: str | None = PydanticField(
-        default=None,
-        description=(
-            "Accumulator slot segment for the target vertex (same name as upstream "
-            "VertexRouterActor role, inferred from type_field when role is omitted). "
-            "Legacy alias for target_role."
-        ),
+        serialization_alias="target",
+        description="Target vertex type name (optional if target_role is set).",
     )
     source_role: str | None = PydanticField(
         default=None,
         description=(
-            "Role slot name for the source vertex — role-first alias for source_type_field. "
-            "When both are set, values must match."
+            "Accumulator slot segment for the source vertex: the role of an upstream "
+            "vertex or vertex_router step. Exclusive with 'source'."
         ),
     )
     target_role: str | None = PydanticField(
         default=None,
         description=(
-            "Role slot name for the target vertex — role-first alias for target_type_field. "
-            "When both are set, values must match."
+            "Accumulator slot segment for the target vertex: the role of an upstream "
+            "vertex or vertex_router step. Exclusive with 'target'."
         ),
     )
     links: list[EdgeLinkConfig] | None = PydanticField(
@@ -992,26 +909,6 @@ class EdgeActorConfig(EdgeEndpointMatchOptionsConfig):
             return v
         return [_normalize_direct_item(item) for item in v]
 
-    @staticmethod
-    def _canonicalize_slot_key(
-        role: str | None,
-        legacy_type_field: str | None,
-        *,
-        role_name: str,
-        type_field_name: str,
-        context: str,
-    ) -> str | None:
-        """Canonicalize legacy slot-name fields to role-first semantics."""
-        if (
-            role is not None
-            and legacy_type_field is not None
-            and role != legacy_type_field
-        ):
-            raise ValueError(
-                f"{role_name} and {type_field_name} must match when both are set in {context}."
-            )
-        return role if role is not None else legacy_type_field
-
     @model_validator(mode="after")
     def validate_type_sources(self) -> EdgeActorConfig:
         if self.links is not None:
@@ -1020,8 +917,6 @@ class EdgeActorConfig(EdgeEndpointMatchOptionsConfig):
                 [
                     self.source,
                     self.target,
-                    self.source_type_field,
-                    self.target_type_field,
                     self.source_role,
                     self.target_role,
                 ]
@@ -1029,7 +924,7 @@ class EdgeActorConfig(EdgeEndpointMatchOptionsConfig):
             if has_single:
                 raise ValueError(
                     "edge 'links' is mutually exclusive with top-level "
-                    "from/to/source_type_field/target_type_field/source_role/target_role."
+                    "from/to/source_role/target_role."
                 )
             if self.emit_inverse:
                 raise ValueError(
@@ -1038,44 +933,15 @@ class EdgeActorConfig(EdgeEndpointMatchOptionsConfig):
                 )
             return self
 
-        # Single-intent mode: canonicalize to role-first slot names.
-        # Use object.__setattr__ to bypass validate_assignment re-triggering this validator.
-        source_role = self._canonicalize_slot_key(
-            self.source_role,
-            self.source_type_field,
-            role_name="source_role",
-            type_field_name="source_type_field",
-            context="an edge step",
-        )
-        target_role = self._canonicalize_slot_key(
-            self.target_role,
-            self.target_type_field,
-            role_name="target_role",
-            type_field_name="target_type_field",
-            context="an edge step",
-        )
-        object.__setattr__(self, "source_role", source_role)
-        object.__setattr__(self, "target_role", target_role)
-        object.__setattr__(self, "source_type_field", None)
-        object.__setattr__(self, "target_type_field", None)
-
         # Each side needs exactly one of: static type or dynamic slot.
         if self.source is None and self.source_role is None:
-            raise ValueError(
-                "edge step requires 'from' (source), source_role, or source_type_field."
-            )
+            raise ValueError("edge step requires 'from' (source) or source_role.")
         if self.target is None and self.target_role is None:
-            raise ValueError(
-                "edge step requires 'to' (target), target_role, or target_type_field."
-            )
+            raise ValueError("edge step requires 'to' (target) or target_role.")
         if self.source is not None and self.source_role is not None:
-            raise ValueError(
-                "'from' and source_type_field/source_role are mutually exclusive."
-            )
+            raise ValueError("'from' and source_role are mutually exclusive.")
         if self.target is not None and self.target_role is not None:
-            raise ValueError(
-                "'to' and target_type_field/target_role are mutually exclusive."
-            )
+            raise ValueError("'to' and target_role are mutually exclusive.")
         # Mixed mode (one static + one dynamic) is valid; both-static is pure static mode.
         if self.relation_map_only and (
             self.relation_field is None or not self.relation_map
@@ -1132,6 +998,7 @@ class DescendActorConfig(ConfigBaseModel):
     pipeline: list[ActorConfig] = PydanticField(
         default_factory=list,
         alias="apply",
+        serialization_alias="pipeline",
         description="Pipeline of actors to apply to nested data",
     )
 
@@ -1158,7 +1025,7 @@ class VertexRouterActorConfig(VertexExtractionOptionsConfig):
     """Configuration for a VertexRouterActor.
 
     Field handling matches :class:`VertexActorConfig`: optional router-level ``from`` /
-    ``from_doc`` (and per-type ``vertex_from_map``), optional ``keep_fields``, and the
+    ``from_doc`` (and per-type ``vertex_from_map``), optional ``keep_properties``, and the
     same merged observation dict is passed to the lazily created :class:`VertexActor`
     (no separate slice / rename layer).
     """

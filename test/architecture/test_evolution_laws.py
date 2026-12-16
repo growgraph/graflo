@@ -149,8 +149,7 @@ IRI_POOL = ["https://example.org/a", "https://example.org/b"]
 #: The one registry transform; a step references it by name.
 TAG = {
     "name": "tag",
-    "module": "graflo.util.transform",
-    "foo": "tagged_key",
+    "function": "tagged_key",
     "params": {"tag": "a"},
     "input": ["id"],
     "output": ["name"],
@@ -194,7 +193,7 @@ KINDS = [
     "rename_resources",
     "reorder_resources",
     "add_resource_transforms",
-    "ensure_extracted_fields",
+    "ensure_extracted_properties",
     "set_inverse_emission",
     # identities and indexes
     "replace_identity",
@@ -313,7 +312,7 @@ def _profiles(
     indexable = [(v, f) for v, names in fields.items() for f in names if f != "id"]
     if indexable and draw(st.booleans()):
         vertex, field = draw(st.sampled_from(indexable))
-        profile["vertex_indexes"] = {vertex: [{"fields": [field]}]}
+        profile["vertex_indexes"] = {vertex: [{"properties": [field]}]}
     if indexable and draw(st.booleans()):
         vertex, field = draw(st.sampled_from(indexable))
         profile["vertex_property_names"] = {vertex: {field: f"{field}_attr"}}
@@ -324,7 +323,9 @@ def _profiles(
     weighted = [(e, f) for e, names in edge_properties.items() for f in names]
     if weighted and draw(st.booleans()):
         edge, field = draw(st.sampled_from(weighted))
-        profile["edge_specs"] = [{**_selector(edge), "indexes": [{"fields": [field]}]}]
+        profile["edge_specs"] = [
+            {**_selector(edge), "indexes": [{"properties": [field]}]}
+        ]
     if weighted and draw(st.booleans()):
         edge, field = draw(st.sampled_from(weighted))
         defaults["edges"] = [{**_selector(edge), "values": {field: "x"}}]
@@ -373,7 +374,7 @@ def _pipelines(
     for vertex in produced:
         step: dict[str, Any] = {"vertex": vertex}
         if draw(st.booleans()):
-            step["keep_fields"] = ["id"]
+            step["keep_properties"] = ["id"]
         if draw(st.booleans()):
             step["from"] = mapped(vertex)
         if vertex in found:
@@ -842,7 +843,10 @@ def _element_payloads(manifest: GraphManifest) -> Payloads:
         }
     )
     out["remove_edge_properties:edge"] = st.tuples(edge, edge_field).map(
-        lambda t: {"op": "remove_edge_properties", "per_edge": _on(t[0], fields=[t[1]])}
+        lambda t: {
+            "op": "remove_edge_properties",
+            "per_edge": _on(t[0], properties=[t[1]]),
+        }
     )
     out["rename_edge_properties:edge"] = st.tuples(edge, edge_field, edge_field).map(
         lambda t: {
@@ -855,7 +859,7 @@ def _element_payloads(manifest: GraphManifest) -> Payloads:
     ).map(
         lambda t: {
             "op": "change_property_types",
-            "per_edge": _on(t[0], fields={t[1]: {"type": t[2]}}),
+            "per_edge": _on(t[0], properties={t[1]: {"type": t[2]}}),
         }
     )
     if unused_relations:
@@ -909,7 +913,7 @@ class _View:
         self.declared = sorted(set(self.pairs) | set(edge_config.symmetric))
         profile = schema.db_profile
         self.vertex_indexes: list[tuple[str, list[str]]] = [
-            (vertex, list(index.fields))
+            (vertex, list(index.properties))
             for vertex, indexes in profile.vertex_indexes.items()
             for index in indexes
         ]
@@ -922,7 +926,7 @@ class _View:
             }
         )
         self.edge_indexes: list[tuple[Triple, list[str]]] = [
-            ((spec.source, spec.target, spec.relation), list(index.fields))
+            ((spec.source, spec.target, spec.relation), list(index.properties))
             for spec in profile.edge_specs
             if spec.relation is not None
             for index in spec.indexes
@@ -1006,12 +1010,14 @@ def _ingestion_payloads(view: _View) -> Payloads:
             "transforms": [TAG] if t[2] else [],
         }
     )
-    out["ensure_extracted_fields"] = st.tuples(
+    out["ensure_extracted_properties"] = st.tuples(
         level, st.sampled_from(view.present), st.sampled_from(["id", *FIELD_POOL])
     ).map(
         lambda t: {
-            "op": "ensure_extracted_fields",
-            "additions": {t[0][0]: [{"vertex": t[1], "fields": [t[2]], "at": t[0][1]}]},
+            "op": "ensure_extracted_properties",
+            "additions": {
+                t[0][0]: [{"vertex": t[1], "properties": [t[2]], "at": t[0][1]}]
+            },
         }
     )
     if view.edge_steps:
@@ -1083,7 +1089,9 @@ def _identity_payloads(view: _View) -> Payloads:
     ).map(
         lambda d: {
             "op": "add_vertex_indexes",
-            "indexes": {v: [{"fields": [f], "unique": u}] for v, (f, u) in d.items()},
+            "indexes": {
+                v: [{"properties": [f], "unique": u}] for v, (f, u) in d.items()
+            },
         }
     )
     out["remove_vertex_indexes"] = st.one_of(
@@ -1112,7 +1120,7 @@ def _identity_payloads(view: _View) -> Payloads:
     out["add_edge_indexes"] = st.tuples(specified, edge_field).map(
         lambda t: {
             "op": "add_edge_indexes",
-            "edges": [{**_selector(t[0]), "indexes": [{"fields": [t[1]]}]}],
+            "edges": [{**_selector(t[0]), "indexes": [{"properties": [t[1]]}]}],
         }
     )
     out["remove_edge_indexes"] = st.one_of(
@@ -1121,7 +1129,7 @@ def _identity_payloads(view: _View) -> Payloads:
     ).map(
         lambda t: {
             "op": "remove_edge_indexes",
-            "edges": [{**_selector(t[0]), "fields": [t[1]]}],
+            "edges": [{**_selector(t[0]), "properties": [t[1]]}],
         }
     )
     return out
@@ -1212,13 +1220,17 @@ def _semantics_payloads(view: _View) -> Payloads:
         out["set_property_semantics"] = st.tuples(property_of, unit).map(
             lambda t: {
                 "op": "set_property_semantics",
-                "targets": [{"vertex": t[0][0], "field": t[0][1], "semantics": t[1]}],
+                "targets": [
+                    {"vertex": t[0][0], "property": t[0][1], "semantics": t[1]}
+                ],
             }
         )
         out["set_property_descriptions"] = st.tuples(property_of, wording).map(
             lambda t: {
                 "op": "set_property_descriptions",
-                "targets": [{"vertex": t[0][0], "field": t[0][1], "description": t[1]}],
+                "targets": [
+                    {"vertex": t[0][0], "property": t[0][1], "description": t[1]}
+                ],
             }
         )
     if view.edges:
@@ -1237,7 +1249,7 @@ def _semantics_payloads(view: _View) -> Payloads:
         ).map(
             lambda t: {
                 "op": "set_property_semantics",
-                "targets": [{**_selector(t[0]), "field": t[1], "semantics": t[2]}],
+                "targets": [{**_selector(t[0]), "property": t[1], "semantics": t[2]}],
             }
         )
         out["set_property_descriptions:edge"] = st.tuples(
@@ -1245,7 +1257,7 @@ def _semantics_payloads(view: _View) -> Payloads:
         ).map(
             lambda t: {
                 "op": "set_property_descriptions",
-                "targets": [{**_selector(t[0]), "field": t[1], "description": t[2]}],
+                "targets": [{**_selector(t[0]), "property": t[1], "description": t[2]}],
             }
         )
     return out
@@ -1787,7 +1799,7 @@ _WEIGHTED = _doc(
     edges=[_edge("person", "company", "knows", properties=["weight"])],
 )
 _KEEPING_NAME = _doc(
-    _ingesting(("intake", [{"vertex": "person", "keep_fields": ["id", "name"]}])),
+    _ingesting(("intake", [{"vertex": "person", "keep_properties": ["id", "name"]}])),
     vertices=[_type("person", "name")],
 )
 
@@ -2201,7 +2213,9 @@ PROFILE_OVER_A_REMOVED_EDGE = (
             "op": "set_db_profile",
             "profile": {
                 "db_flavor": "neo4j",
-                "edge_specs": [{**PERSON_KNOWS, "indexes": [{"fields": ["weight"]}]}],
+                "edge_specs": [
+                    {**PERSON_KNOWS, "indexes": [{"properties": ["weight"]}]}
+                ],
             },
         }
     ),
@@ -2213,7 +2227,7 @@ PROFILE_BESIDE_A_RENAME = (
     op_from_dict(
         {
             "op": "set_db_profile",
-            "profile": {"vertex_indexes": {"person": [{"fields": ["name"]}]}},
+            "profile": {"vertex_indexes": {"person": [{"properties": ["name"]}]}},
         }
     ),
 )
@@ -2225,7 +2239,7 @@ INDEX_OVER_A_WITHDRAWN_KEY = (
         {"op": "remove_secondary_identities", "removals": {"person": ["email_key"]}}
     ),
     op_from_dict(
-        {"op": "add_vertex_indexes", "indexes": {"person": [{"fields": ["email"]}]}}
+        {"op": "add_vertex_indexes", "indexes": {"person": [{"properties": ["email"]}]}}
     ),
 )
 
@@ -2235,7 +2249,7 @@ INDEX_ON_A_REMOVED_FIELD = (
     GraphManifest.from_dict(
         _doc(
             vertices=[_type("person", "since")],
-            db_profile={"vertex_indexes": {"person": [{"fields": ["since"]}]}},
+            db_profile={"vertex_indexes": {"person": [{"properties": ["since"]}]}},
         )
     ),
     op_from_dict({"op": "remove_vertex_properties", "removals": {"person": ["since"]}}),
@@ -2261,7 +2275,7 @@ INDEX_BESIDE_A_REKEYING = (
     op_from_dict(
         {
             "op": "add_vertex_indexes",
-            "indexes": {"person": [{"fields": ["id"], "unique": False}]},
+            "indexes": {"person": [{"properties": ["id"], "unique": False}]},
         }
     ),
 )
@@ -2362,7 +2376,7 @@ GROUNDING_BESIDE_ITS_PROPERTY = (
     op_from_dict(
         {
             "op": "set_property_semantics",
-            "targets": [{**_edge("person", "person", "knows"), "field": "weight"}],
+            "targets": [{**_edge("person", "person", "knows"), "property": "weight"}],
         }
     ),
 )
@@ -2951,12 +2965,15 @@ def test_an_op_split_by_slot_is_the_op(kind, data) -> None:
 @PER_KIND
 @given(data=st.data())
 def test_an_op_serializes_to_a_payload_that_loads_back(kind, data) -> None:
-    """A change set is stored as payloads; each must load back as the same op.
+    """A change set is stored as payloads; each loads back to the same payload.
 
+    The payload is the op's canonical form, so a set-valued list comes back
+    sorted: the loaded op is the same op, not always an equal object.
     ``merge_manifests`` is not a stored op: the codec refuses it by design.
     """
     _manifest, op = data.draw(manifest_and_op(kind))
-    assert op_from_dict(op_to_dict(op)) == op
+    payload = op_to_dict(op)
+    assert op_to_dict(op_from_dict(payload)) == payload
 
 
 def _describe_vertex(vertex: str, text: str) -> dict[str, Any]:
@@ -3449,7 +3466,7 @@ def _with_side_ordered_fields(
         unnamed = [f for f in ("email", "since") if f in fields]
         if unnamed and not vertex["secondary_identities"]:
             vertex["secondary_identities"] = [
-                {"fields": [f]} for f in draw(_subset(unnamed))
+                {"properties": [f]} for f in draw(_subset(unnamed))
             ]
     for edge in core["edge_config"]["edges"]:
         if draw(st.booleans()):

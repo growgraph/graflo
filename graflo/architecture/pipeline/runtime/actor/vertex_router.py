@@ -47,8 +47,7 @@ class VertexRouterActor(VertexProducingActor):
     Vertices are accumulated at ``lindex.extend((role, 0))``. ``role`` is normalized
     by config validation (defaults to :attr:`type_field` when omitted), so runtime slot
     addressing uses a single internal key. A downstream dynamic ``EdgeActor`` references
-    this slot via ``source_role`` / ``target_role`` (or ``source_type_field`` /
-    ``target_type_field``) using the same segment name.
+    this slot via ``source_role`` / ``target_role`` using the same segment name.
 
     ``lookup_only`` (every routed class, or the listed ones) is handed to the
     vertex actor of each class it covers, so those records locate edge endpoints
@@ -63,8 +62,8 @@ class VertexRouterActor(VertexProducingActor):
         # Config normalization guarantees role is always present.
         self.role: str = config.role or config.type_field
         self.from_doc: dict[str, str] | None = config.from_doc
-        self.keep_fields: tuple[str, ...] | None = (
-            tuple(config.keep_fields) if config.keep_fields else None
+        self.keep_properties: tuple[str, ...] | None = (
+            tuple(config.keep_properties) if config.keep_properties else None
         )
         self.extraction_scope: ExtractionScope | None = config.extraction_scope
         self.type_map: dict[str, str] = config.type_map or {}
@@ -81,8 +80,8 @@ class VertexRouterActor(VertexProducingActor):
         items: dict[str, Any] = {"type_field": self.type_field, "role": self.role}
         if self.from_doc:
             items["from_doc"] = self.from_doc
-        if self.keep_fields:
-            items["keep_fields"] = list(self.keep_fields)
+        if self.keep_properties:
+            items["keep_properties"] = list(self.keep_properties)
         items["extraction_scope"] = self.extraction_scope
         if self.type_map:
             items["type_map"] = self.type_map
@@ -181,7 +180,9 @@ class VertexRouterActor(VertexProducingActor):
                     "type": "vertex",
                     "vertex": vertex_type,
                     "from": per_type_from,
-                    "keep_fields": list(self.keep_fields) if self.keep_fields else None,
+                    "keep_properties": list(self.keep_properties)
+                    if self.keep_properties
+                    else None,
                     "extraction_scope": self.extraction_scope,
                     "lookup_only": self.config.looks_up(vertex_type),
                     "find": self.config.find_for(vertex_type),

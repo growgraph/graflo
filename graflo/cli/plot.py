@@ -10,13 +10,27 @@ import logging
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import click
 
-from graflo.plot.plotter import FIGURES, ManifestPlotter
+from graflo.plot.plotter import FIGURES, RENAMED_FIGURES, ManifestPlotter
 from graflo.plot.render import DEFAULT_DPI, ENGINES, OUTPUT_FORMATS
 
 logger = logging.getLogger(__name__)
+
+
+class _FigureChoice(click.Choice):
+    """A figure name; a retired one is refused with its current name."""
+
+    def convert(
+        self, value: Any, param: click.Parameter | None, ctx: click.Context | None
+    ) -> Any:
+        current = RENAMED_FIGURES.get(value.lower()) if isinstance(value, str) else None
+        if current is not None:
+            self.fail(f"`{value}` is written `{current}`", param, ctx)
+        return super().convert(value, param, ctx)
+
 
 #: Figures drawn when ``--only`` is not given. ``relations`` draws one edge per
 #: relation, which a relation-heavy schema makes large, so it is drawn on
@@ -40,7 +54,7 @@ DEFAULT_FIGURES: tuple[str, ...] = tuple(f for f in FIGURES if f != "relations")
 @click.option(
     "--only",
     multiple=True,
-    type=click.Choice(FIGURES, case_sensitive=False),
+    type=_FigureChoice(FIGURES, case_sensitive=False),
     help=(
         "Draw only these figures; repeatable. Omitted draws "
         + ", ".join(DEFAULT_FIGURES)
@@ -138,7 +152,7 @@ def plot(
     Files are named ``<schema>-v<version>.<figure>[.<part>].<ext>``: vertices
     (one edge per pair of vertex types), relations (one edge per relation),
     hierarchy (vertex types in rings by subclass_of, relations across them),
-    fields, resources and sources_detailed (one file per resource), sources.
+    properties, resources and sources_detailed (one file per resource), sources.
 
     Example:
         $ graflo plot manifest.yaml -o figures --only vertices --output-format svg
@@ -179,7 +193,7 @@ def plot(
         "vertices": lambda: plotter.plot_vertices(**vertex_options),
         "relations": lambda: plotter.plot_relations(**vertex_options),
         "hierarchy": lambda: plotter.plot_hierarchy(root=root),
-        "fields": plotter.plot_fields,
+        "properties": plotter.plot_properties,
         "resources": plotter.plot_resources,
         "sources": plotter.plot_sources,
         "sources_detailed": plotter.plot_sources_detailed,

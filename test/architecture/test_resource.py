@@ -158,8 +158,7 @@ def test_resource_fail_fast_false_skips_missing_transform_step() -> None:
                 {
                     "transform": {
                         "call": {
-                            "module": "builtins",
-                            "foo": "int",
+                            "function": "python:builtins.int",
                             "input": ["missing_age"],
                             "output": ["age"],
                         }
@@ -197,8 +196,7 @@ def test_resource_fail_fast_true_raises_on_missing_transform_input() -> None:
                 {
                     "transform": {
                         "call": {
-                            "module": "builtins",
-                            "foo": "int",
+                            "function": "python:builtins.int",
                             "input": ["missing_age"],
                             "output": ["age"],
                         }
@@ -238,8 +236,7 @@ def test_resource_drop_trivial_input_fields_large_doc_skips_transform_when_input
                 {
                     "transform": {
                         "call": {
-                            "module": "builtins",
-                            "foo": "int",
+                            "function": "python:builtins.int",
                             "input": ["age_raw"],
                             "output": ["age"],
                         }
@@ -383,7 +380,7 @@ def test_resource_infer_edge_except_excludes_edges_handled_by_edge_actors():
                 {"vertex": "c", "from": {"id": "c"}},
                 {
                     "key": "nested",
-                    "apply": [{"edge": {"from": "a", "to": "b"}}],
+                    "pipeline": [{"edge": {"from": "a", "to": "b"}}],
                 },
             ],
         },
@@ -421,8 +418,7 @@ def test_resource_tolerate_transform_errors_continues_pipeline() -> None:
                 {
                     "transform": {
                         "call": {
-                            "module": "builtins",
-                            "foo": "int",
+                            "function": "python:builtins.int",
                             "input": ["age_raw"],
                             "output": ["age"],
                         }
@@ -454,8 +450,7 @@ def test_resource_tolerate_transform_errors_false_raises() -> None:
                 {
                     "transform": {
                         "call": {
-                            "module": "builtins",
-                            "foo": "int",
+                            "function": "python:builtins.int",
                             "input": ["age_raw"],
                             "output": ["age"],
                         }

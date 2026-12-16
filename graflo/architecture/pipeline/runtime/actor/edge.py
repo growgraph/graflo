@@ -88,8 +88,7 @@ class EdgeActor(Actor):
     time.  The schema ``Edge`` is created during ``finish_init`` and the
     ``__call__`` path is unchanged from the original implementation.
 
-    **Dynamic mode** (at least one of ``source_role``/``target_role`` set, with
-    ``source_type_field``/``target_type_field`` accepted as legacy aliases):
+    **Dynamic mode** (at least one of ``source_role``/``target_role`` set):
     vertex types for the dynamic side(s) are
     resolved at extraction time by looking up accumulator slots populated by an
     upstream ``VertexRouterActor`` (slot segment = ``role`` or ``type_field``) or a

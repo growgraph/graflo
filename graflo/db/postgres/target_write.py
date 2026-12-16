@@ -154,7 +154,7 @@ def _pg_column_type_for_property(field: Property) -> str:
 #: scalar as ``TEXT``: reading back a graflo-written table therefore reports
 #: ``STRING`` throughout, which is accurate. The wider mapping matters for a
 #: graph-shaped database graflo did not create.
-_PG_TYPE_TO_FIELD_TYPE: dict[str, PropertyType] = {
+_PG_TYPE_TO_PROPERTY_TYPE: dict[str, PropertyType] = {
     "text": PropertyType.STRING,
     "varchar": PropertyType.STRING,
     "character varying": PropertyType.STRING,
@@ -217,7 +217,7 @@ def property_type_from_postgres(declared: str | None) -> PropertyType | None:
     base = declared.strip().lower().split("(", 1)[0].strip()
     if base.endswith("[]"):
         return PropertyType.LIST
-    return _PG_TYPE_TO_FIELD_TYPE.get(base)
+    return _PG_TYPE_TO_PROPERTY_TYPE.get(base)
 
 
 def _pg_schema_name(config) -> str:
@@ -560,13 +560,13 @@ def _define_declared_edge_indexes(
 ) -> None:
     """Create *edge*'s declared indexes on *table*, less those its identities compile to."""
     derived = {
-        tuple(index.fields)
+        tuple(index.properties)
         for key in edge.identities
         if (index := edge_identity_index(key, DBType.POSTGRES)) is not None
     }
     columns = {field.name for field in edge.properties}
     for index in schema.db_profile.edge_secondary_indexes(edge.edge_id):
-        fields = [str(f) for f in index.fields]
+        fields = [str(f) for f in index.properties]
         if not fields or tuple(fields) in derived:
             continue
         missing = [f for f in fields if f not in columns]
@@ -1532,7 +1532,7 @@ class PostgresTargetWriteMixin:
                     f"by its identity {keys}"
                 )
             leaves = [
-                {"field": f, "cmp_operator": "==", "value": identity.get(f)}
+                {"property": f, "cmp_operator": "==", "value": identity.get(f)}
                 for f in keys
             ]
             branches.append(leaves[0] if len(leaves) == 1 else {"AND": leaves})
@@ -1776,7 +1776,7 @@ class PostgresTargetWriteMixin:
         for vertex_name in vertex_config.vertex_set:
             table = vertex_table_name(vertex_name)
             for index in schema.db_profile.vertex_secondary_indexes(vertex_name):
-                fields = [str(f) for f in index.fields]
+                fields = [str(f) for f in index.properties]
                 if not fields:
                     continue
                 index_name = _pg_index_name(f"ix_{table}_{'_'.join(fields)}")

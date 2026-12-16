@@ -1,6 +1,6 @@
 """Two versions of a schema, side by side.
 
-:func:`compare_schemas` lines up the vertex types, relations and fields of two
+:func:`compare_schemas` lines up the vertex types, relations and properties of two
 manifests as rows -- one row per element, renamed or not -- with each side's
 values. Given their common ancestor, rows are anchored on it and each side's
 recorded renames (:class:`RenameHints`, ancestor → side) say where an ancestor
@@ -15,8 +15,9 @@ or stored.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
-from typing import Literal
+from collections.abc import Callable, Mapping, Sequence
+from types import MappingProxyType
+from typing import ClassVar, Literal
 
 from pydantic import Field as PydanticField
 
@@ -29,6 +30,7 @@ from graflo.architecture.schema.vertex import Property, Vertex
 from .autogenerate import RenameHints, _edges, _identity_target, _vertices
 from .canonicalize import canonical_payload
 from .footprint import (
+    PROPERTY,
     Slot,
     covers,
     describe_slot,
@@ -45,7 +47,7 @@ Side = Literal["left", "right"]
 
 
 class PropertySide(ConfigBaseModel):
-    """One side of a field row."""
+    """One side of a property row."""
 
     name: str
     type: str | None = PydanticField(
@@ -53,12 +55,12 @@ class PropertySide(ConfigBaseModel):
     )
     description: str | None = None
     in_identity: bool = PydanticField(
-        default=False, description="Whether the field is part of the primary key."
+        default=False, description="Whether the property is part of the primary key."
     )
 
 
 class PropertyRow(ConfigBaseModel):
-    """A field (vertex property or edge property) on both sides."""
+    """A property (vertex property or edge property) on both sides."""
 
     id: str
     left: PropertySide | None = None
@@ -88,7 +90,9 @@ class VertexSide(ConfigBaseModel):
 
 
 class VertexRow(ConfigBaseModel):
-    """A vertex type on both sides, with its fields."""
+    """A vertex type on both sides, with its properties."""
+
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType({"fields": "properties"})
 
     id: str
     left: VertexSide | None = None
@@ -96,9 +100,9 @@ class VertexRow(ConfigBaseModel):
     status: CompareStatus
     aspects: list[str] = PydanticField(
         default_factory=list,
-        description="What differs: name, description, identity, secondary, fields.",
+        description="What differs: name, description, identity, secondary, properties.",
     )
-    fields: list[PropertyRow] = PydanticField(default_factory=list)
+    properties: list[PropertyRow] = PydanticField(default_factory=list)
     changed_on: list[Side] = PydanticField(default_factory=list)
     slots: list[list[str]] = PydanticField(default_factory=list)
 
@@ -123,15 +127,17 @@ class RelationRow(ConfigBaseModel):
     stays on one row; an edge moved to other endpoints is a removed and an added row.
     """
 
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType({"fields": "properties"})
+
     id: str
     left: RelationSide | None = None
     right: RelationSide | None = None
     status: CompareStatus
     aspects: list[str] = PydanticField(
         default_factory=list,
-        description="What differs: name, description, directed, identity, fields.",
+        description="What differs: name, description, directed, identity, properties.",
     )
-    fields: list[PropertyRow] = PydanticField(default_factory=list)
+    properties: list[PropertyRow] = PydanticField(default_factory=list)
     changed_on: list[Side] = PydanticField(default_factory=list)
     slots: list[list[str]] = PydanticField(default_factory=list)
 
@@ -139,11 +145,15 @@ class RelationRow(ConfigBaseModel):
 class CompareFocus(ConfigBaseModel):
     """Where a merge slot lands among the rows."""
 
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {"field_row_id": "property_row_id"}
+    )
+
     row_id: str
-    field_row_id: str | None = None
+    property_row_id: str | None = None
     aspect: str | None = PydanticField(
         default=None,
-        description="The part of the row the slot names: description, identity, fields, ...",
+        description="The part of the row the slot names: description, identity, properties, ...",
     )
 
 
@@ -164,7 +174,7 @@ class SchemaComparison(ConfigBaseModel):
     warnings: list[str] = PydanticField(default_factory=list)
 
     def locate(self, slot: Sequence[str]) -> CompareFocus | None:
-        """The row (and field row) a merge slot addresses, or None.
+        """The row (and property row) a merge slot addresses, or None.
 
         The deepest row slot that covers *slot* wins; what *slot* says beyond it
         is the aspect (``("vertex", "company", "description")`` → the Company row,
@@ -174,7 +184,7 @@ class SchemaComparison(ConfigBaseModel):
         target: Slot = tuple(slot)
         best: tuple[int, CompareFocus] | None = None
 
-        def consider(row_id: str, field_id: str | None, slots: list[list[str]]):
+        def consider(row_id: str, prop_id: str | None, slots: list[list[str]]):
             nonlocal best
             for candidate in slots:
                 outer = tuple(candidate)
@@ -184,17 +194,17 @@ class SchemaComparison(ConfigBaseModel):
                     continue
                 rest = target[len(outer) :]
                 aspect = rest[0] if rest else None
-                if aspect == "field":
-                    aspect = "fields"
+                if aspect == PROPERTY:
+                    aspect = "properties"
                 best = (
                     len(outer),
-                    CompareFocus(row_id=row_id, field_row_id=field_id, aspect=aspect),
+                    CompareFocus(row_id=row_id, property_row_id=prop_id, aspect=aspect),
                 )
 
         for row in [*self.vertices, *self.relations]:
             consider(row.id, None, row.slots)
-            for field_row in row.fields:
-                consider(row.id, field_row.id, field_row.slots)
+            for prop_row in row.properties:
+                consider(row.id, prop_row.id, prop_row.slots)
         return None if best is None else best[1]
 
 
@@ -322,7 +332,7 @@ def _slot_lists(slots: set[Slot]) -> list[list[str]]:
     return [list(s) for s in sorted(slots)]
 
 
-# ── fields ──────────────────────────────────────────────────────────────────
+# ── properties ─────────────────────────────────────────────────────────────
 
 
 def _type_label(prop: Property) -> str | None:
@@ -334,24 +344,24 @@ def _type_label(prop: Property) -> str | None:
 
 
 class _Owner:
-    """A vertex or an edge on one side, as far as its fields go.
+    """A vertex or an edge on one side, as far as its properties go.
 
-    *renames* carries the ancestor's field names to this side's.
+    *renames* carries the ancestor's property names to this side's.
     """
 
-    __slots__ = ("fields", "key_properties", "renames")
+    __slots__ = ("key_properties", "props", "renames")
 
     def __init__(
-        self, fields: list[Property], key_properties: set[str], renames: dict[str, str]
+        self, props: list[Property], key_properties: set[str], renames: dict[str, str]
     ):
-        self.fields = {f.name: f for f in fields}
+        self.props = {f.name: f for f in props}
         self.key_properties = key_properties
         self.renames = renames
 
     def side(self, name: str | None) -> PropertySide | None:
         if name is None:
             return None
-        prop = self.fields[name]
+        prop = self.props[name]
         return PropertySide(
             name=prop.name,
             type=_type_label(prop),
@@ -383,24 +393,24 @@ def _property_rows(
     row_slot: Slot,
     slot_for: Callable[[str, str], Slot | None],
 ) -> list[PropertyRow]:
-    """The field rows of one vertex or edge row.
+    """The property rows of one vertex or edge row.
 
-    ``slot_for(side, field)`` is a field's merge slot on that side, or None
-    where fields are not addressed one by one (edge properties).
+    ``slot_for(side, prop)`` is a property's merge slot on that side, or None
+    where properties are not addressed one by one (edge properties).
     """
-    left_names = list(left.fields) if left else []
-    right_names = list(right.fields) if right else []
+    left_names = list(left.props) if left else []
+    right_names = list(right.props) if right else []
     if base is not None:
         pairs = _align(
             left_names,
             right_names,
-            base=list(base.fields),
+            base=list(base.props),
             left_renames=left.renames if left else {},
             right_renames=right.renames if right else {},
         )
     else:
         pairs = _align(left_names, right_names, cross_renames=cross_renames)
-    ids = _row_ids([(*row_slot, "field", _canon(p.anchor)) for p in pairs])
+    ids = _row_ids([(*row_slot, PROPERTY, _canon(p.anchor)) for p in pairs])
 
     rows: list[PropertyRow] = []
     for pair, row_id in zip(pairs, ids):
@@ -440,7 +450,7 @@ def _property_rows(
 
 
 def _property_map(rows: list[PropertyRow]) -> dict[str, str]:
-    """Left field name → right field name, over the paired rows."""
+    """Left property name → right property name, over the paired rows."""
     return {r.left.name: r.right.name for r in rows if r.left and r.right}
 
 
@@ -448,7 +458,7 @@ def _property_map(rows: list[PropertyRow]) -> dict[str, str]:
 
 
 def _identity_signature(vertex: Vertex, renames: dict[str, str]) -> tuple:
-    """A vertex's primary key, field names carried through *renames*."""
+    """A vertex's primary key, property names carried through *renames*."""
     target = _identity_target(vertex)
     mode = target["mode"]
     if mode == "funnel":
@@ -470,9 +480,9 @@ def _secondary_signature(vertex: Vertex, renames: dict[str, str]) -> tuple:
 
 
 def _vertex_aspects(
-    a: Vertex, b: Vertex, renames: dict[str, str], fields_differ: bool
+    a: Vertex, b: Vertex, renames: dict[str, str], props_differ: bool
 ) -> list[str]:
-    """What differs from *a* to *b*; *renames* carries a's field names to b's."""
+    """What differs from *a* to *b*; *renames* carries a's property names to b's."""
     aspects: list[str] = []
     if a.name != b.name:
         aspects.append("name")
@@ -482,8 +492,8 @@ def _vertex_aspects(
         aspects.append("identity")
     if _secondary_signature(a, renames) != _secondary_signature(b, {}):
         aspects.append("secondary")
-    if fields_differ:
-        aspects.append("fields")
+    if props_differ:
+        aspects.append("properties")
     return aspects
 
 
@@ -491,14 +501,14 @@ def _vertex_changed(
     base: Vertex,
     vertex: Vertex | None,
     renames: dict[str, str],
-    fields: list[PropertyRow],
+    props: list[PropertyRow],
     side: Side,
 ) -> bool:
-    """Whether *side* removed or changed *base* (its fields included)."""
+    """Whether *side* removed or changed *base* (its properties included)."""
     if vertex is None:
         return True
-    fields_changed = any(side in f.changed_on for f in fields)
-    return bool(_vertex_aspects(base, vertex, renames, fields_changed))
+    props_changed = any(side in f.changed_on for f in props)
+    return bool(_vertex_aspects(base, vertex, renames, props_changed))
 
 
 def _vertex_side(vertex: Vertex) -> VertexSide:
@@ -577,10 +587,10 @@ def _vertex_rows(ctx: _Context) -> list[VertexRow]:
         left_renames = lh.vertex_properties.get(pair.left or "", {})
         right_renames = rh.vertex_properties.get(pair.right or "", {})
 
-        def slot_for(side: str, field: str, names: dict = names) -> Slot | None:
-            return property_slot(names[side], field) if names[side] else None
+        def slot_for(side: str, prop: str, names: dict = names) -> Slot | None:
+            return property_slot(names[side], prop) if names[side] else None
 
-        fields = _property_rows(
+        props = _property_rows(
             base=_vertex_owner(b, {}),
             left=_vertex_owner(lvx, left_renames),
             right=_vertex_owner(rvx, right_renames),
@@ -593,16 +603,16 @@ def _vertex_rows(ctx: _Context) -> list[VertexRow]:
             _vertex_aspects(
                 lvx,
                 rvx,
-                _property_map(fields),
-                any(f.status != "unchanged" for f in fields),
+                _property_map(props),
+                any(f.status != "unchanged" for f in props),
             )
             if lvx is not None and rvx is not None
             else []
         )
         if b is not None:
             changed_on = _sides(
-                _vertex_changed(b, lvx, left_renames, fields, "left"),
-                _vertex_changed(b, rvx, right_renames, fields, "right"),
+                _vertex_changed(b, lvx, left_renames, props, "left"),
+                _vertex_changed(b, rvx, right_renames, props, "right"),
             )
         elif ctx.has_base:
             changed_on = _sides(lvx is not None, rvx is not None)
@@ -615,7 +625,7 @@ def _vertex_rows(ctx: _Context) -> list[VertexRow]:
                 right=_vertex_side(rvx) if rvx is not None else None,
                 status=_status(lvx is not None, rvx is not None, aspects),
                 aspects=aspects,
-                fields=fields,
+                properties=props,
                 changed_on=changed_on,
                 slots=_slot_lists({vertex_slot(n) for n in names.values() if n}),
             )
@@ -636,7 +646,7 @@ def _identities_signature(edge: Edge, renames: dict[str, str]) -> tuple:
 
 
 def _edge_aspects(
-    a: Edge, b: Edge, renames: dict[str, str], fields_differ: bool
+    a: Edge, b: Edge, renames: dict[str, str], props_differ: bool
 ) -> list[str]:
     """What differs from *a* to *b*; *renames* carries a's property names to b's."""
     aspects: list[str] = []
@@ -648,8 +658,8 @@ def _edge_aspects(
         aspects.append("directed")
     if _identities_signature(a, renames) != _identities_signature(b, {}):
         aspects.append("identity")
-    if fields_differ:
-        aspects.append("fields")
+    if props_differ:
+        aspects.append("properties")
     return aspects
 
 
@@ -657,14 +667,14 @@ def _edge_changed(
     base: Edge,
     edge: Edge | None,
     renames: dict[str, str],
-    fields: list[PropertyRow],
+    props: list[PropertyRow],
     side: Side,
 ) -> bool:
     """Whether *side* removed or changed *base* (its properties included)."""
     if edge is None:
         return True
-    fields_changed = any(side in f.changed_on for f in fields)
-    return bool(_edge_aspects(base, edge, renames, fields_changed))
+    props_changed = any(side in f.changed_on for f in props)
+    return bool(_edge_aspects(base, edge, renames, props_changed))
 
 
 def _edge_owner(edge: Edge | None, renames: dict[str, str]) -> _Owner | None:
@@ -725,7 +735,7 @@ def _relation_rows(ctx: _Context) -> list[RelationRow]:
                 return {}
             return ctx.hints[side].edge_properties.get(e.relation, {})
 
-        fields = _property_rows(
+        props = _property_rows(
             base=_edge_owner(b, {}),
             left=_edge_owner(le, renames("left", le)),
             right=_edge_owner(re, renames("right", re)),
@@ -736,22 +746,22 @@ def _relation_rows(ctx: _Context) -> list[RelationRow]:
                 else {}
             ),
             row_slot=anchor_slot,
-            slot_for=lambda side, field: None,
+            slot_for=lambda side, prop: None,
         )
         aspects = (
             _edge_aspects(
                 le,
                 re,
-                _property_map(fields),
-                any(f.status != "unchanged" for f in fields),
+                _property_map(props),
+                any(f.status != "unchanged" for f in props),
             )
             if le is not None and re is not None
             else []
         )
         if b is not None:
             changed_on = _sides(
-                _edge_changed(b, le, renames("left", le), fields, "left"),
-                _edge_changed(b, re, renames("right", re), fields, "right"),
+                _edge_changed(b, le, renames("left", le), props, "left"),
+                _edge_changed(b, re, renames("right", re), props, "right"),
             )
         elif ctx.has_base:
             changed_on = _sides(le is not None, re is not None)
@@ -786,7 +796,7 @@ def _relation_rows(ctx: _Context) -> list[RelationRow]:
                 right=side_of("right", re),
                 status=_status(le is not None, re is not None, aspects),
                 aspects=aspects,
-                fields=fields,
+                properties=props,
                 changed_on=changed_on,
                 slots=_slot_lists(slots),
             )

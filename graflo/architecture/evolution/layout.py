@@ -72,11 +72,10 @@ def _identifying_keys_first(payload: dict[str, Any]) -> dict[str, Any]:
 
 LAYOUT_WALK = Walk(
     sort_key=readable_sort_key,
-    # Pipeline steps are written as the model dumps them, not in the spelling
-    # the hash renders them in.
-    field_overrides=False,
     order_keys=_identifying_keys_first,
     sort_mapping_keys=True,
+    # Written payloads are already minimal dumps.
+    omit_defaults=False,
 )
 
 

@@ -7,7 +7,8 @@ schema:
             vertices:
             -   name: Device
                 properties:
-                -   device_id
+                -   name: device_id
+                    type: STRING
                 -   serial
                 -   model
                 identity:

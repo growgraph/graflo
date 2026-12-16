@@ -90,7 +90,7 @@ def _dot_sources(out: Path) -> dict[str, str]:
         output_format="dot",
     )
     plotter.plot_vertices()
-    plotter.plot_fields()
+    plotter.plot_properties()
     plotter.plot_resources()
     plotter.plot_sources()
 
@@ -119,7 +119,7 @@ def _dot_sources(out: Path) -> dict[str, str]:
                 nodes=["left:Firm"],
             ),
             MergeFinding(
-                kind="field-type-conflict",
+                kind="property-type-conflict",
                 severity="possible",
                 message="note is STRING on the left and INT on the right",
                 source="structure",

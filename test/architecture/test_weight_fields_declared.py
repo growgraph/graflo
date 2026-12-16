@@ -71,16 +71,16 @@ def _edge_fields(manifest: GraphManifest) -> dict[str, PropertyType | None]:
     ("weight", "declared"),
     [
         (
-            {"name": "badge", "fields": ["code", "level"]},
+            {"name": "badge", "properties": ["code", "level"]},
             {"badge@code": PropertyType.STRING, "badge@level": PropertyType.INT},
         ),
         (
-            {"name": "badge", "fields": ["level"], "keep_vertex_name": False},
+            {"name": "badge", "properties": ["level"], "keep_vertex_name": False},
             {"level": PropertyType.INT},
         ),
         ({"name": "badge", "map": {"level": "rank"}}, {"rank": PropertyType.INT}),
         ({"name": "badge"}, {"badge.code": PropertyType.STRING}),
-        ({"name": "badge", "fields": ["note"]}, {"badge@note": None}),
+        ({"name": "badge", "properties": ["note"]}, {"badge@note": None}),
     ],
 )
 def test_weight_fields_are_declared_with_the_vertex_type(
@@ -94,7 +94,7 @@ def test_declared_names_are_the_rendered_names() -> None:
     vc = VertexConfig.from_dict({"vertices": VERTICES})
     doc = {"code": "b1", "level": 3, "note": "n"}
     for weight in (
-        Weight(name="badge", fields=["code", "level"]),
+        Weight(name="badge", properties=["code", "level"]),
         Weight(name="badge", map={"level": "rank"}),
         Weight(name="badge"),
     ):
@@ -117,7 +117,7 @@ def test_declared_names_are_the_rendered_names() -> None:
 
 def test_a_field_the_edge_declares_keeps_its_declaration() -> None:
     manifest = _manifest(
-        [{"name": "badge", "fields": ["level"]}],
+        [{"name": "badge", "properties": ["level"]}],
         edge={
             "source": "person",
             "target": "badge",
@@ -130,7 +130,7 @@ def test_a_field_the_edge_declares_keeps_its_declaration() -> None:
 def test_a_type_clash_with_the_edge_declaration_is_refused() -> None:
     with pytest.raises(ValueError, match="badge@level"):
         _manifest(
-            [{"name": "badge", "fields": ["level"]}],
+            [{"name": "badge", "properties": ["level"]}],
             edge={
                 "source": "person",
                 "target": "badge",
@@ -141,14 +141,14 @@ def test_a_type_clash_with_the_edge_declaration_is_refused() -> None:
 
 def test_a_step_without_relation_declares_on_the_one_relation_declared() -> None:
     manifest = _manifest(
-        [{"name": "badge", "fields": ["level"]}],
+        [{"name": "badge", "properties": ["level"]}],
         edge={"source": "person", "target": "badge", "relation": "holds"},
     )
     assert _edge_fields(manifest) == {"badge@level": PropertyType.INT}
 
 
 def test_normalize_is_idempotent() -> None:
-    manifest = _manifest([{"name": "badge", "fields": ["level"]}])
+    manifest = _manifest([{"name": "badge", "properties": ["level"]}])
     before = _edge_fields(manifest)
     manifest.normalize()
     assert _edge_fields(manifest) == before
@@ -171,10 +171,9 @@ def test_extra_weights_declare_on_their_edge() -> None:
                         "pipeline": [{"vertex": "person"}, {"vertex": "badge"}],
                         "extra_weights": [
                             {
-                                "source": "person",
-                                "target": "badge",
+                                "edge": {"source": "person", "target": "badge"},
                                 "vertex_weights": [
-                                    {"name": "badge", "fields": ["level"]}
+                                    {"name": "badge", "properties": ["level"]}
                                 ],
                             }
                         ],

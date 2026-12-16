@@ -56,7 +56,11 @@ SCHEMA = {
                     "properties": ["building", "number"],
                     "identity": ["building", "number"],
                 },
-                {"name": "Comment", "properties": ["body"], "blank": True},
+                {
+                    "name": "Comment",
+                    "properties": [{"name": "body", "type": "STRING"}],
+                    "blank": True,
+                },
             ]
         },
         "edge_config": {
@@ -390,7 +394,7 @@ def _zoned_ticket(conf, number, zones, merge="replace"):
 def _opens(*zones: int) -> FilterExpression:
     return FilterExpression(
         kind="leaf",
-        field="access_zones",
+        property="access_zones",
         cmp_operator=ComparisonOperator.ANY_IN,
         value=[list(zones)],
     )
@@ -545,7 +549,7 @@ def test_a_mention_links_to_the_entity_a_record_of_the_batch_defines(schema):
 def _only(zone: int) -> FilterExpression:
     return FilterExpression(
         kind="leaf",
-        field="access_zones",
+        property="access_zones",
         cmp_operator=ComparisonOperator.EQ,
         value=[[zone]],
     )

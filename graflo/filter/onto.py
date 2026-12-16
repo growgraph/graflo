@@ -27,11 +27,11 @@ import re
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime, time
 from types import MappingProxyType
-from typing import Any, Literal, Self, cast
+from typing import Any, ClassVar, Literal, Self, cast
 
 from pydantic import Field, field_validator, model_validator
 
-from graflo.architecture.base import ConfigBaseModel
+from graflo.architecture.base import LIFT_RENAMED, ConfigBaseModel, read_renamed
 from graflo.onto import BaseEnum, ExpressionFlavor
 
 logger = logging.getLogger(__name__)
@@ -80,7 +80,7 @@ _LOGICAL_OPERATOR_JSON_VALUES: frozenset[str] = frozenset(
 
 
 class ComparisonOperator(BaseEnum):
-    """Comparison operators for field comparisons.
+    """Comparison operators of a filter leaf.
 
     Attributes:
         NEQ: Not equal (!=)
@@ -131,16 +131,26 @@ DUNDER_TO_CMP: MappingProxyType[str, ComparisonOperator] = MappingProxyType(
     }
 )
 
-#: Keys a leaf entry may carry. ``operator`` is the authored spelling of
-#: ``unary_op``.
+#: Keys a leaf entry may carry.
 _LEAF_KEYS: frozenset[str] = frozenset(
-    {"kind", "field", "value", "cmp_operator", "unary_op", "operator"}
+    {"kind", "property", "value", "cmp_operator", "unary_op"}
 )
 
 _FOO_REMOVED = (
-    "filter key `foo` was removed: spell the comparison `operator` "
-    "(for example `operator: __gt__`)"
+    "filter key `foo` was removed: name the comparison with `cmp_operator` "
+    "(for example `cmp_operator: GT`)"
 )
+
+
+def _leaf_operator_refused(operator: Any) -> ValueError:
+    """A leaf names its comparison with ``cmp_operator``; ``operator`` is logical."""
+    cmp = DUNDER_TO_CMP.get(operator) if isinstance(operator, str) else None
+    hint = f"`cmp_operator: '{cmp.value}'`" if cmp is not None else "`cmp_operator`"
+    return ValueError(
+        f"a filter leaf names its comparison with {hint}, not `operator: "
+        f"{operator}`; `operator` is the logical operator of a composite filter"
+    )
+
 
 #: Inverse of :data:`DUNDER_TO_CMP`, so expressions authored in list form
 #: (``["==", value, field]``) — which carry no ``unary_op`` — can still be
@@ -242,21 +252,23 @@ def _iso(value: Any) -> Any:
 class FilterExpression(ConfigBaseModel):
     """Unified filter expression (discriminated: leaf or composite).
 
-    - kind="leaf": single field comparison (field, cmp_operator, value, optional unary_op).
+    - kind="leaf": one property compared (property, cmp_operator, value, optional unary_op).
     - kind="composite": logical combination (operator AND/OR/NOT/IF_THEN, deps).
     """
 
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType({"field": "property"})
+
     kind: Literal["leaf", "composite"]
 
-    # Leaf fields (used when kind="leaf")
+    # Leaf members (used when kind="leaf")
     cmp_operator: ComparisonOperator | None = None
     value: list[Any] = Field(default_factory=list)
-    field: str | None = None
+    property: str | None = None
     unary_op: str | None = (
-        None  # optional operator before comparison (YAML key: "operator")
+        None  # the comparison as a Python method name (`__gt__`), for evaluation
     )
 
-    # Composite fields (used when kind="composite")
+    # Composite members (used when kind="composite")
     operator: LogicalOperator | None = None  # AND, OR, NOT, IF_THEN
     deps: list[FilterExpression] = Field(default_factory=list)
 
@@ -272,8 +284,8 @@ class FilterExpression(ConfigBaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def leaf_operator_to_unary_op(cls, data: Any) -> Any:
-        """Map leaf 'operator' (YAML/kwargs) to unary_op; infer kind and cmp_operator."""
+    def infer_kind(cls, data: Any) -> Any:
+        """Fill a missing ``kind`` from the members; refuse ``operator`` on a leaf."""
         if not isinstance(data, dict):
             return data
         data = dict(data)
@@ -292,20 +304,13 @@ class FilterExpression(ConfigBaseModel):
             if isinstance(deps, list) and len(deps) > 0:
                 data["kind"] = "composite"
                 return data
-            if data.get("cmp_operator") is not None or data.get("field") is not None:
+            if data.get("cmp_operator") is not None or data.get("property") is not None:
                 data["kind"] = "leaf"
 
         if "foo" in data:
             raise ValueError(_FOO_REMOVED)
-        raw_op = None
-        if "operator" in data and isinstance(data["operator"], str):
-            raw_op = data.pop("operator")
-        if raw_op is not None:
-            data["unary_op"] = raw_op
-            if data.get("cmp_operator") is None and raw_op in DUNDER_TO_CMP:
-                data["cmp_operator"] = DUNDER_TO_CMP[raw_op]
-            if data.get("kind") is None:
-                data["kind"] = "leaf"
+        if data.get("kind") == "leaf" and data.get("operator") is not None:
+            raise _leaf_operator_refused(data["operator"])
         return data
 
     @model_validator(mode="after")
@@ -316,8 +321,8 @@ class FilterExpression(ConfigBaseModel):
                 raise ValueError("leaf expression must not have operator or deps")
             if self.cmp_operator is None and self.unary_op is None:
                 raise ValueError(
-                    "leaf expression requires cmp_operator or operator"
-                    + (f" (field {self.field!r})" if self.field else "")
+                    "leaf expression requires cmp_operator or unary_op"
+                    + (f" (property {self.property!r})" if self.property else "")
                 )
             # IS_NULL / IS_NOT_NULL are unary; clear any spurious value list
             if self.cmp_operator in (
@@ -357,15 +362,18 @@ class FilterExpression(ConfigBaseModel):
             kind="leaf",
             cmp_operator=cmp_operator,
             value=value,
-            field=field,
+            property=field,
             unary_op=unary_op,
         )
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any] | list[Any]) -> Self:
+    def from_dict(
+        cls, data: dict[str, Any] | list[Any], context: Mapping[str, Any] | None = None
+    ) -> Self:
         """Create a filter expression from a dictionary or list.
 
         Returns FilterExpression (leaf or composite). LSP-compliant: return type is Self.
+        *context* is the validation context of the document being read.
         """
         if isinstance(data, list):
             if data[0] in ComparisonOperator:
@@ -378,7 +386,7 @@ class FilterExpression(ConfigBaseModel):
             )
         elif isinstance(data, dict):
             if data.get("kind") is not None:
-                return cls.model_validate(data)
+                return cls.model_validate(data, context=context)
             k = next(iter(data.keys()))
             norm_k = k.upper() if isinstance(k, str) else k
             if norm_k in LogicalOperator:
@@ -387,15 +395,27 @@ class FilterExpression(ConfigBaseModel):
                         "a logical filter entry takes one logical operator key, "
                         f"got {sorted(str(key) for key in data)}"
                     )
-                deps: list[FilterExpression] = [cls.from_dict(v) for v in data[k]]
+                deps: list[FilterExpression] = [
+                    cls.from_dict(v, context) for v in data[k]
+                ]
                 return cls(
                     kind="composite", operator=LogicalOperator(norm_k), deps=deps
                 )
             else:
                 # The model is built by hand below, so `extra="forbid"` never
                 # sees these keys: an unknown one would be dropped silently.
+                data = dict(
+                    read_renamed(
+                        data,
+                        cls.RENAMED,
+                        lift=isinstance(context, Mapping)
+                        and bool(context.get(LIFT_RENAMED)),
+                    )
+                )
                 if "foo" in data:
                     raise ValueError(_FOO_REMOVED)
+                if data.get("operator") is not None:
+                    raise _leaf_operator_refused(data["operator"])
                 unknown = sorted(str(key) for key in data if key not in _LEAF_KEYS)
                 if unknown:
                     raise ValueError(
@@ -403,33 +423,29 @@ class FilterExpression(ConfigBaseModel):
                         f"{sorted(_LEAF_KEYS - {'kind', 'unary_op'})}, a "
                         f"logical entry one of {sorted(_LOGICAL_OPERATOR_JSON_VALUES)}"
                     )
-                unary_op = data.get("operator")
-                cmp_operator = data.get("cmp_operator")
-                if cmp_operator is None and unary_op is not None:
-                    cmp_operator = DUNDER_TO_CMP.get(unary_op)
                 return cls(
                     kind="leaf",
-                    cmp_operator=cmp_operator,
+                    cmp_operator=data.get("cmp_operator"),
                     value=data.get("value", []),
-                    field=data.get("field"),
-                    unary_op=unary_op,
+                    property=data.get("property"),
+                    unary_op=data.get("unary_op"),
                 )
         raise ValueError(f"expected dict or list, got {type(data)}")
 
-    def rename_fields(self, renames: Mapping[str, str]) -> FilterExpression:
-        """This expression with every leaf ``field`` rewritten by *renames*.
+    def rename_properties(self, renames: Mapping[str, str]) -> FilterExpression:
+        """This expression with every leaf ``property`` rewritten by *renames*.
 
-        Pure: returns a new expression and leaves this one untouched. Fields
+        Pure: returns a new expression and leaves this one untouched. Properties
         absent from *renames* keep their name.
         """
         if not renames:
             return self
         if self.kind == "leaf":
-            if self.field is None or self.field not in renames:
+            if self.property is None or self.property not in renames:
                 return self
-            return self.model_copy(update={"field": renames[self.field]})
+            return self.model_copy(update={"property": renames[self.property]})
         return self.model_copy(
-            update={"deps": [dep.rename_fields(renames) for dep in self.deps]}
+            update={"deps": [dep.rename_properties(renames) for dep in self.deps]}
         )
 
     def uses(self, operator: ComparisonOperator) -> bool:
@@ -438,11 +454,11 @@ class FilterExpression(ConfigBaseModel):
             return self.cmp_operator == operator
         return any(dep.uses(operator) for dep in self.deps)
 
-    def fields(self) -> set[str]:
-        """Every field a leaf of this expression names."""
+    def property_names(self) -> set[str]:
+        """Every property a leaf of this expression names."""
         if self.kind == "leaf":
-            return {self.field} if self.field is not None else set()
-        return set().union(*(dep.fields() for dep in self.deps))
+            return {self.property} if self.property is not None else set()
+        return set().union(*(dep.property_names() for dep in self.deps))
 
     def matches(self, doc: Mapping[str, Any]) -> bool:
         """Whether *doc* satisfies the expression, evaluated in Python.
@@ -496,7 +512,7 @@ class FilterExpression(ConfigBaseModel):
             and kind not in _ANY_IN_FLAVORS
         ):
             # Rendered as a scalar comparison it would test something else.
-            raise ValueError(f"ANY_IN on {self.field!r} is not supported for {kind}")
+            raise ValueError(f"ANY_IN on {self.property!r} is not supported for {kind}")
         params = _params_for(kind, kwargs)
         if kind == ExpressionFlavor.AQL:
             return self._cast_arango(doc_name, params)
@@ -637,7 +653,7 @@ class FilterExpression(ConfigBaseModel):
         holding a backtick, which it cannot escape), so a field name can never
         close the property access and add a condition of its own.
         """
-        field = self.field or ""
+        field = self.property or ""
         if _IDENTIFIER.fullmatch(field):
             return f"{doc_name}.{field}"
         if flavor == "gsql":
@@ -650,21 +666,21 @@ class FilterExpression(ConfigBaseModel):
 
     def _cast_arango(self, doc_name: str, params: BoundParams | None = None) -> str:
         if self.cmp_operator == ComparisonOperator.IS_NULL:
-            return f"{doc_name}[{self._graph_literal(self.field)}] == null"
+            return f"{doc_name}[{self._graph_literal(self.property)}] == null"
         if self.cmp_operator == ComparisonOperator.IS_NOT_NULL:
-            return f"{doc_name}[{self._graph_literal(self.field)}] != null"
+            return f"{doc_name}[{self._graph_literal(self.property)}] != null"
         const = self._cast_value(params)
         if self.cmp_operator == ComparisonOperator.ANY_IN:
-            if self.field is None:
-                raise ValueError("ANY_IN needs a field")
+            if self.property is None:
+                raise ValueError("ANY_IN needs a `property`")
             # A missing list holds no member, so it never matches.
-            stored = f"{doc_name}[{self._graph_literal(self.field)}]"
+            stored = f"{doc_name}[{self._graph_literal(self.property)}]"
             return f"({stored} || []) ANY IN {const}"
         lemma = f"{self.cmp_operator} {const}"
         if self._query_unary_op() is not None:
             lemma = f"{self._query_unary_op()} {lemma}"
-        if self.field is not None:
-            lemma = f"{doc_name}[{self._graph_literal(self.field)}] {lemma}"
+        if self.property is not None:
+            lemma = f"{doc_name}[{self._graph_literal(self.property)}] {lemma}"
         return lemma
 
     def _cast_cypher(self, doc_name: str, params: BoundParams | None = None) -> str:
@@ -674,8 +690,8 @@ class FilterExpression(ConfigBaseModel):
             return f"{self._dotted(doc_name, 'cypher')} IS NOT NULL"
         const = self._cast_value(params)
         if self.cmp_operator == ComparisonOperator.ANY_IN:
-            if self.field is None:
-                raise ValueError("ANY_IN needs a field")
+            if self.property is None:
+                raise ValueError("ANY_IN needs a `property`")
             # A missing list holds no member, so it never matches.
             return (
                 f"any(_any_in IN coalesce({self._dotted(doc_name, 'cypher')}, []) "
@@ -687,7 +703,7 @@ class FilterExpression(ConfigBaseModel):
         lemma = f"{cmp_op} {const}"
         if self._query_unary_op() is not None:
             lemma = f"{self._query_unary_op()} {lemma}"
-        if self.field is not None:
+        if self.property is not None:
             lemma = f"{self._dotted(doc_name, 'cypher')} {lemma}"
         return lemma
 
@@ -706,7 +722,7 @@ class FilterExpression(ConfigBaseModel):
         lemma = f"{self.cmp_operator} {const}"
         if self._query_unary_op() is not None:
             lemma = f"{self._query_unary_op()} {lemma}"
-        if self.field is not None:
+        if self.property is not None:
             lemma = f"{self._dotted(doc_name, 'ngql')} {lemma}"
         return lemma
 
@@ -716,7 +732,7 @@ class FilterExpression(ConfigBaseModel):
             members = self._in_members()
             if not all(isinstance(v, int) and not isinstance(v, bool) for v in members):
                 raise ValueError(
-                    f"ANY_IN on {self.field!r} takes integers in GSQL, not {members!r}"
+                    f"ANY_IN on {self.property!r} takes integers in GSQL, not {members!r}"
                 )
             stored = self._dotted(doc_name, "gsql")
             if not members:
@@ -736,7 +752,7 @@ class FilterExpression(ConfigBaseModel):
         lemma = f"{cmp_op} {const}"
         if self._query_unary_op() is not None:
             lemma = f"{self._query_unary_op()} {lemma}"
-        if self.field is not None:
+        if self.property is not None:
             lemma = f"{self._dotted(doc_name, 'gsql')} {lemma}"
         return lemma
 
@@ -763,19 +779,19 @@ class FilterExpression(ConfigBaseModel):
         strings and dates single-quoted. A field outside *columns* reads as
         NULL.
         """
-        if not self.field:
+        if not self.property:
             # An empty fragment would be dropped from the WHERE clause, and the
             # query would run without the condition.
             raise ValueError(
-                f"a SQL condition needs a field: {self.cmp_operator} {self.value}"
+                f"a SQL condition needs a column: {self.cmp_operator} {self.value}"
             )
-        if columns is not None and self.field not in columns:
+        if columns is not None and self.property not in columns:
             if self.cmp_operator == ComparisonOperator.IS_NULL:
                 return "TRUE"
             if self.cmp_operator == ComparisonOperator.IS_NOT_NULL:
                 return "FALSE"
             return "NULL"
-        quoted = self._quote_sql_field(self.field)
+        quoted = self._quote_sql_field(self.property)
         if self.cmp_operator == ComparisonOperator.IS_NULL:
             return f"{quoted} IS NULL"
         if self.cmp_operator == ComparisonOperator.IS_NOT_NULL:
@@ -785,7 +801,7 @@ class FilterExpression(ConfigBaseModel):
         if self.cmp_operator == ComparisonOperator.IN:
             members = self._in_members()
             if not members:
-                raise ValueError(f"IN on {self.field!r} needs at least one value")
+                raise ValueError(f"IN on {self.property!r} needs at least one value")
             if params is not None:
                 rendered = ", ".join(params.bind(v) for v in members)
             else:
@@ -822,7 +838,7 @@ class FilterExpression(ConfigBaseModel):
             cast = "text[]"
         else:
             raise ValueError(
-                f"ANY_IN on {self.field!r} takes integers or strings in SQL, "
+                f"ANY_IN on {self.property!r} takes integers or strings in SQL, "
                 f"not {members!r}"
             )
         if params is not None:
@@ -833,16 +849,16 @@ class FilterExpression(ConfigBaseModel):
         return f"ARRAY[{rendered}]::{cast}"
 
     def _cast_restpp(self, property_types: dict[str, Any] | None = None) -> str:
-        if not self.field:
+        if not self.property:
             return ""
         if self.cmp_operator == ComparisonOperator.IS_NULL:
-            return f'{self.field}=""'
+            return f'{self.property}=""'
         if self.cmp_operator == ComparisonOperator.IS_NOT_NULL:
-            return f'{self.field}!=""'
+            return f'{self.property}!=""'
         if self.cmp_operator in (ComparisonOperator.IN, ComparisonOperator.ANY_IN):
             # The REST filter syntax compares one attribute with one value.
             raise ValueError(
-                f"{self.cmp_operator} on {self.field!r} is not expressible as a "
+                f"{self.cmp_operator} on {self.property!r} is not expressible as a "
                 "TigerGraph REST filter"
             )
         if self.cmp_operator == ComparisonOperator.EQ:
@@ -872,8 +888,8 @@ class FilterExpression(ConfigBaseModel):
                     f"{value!r} cannot be written in a TigerGraph REST filter"
                 )
             is_string_field = True
-            if property_types and self.field in property_types:
-                field_type = property_types[self.field]
+            if property_types and self.property in property_types:
+                field_type = property_types[self.property]
                 field_type_str = (
                     field_type.value
                     if hasattr(field_type, "value")
@@ -884,12 +900,12 @@ class FilterExpression(ConfigBaseModel):
             value_str = f'"{value}"' if is_string_field else str(value)
         else:
             value_str = str(value)
-        return f"{self.field}{op_str}{value_str}"
+        return f"{self.property}{op_str}{value_str}"
 
     def _cast_python(self, doc: Mapping[str, Any]) -> bool:
-        if self.field is None:
+        if self.property is None:
             return False
-        field_val = doc.get(self.field)
+        field_val = doc.get(self.property)
         if self.cmp_operator == ComparisonOperator.IS_NULL:
             return field_val is None
         if self.cmp_operator == ComparisonOperator.IS_NOT_NULL:
@@ -1055,28 +1071,79 @@ def conjoin(*filters: Any) -> FilterExpression | None:
     return FilterExpression(kind="composite", operator=LogicalOperator.AND, deps=parsed)
 
 
-def parse_filter_expression(raw: Any) -> FilterExpression:
+#: The operand key of a leaf in a filter over source records -- a table
+#: connector's ``filters``, a view's ``where``: it names a field of the record,
+#: where a vertex filter's leaf names a ``property``.
+RECORD_OPERAND = "field"
+
+
+def _with_operand(raw: Any, old: str, new: str) -> Any:
+    """*raw*, a filter payload, with each leaf's operand key *old* written *new*."""
+    if isinstance(raw, Mapping):
+        return {
+            (new if key == old else key): (
+                value if key == "value" else _with_operand(value, old, new)
+            )
+            for key, value in raw.items()
+        }
+    if isinstance(raw, list):
+        return [_with_operand(item, old, new) for item in raw]
+    return raw
+
+
+def _refuse_operand(raw: Any, refused: str, written: str) -> None:
+    if isinstance(raw, Mapping):
+        if refused in raw:
+            raise ValueError(
+                f"a filter over source records names a field: `{refused}` is "
+                f"written `{written}`"
+            )
+        for key, value in raw.items():
+            if key != "value":
+                _refuse_operand(value, refused, written)
+    elif isinstance(raw, list):
+        for item in raw:
+            _refuse_operand(item, refused, written)
+
+
+def parse_record_filter(raw: Any) -> FilterExpression:
+    """A filter over source records, its leaves naming a ``field``."""
+    if isinstance(raw, FilterExpression):
+        return raw
+    _refuse_operand(raw, "property", RECORD_OPERAND)
+    return parse_filter_expression(_with_operand(raw, RECORD_OPERAND, "property"))
+
+
+def record_filter_payload(payload: Any) -> Any:
+    """A dumped filter over source records, its leaves naming a ``field``."""
+    return _with_operand(payload, "property", RECORD_OPERAND)
+
+
+def parse_filter_expression(
+    raw: Any, context: Mapping[str, Any] | None = None
+) -> FilterExpression:
     """Parse YAML/JSON/dict/list/filter model into a :class:`FilterExpression`.
 
     Uses :meth:`FilterExpression.from_dict` for logical shorthand (``OR``, ``AND``,
     ``NOT``, ``IF_THEN`` keys) and leaf shorthand; uses ``model_validate`` for
-    discriminated ``kind`` / ``operator`` + ``deps`` payloads.
+    discriminated ``kind`` / ``operator`` + ``deps`` payloads. *context* is the
+    validation context of the document being read.
     """
     if isinstance(raw, FilterExpression):
         return raw
     if isinstance(raw, dict):
         if raw.get("kind") is not None:
-            return FilterExpression.model_validate(raw)
+            return FilterExpression.model_validate(raw, context=context)
         keys = list(raw.keys())
         if len(keys) == 1:
             norm_k = keys[0].upper() if isinstance(keys[0], str) else keys[0]
             if norm_k in _LOGICAL_OPERATOR_JSON_VALUES:
-                return FilterExpression.from_dict(raw)
+                return FilterExpression.from_dict(raw, context)
         if "operator" in raw or "deps" in raw:
-            return FilterExpression.model_validate(raw)
-        return FilterExpression.from_dict(raw)
+            return FilterExpression.model_validate(raw, context=context)
+        return FilterExpression.from_dict(raw, context)
     if isinstance(raw, list):
-        return FilterExpression.from_dict(raw)
+        return FilterExpression.from_dict(raw, context)
     raise ValueError(
         f"expected FilterExpression, dict, or list, got {type(raw).__name__}"
     )

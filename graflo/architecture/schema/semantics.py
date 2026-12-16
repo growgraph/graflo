@@ -162,6 +162,21 @@ def fold_descriptions(descriptions: Iterable[str | None], separator: str) -> str
     return separator.join(parts) if parts else None
 
 
+def union_descriptions(
+    left: str | None, right: str | None, separator: str = "\n\n"
+) -> str | None:
+    """Two descriptions of one property as one (spec §5.6), independent of order.
+
+    One description, or two equal ones, carries as written; otherwise every
+    part of both (text between two *separator*s) appears once, in code-point
+    order.
+    """
+    if not left or not right or left == right:
+        return left or right
+    parts = {part for text in (left, right) for part in text.split(separator) if part}
+    return separator.join(sorted(parts))
+
+
 def merge_semantics(
     left: Semantics | None, right: Semantics | None
 ) -> Semantics | None:

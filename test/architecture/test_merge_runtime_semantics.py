@@ -33,7 +33,7 @@ DOC = {"a_id": "a1", "b_id": "b1", "c_id": "c1"}
 
 # A flat DOC carries every key, so a ``full``-scope step would scoop all of the
 # merged class's properties and every step would emit the same entity. Mapping
-# each step to its own key is what real pipelines do (``from`` + ``keep_fields``).
+# each step to its own key is what real pipelines do (``from`` + ``keep_properties``).
 _MAPPED = {"extraction_scope": "mapped_only"}
 
 
@@ -80,7 +80,7 @@ def _manifest(
         {
             "schema": schema.to_dict(skip_defaults=False),
             "ingestion_model": {
-                "resources": [{"name": "res", "apply": pipeline}],
+                "resources": [{"name": "res", "pipeline": pipeline}],
                 "transforms": [],
             },
         }
@@ -318,7 +318,7 @@ class TestFusionIsJudgedPerSlot:
                     ),
                 ).to_dict(skip_defaults=False),
                 "ingestion_model": {
-                    "resources": [{"name": "res_r", "apply": [{"vertex": "D"}]}],
+                    "resources": [{"name": "res_r", "pipeline": [{"vertex": "D"}]}],
                     "transforms": [],
                 },
             }
@@ -481,7 +481,7 @@ def _attach_manifest(
                         "vertices": [
                             {
                                 "name": "C",
-                                "properties": ["k", "name"],
+                                "properties": ["k", {"name": "name", "type": "STRING"}],
                                 "hash_identity_properties": ["name"],
                                 "secondary_identities": [
                                     {"name": "by_k", "properties": ["k"]}
@@ -622,7 +622,7 @@ class TestAttachedVertices:
     @pytest.mark.parametrize(
         ("weight", "edge_property"),
         [
-            ({"name": "C", "fields": ["name"]}, "C@name"),
+            ({"name": "C", "properties": ["name"]}, "C@name"),
             ({"name": "C", "map": {"name": "c_name"}}, "c_name"),
         ],
     )
@@ -647,7 +647,7 @@ class TestAttachedVertices:
         """A scalar transform result keys a ``find`` record on its find fields."""
         to_str = {
             "transform": {
-                "call": {"module": "builtins", "foo": "str", "strategy": "all"}
+                "call": {"function": "python:builtins.str", "strategy": "all"}
             }
         }
         found = {"vertex": "C", "find": "by_k", **_MAPPED}
@@ -678,7 +678,7 @@ class TestAttachedVertices:
         """Absent (not ``None``) find key: the row is still attached, never written."""
         manifest = _attach_manifest(
             [
-                {"vertex": "C", "find": "by_k", "keep_fields": ["k", "name"]},
+                {"vertex": "C", "find": "by_k", "keep_properties": ["k", "name"]},
                 _D_STEP,
                 _EDGE,
             ]
@@ -692,7 +692,7 @@ class TestAttachedVertices:
     def test_an_attached_row_missing_its_find_key_is_never_a_vertex(self) -> None:
         manifest = _attach_manifest(
             [
-                {"vertex": "C", "find": "by_k", "keep_fields": ["k", "name"]},
+                {"vertex": "C", "find": "by_k", "keep_properties": ["k", "name"]},
                 _D_STEP,
                 _EDGE,
             ]

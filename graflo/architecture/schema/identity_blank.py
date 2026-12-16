@@ -14,77 +14,143 @@ A blank document that carries a value in its identity property keeps it.
 
 from __future__ import annotations
 
+import hashlib
+import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from suthing import stable_hash
+import rfc8785
 
 from graflo.architecture.graph_types.location import LocationIndex
 from graflo.architecture.graph_types.transform import VertexRep
-from graflo.architecture.schema.vertex import VertexConfig
-from graflo.util.typed_values import IdentityKeyError, encode, typed_key
+from graflo.architecture.i_json import require_i_json
+from graflo.architecture.schema.identity_digest import value_text
+from graflo.architecture.schema.vertex import (
+    SYNTHETIC_ID_FIELD,
+    Property,
+    Vertex,
+    VertexConfig,
+)
 
-#: Names the derivation rule. Every stored blank key depends on it: change the
-#: rule only with a new name.
-BLANK_RULE = "graflo/blank@1"
+#: Names the derivation rule (GSTL §6.10). Every stored blank key depends on
+#: it: change the rule only with a new name.
+BLANK_RULE = "gstl/blank@1"
 
 
-def blank_key(
-    vertex_name: str,
+class BlankKeyError(ValueError):
+    """A neighbour's untyped identity value has no JSON form to key a blank vertex."""
+
+
+def blank_payload(
+    vertex: Vertex,
     doc: Mapping[str, Any],
     *,
-    identity_field: str,
-    path: Sequence[Any] = (),
-    neighbours: Sequence[Sequence[str]] = (),
-) -> str:
-    """The key of blank vertex *vertex_name* cast as *doc*.
+    path: Sequence[str | int | None] = (),
+    neighbours: Sequence[Sequence[Any]] = (),
+) -> dict[str, Any]:
+    """The object a blank key of *vertex* digests for *doc* (GSTL §6.10).
 
     Args:
-        identity_field: The vertex's key field, left out of the digest.
         path: The vertex's location in its record.
-        neighbours: ``[vertex type, typed key]`` of every keyed vertex the
-            record casts, sorted.
+        neighbours: ``[vertex type, [identity values]]`` of every keyed vertex
+            the record casts (:func:`record_neighbours`).
+
+    Raises:
+        CoercionError: a value does not fit its declared type.
     """
-    payload = {
+    properties: dict[str, Any] = {}
+    for prop in vertex.blank_key_properties:
+        text = value_text(doc.get(prop.name), prop)
+        if text is not None:
+            properties[prop.name] = text
+    return {
         "rule": BLANK_RULE,
-        "type": vertex_name,
-        "fields": {
-            name: encode(value)
-            for name, value in doc.items()
-            if value is not None and name != identity_field
-        },
+        "type": vertex.name,
+        "properties": properties,
         "path": list(path),
         "neighbours": [list(n) for n in neighbours],
     }
-    return stable_hash(payload, default=str)
+
+
+def blank_key(
+    vertex: Vertex,
+    doc: Mapping[str, Any],
+    *,
+    path: Sequence[str | int | None] = (),
+    neighbours: Sequence[Sequence[Any]] = (),
+) -> str:
+    """The key of blank vertex *vertex* cast as *doc*: lowercase hex SHA-256 of
+    the RFC 8785 rendering of :func:`blank_payload`.
+
+    Raises:
+        CoercionError: a value does not fit its declared type.
+    """
+    payload = blank_payload(vertex, doc, path=path, neighbours=neighbours)
+    return hashlib.sha256(rfc8785.dumps(payload)).hexdigest()
+
+
+def _key_field(vertex: Vertex) -> str:
+    return vertex.identity[0] if vertex.identity else SYNTHETIC_ID_FIELD
+
+
+def _neighbour_value(value: Any, prop: Property | None) -> Any:
+    """A typed identity value as its text, an untyped one as its JSON value."""
+    if prop is not None and prop.type is not None:
+        return value_text(value, prop)
+    if not isinstance(value, (str, int, float)):
+        raise BlankKeyError(
+            f"an untyped identity value of type {type(value).__name__} has no "
+            "JSON form; declare the property's `type`"
+        )
+    require_i_json(value)
+    return value
+
+
+def _no_value(value: Any) -> bool:
+    """Whether an identity value is missing; a NaN (an empty cell of a table) is."""
+    return (
+        value is None
+        or value == ""
+        or (isinstance(value, float) and not math.isfinite(value))
+    )
 
 
 def record_neighbours(
     acc_vertex: Mapping[str, Mapping[LocationIndex, list[VertexRep]]],
     vertex_config: VertexConfig,
-) -> list[list[str]]:
-    """``[type, typed key]`` of every keyed vertex in one record's cast, sorted.
+) -> list[list[Any]]:
+    """``[type, [identity values]]`` of every keyed vertex in one record's cast.
 
-    Blank vertices, vertices found by a secondary identity, and vertices whose
-    key is incomplete (an assigned one the cast has not minted yet) are left out.
+    Each value is rendered by :func:`_neighbour_value`; the entries are unique
+    and sorted by their RFC 8785 bytes. Blank vertices, vertices found by a
+    secondary identity, and vertices whose key is incomplete (an assigned one
+    the cast has not minted yet, or one holding NaN) are left out.
+
+    Raises:
+        BlankKeyError: an untyped identity value is not JSON.
     """
-    found: set[tuple[str, str]] = set()
+    found: dict[bytes, list[Any]] = {}
     for name, by_location in acc_vertex.items():
         if vertex_config.is_blank(name):
             continue
-        fields = vertex_config.identity_properties(name)
+        vertex = vertex_config._get_vertex_by_name(name)
+        fields = vertex.identity
+        if not fields:
+            continue
+        props = {p.name: p for p in vertex.properties}
         for reps in by_location.values():
             for rep in reps:
                 if rep.find is not None:
                     continue
                 values = [rep.vertex.get(f) for f in fields]
-                if not values or any(v is None or v == "" for v in values):
+                if any(_no_value(v) for v in values):
                     continue
-                try:
-                    found.add((name, typed_key(values)))
-                except IdentityKeyError:
-                    continue
-    return [list(pair) for pair in sorted(found)]
+                entry = [
+                    name,
+                    [_neighbour_value(v, props.get(f)) for f, v in zip(fields, values)],
+                ]
+                found.setdefault(rfc8785.dumps(entry), entry)
+    return [found[key] for key in sorted(found)]
 
 
 def ensure_blank_identities_in_acc_vertex(
@@ -96,12 +162,12 @@ def ensure_blank_identities_in_acc_vertex(
     Run after hash identities are set and before assigned UUIDs are minted, so
     the record's neighbours are the keys its source determines.
     """
-    neighbours: list[list[str]] | None = None
+    neighbours: list[list[Any]] | None = None
     for name, by_location in acc_vertex.items():
         if not by_location or not vertex_config.is_blank(name):
             continue
-        fields = vertex_config.identity_properties(name)
-        field = fields[0] if fields else "id"
+        vertex = vertex_config._get_vertex_by_name(name)
+        field = _key_field(vertex)
         for location, reps in by_location.items():
             for rep in reps:
                 if rep.find is not None or rep.vertex.get(field) not in (None, ""):
@@ -109,9 +175,5 @@ def ensure_blank_identities_in_acc_vertex(
                 if neighbours is None:
                     neighbours = record_neighbours(acc_vertex, vertex_config)
                 rep.vertex[field] = blank_key(
-                    name,
-                    rep.vertex,
-                    identity_field=field,
-                    path=location.path,
-                    neighbours=neighbours,
+                    vertex, rep.vertex, path=location.path, neighbours=neighbours
                 )

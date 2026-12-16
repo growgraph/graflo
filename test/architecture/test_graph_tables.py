@@ -405,7 +405,11 @@ SCHEMA = Schema.model_validate(
                         ],
                         "identity": ["country", "code"],
                     },
-                    {"name": "Note", "properties": ["text"], "blank": True},
+                    {
+                        "name": "Note",
+                        "properties": [{"name": "text", "type": "STRING"}],
+                        "blank": True,
+                    },
                 ]
             },
             "edge_config": {

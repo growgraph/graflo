@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from collections.abc import Mapping
+from types import MappingProxyType
+from typing import ClassVar, Literal
 
 from pydantic import Field as PydanticField
 from pydantic import model_validator
@@ -12,7 +14,7 @@ from graflo.architecture.schema.vertex import (
     PropertyType,
 )
 
-from .edges import EdgeSelector, validate_per_edge
+from .edges import EdgeRef, validate_per_edge
 
 
 class PropertyTypeSpec(ConfigBaseModel):
@@ -36,18 +38,20 @@ class PropertyTypeSpec(ConfigBaseModel):
         return self
 
 
-class EdgePropertyTypes(EdgeSelector):
+class EdgePropertyTypes(EdgeRef):
     """Retypes on one edge triple."""
 
-    fields: dict[str, PropertyTypeSpec] = PydanticField(
-        ..., description="``{field_name: {type, item_type}}``.", min_length=1
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType({"fields": "properties"})
+
+    properties: dict[str, PropertyTypeSpec] = PydanticField(
+        ..., description="``{property: {type, item_type}}``.", min_length=1
     )
 
 
 class ChangePropertyTypesOp(ConfigBaseModel):
     """Set the logical type of existing vertex or edge properties.
 
-    Makes the differ's ``CHANGE_VERTEX_FIELD_TYPE`` / ``CHANGE_EDGE_FIELD_TYPE``
+    Makes the differ's ``CHANGE_VERTEX_PROPERTY_TYPE`` / ``CHANGE_EDGE_PROPERTY_TYPE``
     authorable. Targets are validated against the profile's ``db_flavor`` so an
     unsupported type fails here rather than at define time.
     """
@@ -55,11 +59,11 @@ class ChangePropertyTypesOp(ConfigBaseModel):
     op: Literal["change_property_types"] = "change_property_types"
     vertices: dict[str, dict[str, PropertyTypeSpec]] = PydanticField(
         default_factory=dict,
-        description="``{vertex_name: {field_name: {type, item_type}}}``.",
+        description="``{vertex_name: {property_name: {type, item_type}}}``.",
     )
     edges: dict[str, dict[str, PropertyTypeSpec]] = PydanticField(
         default_factory=dict,
-        description="``{relation_name: {field_name: {type, item_type}}}``.",
+        description="``{relation_name: {property_name: {type, item_type}}}``.",
     )
     per_edge: list[EdgePropertyTypes] = PydanticField(
         default_factory=list,
@@ -76,7 +80,7 @@ class ChangePropertyTypesOp(ConfigBaseModel):
             validate_per_edge(
                 self.edges,
                 self.per_edge,
-                lambda entry: entry.fields,
+                lambda entry: entry.properties,
                 kind="change_property_types",
             )
         return self
@@ -87,8 +91,8 @@ class ChangePropertyTypesOp(ConfigBaseModel):
         """The retypes that reach the edge *edge_id*, from either form."""
         out = dict(self.edges.get(edge_id[2], {})) if edge_id[2] is not None else {}
         for entry in self.per_edge:
-            if entry.edge_id() == edge_id:
-                out |= entry.fields
+            if entry.edge_id == edge_id:
+                out |= entry.properties
         return out
 
 

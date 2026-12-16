@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import Annotated, Literal
+from collections.abc import Mapping, Sequence
+from types import MappingProxyType
+from typing import Annotated, ClassVar, Literal
 
 from pydantic import Field as PydanticField
 from pydantic import model_validator
@@ -26,7 +27,7 @@ class AddVertexIndexesOp(ConfigBaseModel):
 
 
 class RemoveVertexIndexesOp(ConfigBaseModel):
-    """Withdraw authored vertex indexes, addressed by field list.
+    """Withdraw authored vertex indexes, addressed by property list.
 
     Indexes derived from ``secondary_identities`` are not removable here — they would
     be re-registered by the next ``finish_init``. Use
@@ -42,13 +43,15 @@ class RemoveVertexIndexesOp(ConfigBaseModel):
         ],
     ] = PydanticField(
         ...,
-        description="``{vertex_name: [[field, ...], ...]}``.",
+        description="``{vertex_name: [[property, ...], ...]}``.",
         min_length=1,
     )
 
 
 class EdgeIndexEntry(ConfigBaseModel):
     """Indexes for one edge physical spec."""
+
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType({"fields": "properties"})
 
     source: str = PydanticField(..., description="Source vertex type name.")
     target: str = PydanticField(..., description="Target vertex type name.")
@@ -64,9 +67,9 @@ class EdgeIndexEntry(ConfigBaseModel):
         default_factory=list,
         description="Indexes to add to this spec.",
     )
-    fields: list[list[str]] = PydanticField(
+    properties: list[list[str]] = PydanticField(
         default_factory=list,
-        description="Field lists identifying indexes to remove from this spec.",
+        description="Property lists identifying indexes to remove from this spec.",
     )
 
     def physical_key(self) -> tuple[str, str, str | None, str | None]:
@@ -77,7 +80,7 @@ def _validate_edge_index_entries(
     entries: Sequence[EdgeIndexEntry],
     *,
     kind: str,
-    carries: Literal["indexes", "fields"],
+    carries: Literal["indexes", "properties"],
 ) -> None:
     """Each entry addresses one spec, and carries the field the op reads.
 
@@ -115,18 +118,18 @@ class AddEdgeIndexesOp(ConfigBaseModel):
 
 
 class RemoveEdgeIndexesOp(ConfigBaseModel):
-    """Withdraw authored indexes from edge physical specs, addressed by field list."""
+    """Withdraw authored indexes from edge physical specs, addressed by property list."""
 
     op: Literal["remove_edge_indexes"] = "remove_edge_indexes"
     edges: list[EdgeIndexEntry] = PydanticField(
         ...,
-        description="Per-spec indexes to remove (``fields`` on each entry).",
+        description="Per-spec indexes to remove (``properties`` on each entry).",
         min_length=1,
     )
 
     @model_validator(mode="after")
     def _validate_entries(self) -> RemoveEdgeIndexesOp:
         _validate_edge_index_entries(
-            self.edges, kind="remove_edge_indexes", carries="fields"
+            self.edges, kind="remove_edge_indexes", carries="properties"
         )
         return self

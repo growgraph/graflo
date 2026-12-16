@@ -17,8 +17,8 @@ from graflo.migrate.models import (
 from graflo.migrate.risk import classify_operation, is_backward_compatible_operations
 
 
-def _property_map(fields: list[Property]) -> dict[str, dict[str, str | None]]:
-    """Each field's full type spec, keyed by name.
+def _property_map(props: list[Property]) -> dict[str, dict[str, str | None]]:
+    """Each prop's full type spec, keyed by name.
 
     ``item_type`` belongs in the key because ``LIST`` alone is half a type: a
     comparison on ``type`` sees ``LIST<STRING>`` and ``LIST<INT>`` as equal and
@@ -27,11 +27,11 @@ def _property_map(fields: list[Property]) -> dict[str, dict[str, str | None]]:
     and the op payload speak one vocabulary.
     """
     return {
-        field.name: {
-            "type": property_type_value(field.type),
-            "item_type": property_type_value(field.item_type),
+        prop.name: {
+            "type": property_type_value(prop.type),
+            "item_type": property_type_value(prop.item_type),
         }
-        for field in fields
+        for prop in props
     }
 
 
@@ -39,7 +39,7 @@ def _vertex_index_tuples(schema: Schema, vertex_name: str) -> set[tuple]:
     indexes = schema.db_profile.vertex_secondary_indexes(vertex_name)
     return {
         (
-            tuple(index.fields),
+            tuple(index.properties),
             bool(index.unique),
             str(index.type),
             bool(index.sparse),
@@ -52,7 +52,7 @@ def _edge_index_tuples(schema: Schema, edge: Edge) -> set[tuple]:
     indexes = schema.db_profile.edge_secondary_indexes(edge.edge_id)
     return {
         (
-            tuple(index.fields),
+            tuple(index.properties),
             bool(index.unique),
             str(index.type),
             bool(index.sparse),
@@ -156,38 +156,38 @@ class SchemaDiff:
                 self._diff_vertex_identity(name, old_vertex, new_vertex, conflicts)
             )
 
-            old_fields = _property_map(old_vertex.properties)
-            new_fields = _property_map(new_vertex.properties)
-            old_field_names = set(old_fields)
-            new_field_names = set(new_fields)
+            old_props = _property_map(old_vertex.properties)
+            new_props = _property_map(new_vertex.properties)
+            old_prop_names = set(old_props)
+            new_prop_names = set(new_props)
 
-            for field_name in sorted(new_field_names - old_field_names):
+            for prop_name in sorted(new_prop_names - old_prop_names):
                 operations.append(
                     self._op(
-                        OperationType.ADD_VERTEX_FIELD,
-                        f"vertex:{name}:field:{field_name}",
+                        OperationType.ADD_VERTEX_PROPERTY,
+                        f"vertex:{name}:property:{prop_name}",
                         None,
-                        {"name": field_name, **new_fields[field_name]},
+                        {"name": prop_name, **new_props[prop_name]},
                     )
                 )
-            for field_name in sorted(old_field_names - new_field_names):
+            for prop_name in sorted(old_prop_names - new_prop_names):
                 operations.append(
                     self._op(
-                        OperationType.REMOVE_VERTEX_FIELD,
-                        f"vertex:{name}:field:{field_name}",
-                        {"name": field_name, **old_fields[field_name]},
+                        OperationType.REMOVE_VERTEX_PROPERTY,
+                        f"vertex:{name}:property:{prop_name}",
+                        {"name": prop_name, **old_props[prop_name]},
                         None,
                         reversible=False,
                     )
                 )
-            for field_name in sorted(old_field_names & new_field_names):
-                if old_fields[field_name] != new_fields[field_name]:
+            for prop_name in sorted(old_prop_names & new_prop_names):
+                if old_props[prop_name] != new_props[prop_name]:
                     operations.append(
                         self._op(
-                            OperationType.CHANGE_VERTEX_FIELD_TYPE,
-                            f"vertex:{name}:field:{field_name}:type",
-                            old_fields[field_name],
-                            new_fields[field_name],
+                            OperationType.CHANGE_VERTEX_PROPERTY_TYPE,
+                            f"vertex:{name}:property:{prop_name}:type",
+                            old_props[prop_name],
+                            new_props[prop_name],
                             reversible=False,
                         )
                     )
@@ -233,7 +233,7 @@ class SchemaDiff:
 
         A mode change always invalidates them — the key is computed differently.
         A natural-to-natural change only invalidates them when the new key is not
-        derivable from the old one; widening a composite key (adding a field) leaves
+        derivable from the old one; widening a composite key (adding a property) leaves
         every existing key still addressable.
         """
         if old_state["mode"] != new_state["mode"]:
@@ -371,33 +371,33 @@ class SchemaDiff:
             old_names = set(old_direct)
             new_names = set(new_direct)
 
-            for field_name in sorted(new_names - old_names):
+            for prop_name in sorted(new_names - old_names):
                 operations.append(
                     self._op(
-                        OperationType.ADD_EDGE_FIELD,
-                        f"edge:{edge_id}:field:{field_name}",
+                        OperationType.ADD_EDGE_PROPERTY,
+                        f"edge:{edge_id}:property:{prop_name}",
                         None,
-                        {"name": field_name, **new_direct[field_name]},
+                        {"name": prop_name, **new_direct[prop_name]},
                     )
                 )
-            for field_name in sorted(old_names - new_names):
+            for prop_name in sorted(old_names - new_names):
                 operations.append(
                     self._op(
-                        OperationType.REMOVE_EDGE_FIELD,
-                        f"edge:{edge_id}:field:{field_name}",
-                        {"name": field_name, **old_direct[field_name]},
+                        OperationType.REMOVE_EDGE_PROPERTY,
+                        f"edge:{edge_id}:property:{prop_name}",
+                        {"name": prop_name, **old_direct[prop_name]},
                         None,
                         reversible=False,
                     )
                 )
-            for field_name in sorted(old_names & new_names):
-                if old_direct[field_name] != new_direct[field_name]:
+            for prop_name in sorted(old_names & new_names):
+                if old_direct[prop_name] != new_direct[prop_name]:
                     operations.append(
                         self._op(
-                            OperationType.CHANGE_EDGE_FIELD_TYPE,
-                            f"edge:{edge_id}:field:{field_name}:type",
-                            old_direct[field_name],
-                            new_direct[field_name],
+                            OperationType.CHANGE_EDGE_PROPERTY_TYPE,
+                            f"edge:{edge_id}:property:{prop_name}:type",
+                            old_direct[prop_name],
+                            new_direct[prop_name],
                             reversible=False,
                         )
                     )

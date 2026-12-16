@@ -8,6 +8,7 @@ from pydantic import AliasChoices, ConfigDict, field_validator, model_validator
 from pydantic import Field as PydanticField
 
 from graflo.architecture.base import ConfigBaseModel
+from graflo.architecture.i_json import require_i_json
 from graflo.architecture.schema import Schema
 from graflo.architecture.schema.edge import Edge
 
@@ -76,6 +77,7 @@ class GraphManifest(ConfigBaseModel):
                 "GraphManifest requires at least one block: "
                 "schema, ingestion_model, or bindings."
             )
+        require_i_json(self)
         # Normal form at construction, so a loaded manifest hashes as a finished one.
         self.normalize()
         return self

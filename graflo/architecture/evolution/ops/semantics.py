@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+import builtins
+from collections.abc import Mapping
+from types import MappingProxyType
+from typing import Any, ClassVar, Literal
 
 from pydantic import Field as PydanticField
 from pydantic import model_validator
@@ -12,7 +15,7 @@ from graflo.architecture.schema.edge import SuperProperty
 from graflo.architecture.schema.semantics import PropertySemantics, Semantics
 from graflo.architecture.schema.vertex import SuperClass
 
-from .edges import EdgeSelector, _validate_unique_edge_selectors
+from .edges import EdgeRef, _validate_unique_edge_selectors
 
 
 class SetVertexSemanticsOp(ConfigBaseModel):
@@ -80,7 +83,7 @@ class SetVertexDescriptionsOp(ConfigBaseModel):
     )
 
 
-class EdgeDescriptionTarget(EdgeSelector):
+class EdgeDescriptionTarget(EdgeRef):
     """One edge triple and the description to put on it."""
 
     description: str | None = PydanticField(
@@ -109,7 +112,7 @@ class SetEdgeDescriptionsOp(ConfigBaseModel):
         return self
 
 
-class EdgeSubpropertyTarget(EdgeSelector):
+class EdgeSubpropertyTarget(EdgeRef):
     """One edge triple and the superproperties to put on it."""
 
     subproperty_of: list[SuperProperty] = PydanticField(
@@ -148,7 +151,7 @@ class SetEdgeSemanticsOp(ConfigBaseModel):
     """
 
     op: Literal["set_edge_semantics"] = "set_edge_semantics"
-    edges: list[EdgeSelector] = PydanticField(
+    edges: list[EdgeRef] = PydanticField(
         ...,
         description="Edge triples whose grounding changes.",
         min_length=1,
@@ -172,14 +175,16 @@ class PropertySemanticsTarget(ConfigBaseModel):
     """One property of one vertex, and the grounding to put on it."""
 
     vertex: str = PydanticField(..., description="Vertex type name.")
-    field: str = PydanticField(..., description="Property name on that vertex.")
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType({"field": "property"})
+
+    property: str = PydanticField(..., description="Property name on that vertex.")
     semantics: PropertySemantics | None = PydanticField(
         default=None,
         description="Grounding for the property; ``None`` clears it.",
     )
 
     def key(self) -> tuple[Any, ...]:
-        return ("vertex", self.vertex, self.field)
+        return ("vertex", self.vertex, self.property)
 
 
 class EdgePropertySemanticsTarget(ConfigBaseModel):
@@ -196,17 +201,20 @@ class EdgePropertySemanticsTarget(ConfigBaseModel):
         default=None,
         description="Relation name; ``None`` matches the edge with no relation set.",
     )
-    field: str = PydanticField(..., description="Property name on that edge.")
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType({"field": "property"})
+
+    property: str = PydanticField(..., description="Property name on that edge.")
     semantics: PropertySemantics | None = PydanticField(
         default=None,
         description="Grounding for the property; ``None`` clears it.",
     )
 
+    @builtins.property
     def edge_id(self) -> tuple[str, str, str | None]:
         return self.source, self.target, self.relation
 
     def key(self) -> tuple[Any, ...]:
-        return ("edge", self.source, self.target, self.relation, self.field)
+        return ("edge", self.source, self.target, self.relation, self.property)
 
 
 class SetPropertySemanticsOp(ConfigBaseModel):
@@ -246,13 +254,15 @@ class PropertyDescriptionTarget(ConfigBaseModel):
     """One property of one vertex, and the description to put on it."""
 
     vertex: str = PydanticField(..., description="Vertex type name.")
-    field: str = PydanticField(..., description="Property name on that vertex.")
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType({"field": "property"})
+
+    property: str = PydanticField(..., description="Property name on that vertex.")
     description: str | None = PydanticField(
         default=None, description="The description; ``None`` clears it."
     )
 
     def key(self) -> tuple[Any, ...]:
-        return ("vertex", self.vertex, self.field)
+        return ("vertex", self.vertex, self.property)
 
 
 class EdgePropertyDescriptionTarget(ConfigBaseModel):
@@ -264,16 +274,19 @@ class EdgePropertyDescriptionTarget(ConfigBaseModel):
         default=None,
         description="Relation name; ``None`` matches the edge with no relation set.",
     )
-    field: str = PydanticField(..., description="Property name on that edge.")
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType({"field": "property"})
+
+    property: str = PydanticField(..., description="Property name on that edge.")
     description: str | None = PydanticField(
         default=None, description="The description; ``None`` clears it."
     )
 
+    @builtins.property
     def edge_id(self) -> tuple[str, str, str | None]:
         return self.source, self.target, self.relation
 
     def key(self) -> tuple[Any, ...]:
-        return ("edge", self.source, self.target, self.relation, self.field)
+        return ("edge", self.source, self.target, self.relation, self.property)
 
 
 class SetPropertyDescriptionsOp(ConfigBaseModel):

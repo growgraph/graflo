@@ -113,7 +113,8 @@ class TestOneCall:
         plan = plan_relation_vocabulary(
             manifest, VOCABULARY, trim=True, realize="materialized"
         )
-        assert [entry.source for entry in plan.trimmed] == ["owns"]
+        # A pair is keyed by its code-point-lesser name (spec Appendix F, D2).
+        assert [entry.source for entry in plan.trimmed] == ["owned_by"]
         assert manifest_hash(apply_evolution(manifest, plan.ops)) == manifest_hash(
             by_hand
         )

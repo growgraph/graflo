@@ -56,8 +56,7 @@ def test_manifest_accepts_ingestion_transform_list():
             "transforms": [
                 {
                     "name": "normalize_id",
-                    "foo": "split_keep_part",
-                    "module": "graflo.util.transform",
+                    "function": "split_keep_part",
                     "input": ["id"],
                     "output": ["_key"],
                     "params": {"sep": "/", "keep": -1},
@@ -77,8 +76,7 @@ def test_manifest_rejects_ingestion_transform_without_name():
             "resources": [],
             "transforms": [
                 {
-                    "foo": "split_keep_part",
-                    "module": "graflo.util.transform",
+                    "function": "split_keep_part",
                     "input": ["id"],
                     "output": ["_key"],
                 }
@@ -97,15 +95,13 @@ def test_manifest_rejects_duplicate_ingestion_transform_names():
             "transforms": [
                 {
                     "name": "normalize_id",
-                    "foo": "split_keep_part",
-                    "module": "graflo.util.transform",
+                    "function": "split_keep_part",
                     "input": ["id"],
                     "output": ["_key"],
                 },
                 {
                     "name": "normalize_id",
-                    "foo": "split_keep_part",
-                    "module": "graflo.util.transform",
+                    "function": "split_keep_part",
                     "input": ["other_id"],
                     "output": ["_key"],
                 },
@@ -145,10 +141,10 @@ def test_schema_rejects_edges_with_undefined_vertices():
 
 
 def test_edge_actor_requires_source():
-    """EdgeActorConfig rejects a step with no source or source_type_field."""
+    """EdgeActorConfig rejects a step with no source or source_role."""
     with pytest.raises(
         ValueError,
-        match="edge step requires 'from' \\(source\\), source_role, or source_type_field",
+        match="edge step requires 'from' \\(source\\) or source_role",
     ):
         EdgeActorConfig.model_validate(
             {
@@ -165,11 +161,11 @@ def test_edge_step_properties_and_weights_load_as_models():
             "from": "person",
             "to": "team",
             "properties": ["since", {"name": "role", "type": "STRING"}],
-            "vertex_weights": [{"name": "person", "fields": ["id"]}],
+            "vertex_weights": [{"name": "person", "properties": ["id"]}],
         }
     )
     assert [p.name for p in step.properties] == ["since", "role"]
-    assert step.vertex_weights[0].fields == ["id"]
+    assert step.vertex_weights[0].properties == ["id"]
 
 
 @pytest.mark.parametrize(

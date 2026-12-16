@@ -50,11 +50,11 @@ def _merged(manifest: GraphManifest) -> GraphManifest:
 
 def _indexes(manifest: GraphManifest, vertex: str) -> list[tuple[list[str], bool]]:
     profile = manifest.require_schema().db_profile
-    return [(list(ix.fields), ix.unique) for ix in profile.vertex_indexes[vertex]]
+    return [(list(ix.properties), ix.unique) for ix in profile.vertex_indexes[vertex]]
 
 
 def test_an_index_both_types_carry_is_kept_once() -> None:
-    email = {"fields": ["email"]}
+    email = {"properties": ["email"]}
 
     merged = _merged(_manifest({"person": [email], "company": [email]}))
 
@@ -74,8 +74,8 @@ def test_a_secondary_identity_s_lookup_index_is_kept_once() -> None:
 def test_an_index_stated_two_ways_is_refused() -> None:
     manifest = _manifest(
         {
-            "person": [{"fields": ["email"], "unique": True}],
-            "company": [{"fields": ["email"], "unique": False}],
+            "person": [{"properties": ["email"], "unique": True}],
+            "company": [{"properties": ["email"], "unique": False}],
         }
     )
 

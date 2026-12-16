@@ -11,6 +11,7 @@ from graflo.architecture.schema.database_features import EdgePhysicalSpec
 
 from .. import ops
 from ..footprint import (
+    PROPERTY,
     RelationAliases,
     Slot,
     _edge_triple_writes,
@@ -66,7 +67,7 @@ def _edge_indexes_reads(
     for entry in op.edges:
         reads |= {vertex_slot(entry.source), vertex_slot(entry.target)}
         if entry.relation is not None:
-            reads.add((*relation_slot(entry.relation), "field"))
+            reads.add((*relation_slot(entry.relation), PROPERTY))
     return reads
 
 
@@ -79,7 +80,7 @@ def _add_vertex_indexes_reads(
     reads: set[Slot] = set()
     for vertex, indexes in op.indexes.items():
         for index in indexes:
-            reads |= {property_slot(vertex, field) for field in index.fields}
+            reads |= {property_slot(vertex, field) for field in index.properties}
     return reads
 
 
@@ -91,11 +92,13 @@ def _invert_add_vertex_indexes(
     removals: dict[str, list[list[str]]] = {}
     for name, indexes in op.indexes.items():
         present = (
-            {tuple(ix.fields) for ix in profile.vertex_indexes.get(name, [])}
+            {tuple(ix.properties) for ix in profile.vertex_indexes.get(name, [])}
             if profile is not None
             else set()
         )
-        added = [list(ix.fields) for ix in indexes if tuple(ix.fields) not in present]
+        added = [
+            list(ix.properties) for ix in indexes if tuple(ix.properties) not in present
+        ]
         if added:
             removals[name] = added
     return RemoveVertexIndexesOp(indexes=removals) if removals else None
@@ -113,7 +116,7 @@ def _invert_remove_vertex_indexes(
         present = [
             index
             for index in profile.vertex_indexes.get(name, [])
-            if tuple(index.fields) in wanted
+            if tuple(index.properties) in wanted
         ]
         if len(present) != len(wanted):
             return None
@@ -143,7 +146,7 @@ def _invert_add_edge_indexes(
                 target=entry.target,
                 relation=entry.relation,
                 purpose=entry.purpose,
-                fields=[list(index.fields) for index in entry.indexes],
+                properties=[list(index.properties) for index in entry.indexes],
             )
             for entry in op.edges
         ]
@@ -161,11 +164,11 @@ def _invert_remove_edge_indexes(
         spec = _edge_spec(profile, entry)
         if spec is None:
             return None
-        wanted = {tuple(fields) for fields in entry.fields}
+        wanted = {tuple(fields) for fields in entry.properties}
         present = [
             index
             for index in getattr(spec, "indexes", [])
-            if tuple(index.fields) in wanted
+            if tuple(index.properties) in wanted
         ]
         if len(present) != len(wanted):
             return None
@@ -228,7 +231,7 @@ def apply_add_vertex_indexes(manifest: GraphManifest, op: AddVertexIndexesOp) ->
             for field in vertex.properties
         }
         for index in indexes:
-            missing = [name for name in index.fields if name not in declared]
+            missing = [name for name in index.properties if name not in declared]
             if missing:
                 raise OpRefusal(
                     f"add_vertex_indexes: vertex '{vertex_name}' does not declare "
@@ -275,7 +278,7 @@ def apply_remove_vertex_indexes(
             )
 
         existing = schema.db_profile.vertex_indexes.get(vertex_name, [])
-        present = {frozenset(index.fields) for index in existing}
+        present = {frozenset(index.properties) for index in existing}
         unmatched = sorted(sorted(entry) for entry in doomed - present)
         if unmatched:
             raise OpRefusal(
@@ -285,7 +288,7 @@ def apply_remove_vertex_indexes(
                 subjects=(vertex_name,),
             )
         schema.db_profile.vertex_indexes[vertex_name] = [
-            index for index in existing if frozenset(index.fields) not in doomed
+            index for index in existing if frozenset(index.properties) not in doomed
         ]
 
     # finish_init prunes any entry this emptied — an empty list and an absent
@@ -337,17 +340,17 @@ def apply_add_edge_indexes(manifest: GraphManifest, op: AddEdgeIndexesOp) -> Non
             # purpose brings the spec, which the last one's removal drops.
             spec = bare_edge_spec(entry.physical_key())
             schema.db_profile.edge_specs.append(spec)
-        existing = {frozenset(index.fields) for index in spec.indexes}
+        existing = {frozenset(index.properties) for index in spec.indexes}
         additions: list[Index] = []
         for index in entry.indexes:
-            if frozenset(index.fields) in existing:
+            if frozenset(index.properties) in existing:
                 raise OpRefusal(
                     f"add_edge_indexes: {entry.physical_key()} already indexes "
-                    f"{index.fields}",
+                    f"{index.properties}",
                     check="already-exists",
                     subjects=(edge_subject(*edge_id),),
                 )
-            existing.add(frozenset(index.fields))
+            existing.add(frozenset(index.properties))
             additions.append(index.model_copy(deep=True))
         spec.indexes = [*spec.indexes, *additions]
 
@@ -367,7 +370,7 @@ def apply_remove_edge_indexes(manifest: GraphManifest, op: RemoveEdgeIndexesOp) 
     known_edges = {edge.edge_id for edge in schema.core_schema.edge_config.edges}
     for entry in op.edges:
         edge_id = (entry.source, entry.target, entry.relation)
-        if not entry.fields:
+        if not entry.properties:
             raise OpRefusal(
                 f"remove_edge_indexes: edge {entry.physical_key()} lists no fields",
                 check="invalid-op",
@@ -387,8 +390,8 @@ def apply_remove_edge_indexes(manifest: GraphManifest, op: RemoveEdgeIndexesOp) 
                 check="unknown-index",
                 subjects=(edge_subject(*edge_id),),
             )
-        doomed = {frozenset(fields) for fields in entry.fields}
-        present = {frozenset(index.fields) for index in spec.indexes}
+        doomed = {frozenset(fields) for fields in entry.properties}
+        present = {frozenset(index.properties) for index in spec.indexes}
         unmatched = sorted(sorted(item) for item in doomed - present)
         if unmatched:
             raise OpRefusal(
@@ -398,7 +401,7 @@ def apply_remove_edge_indexes(manifest: GraphManifest, op: RemoveEdgeIndexesOp) 
                 subjects=(edge_subject(*edge_id),),
             )
         spec.indexes = [
-            index for index in spec.indexes if frozenset(index.fields) not in doomed
+            index for index in spec.indexes if frozenset(index.properties) not in doomed
         ]
         if is_bare_edge_spec(spec):
             # An empty spec and an absent one mean the same thing but hash

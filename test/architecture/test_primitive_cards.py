@@ -50,9 +50,9 @@ def vertex_person():
     return Vertex(
         name="person",
         properties=[
-            Property(name="email", type="string"),
-            Property(name="name", type="string"),
-            Property(name="age", type="int"),
+            Property(name="email", type="STRING"),
+            Property(name="name", type="STRING"),
+            Property(name="age", type="INT"),
         ],
         identity=["email"],
         description="A human being.",
@@ -65,7 +65,7 @@ def edge_works_at():
         source="person",
         target="company",
         relation="works_at",
-        properties=[Property(name="since", type="datetime")],
+        properties=[Property(name="since", type="DATETIME")],
         identities=[("since",)],
         description="Employment relation.",
     )
@@ -88,8 +88,7 @@ def transform_rename():
 def transform_functional():
     return Transform(
         name="date_parser",
-        module="graflo.util.transform",
-        foo="parse_date_ibes",
+        function="python:graflo.util.transform.parse_date_ibes",
         input=("raw_date",),
         output=("parsed_date",),
         strategy="single",
@@ -148,7 +147,9 @@ def db_profile():
 
     return DatabaseProfile(
         db_flavor="arango",
-        vertex_indexes={"person": [Index(fields=["name"]), Index(fields=["age"])]},
+        vertex_indexes={
+            "person": [Index(properties=["name"]), Index(properties=["age"])]
+        },
         target_namespace="mydb",
     )
 
@@ -157,7 +158,7 @@ def db_profile():
 def vertex_company():
     return Vertex(
         name="company",
-        properties=[Property(name="tax_id", type="string")],
+        properties=[Property(name="tax_id", type="STRING")],
         identity=["tax_id"],
     )
 
@@ -233,7 +234,9 @@ class TestVertexCard:
         assert card.id == "my-uuid"
 
     def test_blank_vertex(self):
-        v = Vertex(name="doc", properties=[Property(name="body")], blank=True)
+        v = Vertex(
+            name="doc", properties=[Property(name="body", type="STRING")], blank=True
+        )
         card = build_vertex_card(v)
         assert card.identity_mode == "blank"
         assert card.identity_properties == []
@@ -364,16 +367,14 @@ class TestTransformCard:
     def test_rename_transform(self, transform_rename):
         card = build_transform_card(transform_rename)
         assert card.functional is False
-        assert card.module is None
-        assert card.foo is None
+        assert card.function is None
         assert card.estimated_tokens > 0
 
     def test_functional_transform(self, transform_functional):
         card = build_transform_card(transform_functional)
         assert card.name == "date_parser"
         assert card.functional is True
-        assert card.module == "graflo.util.transform"
-        assert card.foo == "parse_date_ibes"
+        assert card.function == "python:graflo.util.transform.parse_date_ibes"
         assert card.input_count == 1
         assert card.output_count == 1
         assert card.strategy == "single"

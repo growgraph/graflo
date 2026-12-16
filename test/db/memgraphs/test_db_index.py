@@ -39,7 +39,7 @@ def test_composite_vertex_indexes(
             },
             "db_profile": {
                 "db_flavor": "memgraph",
-                "vertex_indexes": {label: [{"fields": ["name", "born"]}]},
+                "vertex_indexes": {label: [{"properties": ["name", "born"]}]},
             },
         }
     )
@@ -94,7 +94,7 @@ def test_create_edge_index(conn_conf, test_graph_name, schema_obj):
         (edge.relation, field)
         for edge in schema_o.core_schema.edge_config.values()
         for index in schema_o.db_profile.edge_secondary_indexes(edge.edge_id)
-        for field in index.fields
+        for field in index.properties
     }
     # Each row reads (index type, label or edge type, property, count).
     edge_indexes = {

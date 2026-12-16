@@ -7,14 +7,16 @@ schema:
             vertices:
             -   name: Firm
                 properties:
-                -   firm_id
+                -   name: firm_id
+                    type: STRING
                 -   secondary_key
                 -   shared_raw
                 identity:
                 -   firm_id
             -   name: Shop
                 properties:
-                -   shop_id
+                -   name: shop_id
+                    type: STRING
                 -   secondary_key
                 -   shared_raw
                 identity:

@@ -33,6 +33,8 @@ from graflo.db.identity_inference import (
 from graflo.hq.db_writer import DBWriter
 from graflo.onto import DBType
 
+TEXT_ORG_SLUG = {name: Property(name=name, type="STRING") for name in ("org", "slug")}
+
 
 def _person_samples(*, count: int = 100, include_uuid: bool = True) -> list[dict]:
     samples = [
@@ -101,7 +103,10 @@ def test_vertex_identity_mode_natural_hash_and_blank() -> None:
     )
     hash_vertex = Vertex(
         name="c",
-        properties=[Property(name="org"), Property(name="slug")],
+        properties=[
+            Property(name="org", type="STRING"),
+            Property(name="slug", type="STRING"),
+        ],
         hash_identity_properties=["org", "slug"],
     )
     blank_vertex = Vertex(name="d", properties=[], blank=True)
@@ -120,7 +125,10 @@ def test_vertex_config_vertices_by_identity_mode() -> None:
             Vertex(name="n", properties=[Property(name="id")], identity=["id"]),
             Vertex(
                 name="h",
-                properties=[Property(name="a"), Property(name="b")],
+                properties=[
+                    Property(name="a", type="STRING"),
+                    Property(name="b", type="STRING"),
+                ],
                 hash_identity_properties=["a", "b"],
             ),
             Vertex(name="b", properties=[], blank=True),
@@ -238,8 +246,8 @@ def test_identity_inferencer_no_viable_identity_when_no_unique_combination() -> 
 
 def test_compute_hash_identity_is_stable() -> None:
     doc = {"org": "acme", "slug": "widget", "status": "active"}
-    first = compute_hash_identity(doc, ["org", "slug"])
-    second = compute_hash_identity(doc, ["org", "slug"])
+    first = compute_hash_identity(doc, ["org", "slug"], TEXT_ORG_SLUG)
+    second = compute_hash_identity(doc, ["org", "slug"], TEXT_ORG_SLUG)
     assert first == second
     assert len(first) == 64
 
@@ -249,7 +257,10 @@ def test_vertex_config_hash_identity_normalization() -> None:
         vertices=[
             Vertex(
                 name="product",
-                properties=[Property(name="org"), Property(name="slug")],
+                properties=[
+                    Property(name="org", type="STRING"),
+                    Property(name="slug", type="STRING"),
+                ],
                 hash_identity_properties=["org", "slug"],
             )
         ]
@@ -284,7 +295,10 @@ def test_assign_hash_identity_ids_writes_deterministic_key(monkeypatch) -> None:
         vertices=[
             Vertex(
                 name="product",
-                properties=[Property(name="org"), Property(name="slug")],
+                properties=[
+                    Property(name="org", type="STRING"),
+                    Property(name="slug", type="STRING"),
+                ],
                 hash_identity_properties=["org", "slug"],
             )
         ]
@@ -310,7 +324,7 @@ def test_assign_hash_identity_ids_writes_deterministic_key(monkeypatch) -> None:
     asyncio.run(writer._push_vertices(gc, conn_conf))
 
     doc = gc.vertices["product"][0]
-    expected = compute_hash_identity(doc, ["org", "slug"])
+    expected = compute_hash_identity(doc, ["org", "slug"], TEXT_ORG_SLUG)
     assert doc["id"] == expected
 
 

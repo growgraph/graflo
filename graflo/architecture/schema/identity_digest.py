@@ -15,164 +15,270 @@ This module sits in ``architecture.schema`` (L2) rather than ``db`` (L5) because
 from __future__ import annotations
 
 import hashlib
-import json
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from typing import Any
 
+import rfc8785
+
 from graflo.architecture.graph_types.transform import VertexRep
+from graflo.architecture.schema.coerce import (
+    CoercionError,
+    coerce_value,
+    scalar_text,
+)
 from graflo.architecture.schema.derive import complete_derived, derive_properties
 from graflo.architecture.schema.identity_funnel import (
     BRANCH_PAYLOAD_KEY,
     IdentityFunnel,
 )
-from graflo.architecture.schema.vertex import Vertex, VertexConfig
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertyType,
+    Vertex,
+    VertexConfig,
+)
 
 
-def _identity_value_is_empty(value: Any) -> bool:
+def _is_empty(value: Any) -> bool:
     return value is None or value == ""
 
 
 def _digest(payload: dict[str, Any]) -> str:
-    """SHA256 hex digest over a canonical JSON rendering of *payload*."""
-    source = json.dumps(payload, sort_keys=True, default=str)
-    return hashlib.sha256(source.encode()).hexdigest()
+    """Lowercase hex SHA-256 of the RFC 8785 rendering of *payload* (GSTL §6.8)."""
+    return hashlib.sha256(rfc8785.dumps(payload)).hexdigest()
 
 
-def _payload_value(doc: Mapping[str, Any], field: str) -> Any:
-    """*field*'s value as a digest reads it: missing, ``None`` and ``""`` alike."""
-    value = doc.get(field)
-    return None if _identity_value_is_empty(value) else value
+def _utc_text(moment: datetime) -> str:
+    """RFC 3339 in UTC with ``Z``: a value without a zone is read as UTC, the
+    fraction kept to the microsecond without trailing zeros."""
+    moment = (
+        moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment.astimezone(UTC)
+    )
+    text = moment.strftime("%Y-%m-%dT%H:%M:%S")
+    if moment.microsecond:
+        text += f".{moment.microsecond:06d}".rstrip("0")
+    return text + "Z"
 
 
-def compute_hash_identity(doc: dict[str, Any], source_fields: list[str]) -> str:
-    """Compute a deterministic SHA256 hex digest from source field values.
+def _render(typed: Any, ptype: Any) -> str:
+    if ptype == PropertyType.DATETIME:
+        return _utc_text(datetime.fromisoformat(typed))
+    return scalar_text(typed)
 
-    The payload is ``{field: value}`` with no branch marker, which is what makes
-    a legacy ``hash_identity_properties`` digest byte-identical to the values
-    produced before funnels existed. Do not add keys to this payload. An empty
-    value (missing, ``None`` or ``""``) is ``None`` in it, so one entity gets one
-    digest however its source spells "no value".
+
+def _text(value: Any, prop: Property) -> str | None:
+    """*value* converted to *prop*'s scalar type, as its text (GSTL §6.8).
+
+    ``None`` when it is empty.
+
+    Raises:
+        CoercionError: the value does not fit the declared type.
     """
-    payload = {field: _payload_value(doc, field) for field in source_fields}
-    return _digest(payload)
+    if _is_empty(value):
+        return None
+    if prop.type == PropertyType.DATETIME and isinstance(value, datetime):
+        return _utc_text(value)
+    try:
+        typed = coerce_value(value, prop)
+    except CoercionError as exc:
+        if exc.kind == "empty":
+            return None
+        raise
+    return _render(typed, prop.type)
 
 
-def compute_derived_hash_identity(
-    doc: Mapping[str, Any], source_fields: list[str], normalizers: dict[str, str]
-) -> str:
-    """Digest of *source_fields* when some are derived, naming their normalizers.
+def value_text(value: Any, prop: Property) -> str | list[str] | None:
+    """*value* as its text under *prop*'s declared type (GSTL §6.8, §6.10).
 
-    The payload is ``{field: value, ..., "normalizers": {field: name}}``, so a new
-    normalizer version gives new ids. Kept apart from
-    :func:`compute_hash_identity`, whose payload is frozen.
+    A ``LIST`` gives the text of each item under its ``item_type``; ``None``
+    when the value is empty or the list has no item.
+
+    Raises:
+        CoercionError: the value does not fit the declared type.
     """
-    payload: dict[str, Any] = {
-        field: _payload_value(doc, field) for field in source_fields
-    }
-    payload["normalizers"] = dict(sorted(normalizers.items()))
-    return _digest(payload)
+    if prop.type != PropertyType.LIST:
+        return _text(value, prop)
+    if _is_empty(value):
+        return None
+    try:
+        items = coerce_value(value, prop)
+    except CoercionError as exc:
+        if exc.kind == "empty":
+            return None
+        raise
+    item_type = prop.item_type or PropertyType.STRING
+    return [_render(item, item_type) for item in items] or None
 
 
-def _derived_normalizers(vertex: Vertex, source_fields: list[str]) -> dict[str, str]:
-    """The normalizer behind each derived property among *source_fields*."""
-    by_name = {f.name: f for f in vertex.properties}
-    out: dict[str, str] = {}
-    for name in source_fields:
-        field = by_name.get(name)
-        if field is None or field.derived is None:
+def _flat_payload(
+    doc: Mapping[str, Any],
+    source_fields: list[str],
+    properties: Mapping[str, Property],
+) -> dict[str, Any]:
+    return {name: _text(doc.get(name), properties[name]) for name in source_fields}
+
+
+def _funnel_payload(
+    doc: Mapping[str, Any],
+    funnel: IdentityFunnel,
+    properties: Mapping[str, Property],
+) -> dict[str, Any] | None:
+    for branch in funnel.branches:
+        payload = _flat_payload(doc, branch.properties, properties)
+        if any(payload[name] is None for name in branch.required_fields):
             continue
-        match = by_name[field.derived.source].match
+        if funnel.include_branch_id:
+            payload[BRANCH_PAYLOAD_KEY] = branch.id
+        return payload
+    return None
+
+
+def _derived_normalizers(vertex: Vertex) -> dict[str, str]:
+    """The normalizer behind each derived property of *vertex*'s flat digest, by name."""
+    by_name = {p.name: p for p in vertex.properties}
+    out: dict[str, str] = {}
+    for name in sorted(vertex.hash_identity_properties):
+        derived = by_name[name].derived
+        if derived is None:
+            continue
+        match = by_name[derived.source].match
         if match is not None and match.normalizer is not None:
             out[name] = match.normalizer
     return out
 
 
+def compute_hash_identity(
+    doc: Mapping[str, Any],
+    source_fields: list[str],
+    properties: Mapping[str, Property],
+) -> str:
+    """Digest of ``{field: text}`` over *source_fields* (GSTL §6.8).
+
+    *properties* declares each field's type. An empty value (missing, ``None``,
+    ``""``, or one its type reads as no value) is ``None`` in the payload.
+
+    Raises:
+        CoercionError: a value does not fit its declared type.
+    """
+    return _digest(_flat_payload(doc, source_fields, properties))
+
+
 def compute_funnel_identity(
-    doc: Mapping[str, Any], funnel: IdentityFunnel
+    doc: Mapping[str, Any],
+    funnel: IdentityFunnel,
+    properties: Mapping[str, Property],
 ) -> str | None:
     """Digest the first complete branch of *funnel*, or ``None`` if none fires.
 
     A branch fires when every field in its ``when_all_present`` (defaulting to
-    its ``fields``) is present and non-empty. ``None`` means the document has no
-    identity under this policy — callers must leave the identity property empty
-    rather than inventing a key, so the caster can drop the document.
+    its ``properties``) is present and non-empty once read as its type. ``None``
+    means the document has no identity under this policy — callers must leave
+    the identity property empty rather than inventing a key, so the caster can
+    drop the document.
+
+    Raises:
+        CoercionError: a value of a branch that was tried does not fit its type.
     """
-    for branch in funnel.branches:
-        if any(
-            _identity_value_is_empty(doc.get(field)) for field in branch.required_fields
-        ):
-            continue
-        payload: dict[str, Any] = {
-            field: _payload_value(doc, field) for field in branch.properties
-        }
-        if funnel.include_branch_id:
-            payload[BRANCH_PAYLOAD_KEY] = branch.id
-        return _digest(payload)
-    return None
+    payload = _funnel_payload(doc, funnel, properties)
+    return None if payload is None else _digest(payload)
 
 
-def compute_vertex_identity(
-    doc: Mapping[str, Any],
-    vertex: Vertex,
-    *,
-    normalizers: dict[str, str] | None = None,
-) -> str | None:
+class DigestPlan:
+    """A vertex's digest policy, read off it once for the documents it keys."""
+
+    __slots__ = ("_derives", "_normalizers", "_properties", "vertex")
+
+    def __init__(self, vertex: Vertex) -> None:
+        self.vertex = vertex
+        self._properties = {p.name: p for p in vertex.properties}
+        self._normalizers = _derived_normalizers(vertex)
+        self._derives = bool(vertex.derived_properties)
+
+    def payload(self, doc: Mapping[str, Any]) -> dict[str, Any] | None:
+        """See :func:`digest_payload`."""
+        vertex = self.vertex
+        if vertex.identity_funnel is not None:
+            return _funnel_payload(doc, vertex.identity_funnel, self._properties)
+        if not vertex.hash_identity_properties:
+            return None
+        if self._normalizers:
+            doc = complete_derived(vertex, doc)
+        payload = _flat_payload(doc, vertex.hash_identity_properties, self._properties)
+        if all(value is None for value in payload.values()):
+            return None
+        if self._normalizers:
+            payload["normalizers"] = self._normalizers
+        return payload
+
+    def identity(self, doc: Mapping[str, Any]) -> str | None:
+        """See :func:`compute_vertex_identity`."""
+        payload = self.payload(doc)
+        return None if payload is None else _digest(payload)
+
+    def ensure(self, doc: dict[str, Any], field: str) -> None:
+        """Fill an empty *field* on *doc* with its digest identity, in place.
+
+        Idempotent: a document that already carries a value is left untouched, so
+        the writer-side safety net cannot overwrite an assemble-time key. Derived
+        fields are set first (:func:`~graflo.architecture.schema.derive.derive_properties`),
+        so identity is known before edges are built.
+        """
+        if self._derives:
+            derive_properties(self.vertex, doc)
+        if not _is_empty(doc.get(field)):
+            return
+        generated = self.identity(doc)
+        if generated is not None:
+            doc[field] = generated
+
+
+def compute_vertex_identity(doc: Mapping[str, Any], vertex: Vertex) -> str | None:
     """Synthetic identity for *doc* under *vertex*'s digest policy.
 
-    Returns ``None`` when the vertex has no digest policy, when no funnel branch
-    fires, or when every flat source field is empty — the last case would
-    otherwise digest ``{field: None}`` and fold every empty document onto one
-    shared key.
+    Returns ``None`` when :func:`digest_payload` does. To key many documents of
+    one vertex, hold a :class:`DigestPlan`.
 
-    *normalizers*: :func:`digest_normalizers` of *vertex*, which a caller
-    keying many documents of one vertex passes once.
+    Raises:
+        CoercionError: a digested value does not fit its declared type.
     """
-    if vertex.identity_funnel is not None:
-        return compute_funnel_identity(doc, vertex.identity_funnel)
-    source_fields = vertex.hash_identity_properties
-    if not source_fields:
-        return None
-    if normalizers is None:
-        normalizers = _derived_normalizers(vertex, source_fields)
-    if normalizers:
-        doc = complete_derived(vertex, doc)
-    if all(_identity_value_is_empty(doc.get(field)) for field in source_fields):
-        return None
-    if normalizers:
-        return compute_derived_hash_identity(doc, source_fields, normalizers)
-    return compute_hash_identity(dict(doc), source_fields)
+    return DigestPlan(vertex).identity(doc)
 
 
-def digest_normalizers(vertex: Vertex) -> dict[str, str]:
-    """The normalizer behind each derived property *vertex*'s flat digest reads."""
-    return _derived_normalizers(vertex, vertex.hash_identity_properties)
+def digest_payload(doc: Mapping[str, Any], vertex: Vertex) -> dict[str, Any] | None:
+    """The object *doc*'s digest identity hashes under *vertex* (GSTL §6.8).
 
+    ``None`` when the vertex has no digest policy, when no funnel branch fires,
+    or when every flat source field is empty: the last would otherwise digest
+    ``{field: None}`` and fold every empty document onto one key.
 
-def ensure_digest_identity_on_doc(
-    doc: dict[str, Any],
-    vertex: Vertex,
-    *,
-    field: str,
-    normalizers: dict[str, str] | None = None,
-) -> None:
-    """Fill an empty *field* on *doc* with its digest identity, in place.
-
-    Idempotent: a document that already carries a value is left untouched, so
-    the writer-side safety net cannot overwrite an assemble-time key. Derived
-    fields are set first (:func:`~graflo.architecture.schema.derive.derive_properties`),
-    so identity is known before edges are built.
+    Raises:
+        CoercionError: a digested value does not fit its declared type.
     """
-    derive_properties(vertex, doc)
-    if not _identity_value_is_empty(doc.get(field)):
-        return
-    generated = compute_vertex_identity(doc, vertex, normalizers=normalizers)
-    if generated is not None:
-        doc[field] = generated
+    return DigestPlan(vertex).payload(doc)
+
+
+class DigestPlans:
+    """The :class:`DigestPlan` of each digest vertex of a config, built once each."""
+
+    def __init__(self, vertex_config: VertexConfig) -> None:
+        self.vertex_config = vertex_config
+        self._plans: dict[str, DigestPlan | None] = {}
+
+    def plan(self, vertex: str) -> DigestPlan | None:
+        """The plan of *vertex*; ``None`` when it has no digest identity."""
+        if vertex not in self._plans:
+            config = self.vertex_config
+            self._plans[vertex] = (
+                DigestPlan(config._get_vertex_by_name(vertex))
+                if config.is_hash_identity(vertex)
+                else None
+            )
+        return self._plans[vertex]
 
 
 def ensure_digest_identities_in_acc_vertex(
-    acc_vertex: Mapping[str, Any],
-    vertex_config: VertexConfig,
+    acc_vertex: Mapping[str, Any], plans: DigestPlans
 ) -> None:
     """Materialize digest identities on ``acc_vertex`` docs before edge assembly.
 
@@ -181,12 +287,13 @@ def ensure_digest_identities_in_acc_vertex(
     :func:`~graflo.architecture.schema.identity_uuid.ensure_assigned_uuids_in_acc_vertex`.
     """
     for vname, by_loc in acc_vertex.items():
-        if not by_loc or not vertex_config.is_hash_identity(vname):
+        if not by_loc:
             continue
-        vertex = vertex_config._get_vertex_by_name(vname)
-        identity_properties = vertex_config.identity_properties(vname)
-        preferred = identity_properties[0] if identity_properties else "id"
-        normalizers = digest_normalizers(vertex)
+        plan = plans.plan(vname)
+        if plan is None:
+            continue
+        identity = plan.vertex.identity
+        preferred = identity[0] if identity else "id"
         for reps in by_loc.values():
             for rep in reps:
                 if isinstance(rep, VertexRep) and rep.find is not None:
@@ -195,9 +302,7 @@ def ensure_digest_identities_in_acc_vertex(
                     continue
                 doc = rep.vertex if hasattr(rep, "vertex") else rep
                 if isinstance(doc, dict):
-                    ensure_digest_identity_on_doc(
-                        doc, vertex, field=preferred, normalizers=normalizers
-                    )
+                    plan.ensure(doc, preferred)
 
 
 def ensure_digest_identities_on_docs(
@@ -207,8 +312,6 @@ def ensure_digest_identities_on_docs(
     preferred_field: str,
 ) -> None:
     """Idempotent digest-identity ensure for a flat doc list (writer safety net)."""
-    normalizers = digest_normalizers(vertex)
+    plan = DigestPlan(vertex)
     for doc in data:
-        ensure_digest_identity_on_doc(
-            doc, vertex, field=preferred_field, normalizers=normalizers
-        )
+        plan.ensure(doc, preferred_field)

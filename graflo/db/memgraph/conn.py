@@ -619,27 +619,27 @@ class MemgraphConnection(Connection):
             if db_vertex:
                 identity_properties = db_vertex.identity_properties(label)
                 if identity_properties:
-                    identity_idx = Index(fields=identity_properties, unique=True)
-                    seen = {tuple(ix.fields) for ix in index_list}
-                    if tuple(identity_idx.fields) not in seen:
+                    identity_idx = Index(properties=identity_properties, unique=True)
+                    seen = {tuple(ix.properties) for ix in index_list}
+                    if tuple(identity_idx.properties) not in seen:
                         index_list = [identity_idx, *index_list]
             storage_label = db_vertex.vertex_dbname(label) if db_vertex else label
             for index_obj in index_list:
-                if not index_obj.fields:
+                if not index_obj.properties:
                     continue
                 try:
-                    _create_vertex_index(self.conn, storage_label, index_obj.fields)
+                    _create_vertex_index(self.conn, storage_label, index_obj.properties)
                 except Exception as error:
                     logger.warning(
                         "Failed to create index on %s(%s): %s",
                         storage_label,
-                        ", ".join(index_obj.fields),
+                        ", ".join(index_obj.properties),
                         error,
                     )
-                if index_obj.unique and index_obj.fields:
+                if index_obj.unique and index_obj.properties:
                     # A constraint gives MERGE no index, so it comes on top of them.
                     _create_unique_constraint(
-                        self.conn, storage_label, index_obj.fields
+                        self.conn, storage_label, index_obj.properties
                     )
 
     def _drop_unique_constraints(self, labels: set[str] | None) -> None:
@@ -720,11 +720,11 @@ class MemgraphConnection(Connection):
                 limit = index_limit(DBType.MEMGRAPH, idx, on_edge=True)
                 if limit is not None:
                     logger.warning(
-                        f"Skipping the {limit} index on {relation}{idx.fields}: "
+                        f"Skipping the {limit} index on {relation}{idx.properties}: "
                         "Memgraph cannot build it"
                     )
                     continue
-                (field,) = idx.fields
+                (field,) = idx.properties
                 try:
                     query = edge_property_index_query(relation, field)
                     cursor = self.conn.cursor()

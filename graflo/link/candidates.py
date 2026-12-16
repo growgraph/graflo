@@ -130,7 +130,7 @@ class _Gatherer:
         self.spec = spec
         self.lookup_text = lookup_text
         self.allowed = comparable
-        self.reserved = schema.reserved_fields()
+        self.reserved = schema.reserved_properties()
         self.vertex_config = schema.core_schema.vertex_config
         self.vertices = {v.name: v for v in self.vertex_config.vertices}
         self.fields: dict[str, dict[str, Property]] = {

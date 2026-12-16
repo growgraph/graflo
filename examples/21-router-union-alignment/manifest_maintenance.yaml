@@ -7,14 +7,16 @@ schema:
             vertices:
             -   name: Machine
                 properties:
-                -   asset_id
+                -   name: asset_id
+                    type: STRING
                 -   serial_number
                 -   name
                 identity:
                 -   asset_id
             -   name: ProductionLine
                 properties:
-                -   asset_id
+                -   name: asset_id
+                    type: STRING
                 -   name
                 identity:
                 -   asset_id

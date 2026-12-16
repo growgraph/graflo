@@ -48,7 +48,7 @@ MANIFEST: dict[str, Any] = {
             {
                 "name": "works",
                 "infer_edges": False,
-                "apply": [
+                "pipeline": [
                     {"vertex": "Work", "from": {"wid": "wid", "title": "title"}},
                     {"vertex": "Author", "from": {"aid": "aid"}},
                     {"vertex": "Place", "from": {"pid": "pid"}},
@@ -72,7 +72,7 @@ MANIFEST: dict[str, Any] = {
                             "source": "Author",
                             "target": "Place",
                             "relation": "at",
-                            "owner_field": "work",
+                            "owner_property": "work",
                         },
                     ],
                 },
@@ -80,7 +80,9 @@ MANIFEST: dict[str, Any] = {
             {
                 "name": "authors",
                 "infer_edges": False,
-                "apply": [{"vertex": "Author", "from": {"aid": "aid", "name": "name"}}],
+                "pipeline": [
+                    {"vertex": "Author", "from": {"aid": "aid", "name": "name"}}
+                ],
                 "sync": {"owns": "Author"},
             },
         ],
@@ -112,7 +114,7 @@ def test_a_consistent_declaration_is_accepted() -> None:
     assert [sync.owner_side(edge) for edge in sync.edges] == [
         "source",
         "target",
-        "field",
+        "property",
     ]
 
 
@@ -125,7 +127,7 @@ def test_an_undeclared_type_cannot_be_owned() -> None:
 def test_a_type_has_one_owner() -> None:
     config = copy.deepcopy(MANIFEST)
     config["ingestion_model"]["resources"][1]["sync"]["owns"] = "Work"
-    config["ingestion_model"]["resources"][1]["apply"].append(
+    config["ingestion_model"]["resources"][1]["pipeline"].append(
         {"vertex": "Work", "from": {"wid": "wid"}}
     )
     _refused(config, "owns 'Work', already owned by 'works'")
@@ -145,31 +147,31 @@ def test_an_owned_edge_is_declared_and_written_by_its_owner() -> None:
     _refused(config, r"owns edge \('Work', 'Author', 'by'\), which the schema")
 
     config = copy.deepcopy(MANIFEST)
-    _works(config)["apply"].pop(3)
+    _works(config)["pipeline"].pop(3)
     _refused(config, r"owns edge \('Work', 'Work', 'cites'\), which it does not write")
 
 
-def test_an_edge_away_from_the_owned_type_names_its_owner_field() -> None:
+def test_an_edge_away_from_the_owned_type_names_its_owner_property() -> None:
     config = copy.deepcopy(MANIFEST)
-    del _works(config)["sync"]["edges"][2]["owner_field"]
+    del _works(config)["sync"]["edges"][2]["owner_property"]
     _refused(config, "touches no 'Work'; name the identity property")
 
     config = copy.deepcopy(MANIFEST)
     edge = config["schema"]["core_schema"]["edge_config"]["edges"][2]
     edge["identities"] = [["source", "target", "relation"]]
-    _refused(config, "owner_field 'work' .* is not an identity property")
+    _refused(config, "owner_property 'work' .* is not an identity property")
 
 
-def test_an_edge_touching_the_owned_type_takes_no_owner_field() -> None:
+def test_an_edge_touching_the_owned_type_takes_no_owner_property() -> None:
     config = copy.deepcopy(MANIFEST)
-    _works(config)["sync"]["edges"][1]["owner_field"] = "work"
-    _refused(config, "is owned by its target; it takes no owner_field")
+    _works(config)["sync"]["edges"][1]["owner_property"] = "work"
+    _refused(config, "is owned by its target; it takes no owner_property")
 
 
 def test_an_owned_edge_has_one_writer() -> None:
     config = copy.deepcopy(MANIFEST)
     authors = config["ingestion_model"]["resources"][1]
-    authors["apply"] += [
+    authors["pipeline"] += [
         {"vertex": "Work", "from": {"wid": "wid"}},
         {"edge": {"from": "Author", "to": "Work", "relation": "wrote"}},
     ]
@@ -180,7 +182,7 @@ def test_an_owned_edge_written_by_inference_elsewhere_is_refused() -> None:
     config = copy.deepcopy(MANIFEST)
     authors = config["ingestion_model"]["resources"][1]
     authors["infer_edges"] = True
-    authors["apply"].append({"vertex": "Work", "from": {"wid": "wid"}})
+    authors["pipeline"].append({"vertex": "Work", "from": {"wid": "wid"}})
     _refused(config, r"owned by 'works' but also written by \['authors'\]")
 
 
@@ -190,7 +192,7 @@ def test_the_block_survives_the_canonical_form() -> None:
     resources = canonical["ingestion_model"]["resources"]
 
     assert resources[1]["sync"] == {"owns": "Author"}
-    assert resources[0]["sync"]["edges"][2]["owner_field"] == "work"
+    assert resources[0]["sync"]["edges"][2]["owner_property"] == "work"
 
 
 def test_the_block_survives_rdf() -> None:

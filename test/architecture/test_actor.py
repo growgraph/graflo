@@ -306,14 +306,14 @@ def test_find_descendants_vertex_by_from_doc(
     assert with_from[0].actor.from_doc == {"id": "name"}
 
 
-def test_explicit_format_pipeline_vertex_from_create_edge():
-    """Pipeline with vertex(from)+create_edge."""
+def test_explicit_format_pipeline_vertex_from_then_edge():
+    """Pipeline with vertex(from) + edge."""
 
     vc = VertexConfig.from_dict({"vertices": [{"name": "users", "properties": ["id"]}]})
     pipeline = [
         {"vertex": "users", "from": {"id": "follower_id"}},
         {"vertex": "users", "from": {"id": "followed_id"}},
-        {"create_edge": {"from": "users", "to": "users"}},
+        {"edge": {"from": "users", "to": "users"}},
     ]
     anw = ActorWrapper(pipeline=pipeline)
     anw.finish_init(
@@ -337,11 +337,11 @@ def test_explicit_format_pipeline_vertex_from_create_edge():
     assert config.from_doc == {"id": "x"}
 
 
-def test_normalize_actor_step_nested_descend_apply_create_edge_shape():
+def test_normalize_actor_step_nested_descend_apply_edge_shape():
     step = {
         "descend": {
             "key": "deps",
-            "apply": {"create_edge": {"from": "package", "to": "package"}},
+            "pipeline": {"edge": {"from": "package", "to": "package"}},
         }
     }
     normalized = normalize_actor_step(step)
@@ -355,9 +355,14 @@ def test_normalize_actor_step_nested_descend_apply_create_edge_shape():
     assert config.pipeline[0].type == "edge"  # type: ignore[arg-type]
 
 
+def test_create_edge_is_refused():
+    with pytest.raises(ValueError, match="`create_edge` is not a pipeline step"):
+        normalize_actor_step({"create_edge": {"from": "a", "to": "b"}})
+
+
 def test_validate_actor_step_reports_clear_error_for_invalid_shape():
     with pytest.raises(ValueError, match="Invalid actor step configuration"):
-        validate_actor_step(normalize_actor_step({"foo": "int", "module": "builtins"}))
+        validate_actor_step(normalize_actor_step({"function": "python:builtins.int"}))
 
 
 def test_validate_actor_step_reports_clear_error_for_legacy_map():
@@ -411,7 +416,9 @@ def test_transform_named_proto_binding_executes_with_registered_transform():
         ]
     )
     transforms = {
-        "to_int": ProtoTransform(name="to_int", module="builtins", foo="int", params={})
+        "to_int": ProtoTransform(
+            name="to_int", function="python:builtins.int", params={}
+        )
     }
     anw.finish_init(
         init_ctx=ActorInitContext(
@@ -436,8 +443,7 @@ def test_transform_named_proto_binding_inherits_input_output_from_library():
     transforms = {
         "to_int": ProtoTransform(
             name="to_int",
-            module="builtins",
-            foo="int",
+            function="python:builtins.int",
             params={},
             input=("value",),
             output=("v",),
@@ -475,8 +481,7 @@ def test_transform_named_proto_binding_local_io_overrides_library_io():
     transforms = {
         "to_int": ProtoTransform(
             name="to_int",
-            module="builtins",
-            foo="int",
+            function="python:builtins.int",
             params={},
             input=("value",),
             output=("v",),
@@ -506,8 +511,7 @@ def test_transform_named_proto_inherits_target_keys_from_library():
     transforms = {
         "snake_keys": ProtoTransform(
             name="snake_keys",
-            module="graflo.util.transform",
-            foo="camel_to_snake",
+            function="camel_to_snake",
             target="keys",
         )
     }
@@ -542,8 +546,7 @@ def test_transform_named_proto_call_overrides_library_keys_selection():
     transforms = {
         "strip_raw": ProtoTransform(
             name="strip_raw",
-            module="graflo.util.transform",
-            foo="remove_prefix",
+            function="remove_prefix",
             params={"prefix": "raw_"},
             target="keys",
             keys=KeySelectionConfig(mode="include", names=("raw_id",)),
@@ -580,8 +583,7 @@ def test_transform_named_proto_keys_merge_fails_when_call_has_input():
     transforms = {
         "snake_keys": ProtoTransform(
             name="snake_keys",
-            module="graflo.util.transform",
-            foo="camel_to_snake",
+            function="camel_to_snake",
             target="keys",
         )
     }
@@ -609,8 +611,7 @@ def test_sequential_transforms_second_sees_merged_row_from_first() -> None:
             {
                 "transform": {
                     "call": {
-                        "module": "builtins",
-                        "foo": "float",
+                        "function": "python:builtins.float",
                         "input": ["prc"],
                     }
                 }
@@ -620,8 +621,7 @@ def test_sequential_transforms_second_sees_merged_row_from_first() -> None:
     transforms = {
         "snake_keys": ProtoTransform(
             name="snake_keys",
-            module="graflo.util.transform",
-            foo="camel_to_snake",
+            function="camel_to_snake",
             target="keys",
         ),
     }
@@ -658,8 +658,7 @@ def test_transform_named_proto_binding_inherits_dress_from_library():
     transforms = {
         "to_int_metric": ProtoTransform(
             name="to_int_metric",
-            module="builtins",
-            foo="int",
+            function="python:builtins.int",
             params={},
             dress=DressConfig(key="name", value="value"),
         )
@@ -684,7 +683,7 @@ def test_transform_inline_function_without_output_defaults_to_input():
         pipeline=[
             {
                 "transform": {
-                    "call": {"module": "builtins", "foo": "int", "input": "value"}
+                    "call": {"function": "python:builtins.int", "input": "value"}
                 }
             }
         ]
@@ -710,8 +709,7 @@ def test_transform_inline_function_strategy_each_initializes_and_executes():
             {
                 "transform": {
                     "call": {
-                        "module": "builtins",
-                        "foo": "int",
+                        "function": "python:builtins.int",
                         "input": ["value"],
                         "strategy": "each",
                     }
@@ -739,7 +737,7 @@ def test_transform_inline_function_strategy_all_receives_document():
         pipeline=[
             {
                 "transform": {
-                    "call": {"module": "builtins", "foo": "dict", "strategy": "all"}
+                    "call": {"function": "python:builtins.dict", "strategy": "all"}
                 }
             }
         ]
@@ -802,7 +800,7 @@ def test_transform_call_dress_shorthand_requires_input():
         ({"transform": {}}, "exactly one of rename or call"),
         (
             {"transform": {"call": {"module": "m"}}},
-            "Inline call functions require both call.module and call.foo",
+            "`module` and `foo` are retired",
         ),
         (
             {"transform": {"call": {"use": "x", "bogus": 1}}},
@@ -847,8 +845,7 @@ def test_transform_target_keys_updates_vertex_fields():
             {
                 "transform": {
                     "call": {
-                        "module": "graflo.util.transform",
-                        "foo": "remove_prefix",
+                        "function": "remove_prefix",
                         "params": {"prefix": "raw_"},
                         "target": "keys",
                         "keys": {"mode": "all"},
@@ -890,8 +887,7 @@ def test_transform_target_keys_multiple_steps_compose_for_vertex():
             {
                 "transform": {
                     "call": {
-                        "module": "graflo.util.transform",
-                        "foo": "remove_prefix",
+                        "function": "remove_prefix",
                         "params": {"prefix": "raw_"},
                         "target": "keys",
                         "keys": {"mode": "include", "names": ["raw_id"]},
@@ -901,8 +897,7 @@ def test_transform_target_keys_multiple_steps_compose_for_vertex():
             {
                 "transform": {
                     "call": {
-                        "module": "graflo.util.transform",
-                        "foo": "remove_prefix",
+                        "function": "remove_prefix",
                         "params": {"prefix": "raw_"},
                         "target": "keys",
                         "keys": {"mode": "include", "names": ["raw_label"]},
@@ -933,8 +928,7 @@ def test_transform_grouped_input_call_outputs_named_payload():
             {
                 "transform": {
                     "call": {
-                        "module": "operator",
-                        "foo": "add",
+                        "function": "python:operator.add",
                         "input_groups": [
                             ["fname_parent", "lname_parent"],
                             ["fname_child", "lname_child"],
@@ -972,8 +966,7 @@ def test_transform_grouped_call_use_inherits_input_groups():
     transforms = {
         "join_name": ProtoTransform(
             name="join_name",
-            module="operator",
-            foo="add",
+            function="python:operator.add",
             input_groups=(
                 ("fname_parent", "lname_parent"),
                 ("fname_child", "lname_child"),
@@ -1023,8 +1016,7 @@ def test_transform_grouped_call_use_accepts_inline_input_groups_override():
     transforms = {
         "join_name": ProtoTransform(
             name="join_name",
-            module="operator",
-            foo="add",
+            function="python:operator.add",
             input=("unused_left", "unused_right"),
             output=("unused_result",),
         )
@@ -1071,8 +1063,7 @@ def test_transform_grouped_call_use_inline_groups_do_not_inherit_proto_output_gr
     transforms = {
         "join_name": ProtoTransform(
             name="join_name",
-            module="operator",
-            foo="add",
+            function="python:operator.add",
             input_groups=(("unused_left", "unused_right"),),
             output_groups=(("unused_a", "unused_b"),),
         )
@@ -1105,8 +1096,7 @@ def test_transform_call_inline_module_foo_path_remains_supported():
             {
                 "transform": {
                     "call": {
-                        "module": "operator",
-                        "foo": "add",
+                        "function": "python:operator.add",
                         "input": ["first_name", "last_name"],
                         "output": ["full_name"],
                     }
@@ -1489,8 +1479,7 @@ def _scalar_transform_actor(*, fail_fast: bool) -> TransformActor:
             {
                 "type": "transform",
                 "call": {
-                    "module": "builtins",
-                    "foo": "int",
+                    "function": "python:builtins.int",
                     "input": ["missing_field"],
                     "output": ["n"],
                 },
@@ -1533,8 +1522,7 @@ def test_transform_actor_scalar_positional_int_transform() -> None:
             {
                 "type": "transform",
                 "call": {
-                    "module": "builtins",
-                    "foo": "int",
+                    "function": "python:builtins.int",
                     "strategy": "all",
                     "output": ["n"],
                 },
@@ -1645,8 +1633,7 @@ def test_rename_then_key_transform_feed_doc_excludes_source_keys() -> None:
         {
             "transform": {
                 "call": {
-                    "module": "graflo.util.transform",
-                    "foo": "snake_to_camel",
+                    "function": "snake_to_camel",
                     "target": "keys",
                 }
             }

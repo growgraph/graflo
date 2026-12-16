@@ -1,13 +1,13 @@
 {
     "dpi": 96,
     "versions": {
-        "wasi-graphviz": "0.1.6",
-        "svglib": "2.4.0",
-        "reportlab": "5.1.0",
+        "wasi-graphviz": "0.1.7",
+        "svglib": "2.5.0",
+        "reportlab": "5.1.3",
         "pypdfium2": "5.15.2"
     },
     "figures": [
-        "family.fields",
+        "family.properties",
         "family.resources.family",
         "family.sources",
         "family.vertices",

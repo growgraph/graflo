@@ -21,7 +21,7 @@ def wide_schema():
     vertices = [
         Vertex(
             name=f"v{i:02d}",
-            properties=[Property(name=f"p{j}", type="string") for j in range(8)],
+            properties=[Property(name=f"p{j}", type="STRING") for j in range(8)],
             identity=["p0"],
         )
         for i in range(size)
@@ -138,7 +138,7 @@ def test_identity_fields_survive_property_elision(context_schema):
 def test_protected_names_cover_every_identity_flavour():
     vertex = Vertex(
         name="thing",
-        properties=[Property(name=n, type="string") for n in ("a", "b", "c", "d")],
+        properties=[Property(name=n, type="STRING") for n in ("a", "b", "c", "d")],
         identity=["a"],
         secondary_identities=[{"name": "alt", "properties": ["b"]}],
         hash_identity_properties=["c"],
@@ -247,7 +247,7 @@ def _star_with_linked_seeds() -> Schema:
     names = ["a", "b", *(f"n{i}" for i in range(6))]
     vertices = [
         Vertex(
-            name=name, properties=[Property(name="id", type="string")], identity=["id"]
+            name=name, properties=[Property(name="id", type="STRING")], identity=["id"]
         )
         for name in names
     ]

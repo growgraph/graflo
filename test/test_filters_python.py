@@ -14,8 +14,8 @@ from graflo.onto import ExpressionFlavor
 def clause_open():
     s = yaml.safe_load(
         """
-        field: name
-        operator: __eq__
+        property: name
+        cmp_operator: "=="
         value: Open
     """
     )
@@ -26,8 +26,8 @@ def clause_open():
 def clause_close():
     s = yaml.safe_load(
         """
-        field: name
-        operator: __eq__
+        property: name
+        cmp_operator: "=="
         value: Close
     """
     )
@@ -38,8 +38,8 @@ def clause_close():
 def clause_b():
     s = yaml.safe_load(
         """
-        field: value
-        operator: __gt__
+        property: value
+        cmp_operator: ">"
         value: 0
     """
     )
@@ -106,7 +106,7 @@ def test_filter_expression_sql_leaf():
     """FilterExpression renders leaf to SQL WHERE fragment (ExpressionFlavor.SQL)."""
     leaf = FilterExpression(
         kind="leaf",
-        field="created_at",
+        property="created_at",
         cmp_operator=ComparisonOperator.GE,
         value=["2020-01-01T00:00:00"],
     )
@@ -118,13 +118,13 @@ def test_filter_expression_sql_composite_and():
     """FilterExpression AND composite renders to SQL with AND."""
     ge = FilterExpression(
         kind="leaf",
-        field="dt",
+        property="dt",
         cmp_operator=ComparisonOperator.GE,
         value=["2020-01-01"],
     )
     lt = FilterExpression(
         kind="leaf",
-        field="dt",
+        property="dt",
         cmp_operator=ComparisonOperator.LT,
         value=["2020-12-31"],
     )
@@ -144,13 +144,13 @@ def test_filter_expression_sql_if_then_implication() -> None:
     """IF_THEN renders as SQL implication (NOT antecedent OR consequent)."""
     ant = FilterExpression(
         kind="leaf",
-        field="name",
+        property="name",
         cmp_operator=ComparisonOperator.EQ,
         value=["Open"],
     )
     cons = FilterExpression(
         kind="leaf",
-        field="value",
+        property="value",
         cmp_operator=ComparisonOperator.GT,
         value=[0],
     )
@@ -174,8 +174,8 @@ def test_filter_expression_sql_if_then_implication() -> None:
 def operator_clause_open():
     return yaml.safe_load(
         """
-        field: name
-        operator: __eq__
+        property: name
+        cmp_operator: "=="
         value: Open
     """
     )
@@ -185,8 +185,8 @@ def operator_clause_open():
 def operator_clause_positive_value():
     return yaml.safe_load(
         """
-        field: value
-        operator: __gt__
+        property: value
+        cmp_operator: ">"
         value: 0
     """
     )
@@ -196,19 +196,25 @@ def operator_clause_positive_value():
 def operator_clause_volume():
     return yaml.safe_load(
         """
-        field: name
-        operator: __ne__
+        property: name
+        cmp_operator: "!="
         value: Volume
     """
     )
 
 
 def test_operator_leaf_infers_cmp_operator(operator_clause_open):
-    """'operator: __eq__' should populate both unary_op and cmp_operator."""
     expr = FilterExpression.from_dict(operator_clause_open)
     assert expr.kind == "leaf"
-    assert expr.unary_op == "__eq__"
     assert expr.cmp_operator == ComparisonOperator.EQ
+
+
+@pytest.mark.parametrize(
+    "parse", [FilterExpression.from_dict, FilterExpression.model_validate]
+)
+def test_a_leaf_operator_is_refused_with_its_comparison(parse):
+    with pytest.raises(ValueError, match="cmp_operator: '>'"):
+        parse({"property": "x", "operator": "__gt__", "value": 1})
 
 
 def test_operator_leaf_python_evaluation(operator_clause_open):
@@ -269,21 +275,21 @@ def test_operator_ticker_yaml_filters_or():
         """
     - or:
         - if_then:
-            - field: name
-              operator: __eq__
+            - property: name
+              cmp_operator: "=="
               value: Open
-            - field: value
-              operator: __gt__
+            - property: value
+              cmp_operator: ">"
               value: 0
         - if_then:
-            - field: name
-              operator: __eq__
+            - property: name
+              cmp_operator: "=="
               value: Close
-            - field: value
-              operator: __gt__
+            - property: value
+              cmp_operator: ">"
               value: 0
-    - field: name
-      operator: __ne__
+    - property: name
+      cmp_operator: "!="
       value: Volume
     """
     )
@@ -309,21 +315,21 @@ def test_operator_ticker_yaml_filters_and():
         """
     - and:
         - if_then:
-            - field: name
-              operator: __eq__
+            - property: name
+              cmp_operator: "=="
               value: Open
-            - field: value
-              operator: __gt__
+            - property: value
+              cmp_operator: ">"
               value: 0
         - if_then:
-            - field: name
-              operator: __eq__
+            - property: name
+              cmp_operator: "=="
               value: Close
-            - field: value
-              operator: __gt__
+            - property: value
+              cmp_operator: ">"
               value: 0
-    - field: name
-      operator: __ne__
+    - property: name
+      cmp_operator: "!="
       value: Volume
     """
     )
@@ -342,12 +348,11 @@ def test_operator_ticker_yaml_filters_and():
 
 
 def test_operator_direct_construction():
-    """FilterExpression.model_validate with 'operator' infers kind, cmp_operator, unary_op."""
+    """FilterExpression.model_validate infers the kind of a leaf."""
     expr = FilterExpression.model_validate(
-        {"field": "x", "operator": "__le__", "value": 10}
+        {"property": "x", "cmp_operator": "<=", "value": 10}
     )
     assert expr.kind == "leaf"
-    assert expr.unary_op == "__le__"
     assert expr.cmp_operator == ComparisonOperator.LE
     assert expr(kind=ExpressionFlavor.PYTHON, x=5)
     assert not expr(kind=ExpressionFlavor.PYTHON, x=15)
@@ -371,21 +376,21 @@ def vertex_config_with_filters():
         filters:
         -   and:
             -   if_then:
-                -   field: name
-                    operator: __eq__
+                -   property: name
+                    cmp_operator: "=="
                     value: Open
-                -   field: value
-                    operator: __gt__
+                -   property: value
+                    cmp_operator: ">"
                     value: 0
             -   if_then:
-                -   field: name
-                    operator: __eq__
+                -   property: name
+                    cmp_operator: "=="
                     value: Close
-                -   field: value
-                    operator: __gt__
+                -   property: value
+                    cmp_operator: ">"
                     value: 0
-        -   field: name
-            operator: __ne__
+        -   property: name
+            cmp_operator: "!="
             value: Volume
     """
     )
@@ -470,7 +475,7 @@ class TestMatches:
         from graflo.filter.onto import FilterExpression
 
         leaf = FilterExpression.from_dict(
-            {"field": "kind", "cmp_operator": "==", "value": "food"}
+            {"property": "kind", "cmp_operator": "==", "value": "food"}
         )
 
         assert leaf.matches({"kind": "food", "doc_name": "x"})
@@ -482,8 +487,8 @@ class TestMatches:
         either = FilterExpression.from_dict(
             {
                 "OR": [
-                    {"field": "kind", "cmp_operator": "==", "value": "food"},
-                    {"field": "price", "cmp_operator": ">", "value": 3},
+                    {"property": "kind", "cmp_operator": "==", "value": "food"},
+                    {"property": "price", "cmp_operator": ">", "value": 3},
                 ]
             }
         )
@@ -496,7 +501,7 @@ class TestMatches:
 
         doc = {"kind": "food"}
         FilterExpression.from_dict(
-            {"field": "kind", "cmp_operator": "==", "value": "food"}
+            {"property": "kind", "cmp_operator": "==", "value": "food"}
         ).matches(doc)
 
         assert doc == {"kind": "food"}

@@ -112,6 +112,14 @@ class TestCompose:
 
 
 class TestDanglingAndTrim:
+    def test_the_inverse_table_is_read_in_normal_form(self) -> None:
+        cm = CanonicalMap(
+            inverses={"works_at": "employs", "employs": "works_at"},
+            symmetric=["knows", "colleague", "knows"],
+        )
+        assert cm.inverses == {"employs": "works_at"}
+        assert cm.symmetric == ["colleague", "knows"]
+
     def test_semantics_are_read_in_canonical_names(self) -> None:
         cm = CanonicalMap(
             relations={"works_at": "employed_by"},
@@ -124,7 +132,7 @@ class TestDanglingAndTrim:
         cm = CanonicalMap(inverses={"owns": "owned_by"}, symmetric=["married_to"])
         entries = dangling_entries(cm, _people())
         assert [(e.kind, e.source, e.target) for e in entries] == [
-            ("inverse", "owns", "owned_by"),
+            ("inverse", "owned_by", "owns"),
             ("symmetric", "married_to", None),
         ]
 
@@ -134,9 +142,9 @@ class TestDanglingAndTrim:
             symmetric=["knows", "married_to"],
         )
         trimmed, dropped = trim_canonical_map(cm, _people())
-        assert trimmed.inverses == {"works_at": "employs"}
+        assert trimmed.inverses == {"employs": "works_at"}
         assert trimmed.symmetric == ["knows"]
-        assert {e.source for e in dropped} == {"owns", "married_to"}
+        assert {e.source for e in dropped} == {"owned_by", "married_to"}
 
     def test_a_template_edge_leaves_nothing_dangling(self) -> None:
         m = _manifest("t", [Edge(source="Person", target="Company")])

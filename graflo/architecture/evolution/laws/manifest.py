@@ -196,10 +196,12 @@ def _profile_names(profile: Any) -> set[Slot]:
         names |= {vertex_slot(vertex)} | {property_slot(vertex, f) for f in renames}
     for vertex, indexes in profile.vertex_indexes.items():
         names.add(vertex_slot(vertex))
-        names |= {property_slot(vertex, f) for index in indexes for f in index.fields}
+        names |= {
+            property_slot(vertex, f) for index in indexes for f in index.properties
+        }
     for spec in profile.edge_specs:
         edge = (spec.source, spec.target, spec.relation)
-        fields = {f for index in spec.indexes for f in index.fields}
+        fields = {f for index in spec.indexes for f in index.properties}
         fields |= set(spec.property_names)
         names |= {edge_slot(*edge), vertex_slot(spec.source), vertex_slot(spec.target)}
         names |= {(*edge_property_slot(*edge), f) for f in fields}

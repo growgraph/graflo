@@ -185,8 +185,8 @@ already ends with them.
 The composite rename per side sends every node of a multi-node component, self
 entries included, onto the component's name, and every renamed singleton onto
 its new name, all in one `CanonicalizeOp`. A chain or a swap therefore resolves
-without an intermediate name. A recorded declaration in removed keys is
-translated on read by `lift_recorded_merge_op` in `merge_commit.py`.
+without an intermediate name. A declaration recorded in removed keys is
+refused on replay; `graflo rehash` translates it (`recorded.py`).
 
 ### Per name
 
@@ -275,9 +275,10 @@ kinds](../concepts/schema/refusal_kinds.md) page is generated from both, and
 Some unary ops accept a second spelling (`vertices` for `renames` on
 `rename_vertices`, for example); each alias is listed in the field's
 description. A removed key (`allow`, the `allow_*` flags,
-`override_relation_semantics`) is refused with its `accept` replacement named
-in an authored document, and translated in a recorded one: a commit's ops and
-a merge recipe are lifted when loaded, so stored histories replay.
+`override_relation_semantics`) is refused with its `accept` replacement named,
+in a stored commit too. `graflo rehash` is the one reader that translates a
+history recorded by an earlier release (`lift_recorded_commit`), and it writes
+the store back in the current vocabulary.
 
 ## How the preview stays complete
 
@@ -313,7 +314,7 @@ builds a preview from the op alone, with the same ids, so the plots take either.
    then derived branches).
 2. `AddResourceTransformsOp`: the derivation steps per resource, with inline
    calls.
-3. `EnsureExtractedFieldsOp`, when a producing router restricts `keep_fields`
+3. `EnsureExtractedPropertiesOp`, when a producing router restricts `keep_properties`
    or `extraction_scope`.
 4. `ReplaceIdentityOp`: a funnel with one branch per declared branch, in
    declared order, with `retire: keep`. Property branches emit no steps; they
@@ -332,7 +333,7 @@ nothing. A resource producing the type at several levels raises unless
 **Behind a router, delivery goes through the merged observation.** A router
 builds its child `VertexActor` at `lindex.extend((role, 0))`, where the transform
 buffer is empty, so derived keys arrive by passthrough or `from`, subject
-to `keep_fields` and `extraction_scope`. Because that observation reaches
+to `keep_properties` and `extraction_scope`. Because that observation reaches
 whichever type the router picks, every derivation behind a router is guarded:
 member-keyed ones per member, an unkeyed one on the discriminator values that
 route onto the type (the `type_map` keys, or its own name for pass-through).

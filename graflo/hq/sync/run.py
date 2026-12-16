@@ -187,8 +187,8 @@ def _edge_types(
         stored = project_edges(ctx, edge, edge.relation, [])
         assert stored.relation_name is not None, edge_id
         prop = (
-            ctx.keys.edge_properties(edge.edge_id, [how.owner_field])[0]
-            if how.owner_field is not None
+            ctx.keys.edge_properties(edge.edge_id, [how.owner_property])[0]
+            if how.owner_property is not None
             else None
         )
         out.append(

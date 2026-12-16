@@ -212,10 +212,12 @@ def test_removing_the_subject_keeps_a_reference_a_reference() -> None:
     removed = apply_evolution(manifest, [RemoveVerticesOp(names=["Employee"])])
     level = removed.require_ingestion_model().resources[0].pipeline
     assert level == [
-        VertexActorConfig(
-            vertex="Department",
-            from_doc={"id": "dept_id"},
-            extraction_scope="mapped_only",
+        VertexActorConfig.model_validate(
+            {
+                "vertex": "Department",
+                "from": {"id": "dept_id"},
+                "extraction_scope": "mapped_only",
+            }
         )
     ]
     assert evolved.require_ingestion_model().resources[0].pipeline == (

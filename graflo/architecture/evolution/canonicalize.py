@@ -43,18 +43,22 @@ keys.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any
+from typing import Any, Literal, get_args, get_origin
 
-#: Mixed into the hashed bytes so a future change to this module's rules is
-#: explicit and collision-free rather than a silent reinterpretation of old
-#: hashes. Bump it whenever :data:`LIST_ORDER` or the sort rule changes, a
-#: contract field's default does (the hashed payload leaves defaults out), or
-#: normalization declares something it did not before.
-CANON_VERSION: str = "graflo/canon@9"
+import rfc8785
+from pydantic import BaseModel
+from pydantic_core import to_jsonable_python
+
+from graflo.architecture.base import NORMAL_FORM
+
+#: The canonical version of GSTL (spec §6.7), mixed into the hashed bytes. It
+#: changes only with the specification: its canonical-form rules, the defaults
+#: of Appendix A, the list order of Appendix B or a derivation rule of
+#: Appendix F. ``test_spec_appendices.py`` fails when the code drifts from them.
+CANON_VERSION: str = "gstl/canon@1"
 
 
 class ListOrder(str, Enum):
@@ -114,7 +118,7 @@ LIST_ORDER: dict[tuple[str, str], ListOrder] = {
     ("SecondaryIdentity", "properties"): PRESERVED,
     # ── Indexes and physical profile ────────────────────────────────────────
     # Compound-index column order is significant to every backend that has one.
-    ("Index", "fields"): PRESERVED,
+    ("Index", "properties"): PRESERVED,
     # ...but the set of indexes on a vertex or edge is not ordered.
     ("DatabaseProfile", "vertex_indexes"): SORTED,
     ("DatabaseProfile", "edge_specs"): SORTED,
@@ -145,9 +149,8 @@ LIST_ORDER: dict[tuple[str, str], ListOrder] = {
     # contract, and the reason a pipeline is one indivisible slot to three-way
     # merge as well.
     ("ResourceConfig", "pipeline"): PRESERVED,
-    # Inside a step. A pipeline's canonical form is its own
-    # (`ResourceConfig.canonical_field_payload`), taken whole, so these
-    # entries never reach a hash; each is kept as authored.
+    # Inside a step. Whether any of these lists is a set has not been
+    # established, and preserving is the safe direction.
     ("DescendActorConfig", "pipeline"): PRESERVED,
     ("EdgeActorConfig", "links"): PRESERVED,
     ("EdgeActorConfig", "properties"): PRESERVED,
@@ -161,8 +164,8 @@ LIST_ORDER: dict[tuple[str, str], ListOrder] = {
     ("TransformCallConfig", "output"): PRESERVED,
     ("TransformCallConfig", "output_groups"): PRESERVED,
     ("TransformGuardConfig", "values"): PRESERVED,
-    ("VertexActorConfig", "keep_fields"): PRESERVED,
-    ("VertexRouterActorConfig", "keep_fields"): PRESERVED,
+    ("VertexActorConfig", "keep_properties"): PRESERVED,
+    ("VertexRouterActorConfig", "keep_properties"): PRESERVED,
     ("VertexRouterActorConfig", "lookup_only"): PRESERVED,
     ("VertexRouterActorConfig", "vertex_types"): PRESERVED,
     # Selector and membership sets.
@@ -175,8 +178,8 @@ LIST_ORDER: dict[tuple[str, str], ListOrder] = {
     ("ResourceSync", "edges"): SORTED,
     # Owned child types: a set, each named by its type.
     ("ResourceSync", "vertices"): SORTED,
-    # Vertex fields copied onto an edge under their own names: a set.
-    ("Weight", "fields"): SORTED,
+    # Vertex properties copied onto an edge under their own names: a set.
+    ("Weight", "properties"): SORTED,
     # A transform's argument binding: these name the doc fields fed to a
     # function's positional parameters and the fields its results are written
     # back to. Order *is* the binding. Declared as `tuple[str, ...]` rather than
@@ -259,9 +262,45 @@ class UnclassifiedListField(LookupError):
         self.field_name = field_name
 
 
-def _sort_key(element: Any) -> str:
-    """Total order over canonically rendered elements."""
-    return json.dumps(element, sort_keys=True, separators=(",", ":"), default=str)
+def canonical_bytes(value: Any) -> bytes:
+    """The canonical rendering of a JSON value: RFC 8785 (JCS), as UTF-8 bytes.
+
+    Raises ``rfc8785.CanonicalizationError`` for a value outside I-JSON: NaN, an
+    infinity, an integer beyond ±(2^53 - 1), an unpaired surrogate, or anything
+    that is not a JSON value.
+    """
+    return rfc8785.dumps(value)
+
+
+def json_equal(left: Any, right: Any) -> bool:
+    """Whether two JSON values render to the same canonical bytes.
+
+    Structural, without rendering: numbers compare by value (``1 == 1.0``, as
+    RFC 8785 renders both ``1``), a boolean never equals a number, and a key's
+    order does not matter.
+    """
+    if isinstance(left, bool) or isinstance(right, bool):
+        return type(left) is type(right) and left == right
+    if isinstance(left, dict):
+        return (
+            isinstance(right, dict)
+            and left.keys() == right.keys()
+            and all(json_equal(value, right[key]) for key, value in left.items())
+        )
+    if isinstance(left, list):
+        return (
+            isinstance(right, list)
+            and len(left) == len(right)
+            and all(json_equal(a, b) for a, b in zip(left, right))
+        )
+    if isinstance(left, (int, float)):
+        return isinstance(right, (int, float)) and left == right
+    return type(left) is type(right) and left == right
+
+
+def _sort_key(element: Any) -> bytes:
+    """Total order over canonically rendered elements: their UTF-8 bytes."""
+    return canonical_bytes(element)
 
 
 @dataclass(frozen=True)
@@ -275,15 +314,79 @@ class Walk:
 
     #: Order of the elements of a ``SORTED`` list.
     sort_key: Callable[[Any], Any] = _sort_key
-    #: Render fields through a model's ``canonical_field_payload``.
-    field_overrides: bool = True
     #: Rewrite the key order of each rendered model; ``None`` keeps it.
     order_keys: Callable[[dict[str, Any]], dict[str, Any]] | None = None
     #: Sort the keys of a ``CLASSIFIED_MAPPINGS`` value.
     sort_mapping_keys: bool = False
+    #: Remove every member equal to its constant default (spec §6.2). The
+    #: payload is then the full dump, nulls included.
+    omit_defaults: bool = True
+    #: The order of a list :data:`LIST_ORDER` does not classify; ``None``
+    #: refuses it (:class:`UnclassifiedListField`).
+    unclassified: ListOrder | None = None
 
 
 HASH_WALK = Walk()
+
+
+#: The members that select the type of a union (spec §6.2): never omitted, even
+#: when equal to their default. A discriminator is a single-value ``Literal``
+#: field under one of these names; ``test_canonicalize.py`` checks the set
+#: against the discriminated unions of the contract and the operations.
+DISCRIMINATOR_NAMES: frozenset[str] = frozenset({"op", "type", "mode"})
+
+#: What :func:`constant_default` returns for a required or computed member.
+NO_DEFAULT = object()
+#: Every canonical dump is of the normal form (spec §5.4).
+_NORMAL: dict[str, bool] = {NORMAL_FORM: True}
+_DEFAULTS: dict[tuple[type, str], Any] = {}
+
+
+def is_discriminator(info: Any, name: str) -> bool:
+    """Whether the field *name* (its ``FieldInfo``) is a union discriminator."""
+    annotation = info.annotation
+    return (
+        name in DISCRIMINATOR_NAMES
+        and get_origin(annotation) is Literal
+        and len(get_args(annotation)) == 1
+    )
+
+
+def constant_default(model: type[BaseModel], name: str) -> Any:
+    """The constant default of *model*'s field *name*, as a canonical JSON value.
+
+    ``NO_DEFAULT`` when the field is required, or its default is computed from
+    the other members (a ``default_factory`` that takes the validated data):
+    such a member is never omitted. Spec Appendix A lists the same values.
+    """
+    key = (model, name)
+    if key in _DEFAULTS:
+        return _DEFAULTS[key]
+    info = model.model_fields[name]
+    rendered: Any = NO_DEFAULT
+    if not info.is_required():
+        try:
+            default: Any = info.get_default(call_default_factory=True)
+        except TypeError:
+            default = NO_DEFAULT
+        if default is not NO_DEFAULT:
+            dumped = (
+                default.model_dump(mode="json", by_alias=True, context=_NORMAL)
+                if isinstance(default, BaseModel)
+                else to_jsonable_python(default, by_alias=True, context=_NORMAL)
+            )
+            rendered = _canonicalize_value(
+                default,
+                dumped,
+                model_name=model.__name__,
+                field_name=name,
+                classify=True,
+                # The member's own value is classified by its own walk; a
+                # default only needs a rendering to compare against.
+                walk=OP_WALK,
+            )
+    _DEFAULTS[key] = rendered
+    return rendered
 
 
 def _model_fields(obj: Any) -> dict[str, Any] | None:
@@ -324,23 +427,11 @@ def _canonicalize_node(obj: Any, payload: Any, walk: Walk = HASH_WALK) -> Any:
     if fields is None or not isinstance(payload, dict):
         return payload
 
-    # A model may render a field canonically itself when its dump is not yet
-    # canonical -- a resource pipeline stores steps in whichever of several
-    # equivalent spellings they were authored in. Looked up on the instance so
-    # this module still imports no contract model.
-    override = (
-        getattr(obj, "canonical_field_payload", None) if walk.field_overrides else None
-    )
-
     for name, info in fields.items():
         key = dump_key(name, info)
         if key not in payload:
             continue
-        rendered = override(name) if callable(override) else None
-        if rendered is not None:
-            payload[key] = rendered
-            continue
-        payload[key] = _canonicalize_value(
+        rendered = _canonicalize_value(
             getattr(obj, name, None),
             payload[key],
             model_name=type(obj).__name__,
@@ -348,7 +439,21 @@ def _canonicalize_node(obj: Any, payload: Any, walk: Walk = HASH_WALK) -> Any:
             classify=True,
             walk=walk,
         )
+        if walk.omit_defaults and _is_omitted(type(obj), name, info, rendered):
+            del payload[key]
+        else:
+            payload[key] = rendered
     return walk.order_keys(payload) if walk.order_keys is not None else payload
+
+
+def _is_omitted(model: type[BaseModel], name: str, info: Any, rendered: Any) -> bool:
+    """Spec §6.2: a member equal to its constant default, discriminators kept."""
+    default = constant_default(model, name)
+    return (
+        default is not NO_DEFAULT
+        and not is_discriminator(info, name)
+        and json_equal(rendered, default)
+    )
 
 
 def _canonicalize_value(
@@ -393,7 +498,7 @@ def _canonicalize_value(
         ]
         if not classify:
             return node
-        order = LIST_ORDER.get((model_name, field_name))
+        order = LIST_ORDER.get((model_name, field_name), walk.unclassified)
         if order is None:
             raise UnclassifiedListField(model_name, field_name)
         if order is PRESERVED:
@@ -421,12 +526,30 @@ def _canonicalize_value(
     return node
 
 
-def canonical_payload(model: Any) -> Any:
-    """Canonical, hashable payload for any GraFlo config model.
+#: Operations (spec §8.1): a list the manifest's table does not classify
+#: keeps its order, the safe direction.
+OP_WALK = Walk(unclassified=PRESERVED)
 
-    Equivalent to ``to_minimal_canonical_dict()`` with every order-insignificant
-    list sorted. Raises :class:`UnclassifiedListField` if the model tree reaches
-    a list field the audit table does not classify.
+
+def canonical_op_payload(op: Any) -> dict[str, Any]:
+    """The operation payload a commit records (spec §8.1).
+
+    The canonical form of *op*, computed as for a manifest: every member equal
+    to its constant default removed, ``op`` always kept, lists ordered by
+    :data:`LIST_ORDER` and otherwise preserved.
     """
-    payload = model.to_minimal_canonical_dict()
+    payload = op.model_dump(mode="json", by_alias=True, context=_NORMAL)
+    return _canonicalize_node(op, payload, OP_WALK)
+
+
+def canonical_payload(model: Any) -> Any:
+    """Canonical, hashable payload for any GraFlo config model (spec §6.2, §6.3).
+
+    The full JSON dump of *model*, with every member equal to its constant
+    default removed (``null`` is a value like any other; discriminators are
+    kept) and every order-insignificant list sorted. Raises
+    :class:`UnclassifiedListField` if the model tree reaches a list field the
+    audit table does not classify.
+    """
+    payload = model.model_dump(mode="json", by_alias=True, context=_NORMAL)
     return _canonicalize_node(model, payload)

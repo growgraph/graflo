@@ -38,7 +38,7 @@ SCHEMA_WITH_SECONDARY: dict[str, Any] = {
                     "identity": ["id"],
                     "secondary_identities": [
                         {"name": "by_isin", "properties": ["isin"]},
-                        ["org", "code"],
+                        {"properties": ["org", "code"]},
                     ],
                 }
             ]
@@ -57,7 +57,7 @@ def test_profile_declares_non_unique_indexes() -> None:
     """
     schema = Schema.model_validate(SCHEMA_WITH_SECONDARY)
     indexes = schema.db_profile.vertex_secondary_indexes(PROBE_VERTEX)
-    assert [(list(ix.fields), ix.unique) for ix in indexes] == [
+    assert [(list(ix.properties), ix.unique) for ix in indexes] == [
         (["isin"], False),
         (["org", "code"], False),
     ]

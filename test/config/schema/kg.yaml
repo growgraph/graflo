@@ -70,23 +70,23 @@ schema:
         vertex_indexes:
             publication:
             -   unique: false
-                fields:
+                properties:
                 -   created
             -   unique: false
-                fields:
+                properties:
                 -   created
             entity:
             -   unique: true
-                fields:
+                properties:
                 -   id
                 -   ent_type
             -   unique: true
-                fields:
+                properties:
                 -   id
                 -   ent_db_type
             mention:
             -   unique: false
-                fields:
+                properties:
                 -   text
         edge_specs:
         -   source: entity
@@ -94,11 +94,11 @@ schema:
             purpose:
             indexes:
             -   unique: true
-                fields:
+                properties:
                 -   _from
                 -   _to
                 -   publication@_id
-            -   fields:
+            -   properties:
                 -   publication@_id
                 unique: false
         -   source: entity
@@ -113,12 +113,12 @@ schema:
             indexes_mode: replace
             indexes:
             -   unique: true
-                fields:
+                properties:
                 -   _from
                 -   _to
                 -   obs_date
                 -   t_window
-            -   fields:
+            -   properties:
                 -   obs_date
                 -   t_window
                 unique: false
@@ -127,11 +127,11 @@ schema:
             purpose:
             indexes:
             -   unique: true
-                fields:
+                properties:
                 -   _from
                 -   _to
                 -   publication@_id
-            -   fields:
+            -   properties:
                 -   publication@_id
                 unique: false
 ingestion_model:

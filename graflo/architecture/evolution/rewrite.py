@@ -96,25 +96,25 @@ def rewrite_vertex_weights_vertex_property_names(
                 return obs_key
 
             new_map = {_remap_obs_key(k): v for k, v in dict(w.map).items()}
-            new_fields: list[Any] = []
-            for fname in w.fields:
+            new_properties: list[Any] = []
+            for fname in w.properties:
                 if not isinstance(fname, str) or fname not in per:
-                    new_fields.append(fname)
+                    new_properties.append(fname)
                 elif per[fname] not in new_map:
-                    new_map[per[fname]] = w.cfield(fname)
+                    new_map[per[fname]] = w.edge_property(fname)
                 else:
-                    # The field also feeds a `map` entry, and one map key cannot
-                    # name two attributes: the fields-derived one follows the rename.
+                    # The property also feeds a `map` entry, and one map key cannot
+                    # name two edge properties: the copied one follows the rename.
                     logger.warning(
-                        "vertex_weights on %r: %r is both in `fields` and a `map` "
-                        "key, so its `fields` attribute is renamed to %r",
+                        "vertex_weights on %r: %r is both in `properties` and a `map` "
+                        "key, so the edge property it is copied to is renamed to %r",
                         vn,
                         fname,
-                        w.cfield(per[fname]),
+                        w.edge_property(per[fname]),
                     )
-                    new_fields.append(per[fname])
+                    new_properties.append(per[fname])
             new_filter = {_remap_obs_key(k): v for k, v in dict(w.filter).items()}
-            w = revised(w, fields=new_fields, map=new_map, filter=new_filter)
+            w = revised(w, properties=new_properties, map=new_map, filter=new_filter)
         out.append(w)
     return out
 
@@ -1113,7 +1113,7 @@ def rewrite_vertex_property_names_in_pipeline(
     - ``vertex`` steps: ensure ``from:`` covers the rename. Existing
       ``{old_field: doc_col}`` becomes ``{new_field: doc_col}``; missing entries
       are injected as ``{new_field: old_field}`` so the doc can still address
-      the property by its original name. ``keep_fields`` follows the rename.
+      the property by its original name. ``keep_properties`` follows the rename.
     - ``transform`` steps with ``rename``: rewrite values that pointed at renamed
       fields of a class in scope. ``call`` steps are unchanged.
     - ``edge`` steps: rewrite ``vertex_weights`` field/map/filter keys per
@@ -1146,9 +1146,9 @@ def rewrite_vertex_property_names_in_pipeline(
                     step.from_doc, per_vertex
                 )
             }
-            if step.keep_fields is not None:
-                changes["keep_fields"] = [
-                    per_vertex.get(name, name) for name in step.keep_fields
+            if step.keep_properties is not None:
+                changes["keep_properties"] = [
+                    per_vertex.get(name, name) for name in step.keep_properties
                 ]
             return revised(step, **changes)
         if isinstance(step, TransformActorConfig):
@@ -1185,7 +1185,7 @@ def weight_without(weight: Weight, removals: Mapping[str, Collection[str]]) -> W
         return weight
     return revised(
         weight,
-        fields=[f for f in weight.fields if f not in removed],
+        fields=[f for f in weight.properties if f not in removed],
         map={k: v for k, v in weight.map.items() if k not in removed},
         filter={k: v for k, v in weight.filter.items() if k not in removed},
     )
@@ -1234,9 +1234,9 @@ def rewrite_remove_vertex_properties_in_pipeline(
                     for key, value in step.from_doc.items()
                     if key not in removed
                 }
-            if step.keep_fields is not None:
-                changes["keep_fields"] = [
-                    key for key in step.keep_fields if key not in removed
+            if step.keep_properties is not None:
+                changes["keep_properties"] = [
+                    key for key in step.keep_properties if key not in removed
                 ]
             return revised(step, **changes)
         if isinstance(step, EdgeActorConfig):

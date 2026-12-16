@@ -47,7 +47,7 @@ relations:
 | `hashed: true` | the key is a value, not a name: the identity is its digest | `hash_identity_properties` |
 | no `key` | an entity keyed by the record that mentions it | `blank: true` |
 | `alt_keys` | other keys: a list (each named `by_<fields>`) or a mapping name → fields | `secondary_identities` |
-| `fields.<f>` | `str`, `int`, `float`, `bool`, `datetime`, `date`, `uuid` or `any`; or `{type, about, aka, unit}` | `properties` |
+| `fields.<f>` | `str`, `int`, `float`, `bool`, `datetime`, `date`, `uuid` or `any`; or `{type, about, aka, unit}`. A hashed key, and every field of a type without a `key`, needs a type other than `any` | `properties` |
 | `relations` | `"Source RELATION Target"`, or `{from, name, to, about, aka, fields}` | `edge_config.edges` |
 
 Quote a description that holds `: ` or `, ` inside braces, and a relation named

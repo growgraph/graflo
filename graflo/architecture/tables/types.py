@@ -24,6 +24,7 @@ from pydantic import AfterValidator
 
 from graflo.architecture.schema.coerce import CoercionError, coerce_value
 from graflo.architecture.schema.vertex import (
+    INT_RANGE,
     Property,
     PropertyType,
     property_type_value,
@@ -42,9 +43,8 @@ class ScalarType(StrEnum):
 
 
 _LIST_RE = re.compile(r"^list<([a-z0-9]+)>$")
-_INT64_MAX = 2**63 - 1
-_INT64_MIN = -(2**63)
-_UINT64_MAX = 2**64 - 1
+_INT64_MIN, _INT64_MAX = INT_RANGE[PropertyType.INT]
+_UINT64_MAX = INT_RANGE[PropertyType.UINT][1]
 #: Integers beyond this lose precision as doubles, so they never widen to one.
 _EXACT_IN_DOUBLE = 2**53
 

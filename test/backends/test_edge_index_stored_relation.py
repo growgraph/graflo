@@ -47,7 +47,7 @@ def _schema() -> Schema:
                             "target": "Person",
                             "relation": "knows",
                             "relation_name": STORED,
-                            "indexes": [{"fields": ["since"]}],
+                            "indexes": [{"properties": ["since"]}],
                         }
                     ]
                 },

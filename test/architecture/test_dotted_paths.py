@@ -32,7 +32,7 @@ DOC: dict[str, Any] = {
 LINK_TARGET = {
     "descend": {
         "key": "links",
-        "apply": [
+        "pipeline": [
             {
                 "vertex": "Issue",
                 "from": {"key": "outwardIssue.key"},

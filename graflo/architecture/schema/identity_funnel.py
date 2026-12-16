@@ -44,7 +44,7 @@ class IdentityBranch(ConfigBaseModel):
         id: Branch name. Unique within the funnel; part of the digest payload
             when the funnel sets ``include_branch_id``.
         properties: Properties whose values are digested when this branch wins.
-        when_all_present: Fields that must all be present and non-empty for this
+        when_all_present: Properties that must all be present and non-empty for this
             branch to fire. Defaults to ``properties`` when omitted.
     """
 
@@ -60,7 +60,7 @@ class IdentityBranch(ConfigBaseModel):
     when_all_present: list[str] | None = PydanticField(
         default=None,
         description=(
-            "Fields that must all be present and non-empty for this branch to "
+            "Properties that must all be present and non-empty for this branch to "
             "fire. Defaults to ``properties``."
         ),
     )

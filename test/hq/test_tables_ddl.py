@@ -66,7 +66,7 @@ MANIFEST: dict[str, Any] = {
         "resources": [
             {
                 "name": "trips",
-                "apply": [
+                "pipeline": [
                     {"vertex": "Person", "from": {"pid": "pid", "name": "name"},
                      "role": "self"},
                     {"vertex": "Person", "from": {"pid": "friend"}, "role": "friend"},
@@ -242,7 +242,7 @@ def test_a_label_giving_one_property_two_types_is_refused(tmp_path: Path) -> Non
     config = copy.deepcopy(MANIFEST)
     edges = config["schema"]["core_schema"]["edge_config"]["edges"]
     edges[4]["properties"] = ["gate", {"name": "since", "type": "STRING"}]
-    steps = config["ingestion_model"]["resources"][0]["apply"]
+    steps = config["ingestion_model"]["resources"][0]["pipeline"]
     steps[-1]["edge"]["properties"] = ["gate", "since"]
     store, snapshot_id = _emit(tmp_path, config)
     with pytest.raises(ValueError, match=r"label 'located_in': property 'since'"):
@@ -268,7 +268,7 @@ def test_a_column_name_bigquery_reserves_is_refused(tmp_path: Path) -> None:
     config = copy.deepcopy(MANIFEST)
     city = config["schema"]["core_schema"]["vertex_config"]["vertices"][1]
     city["properties"].append("_FILE_NAME")
-    steps = config["ingestion_model"]["resources"][0]["apply"]
+    steps = config["ingestion_model"]["resources"][0]["pipeline"]
     steps[2]["from"]["_FILE_NAME"] = "gate"
     store, snapshot_id = _emit(tmp_path, config)
     with pytest.raises(ValueError, match="reserves the column name '_FILE_NAME'"):

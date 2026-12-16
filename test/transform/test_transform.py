@@ -38,8 +38,7 @@ def quoted_multi_item():
 
 def test_to_int():
     kwargs = {
-        "module": "builtins",
-        "foo": "int",
+        "function": "python:builtins.int",
         "input": "x",
         "output": "y",
     }
@@ -49,8 +48,7 @@ def test_to_int():
 
 def test_round():
     kwargs = {
-        "module": "builtins",
-        "foo": "round",
+        "function": "python:builtins.round",
         "input": "x",
         "output": "y",
         "params": {"ndigits": 3},
@@ -88,7 +86,7 @@ def test_input_output():
 
 
 def test_functional_output_defaults_to_input_single():
-    kwargs = {"module": "builtins", "foo": "int", "input": "value"}
+    kwargs = {"function": "python:builtins.int", "input": "value"}
     t = _transform_from_config(kwargs)
     assert t({"value": "7"}) == {"value": 7}
 
@@ -107,8 +105,7 @@ def test_parse_multi_item(quoted_multi_item):
 
 def test_dress():
     kwargs = {
-        "module": "builtins",
-        "foo": "round",
+        "function": "python:builtins.round",
         "input": ["Open"],
         "dress": {"key": "name", "value": "value"},
         "params": {"ndigits": 3},
@@ -132,8 +129,7 @@ def test_dress_complete():
     }
 
     kwargs = {
-        "module": "graflo.util.transform",
-        "foo": "round_str",
+        "function": "python:graflo.util.transform.round_str",
         "input": ["Open"],
         "dress": {"key": "name", "value": "value"},
         "params": {"ndigits": 3},
@@ -156,8 +152,7 @@ def test_dress_without_function_uses_input_value():
 def test_dress_derives_output():
     """dress auto-derives output=(key, value) field names."""
     kwargs = {
-        "module": "builtins",
-        "foo": "int",
+        "function": "python:builtins.int",
         "input": ["Volume"],
         "dress": {"key": "name", "value": "value"},
     }
@@ -171,8 +166,7 @@ def test_dress_derives_output():
 def test_proto_transform_dress_derives_output() -> None:
     pt = ProtoTransform(
         name="int_metric",
-        module="builtins",
-        foo="int",
+        function="python:builtins.int",
         dress=DressConfig(key="name", value="value"),
     )
     assert pt.output == ("name", "value")
@@ -182,14 +176,12 @@ def test_proto_transform_dress_derives_output() -> None:
 def test_proto_transform_vocabulary_may_define_target_keys() -> None:
     pt = ProtoTransform(
         name="snake_keys",
-        module="graflo.util.transform",
-        foo="camel_to_snake",
+        function="camel_to_snake",
         target="keys",
     )
     assert pt.target == "keys"
     t = Transform(
-        module=pt.module,
-        foo=pt.foo,
+        function=pt.function,
         target=pt.target,
         keys=pt.keys,
     )
@@ -200,8 +192,7 @@ def test_proto_transform_target_keys_rejects_dress() -> None:
     with pytest.raises(ValueError, match="not compatible with dress"):
         ProtoTransform(
             name="bad",
-            module="builtins",
-            foo="int",
+            function="python:builtins.int",
             target="keys",
             dress=DressConfig(key="name", value="value"),
         )
@@ -209,8 +200,7 @@ def test_proto_transform_target_keys_rejects_dress() -> None:
 
 def test_switch_legacy_rejected():
     kwargs = {
-        "module": "builtins",
-        "foo": "round",
+        "function": "python:builtins.round",
         "switch": {"Open": ["name", "value"]},
         "params": {"ndigits": 3},
     }
@@ -220,8 +210,7 @@ def test_switch_legacy_rejected():
 
 def test_dress_list_legacy_rejected():
     kwargs = {
-        "module": "builtins",
-        "foo": "round",
+        "function": "python:builtins.round",
         "input": ["Open"],
         "dress": ["name", "value"],
         "params": {"ndigits": 3},
@@ -234,8 +223,7 @@ def test_split_keep_part():
     doc = {"id": "https://openalex.org/A123"}
 
     kwargs = {
-        "module": "graflo.util.transform",
-        "foo": "split_keep_part",
+        "function": "split_keep_part",
         "fields": "id",
         "params": {"sep": "/", "keep": -1},
     }
@@ -248,8 +236,7 @@ def test_split_keep_part_longer():
     doc = {"doi": "https://doi.org/10.1007/978-3-123"}
 
     kwargs = {
-        "module": "graflo.util.transform",
-        "foo": "split_keep_part",
+        "function": "split_keep_part",
         "fields": "doi",
         "params": {"sep": "/", "keep": [-2, -1]},
     }
@@ -260,8 +247,7 @@ def test_split_keep_part_longer():
 
 def test_strategy_each_applies_function_per_input_field():
     t = Transform(
-        module="builtins",
-        foo="int",
+        function="python:builtins.int",
         input=("x", "y"),
         strategy="each",
     )
@@ -270,7 +256,7 @@ def test_strategy_each_applies_function_per_input_field():
 
 
 def test_strategy_all_passes_full_document():
-    t = Transform(module="builtins", foo="dict", strategy="all")
+    t = Transform(function="python:builtins.dict", strategy="all")
     doc = {"first_name": "Ada", "home_address": "London"}
     r = t(doc)
     assert r == doc
@@ -280,7 +266,7 @@ def test_map_and_function_conflict():
     with pytest.raises(
         ValueError, match="map and functional transform cannot be used together"
     ):
-        Transform(rename={"x": "y"}, module="builtins", foo="int", input=("x",))
+        Transform(rename={"x": "y"}, function="python:builtins.int", input=("x",))
 
 
 def test_remove_prefix_and_suffix_helpers():
@@ -351,8 +337,7 @@ def test_snake_to_camel_is_idempotent(raw, upper_first):
 
 def test_target_keys_all_transforms_every_key():
     t = Transform(
-        module="graflo.util.transform",
-        foo="camel_to_snake",
+        function="camel_to_snake",
         target="keys",
     )
     r = t({"homeAddress": "London", "zipCode": "NW1"})
@@ -361,8 +346,7 @@ def test_target_keys_all_transforms_every_key():
 
 def test_target_keys_include_exclude_modes():
     include_t = Transform(
-        module="graflo.util.transform",
-        foo="remove_prefix",
+        function="remove_prefix",
         params={"prefix": "raw_"},
         target="keys",
         keys=KeySelectionConfig(mode="include", names=("raw_id",)),
@@ -370,8 +354,7 @@ def test_target_keys_include_exclude_modes():
     assert include_t({"raw_id": "1", "raw_label": "A"}) == {"id": "1", "raw_label": "A"}
 
     exclude_t = Transform(
-        module="graflo.util.transform",
-        foo="remove_prefix",
+        function="remove_prefix",
         params={"prefix": "raw_"},
         target="keys",
         keys=KeySelectionConfig(mode="exclude", names=("raw_id",)),
@@ -381,8 +364,7 @@ def test_target_keys_include_exclude_modes():
 
 def test_target_keys_collision_raises():
     t = Transform(
-        module="graflo.util.transform",
-        foo="remove_prefix",
+        function="remove_prefix",
         params={"prefix": "raw_"},
         target="keys",
     )
@@ -394,8 +376,7 @@ def test_target_keys_refuses_a_key_renamed_onto_another_input_key():
     # 'raw_raw_id' becomes 'raw_id', a key of the record that is itself renamed:
     # no two outputs collide, but the record's own 'raw_id' would be replaced.
     t = Transform(
-        module="graflo.util.transform",
-        foo="remove_prefix",
+        function="remove_prefix",
         params={"prefix": "raw_"},
         target="keys",
     )
@@ -406,8 +387,7 @@ def test_target_keys_refuses_a_key_renamed_onto_another_input_key():
 def test_target_keys_rejects_explicit_strategy():
     with pytest.raises(ValueError, match="implicit per-key execution"):
         Transform(
-            module="graflo.util.transform",
-            foo="camel_to_snake",
+            function="camel_to_snake",
             target="keys",
             strategy="each",
         )
@@ -415,8 +395,7 @@ def test_target_keys_rejects_explicit_strategy():
 
 def test_input_groups_scalar_outputs():
     t = Transform(
-        module="operator",
-        foo="add",
+        function="python:operator.add",
         input_groups=(("x1", "y1"), ("x2", "y2")),
         output=("s1", "s2"),
     )
@@ -426,8 +405,7 @@ def test_input_groups_scalar_outputs():
 
 def test_input_groups_output_groups():
     t = Transform(
-        module="builtins",
-        foo="divmod",
+        function="python:builtins.divmod",
         input_groups=(("a", "b"), ("c", "d")),
         output_groups=(("q1", "r1"), ("q2", "r2")),
     )
@@ -437,8 +415,7 @@ def test_input_groups_output_groups():
 
 def test_input_groups_passthrough_when_output_omitted():
     t = Transform(
-        module="builtins",
-        foo="int",
+        function="python:builtins.int",
         input_groups=(("age_parent",), ("age_child",)),
     )
     r = t({"age_parent": "40", "age_child": "10"})
@@ -448,8 +425,7 @@ def test_input_groups_passthrough_when_output_omitted():
 def test_input_groups_rejects_strategy_each():
     with pytest.raises(ValueError, match="does not accept strategy"):
         Transform(
-            module="builtins",
-            foo="int",
+            function="python:builtins.int",
             input_groups=(("value",),),
             strategy="each",
         )
@@ -458,8 +434,7 @@ def test_input_groups_rejects_strategy_each():
 def test_input_groups_rejects_output_and_output_groups_together():
     with pytest.raises(ValueError, match="Provide either output or output_groups"):
         Transform(
-            module="builtins",
-            foo="divmod",
+            function="python:builtins.divmod",
             input_groups=(("a", "b"),),
             output=("scalar",),
             output_groups=(("q", "r"),),
@@ -472,8 +447,7 @@ def test_input_groups_rejects_dress():
         match="dress requires exactly one input field|not compatible with dress",
     ):
         Transform(
-            module="builtins",
-            foo="int",
+            function="python:builtins.int",
             input_groups=(("value",),),
             dress=DressConfig(key="name", value="value"),
         )
@@ -617,8 +591,7 @@ def test_affix_gated_key_custom_strip_chars():
 def test_affix_gated_key_as_manifest_transform():
     """Registry-style usage: one input, the marker both selects and is removed."""
     t = Transform(
-        module="graflo.util.transform",
-        foo="affix_gated_key",
+        function="affix_gated_key",
         input=("shared_raw",),
         output=("match_key",),
         params={"prefix": "ABC-"},
@@ -630,8 +603,7 @@ def test_affix_gated_key_as_manifest_transform():
 def test_gated_normalized_key_as_manifest_transform():
     """Registry-style usage: two inputs -> one output, params carry the gate."""
     t = Transform(
-        module="graflo.util.transform",
-        foo="gated_normalized_key",
+        function="gated_normalized_key",
         input=("secondary_key", "shared_raw"),
         output=("match_key",),
         params={"prefix": "abc_", "strip_prefix": "ABC-"},
@@ -649,8 +621,7 @@ def test_tagged_key_non_string_value():
 def test_target_keys_rejects_input_groups():
     with pytest.raises(ValueError, match="does not accept input_groups"):
         Transform(
-            module="graflo.util.transform",
-            foo="camel_to_snake",
+            function="camel_to_snake",
             target="keys",
             input_groups=(("raw_id",),),
         )

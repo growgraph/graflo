@@ -9,7 +9,7 @@ from graflo.architecture.contract.ingestion.steps.normalize import (
 )
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import (
-    EdgeSelector,
+    EdgeRef,
     MergeVerticesOp,
     ProjectManifestOp,
     RemoveVerticesOp,
@@ -43,11 +43,11 @@ def _minimal_manifest() -> GraphManifest:
         "resources": [
             {
                 "name": "r_a",
-                "apply": [{"vertex": "a"}],
+                "pipeline": [{"vertex": "a"}],
             },
             {
                 "name": "r_b",
-                "apply": [{"vertex": "b"}],
+                "pipeline": [{"vertex": "b"}],
             },
         ],
         "transforms": [],
@@ -115,7 +115,7 @@ def test_remove_vertices_emptying_ingestion_drops_the_block() -> None:
                 ),
             ).to_dict(skip_defaults=False),
             "ingestion_model": {
-                "resources": [{"name": "r1", "apply": [{"vertex": "only"}]}],
+                "resources": [{"name": "r1", "pipeline": [{"vertex": "only"}]}],
                 "transforms": [],
             },
         }
@@ -272,7 +272,7 @@ def test_remove_vertex_trims_the_router_table_and_projection() -> None:
 
 
 def test_remove_vertex_keeps_a_router_nested_under_a_descend() -> None:
-    pipeline = [{"descend": {"key": "records", "apply": [_BARE_ROUTER]}}]
+    pipeline = [{"descend": {"key": "records", "pipeline": [_BARE_ROUTER]}}]
 
     out = _remove(_three_class_manifest(pipeline), "b")
 
@@ -311,7 +311,7 @@ def test_project_manifest_keeps_the_router_resource() -> None:
         [
             ProjectManifestOp(
                 keep_vertices=["a", "b"],
-                keep_edges=[EdgeSelector(source="a", target="b")],
+                keep_edges=[EdgeRef(source="a", target="b")],
             )
         ],
         bump_version=False,

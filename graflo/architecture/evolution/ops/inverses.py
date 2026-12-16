@@ -9,7 +9,7 @@ from pydantic import model_validator
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.contract.ingestion.steps.ref import EdgeStepRef
-from graflo.architecture.schema.edge import normalize_inverse_table
+from graflo.architecture.schema.edge import normalize_inverse_mapping
 
 
 class DeclareEdgeInversesOp(ConfigBaseModel):
@@ -44,9 +44,11 @@ class DeclareEdgeInversesOp(ConfigBaseModel):
             raise ValueError(
                 "declare_edge_inverses: nothing to declare; give inverses or symmetric"
             )
-        normalize_inverse_table(
-            self.inverses.items(), self.symmetric, kind="declare_edge_inverses"
+        inverses, symmetric = normalize_inverse_mapping(
+            self.inverses, self.symmetric, kind="declare_edge_inverses"
         )
+        object.__setattr__(self, "inverses", inverses)
+        object.__setattr__(self, "symmetric", symmetric)
         return self
 
 

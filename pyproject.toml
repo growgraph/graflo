@@ -19,6 +19,7 @@ dependencies = [
   "pydantic>=2.12.5",
   "rdflib>=7.0.0",
   "requests>=2.31.0",
+  "rfc8785>=0.1.4,<0.2",
   "suthing>=0.7,<0.8",
   "urllib3>=2.0.0",
   "xmltodict>=0.14.2,<0.15"
@@ -30,7 +31,7 @@ license-files = ["LICENSE", "NOTICE"]
 name = "graflo"
 readme = "README.md"
 requires-python = ">=3.12"
-version = "1.32.1"
+version = "2.0.0"
 
 [project.optional-dependencies]
 all = [

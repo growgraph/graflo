@@ -120,8 +120,7 @@ the key:
         type_map_only: true
 -   transform:
         call:
-            module: graflo.util.transform
-            foo: normalized_key
+            function: normalized_key
             params: {}
             output:
             -   match_key
@@ -153,11 +152,11 @@ and prints the vertex each record becomes:
 
 ```text
 resource  own key  vertex type     matched on      vertex id
-register  A1       Machine         hp-0042         303d50890862
-register  A2       Machine         own key         dc3af44f0fe1
+register  A1       Machine         hp-0042         f24b958db20b
+register  A2       Machine         own key         2e26480a081d
 register  L1       ProductionLine  -               L1
-devices   D7       Machine         hp-0042         303d50890862
-devices   D9       Machine         lt-0007         27ded24b71df
+devices   D7       Machine         hp-0042         f24b958db20b
+devices   D9       Machine         lt-0007         401661108efa
 4 machine records -> 3 vertices
 ```
 
@@ -221,11 +220,11 @@ naming (vertex):
 
 ```text
 resource  own key  vertex type  matched on  vertex id
-register  A1       Equipment    hp-0042     303d50890862
-register  A2       Equipment    own key     dc3af44f0fe1
-register  L1       Equipment    own key     09aafea67779
-devices   D7       Equipment    hp-0042     303d50890862
-devices   D9       Equipment    lt-0007     27ded24b71df
+register  A1       Equipment    hp-0042     f24b958db20b
+register  A2       Equipment    own key     2e26480a081d
+register  L1       Equipment    own key     0f2d1ca26096
+devices   D7       Equipment    hp-0042     f24b958db20b
+devices   D9       Equipment    lt-0007     401661108efa
 ```
 
 `--plot-dir figs` draws the group:

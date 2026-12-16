@@ -324,7 +324,7 @@ class _Reader:
         (stored,) = self.keys.vertex_properties(vertex_type, [field])
         match = FilterExpression(
             kind="leaf",
-            field=stored,
+            property=stored,
             cmp_operator=ComparisonOperator.ANY_IN,
             value=[sorted(set(values))],
         )

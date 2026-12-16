@@ -28,7 +28,7 @@ def zones_guard(zones: set[int]) -> FilterExpression:
     """A read guard: the element shares a zone with *zones*."""
     return FilterExpression(
         kind="leaf",
-        field="access_zones",
+        property="access_zones",
         cmp_operator=ComparisonOperator.ANY_IN,
         value=[sorted(zones)],
     )
@@ -158,9 +158,9 @@ def test_one_hop_patterns_carry_the_guard_too(schema: Schema) -> None:
 
 def test_an_unrenderable_guard_fails_the_read(schema: Schema) -> None:
     run = _Recorder()
-    bad = zones_guard({1}).model_copy(update={"field": None})
+    bad = zones_guard({1}).model_copy(update={"property": None})
 
-    with pytest.raises(ValueError, match="ANY_IN needs a field"):
+    with pytest.raises(ValueError, match="ANY_IN needs a `property`"):
         _walk(schema, run, guard=bad)
     assert run.calls == []
 
@@ -272,13 +272,13 @@ def test_a_traversal_filter_on_a_reserved_field_is_refused(schema: Schema) -> No
             "Ticket",
             "SUP-42",
             schema=schema,
-            filters={"field": "access_zones", "cmp_operator": "==", "value": 1},
+            filters={"property": "access_zones", "cmp_operator": "==", "value": 1},
         )
     with pytest.raises(ReservedPropertyError):
         conn.traverse(
             TraverseQuery(
                 seeds=[{"vertex_type": "Ticket", "key": "SUP-42"}],
-                filters={"field": "access_zones", "cmp_operator": "==", "value": 1},
+                filters={"property": "access_zones", "cmp_operator": "==", "value": 1},
             ),
             schema=schema,
         )

@@ -282,27 +282,27 @@ class ManifestRdfDeserializer:
         return secondary
 
     def _parse_property(
-        self, graph: Graph, field_uri: URIRef | BNode
+        self, graph: Graph, prop_uri: URIRef | BNode
     ) -> dict[str, Any] | str:
-        name = self._literal(graph, field_uri, ns.name)
+        name = self._literal(graph, prop_uri, ns.name)
         if name is None:
             return {}
-        field_type_uri = self._object(graph, field_uri, ns.propertyType)
-        item_type_uri = self._object(graph, field_uri, ns.itemType)
-        description = self._literal(graph, field_uri, ns.description)
-        semantics = self._read_semantics(graph, field_uri)
-        reserved = self._literal(graph, field_uri, ns.propertyReserved)
-        merge_mode = self._literal(graph, field_uri, ns.propertyMergeMode)
-        strict = self._literal(graph, field_uri, ns.propertyStrict)
-        set_by = self._literal(graph, field_uri, ns.propertySetBy)
-        match = self._read_match(graph, field_uri)
-        derived_source = self._literal(graph, field_uri, ns.derivedSource)
-        derived_form = self._literal(graph, field_uri, ns.derivedForm)
-        # A field with nothing but a name round-trips as a bare string, which is
+        property_type_uri = self._object(graph, prop_uri, ns.propertyType)
+        item_type_uri = self._object(graph, prop_uri, ns.itemType)
+        description = self._literal(graph, prop_uri, ns.description)
+        semantics = self._read_semantics(graph, prop_uri)
+        reserved = self._literal(graph, prop_uri, ns.propertyReserved)
+        merge_mode = self._literal(graph, prop_uri, ns.propertyMergeMode)
+        strict = self._literal(graph, prop_uri, ns.propertyStrict)
+        set_by = self._literal(graph, prop_uri, ns.propertySetBy)
+        match = self._read_match(graph, prop_uri)
+        derived_source = self._literal(graph, prop_uri, ns.derivedSource)
+        derived_form = self._literal(graph, prop_uri, ns.derivedForm)
+        # A property with nothing but a name round-trips as a bare string, which is
         # how most schemas author it. Semantics has to join that condition or a
-        # grounded field would collapse back to a string and lose its block.
+        # grounded property would collapse back to a string and lose its block.
         if (
-            field_type_uri is None
+            property_type_uri is None
             and item_type_uri is None
             and description is None
             and semantics is None
@@ -314,38 +314,40 @@ class ManifestRdfDeserializer:
             and derived_source is None
         ):
             return name
-        field: dict[str, Any] = {"name": name}
-        if field_type_uri is not None:
-            field_type = reverse_enum(ns.ENUM_REGISTRIES["field_type"], field_type_uri)
-            if field_type is not None:
-                field["type"] = field_type
+        prop: dict[str, Any] = {"name": name}
+        if property_type_uri is not None:
+            property_type = reverse_enum(
+                ns.ENUM_REGISTRIES["property_type"], property_type_uri
+            )
+            if property_type is not None:
+                prop["type"] = property_type
         if item_type_uri is not None:
-            item_type = reverse_enum(ns.ENUM_REGISTRIES["field_type"], item_type_uri)
+            item_type = reverse_enum(ns.ENUM_REGISTRIES["property_type"], item_type_uri)
             if item_type is not None:
-                field["item_type"] = item_type
+                prop["item_type"] = item_type
         if description is not None:
-            field["description"] = description
+            prop["description"] = description
         if semantics is not None:
-            field["semantics"] = semantics
+            prop["semantics"] = semantics
         if reserved is not None:
-            field["reserved"] = reserved.lower() == "true"
+            prop["reserved"] = reserved.lower() == "true"
         if merge_mode is not None:
-            field["merge"] = merge_mode
+            prop["merge"] = merge_mode
         if strict is not None:
-            field["strict"] = strict.lower() == "true"
+            prop["strict"] = strict.lower() == "true"
         if set_by is not None:
-            field["set_by"] = set_by
+            prop["set_by"] = set_by
         if match is not None:
-            field["match"] = match
+            prop["match"] = match
         if derived_source is not None:
-            field["derived"] = {"source": derived_source, "form": derived_form}
-        return field
+            prop["derived"] = {"source": derived_source, "form": derived_form}
+        return prop
 
     def _read_match(
-        self, graph: Graph, field_uri: URIRef | BNode
+        self, graph: Graph, prop_uri: URIRef | BNode
     ) -> dict[str, Any] | None:
         """Mirror of ``ManifestRdfSerializer._emit_match``."""
-        match_uri = self._object(graph, field_uri, ns.propertyMatch)
+        match_uri = self._object(graph, prop_uri, ns.propertyMatch)
         if match_uri is None:
             return None
         match: dict[str, Any] = {}
@@ -584,7 +586,7 @@ class ManifestRdfDeserializer:
 
     def _parse_index(self, graph: Graph, index_node: URIRef | BNode) -> dict[str, Any]:
         index: dict[str, Any] = {
-            "fields": self._literals(graph, index_node, ns.indexProperty)
+            "properties": self._literals(graph, index_node, ns.indexProperty)
         }
         name = self._literal(graph, index_node, ns.indexName)
         if name is not None:
@@ -637,8 +639,7 @@ class ManifestRdfDeserializer:
     ) -> dict[str, Any]:
         transform: dict[str, Any] = {
             "name": self._literal(graph, transform_uri, ns.name),
-            "module": self._literal(graph, transform_uri, ns.transformModule),
-            "foo": self._literal(graph, transform_uri, ns.transformFunction),
+            "function": self._literal(graph, transform_uri, ns.transformFunction),
             "input": self._literals(graph, transform_uri, ns.transformInput),
             "output": self._literals(graph, transform_uri, ns.transformOutput),
         }

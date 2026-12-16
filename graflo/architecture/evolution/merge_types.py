@@ -231,7 +231,7 @@ def property_type_ops(
         raise PropertyTypeDeclarationError(
             "merge_manifests: property_types names nothing to retype: "
             + "; ".join(misses),
-            check="field-type-declaration",
+            check="property-type-declaration",
         )
     return out
 

@@ -115,7 +115,7 @@ PERSON, COMPANY = _v("person"), _v("company")
 KNOWS = {"source": "person", "target": "person", "relation": "knows"}
 KNOWS_PAIR = [{"relation": "knows", "inverse": "known_by"}]
 WEIGHED_KNOWS = {**KNOWS, "properties": ["weight"]}
-WEIGHT_INDEXED = {"edge_specs": [{**KNOWS, "indexes": [{"fields": ["weight"]}]}]}
+WEIGHT_INDEXED = {"edge_specs": [{**KNOWS, "indexes": [{"properties": ["weight"]}]}]}
 
 
 def _resource(*pipeline: dict[str, Any]) -> dict[str, Any]:
@@ -136,8 +136,7 @@ WIRED_ROWS = {
 }
 TAG = {
     "name": "tag",
-    "module": "graflo.util.transform",
-    "foo": "tagged_key",
+    "function": "tagged_key",
     "params": {"tag": "a"},
     "input": ["id"],
     "output": ["name"],
@@ -198,7 +197,7 @@ REGRESSIONS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
         _pinned([PERSON], [WEIGHED_KNOWS], db_profile=WEIGHT_INDEXED),
         {
             "op": "remove_edge_properties",
-            "per_edge": [{**KNOWS, "fields": ["weight"]}],
+            "per_edge": [{**KNOWS, "properties": ["weight"]}],
         },
     ),
     "rename_vertex_properties": (
@@ -227,8 +226,8 @@ REGRESSIONS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
             [_v("person", "email")],
             [{**KNOWS, "properties": ["email"]}],
             db_profile={
-                "vertex_indexes": {"person": [{"fields": ["email"]}]},
-                "edge_specs": [{**KNOWS, "indexes": [{"fields": ["email"]}]}],
+                "vertex_indexes": {"person": [{"properties": ["email"]}]},
+                "edge_specs": [{**KNOWS, "indexes": [{"properties": ["email"]}]}],
                 "vertex_property_names": {"person": {"email": "email_attr"}},
                 "default_property_values": {
                     "vertices": {"person": {"email": "none@example.org"}}
@@ -302,7 +301,7 @@ REGRESSIONS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
         _pinned([_v("person", "name")]),
         {
             "op": "set_db_profile",
-            "profile": {"vertex_indexes": {"person": [{"fields": ["name"]}]}},
+            "profile": {"vertex_indexes": {"person": [{"properties": ["name"]}]}},
         },
     ),
     "sanitize": (

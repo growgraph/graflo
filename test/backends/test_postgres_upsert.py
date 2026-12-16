@@ -854,9 +854,9 @@ def _indexed_edge_schema(indexes: list[dict[str, Any]]) -> Schema:
 def test_declared_edge_indexes_are_built_over_property_columns() -> None:
     schema = _indexed_edge_schema(
         [
-            {"fields": ["note"]},
-            {"fields": ["since", "note"], "unique": True},
-            {"fields": ["since"]},
+            {"properties": ["note"]},
+            {"properties": ["since", "note"], "unique": True},
+            {"properties": ["since"]},
         ]
     )
     pg = _Pg(schema)
@@ -874,7 +874,7 @@ def test_declared_edge_indexes_are_built_over_property_columns() -> None:
 
 
 def test_an_edge_index_on_a_field_the_edge_lacks_is_refused() -> None:
-    schema = _indexed_edge_schema([{"fields": ["weight"]}])
+    schema = _indexed_edge_schema([{"properties": ["weight"]}])
 
     with pytest.raises(ValueError, match="'weight'"):
         PostgresConnection.define_edge_indexes(

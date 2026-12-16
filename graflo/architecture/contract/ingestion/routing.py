@@ -62,8 +62,8 @@ def describe_step(step: ActorConfig, index: int) -> str:
         name = (
             call.use
             if call is not None and call.use is not None
-            else f"{call.module}.{call.foo}"
-            if call is not None and call.foo is not None
+            else call.function
+            if call is not None and call.function is not None
             else "call"
         )
         return f"step {index} (transform {name})"

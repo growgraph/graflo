@@ -80,7 +80,7 @@ MANIFEST: dict[str, Any] = {
         "resources": [
             {
                 "name": "people",
-                "apply": [
+                "pipeline": [
                     {
                         "vertex": "Person",
                         "from": {
@@ -155,7 +155,7 @@ def _with_data_relation() -> dict[str, Any]:
     out["schema"]["core_schema"]["edge_config"]["edges"].append(
         {"source": "Person", "target": "City", "properties": ["since"]}
     )
-    out["ingestion_model"]["resources"][0]["apply"].append(
+    out["ingestion_model"]["resources"][0]["pipeline"].append(
         {
             "edge": {
                 "from": "Person",
@@ -375,7 +375,7 @@ def assert_apply_equals_load(
         loaded[version] = without_nulls(export(conf))
     assert loaded[a] != loaded[b]
 
-    conf = fresh_target("apply")
+    conf = fresh_target("pipeline")
     engine.define_schema(manifest(), conf)
     engine.tables(store).load(conf, a, batch_size=batch_size)
     diff = engine.tables(store).apply(conf, b, batch_size=batch_size)
@@ -534,7 +534,7 @@ def _with_types() -> dict[str, Any]:
     vertices[1]["properties"] = [{"name": "cid", "type": "STRING"}, "label"]
     edge = out["schema"]["core_schema"]["edge_config"]["edges"][0]
     edge["properties"] = ["role", {"name": "since", "type": "INT"}]
-    person = out["ingestion_model"]["resources"][0]["apply"][0]
+    person = out["ingestion_model"]["resources"][0]["pipeline"][0]
     person["from"].update({"born": "born", "score": "score"})
     return out
 

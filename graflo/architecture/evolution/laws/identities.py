@@ -13,6 +13,7 @@ from graflo.architecture.schema.vertex import SecondaryIdentity, Vertex
 from .. import ops
 from ..canonicalize import canonical_payload
 from ..footprint import (
+    PROPERTY,
     RelationAliases,
     Slot,
     _edge_triple_writes,
@@ -161,7 +162,7 @@ def _replace_edge_identities_reads(
         reads |= {vertex_slot(entry.source), vertex_slot(entry.target)}
         tokens = {token for key in entry.identities for token in key}
         if entry.relation is not None and tokens - _ENDPOINT_TOKENS:
-            reads.add((*relation_slot(entry.relation), "field"))
+            reads.add((*relation_slot(entry.relation), PROPERTY))
     return reads
 
 
@@ -255,7 +256,7 @@ def _invert_replace_edge_identities(
     existing = {(e.source, e.target, e.relation): e for e in _edges(manifest)}
     entries: list[EdgeIdentitiesEntry] = []
     for entry in op.edges:
-        edge = existing.get(entry.edge_id())
+        edge = existing.get(entry.edge_id)
         if edge is None:
             return None
         declared = {field.name for field in edge.properties} | {"source", "target"}
@@ -497,7 +498,7 @@ def _drop_old_identity_indexes(
         return
     old_field_set = frozenset(old_identity)
     schema.db_profile.vertex_indexes[vertex_name] = [
-        index for index in indexes if frozenset(index.fields) != old_field_set
+        index for index in indexes if frozenset(index.properties) != old_field_set
     ]
 
 
@@ -879,7 +880,7 @@ def apply_remove_secondary_identities(
         if not indexes:
             continue
         schema.db_profile.vertex_indexes[vertex_name] = [
-            index for index in indexes if frozenset(index.fields) not in field_sets
+            index for index in indexes if frozenset(index.properties) not in field_sets
         ]
 
     schema.finish_init()
@@ -901,7 +902,7 @@ def apply_replace_edge_identities(
     by_edge_id = {edge.edge_id: edge for edge in edges}
 
     unknown_ids = [
-        entry.edge_id() for entry in op.edges if entry.edge_id() not in by_edge_id
+        entry.edge_id for entry in op.edges if entry.edge_id not in by_edge_id
     ]
     unknown = sorted(str(edge_id) for edge_id in unknown_ids)
     if unknown:
@@ -912,19 +913,19 @@ def apply_replace_edge_identities(
         )
 
     for entry in op.edges:
-        edge = by_edge_id[entry.edge_id()]
+        edge = by_edge_id[entry.edge_id]
         for key in entry.identities:
             if not key:
                 raise OpRefusal(
-                    f"replace_edge_identities: edge {entry.edge_id()} declares an "
+                    f"replace_edge_identities: edge {entry.edge_id} declares an "
                     "empty uniqueness key",
                     check="invalid-op",
-                    subjects=(edge_subject(*entry.edge_id()),),
+                    subjects=(edge_subject(*entry.edge_id),),
                 )
         edge.identities = [list(key) for key in entry.identities]
         logger.debug(
             "replace_edge_identities: edge %s identities -> %s",
-            entry.edge_id(),
+            entry.edge_id,
             edge.identities,
         )
 

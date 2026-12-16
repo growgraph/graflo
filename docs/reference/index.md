@@ -76,7 +76,7 @@ Manifest serialization and domain ontology inference:
 
 Schemas and manifests in formats a reader without GraFlo can use:
 
-- **[GSTL JSON Schema](architecture/contract/json_schema.md)**: `manifest_json_schema()`, a manifest's shape as GraFlo writes it
+- **[GSTL JSON Schema](architecture/contract/json_schema.md)**: `manifest_json_schema()` and `normal_json_schema()`, a manifest's shape in authoring and normal form
 - **[Compact notation](interop/compact.md)**: `from_compact`, `to_compact`
 - **[neo4j-graphrag `GraphSchema`](interop/neo4j_graphrag.md)**: a schema as a `GraphSchema` document and back
 - **[Apache Ossie](interop/ossie.md)**: a manifest as an Ossie ontology, semantic model and mapping (experimental)

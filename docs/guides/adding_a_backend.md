@@ -155,7 +155,7 @@ recovered schema.
 `Connection.vertex_address` says how your backend names a vertex in an edge
 query. The default, the first identity property present, is right for a backend
 that keys a vertex on one value. If yours composes an address from several
-fields (NebulaGraph joins every identity property with `::`), override it to
+properties (NebulaGraph joins every identity property with `::`), override it to
 match your write path exactly. A mismatch does not raise: the anchor resolves
 to an address that exists nowhere, and traversal returns an empty result that
 looks like a vertex without neighbors.

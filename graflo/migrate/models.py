@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class RiskLevel(StrEnum):
@@ -23,16 +23,16 @@ class OperationType(StrEnum):
 
     ADD_VERTEX = "ADD_VERTEX"
     ADD_EDGE = "ADD_EDGE"
-    ADD_VERTEX_FIELD = "ADD_VERTEX_FIELD"
-    ADD_EDGE_FIELD = "ADD_EDGE_FIELD"
+    ADD_VERTEX_PROPERTY = "ADD_VERTEX_PROPERTY"
+    ADD_EDGE_PROPERTY = "ADD_EDGE_PROPERTY"
     ADD_VERTEX_INDEX = "ADD_VERTEX_INDEX"
     ADD_EDGE_INDEX = "ADD_EDGE_INDEX"
-    CHANGE_VERTEX_FIELD_TYPE = "CHANGE_VERTEX_FIELD_TYPE"
-    CHANGE_EDGE_FIELD_TYPE = "CHANGE_EDGE_FIELD_TYPE"
+    CHANGE_VERTEX_PROPERTY_TYPE = "CHANGE_VERTEX_PROPERTY_TYPE"
+    CHANGE_EDGE_PROPERTY_TYPE = "CHANGE_EDGE_PROPERTY_TYPE"
     REMOVE_EDGE_INDEX = "REMOVE_EDGE_INDEX"
     REMOVE_VERTEX_INDEX = "REMOVE_VERTEX_INDEX"
-    REMOVE_EDGE_FIELD = "REMOVE_EDGE_FIELD"
-    REMOVE_VERTEX_FIELD = "REMOVE_VERTEX_FIELD"
+    REMOVE_EDGE_PROPERTY = "REMOVE_EDGE_PROPERTY"
+    REMOVE_VERTEX_PROPERTY = "REMOVE_VERTEX_PROPERTY"
     REMOVE_EDGE = "REMOVE_EDGE"
     REMOVE_VERTEX = "REMOVE_VERTEX"
     CHANGE_EDGE_IDENTITY = "CHANGE_EDGE_IDENTITY"
@@ -40,6 +40,14 @@ class OperationType(StrEnum):
     CHANGE_SECONDARY_IDENTITY = "CHANGE_SECONDARY_IDENTITY"
     REKEY_VERTEX = "REKEY_VERTEX"
     CHANGE_INDEX = "CHANGE_INDEX"
+
+
+#: Operation types a plan no longer uses, ``old -> current``.
+RENAMED_OPERATION_TYPES: dict[str, str] = {
+    f"{verb}_{owner}_FIELD{suffix}": f"{verb}_{owner}_PROPERTY{suffix}"
+    for verb, suffix in (("ADD", ""), ("REMOVE", ""), ("CHANGE", "_TYPE"))
+    for owner in ("VERTEX", "EDGE")
+}
 
 
 class MigrationOperation(BaseModel):
@@ -57,6 +65,14 @@ class MigrationOperation(BaseModel):
     metadata: dict[str, Any] = Field(
         default_factory=dict, description="Additional operation metadata."
     )
+
+    @field_validator("op_type", mode="before")
+    @classmethod
+    def _refuse_renamed_type(cls, value: Any) -> Any:
+        current = RENAMED_OPERATION_TYPES.get(value) if isinstance(value, str) else None
+        if current is not None:
+            raise ValueError(f"operation type `{value}` is written `{current}`")
+        return value
 
 
 class SchemaConflict(BaseModel):

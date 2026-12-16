@@ -78,7 +78,10 @@ MANIFEST: dict[str, Any] = {
                     },
                     {
                         "name": "Org",
-                        "properties": ["name", "country"],
+                        "properties": [
+                            {"name": "name", "type": "STRING"},
+                            {"name": "country", "type": "STRING"},
+                        ],
                         "identity": ["id"],
                         "hash_identity_properties": ["name", "country"],
                     },
@@ -99,6 +102,7 @@ MANIFEST: dict[str, Any] = {
                             {"name": "label", "match": {"normalizer": "label_v1"}},
                             {
                                 "name": "normalized_label",
+                                "type": "STRING",
                                 "derived": {"source": "label", "form": "normal"},
                             },
                         ],
@@ -146,7 +150,7 @@ MANIFEST: dict[str, Any] = {
         "resources": [
             {
                 "name": "people",
-                "apply": [
+                "pipeline": [
                     {"vertex": "Person", "from": {"pid": "pid", "name": "name"}},
                     {"vertex": "Org", "from": {"name": "org", "country": "country"}},
                     {"vertex": "Event", "from": {"eid": "eid", "title": "event"}},
@@ -160,7 +164,7 @@ MANIFEST: dict[str, Any] = {
             },
             {
                 "name": "topics",
-                "apply": [
+                "pipeline": [
                     {"vertex": "Topic", "from": {"name": "topic", "tags": "tags"}}
                 ],
             },

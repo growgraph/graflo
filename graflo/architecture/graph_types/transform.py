@@ -29,7 +29,7 @@ class VertexRep:
     find: str | None = None
     """Secondary identity this observation finds its existing vertex by.
 
-    Such a document carries the find fields and no primary key: it is written
+    Such a document carries the find properties and no primary key: it is written
     onto the vertex it finds (or, with ``lookup_only``, only referenced) and
     never creates one.
     """

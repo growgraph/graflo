@@ -31,7 +31,8 @@ from pydantic import BaseModel
 from graflo.architecture.refusal import OpRefusal
 
 from .footprint import (
-    FIELD_NAMES,
+    PROPERTY,
+    PROPERTY_NAMES,
     Slot,
     edge_property_slot,
     edge_slot,
@@ -49,7 +50,7 @@ class Kind(StrEnum):
     VERTEX = "vertex"
     RELATION = "relation"
     RESOURCE = "resource"
-    FIELD = "field"
+    PROPERTY = "property"
     """A property of a vertex; its owner is the vertex."""
     SECONDARY = "secondary"
     """A secondary identity of a vertex, by name; its owner is the vertex."""
@@ -71,10 +72,10 @@ DECLARED = "declared"
 
 #: Facets per kind when a place does not say.
 DEFAULT_READS: dict[Kind, tuple[str, ...]] = {
-    Kind.VERTEX: (NAME, FIELD_NAMES),
+    Kind.VERTEX: (NAME, PROPERTY_NAMES),
     Kind.RELATION: (NAME,),
     Kind.RESOURCE: (NAME,),
-    Kind.FIELD: (NAME,),
+    Kind.PROPERTY: (NAME,),
     Kind.SECONDARY: (NAME,),
 }
 
@@ -151,7 +152,7 @@ def _slots(
             out.add(resource_slot(name))
         elif owner is None:
             continue
-        elif kind is Kind.FIELD:
+        elif kind is Kind.PROPERTY:
             out.add(property_slot(owner, name))
         else:
             out.add((*vertex_slot(owner), SECONDARY))
@@ -169,7 +170,7 @@ Renames = Mapping[Kind, Mapping[str, str]]
 class Place:
     """Where a model holds names of one kind, and the slots each reads.
 
-    *owner*, for a property or secondary-identity name: ``"field:<name>"``
+    *owner*, for a property or secondary-identity name: ``"member:<name>"``
     takes the vertex a sibling field names, ``"context"`` the vertex the
     enclosing place hands down. *reads* is the facets each name reads; by
     default, those of its kind (:data:`DEFAULT_READS`).
@@ -185,7 +186,7 @@ class Place:
             return None
         if self.owner == "context":
             return ctx.owner
-        value = getattr(model, self.owner.removeprefix("field:"))
+        value = getattr(model, self.owner.removeprefix("member:"))
         return value if isinstance(value, str) else None
 
     def ref(self, name: str, model: Any, ctx: Context) -> Ref:
@@ -279,7 +280,7 @@ class Keys(Place):
     """The field is a dict whose keys are names.
 
     *inner* says what each value holds, owned by the key's vertex: property
-    names as its keys (``"field-keys"``), one secondary identity
+    names as its keys (``"property-keys"``), one secondary identity
     (``"secondary"``), an endpoint selector (``"selector"``), or models with
     entries of their own (``"models"``). Values are never renamed: they hold
     property and identity names only. Renamed keys that meet keep one entry
@@ -323,9 +324,11 @@ class Keys(Place):
 def _inner_refs(
     inner: str | None, held: Any, owner: str, ctx: Context
 ) -> Iterator[Ref]:
-    if inner == "field-keys" and isinstance(held, dict):
+    if inner == "property-keys" and isinstance(held, dict):
         for name in held:
-            yield Ref(Kind.FIELD, name, owner, frozenset({property_slot(owner, name)}))
+            yield Ref(
+                Kind.PROPERTY, name, owner, frozenset({property_slot(owner, name)})
+            )
     elif inner == "secondary" and isinstance(held, str):
         yield Ref(Kind.SECONDARY, held, owner, frozenset())
     elif inner == "selector":
@@ -347,7 +350,7 @@ def _plain_selector_refs(selector: Any, owner: str | None) -> Iterator[Ref]:
     elif isinstance(selector, list):
         for name in selector:
             if isinstance(name, str):
-                yield Ref(Kind.FIELD, name, owner, frozenset())
+                yield Ref(Kind.PROPERTY, name, owner, frozenset())
 
 
 @dataclass(frozen=True, slots=True)
@@ -395,7 +398,7 @@ class Models:
     """The field holds a model, or a list or tuple of models, with entries of their own.
 
     *owner* is the vertex the nested models see handed down:
-    ``"field:<name>"`` the one a sibling field names, ``"context"`` the one
+    ``"member:<name>"`` the one a sibling field names, ``"context"`` the one
     handed to this model; ``None`` hands down none.
     """
 
@@ -417,7 +420,7 @@ class Models:
             return ctx.under(None)
         if self.owner == "context":
             return ctx
-        value = getattr(model, self.owner.removeprefix("field:"))
+        value = getattr(model, self.owner.removeprefix("member:"))
         return ctx.under(value if isinstance(value, str) else None)
 
 
@@ -621,7 +624,7 @@ def _edge_step_reads(step: Any, ctx: Context) -> set[Slot]:
         relations |= set((step.relation_map or {}).values())
         for link in step.links or ():
             relations |= set(relations_written(link) or ())
-        out |= {(*relation_slot(r), "field") for r in relations}
+        out |= {(*relation_slot(r), PROPERTY) for r in relations}
     return out
 
 
@@ -634,13 +637,14 @@ def _router_reads(router: Any, ctx: Context) -> set[Slot]:
 
 def _transform_reads(step: Any, ctx: Context) -> set[Slot]:
     """A transform writes the properties of the classes in scope, by name."""
-    return {(*vertex_slot(v), FIELD_NAMES) for v in ctx.scope or ()}
+    return {(*vertex_slot(v), PROPERTY_NAMES) for v in ctx.scope or ()}
 
 
 def _extra_weight_reads(entry: Any, ctx: Context) -> set[Slot]:
     """Weights read their edge's endpoints' properties."""
     return {
-        (*vertex_slot(v), FIELD_NAMES) for v in (entry.edge.source, entry.edge.target)
+        (*vertex_slot(v), PROPERTY_NAMES)
+        for v in (entry.edge.source, entry.edge.target)
     }
 
 
@@ -689,7 +693,7 @@ def _declare_pipeline() -> None:
     )
     from graflo.architecture.graph_types import Weight
 
-    endpoint = (NAME, FIELD_NAMES, IDENTITY)
+    endpoint = (NAME, PROPERTY_NAMES, IDENTITY)
     intent_places: tuple[Place, ...] = (
         One("source", Kind.VERTEX, reads=endpoint),
         One("target", Kind.VERTEX, reads=endpoint),
@@ -717,10 +721,10 @@ def _declare_pipeline() -> None:
         Entry(
             places=(
                 One("vertex", Kind.VERTEX),
-                One("find", Kind.SECONDARY, owner="field:vertex"),
-                Keys("from_doc", Kind.FIELD, owner="field:vertex"),
+                One("find", Kind.SECONDARY, owner="member:vertex"),
+                Keys("from_doc", Kind.PROPERTY, owner="member:vertex"),
                 # Read through the vertex's field names.
-                Many("keep_fields", Kind.FIELD, owner="field:vertex", reads=()),
+                Many("keep_properties", Kind.PROPERTY, owner="member:vertex", reads=()),
             )
         ),
     )
@@ -729,19 +733,19 @@ def _declare_pipeline() -> None:
         Entry(
             places=(
                 Values("type_map", Kind.VERTEX),
-                Keys("vertex_from_map", Kind.VERTEX, inner="field-keys"),
+                Keys("vertex_from_map", Kind.VERTEX, inner="property-keys"),
                 Many("vertex_types", Kind.VERTEX),
                 Many("lookup_only", Kind.VERTEX),
                 Keys(
                     "find",
                     Kind.VERTEX,
-                    reads=(NAME, FIELD_NAMES, SECONDARY),
+                    reads=(NAME, PROPERTY_NAMES, SECONDARY),
                     inner="secondary",
                 ),
-                # A router's own `from` and `keep_fields` name properties of
+                # A router's own `from` and `keep_properties` name properties of
                 # whatever class a record routes to.
-                Keys("from_doc", Kind.FIELD),
-                Many("keep_fields", Kind.FIELD, reads=()),
+                Keys("from_doc", Kind.PROPERTY),
+                Many("keep_properties", Kind.PROPERTY, reads=()),
             ),
             reads=_router_reads,
             rename=_renamed_router,
@@ -783,7 +787,7 @@ def _declare_pipeline() -> None:
         Entry(
             places=(
                 One("name", Kind.VERTEX),
-                Many("fields", Kind.FIELD, owner="field:name", reads=()),
+                Many("properties", Kind.PROPERTY, owner="member:name", reads=()),
             )
         ),
     )
@@ -792,8 +796,8 @@ def _declare_pipeline() -> None:
         Entry(
             places=(One("owns", Kind.VERTEX),),
             models=(
-                Models("edges", owner="field:owns"),
-                Models("vertices", owner="field:owns"),
+                Models("edges", owner="member:owns"),
+                Models("vertices", owner="member:owns"),
             ),
         ),
     )
@@ -808,7 +812,7 @@ def _declare_pipeline() -> None:
                 One("source", Kind.VERTEX),
                 One("target", Kind.VERTEX),
                 One("relation", Kind.RELATION),
-                One("owner_field", Kind.FIELD, owner="context"),
+                One("owner_property", Kind.PROPERTY, owner="context"),
             )
         ),
     )
@@ -841,7 +845,7 @@ def _edge_spec_reads(spec: Any, ctx: Context) -> set[Slot]:
     fields = edge_property_slot(spec.source, spec.target, spec.relation)
     return (
         _edge_ref_reads(spec, ctx)
-        | {(*fields, f) for index in spec.indexes for f in index.fields}
+        | {(*fields, f) for index in spec.indexes for f in index.properties}
         | {(*fields, f) for f in spec.property_names}
     )
 
@@ -931,26 +935,26 @@ def _declare_schema() -> None:
             places=(
                 # A vertex's own name is what it is called, not what it reads.
                 One("name", Kind.VERTEX, reads=()),
-                Many("identity", Kind.FIELD, owner="field:name"),
-                Many("hash_identity_properties", Kind.FIELD, owner="field:name"),
+                Many("identity", Kind.PROPERTY, owner="member:name"),
+                Many("hash_identity_properties", Kind.PROPERTY, owner="member:name"),
             ),
             models=(
-                Models("properties", owner="field:name"),
-                Models("filters", owner="field:name"),
+                Models("properties", owner="member:name"),
+                Models("filters", owner="member:name"),
                 Models("subclass_of"),
-                Models("identity_funnel", owner="field:name"),
-                Models("secondary_identities", owner="field:name"),
+                Models("identity_funnel", owner="member:name"),
+                Models("secondary_identities", owner="member:name"),
             ),
         ),
     )
     declare(Property, Entry(models=(Models("derived", owner="context"),)))
     declare(
-        PropertyDerived, Entry(places=(One("source", Kind.FIELD, owner="context"),))
+        PropertyDerived, Entry(places=(One("source", Kind.PROPERTY, owner="context"),))
     )
     declare(
         FilterExpression,
         Entry(
-            places=(One("field", Kind.FIELD, owner="context"),),
+            places=(One("property", Kind.PROPERTY, owner="context"),),
             models=(Models("deps", owner="context"),),
         ),
     )
@@ -960,8 +964,8 @@ def _declare_schema() -> None:
         IdentityBranch,
         Entry(
             places=(
-                Many("properties", Kind.FIELD, owner="context"),
-                Many("when_all_present", Kind.FIELD, owner="context"),
+                Many("properties", Kind.PROPERTY, owner="context"),
+                Many("when_all_present", Kind.PROPERTY, owner="context"),
             )
         ),
     )
@@ -970,7 +974,7 @@ def _declare_schema() -> None:
         Entry(
             places=(
                 One("name", Kind.SECONDARY, owner="context", reads=()),
-                Many("properties", Kind.FIELD, owner="context"),
+                Many("properties", Kind.PROPERTY, owner="context"),
             )
         ),
     )
@@ -1018,7 +1022,7 @@ def _declare_schema() -> None:
                     "vertex_property_names",
                     Kind.VERTEX,
                     reads=(NAME,),
-                    inner="field-keys",
+                    inner="property-keys",
                 ),
                 Keys("vertex_indexes", Kind.VERTEX, reads=(), inner="models"),
                 # A native inverse lapses with its declared pair.
@@ -1027,7 +1031,7 @@ def _declare_schema() -> None:
             models=(Models("edge_specs"), Models("default_property_values")),
         ),
     )
-    declare(Index, Entry(places=(Many("fields", Kind.FIELD, owner="context"),)))
+    declare(Index, Entry(places=(Many("properties", Kind.PROPERTY, owner="context"),)))
     declare(
         EdgePhysicalSpec,
         Entry(places=ends, models=(Models("indexes"),), reads=_edge_spec_reads),
@@ -1035,7 +1039,9 @@ def _declare_schema() -> None:
     declare(
         DefaultPropertyValues,
         Entry(
-            places=(Keys("vertices", Kind.VERTEX, reads=(NAME,), inner="field-keys"),),
+            places=(
+                Keys("vertices", Kind.VERTEX, reads=(NAME,), inner="property-keys"),
+            ),
             models=(Models("edges"),),
         ),
     )
@@ -1102,7 +1108,6 @@ def _declare_rest() -> None:
         ConnectorConnectionBinding,
         ConnectorTemplate,
         TransformCallConfig,
-        TransformCallConfig.KeySelectionConfig,
         TransformGuardConfig,
         DressConfig,
         KeySelectionConfig,

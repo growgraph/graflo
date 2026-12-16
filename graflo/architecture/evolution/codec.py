@@ -17,12 +17,17 @@ from __future__ import annotations
 import typing
 from typing import TYPE_CHECKING, Annotated, Any, Union
 
+from pydantic import AfterValidator, BeforeValidator, TypeAdapter
 from pydantic import Field as PydanticField
-from pydantic import TypeAdapter
 from suthing import FileHandle, yaml_dumper, yaml_loader
 
-from .ops import ManifestOp, MergeManifestsOp
-from .ops.accept import lift_removed_keys
+from .canonicalize import canonical_op_payload
+from .ops import (
+    ManifestOp,
+    MergeManifestsOp,
+    read_op_kind,
+    refuse_beyond_i_json,
+)
 
 #: Every op that can appear in a revision: the full vocabulary except the
 #: binary ``merge_manifests``, derived from ``ManifestOp``.
@@ -38,6 +43,8 @@ else:
     RevisionOp = Annotated[
         Union[_REVISION_MODELS],  # noqa: UP007 - a union built from a tuple
         PydanticField(discriminator="op"),
+        BeforeValidator(read_op_kind),
+        AfterValidator(refuse_beyond_i_json),
     ]
 
 _op_adapter: TypeAdapter[Any] = TypeAdapter(RevisionOp)
@@ -49,61 +56,20 @@ def op_from_dict(payload: dict[str, Any]) -> Any:
     return _op_adapter.validate_python(payload)
 
 
-def ops_from_dicts(payloads: list[dict[str, Any]]) -> list[Any]:
-    """Validate a heterogeneous list of op payloads."""
-    return _op_list_adapter.validate_python(payloads)
-
-
-#: The recorded ops whose acknowledgement flags became ``accept``.
-_LIFTED_OPS = frozenset({"canonicalize", "merge_vertices"})
-
-
-def lift_recorded_op(payload: Any) -> Any:
-    """A recorded op payload in the current op vocabulary.
-
-    Authored ops are refused when they use a removed key, naming its
-    replacement; a recorded one is history and cannot be edited, so its
-    ``allow_*`` flags are translated to ``accept`` entries. A payload that is
-    not a recorded op of a lifted kind is returned as it is.
-    """
-    if isinstance(payload, dict) and payload.get("op") in _LIFTED_OPS:
-        return lift_removed_keys(payload)
-    return payload
-
-
-def lift_recorded_ops(payloads: Any) -> Any:
-    """Every op of a recorded list, lifted (:func:`lift_recorded_op`)."""
-    if isinstance(payloads, list):
-        return [lift_recorded_op(payload) for payload in payloads]
-    return payloads
+def ops_from_dicts(
+    payloads: list[dict[str, Any]], context: dict[str, Any] | None = None
+) -> list[Any]:
+    """Validate a heterogeneous list of op payloads under validation *context*."""
+    return _op_list_adapter.validate_python(payloads, context=context)
 
 
 def op_to_dict(op: Any) -> dict[str, Any]:
-    """Serialize one op to a payload that is guaranteed to load back.
+    """The payload of one op: its canonical form (spec §8.1).
 
-    Compact form first (defaults dropped), then **verified** by re-validating
-    it. That check is not paranoia: a nested discriminated union whose tag has
-    a default — ``IdentityTarget.mode`` is one — loses its tag under
-    ``exclude_defaults`` and becomes unloadable. Rather than special-casing
-    every such field, fall back to the full form whenever the compact one does
-    not reproduce the op.
-
-    A change set exists to be replayed exactly; silently emitting something
-    that cannot be read back is the one failure this layer must not have.
+    Loads back as the same op by construction: only constant defaults are left
+    out, and discriminators such as ``op`` and ``IdentityTarget.mode`` are kept.
     """
-    compact = op.to_dict(skip_defaults=True) | {"op": op.op}
-    try:
-        if _op_adapter.validate_python(compact) == op:
-            return compact
-    except Exception:
-        # Any validation failure means the compact form is not loadable.
-        pass
-    # The full form keeps ``None``: a required nullable field carries meaning
-    # there (``PropertyTypeSpec.type=None`` clears a declared type).
-    full = op.model_dump(mode="json", by_alias=True) | {"op": op.op}
-    if _op_adapter.validate_python(full) != op:
-        raise ValueError(f"{op.op} does not serialize to a payload that loads back")
-    return full
+    return canonical_op_payload(op)
 
 
 def ops_to_dicts(ops: list[Any]) -> list[dict[str, Any]]:
@@ -149,8 +115,6 @@ def is_revision_op(op: ManifestOp) -> bool:
 __all__ = [
     "RevisionOp",
     "is_revision_op",
-    "lift_recorded_op",
-    "lift_recorded_ops",
     "op_from_dict",
     "op_to_dict",
     "ops_from_dicts",

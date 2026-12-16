@@ -110,16 +110,17 @@ async def _gather_settled(aws: Sequence[Coroutine[Any, Any, _T]]) -> list[_T]:
 
 def _weight_source_fields(weight: Weight) -> list[str]:
     """Vertex properties a weight reads: ``fields`` then ``map`` keys, deduplicated."""
-    return list(dict.fromkeys([*weight.fields, *weight.map]))
+    return list(dict.fromkeys([*weight.properties, *weight.map]))
 
 
 def _weight_properties(weight: Weight, doc: dict[str, Any]) -> dict[str, Any]:
     """The edge properties *weight* derives from one vertex document.
 
-    Same projection as the pipeline's edge render: ``fields`` are written under
-    :meth:`Weight.cfield`, ``map`` entries under the property they name.
+    Same projection as the pipeline's edge render: ``properties`` are written
+    under :meth:`Weight.edge_property`, ``map`` entries under the property they
+    name.
     """
-    props = {weight.cfield(k): doc[k] for k in weight.fields if k in doc}
+    props = {weight.edge_property(k): doc[k] for k in weight.properties if k in doc}
     props.update({q: doc[k] for k, q in weight.map.items() if k in doc})
     return props
 
@@ -1746,7 +1747,7 @@ def refuse_reserved_properties(gc: GraphContainer, schema: Schema) -> None:
     Raises:
         ValueError: An edge property named after a reserved property.
     """
-    reserved = schema.reserved_fields()
+    reserved = schema.reserved_properties()
     if not reserved:
         return
     core = schema.core_schema

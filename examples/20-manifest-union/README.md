@@ -115,13 +115,13 @@ source's own key is named after its manifest.
 
 ```text
 resource  own key  serial   vertex id
-assets    A1       HP-0042  303d50890862
-assets    A2       -        dc3af44f0fe1
-devices   D7       hp-0042  303d50890862
-devices   D9       LT-0007  27ded24b71df
+assets    A1       HP-0042  f24b958db20b
+assets    A2       -        2e26480a081d
+devices   D7       hp-0042  f24b958db20b
+devices   D9       LT-0007  401661108efa
 4 records -> 3 vertices
-W1 -> Hydraulic press (vertex 303d50890862)
-W2 -> Conveyor (vertex dc3af44f0fe1)
+W1 -> Hydraulic press (vertex f24b958db20b)
+W2 -> Conveyor (vertex 2e26480a081d)
 ```
 
 The asset id is now a key to look machines up by, not the key that makes them

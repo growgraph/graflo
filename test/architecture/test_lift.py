@@ -214,7 +214,7 @@ def test_an_existing_unit_grounding_is_widened_not_replaced() -> None:
 
 def test_a_schemaless_manifest_is_refused_with_a_reason() -> None:
     manifest = GraphManifest.from_config(
-        {"ingestion_model": {"resources": [{"name": "r", "apply": []}]}}
+        {"ingestion_model": {"resources": [{"name": "r", "pipeline": []}]}}
     )
     manifest.finish_init()
     with pytest.raises(LiftError, match="no schema block"):

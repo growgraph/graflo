@@ -206,7 +206,7 @@ def test_a_version_on_a_parent_equals_a_rebuild_over_both_inputs(
 def test_a_table_the_run_does_not_touch_keeps_its_parent_files(tmp_path: Path) -> None:
     config = copy.deepcopy(MANIFEST)
     config["ingestion_model"]["resources"].append(
-        {"name": "cities", "apply": [{"vertex": "City", "from": {"cid": "cid"}}]}
+        {"name": "cities", "pipeline": [{"vertex": "City", "from": {"cid": "cid"}}]}
     )
     store = tmp_path / "store"
     first = _emit(store, tmp_path / "s1", config=config)
@@ -351,8 +351,12 @@ def test_blank_vertices_get_the_same_key_in_every_version(tmp_path: Path) -> Non
     """A blank key is derived from its record, so two runs agree on it."""
     config = copy.deepcopy(MANIFEST)
     vertices = config["schema"]["core_schema"]["vertex_config"]["vertices"]
-    vertices[1] = {"name": "City", "properties": ["label"], "blank": True}
-    config["ingestion_model"]["resources"][0]["apply"][1] = {
+    vertices[1] = {
+        "name": "City",
+        "properties": [{"name": "label", "type": "STRING"}],
+        "blank": True,
+    }
+    config["ingestion_model"]["resources"][0]["pipeline"][1] = {
         "vertex": "City",
         "from": {"label": "label"},
     }
@@ -373,7 +377,7 @@ def _assigned_city() -> dict[str, Any]:
     config = copy.deepcopy(MANIFEST)
     vertices = config["schema"]["core_schema"]["vertex_config"]["vertices"]
     vertices[1] = {"name": "City", "properties": ["id", "label"], "assigned": True}
-    config["ingestion_model"]["resources"][0]["apply"][1] = {
+    config["ingestion_model"]["resources"][0]["pipeline"][1] = {
         "vertex": "City",
         "from": {"id": "cid", "label": "label"},
     }

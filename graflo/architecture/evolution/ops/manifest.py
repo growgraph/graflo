@@ -13,7 +13,7 @@ from graflo.architecture.graph_types import EdgeDirection
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.onto import DBType
 
-from .edges import EdgeSelector
+from .edges import EdgeRef
 
 
 class SetBindingsOp(ConfigBaseModel):
@@ -97,7 +97,7 @@ class ProjectManifestOp(ConfigBaseModel):
         default=None,
         description="Vertex type names to retain (after induced connectivity pruning).",
     )
-    keep_edges: list[EdgeSelector] | None = PydanticField(
+    keep_edges: list[EdgeRef] | None = PydanticField(
         default=None,
         description="Edge triples ``(source, target, relation)`` to retain.",
     )
@@ -159,7 +159,7 @@ class ProjectManifestOp(ConfigBaseModel):
         ):
             raise ValueError("keep_vertices entries must be unique")
         if self.keep_edges:
-            edge_ids = [selector.edge_id() for selector in self.keep_edges]
+            edge_ids = [selector.edge_id for selector in self.keep_edges]
             if len(edge_ids) != len(set(edge_ids)):
                 raise ValueError(
                     "keep_edges entries must be unique by (source, target, relation)"

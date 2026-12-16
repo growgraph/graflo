@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+#: ``source_type_field`` / ``target_type_field`` still mark an edge step, so that
+#: the step model refuses them with the names that replace them.
 _EDGE_ROLE_KEYS = (
     "source_role",
     "target_role",
@@ -55,11 +57,10 @@ def normalize_actor_step(data: dict[str, Any]) -> dict[str, Any]:
         data["type"] = "edge"
         return data
     if "create_edge" in data:
-        inner = data.pop("create_edge")
-        if isinstance(inner, dict):
-            data.update(inner)
-        data["type"] = "edge"
-        return data
+        raise ValueError(
+            "`create_edge` is not a pipeline step; write `{edge: {...}}` or a flat "
+            "edge step with `source` and `target`."
+        )
 
     if "descend" in data:
         inner = data.pop("descend")

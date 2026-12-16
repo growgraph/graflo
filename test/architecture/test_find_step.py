@@ -19,10 +19,14 @@ from graflo.architecture.contract.ingestion.steps.models import (
 )
 from graflo.architecture.contract.ingestion.steps.parse import (
     as_actor_step,
-    canonical_actor_step,
 )
+from graflo.architecture.evolution.canonicalize import canonical_payload
 
 KNOWN = {"Machine", "Line", "Sensor"}
+
+
+def _canonical_step(step):
+    return canonical_payload(as_actor_step(step))
 
 
 def _steps(pipeline):
@@ -32,18 +36,16 @@ def _steps(pipeline):
 def test_find_defaults_to_none_and_is_omitted_from_canonical_step():
     assert VertexActorConfig(vertex="Machine").find is None
     assert VertexRouterActorConfig(type_field="kind").find is None
-    assert "find" not in canonical_actor_step({"vertex": "Machine"})
-    assert "find" not in canonical_actor_step({"type_field": "kind"})
+    assert "find" not in _canonical_step({"vertex": "Machine"})
+    assert "find" not in _canonical_step({"type_field": "kind"})
 
 
 def test_find_survives_canonicalisation_when_set():
     assert (
-        canonical_actor_step({"vertex": "Machine", "find": "maintenance"})["find"]
+        _canonical_step({"vertex": "Machine", "find": "maintenance"})["find"]
         == "maintenance"
     )
-    step = canonical_actor_step(
-        {"type_field": "kind", "find": {"Machine": "maintenance"}}
-    )
+    step = _canonical_step({"type_field": "kind", "find": {"Machine": "maintenance"}})
     assert step["find"] == {"Machine": "maintenance"}
 
 

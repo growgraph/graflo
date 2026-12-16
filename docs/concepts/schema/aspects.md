@@ -279,7 +279,7 @@ await writer.write(container, conn_conf, "messages", stamp={"access_zones": [zon
 ```
 
 A traversal refuses a filter or anchor key that names `access_zones`. For
-every other query, a service calls `query.refuse_reserved(schema.reserved_fields())`
+every other query, a service calls `query.refuse_reserved(schema.reserved_properties())`
 before reading, and leaves the field out of what it returns. To read only what a
 reader may see, pass a guard that matches the zones that reader opens; every
 vertex and edge of a traversal must pass it, so a path through a hidden element

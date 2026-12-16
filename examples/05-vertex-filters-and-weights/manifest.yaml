@@ -11,8 +11,8 @@ schema:
                 properties: [name, value]
                 identity: [name, value]
                 filters:
-                -   field: value
-                    operator: __gt__
+                -   property: value
+                    cmp_operator: ">"
                     value: 0
         edge_config:
             edges:
@@ -23,13 +23,11 @@ schema:
 ingestion_model:
     transforms:
     -   name: round_metric
-        module: graflo.util.transform
-        foo: round_str
+        function: python:graflo.util.transform.round_str
         params: {ndigits: 3}
         dress: {key: name, value: value}
     -   name: int_metric
-        module: builtins
-        foo: int
+        function: python:builtins.int
         dress: {key: name, value: value}
     resources:
     -   name: prices
@@ -42,8 +40,7 @@ ingestion_model:
                 call: {use: int_metric, input: [Volume]}
         -   transform:
                 call:
-                    module: graflo.util.transform
-                    foo: parse_date_yahoo
+                    function: python:graflo.util.transform.parse_date_yahoo
                     input: [Date]
                     output: [date]
         -   vertex: ticker
@@ -53,7 +50,7 @@ ingestion_model:
                 to: metric
                 vertex_weights:
                 -   name: metric
-                    fields: [name]
+                    properties: [name]
 bindings:
     connectors:
     -   regex: "^prices\\.csv$"

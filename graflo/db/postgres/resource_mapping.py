@@ -175,15 +175,15 @@ class PostgresResourceMapper:
 
         if source_column:
             apply.append(
-                VertexActorConfig(
-                    vertex=source_table, from_doc={source_pk_field: source_column}
+                VertexActorConfig.model_validate(
+                    {"vertex": source_table, "from": {source_pk_field: source_column}}
                 )
             )
 
         if target_column:
             apply.append(
-                VertexActorConfig(
-                    vertex=target_table, from_doc={target_pk_field: target_column}
+                VertexActorConfig.model_validate(
+                    {"vertex": target_table, "from": {target_pk_field: target_column}}
                 )
             )
 

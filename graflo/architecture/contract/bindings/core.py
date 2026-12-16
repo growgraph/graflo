@@ -274,7 +274,9 @@ class BindingsConfig(ConfigBaseModel):
     @classmethod
     def _coerce_connector_templates(cls, v: Any) -> list[ConnectorTemplate]:
         if v is None:
-            return []
+            raise ValueError(
+                "connector_templates is an array: write [] or leave it out, not null"
+            )
         if not isinstance(v, list):
             raise ValueError("connector_templates must be a list")
         coerced: list[ConnectorTemplate] = []
@@ -332,7 +334,9 @@ class BindingsConfig(ConfigBaseModel):
         cls, v: Any
     ) -> list[ResourceConnectorBinding]:
         if v is None:
-            return []
+            raise ValueError(
+                "resource_connector is an array: write [] or leave it out, not null"
+            )
         if not isinstance(v, list):
             raise ValueError(
                 "resource_connector must be a list of {resource, connector} entries"
@@ -375,7 +379,9 @@ class BindingsConfig(ConfigBaseModel):
         cls, v: Any
     ) -> list[ConnectorConnectionBinding]:
         if v is None:
-            return []
+            raise ValueError(
+                "connector_connection is an array: write [] or leave it out, not null"
+            )
         if not isinstance(v, list):
             raise ValueError(
                 "connector_connection must be a list of {connector, conn_proxy} entries"

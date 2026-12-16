@@ -67,7 +67,7 @@ def assert_sent_safely(sent: list[str], minimum: int) -> None:
 def zones_guard() -> FilterExpression:
     return FilterExpression(
         kind="leaf",
-        field="access_zones",
+        property="access_zones",
         cmp_operator=ComparisonOperator.ANY_IN,
         value=[[1]],
     )
@@ -276,8 +276,10 @@ def test_neo4j_paths(neo4j: tuple[Neo4jConnection, list[str]]) -> None:
     conn.aggregate(LABEL, AggregationType.MAX, aggregated_field=FIELD)
     conn.fetch_all_docs(LABEL)
     conn.fetch_all_edges(LABEL, LABEL, RELATION)
-    conn._add_index(LABEL, Index(fields=[FIELD]))
-    conn._add_index(RELATION, Index(fields=[FIELD], unique=True), is_vertex_index=False)
+    conn._add_index(LABEL, Index(properties=[FIELD]))
+    conn._add_index(
+        RELATION, Index(properties=[FIELD], unique=True), is_vertex_index=False
+    )
 
     assert_sent_safely(sent, 16)
 
@@ -465,8 +467,8 @@ def test_falkordb_paths() -> None:
     conn.delete_graph_structure(vertex_types=[LABEL])
     conn.aggregate(LABEL, AggregationType.COUNT, discriminant=FIELD)
     conn.aggregate(LABEL, AggregationType.SORTED_UNIQUE, aggregated_field=FIELD)
-    conn._add_index(LABEL, Index(fields=[FIELD]))
-    conn._add_index(RELATION, Index(fields=[FIELD]), is_vertex_index=False)
+    conn._add_index(LABEL, Index(properties=[FIELD]))
+    conn._add_index(RELATION, Index(properties=[FIELD]), is_vertex_index=False)
 
     assert_sent_safely(sent, 11)
 

@@ -28,8 +28,10 @@ from graflo.architecture.schema.inverse_realization import (
 )
 from graflo.architecture.schema.vertex import (
     Property,
+    PropertyMergeConflict,
     Vertex,
     VertexConfig,
+    merge_properties,
 )
 
 from .merge_core import (
@@ -39,6 +41,7 @@ from .ops import (
     ManifestOp,
 )
 from .pipeline_fold import revised
+from .refusal_subjects import prop_subject
 from .rewrite import (
     collect_endpoint_selectors,
     rename_secondary_selectors_in_pipeline,
@@ -302,12 +305,10 @@ def relabel_vertex_properties(vertex: Vertex, renames: Mapping[str, str]) -> Ver
     and ``when_all_present``, each secondary identity's ``fields``, and the
     leaf fields of ``filters``.
 
-    **A property whose new name is already taken is dropped, not appended.**
-    That is not a shortcut -- ``_check_property_renames`` has already refused a
-    genuine rename collision by then, naming it as one. Appending instead would
-    hand :meth:`Vertex.set_identity` two fields of one name, and the
-    ``union_property_lists`` it runs would report a *type conflict* for what is
-    really a collision, misclassified and wrapped by pydantic besides.
+    **Properties renamed onto one name fold into their union** (spec §5.6), at
+    the position of the first; a union that is refused refuses the rename as
+    ``definition-conflict``. A rename onto a name the map leaves alone has been
+    refused before this runs, so every fold here is one the map writes out.
 
     Pure: the argument is untouched, and the result is built in one
     ``model_validate`` rather than by assignment, so there is no intermediate
@@ -351,23 +352,56 @@ def relabel_vertex_properties(vertex: Vertex, renames: Mapping[str, str]) -> Ver
         ]
     if vertex.filters:
         payload["filters"] = [
-            expression.rename_fields(renames) for expression in vertex.filters
+            expression.rename_properties(renames) for expression in vertex.filters
         ]
 
-    new_properties: list[Property] = []
-    seen_names: set[str] = set()
-    for field in vertex.properties:
+    payload["properties"] = [
+        field.to_dict(skip_defaults=False)
+        for field in fold_renamed_properties(
+            vertex.properties,
+            renames,
+            owner=f"vertex {vertex.name!r}",
+            subject_owner=vertex.name,
+        )
+    ]
+    return Vertex.model_validate(payload)
+
+
+def fold_renamed_properties(
+    properties: Sequence[Property],
+    renames: Mapping[str, str],
+    *,
+    owner: str,
+    subject_owner: str,
+) -> list[Property]:
+    """*properties* renamed; those renamed onto one name become their union.
+
+    The union takes the position of the first of them. A union that is refused
+    is an :class:`OpRefusal` with ``definition-conflict``.
+    """
+    folded: dict[str, Property] = {}
+    for field in properties:
         new_name = renames.get(field.name, field.name)
-        if new_name in seen_names:
-            continue
-        seen_names.add(new_name)
-        new_properties.append(
+        renamed = (
             field
             if new_name == field.name
             else field.model_copy(update={"name": new_name})
         )
-    payload["properties"] = [f.to_dict(skip_defaults=False) for f in new_properties]
-    return Vertex.model_validate(payload)
+        prior = folded.get(new_name)
+        if prior is None:
+            folded[new_name] = renamed
+            continue
+        try:
+            folded[new_name] = merge_properties(prior, renamed, owner=owner)
+        except PropertyMergeConflict as conflict:
+            raise OpRefusal(
+                f"the rename folds properties of {owner} into {new_name!r}, and "
+                f"their definitions disagree: {conflict.reason}. Make them agree "
+                "first, or rename them apart.",
+                check="definition-conflict",
+                subjects=(prop_subject(subject_owner, new_name),),
+            ) from None
+    return list(folded.values())
 
 
 def _rebuild_ingestion_with_pipeline_rewrite(

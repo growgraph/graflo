@@ -189,7 +189,7 @@ RESOURCE_DIFFERING = _doc(
             "resources": [
                 {
                     "name": "intake",
-                    "pipeline": [{"vertex": "person", "keep_fields": ["id"]}],
+                    "pipeline": [{"vertex": "person", "keep_properties": ["id"]}],
                 }
             ]
         }
@@ -423,7 +423,7 @@ PROFILE_OVER_A_CASCADED_EDGE = (
                     "source": "person",
                     "target": "city",
                     "relation": "knows",
-                    "indexes": [{"fields": ["note"]}],
+                    "indexes": [{"properties": ["note"]}],
                 }
             ]
         },
@@ -578,9 +578,9 @@ PROPERTY_BESIDE_A_DROPPED_EDGE_OF_ITS_RELATION = (
 INDEX_BESIDE_A_REMOVED_FIELD = (
     _doc(
         vertices=[_type("person", "since", "email")],
-        db_profile={"vertex_indexes": {"person": [{"fields": ["since"]}]}},
+        db_profile={"vertex_indexes": {"person": [{"properties": ["since"]}]}},
     ),
-    {"op": "add_vertex_indexes", "indexes": {"person": [{"fields": ["email"]}]}},
+    {"op": "add_vertex_indexes", "indexes": {"person": [{"properties": ["email"]}]}},
     {"op": "remove_vertex_properties", "removals": {"person": ["since"]}},
 )
 #: A type's parents set beside the removal of its old parent, which drops it
@@ -716,7 +716,7 @@ def aspect_kits(draw: Any, name: str, owns: str | None = None) -> GraphManifest:
     resource: dict[str, Any] = {
         "name": f"{name}_rows",
         "infer_edges": False,
-        "apply": [
+        "pipeline": [
             {
                 "vertex": v["name"],
                 "from": {p["name"]: p["name"] for p in v["properties"]},

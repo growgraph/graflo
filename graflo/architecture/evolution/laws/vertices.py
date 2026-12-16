@@ -484,7 +484,7 @@ def apply_remove_vertex_properties(
                 raise OpRefusal(
                     f"remove_vertex_properties cannot remove {plane} fields "
                     f"for vertex {vertex.name}: {overlap}",
-                    check="identity-field",
+                    check="identity-property",
                     subjects=tuple(
                         prop_subject(vertex.name, field) for field in overlap
                     ),

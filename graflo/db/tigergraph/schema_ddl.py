@@ -49,9 +49,9 @@ def vertex_index_job(
         index TigerGraph cannot hold: one with no field or several (secondary
         indexes take a single attribute).
     """
-    if len(index.fields) != 1:
+    if len(index.properties) != 1:
         return None
-    field_name = index.fields[0]
+    field_name = index.properties[0]
     index_name = index.name or f"{vertex_type}_{field_name}_index"
     job_name = f"add_{vertex_type}_{field_name}_index"
     alter = f"ALTER VERTEX {vertex_type} ADD INDEX {index_name} ON ({field_name})"

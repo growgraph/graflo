@@ -27,8 +27,8 @@ vertices:
     identity: [serial_number]
 ```
 
-A key may span several fields. A composite key is not a different mode: the
-database matches on all listed fields together.
+A key may span several properties. A composite key is not a different mode: the
+database matches on all listed properties together.
 
 ```yaml
 -   name: production_line
@@ -58,8 +58,8 @@ depending on whether the records should merge when they are ingested again.
 
 ### A hash of properties
 
-A combination of fields may identify a record without being a key you want to
-store and match on, for example a sensor and a timestamp. List those fields in
+A combination of properties may identify a record without being a key you want to
+store and match on, for example a sensor and a timestamp. List those properties in
 `hash_identity_properties`. When the records are
 [cast](../glossary.md#casting), GraFlo hashes their values (SHA-256) into a
 synthetic `id`, and the vertex upserts on `id`. The
@@ -68,10 +68,19 @@ not create duplicates.
 
 ```yaml
 -   name: reading
-    properties: [sensor_id, taken_at, value]
+    properties:
+    -   {name: sensor_id, type: STRING}
+    -   {name: taken_at, type: DATETIME}
+    -   value
     identity: [id]
     hash_identity_properties: [sensor_id, taken_at]
 ```
+
+Each hashed property declares its `type`, and a vertex where one does not is
+refused when it is loaded. The hash reads each value as its type, so `"7"` and
+`7` of an `INT` give one `id`, and so do `2024-03-05T10:00:00` and
+`2024-03-05T12:00:00+02:00` of a `DATETIME` (a value without a zone is UTC). A
+value that does not fit its type fails its record.
 
 The hash owns `id`: a record's own `id` is discarded at cast, whatever column
 or mapping it comes from. A vertex keyed by a hash that leaves `identity` out
@@ -81,11 +90,11 @@ that declares one.
 
 To store the hash under another name, put that name in `identity`
 (`identity: [reading_key]`). Which field each database keys on is listed in
-[The key field on each backend](backend_indexes.md#the-key-field-on-each-backend).
+[The key property on each backend](backend_indexes.md#the-key-property-on-each-backend).
 
-Only the listed fields enter the hash, and an empty string counts as no value:
+Only the listed properties enter the hash, and an empty or blank string counts as no value:
 `{sensor_id: "S1", taken_at: ""}` hashes like `{sensor_id: "S1"}`. A record whose
-listed fields are all empty gets no `id`, rather than the hash of
+listed properties are all empty gets no `id`, rather than the hash of
 `{sensor_id: null, taken_at: null}`;
 otherwise every such record would fold onto one vertex. A record with no
 identity is dropped after casting, and the count is logged. That is
@@ -96,18 +105,24 @@ identity is dropped after casting, and the count is logged. That is
 A [blank vertex](../glossary.md#blank-vertex) has no business identity of its
 own, such as a publication event that exists only to tie an analyst, a ticker
 and a recommendation together. Its key is derived from the record it is cast
-from: a digest of its type, its own fields, where it sits in the record, and
+from: a digest of its type, its own properties, where it sits in the record, and
 the keys of the record's other vertices. The same record cast again gives the
 same key, so loading the same data twice adds nothing. Two records with the
-same keyed vertices and the same blank fields give one vertex; editing a field
+same keyed vertices and the same blank properties give one vertex; editing a property
 the key covers gives a new one. A record that carries an `id` for it keeps
 that value.
 
 ```yaml
 -   name: mention
-    properties: [text]
+    properties:
+    -   name: text
+        type: STRING
     blank: true
 ```
+
+Each property the key reads declares a type, and its value enters the key as
+its text, as in a hash key; a property with no value is left out, so adding a
+property moves no existing key. The key is specified by GSTL §6.10.
 
 The key exists once the record is cast, so edges to a blank vertex are built
 with the record, like any other edge, and blank vertices load in bulk and into
@@ -297,14 +312,18 @@ Some operations declare a secondary identity themselves, and name it:
 ## Sources that fill different identifiers
 
 Two sources describe the same people. One knows their email, the other their
-phone number and country. No single field set keys every record. An
+phone number and country. No single property set keys every record. An
 [identity funnel](../glossary.md#identity-funnel) declares an ordered list of
-branches. For each record, the first branch whose required fields are all
+branches. For each record, the first branch whose required properties are all
 present and non-empty wins, and its values are hashed into `id`.
 
 ```yaml
 -   name: party
-    properties: [email, phone, country, name]
+    properties:
+    -   {name: email, type: STRING}
+    -   {name: phone, type: STRING}
+    -   {name: country, type: STRING}
+    -   name
     identity: [id]
     identity_funnel:
         branches:
@@ -315,7 +334,7 @@ present and non-empty wins, and its values are hashed into `id`.
 ```
 
 A funnel is the general form of `hash_identity_properties`: a funnel with one
-branch hashes the same fields. The branch id is part of the hash by default
+branch hashes the same properties. The branch id is part of the hash by default
 (`include_branch_id: true`), so two branches over equal values cannot produce
 the same key. A record that completes no branch has no identity and is
 dropped, as with a flat hash. GraFlo does not invent a key for it, because a
@@ -400,7 +419,7 @@ or `assigned` applies to a vertex. A funnel reports `hash`;
   either of them with `hash_identity_properties` or `identity_funnel`, or
   `hash_identity_properties` with `identity_funnel` is refused when it is
   loaded. Otherwise GraFlo would use one declaration and ignore the other.
-- The hashed fields, the funnel branches and their order all feed the hash.
+- The hashed properties, the funnel branches and their order all feed the hash.
   Changing any of them gives every stored vertex a different `id`. The schema
   migration planner reports this as `REKEY_VERTEX` at critical risk; see
   [migration and practices](../operations/migration_and_practices.md). To
@@ -431,7 +450,7 @@ found.identity  # {"serial_number": "SN-0042"} when identified
   declaration order. The first that matches exactly one vertex identifies it;
   failing that, several matches are `ambiguous` (`identities`) and none
   `unmatched`.
-- Otherwise the values are `incomplete`; `missing` lists the fields the nearest
+- Otherwise the values are `incomplete`; `missing` lists the properties the nearest
   primary key still needs.
 
 `guard` limits every read, and applies to a type only when the type declares

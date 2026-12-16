@@ -555,15 +555,17 @@ class FalkordbConnection(Connection):
             if db_vertex:
                 identity_properties = db_vertex.identity_properties(c)
                 if identity_properties:
-                    identity_idx = Index(fields=identity_properties, unique=True)
-                    seen = {tuple(ix.fields) for ix in index_list}
-                    if tuple(identity_idx.fields) not in seen:
+                    identity_idx = Index(properties=identity_properties, unique=True)
+                    seen = {tuple(ix.properties) for ix in index_list}
+                    if tuple(identity_idx.properties) not in seen:
                         index_list = [identity_idx, *index_list]
             label = db_vertex.vertex_dbname(c) if db_vertex else c
             identity = tuple(db_vertex.identity_properties(c)) if db_vertex else ()
             for index_obj in index_list:
                 self._add_index(
-                    label, index_obj, is_identity=tuple(index_obj.fields) == identity
+                    label,
+                    index_obj,
+                    is_identity=tuple(index_obj.properties) == identity,
                 )
 
     def define_edge_indexes(self, edges: list[Edge], schema: Schema | None = None):
@@ -622,7 +624,7 @@ class FalkordbConnection(Connection):
             is_identity: Whether *index* is the vertex identity
         """
         label = cypher_name(obj_name)
-        for field in index.fields:
+        for field in index.properties:
             prop = cypher_name(field)
             if is_vertex_index:
                 q = f"CREATE INDEX FOR (n:{label}) ON (n.{prop})"
@@ -636,7 +638,7 @@ class FalkordbConnection(Connection):
                     logger.debug(f"Index on {obj_name}.{field} already exists")
                 else:
                     logger.warning(f"Could not create index on {obj_name}.{field}: {e}")
-        if not (index.unique and index.fields):
+        if not (index.unique and index.properties):
             return
         if self.graph is None:
             raise RuntimeError("Connection is closed")
@@ -646,7 +648,7 @@ class FalkordbConnection(Connection):
             else self.graph.create_edge_unique_constraint
         )
         try:
-            create(obj_name, *index.fields)
+            create(obj_name, *index.properties)
         except Exception as e:
             if "already exists" in str(e).lower():
                 return
@@ -654,7 +656,7 @@ class FalkordbConnection(Connection):
                 raise
             logger.warning(
                 f"FalkorDB refused a uniqueness constraint on {obj_name}"
-                f"({', '.join(index.fields)}): {e}. The identity is not enforced as unique."
+                f"({', '.join(index.properties)}): {e}. The identity is not enforced as unique."
             )
 
     def _drop_unique_constraints(self, labels: set[str] | None) -> None:
@@ -954,7 +956,7 @@ class FalkordbConnection(Connection):
             if edge.owner_property is not None:
                 self._add_index(
                     edge.relation_name,
-                    Index(fields=[edge.owner_property]),
+                    Index(properties=[edge.owner_property]),
                     is_vertex_index=False,
                 )
 

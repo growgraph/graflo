@@ -27,7 +27,7 @@ def large_manifest():
         ("vertices", "dot", 20),
         ("relations", "dot", 30),
         ("relations", "sfdp", 40),
-        ("fields", "dot", 15),
+        (("properties", "dot", 15)),
         ("sources", "dot", 10),
     ],
 )

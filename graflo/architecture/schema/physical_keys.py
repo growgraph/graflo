@@ -94,7 +94,7 @@ class PhysicalKeys:
         names = self._vertex.get(vertex)
         if filters is None or not names:
             return filters
-        return parse_filter_expression(filters).rename_fields(names)
+        return parse_filter_expression(filters).rename_properties(names)
 
     # -- edges ------------------------------------------------------------
 
@@ -198,7 +198,7 @@ class PhysicalKeys:
                 f"Edge filter on {clash}: stored under different names on the "
                 "edges this walk follows; restrict edge_types to one relation"
             )
-        return expression.rename_fields(names)
+        return expression.rename_properties(names)
 
     def logical_container(
         self, gc: GraphContainer, edge_config: EdgeConfig
@@ -234,7 +234,7 @@ class PhysicalKeys:
 
 def _filter_fields(expression: FilterExpression) -> set[str]:
     if expression.kind == "leaf":
-        return {expression.field} if expression.field is not None else set()
+        return {expression.property} if expression.property is not None else set()
     return set().union(*(_filter_fields(dep) for dep in expression.deps))
 
 

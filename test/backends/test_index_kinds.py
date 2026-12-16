@@ -34,7 +34,9 @@ def _schema(kind: IndexType) -> Schema:
             edge_config=EdgeConfig(edges=[]),
         ),
         db_profile=DatabaseProfile(
-            vertex_indexes={"page": [Index(fields=["body"], type=kind, unique=False)]}
+            vertex_indexes={
+                "page": [Index(properties=["body"], type=kind, unique=False)]
+            }
         ),
     )
 
@@ -114,11 +116,11 @@ def _shaped(
     )
 
 
-_COMPOSITE = Index(fields=["name", "code"])
-_UNIQUE = Index(fields=["code"], unique=True)
-_EDGE_ONE = Index(fields=["role"])
-_EDGE_COMPOSITE = Index(fields=["role", "since"])
-_EDGE_UNIQUE = Index(fields=["role"], unique=True)
+_COMPOSITE = Index(properties=["name", "code"])
+_UNIQUE = Index(properties=["code"], unique=True)
+_EDGE_ONE = Index(properties=["role"])
+_EDGE_COMPOSITE = Index(properties=["role", "since"])
+_EDGE_UNIQUE = Index(properties=["role"], unique=True)
 
 #: (backend, declared index, on an edge, refused as) -- every shape a backend
 #: cannot build, named by the limit it runs into.
@@ -166,8 +168,8 @@ def test_every_shape_is_built_where_the_backend_can(
 def test_indexes_graflo_derives_are_never_refused(flavor: DBType) -> None:
     """The identity, a secondary identity and an edge identity, restated as indexes."""
     for schema in (
-        _shaped(vertex_index=Index(fields=["tenant", "id"], unique=True)),
-        _shaped(vertex_index=Index(fields=["name", "born"])),
-        _shaped(edge_index=Index(fields=["since", "role"])),
+        _shaped(vertex_index=Index(properties=["tenant", "id"], unique=True)),
+        _shaped(vertex_index=Index(properties=["name", "born"])),
+        _shaped(edge_index=Index(properties=["since", "role"])),
     ):
         assert_schema_supported(flavor, schema)

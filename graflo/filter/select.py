@@ -19,7 +19,7 @@ from graflo.architecture.base import ConfigBaseModel
 from graflo.filter.onto import (
     BoundParams,
     FilterExpression,
-    parse_filter_expression,
+    parse_record_filter,
     render_conjunct,
 )
 from graflo.onto import ExpressionFlavor
@@ -244,7 +244,7 @@ class SelectSpec(ConfigBaseModel):
         """
         if isinstance(v, (dict, list)):
             try:
-                parse_filter_expression(v)
+                parse_record_filter(v)
             except ValueError as e:
                 raise ValueError(f"where: {e}") from e
         return v
@@ -253,7 +253,7 @@ class SelectSpec(ConfigBaseModel):
         """The ``where`` clause as a filter expression, or ``None``."""
         if not self.where:
             return None
-        return parse_filter_expression(self.where)
+        return parse_record_filter(self.where)
 
     def effective_base_alias(self) -> str | None:
         """The alias the generated query gives the base table, or ``None``.

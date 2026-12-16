@@ -71,13 +71,13 @@ def _sample_manifest_payload() -> dict:
                         "source": "person",
                         "target": "company",
                         "relation": "works_at",
-                        "indexes": [{"fields": ["since", "weight"]}],
+                        "indexes": [{"properties": ["since", "weight"]}],
                     },
                     {
                         "source": "person",
                         "target": "company",
                         "relation": "employee_of",
-                        "indexes": [{"fields": ["since"]}],
+                        "indexes": [{"properties": ["since"]}],
                     },
                 ],
                 "default_property_values": {
@@ -259,7 +259,7 @@ def test_remove_edges_prunes_schema_ingestion_and_profile() -> None:
         (
             {
                 "name": "team",
-                "properties": ["email"],
+                "properties": [{"name": "email", "type": "STRING"}],
                 "hash_identity_properties": ["email"],
             },
             "hash identity",
@@ -267,7 +267,10 @@ def test_remove_edges_prunes_schema_ingestion_and_profile() -> None:
         (
             {
                 "name": "team",
-                "properties": ["email", "code"],
+                "properties": [
+                    {"name": "email", "type": "STRING"},
+                    {"name": "code", "type": "STRING"},
+                ],
                 "identity_funnel": {
                     "branches": [
                         {"id": "e", "properties": ["email"]},
@@ -424,7 +427,9 @@ def test_rename_and_remove_edge_properties_updates_schema_ingestion_and_profile(
     )
     assert [field.name for field in edge.properties] == ["started_at"]
     assert edge.identities == [["source", "target", "started_at"]]
-    assert out.graph_schema.db_profile.edge_specs[0].indexes[0].fields == ["started_at"]
+    assert out.graph_schema.db_profile.edge_specs[0].indexes[0].properties == [
+        "started_at"
+    ]
     assert out.ingestion_model is not None
     edge_step = out.ingestion_model.resources[0].pipeline[2]
     assert isinstance(edge_step, EdgeActorConfig)

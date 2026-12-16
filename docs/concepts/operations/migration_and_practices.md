@@ -70,7 +70,7 @@ Blocked: 0
 Runnable operations:
 - ADD_VERTEX vertex:work_order [LOW]
 - ADD_EDGE edge:('work_order', 'machine', 'services') [LOW]
-- ADD_VERTEX_FIELD vertex:machine:field:installed_at [LOW]
+- ADD_VERTEX_PROPERTY vertex:machine:property:installed_at [LOW]
 ```
 
 Changing the identity of `machine` from `serial` to `model` gives:
@@ -150,7 +150,7 @@ For the plan above the dry run prints:
   "applied": [
     "[arango] would apply ADD_VERTEX on vertex:work_order",
     "[arango] would apply ADD_EDGE edge:('work_order', 'machine', 'services')",
-    "[arango] would apply ADD_VERTEX_FIELD vertex:machine:field:installed_at"
+    "[arango] would apply ADD_VERTEX_PROPERTY vertex:machine:property:installed_at"
   ],
   "blocked": [],
   "dry_run": true,

@@ -22,13 +22,14 @@ from typing import Any
 
 from pydantic import Field as PydanticField
 from pydantic import (
+    SerializationInfo,
     SerializerFunctionWrapHandler,
     field_validator,
     model_serializer,
     model_validator,
 )
 
-from graflo.architecture.base import ConfigBaseModel
+from graflo.architecture.base import ConfigBaseModel, dumps_normal_form
 from graflo.architecture.refusal import RefusalKind, remedies_of
 
 
@@ -79,9 +80,11 @@ class AcceptEntry(ConfigBaseModel):
         return self
 
     @model_serializer(mode="wrap")
-    def _short_form_out(self, handler: SerializerFunctionWrapHandler) -> Any:
+    def _short_form_out(
+        self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
+    ) -> Any:
         """An entry with no subjects and no reason is written as its bare kind."""
-        if not self.subjects and self.reason is None:
+        if not self.subjects and self.reason is None and not dumps_normal_form(info):
             return self.kind
         return handler(self)
 
@@ -183,32 +186,6 @@ def refuse_removed_keys(data: Any, keys: Iterable[str], *, site: str) -> None:
         )
 
 
-def lift_removed_keys(payload: Mapping[str, Any]) -> dict[str, Any]:
-    """A recorded payload with its removed flags, ``allow`` and overrides as ``accept``.
-
-    Recorded documents are history and cannot be edited, so they are translated
-    rather than refused. A false flag is dropped; a true one becomes an entry.
-    """
-    out = dict(payload)
-    entries: list[Any] = list(out.pop("accept", None) or [])
-
-    def add(entry: Any) -> None:
-        if entry not in entries:
-            entries.append(entry)
-
-    for key, kind in REMOVED_FLAG_KINDS.items():
-        if out.pop(key, False):
-            add(kind)
-    for value in out.pop("allow", None) or []:
-        add(REMOVED_ALLOW_KINDS[value])
-    relations = list(out.pop("override_relation_semantics", None) or [])
-    if relations:
-        add({"kind": "semantics-conflict", "subjects": relations})
-    if entries:
-        out["accept"] = entries
-    return out
-
-
 __all__ = [
     "REMOVED_ALLOW_KINDS",
     "REMOVED_FLAG_KINDS",
@@ -217,7 +194,6 @@ __all__ = [
     "accepts",
     "check_acceptable",
     "forced",
-    "lift_removed_keys",
     "refuse_removed_keys",
     "removed_key_hint",
     "union_accepts",

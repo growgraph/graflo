@@ -127,7 +127,7 @@ class TransformActor(Actor):
 
     def finish_init(self, init_ctx: ActorInitContext) -> None:
         self.transforms = init_ctx.transforms
-        if self.call_use is None or self.t._foo is not None:
+        if self.call_use is None or self.t._function is not None:
             self._refresh_missing_key_guard(init_ctx)
             return
         if self._call_config is None:
@@ -154,10 +154,8 @@ class TransformActor(Actor):
     def _transform_label(self) -> str:
         if self.call_use:
             return self.call_use
-        if self.t.foo and self.t.module:
-            return f"{self.t.module}.{self.t.foo}"
-        if self.t.foo:
-            return self.t.foo
+        if self.t.function:
+            return self.t.function
         if self.t.name:
             return self.t.name
         return type(self.t).__name__

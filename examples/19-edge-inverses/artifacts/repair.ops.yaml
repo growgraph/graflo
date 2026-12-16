@@ -1,11 +1,11 @@
--   symmetric:
+-   op: declare_edge_inverses
+    symmetric:
     -   collaborates_with
-    op: declare_edge_inverses
--   additions:
+-   op: add_edge_properties
+    additions:
         employed_by:
-        -   since
-    op: add_edge_properties
--   steps:
+        -   name: since
+-   op: set_inverse_emission
+    steps:
         registry:
         -   step: 2
-    op: set_inverse_emission

@@ -77,8 +77,12 @@ MANIFEST_FIGURES: tuple[ManifestFigure, ...] = (
     ManifestFigure(
         "08-vertex-router-flat-rows", "manifest.yaml", "vertices", "schema.svg"
     ),
-    ManifestFigure("16-secondary-identities", "manifest.yaml", "fields", "fields.svg"),
-    ManifestFigure("17-identity-funnel", "manifest.yaml", "fields", "fields.svg"),
+    ManifestFigure(
+        "16-secondary-identities", "manifest.yaml", "properties", "properties.svg"
+    ),
+    ManifestFigure(
+        "17-identity-funnel", "manifest.yaml", "properties", "properties.svg"
+    ),
     ManifestFigure("19-edge-inverses", "manifest.yaml", "vertices", "schema.svg"),
 )
 
@@ -93,7 +97,9 @@ GUIDE_FIGURES: tuple[ManifestFigure, ...] = (
         "levels.svg",
         options={"group_by_inferred_level": True, "color_by_partition": True},
     ),
-    ManifestFigure("16-secondary-identities", "manifest.yaml", "fields", "fields.svg"),
+    ManifestFigure(
+        "16-secondary-identities", "manifest.yaml", "properties", "properties.svg"
+    ),
     ManifestFigure(
         "16-secondary-identities", "manifest.yaml", "sources", "sources.svg"
     ),

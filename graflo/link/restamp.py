@@ -180,7 +180,7 @@ class _Reader:
             storage,
             filters=FilterExpression(
                 kind="leaf",
-                field=stored_id,
+                property=stored_id,
                 cmp_operator=ComparisonOperator.IN,
                 value=list(rids),
             ),

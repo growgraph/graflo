@@ -18,7 +18,7 @@ from graflo.architecture.contract.bindings import APIConnector
 from graflo.architecture.contract.bindings.connectors import TemplateValue
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import (
-    EdgeSelector,
+    EdgeRef,
     ManifestOp,
     ProjectManifestOp,
     RemoveEdgesOp,
@@ -157,9 +157,9 @@ def _apply(manifest: GraphManifest, op: ManifestOp) -> GraphManifest:
     return apply_evolution(manifest, [op], bump_version=False)
 
 
-AUTHORED = EdgeSelector(source="person", target="paper", relation="authored")
-WORKS_AT = EdgeSelector(source="person", target="company", relation="works_at")
-KNOWS = EdgeSelector(source="person", target="person", relation="knows")
+AUTHORED = EdgeRef(source="person", target="paper", relation="authored")
+WORKS_AT = EdgeRef(source="person", target="company", relation="works_at")
+KNOWS = EdgeRef(source="person", target="person", relation="knows")
 
 #: Every removal that takes ``authored`` and keeps ``person``.
 TAKES_AUTHORED: dict[str, ManifestOp] = {

@@ -107,7 +107,7 @@ def test_a_version_schema_holds_no_index_a_flavor_generated(tmp_path: Path) -> N
     schema = load_schema(TablesStore(store), version, DBType.ARANGO)
     resolved = schema.resolve_db_aware(DBType.ARANGO).db_profile
     indexes = [
-        index.fields
+        index.properties
         for spec in resolved.edge_specs
         for index in spec.indexes
         if index.unique
@@ -123,7 +123,7 @@ def test_a_schema_that_stores_the_same_tables_differently_is_accepted(
     version = emit_version(store, tmp_path / "emit")
     config = copy.deepcopy(MANIFEST)
     config["schema"]["db_profile"] = {
-        "vertex_indexes": {"Person": [{"fields": ["name"]}]}
+        "vertex_indexes": {"Person": [{"properties": ["name"]}]}
     }
     conf = GraphTablesConfig(root=tmp_path / "db")
     GraphEngine().tables(store).load(
@@ -159,7 +159,7 @@ def test_a_profile_change_needs_no_rebuild_to_emit(tmp_path: Path) -> None:
     first = emit_version(store, tmp_path / "emit1")
     config = copy.deepcopy(MANIFEST)
     config["schema"]["db_profile"] = {
-        "vertex_indexes": {"Person": [{"fields": ["name"]}]}
+        "vertex_indexes": {"Person": [{"properties": ["name"]}]}
     }
     params = IngestionParams(mode="bulk", staging_dir=tmp_path / "emit2", batch_size=2)
     registry = DataSourceRegistry()

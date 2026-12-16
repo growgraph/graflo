@@ -48,8 +48,7 @@ def _manifest(*, with_ingestion: bool = True) -> GraphManifest:
 _INLINE_STEP = {
     "transform": {
         "call": {
-            "module": "graflo.util.transform",
-            "foo": "tagged_key",
+            "function": "tagged_key",
             "params": {"tag": "a"},
             "input": ["party_id"],
             "output": ["own_ref"],
@@ -71,9 +70,7 @@ class TestOpModel:
         with pytest.raises((ValueError, TypeError)):
             AddResourceTransformsOp(
                 additions={"crm": [_INLINE_STEP]},
-                transforms=[
-                    ProtoTransform(module="graflo.util.transform", foo="tagged_key")
-                ],
+                transforms=[ProtoTransform(function="tagged_key")],
             )
 
     def test_codec_round_trip(self) -> None:
@@ -102,8 +99,7 @@ class TestApply:
     def test_registry_use_resolution(self) -> None:
         proto = ProtoTransform(
             name="tag_local",
-            module="graflo.util.transform",
-            foo="tagged_key",
+            function="tagged_key",
             params={"tag": "a"},
             input=("party_id",),
             output=("own_ref",),
@@ -145,8 +141,7 @@ class TestApply:
     def test_registry_collision_identical_dedupes_divergent_raises(self) -> None:
         proto = ProtoTransform(
             name="tag_local",
-            module="graflo.util.transform",
-            foo="tagged_key",
+            function="tagged_key",
             params={"tag": "a"},
             input=("party_id",),
             output=("own_ref",),
@@ -192,8 +187,7 @@ class TestApply:
         step = {
             "transform": {
                 "call": {
-                    "module": "graflo.util.no_such_module",
-                    "foo": "nope",
+                    "function": "python:graflo.util.no_such_module.nope",
                     "input": ["party_id"],
                     "output": ["own_ref"],
                 }

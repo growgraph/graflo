@@ -8,7 +8,7 @@ Universal types (PropertyType enum) are defined in graflo.architecture.vertex.
 This module provides TigerGraph-specific mappings and aliases.
 """
 
-from graflo.architecture.schema.vertex import SCALAR_FIELD_TYPE_VALUES, PropertyType
+from graflo.architecture.schema.vertex import SCALAR_PROPERTY_TYPE_VALUES, PropertyType
 
 # Type aliases for TigerGraph
 # Maps common type name variants to standard PropertyType values
@@ -22,7 +22,7 @@ TIGERGRAPH_TYPE_ALIASES: dict[str, str] = {
 }
 
 # Bare scalar TigerGraph types (LIST is compositional: LIST<item>, not a bare type)
-VALID_TIGERGRAPH_TYPES: set[str] = set(SCALAR_FIELD_TYPE_VALUES)
+VALID_TIGERGRAPH_TYPES: set[str] = set(SCALAR_PROPERTY_TYPE_VALUES)
 
 
 def property_type_from_gsql(declared: str | None) -> PropertyType | None:

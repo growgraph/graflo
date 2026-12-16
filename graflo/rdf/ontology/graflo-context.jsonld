@@ -313,7 +313,6 @@
         },
         "stepPayload": "gf:stepPayload",
         "actorType": "gf:actorType",
-        "transformModule": "gf:transformModule",
         "transformFunction": "gf:transformFunction",
         "transformInput": "gf:transformInput",
         "transformOutput": "gf:transformOutput",

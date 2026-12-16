@@ -11,11 +11,14 @@ from __future__ import annotations
 import math
 import re
 from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 from typing import Any, Literal, TypeAlias
+
+import rfc8785
 
 from graflo.architecture.onto_sample import ISO_DATETIME_PATTERN
 from graflo.architecture.schema.identity_uuid import validate_uuid_value
-from graflo.architecture.schema.vertex import Property, PropertyType
+from graflo.architecture.schema.vertex import INT_RANGE, Property, PropertyType
 
 CoercionKind: TypeAlias = Literal["type", "unit_mismatch", "list_item", "empty"]
 
@@ -23,8 +26,8 @@ _INT_TYPES = frozenset({PropertyType.INT, PropertyType.UINT})
 _FLOAT_TYPES = frozenset({PropertyType.FLOAT, PropertyType.DOUBLE})
 _NUMERIC_TYPES = _INT_TYPES | _FLOAT_TYPES
 
-_INT_TEXT = re.compile(r"^[+-]?\d+$")
-_NUMBER = r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?"
+# ASCII digits only (GSTL §6.9): ``\d`` would also read other scripts' digits.
+_NUMBER = r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
 _FLOAT_TEXT = re.compile(rf"^{_NUMBER}$")
 # A number followed by a unit token that starts with a letter or a unit sign,
 # so ``1,000`` and ``1_000`` are malformed numbers rather than units.
@@ -34,6 +37,8 @@ _NUMBER_WITH_UNIT = re.compile(
 
 _TRUE_TEXT = frozenset({"true", "yes", "1"})
 _FALSE_TEXT = frozenset({"false", "no", "0"})
+#: Decimal digits of the greatest integer of :data:`INT_RANGE`; longer text is read through ``Decimal``.
+_INT_DIGITS = 20
 
 
 class CoercionError(ValueError):
@@ -67,12 +72,13 @@ class CoercionError(ValueError):
 def coerce_value(value: Any, field: Property) -> Any:
     """Return *value* as the Python value *field* declares.
 
-    - ``INT`` / ``UINT``: an ``int``; integral floats and digit strings are
-      accepted, ``bool`` and grouped digits (``1,000``) are not. ``UINT``
-      refuses negatives.
+    - ``INT`` / ``UINT``: an ``int`` within :data:`INT_RANGE`; integral floats
+      and number text that denotes an integer exactly (``7``, ``7.0``,
+      ``1e3``) are accepted, ``bool`` and grouped digits (``1,000``) are not.
     - ``FLOAT`` / ``DOUBLE``: a finite ``float``.
     - ``BOOL``: a ``bool``; ``true/false/yes/no/1/0`` in any case.
-    - ``STRING``: a stripped ``str``; numbers are stringified.
+    - ``STRING``: a stripped ``str``; a number becomes its RFC 8785 text
+      (``7.0`` -> ``"7"``).
     - ``DATETIME``: an ISO 8601 **string**, not a ``datetime``. A space
       separator becomes ``T`` and ``z`` becomes ``Z``. A partial date
       (``YYYY``, ``YYYY-MM``) is refused, as the store refuses it.
@@ -167,8 +173,13 @@ def _coerce_scalar(value: Any, ftype: PropertyType, unit: str | None, name: str)
     )
 
 
+def _is_digits(text: str) -> bool:
+    """Whether *text* is unsigned digits short enough to read as they are."""
+    return len(text) <= _INT_DIGITS and text.isascii() and text.isdigit()
+
+
 def _strip_unit(text: str, unit: str | None, name: str) -> str:
-    if _FLOAT_TEXT.match(text):
+    if _is_digits(text) or _FLOAT_TEXT.match(text):
         return text
     match = _NUMBER_WITH_UNIT.match(text)
     if match is None:
@@ -186,8 +197,11 @@ def _strip_unit(text: str, unit: str | None, name: str) -> str:
 
 
 def _type_error(name: str, ftype: PropertyType, value: Any) -> CoercionError:
+    # Python refuses to write out an integer of thousands of digits.
+    large = isinstance(value, int) and value.bit_length() > 1024
+    shown = f"an integer of {value.bit_length()} bits" if large else repr(value)
     return CoercionError(
-        f"{name}: {value!r} is not a valid {ftype.value}",
+        f"{name}: {shown} is not a valid {ftype.value}",
         field=name,
         value=value,
         kind="type",
@@ -205,25 +219,41 @@ def _coerce_int(value: Any, ftype: PropertyType, name: str) -> int:
             raise _type_error(name, ftype, value)
         result = int(value)
     elif isinstance(value, str):
-        text = value.strip()
-        if _INT_TEXT.match(text):
-            result = int(text)
-        elif _FLOAT_TEXT.match(text) and float(text).is_integer():
-            result = int(float(text))
-        else:
-            raise _type_error(name, ftype, value)
+        result = _integer_text(value.strip(), ftype, name, value)
     else:
         raise _type_error(name, ftype, value)
-    if ftype == PropertyType.UINT and result < 0:
+    least, greatest = INT_RANGE[ftype]
+    if not least <= result <= greatest:
         raise _type_error(name, ftype, value)
     return result
+
+
+def _integer_text(text: str, ftype: PropertyType, name: str, value: Any) -> int:
+    """The integer *text* denotes exactly, read as a decimal, never through a float."""
+    if _is_digits(text):
+        return int(text)
+    if not _FLOAT_TEXT.match(text):
+        raise _type_error(name, ftype, value)
+    try:
+        number = Decimal(text)
+    except InvalidOperation:
+        raise _type_error(name, ftype, value) from None
+    # The size first: ``int`` of a large exponent would write out every digit.
+    if number and (
+        number.adjusted() >= _INT_DIGITS or number != number.to_integral_value()
+    ):
+        raise _type_error(name, ftype, value)
+    return int(number)
 
 
 def _coerce_float(value: Any, ftype: PropertyType, name: str) -> float:
     if isinstance(value, bool):
         raise _type_error(name, ftype, value)
     if isinstance(value, (int, float)):
-        result = float(value)
+        try:
+            result = float(value)
+        except OverflowError:
+            raise _type_error(name, ftype, value) from None
     elif isinstance(value, str) and _FLOAT_TEXT.match(value.strip()):
         result = float(value.strip())
     else:
@@ -251,11 +281,33 @@ def _coerce_string(value: Any, name: str) -> str:
     if isinstance(value, str):
         return value.strip()
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return str(value)
+        try:
+            return scalar_text(value)
+        except ValueError:
+            raise _type_error(name, PropertyType.STRING, value) from None
     raise _type_error(name, PropertyType.STRING, value)
 
 
-_DATE = re.compile(r"(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?")
+def scalar_text(value: str | float) -> str:
+    """The text of a string, boolean or number (GSTL §6.9): a string as it is,
+    ``true`` or ``false``, an integer in decimal digits, any other number as RFC
+    8785 renders it (``7.0`` -> ``"7"``, ``1e21`` -> ``"1e+21"``).
+
+    Raises:
+        ValueError: *value* is not finite, or an integer too large to write out.
+    """
+    if isinstance(value, str):
+        return value
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if not math.isfinite(value):
+        raise ValueError(f"{value!r} is not a finite number")
+    return rfc8785.dumps(value).decode("ascii")
+
+
+_DATE = re.compile(r"([0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2}))?)?")
 
 
 def _coerce_date(value: Any, name: str) -> str:

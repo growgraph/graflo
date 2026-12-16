@@ -140,7 +140,7 @@ SHARED: dict[str, Any] = {
         "resources": [
             {
                 "name": "people",
-                "apply": [
+                "pipeline": [
                     {"vertex": "Person", "from": {"pid": "pid", "name": "name"}},
                     {"vertex": "City", "from": {"cid": "cid"}},
                     {"edge": {"from": "Person", "to": "City", "relation": "lives_in",
@@ -149,7 +149,7 @@ SHARED: dict[str, Any] = {
             },
             {
                 "name": "robots",
-                "apply": [
+                "pipeline": [
                     {"vertex": "Robot", "from": {"rid": "rid", "model": "model"}},
                     {"vertex": "City", "from": {"cid": "cid"}},
                     {"edge": {"from": "Robot", "to": "City", "relation": "lives_in",

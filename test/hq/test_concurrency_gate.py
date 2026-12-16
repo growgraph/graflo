@@ -67,7 +67,10 @@ class TestRealRuntimeSurface:
     """Pin the ResourceRuntime attribute names the gate relies on."""
 
     def _manifest(self, *, blank: bool) -> GraphManifest:
-        person: dict = {"name": "person", "properties": [{"name": "pid"}]}
+        person: dict = {
+            "name": "person",
+            "properties": [{"name": "pid", "type": "STRING"}],
+        }
         if blank:
             person["blank"] = True
         else:
@@ -85,7 +88,7 @@ class TestRealRuntimeSurface:
                     "resources": [
                         {
                             "name": "r",
-                            "apply": [{"vertex": "person", "from": {"pid": "pid"}}],
+                            "pipeline": [{"vertex": "person", "from": {"pid": "pid"}}],
                         }
                     ],
                     "transforms": [],
@@ -133,7 +136,7 @@ class TestRealRuntimeSurface:
                     "resources": [
                         {
                             "name": "r",
-                            "apply": [
+                            "pipeline": [
                                 {"vertex": "person", "from": {"pid": "pid"}},
                                 {"vertex": "org", "find": "by_name"},
                             ],

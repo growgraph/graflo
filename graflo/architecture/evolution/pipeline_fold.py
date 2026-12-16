@@ -59,8 +59,13 @@ def revised(model: M, **changes: Any) -> M:
     }
     if not changes:
         return model
-    values = {name: getattr(model, name) for name in type(model).model_fields}
-    values.update(changes)
+    fields = type(model).model_fields
+    # Keyed by input name: a field whose name is not its written one
+    # (`from_doc`, written `from`) is refused under its name.
+    values = {fields[name].alias or name: getattr(model, name) for name in fields}
+    values.update(
+        {fields[name].alias or name: value for name, value in changes.items()}
+    )
     return type(model).model_validate(values)
 
 

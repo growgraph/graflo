@@ -73,13 +73,13 @@ MANIFEST: dict[str, Any] = {
                         "vertex": NODE,
                         "role": "a",
                         "from": {"id": "src"},
-                        "keep_fields": ["id"],
+                        "keep_properties": ["id"],
                     },
                     {
                         "vertex": NODE,
                         "role": "b",
                         "from": {"id": "dst"},
-                        "keep_fields": ["id"],
+                        "keep_properties": ["id"],
                     },
                     {
                         "edge": {

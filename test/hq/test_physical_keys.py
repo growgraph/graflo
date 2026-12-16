@@ -208,7 +208,7 @@ def test_extra_weights_project_fields_and_map_like_the_pipeline():
     from graflo.architecture.graph_types import Weight
     from graflo.hq.db_writer import _weight_properties, _weight_source_fields
 
-    weight = Weight(name="route", fields=["name"], map={"from": "origin"})
+    weight = Weight(name="route", properties=["name"], map={"from": "origin"})
     doc = {"name": "first", "from": "A", "other": 1}
 
     assert _weight_source_fields(weight) == ["name", "from"]
@@ -284,14 +284,14 @@ def test_graph_neighbors_speaks_logical_names_on_both_sides():
         "route",
         {"from": "A"},
         filters=FilterExpression(
-            kind="leaf", field="type", cmp_operator="==", value="bus"
+            kind="leaf", property="type", cmp_operator="==", value="bus"
         ),
         schema=_schema_with_inverse(),
     )
 
     (call,) = reader.calls
     assert call["key"] == {"from_attr": "A"}
-    assert call["filters"].field == "type_attr"
+    assert call["filters"].property == "type_attr"
     assert call["schema"].core_schema.vertex_config["route"].identity == ["from_attr"]
     assert reached.vertices["route"] == [{"from": "A", "name": "first"}]
     assert reached.edges[("route", "stop", "serves")][0]["type"] == "bus"

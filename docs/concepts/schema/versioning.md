@@ -37,11 +37,19 @@ manifest_hash(a) == manifest_hash(b)  # same graph, however each was reached
 ```
 
 The hash covers the schema, the ingestion model and the bindings. It leaves out
-the manifest's name, version and provenance. `to_minimal_canonical_dict()`
-already ignores defaults, `None` values, aliases and key order. What it keeps is
-list order, and most lists in a manifest are sets written in some order, so two
-identical schemas authored in different orders, or one authored and one
-replayed, would hash differently. `canonical_payload` adds that normalization.
+the manifest's name, version and provenance. `canonical_payload` computes the
+canonical form the hash is taken over (GSTL specification §6):
+
+- the normal form: every authoring shorthand expanded, so a pipeline step is
+  `{"type": "edge", "source": …, "target": …}` however it was written;
+- a member equal to its constant default is left out. `null` is a value like
+  any other, and a required member, a computed one and a discriminator (`op`,
+  `type`, `mode`) are always kept;
+- every array whose order carries no meaning is sorted (below);
+- the bytes are RFC 8785 (JCS) JSON, hashed with SHA-256 together with
+  `CANON_VERSION`.
+
+A manifest holding `NaN` or an infinity is refused when it is read.
 
 ### Sorted or preserved
 
@@ -61,17 +69,20 @@ preserved, and every sorted field states why its order does not matter.
 | | `Vertex.identity`: a database addresses an endpoint through the first key field |
 | index sets, edge specs | the columns of a compound index |
 | semantic `exact_match` / `synonyms` | identity funnel branches (the first branch that fires wins) |
-| selector and membership sets, weight `fields` | transform arguments, join and projection order, filter operands |
-| identity digest inputs: `hash_identity_properties`, a branch's `fields` and `when_all_present` (the digest hashes a JSON object with sorted keys) | |
+| selector and membership sets, weight `properties` | transform arguments, join and projection order, filter operands |
+| identity digest inputs: `hash_identity_properties`, a branch's `properties` and `when_all_present` (the digest hashes a JSON object with sorted keys) | |
 
-Sorting uses each element's canonical JSON rendering rather than a key per
-field, so it works for mixed element types, needs no tie-break rule, and cannot
-depend on the input order. Only the hash sees the sorted order; authored YAML
-keeps its own order.
+Sorting orders the elements by the UTF-8 bytes of their canonical rendering,
+so it works for mixed element types, needs no tie-break rule, and cannot depend
+on the input order. Only the hash sees the sorted order; authored YAML keeps its
+own order.
 
 A list field that is not classified raises `UnclassifiedListField` rather than
-being guessed. `CANON_VERSION` is part of the hashed bytes, so a change to these
-rules produces different hashes instead of reading old hashes under new rules.
+being guessed. The defaults and the list order are Appendices A and B of the
+specification, and a test checks the code against them. `CANON_VERSION`
+(`gstl/canon@1`) is part of the hashed bytes and changes only with the
+specification, so new rules produce new hashes instead of reading old hashes
+under new rules.
 
 ## Language version
 
@@ -97,7 +108,7 @@ describes itself:
 metadata:
     provenance:
         content_hash: "…64 hex…"
-        canon: graflo/canon@9
+        canon: gstl/canon@1
         parents: [a3f9c21e4b70, 9e11d02c55aa]
         commit: c4d1e9a2b3f0
         recipe: "…"
@@ -134,13 +145,17 @@ applies the ops rather than trusting them, so both hashes describe a change
 that actually happened, and it refuses a change set that leaves the manifest
 unchanged, since such a commit would record nothing.
 
-A commit id is derived from the ops and the order of the parents, so recording
-the same change set again yields the same id rather than a duplicate under a new
-name. `graflo rehash` recomputes every id when an op's serialization changes.
-A release that bumps `CANON_VERSION` moves every tree instead; `graflo rehash
---base <manifest>` replays each lineage from its base and records the new trees,
-keeping every id (`rehash_trees` in Python). A history with several roots takes
-one `--base ROOT=PATH` per root.
+A commit id is the first 12 hex digits of the hash of its tree, and of its
+base tree, ops (each in canonical form), parents in order and scope where it has
+them (`compute_commit_id`). Recording the same change again yields the same id
+rather than a duplicate under a new name, and a root that names a tree is told
+apart from another root of the same tree by its `scope`.
+
+A release that changes `CANON_VERSION` or an op's canonical form moves trees and
+ids. `graflo rehash` recomputes every id; `graflo rehash --base <manifest>`
+first replays each lineage from its base to record the new trees
+(`rehash_trees` in Python). A history with several roots takes one
+`--base ROOT=PATH` per root.
 
 ### Forks are recorded
 
@@ -184,7 +199,7 @@ reason. Checking out the parent commit is always exact.
 | add and remove: vertices, edges, vertex and edge properties, indexes | `merge_vertices`, `merge_edges` |
 | rename: vertices, relations, resources, properties; `canonicalize` that only renames | `change_property_types`, `canonicalize` that merges |
 | `set_edge_directed`, `retarget_edges`, `add_inverse_edges`, `set_native_inverses`, `set_inverse_emission`; `declare_edge_inverses` and `retract_edge_inverses` | `sanitize`, `project_manifest` |
-| `replace_identity` (with `retire: keep`), secondary identities, `replace_edge_identities` | `add_resource_transforms`, `ensure_extracted_fields`, `merge_manifests` |
+| `replace_identity` (with `retire: keep`), secondary identities, `replace_edge_identities` | `add_resource_transforms`, `ensure_extracted_properties`, `merge_manifests` |
 | add, remove and replace resources; `set_bindings`, `set_db_profile`; grounding, superclasses, superproperties and descriptions | |
 
 Whether an op can be undone depends on the op and on the manifest it met.

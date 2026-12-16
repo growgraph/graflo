@@ -83,11 +83,11 @@ class TestSecondaryIdentityNames:
 
 
 def test_filters_are_deduplicated_like_every_other_list() -> None:
-    same = {"kind": "leaf", "field": "email", "cmp_operator": "!=", "value": [""]}
+    same = {"kind": "leaf", "property": "email", "cmp_operator": "!=", "value": [""]}
     a = _vertex("a", filters=[same])
-    b = _vertex("b", filters=[same, {**same, "field": "phone"}])
+    b = _vertex("b", filters=[same, {**same, "property": "phone"}])
     merged = merge_vertex_models([a, b], "ab")
-    assert [f.field for f in merged.filters] == ["email", "phone"]
+    assert [f.property for f in merged.filters] == ["email", "phone"]
 
 
 class TestMergeEdgePair:

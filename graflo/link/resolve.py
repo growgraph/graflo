@@ -239,7 +239,7 @@ def resolve_records(
         ValueError: A record names an unknown vertex type.
     """
     batch = _Batch(schema, graphs, owned)
-    guarded_fields = guard.fields() if guard is not None else set()
+    guarded_fields = guard.property_names() if guard is not None else set()
     guarded = db is not None and guard is not None
     if guarded:
         db.check_guard_coverage(schema, guard)
@@ -474,7 +474,7 @@ def _mark_link_only(
     for vertex_type, keys in by_type.items():
         allowed = writable.get(vertex_type)
         names = {f.name for f in batch.vertex_config[vertex_type].properties}
-        if allowed is None or not allowed.fields() <= names:
+        if allowed is None or not allowed.property_names() <= names:
             continue
         found.update(batch.identify(keys, db=db, guard=conjoin(guard, allowed)))
     frozen: set[tuple[str, tuple]] = set()

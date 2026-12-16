@@ -54,7 +54,7 @@ CHILD_MANIFEST: dict[str, Any] = {
             {
                 "name": "records",
                 "infer_edges": False,
-                "apply": [
+                "pipeline": [
                     {"vertex": "Record", "from": {"rid": "rid", "text": "text"}},
                     {
                         "descend": {

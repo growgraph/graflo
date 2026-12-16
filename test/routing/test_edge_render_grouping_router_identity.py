@@ -62,7 +62,7 @@ def test_dynamic_edge_skips_blank_string_identity() -> None:
         {
             "type": "edge",
             "from": "node",
-            "target_type_field": "t",
+            "target_role": "t",
             "relation": "child_of",
         }
     )

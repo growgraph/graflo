@@ -672,16 +672,17 @@ def _rehash_bases(history: History, specs: tuple[str, ...]) -> dict[str, GraphMa
 )
 @click.option("--dry", is_flag=True, default=False, help="Report without rewriting.")
 def rehash_cmd(store: Path, base_specs: tuple[str, ...], dry: bool) -> None:
-    """Recompute commit ids, and with ``--base`` trees, under this release.
+    """Bring a stored history to this release: payloads, ids and, with ``--base``, trees.
 
-    A commit id is derived from its ops as serialized, so a release that renames
-    an op field changes the id of every commit carrying that op -- and, through
-    the parent chain, of every commit after it. A ``CANON_VERSION`` bump moves
-    every tree instead; recomputing trees needs the base each root starts from,
-    and keeps every id. Trees are rehashed first, then ids, and the store is
+    A commit id covers its base, ops, parents, scope and tree, so a release that
+    renames an op field or bumps ``CANON_VERSION`` changes ids -- and, through
+    the parent chain, every id after them. Recomputing trees needs the base each
+    root starts from. Commits recorded by an earlier release are translated to
+    the current vocabulary on read, the only read that does so. Trees are
+    rehashed first, then every id, naming roots included, and the store is
     rewritten once.
     """
-    history = FileCommitStore(store).load()
+    history, translated = FileCommitStore(store).load_recorded()
     moved_trees = 0
     if base_specs:
         rehashed, skipped = rehash_trees(history, _rehash_bases(history, base_specs))
@@ -701,16 +702,32 @@ def rehash_cmd(store: Path, base_specs: tuple[str, ...], dry: bool) -> None:
     rebuilt: list[Commit] = []
     for commit in history.topological():
         parents = [mapping.get(parent, parent) for parent in commit.parents]
-        new_id = (
-            compute_commit_id(list(commit.ops), parents) if commit.ops else commit.id
+        new_id = compute_commit_id(
+            tree=commit.tree,
+            ops=list(commit.ops),
+            parents=parents,
+            base=commit.tree_before,
+            scope=commit.scope,
         )
         mapping[commit.id] = new_id
         rebuilt.append(commit.model_copy(update={"id": new_id, "parents": parents}))
 
+    merged: dict[str, list[str]] = {}
+    for old, new in mapping.items():
+        merged.setdefault(new, []).append(old)
+    collisions = sorted(olds for olds in merged.values() if len(olds) > 1)
+    if collisions:
+        raise click.ClickException(
+            "these commits would share one id, so the store is left as it is: "
+            + "; ".join(", ".join(olds) for olds in collisions)
+            + ". Roots naming the same tree need a scope recorded on each."
+        )
     changed = {old: new for old, new in mapping.items() if old != new}
     for old, new in changed.items():
         click.echo(f"{old} -> {new}")
-    if not changed and not moved_trees:
+    if translated:
+        click.echo(f"{translated} commit(s) recorded by an earlier release translated")
+    if not changed and not moved_trees and not translated:
         click.echo(f"every commit is current ({len(history.commits)} commit(s))")
         return
     summary = f"{len(changed)} commit id(s) and {moved_trees} tree(s)"

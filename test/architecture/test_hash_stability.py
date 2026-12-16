@@ -1,45 +1,46 @@
 """Persisted content hashes must not drift.
 
 Commit ids, root ids, merge- and lift-recipe addresses and connector ids are
-written to disk and compared across runs, so the canonical JSON they hash
-(sorted keys, compact separators, ASCII-escaped) and the digest must stay
-byte-identical.
-These values were computed before the hashing moved to ``suthing.stable_hash``;
-a failure here means stored ids would no longer match.
+written to disk and compared across runs. Content hashes and commit ids are
+SHA-256 over RFC 8785 bytes under ``gstl/canon@1`` (spec §6.4, §7.2); a
+failure here means stored ids would no longer match.
 """
 
 from __future__ import annotations
 
 from graflo.architecture.contract.bindings.connectors import FileConnector
-from graflo.architecture.evolution import hashing
 from graflo.architecture.evolution.aspects.recipe import LiftRecipe
-from graflo.architecture.evolution.commit import (
-    compute_commit_id,
-    compute_root_commit_id,
-)
+from graflo.architecture.evolution.canonicalize import canonical_bytes
+from graflo.architecture.evolution.commit import compute_commit_id
 from graflo.architecture.evolution.hashing import stable_hash
 from graflo.architecture.evolution.merge3 import MergeRecipe
 from graflo.architecture.evolution.ops import AddVertexPropertiesOp
 
 
-def test_canonical_stable_hash_is_unchanged(monkeypatch):
-    # The canon version is part of the hashed bytes and moves by design; pin it
-    # so this checks the rendering and the digest only.
-    monkeypatch.setattr(hashing, "CANON_VERSION", "graflo/canon@3")
+def test_the_canonical_rendering_is_rfc8785():
+    """Sorted keys, no whitespace, raw UTF-8, ECMAScript number form."""
+    assert (
+        canonical_bytes({"b": [1, "é", 1.0, 1e21], "a": None})
+        == b'{"a":null,"b":[1,"\xc3\xa9",1,1e+21]}'
+    )
+
+
+def test_canonical_stable_hash_is_unchanged():
     assert (
         stable_hash({"b": [1, "é"], "a": None})
-        == "8beaee9397badc3e31e198eb78acf82f2f272009deecfdf242a6502795760760"
+        == "142f5fdb117ff4097772c11353ab45c1a635c83f25380e0a8b7aad1a2c21b142"
     )
 
 
 def test_commit_id_is_unchanged():
     op = AddVertexPropertiesOp(additions={"a": ["y"]})
-    assert compute_commit_id([op], ["p1"]) == "1e4b4950be6e"
+    commit_id = compute_commit_id(tree="t2", ops=[op], parents=["p1"], base="t1")
+    assert commit_id == "c877babc4b05"
 
 
 def test_root_commit_id_is_unchanged():
-    assert compute_root_commit_id("abc", "scope-1") == "21e26bfaaade"
-    assert compute_root_commit_id("abc") == "b4a4cf23ae96"
+    assert compute_commit_id(tree="abc", scope="scope-1") == "87de425f02a6"
+    assert compute_commit_id(tree="abc") == "c38d7e292c8f"
 
 
 def test_connector_hash_is_unchanged():

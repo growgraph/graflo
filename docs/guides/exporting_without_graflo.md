@@ -20,14 +20,17 @@ see [Writing a short schema](short_schema.md).
 
 ```bash
 graflo json-schema -o gstl.schema.json
+graflo json-schema --normal -o gstl.schema-normal.json
 ```
 
-The schema (JSON Schema draft 2020-12, `$id`
-`https://ontology.growgraph.dev/gstl/1.0/schema.json`) describes a manifest as
-GraFlo writes it, with pipeline steps in their short form (`{edge: {...}}`). Any
-JSON Schema validator can use it. It checks shape only: whether an identity
-field exists, or an edge's endpoints are declared, is checked by
-`GraphManifest.finish_init()`.
+Both schemas are JSON Schema draft 2020-12 and carry the same definitions, named
+as in the GSTL specification. The first (`$id`
+`https://ontology.growgraph.dev/gstl/1.0/schema.json`) accepts a manifest as
+people write it, short forms included (`{edge: {...}}`). The second (`$id`
+`https://ontology.growgraph.dev/gstl/1.0/schema-normal.json`) accepts only the
+normal form: every step typed, no short spelling. Any JSON Schema validator can
+use them. They check shape only: whether an identity property exists, or an
+edge's endpoints are declared, is checked by `GraphManifest.finish_init()`.
 
 ### 2. Write the schema as OWL and SHACL
 

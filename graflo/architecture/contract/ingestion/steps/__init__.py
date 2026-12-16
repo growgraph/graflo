@@ -14,7 +14,6 @@ from .models import (
 from .normalize import normalize_actor_step
 from .parse import (
     as_actor_step,
-    canonical_actor_step,
     parse_root_config,
     validate_actor_step,
 )
@@ -30,7 +29,6 @@ __all__ = [
     "VertexActorConfig",
     "VertexRouterActorConfig",
     "as_actor_step",
-    "canonical_actor_step",
     "normalize_actor_step",
     "parse_root_config",
     "validate_actor_step",

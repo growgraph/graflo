@@ -187,9 +187,9 @@ def index_data(index: Index) -> dict[str, Any] | None:
     if index.type in (IndexType.PERSISTENT, IndexType.HASH):
         return dict(index.db_form(DBType.ARANGO))
     if index.type == IndexType.SKIPLIST:
-        return {"type": "skiplist", "fields": index.fields, "unique": index.unique}
+        return {"type": "skiplist", "fields": index.properties, "unique": index.unique}
     if index.type == IndexType.FULLTEXT:
-        return {"type": "fulltext", "fields": index.fields}
+        return {"type": "fulltext", "fields": index.properties}
     return None
 
 
@@ -209,15 +209,15 @@ def index_plan(schema: Schema) -> list[tuple[str, dict[str, Any]]]:
         collection = vc.vertex_dbname(vertex)
         covered[collection] = {("_key",)}
         identity = vc.index(vertex)
-        if identity.fields and identity.fields != ["_key"]:
+        if identity.properties and identity.properties != ["_key"]:
             data = index_data(identity)
             if data is not None:
                 plan.append((collection, data))
-                covered[collection].add(tuple(identity.fields))
+                covered[collection].add(tuple(identity.properties))
     for vertex in names:
         collection = vc.vertex_dbname(vertex)
         for index in schema.db_profile.vertex_secondary_indexes(vertex):
-            if tuple(index.fields) in covered[collection]:
+            if tuple(index.properties) in covered[collection]:
                 continue
             data = index_data(index)
             if data is not None:

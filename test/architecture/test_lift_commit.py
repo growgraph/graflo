@@ -37,11 +37,11 @@ from graflo.architecture.evolution.history import (
     FileCommitStore,
     History,
     _commit_to_dict,
-    _recorded_recipe,
     checkout,
     checkout_parent,
 )
 from graflo.architecture.evolution.lift_commit import build_lift_commit, lift_recipe_of
+from graflo.architecture.evolution.recorded import lift_recorded_commit
 
 PROVENANCE_ONLY = ["provenance"]
 
@@ -252,10 +252,10 @@ class TestHistory:
         assert loaded.kind == "lift"
         assert lift_recipe_of(loaded) == lift_recipe_of(entry)
 
-    def test_a_recipe_recorded_under_its_old_key_still_loads(
+    def test_a_recipe_recorded_under_its_old_key_loads_for_a_rehash(
         self, tmp_path: Path
     ) -> None:
-        """History cannot be edited, so the old key is translated on read."""
+        """The old key is refused on a plain read and translated for a rehash."""
         _, _, root, entry = _lifted_history()
         store = FileCommitStore(tmp_path / "commits")
         store.append(root)
@@ -266,11 +266,15 @@ class TestHistory:
         old = store.root / f"0001_{entry.id}_old.yaml"
         old.write_text(yaml.safe_dump(recorded), encoding="utf-8")
 
-        assert store.load().require(entry.id).recipe == entry.recipe
+        with pytest.raises(ValueError, match="graflo rehash"):
+            store.load()
+        history, translated = store.load_recorded()
+        assert translated == 1
+        assert history.require(entry.id).recipe == entry.recipe
 
     def test_a_recorded_recipe_without_a_kind_was_a_merge3(self) -> None:
         """``merge3`` was the default, so a dump left it out."""
-        data = _recorded_recipe({"merge_recipe": {"hash": "d" * 64, "payload": {}}})
+        data = lift_recorded_commit({"merge_recipe": {"hash": "d" * 64, "payload": {}}})
 
         assert data == {"recipe": {"hash": "d" * 64, "payload": {}, "kind": "merge3"}}
 

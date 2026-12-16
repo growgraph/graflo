@@ -8,15 +8,17 @@ import pathlib
 import re
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self
 from urllib.parse import quote
 
 import suthing
 from pydantic import (
-    AliasChoices,
     ConfigDict,
     Field,
+    SerializerFunctionWrapHandler,
     ValidationError,
+    field_serializer,
     field_validator,
     model_validator,
 )
@@ -441,17 +443,20 @@ class TableConnector(ResourceConnector):
             base table (plus aliased columns from joins).
     """
 
-    table_name: str = Field(
-        default="", validation_alias=AliasChoices("table_name", "table")
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {"schema": "schema_name", "table": "table_name"}
     )
-    schema_name: str | None = Field(
-        default=None, validation_alias=AliasChoices("schema_name", "schema")
-    )
+
+    table_name: str = Field(default="")
+    schema_name: str | None = Field(default=None)
     database: str | None = None
     time_filter: ColumnTimeFilter | None = None
     filters: list[Any] = Field(
         default_factory=list,
-        description="Pushdown FilterExpression filters (rendered to SQL WHERE).",
+        description=(
+            "Pushdown filters over the table's rows, rendered to SQL WHERE; a "
+            "leaf names a column as its `field`."
+        ),
     )
     joins: list[JoinClause] = Field(
         default_factory=list,
@@ -473,19 +478,25 @@ class TableConnector(ResourceConnector):
     @field_validator("filters", mode="before")
     @classmethod
     def _coerce_filters(cls, v: Any) -> list[Any]:
-        from graflo.filter.onto import parse_filter_expression
+        from graflo.filter.onto import parse_record_filter
 
         if v is None:
-            return []
+            raise ValueError("filters is an array: write [] or leave it out, not null")
         if not isinstance(v, list):
             raise ValueError("filters must be a list")
         result: list[Any] = []
         for i, item in enumerate(v):
             try:
-                result.append(parse_filter_expression(item))
+                result.append(parse_record_filter(item))
             except (ValueError, ValidationError) as e:
                 raise ValueError(f"filters[{i}]: {e}") from e
         return result
+
+    @field_serializer("filters", mode="wrap")
+    def _dump_filters(self, value: Any, handler: SerializerFunctionWrapHandler) -> Any:
+        from graflo.filter.onto import record_filter_payload
+
+        return record_filter_payload(handler(value))
 
     @field_validator("view", mode="before")
     @classmethod
@@ -770,9 +781,9 @@ class TableConnector(ResourceConnector):
         if base_alias is None:
             return qualified
         if qualified.get("kind") == "leaf":
-            field = qualified.get("field")
-            if isinstance(field, str) and "." not in field:
-                qualified["field"] = f"{base_alias}.{field}"
+            name = qualified.get("property")
+            if isinstance(name, str) and "." not in name:
+                qualified["property"] = f"{base_alias}.{name}"
             return qualified
         deps = qualified.get("deps")
         if isinstance(deps, list):
@@ -1404,10 +1415,15 @@ class KafkaConnector(ResourceConnector):
     @field_validator("topics")
     @classmethod
     def _non_empty_topic_names(cls, v: list[str]) -> list[str]:
-        cleaned = [t.strip() for t in v if t and t.strip()]
-        if not cleaned:
-            raise ValueError("topics must contain at least one non-empty topic name")
-        return cleaned
+        if not v:
+            raise ValueError("topics must contain at least one topic name")
+        malformed = [t for t in v if not t or t != t.strip()]
+        if malformed:
+            raise ValueError(
+                f"a topic name is written non-empty, without surrounding white space: "
+                f"{malformed!r}"
+            )
+        return v
 
     def matches(self, resource_identifier: str) -> bool:
         """Match resource name, connector name, or a subscribed topic."""

@@ -218,9 +218,11 @@ def test_an_extra_weights_edge_declares_its_identity_tokens_at_load() -> None:
             "pipeline": [{"vertex": "a"}],
             "extra_weights": [
                 {
-                    "source": "a",
-                    "target": "b",
-                    "identities": [["source", "target", "day"]],
+                    "edge": {
+                        "source": "a",
+                        "target": "b",
+                        "identities": [["source", "target", "day"]],
+                    }
                 }
             ],
         }
@@ -233,9 +235,11 @@ def test_a_manifest_with_extra_weights_loads_in_normal_form() -> None:
         _manifest(
             extra_weights=[
                 {
-                    "source": "a",
-                    "target": "b",
-                    "identities": [["source", "target", "day"]],
+                    "edge": {
+                        "source": "a",
+                        "target": "b",
+                        "identities": [["source", "target", "day"]],
+                    }
                 }
             ]
         )
@@ -250,14 +254,18 @@ def _config(**vertex: Any) -> VertexConfig:
 
 
 def test_an_implicit_identity_is_the_declared_properties() -> None:
-    vertex = _config(properties=["x"], secondary_identities=[["z"]])["v"]
+    vertex = _config(properties=["x"], secondary_identities=[{"properties": ["z"]}])[
+        "v"
+    ]
     assert vertex.identity == ["x"]
     assert vertex.property_names == ["x", "z"]
     assert [entry.properties for entry in vertex.secondary_identities] == [["z"]]
 
 
 def test_an_implicit_identity_survives_a_round_trip() -> None:
-    config = _config(properties=["x", "y"], secondary_identities=[["z"]])
+    config = _config(
+        properties=["x", "y"], secondary_identities=[{"properties": ["z"]}]
+    )
     again = VertexConfig.model_validate(config.to_dict())
     assert again.to_dict() == config.to_dict()
     assert again["v"].identity == ["x", "y"]
@@ -265,7 +273,11 @@ def test_an_implicit_identity_survives_a_round_trip() -> None:
 
 def test_a_standalone_vertex_defers_secondary_fields_to_its_identity() -> None:
     vertex = Vertex.model_validate(
-        {"name": "v", "properties": ["x"], "secondary_identities": [["z"]]}
+        {
+            "name": "v",
+            "properties": ["x"],
+            "secondary_identities": [{"properties": ["z"]}],
+        }
     )
     assert vertex.identity == []
     assert vertex.property_names == ["x"]
@@ -274,7 +286,7 @@ def test_a_standalone_vertex_defers_secondary_fields_to_its_identity() -> None:
             "name": "v",
             "properties": ["x"],
             "identity": ["x"],
-            "secondary_identities": [["z"]],
+            "secondary_identities": [{"properties": ["z"]}],
         }
     )
     assert explicit.property_names == ["x", "z"]
@@ -283,9 +295,12 @@ def test_a_standalone_vertex_defers_secondary_fields_to_its_identity() -> None:
 @pytest.mark.parametrize(
     "vertex",
     [
-        {"properties": ["x"], "secondary_identities": [["x"]]},
-        {"properties": ["x", "y"], "secondary_identities": [["y", "x"]]},
-        {"assigned": True, "secondary_identities": [["id"]]},
+        {"properties": ["x"], "secondary_identities": [{"properties": ["x"]}]},
+        {
+            "properties": ["x", "y"],
+            "secondary_identities": [{"properties": ["y", "x"]}],
+        },
+        {"assigned": True, "secondary_identities": [{"properties": ["id"]}]},
     ],
     ids=["implicit natural", "implicit natural, reordered", "assigned"],
 )
@@ -311,7 +326,7 @@ def test_normalize_leaves_an_unfillable_identity_for_validate() -> None:
 
 
 def test_secondary_identities_need_a_primary_one() -> None:
-    vertex = {"secondary_identities": [["z"]]}
+    vertex = {"secondary_identities": [{"properties": ["z"]}]}
     with pytest.raises(ValueError, match="need a primary identity"):
         Vertex.model_validate({"name": "v", **vertex})
     with pytest.raises(ValueError, match="need a primary identity"):

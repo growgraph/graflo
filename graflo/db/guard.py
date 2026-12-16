@@ -76,7 +76,7 @@ def check_guard_coverage(
         with_physical_names,
     )
 
-    fields = frozenset(guard.fields())
+    fields = frozenset(guard.property_names())
     stored = materialize_physical_schema(with_physical_names(schema, flavor))
     uncovered = uncovered_types(stored, fields)
     if uncovered:

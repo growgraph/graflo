@@ -26,10 +26,34 @@ from graflo.architecture.evolution.naming_graph import MergeNamingError
 from graflo.architecture.evolution.ops.accept import accept_of
 from graflo.architecture.refusal import RefusalKind
 
-NATURAL = {"name": "X", "properties": ["k", "x", "y"], "identity": ["k"]}
-OTHER_NATURAL = {"name": "W", "properties": ["w", "x", "y"], "identity": ["w"]}
-HASHED = {"name": "Y", "properties": ["x", "y"], "hash_identity_properties": ["x", "y"]}
-SAME_KEY = {"name": "V", "properties": ["k", "v"], "identity": ["k"]}
+NATURAL = {
+    "name": "X",
+    "properties": [
+        {"name": "k", "type": "STRING"},
+        {"name": "x", "type": "STRING"},
+        {"name": "y", "type": "STRING"},
+    ],
+    "identity": ["k"],
+}
+OTHER_NATURAL = {
+    "name": "W",
+    "properties": [
+        {"name": "w", "type": "STRING"},
+        {"name": "x", "type": "STRING"},
+        {"name": "y", "type": "STRING"},
+    ],
+    "identity": ["w"],
+}
+HASHED = {
+    "name": "Y",
+    "properties": [{"name": "x", "type": "STRING"}, {"name": "y", "type": "STRING"}],
+    "hash_identity_properties": ["x", "y"],
+}
+SAME_KEY = {
+    "name": "V",
+    "properties": [{"name": "k", "type": "STRING"}, "v"],
+    "identity": ["k"],
+}
 
 
 def _manifest(name: str, *vertices: dict[str, Any]) -> GraphManifest:
@@ -108,7 +132,11 @@ class TestADigestKeyStaysFindable:
 
     HASHED_WITH_K = {
         "name": "Y",
-        "properties": ["k", "x", "y"],
+        "properties": [
+            {"name": "k", "type": "STRING"},
+            {"name": "x", "type": "STRING"},
+            {"name": "y", "type": "STRING"},
+        ],
         "hash_identity_properties": ["x", "y"],
     }
 
@@ -137,7 +165,11 @@ class TestADigestKeyStaysFindable:
     def test_a_funnel_of_several_branches_is_refused(self) -> None:
         funnel = {
             "name": "Y",
-            "properties": ["k", "x", "y"],
+            "properties": [
+                {"name": "k", "type": "STRING"},
+                {"name": "x", "type": "STRING"},
+                {"name": "y", "type": "STRING"},
+            ],
             "identity_funnel": {
                 "branches": [
                     {"id": "bx", "properties": ["x"]},
@@ -155,7 +187,11 @@ class TestADigestKeyStaysFindable:
         """A third manifest joins a type already keyed by a funnel."""
         funnel = {
             "name": "Y",
-            "properties": ["k", "x", "y"],
+            "properties": [
+                {"name": "k", "type": "STRING"},
+                {"name": "x", "type": "STRING"},
+                {"name": "y", "type": "STRING"},
+            ],
             "identity_funnel": {
                 "branches": [
                     {"id": "y", "properties": ["y"]},
@@ -213,13 +249,13 @@ def _finds(manifest: GraphManifest) -> dict[str, list[str]]:
 
 EMAIL = {
     "name": "X",
-    "properties": ["k", "email"],
+    "properties": [{"name": "k", "type": "STRING"}, "email"],
     "identity": ["k"],
     "secondary_identities": [{"properties": ["email"]}],
 }
 PHONE = {
     "name": "Y",
-    "properties": ["k", "phone"],
+    "properties": [{"name": "k", "type": "STRING"}, "phone"],
     "identity": ["k"],
     "secondary_identities": [{"properties": ["phone"]}],
 }

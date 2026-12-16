@@ -17,7 +17,7 @@ _MAPPED = as_actor_step(
 
 def _nested(*steps: ActorConfig) -> ActorConfig:
     return as_actor_step(
-        {"descend": {"key": "records", "apply": [s.to_shorthand() for s in steps]}}
+        {"descend": {"key": "records", "pipeline": [s.to_shorthand() for s in steps]}}
     )
 
 

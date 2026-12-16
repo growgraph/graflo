@@ -70,11 +70,11 @@ vertex that already exists.
 
 `issuer` declares `by_lei` over `lei` the same way.
 
-`graflo plot --only fields` draws each type with its fields, the identity in the
-orange box. `isin` and `lei` stay ordinary fields: a secondary identity finds a
+`graflo plot --only properties` draws each type with its properties, the identity in the
+orange box. `isin` and `lei` stay ordinary properties: a secondary identity finds a
 vertex, it does not make one.
 
-![instrument with identity sid and fields isin and name; issuer with identity iid and fields lei and name](figs/fields.svg)
+![instrument with identity sid and properties isin and name; issuer with identity iid and properties lei and name](figs/properties.svg)
 
 ### 2. Look vertices up instead of writing them
 

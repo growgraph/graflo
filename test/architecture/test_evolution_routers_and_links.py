@@ -1,6 +1,6 @@
 """Evolution reaches router projections and multi-link edge steps.
 
-A router's ``from`` and ``keep_fields`` are shared by every class it routes,
+A router's ``from`` and ``keep_properties`` are shared by every class it routes,
 so a property op changes a class's projection in that class's own
 ``vertex_from_map`` entry. An edge step's ``links`` name endpoints too, and a
 class op rewrites or drops them the way it does a single edge.

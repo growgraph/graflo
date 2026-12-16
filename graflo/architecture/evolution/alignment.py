@@ -10,7 +10,7 @@ for that —
 1. ``AddVertexPropertiesOp`` — declare the derived keys on the class;
 2. ``AddResourceTransformsOp`` — per-resource derivation steps
    (normalization) appended to the pipelines;
-3. ``EnsureExtractedFieldsOp`` — when a producing router restricts what it
+3. ``EnsureExtractedPropertiesOp`` — when a producing router restricts what it
    extracts;
 4. ``ReplaceIdentityOp`` — a priority funnel over the branches, in declared
    order. ``merge_manifests`` then demotes each member's own key to a
@@ -79,6 +79,7 @@ from graflo.architecture.contract.ingestion.steps.models import (
 from graflo.architecture.contract.ingestion.steps.scope import scope_in_level
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.schema.identity_funnel import IdentityFunnel
+from graflo.architecture.schema.vertex import Property, PropertyType
 
 from .canonical import CanonicalMap
 from .equivalence import Side
@@ -88,8 +89,8 @@ from .ops import (
     CanonicalizeOp,
     DerivationSpec,
     DerivedKey,
-    EnsureExtractedFields,
-    EnsureExtractedFieldsOp,
+    EnsureExtractedPropertiesOp,
+    ExtractedProperties,
     FunnelIdentityTarget,
     IdentityBranchDecl,
     IdentityReplacement,
@@ -755,6 +756,23 @@ def validate_identity(
         )
     known_resources = {r.name for r in manifest.ingestion_model.resources}
 
+    declared = {p.name: p for p in vertex_config.properties(plan.vertex)}
+    untyped = sorted(
+        {
+            name
+            for fields in plan.raw
+            for name in fields
+            if name in declared and declared[name].type is None
+        }
+    )
+    if untyped:
+        raise _conflict(
+            "untyped identity",
+            f"{plan.vertex!r} keys on {untyped}: each needs a declared type; the "
+            "identity digest renders each value by its type",
+            "Declare the type of each on the member it comes from.",
+        )
+
     resource_refs: set[str] = set(plan.at)
     raw_inputs: dict[str, list[str]] = {}
     for branch in plan.stepped:
@@ -983,27 +1001,21 @@ def _check_uncovered_producers(
 def _check_derivation_signatures(plan: IdentityPlan) -> None:
     """Refuse a derivation whose function cannot take its inputs and parameters.
 
-    The call is ``foo(*input, **params)``. One that cannot bind fails for
+    The call is ``function(*input, **params)``. One that cannot bind fails for
     every document at ingestion, the property is never derived, and every
     record falls through to a lower funnel branch or is dropped — with nothing
     at merge time to say so. Binding against the signature here turns that
     into a refusal naming the call.
     """
-    import importlib
     import inspect
+
+    from graflo.architecture.contract.ingestion.functions import resolve_function
 
     for branch in plan.derived:
         for resource in branch.sources:
             for spec in branch.specs_for(resource):
-                try:
-                    function = getattr(importlib.import_module(spec.module), spec.foo)
-                except (ImportError, AttributeError) as exc:
-                    raise _conflict(
-                        "derivation signature",
-                        f"resource {resource!r} derives {branch.name!r} with "
-                        f"{spec.module}.{spec.foo}, which cannot be imported ({exc})",
-                        "Name a function the module defines.",
-                    ) from exc
+                # The spec resolved its function when it was read.
+                function = resolve_function(spec.function)
                 try:
                     signature = inspect.signature(function)
                 except (TypeError, ValueError):
@@ -1014,8 +1026,8 @@ def _check_derivation_signatures(plan: IdentityPlan) -> None:
                     raise _conflict(
                         "derivation signature",
                         f"resource {resource!r} derives {branch.name!r} as "
-                        f"{spec.foo}(*{spec.input}, **{spec.params}), which "
-                        f"{spec.foo}{signature} cannot take ({exc})",
+                        f"{spec.function}(*{spec.input}, **{spec.params}), which "
+                        f"{spec.function}{signature} cannot take ({exc})",
                         "Give `input` one field per positional parameter — "
                         "`normalized_key` (the default) takes one, "
                         "`gated_normalized_key` a gate and a value. A key "
@@ -1173,7 +1185,17 @@ def identity_to_ops(
     ops: list[ManifestOp] = []
     into_names = plan.derived_names()
     if into_names:
-        ops.append(AddVertexPropertiesOp(additions={plan.vertex: list(into_names)}))
+        # Derived keys are declared strings; a derivation result converts to one.
+        ops.append(
+            AddVertexPropertiesOp(
+                additions={
+                    plan.vertex: [
+                        Property(name=name, type=PropertyType.STRING)
+                        for name in into_names
+                    ]
+                }
+            )
+        )
 
     if manifest is not None:
         levels = resolve_derivation_levels(plan, manifest, productions=productions)
@@ -1215,7 +1237,7 @@ def identity_to_ops(
         )
 
     if manifest is not None and into_names:
-        ensure = _ensure_extracted_fields_op(plan, manifest, levels, into_names)
+        ensure = _ensure_extracted_properties_op(plan, manifest, levels, into_names)
         if ensure is not None:
             ops.append(ensure)
 
@@ -1249,16 +1271,14 @@ def identity_to_ops(
 
 def _call_step(
     *,
-    module: str,
-    foo: str,
+    function: str,
     params: dict[str, Any],
     output: str,
     input_fields: list[str],
     when: dict[str, Any] | None = None,
 ) -> TransformActorConfig:
     call: dict[str, Any] = {
-        "module": module,
-        "foo": foo,
+        "function": function,
         "params": params,
         "output": [output],
         "input": list(input_fields),
@@ -1299,8 +1319,7 @@ def _branch_steps(
     for spec, guard in zip(specs, guards, strict=True):
         steps.append(
             _call_step(
-                module=spec.module,
-                foo=spec.foo,
+                function=spec.function,
                 params=dict(spec.params),
                 output=branch.name,
                 input_fields=list(spec.input),
@@ -1310,21 +1329,21 @@ def _branch_steps(
     return steps
 
 
-def _ensure_extracted_fields_op(
+def _ensure_extracted_properties_op(
     plan: IdentityPlan,
     manifest: GraphManifest,
     levels: dict[str, list[int]],
     into_names: list[str],
-) -> EnsureExtractedFieldsOp | None:
+) -> EnsureExtractedPropertiesOp | None:
     """Widen restrictive routers so the derived keys reach the class.
 
     Only routers need this. A router's child ``VertexActor`` runs at a
     ``LocationIndex`` whose transform buffer is empty, so derived keys
-    arrive through the merged observation — subject to ``keep_fields`` and
+    arrive through the merged observation — subject to ``keep_properties`` and
     ``extraction_scope``. A plain ``vertex`` step reads the buffer directly and
     is unaffected, so it gets no entry.
     """
-    additions: dict[str, list[EnsureExtractedFields]] = {}
+    additions: dict[str, list[ExtractedProperties]] = {}
     schema = manifest.graph_schema
     vertex_config = schema.core_schema.vertex_config if schema is not None else None
     for resource, path in sorted(levels.items()):
@@ -1333,13 +1352,13 @@ def _ensure_extracted_fields_op(
             if not isinstance(step, VertexRouterActorConfig):
                 continue
             scope = scope_in_level(step, level, vertex_config, plan.vertex)
-            if step.keep_fields is None and scope != "mapped_only":
+            if step.keep_properties is None and scope != "mapped_only":
                 continue
             additions.setdefault(resource, []).append(
-                EnsureExtractedFields(
-                    vertex=plan.vertex, fields=list(into_names), at=list(path)
+                ExtractedProperties(
+                    vertex=plan.vertex, properties=list(into_names), at=list(path)
                 )
             )
     if not additions:
         return None
-    return EnsureExtractedFieldsOp(additions=additions)
+    return EnsureExtractedPropertiesOp(additions=additions)

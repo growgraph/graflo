@@ -332,7 +332,7 @@ class Stager:
                     rejects.append(
                         _reject(
                             row_seq,
-                            f"owner {owned.owner_field!r}: {exc}",
+                            f"owner {owned.owner_property!r}: {exc}",
                             {"source": source, "target": target, "doc": props},
                         )
                     )
@@ -533,8 +533,8 @@ def _owner_key(owned: OwnedEdge, skey: str, tkey: str, props: Mapping[str, Any])
         return skey
     if owned.side == "target":
         return tkey
-    assert owned.owner_field is not None
-    return typed_key([props.get(owned.owner_field)])
+    assert owned.owner_property is not None
+    return typed_key([props.get(owned.owner_property)])
 
 
 def _coerce(

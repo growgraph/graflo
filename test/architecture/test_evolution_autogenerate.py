@@ -21,7 +21,14 @@ from graflo.architecture.evolution.codec import ops_from_yaml, ops_to_yaml_str
 from graflo.architecture.evolution.hashing import manifest_hash
 
 PARTY = {"name": "party", "properties": ["id", "name"], "identity": ["id"]}
-BY_EMAIL = {"name": "party", "properties": ["name", "email"], "identity": ["email"]}
+BY_EMAIL = {
+    "name": "party",
+    "properties": [
+        {"name": "name", "type": "STRING"},
+        {"name": "email", "type": "STRING"},
+    ],
+    "identity": ["email"],
+}
 ORDER = {"name": "order", "properties": ["oid", "total"], "identity": ["oid"]}
 PLACES = {"source": "party", "target": "order", "relation": "places"}
 
@@ -97,7 +104,7 @@ class TestReplayInvariant:
         )
         (removal,) = ops
         assert removal.relations == []
-        assert [e.edge_id() for e in removal.edges] == [("order", "party", "places")]
+        assert [e.edge_id for e in removal.edges] == [("order", "party", "places")]
 
     def test_moving_an_edge_within_its_relation_replays(self) -> None:
         """The relation survives, so the old edge goes by triple, before the new one."""
@@ -107,7 +114,7 @@ class TestReplayInvariant:
             _manifest([PARTY, ORDER], edges=[moved]),
         )
         assert [op.op for op in ops] == ["remove_edges", "add_edges"]
-        assert (ops[0].relations, [s.edge_id() for s in ops[0].edges]) == (
+        assert (ops[0].relations, [s.edge_id for s in ops[0].edges]) == (
             [],
             [("party", "order", "places")],
         )
@@ -131,7 +138,10 @@ class TestReplayInvariant:
     def test_moving_to_a_funnel_identity_replays(self) -> None:
         funnelled = {
             "name": "party",
-            "properties": ["name", "email"],
+            "properties": [
+                {"name": "name", "type": "STRING"},
+                {"name": "email", "type": "STRING"},
+            ],
             "identity_funnel": {
                 "branches": [
                     {"id": "email", "properties": ["email"]},
@@ -148,7 +158,10 @@ class TestReplayInvariant:
     def test_moving_to_a_hash_identity_replays(self) -> None:
         hashed = {
             "name": "party",
-            "properties": ["name", "email"],
+            "properties": [
+                {"name": "name", "type": "STRING"},
+                {"name": "email", "type": "STRING"},
+            ],
             "hash_identity_properties": ["name"],
         }
         ops = _assert_replays(_manifest([BY_EMAIL]), _manifest([hashed]))
@@ -157,20 +170,20 @@ class TestReplayInvariant:
     def test_adding_an_index_replays(self) -> None:
         ops = _assert_replays(
             _manifest([PARTY]),
-            _manifest([PARTY], vertex_indexes={"party": [{"fields": ["name"]}]}),
+            _manifest([PARTY], vertex_indexes={"party": [{"properties": ["name"]}]}),
         )
         assert [op.op for op in ops] == ["add_vertex_indexes"]
 
     def test_removing_an_index_replays(self) -> None:
         ops = _assert_replays(
-            _manifest([PARTY], vertex_indexes={"party": [{"fields": ["name"]}]}),
+            _manifest([PARTY], vertex_indexes={"party": [{"properties": ["name"]}]}),
             _manifest([PARTY], vertex_indexes={}),
         )
         assert [op.op for op in ops] == ["remove_vertex_indexes"]
 
     def test_an_edge_index_diff_replays(self) -> None:
         """`edge_specs` is a list; the differ must read it as one."""
-        spec = {**PLACES, "indexes": [{"fields": ["when"]}]}
+        spec = {**PLACES, "indexes": [{"properties": ["when"]}]}
         ops = _assert_replays(
             _manifest([PARTY, ORDER], edges=[PLACES], edge_specs=[PLACES]),
             _manifest([PARTY, ORDER], edges=[PLACES], edge_specs=[spec]),
@@ -184,7 +197,7 @@ class TestReplayInvariant:
 
     def test_a_spec_kept_bare_is_out_of_the_index_ops_reach(self) -> None:
         """Removing the last index drops the spec, so keeping it takes the profile."""
-        spec = {**PLACES, "indexes": [{"fields": ["when"]}]}
+        spec = {**PLACES, "indexes": [{"properties": ["when"]}]}
         ops = _assert_replays(
             _manifest([PARTY, ORDER], edges=[PLACES], edge_specs=[spec]),
             _manifest([PARTY, ORDER], edges=[PLACES], edge_specs=[PLACES]),
@@ -193,9 +206,9 @@ class TestReplayInvariant:
 
     def test_an_edge_index_diff_addresses_the_purpose_variant(self) -> None:
         """A `purpose` variant is its own spec; the diff must not fold it onto the base."""
-        base_spec = {**PLACES, "indexes": [{"fields": ["when"]}]}
+        base_spec = {**PLACES, "indexes": [{"properties": ["when"]}]}
         variant = {**PLACES, "purpose": "audit"}
-        indexed_variant = {**variant, "indexes": [{"fields": ["when"]}]}
+        indexed_variant = {**variant, "indexes": [{"properties": ["when"]}]}
         ops = _assert_replays(
             _manifest([PARTY, ORDER], edges=[PLACES], edge_specs=[base_spec, variant]),
             _manifest(
@@ -245,7 +258,7 @@ class TestEdgePropertiesAreAddressedPerRelation:
         ops = _assert_replays(base, target)
         assert [op.op for op in ops] == ["add_edge_properties"]
         assert ops[0].additions == {}
-        assert [(e.edge_id(), e.properties) for e in ops[0].per_edge] == [
+        assert [(e.edge_id, e.properties) for e in ops[0].per_edge] == [
             (("order", "invoice", "places"), ["p2"]),
             (("party", "order", "places"), ["p1"]),
         ]
@@ -260,7 +273,7 @@ class TestEdgePropertiesAreAddressedPerRelation:
         )
         ops = _assert_replays(base, target)
         assert [op.op for op in ops] == ["remove_edge_properties"]
-        assert [(e.edge_id(), e.fields) for e in ops[0].per_edge] == [
+        assert [(e.edge_id, e.properties) for e in ops[0].per_edge] == [
             (("party", "order", "places"), ["p"])
         ]
 
@@ -279,7 +292,7 @@ class TestEdgePropertiesAreAddressedPerRelation:
         ops = _assert_replays(base, target)
         assert [op.op for op in ops] == ["change_property_types"]
         assert ops[0].edges == {}
-        assert [e.edge_id() for e in ops[0].per_edge] == [("party", "order", "places")]
+        assert [e.edge_id for e in ops[0].per_edge] == [("party", "order", "places")]
 
     def test_a_gain_on_every_sibling_edge_replays(self) -> None:
         base = _manifest([PARTY, ORDER, INVOICE], edges=[PLACES, BILLS])
@@ -350,7 +363,7 @@ class TestEdgePropertiesAreAddressedPerRelation:
         base = _manifest([PARTY, ORDER], edges=[bare])
         target = _manifest([PARTY, ORDER], edges=[{**bare, "properties": ["p"]}])
         ops = _assert_replays(base, target)
-        assert [(e.edge_id(), e.properties) for e in ops[0].per_edge] == [
+        assert [(e.edge_id, e.properties) for e in ops[0].per_edge] == [
             (("party", "order", None), ["p"])
         ]
 
@@ -417,7 +430,7 @@ class TestTypedAndGroundedFieldsReplay:
         )
         ops = _assert_replays(base, target)
         assert [op.op for op in ops] == ["set_property_semantics"]
-        assert ops[0].targets[0].edge_id() == ("party", "order", "places")
+        assert ops[0].targets[0].edge_id == ("party", "order", "places")
 
     def test_edge_groundings_are_grouped_by_value(self) -> None:
         base = _manifest([PARTY, ORDER, INVOICE], edges=[PLACES, BILLS])
@@ -628,7 +641,16 @@ class TestSerializableOutput:
 
 
 def test_turning_a_vertex_blank_replays() -> None:
-    blank = [{"name": "party", "properties": ["id", "name"], "blank": True}]
+    blank = [
+        {
+            "name": "party",
+            "properties": [
+                "id",
+                {"name": "name", "type": "STRING"},
+            ],
+            "blank": True,
+        }
+    ]
     _assert_replays(_manifest([PARTY]), _manifest(blank))
 
 

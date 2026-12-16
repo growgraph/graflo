@@ -1,4 +1,5 @@
--   semantics:
+-   op: set_vertex_semantics
+    semantics:
         Machine:
             iri: http://www.w3.org/ns/prov#Entity
             exact_match:
@@ -7,24 +8,24 @@
         ProductionLine:
             iri: http://www.w3.org/ns/prov#Entity
             synonyms:
-            -   Line
             -   AssemblyLine
-    op: set_vertex_semantics
--   edges:
+            -   Line
+-   op: set_edge_semantics
+    edges:
     -   source: Machine
         target: ProductionLine
         relation: installed_on
     semantics:
         iri: http://www.w3.org/ns/prov#wasInfluencedBy
-    op: set_edge_semantics
--   edges:
+-   op: set_edge_semantics
+    edges:
     -   source: Machine
         target: Machine
         relation: feeds
     semantics:
         iri: http://www.w3.org/ns/prov#wasInfluencedBy
-    op: set_edge_semantics
--   edges:
+-   op: set_edge_directed
+    edges:
     -   source: Machine
         target: ProductionLine
         relation: installed_on
@@ -32,14 +33,14 @@
         target: Machine
         relation: feeds
     directed: true
-    op: set_edge_directed
--   targets:
+-   op: set_property_semantics
+    targets:
     -   vertex: Machine
-        field: operating_temp
+        property: operating_temp
         semantics:
             unit: Cel
-    op: set_property_semantics
--   vertices:
+-   op: add_vertices
+    vertices:
     -   name: MachineState
         properties:
         -   name: machine_id
@@ -58,8 +59,8 @@
         semantics:
             iri: http://www.w3.org/ns/prov#Entity
             exact_match:
-            -   http://www.w3.org/ns/prov#Entity
             -   http://www.w3.org/2006/time#ProperInterval
+            -   http://www.w3.org/ns/prov#Entity
         hash_identity_properties:
         -   machine_id
         -   valid_from
@@ -81,8 +82,8 @@
         semantics:
             iri: http://www.w3.org/ns/prov#Entity
             exact_match:
-            -   http://www.w3.org/ns/prov#Entity
             -   http://www.w3.org/2006/time#ProperInterval
+            -   http://www.w3.org/ns/prov#Entity
         hash_identity_properties:
         -   line_id
         -   valid_from
@@ -96,19 +97,19 @@
                 exact_match:
                 -   http://www.w3.org/ns/sosa/observedProperty
                 -   http://www.w3.org/ns/ssn/Property
+        -   name: result_time
+            type: DATETIME
+            semantics:
+                iri: http://www.w3.org/ns/sosa/resultTime
+        -   name: result_unit
+            type: STRING
+            semantics:
+                iri: http://qudt.org/schema/qudt/ucumCode
         -   name: result_value
             type: FLOAT
             semantics:
                 exact_match:
                 -   http://www.w3.org/ns/sosa/hasSimpleResult
-        -   name: result_unit
-            type: STRING
-            semantics:
-                iri: http://qudt.org/schema/qudt/ucumCode
-        -   name: result_time
-            type: DATETIME
-            semantics:
-                iri: http://www.w3.org/ns/sosa/resultTime
         description: A measurement of `Machine` at a time.
         semantics:
             iri: http://www.w3.org/ns/sosa/Observation
@@ -118,8 +119,8 @@
         -   machine_id
         -   observed_property
         -   result_time
-    op: add_vertices
--   edges:
+-   op: add_edges
+    edges:
     -   source: MachineState
         target: Machine
         relation: specializationOf
@@ -144,24 +145,24 @@
             iri: http://www.w3.org/ns/sosa/hasFeatureOfInterest
             exact_match:
             -   http://www.w3.org/ns/sosa/hasFeatureOfInterest
-    op: add_edges
--   vertices:
+-   op: add_vertices
+    vertices:
     -   name: SourceRecord
         properties:
-        -   name: source_record_id
-            type: STRING
-        -   name: source_uri
+        -   name: content_hash
             type: STRING
         -   name: media_type
             type: STRING
-        -   name: content_hash
+        -   name: retrieved_at
+            type: DATETIME
+        -   name: source_record_id
+            type: STRING
+        -   name: source_uri
             type: STRING
         -   name: written_at
             type: DATETIME
             semantics:
                 iri: http://www.w3.org/ns/prov#generatedAtTime
-        -   name: retrieved_at
-            type: DATETIME
         identity:
         -   source_record_id
         description: 'The record a fact was read from: a document, a message, an API response, a table row. Carries where the record is and a hash of what it held, not the content itself; when it was written and when it was read.'
@@ -173,12 +174,12 @@
         properties:
         -   name: agent_id
             type: STRING
+        -   name: agent_kind
+            type: STRING
         -   name: label
             type: STRING
             semantics:
                 iri: http://www.w3.org/2000/01/rdf-schema#label
-        -   name: agent_kind
-            type: STRING
         identity:
         -   agent_id
         description: Who or what acted or measured.
@@ -193,14 +194,14 @@
             type: STRING
         -   name: activity_kind
             type: STRING
-        -   name: started_at
-            type: DATETIME
-            semantics:
-                iri: http://www.w3.org/ns/prov#startedAtTime
         -   name: ended_at
             type: DATETIME
             semantics:
                 iri: http://www.w3.org/ns/prov#endedAtTime
+        -   name: started_at
+            type: DATETIME
+            semantics:
+                iri: http://www.w3.org/ns/prov#startedAtTime
         identity:
         -   activity_id
         description: 'A run that produced records: a pull from a source, an upload. When it started and, once it is over, when it ended.'
@@ -208,8 +209,8 @@
             iri: http://www.w3.org/ns/prov#Activity
             exact_match:
             -   http://www.w3.org/ns/prov#Activity
-    op: add_vertices
--   edges:
+-   op: add_edges
+    edges:
     -   source: MachineState
         target: SourceRecord
         relation: wasDerivedFrom
@@ -254,10 +255,9 @@
             exact_match:
             -   http://www.w3.org/ns/prov#wasGeneratedBy
         merge: replace
-    op: add_edges
--   removals:
+-   op: remove_vertex_properties
+    removals:
         Machine:
         -   status
         ProductionLine:
         -   operating_mode
-    op: remove_vertex_properties

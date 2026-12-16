@@ -159,7 +159,7 @@ proposal, `ADA.LOVELACE0@EXAMPLE.COM` from the CRM and
 `"  ada.lovelace0@example.com "` from billing are the same key. Ingested as they
 are, they are two different identities, and Ada becomes two vertices. Before
 you ingest with this key, add a transform to both resources that trims and
-lowercases the email, for example `normalized_key` from `graflo.util.transform`,
+lowercases the email, for example with the built-in `normalized_key`,
 as [the manifest union example (20)](../20-manifest-union/README.md) does.
 
 **A small sample proves nothing.** Each export needs at least 100 rows

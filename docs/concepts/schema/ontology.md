@@ -103,7 +103,7 @@ If the embedded viewer is blank in an IDE browser preview, use **Open full scree
 
 **Semantic grounding** (optional)
 
-An element may be anchored to an external vocabulary through a `semantics:` block on the schema metadata, a vertex, an edge, or a field:
+An element may be anchored to an external vocabulary through a `semantics:` block on the schema metadata, a vertex, an edge, or a property:
 
 ```yaml
 vertices:
@@ -125,7 +125,7 @@ vertices:
             unit: m/s
 ```
 
-This maps to `gf:semanticIri`, `rdfs:label`, `skos:exactMatch`, `skos:closeMatch`, `skos:broader`, `skos:altLabel`, and — fields only — `gf:unit`. The block is purely descriptive: identity, storage naming and ingestion behave identically whether or not it is present. `unit` is rejected outside a field, where it would be meaningless. Every IRI is written in full: a prefixed name such as `foaf:Agent` is refused.
+This maps to `gf:semanticIri`, `rdfs:label`, `skos:exactMatch`, `skos:closeMatch`, `skos:broader`, `skos:altLabel`, and — properties only — `gf:unit`. The block is purely descriptive: identity, storage naming and ingestion behave identically whether or not it is present. `unit` is rejected outside a field, where it would be meaningless. Every IRI is written in full: a prefixed name such as `foaf:Agent` is refused.
 
 **Class and relation hierarchies**
 
@@ -223,7 +223,7 @@ When you serialize a manifest, you pass a **`base_uri`** that identifies *that* 
 
 Pipeline steps are **blank nodes** typed with the appropriate `gf:*Actor` class (and `gf:Actor`); the full step dict is stored in `gf:stepPayload` as JSON so round-trip preserves shorthand YAML shapes (`vertex: person`, nested `descend`, `transform.call`, …).
 
-List order (resources, transforms, connectors, vertices, fields, pipeline steps) is preserved via `gf:artifactIndex`.
+List order (resources, transforms, connectors, vertices, properties, pipeline steps) is preserved via `gf:artifactIndex`.
 
 ## Python API
 

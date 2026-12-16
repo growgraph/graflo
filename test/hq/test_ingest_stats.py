@@ -41,7 +41,7 @@ def _manifest() -> GraphManifest:
                 "resources": [
                     {
                         "name": "people",
-                        "apply": [{"vertex": "Person", "from": {"pid": "pid"}}],
+                        "pipeline": [{"vertex": "Person", "from": {"pid": "pid"}}],
                     }
                 ]
             },

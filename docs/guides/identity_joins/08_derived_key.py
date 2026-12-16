@@ -14,7 +14,7 @@ schema:
         vertex_config:
             vertices:
             -   name: Asset
-                properties: [asset_id, serial_number]
+                properties: [{name: asset_id, type: STRING}, serial_number]
                 identity: [asset_id]
         edge_config: {edges: []}
 ingestion_model:
@@ -33,7 +33,7 @@ schema:
         vertex_config:
             vertices:
             -   name: Device
-                properties: [device_id, serial]
+                properties: [{name: device_id, type: STRING}, serial]
                 identity: [device_id]
         edge_config: {edges: []}
 ingestion_model:

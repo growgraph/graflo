@@ -28,6 +28,7 @@ from pydantic import (
     ConfigDict,
     PrivateAttr,
     SerializerFunctionWrapHandler,
+    ValidationInfo,
     field_serializer,
     field_validator,
     model_validator,
@@ -43,8 +44,8 @@ from graflo.architecture.schema.semantics import (
     PropertySemantics,
     Semantics,
     check_iri,
-    fold_descriptions,
     merge_property_semantics,
+    union_descriptions,
 )
 from graflo.filter.onto import FilterExpression
 from graflo.onto import (
@@ -99,6 +100,13 @@ class PropertyType(BaseEnum):
     LIST = "LIST"
 
 
+#: The least and greatest value of each integer type (GSTL §6.9): 64 bits.
+INT_RANGE: dict[PropertyType, tuple[int, int]] = {
+    PropertyType.INT: (-(2**63), 2**63 - 1),
+    PropertyType.UINT: (0, 2**64 - 1),
+}
+
+
 # Scalar types allowed as ``LIST.item_type`` (and as bare property types).
 SCALAR_FIELD_TYPES: frozenset[PropertyType] = frozenset(
     {
@@ -113,7 +121,7 @@ SCALAR_FIELD_TYPES: frozenset[PropertyType] = frozenset(
         PropertyType.UUID,
     }
 )
-SCALAR_FIELD_TYPE_VALUES: frozenset[str] = frozenset(
+SCALAR_PROPERTY_TYPE_VALUES: frozenset[str] = frozenset(
     ft.value for ft in SCALAR_FIELD_TYPES
 )
 
@@ -151,14 +159,18 @@ def _normalize_property_type_input(v: Any, *, label: str) -> PropertyType | None
     if isinstance(v, PropertyType):
         return v
     if isinstance(v, str):
-        type_upper = v.upper()
-        if type_upper not in PropertyType:
+        if v not in PropertyType:
             allowed_types = sorted(ft.value for ft in PropertyType)
+            hint = (
+                f" (types are written in upper case: '{v.upper()}')"
+                if v.upper() in PropertyType
+                else ""
+            )
             raise ValueError(
-                f"Property {label} '{v}' is not allowed. "
+                f"Property {label} '{v}' is not allowed{hint}. "
                 f"Allowed types are: {', '.join(allowed_types)}"
             )
-        return PropertyType(type_upper)
+        return PropertyType(v)
     allowed_types = sorted(ft.value for ft in PropertyType)
     raise ValueError(
         f"Property {label} must be PropertyType enum, str, or None, got {type(v)}. "
@@ -224,7 +236,7 @@ class PropertyParts(ConfigBaseModel):
 
 
 class PropertyMatch(ConfigBaseModel):
-    """How a stated value of the field is compared with a stored one.
+    """How a stated value of the property is compared with a stored one.
 
     It declares the value's structure, never its meaning. See
     :mod:`graflo.architecture.schema.compare` for the levels it yields.
@@ -250,7 +262,7 @@ class PropertyMatch(ConfigBaseModel):
         description=(
             "Whether two different values are evidence against a match "
             "(``conflict``) rather than ``differs``. Unset: true on a key or "
-            "alternate-key field, false otherwise."
+            "alternate-key property, false otherwise."
         ),
     )
 
@@ -265,13 +277,13 @@ class PropertyMatch(ConfigBaseModel):
 
 
 class PropertyDerived(ConfigBaseModel):
-    """A field core computes from another field of the same vertex.
+    """A property core computes from another property of the same vertex.
 
     Stored, never supplied: core overwrites a stated value, and a type sheet
     never shows the field.
     """
 
-    source: str = PydanticField(..., description="The field it is computed from.")
+    source: str = PydanticField(..., description="The property it is computed from.")
     form: DerivedForm = PydanticField(
         ...,
         description=(
@@ -311,7 +323,7 @@ class Property(ConfigBaseModel):
 
     name: VertexName = PydanticField(
         ...,
-        description="Name of the field (e.g. column or attribute name).",
+        description="Name of the property.",
     )
     type: PropertyType | None = PydanticField(
         default=None,
@@ -326,11 +338,11 @@ class Property(ConfigBaseModel):
     )
     description: str | None = PydanticField(
         default=None,
-        description="Optional semantic description of the field for schema inference and downstream reasoning.",
+        description="Optional semantic description of the property for schema inference and downstream reasoning.",
     )
     semantics: PropertySemantics | None = PydanticField(
         default=None,
-        description="Optional external-vocabulary anchors and unit for this field.",
+        description="Optional external-vocabulary anchors and unit for this property.",
     )
     # Both flags are left out of a dump at their defaults, so a manifest that
     # uses neither dumps exactly as before they existed.
@@ -379,7 +391,7 @@ class Property(ConfigBaseModel):
         default=None,
         exclude_if=lambda value: value is None,
         description=(
-            "Computed by core from another field of the vertex, before every write "
+            "Computed by core from another property of the vertex, before every write "
             "and digest; never supplied by a document."
         ),
     )
@@ -403,12 +415,12 @@ class Property(ConfigBaseModel):
             if item_val is None:
                 raise ValueError(
                     f"Property '{self.name}': type LIST requires item_type "
-                    f"(one of {', '.join(sorted(SCALAR_FIELD_TYPE_VALUES))})"
+                    f"(one of {', '.join(sorted(SCALAR_PROPERTY_TYPE_VALUES))})"
                 )
-            if item_val not in SCALAR_FIELD_TYPE_VALUES:
+            if item_val not in SCALAR_PROPERTY_TYPE_VALUES:
                 raise ValueError(
                     f"Property '{self.name}': LIST item_type must be a scalar "
-                    f"({', '.join(sorted(SCALAR_FIELD_TYPE_VALUES))}), "
+                    f"({', '.join(sorted(SCALAR_PROPERTY_TYPE_VALUES))}), "
                     f"got '{item_val}'"
                 )
         elif item_val is not None:
@@ -540,7 +552,7 @@ class SecondaryIdentity(ConfigBaseModel):
     """An alternative set of properties that finds a vertex without upserting it.
 
     Vertices upsert on their primary ``identity``. Edge-only sources often
-    reference endpoints by another field-set — a business key, an ISIN, a
+    reference endpoints by another property set — a business key, an ISIN, a
     source-local code — which is what a secondary identity names.
 
     Uniqueness is *soft*: it is not enforced by a database constraint, so a
@@ -555,7 +567,7 @@ class SecondaryIdentity(ConfigBaseModel):
     name: str | None = PydanticField(
         default=None,
         description=(
-            "Optional handle used by an edge step to select this field-set "
+            "Optional handle used by an edge step to select this property set "
             "(e.g. source_match: by_isin)."
         ),
     )
@@ -568,11 +580,11 @@ class SecondaryIdentity(ConfigBaseModel):
     @model_validator(mode="before")
     @classmethod
     def normalize_authored_shape(cls, data: Any) -> Any:
-        """Accept a bare ``[field, ...]`` list alongside the mapping form."""
-        if isinstance(data, (list, tuple)):
-            return {"properties": list(data)}
-        if isinstance(data, str):
-            return {"properties": [data]}
+        """Refuse a bare array or name: a secondary identity is an object."""
+        if isinstance(data, (list, tuple, str)):
+            raise ValueError(
+                f"a secondary identity is written {{properties: [...]}}, not {data!r}"
+            )
         return data
 
     @field_validator("properties", mode="after")
@@ -702,9 +714,27 @@ def _conflict_heading(reasons: list[str], owner: str) -> str:
 
 #: The refusal kind a field conflict of each kind refuses under.
 _FIELD_CHECK: dict[str, RefusalKind] = {
-    "types": "field-type-conflict",
-    "units": "field-units-conflict",
+    "types": "property-type-conflict",
+    "units": "property-units-conflict",
 }
+
+
+#: The members :func:`merge_properties` combines by a rule of its own; every
+#: other member must be equal on both sides.
+_UNION_MEMBERS = frozenset(
+    {
+        "name",
+        "type",
+        "item_type",
+        "reserved",
+        "merge",
+        "set_by",
+        "match",
+        "derived",
+        "description",
+        "semantics",
+    }
+)
 
 
 def merge_properties(
@@ -719,9 +749,11 @@ def merge_properties(
     because widening (``INT`` + ``FLOAT`` -> ``DOUBLE``) would elect a type
     neither author wrote.
 
-    Descriptions from both sides survive and grounding folds through
-    :func:`~graflo.architecture.schema.semantics.merge_property_semantics`. Nothing
-    here is decided by which side was seen first.
+    Descriptions from both sides survive (:func:`union_descriptions`) and
+    grounding folds through
+    :func:`~graflo.architecture.schema.semantics.merge_property_semantics`. Every
+    other member must be equal on both sides. The union is commutative (spec
+    §5.6): nothing here is decided by which side was seen first.
 
     ``owner`` is a rendered label -- ``vertex 'party'``, ``edge ('order',
     'invoice', 'places')`` -- so a merge kernel keyed by ``into`` name and a
@@ -767,6 +799,23 @@ def merge_properties(
             )
         declared[attribute] = left if left is not None else right
 
+    differing = [
+        name
+        for name in Property.model_fields
+        if name not in _UNION_MEMBERS and getattr(a, name) != getattr(b, name)
+    ]
+    if differing:
+        raise PropertyMergeConflict(
+            owner,
+            f"property {a.name!r}: "
+            + ", ".join(
+                f"{name} {getattr(a, name)!r} vs {getattr(b, name)!r}"
+                for name in differing
+            ),
+            "Declare the property the same way on both sides before merging.",
+            field=a.name,
+        )
+
     try:
         semantics = merge_property_semantics(
             base.semantics, other.semantics, owner=owner, field=a.name
@@ -787,9 +836,7 @@ def merge_properties(
     return Property.model_validate(
         {
             **base.to_dict(skip_defaults=False),
-            "description": fold_descriptions(
-                (base.description, other.description), "\n\n"
-            ),
+            "description": union_descriptions(a.description, b.description),
             "semantics": semantics,
             **declared,
         }
@@ -850,6 +897,17 @@ def _dedupe_ordered(values: list[str]) -> list[str]:
     return out
 
 
+def _blank_key_properties(
+    properties: list[Property], identity: list[str]
+) -> list[Property]:
+    keys = set(identity or [SYNTHETIC_ID_FIELD])
+    return [
+        p
+        for p in properties
+        if p.name not in keys and not p.reserved and p.derived is None
+    ]
+
+
 class Vertex(ConfigBaseModel):
     """Represents a vertex in the graph database.
 
@@ -895,7 +953,7 @@ class Vertex(ConfigBaseModel):
     )
     properties: list[Property] = PydanticField(
         default_factory=list,
-        description="List of fields (names, Property objects, or dicts). Normalized to Property objects.",
+        description="List of properties (names, Property objects, or dicts). Normalized to Property objects.",
     )
     identity: list[str] = PydanticField(
         default_factory=list,
@@ -939,7 +997,7 @@ class Vertex(ConfigBaseModel):
     hash_identity_properties: list[str] = PydanticField(
         default_factory=list,
         description=(
-            "Source field names whose combined values are SHA256-hashed to produce "
+            "Property names whose combined values are SHA256-hashed to produce "
             "a deterministic synthetic 'id'. Non-empty only when no natural key is "
             "narrow enough to store directly. Distinct from blank, whose key also covers "
             "the record around the vertex."
@@ -949,7 +1007,7 @@ class Vertex(ConfigBaseModel):
         default=None,
         description=(
             "Ordered fallback branches deriving a deterministic synthetic 'id'. "
-            "The first branch whose fields are all present wins. Generalizes "
+            "The first branch whose properties are all present wins. Generalizes "
             "hash_identity_properties (the single-branch case); the two are "
             "mutually exclusive."
         ),
@@ -957,7 +1015,7 @@ class Vertex(ConfigBaseModel):
     secondary_identities: list[SecondaryIdentity] = PydanticField(
         default_factory=list,
         description=(
-            "Alternate field-sets that identify this vertex for lookup only. Edge "
+            "Alternate property sets that identify this vertex for lookup only. Edge "
             "endpoints may be matched on one of these instead of the primary "
             "identity; upserts always use identity. Soft uniqueness."
         ),
@@ -972,7 +1030,7 @@ class Vertex(ConfigBaseModel):
 
     @field_validator("filters", mode="before")
     @classmethod
-    def convert_to_expressions(cls, v: Any) -> Any:
+    def convert_to_expressions(cls, v: Any, info: ValidationInfo) -> Any:
         if not isinstance(v, list):
             return v
         result: list[FilterExpression] = []
@@ -982,7 +1040,7 @@ class Vertex(ConfigBaseModel):
             elif isinstance(item, (dict, list)):
                 from graflo.filter.onto import parse_filter_expression
 
-                result.append(parse_filter_expression(item))
+                result.append(parse_filter_expression(item, info.context))
             else:
                 raise ValueError(
                     "each filter must be a FilterExpression instance or a dict/list (parsed as FilterExpression)"
@@ -993,7 +1051,7 @@ class Vertex(ConfigBaseModel):
     @classmethod
     def convert_identity(cls, v: Any) -> Any:
         if v is None:
-            return []
+            raise ValueError("identity is an array: write [] or leave it out, not null")
         if isinstance(v, tuple):
             return list(v)
         if isinstance(v, list):
@@ -1004,7 +1062,9 @@ class Vertex(ConfigBaseModel):
     @classmethod
     def convert_hash_identity_properties(cls, v: Any) -> Any:
         if v is None:
-            return []
+            raise ValueError(
+                "hash_identity_properties is an array: write [] or leave it out, not null"
+            )
         if isinstance(v, tuple):
             return list(v)
         if isinstance(v, list):
@@ -1106,6 +1166,33 @@ class Vertex(ConfigBaseModel):
                     f"Vertex '{self.name}': LIST-typed property '{name}' "
                     "cannot be used in identity_funnel"
                 )
+        digested = list(hash_identity_names)
+        if self.identity_funnel is not None:
+            for branch in self.identity_funnel.branches:
+                digested.extend(branch.properties)
+        typed = {f.name for f in merged_properties if f.type is not None}
+        untyped = sorted(set(digested) - typed)
+        if untyped:
+            # A digest renders each value by its declared type, so one entity
+            # keys alike from text and from a number (GSTL §6.8).
+            raise ValueError(
+                f"Vertex '{self.name}': the identity digest reads "
+                f"{', '.join(repr(n) for n in untyped)} with no declared type; "
+                "declare each in `properties` with its `type`"
+            )
+        if self.blank:
+            untyped = [
+                p.name
+                for p in _blank_key_properties(merged_properties, identity_names)
+                if p.type is None
+            ]
+            if untyped:
+                # A blank key renders each value by its declared type (GSTL §6.10).
+                raise ValueError(
+                    f"Vertex '{self.name}': the blank key reads "
+                    f"{', '.join(repr(n) for n in untyped)} with no declared type; "
+                    "declare each in `properties` with its `type`"
+                )
         reserved_names = {f.name for f in merged_properties if f.reserved}
         keyed = sorted(
             reserved_names
@@ -1120,7 +1207,8 @@ class Vertex(ConfigBaseModel):
             )
         seen_names = {f.name for f in merged_properties}
         augmented = list(merged_properties)
-        for name in identity_names + hash_identity_names + funnel_field_names:
+        # A digest property was refused above unless declared.
+        for name in identity_names:
             if name not in seen_names:
                 synth_type = (
                     PropertyType.UUID
@@ -1262,7 +1350,7 @@ class Vertex(ConfigBaseModel):
     def secondary_identity(self, selector: str | list[str]) -> SecondaryIdentity | None:
         """Resolve *selector* to a declared secondary identity.
 
-        Accepts a declared name, an explicit field list equal to a declared
+        Accepts a declared name, an explicit property list equal to a declared
         field-set, or the literal ``"secondary"`` when exactly one is declared.
         """
         if not self.secondary_identities:
@@ -1298,6 +1386,11 @@ class Vertex(ConfigBaseModel):
         if self.identity_funnel is not None:
             return self.identity_funnel.field_names
         return list(self.hash_identity_properties)
+
+    @property
+    def blank_key_properties(self) -> list[Property]:
+        """The properties a blank key reads: neither identity, reserved nor derived."""
+        return _blank_key_properties(self.properties, self.identity)
 
     @property
     def derived_properties(self) -> list[Property]:

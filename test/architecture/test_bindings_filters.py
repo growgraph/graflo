@@ -41,8 +41,8 @@ class TestParseFilterExpression:
         expr = parse_filter_expression(
             {
                 "OR": [
-                    {"field": "a", "cmp_operator": "==", "value": [1]},
-                    {"field": "b", "cmp_operator": "==", "value": [2]},
+                    {"property": "a", "cmp_operator": "==", "value": [1]},
+                    {"property": "b", "cmp_operator": "==", "value": [2]},
                 ]
             }
         )
@@ -50,7 +50,7 @@ class TestParseFilterExpression:
         assert expr.operator == LogicalOperator.OR
 
     def test_operator_deps_and(self) -> None:
-        inner = {"field": "a", "cmp_operator": ComparisonOperator.EQ, "value": [1]}
+        inner = {"property": "a", "cmp_operator": ComparisonOperator.EQ, "value": [1]}
         expr = parse_filter_expression(
             {"operator": "AND", "deps": [inner, dict(inner)]}
         )
@@ -157,13 +157,13 @@ class TestBindingsYamlFilters:
 class TestFilterExpressionSqlRendering:
     def test_nested_or_and_parentheses(self) -> None:
         a = FilterExpression(
-            kind="leaf", field="a", cmp_operator=ComparisonOperator.EQ, value=[1]
+            kind="leaf", property="a", cmp_operator=ComparisonOperator.EQ, value=[1]
         )
         b = FilterExpression(
-            kind="leaf", field="b", cmp_operator=ComparisonOperator.EQ, value=[2]
+            kind="leaf", property="b", cmp_operator=ComparisonOperator.EQ, value=[2]
         )
         c = FilterExpression(
-            kind="leaf", field="c", cmp_operator=ComparisonOperator.EQ, value=[3]
+            kind="leaf", property="c", cmp_operator=ComparisonOperator.EQ, value=[3]
         )
         or_ab = FilterExpression(
             kind="composite", operator=LogicalOperator.OR, deps=[a, b]
@@ -181,7 +181,7 @@ class TestFilterExpressionSqlRendering:
             deps=[
                 FilterExpression(
                     kind="leaf",
-                    field="a",
+                    property="a",
                     cmp_operator=ComparisonOperator.EQ,
                     value=[1],
                 )
@@ -207,3 +207,40 @@ class TestSelectSpecWhereAfterParserUnify:
         tp = TableConnector(table_name="t", view=view)
         q = tp.build_query("public")
         assert q == 'SELECT * FROM "public"."t" WHERE ("a" = 1 OR "b" = 2)'
+
+
+class TestFilterOperandBySide:
+    """A filter over source records names a ``field``; one over a vertex type, a
+    ``property``. Each side refuses the other's word."""
+
+    _LEAF = {"cmp_operator": "==", "value": [1]}
+
+    def test_a_connector_filter_names_a_field_and_dumps_it(self) -> None:
+        connector = TableConnector(
+            table_name="t", filters=[{"field": "a", **self._LEAF}]
+        )
+        assert connector.build_query("public") == (
+            'SELECT * FROM "public"."t" WHERE "a" = 1'
+        )
+        (dumped,) = connector.to_dict()["filters"]
+        assert dumped["field"] == "a"
+        assert "property" not in dumped
+        assert TableConnector.model_validate(connector.to_dict()) == connector
+
+    def test_a_connector_filter_refuses_a_property(self) -> None:
+        with pytest.raises(ValueError, match="`property` is written `field`"):
+            TableConnector(table_name="t", filters=[{"property": "a", **self._LEAF}])
+
+    def test_a_view_where_refuses_a_property_inside_a_composite(self) -> None:
+        with pytest.raises(ValueError, match="`property` is written `field`"):
+            SelectSpec.from_dict(
+                {
+                    "kind": "select",
+                    "where": {"OR": [{"property": "a", **self._LEAF}]},
+                }
+            )
+
+    def test_a_vertex_filter_names_a_property_and_refuses_a_field(self) -> None:
+        assert parse_filter_expression({"property": "a", **self._LEAF}).property == "a"
+        with pytest.raises(ValueError, match="`field` is written `property`"):
+            parse_filter_expression({"field": "a", **self._LEAF})

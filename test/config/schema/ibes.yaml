@@ -7,8 +7,10 @@ schema:
             -   name: publication
                 blank: true
                 properties:
-                -   datetime_review
-                -   datetime_announce
+                -   name: datetime_review
+                    type: STRING
+                -   name: datetime_announce
+                    type: STRING
                 identity:
                 -   _key
             -   name: ticker
@@ -67,11 +69,11 @@ schema:
             publication:
             -   type: hash
                 unique: false
-                fields:
+                properties:
                 -   datetime_review
             -   type: hash
                 unique: false
-                fields:
+                properties:
                 -   datetime_announce
 ingestion_model:
     resources:
@@ -84,8 +86,7 @@ ingestion_model:
         -   vertex: agency
         -   transform:
                 call:
-                    module: graflo.util.transform
-                    foo: parse_date_ibes
+                    function: python:graflo.util.transform.parse_date_ibes
                     input:
                     -   ANNDATS
                     -   ANNTIMS
@@ -93,8 +94,7 @@ ingestion_model:
                     -   datetime_announce
         -   transform:
                 call:
-                    module: graflo.util.transform
-                    foo: parse_date_ibes
+                    function: python:graflo.util.transform.parse_date_ibes
                     input:
                     -   REVDATS
                     -   REVTIMS
@@ -102,8 +102,7 @@ ingestion_model:
                     -   datetime_review
         -   transform:
                 call:
-                    module: graflo.util.transform
-                    foo: cast_ibes_analyst
+                    function: python:graflo.util.transform.cast_ibes_analyst
                     input:
                     -   ANALYST
                     output:
@@ -129,7 +128,7 @@ ingestion_model:
             vertex_weights:
             -   name: publication
                 keep_vertex_name: false
-                fields:
+                properties:
                 -   datetime_review
                 -   datetime_announce
 bindings: {}

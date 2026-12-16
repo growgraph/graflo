@@ -156,7 +156,9 @@ def owner_statements(chunk: SyncOwnerChunk, changed: Sequence[int]) -> list[Stat
     for index, edge in enumerate(chunk.edge_types):
         if not edge.with_children:
             rows: list[Any] = (
-                [o.doc[keys[0]] for o in owners] if edge.side == "field" else key_rows
+                [o.doc[keys[0]] for o in owners]
+                if edge.side == "property"
+                else key_rows
             )
             statements.append((delete_owned_query(edge, keys), {"rows": rows}))
         created = [list(row) for o in owners for row in o.edges[index]]

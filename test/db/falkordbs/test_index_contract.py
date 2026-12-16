@@ -42,8 +42,8 @@ def _schema(label: str) -> Schema:
                 "db_flavor": "falkordb",
                 "vertex_indexes": {
                     label: [
-                        {"fields": ["region", "email"], "unique": True},
-                        {"fields": ["active", "tenant"]},
+                        {"properties": ["region", "email"], "unique": True},
+                        {"properties": ["active", "tenant"]},
                     ]
                 },
                 "edge_specs": [
@@ -51,7 +51,7 @@ def _schema(label: str) -> Schema:
                         "source": label,
                         "target": label,
                         "relation": "KNOWS",
-                        "indexes": [{"fields": ["scope", "code"], "unique": True}],
+                        "indexes": [{"properties": ["scope", "code"], "unique": True}],
                     }
                 ],
             },

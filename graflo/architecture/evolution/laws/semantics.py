@@ -10,6 +10,7 @@ from graflo.architecture.refusal import OpRefusal
 
 from .. import ops
 from ..footprint import (
+    PROPERTY,
     RelationAliases,
     Slot,
     _edge_selector_reads,
@@ -44,19 +45,19 @@ from ._shared import _chains, _edges, _superclass_reads, _superproperty_reads
 def _set_edge_semantics_writes(
     op: ops.SetEdgeSemanticsOp, base: GraphManifest | None
 ) -> set[Slot]:
-    return {(*edge_slot(*entry.edge_id()), "semantics") for entry in op.edges}
+    return {(*edge_slot(*entry.edge_id), "semantics") for entry in op.edges}
 
 
 def _set_edge_descriptions_writes(
     op: ops.SetEdgeDescriptionsOp, base: GraphManifest | None
 ) -> set[Slot]:
-    return {(*edge_slot(*entry.edge_id()), "description") for entry in op.edges}
+    return {(*edge_slot(*entry.edge_id), "description") for entry in op.edges}
 
 
 def _set_edge_subproperty_of_writes(
     op: ops.SetEdgeSubpropertyOfOp, base: GraphManifest | None
 ) -> set[Slot]:
-    return {(*edge_slot(*entry.edge_id()), "subproperty_of") for entry in op.edges}
+    return {(*edge_slot(*entry.edge_id), "subproperty_of") for entry in op.edges}
 
 
 def _set_vertex_semantics_writes(
@@ -87,9 +88,11 @@ def _property_part_writes(part: str) -> Any:
         slots: set[Slot] = set()
         for target in op.targets:
             if isinstance(target, (PropertySemanticsTarget, PropertyDescriptionTarget)):
-                slots.add((*property_slot(target.vertex, target.field), part))
+                slots.add((*property_slot(target.vertex, target.property), part))
             else:
-                slots.add((*edge_slot(*target.edge_id()), "field", target.field, part))
+                slots.add(
+                    (*edge_slot(*target.edge_id), PROPERTY, target.property, part)
+                )
         return slots
 
     return writes
@@ -114,7 +117,7 @@ def _set_edge_subproperty_of_reads(
     reads: set[Slot] = set()
     for entry in op.edges:
         reads |= {vertex_slot(entry.source), vertex_slot(entry.target)}
-        reads |= _superproperty_reads(entry.edge_id(), entry.subproperty_of, base)
+        reads |= _superproperty_reads(entry.edge_id, entry.subproperty_of, base)
     return reads
 
 
@@ -130,7 +133,7 @@ def _property_targets_reads(
         ):
             reads |= {vertex_slot(target.source), vertex_slot(target.target)}
             # The property it addresses, which lives under the relation.
-            reads.add((*edge_property_slot(*target.edge_id()), target.field))
+            reads.add((*edge_property_slot(*target.edge_id), target.property))
     return reads
 
 
@@ -178,13 +181,13 @@ def _subproperty_of_joined(
         if parent.edge is not None
     ]
     links += [
-        (target.edge_id(), parent.edge.edge_id)
+        (target.edge_id, parent.edge.edge_id)
         for piece in pieces
         for target in piece.edges
         for parent in target.subproperty_of
         if parent.edge is not None
     ]
-    return _chains([piece.edges[0].edge_id() for piece in pieces], links)
+    return _chains([piece.edges[0].edge_id for piece in pieces], links)
 
 
 def _invert_set_vertex_semantics(
@@ -250,7 +253,7 @@ def _invert_set_edge_descriptions(
     existing = {(e.source, e.target, e.relation): e for e in _edges(manifest)}
     prior: list[EdgeDescriptionTarget] = []
     for target in op.edges:
-        edge = existing.get(target.edge_id())
+        edge = existing.get(target.edge_id)
         if edge is None:
             return None
         prior.append(
@@ -271,7 +274,7 @@ def _invert_set_edge_subproperty_of(
     existing = {(e.source, e.target, e.relation): e for e in _edges(manifest)}
     prior: list[EdgeSubpropertyTarget] = []
     for target in op.edges:
-        edge = existing.get(target.edge_id())
+        edge = existing.get(target.edge_id)
         if edge is None:
             return None
         prior.append(
@@ -327,11 +330,13 @@ def _invert_property_part(part: str) -> Any:
                 if isinstance(
                     target, (PropertySemanticsTarget, PropertyDescriptionTarget)
                 )
-                else by_edge_id.get(target.edge_id())
+                else by_edge_id.get(target.edge_id)
             )
             if holder is None:
                 return None
-            field = next((f for f in holder.properties if f.name == target.field), None)
+            field = next(
+                (f for f in holder.properties if f.name == target.property), None
+            )
             if field is None:
                 return None
             targets.append(target.model_copy(update={part: getattr(field, part)}))
@@ -448,7 +453,7 @@ def apply_set_edge_descriptions(
 
     by_edge_id = {edge.edge_id: edge for edge in schema.core_schema.edge_config.edges}
     unknown_ids = [
-        target.edge_id() for target in op.edges if target.edge_id() not in by_edge_id
+        target.edge_id for target in op.edges if target.edge_id not in by_edge_id
     ]
     unknown = sorted(str(edge_id) for edge_id in unknown_ids)
     if unknown:
@@ -459,7 +464,7 @@ def apply_set_edge_descriptions(
         )
 
     for target in op.edges:
-        by_edge_id[target.edge_id()].description = target.description
+        by_edge_id[target.edge_id].description = target.description
 
     schema.finish_init()
 
@@ -478,7 +483,7 @@ def apply_set_edge_subproperty_of(
 
     by_edge_id = {edge.edge_id: edge for edge in schema.core_schema.edge_config.edges}
     unknown_ids = [
-        target.edge_id() for target in op.edges if target.edge_id() not in by_edge_id
+        target.edge_id for target in op.edges if target.edge_id not in by_edge_id
     ]
     unknown = sorted(str(edge_id) for edge_id in unknown_ids)
     if unknown:
@@ -489,7 +494,7 @@ def apply_set_edge_subproperty_of(
         )
 
     for target in op.edges:
-        by_edge_id[target.edge_id()].subproperty_of = [
+        by_edge_id[target.edge_id].subproperty_of = [
             p.model_copy(deep=True) for p in target.subproperty_of
         ]
 
@@ -501,7 +506,7 @@ def apply_set_edge_subproperty_of(
         raise OpRefusal(
             str(exc),
             check="invalid-result",
-            subjects=edges(target.edge_id() for target in op.edges),
+            subjects=edges(target.edge_id for target in op.edges),
         ) from exc
 
 
@@ -517,9 +522,7 @@ def apply_set_edge_semantics(manifest: GraphManifest, op: SetEdgeSemanticsOp) ->
 
     by_edge_id = {edge.edge_id: edge for edge in schema.core_schema.edge_config.edges}
     unknown_ids = [
-        selector.edge_id()
-        for selector in op.edges
-        if selector.edge_id() not in by_edge_id
+        selector.edge_id for selector in op.edges if selector.edge_id not in by_edge_id
     ]
     unknown = sorted(str(edge_id) for edge_id in unknown_ids)
     if unknown:
@@ -530,7 +533,7 @@ def apply_set_edge_semantics(manifest: GraphManifest, op: SetEdgeSemanticsOp) ->
         )
 
     for selector in op.edges:
-        edge = by_edge_id[selector.edge_id()]
+        edge = by_edge_id[selector.edge_id]
         edge.semantics = (
             op.semantics.model_copy(deep=True) if op.semantics is not None else None
         )
@@ -567,9 +570,7 @@ def _target_fields(
         )
     by_edge_id = {edge.edge_id: edge for edge in schema.core_schema.edge_config.edges}
     unknown_edge_ids = [
-        target.edge_id()
-        for target in edge_targets
-        if target.edge_id() not in by_edge_id
+        target.edge_id for target in edge_targets if target.edge_id not in by_edge_id
     ]
     unknown_edges = sorted(str(edge_id) for edge_id in unknown_edge_ids)
     if unknown_edges:
@@ -581,13 +582,13 @@ def _target_fields(
 
     by_name = {vertex.name: vertex for vertex in vertex_config.vertices}
     holders = [(target, by_name[target.vertex]) for target in vertex_targets] + [
-        (target, by_edge_id[target.edge_id()]) for target in edge_targets
+        (target, by_edge_id[target.edge_id]) for target in edge_targets
     ]
     found: list[tuple[Any, Any]] = []
     missing: list[str] = []
     missing_subjects: list[str] = []
     for target, holder in holders:
-        field = next((f for f in holder.properties if f.name == target.field), None)
+        field = next((f for f in holder.properties if f.name == target.property), None)
         if field is not None:
             found.append((target, field))
             continue
@@ -595,10 +596,10 @@ def _target_fields(
             label = target.vertex
             owner = target.vertex
         else:
-            label = str(target.edge_id())
-            owner = edge_subject(*target.edge_id())
-        missing.append(f"{label}.{target.field}")
-        missing_subjects.append(prop_subject(owner, target.field))
+            label = str(target.edge_id)
+            owner = edge_subject(*target.edge_id)
+        missing.append(f"{label}.{target.property}")
+        missing_subjects.append(prop_subject(owner, target.property))
     if missing:
         # Naming the property rather than the vertex: the likely mistake is a
         # stale field name after a rename, and "unknown vertex" would send the

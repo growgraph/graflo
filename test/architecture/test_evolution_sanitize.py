@@ -222,8 +222,7 @@ def test_rename_vertex_fields_preserves_call_transform_without_rename():
             {
                 "type": "transform",
                 "call": {
-                    "module": "builtins",
-                    "foo": "str",
+                    "function": "python:builtins.str",
                     "input": ["id"],
                     "output": ["aux"],
                 },
@@ -301,7 +300,7 @@ def test_rename_vertex_fields_updates_extra_weights_vertex_weights():
                 "vertex_weights": [
                     {
                         "name": "users",
-                        "fields": ["user-name"],
+                        "properties": ["user-name"],
                         "filter": {"user-name": "keep"},
                         "map": {"user-name": "edge_col"},
                     }
@@ -321,7 +320,7 @@ def test_rename_vertex_fields_updates_extra_weights_vertex_weights():
         .extra_weights[0]
         .vertex_weights[0]
     )
-    assert w.fields == ["user_name"]
+    assert w.properties == ["user_name"]
     assert dict(w.filter) == {"user_name": "keep"}
     assert dict(w.map) == {"user_name": "edge_col"}
 
@@ -335,7 +334,7 @@ def test_rename_vertex_fields_updates_edge_actor_vertex_weights_in_pipeline():
                 "from": "users",
                 "to": "orders",
                 "vertex_weights": [
-                    {"name": "users", "fields": ["user-name"]},
+                    {"name": "users", "properties": ["user-name"]},
                 ],
             },
         ],
@@ -352,7 +351,7 @@ def test_rename_vertex_fields_updates_edge_actor_vertex_weights_in_pipeline():
     vw = edge_step.vertex_weights[0]
     # The edge attribute belongs to the edge: it keeps its name, read from the
     # renamed vertex property.
-    assert vw.fields == []
+    assert vw.properties == []
     assert vw.map == {"user_name": "users@user-name"}
 
 
@@ -367,7 +366,7 @@ def test_rename_vertex_fields_leaves_edge_indexes_alone():
     schema.core_schema.edge_config.edges[0].properties = [Property(name="since")]
     schema.db_profile.edge_specs = [
         EdgePhysicalSpec(
-            source="users", target="orders", indexes=[Index(fields=["since"])]
+            source="users", target="orders", indexes=[Index(properties=["since"])]
         )
     ]
     schema.finish_init()
@@ -378,7 +377,7 @@ def test_rename_vertex_fields_leaves_edge_indexes_alone():
     )
 
     spec = manifest.require_schema().db_profile.edge_specs[0]
-    assert spec.indexes[0].fields == ["since"]
+    assert spec.indexes[0].properties == ["since"]
 
 
 # -- SanitizeOp end-to-end ---------------------------------------------------
@@ -425,8 +424,7 @@ def test_apply_sanitize_preserves_call_transform_without_rename():
             {
                 "type": "transform",
                 "call": {
-                    "module": "builtins",
-                    "foo": "str",
+                    "function": "python:builtins.str",
                     "input": ["id"],
                     "output": ["sink"],
                 },
@@ -603,7 +601,7 @@ def test_sanitize_leaves_identities_alone_across_a_shared_relation():
     different lengths gained untyped fields no document fills.
     """
     manifest = _build_multi_relation_manifest(
-        vertex_indexes={"UserA": [Index(fields=["source_id"])]},
+        vertex_indexes={"UserA": [Index(properties=["source_id"])]},
     )
 
     apply_sanitize(manifest, SanitizeOp(db_flavor=DBType.TIGERGRAPH))
@@ -614,7 +612,7 @@ def test_sanitize_leaves_identities_alone_across_a_shared_relation():
     assert {f.name: f.type for f in user_a.properties} == {
         "source_id": PropertyType.INT
     }
-    assert schema.db_profile.vertex_indexes["UserA"][0].fields == ["source_id"]
+    assert schema.db_profile.vertex_indexes["UserA"][0].properties == ["source_id"]
     assert schema.db_profile.vertex_property_names == {}
 
 

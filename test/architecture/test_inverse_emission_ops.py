@@ -119,7 +119,7 @@ class TestSetInverseEmission:
     def test_a_link_and_a_nested_step_are_addressable(self) -> None:
         nested = {
             "key": "jobs",
-            "apply": [{"edge": {"links": [dict(STEP["edge"]), dict(STEP["edge"])]}}],
+            "pipeline": [{"edge": {"links": [dict(STEP["edge"]), dict(STEP["edge"])]}}],
         }
         out = _apply(
             _manifest([*VERTICES, nested]),
@@ -132,7 +132,7 @@ class TestSetInverseEmission:
 
     def test_the_step_dumps_as_compact_shorthand(self) -> None:
         flat = {"source": "person", "target": "institution", "relation": "employed_by"}
-        expected = [{"edge": {**STEP["edge"], "emit_inverse": True}}]
+        expected = [{"edge": {**flat, "emit_inverse": True}}]
         for spelling in (flat, STEP):
             out = with_emit_inverse(
                 [as_actor_step(spelling)], EdgeStepRef(step=0), True

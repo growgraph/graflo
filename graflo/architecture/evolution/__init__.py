@@ -141,8 +141,8 @@ _LAZY_MODULES: dict[str, tuple[str, ...]] = {
         "build_revert_commit",
         "build_root_commit",
         "compute_commit_id",
-        "compute_root_commit_id",
     ),
+    "recorded": ("lift_recorded_commit",),
     "history": (
         "FileCommitStore",
         "History",

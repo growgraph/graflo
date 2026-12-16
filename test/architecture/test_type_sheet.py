@@ -17,7 +17,7 @@ Every type available to you, one per line, each followed by its properties.
 Company  id: tax_id
     tax_id STRING · title
 Machine  id: hash(first of: serial | plate_no)
-    serial · plate_no
+    serial STRING · plate_no STRING
 Note  id: none
     body STRING
 Person  "A human actor."  ~ employee; staff  id: email  alt id: phone

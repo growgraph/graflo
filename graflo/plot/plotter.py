@@ -1,4 +1,4 @@
-"""Figures of a manifest: its vertex types, relations, fields and resources.
+"""Figures of a manifest: its vertex types, relations, properties and resources.
 
 :class:`ManifestPlotter` draws each figure as a plain :mod:`networkx` graph and
 hands it to :mod:`graflo.plot.render`. Every figure is written to
@@ -9,7 +9,7 @@ Example:
     >>> plotter = ManifestPlotter("manifest.yaml", "figures/")
     >>> plotter.plot_vertices()   # vertex types, one edge per pair of types
     >>> plotter.plot_hierarchy()  # vertex types in rings by subclass_of
-    >>> plotter.plot_fields()     # each vertex type and its fields
+    >>> plotter.plot_properties() # each vertex type and its properties
     >>> plotter.plot_resources()  # one actor tree per resource
 """
 
@@ -80,16 +80,16 @@ class AuxNodeType(BaseEnum):
 
     Attributes:
         EXTERNAL_CLASS: A superclass outside the schema, named by its IRI.
-        FIELD: A field that is not part of the identity.
-        FIELD_DEFINITION: An identity property.
+        PROPERTY: A property that is not part of the identity.
+        IDENTITY_PROPERTY: An identity property.
         RESOURCE: A resource.
         TRANSFORM: A transform.
         VERTEX: A vertex type.
     """
 
     EXTERNAL_CLASS = "external_class"
-    FIELD = "field"
-    FIELD_DEFINITION = "field_definition"
+    PROPERTY = "property"
+    IDENTITY_PROPERTY = "identity_property"
     RESOURCE = "resource"
     TRANSFORM = "transform"
     VERTEX = "vertex"
@@ -98,15 +98,15 @@ class AuxNodeType(BaseEnum):
 #: Shape, fill and border of each node type; one meaning per colour in every
 #: figure. Vertex types are brand blue, identity properties orange, resources the
 #: data purple, other properties and transforms neutral. An identity property is a
-#: square box and any other field a rounded one, so they differ without colour.
+#: square box and any other property a rounded one, so they differ without colour.
 NODE_STYLE_BY_TYPE: dict[AuxNodeType, dict[str, str]] = {
     AuxNodeType.VERTEX: {"shape": "ellipse", "fillcolor": _BRAND_200, "color": _BRAND},
-    AuxNodeType.FIELD_DEFINITION: {
+    AuxNodeType.IDENTITY_PROPERTY: {
         "shape": "box",
         "fillcolor": _ACCENT_200,
         "color": _ACCENT_600,
     },
-    AuxNodeType.FIELD: {
+    AuxNodeType.PROPERTY: {
         "shape": "box",
         "style": "filled,rounded",
         "fillcolor": _BRAND_50,
@@ -135,8 +135,8 @@ NODE_STYLE_BY_TYPE: dict[AuxNodeType, dict[str, str]] = {
 NODE_LEGEND_BY_TYPE = {
     AuxNodeType.VERTEX: "vertex type",
     AuxNodeType.RESOURCE: "resource",
-    AuxNodeType.FIELD_DEFINITION: "identity property",
-    AuxNodeType.FIELD: "field",
+    AuxNodeType.IDENTITY_PROPERTY: "identity property",
+    AuxNodeType.PROPERTY: "property",
     AuxNodeType.TRANSFORM: "transform",
     AuxNodeType.EXTERNAL_CLASS: "class outside the schema",
 }
@@ -168,12 +168,12 @@ ACTOR_LEGEND_BY_CLASS = {
 # Edge style mapping
 EDGE_STYLE_BY_SOURCE_TYPE = {AuxNodeType.VERTEX: "solid"}
 
-#: Fields a vertex type may have before the fields figure staggers them.
-FIELDS_IN_A_ROW = 8
+#: Properties a vertex type may have before the properties figure staggers them.
+PROPERTIES_IN_A_ROW = 8
 
-#: Vertex types and fields past which the fields figure is drawn one file per
+#: Vertex types and properties past which the properties figure is drawn one file per
 #: vertex type.
-FIELDS_SPLIT_FROM_NODES = 400
+PROPERTIES_SPLIT_FROM_NODES = 400
 
 #: Node text size; edge names are set smaller and grey, so they read as
 #: secondary to the nodes they connect.
@@ -248,13 +248,16 @@ def type_legend(graph: nx.Graph) -> list[tuple[str, dict[str, str]]]:
     ]
 
 
+#: Figure names no longer drawn under that name, ``old -> current``.
+RENAMED_FIGURES: dict[str, str] = {"fields": "properties"}
+
 #: Every figure :class:`ManifestPlotter` draws, by the name its files carry.
 #: ``relations`` is the vertex figure with one edge per relation.
 FIGURES: tuple[str, ...] = (
     "vertices",
     "relations",
     "hierarchy",
-    "fields",
+    "properties",
     "resources",
     "sources",
     "sources_detailed",
@@ -330,14 +333,14 @@ def _group_order(group: str) -> tuple[int, str]:
 
 
 def get_auxnode_id(
-    ntype: AuxNodeType, label: bool = False, vfield: bool = False, **kwargs: Any
+    ntype: AuxNodeType, label: bool = False, vprop: bool = False, **kwargs: Any
 ) -> str:
     """Generate a unique identifier for an auxiliary node.
 
     Args:
         ntype: Type of the auxiliary node
         label: Whether to generate a label instead of an ID
-        vfield: Whether this is a vertex property
+        vprop: Whether this is a vertex property
         **kwargs: Additional parameters for node identification
 
     Returns:
@@ -361,18 +364,18 @@ def get_auxnode_id(
             s = f"{vertex}"
         else:
             s = f"{ntype}:{vertex}"
-    elif ntype == AuxNodeType.FIELD:
-        field = kwargs.pop("field", None)
-        if vfield:
+    elif ntype == AuxNodeType.PROPERTY:
+        prop = kwargs.pop("prop", None)
+        if vprop:
             if label:
-                s = f"{field}"
+                s = f"{prop}"
             else:
-                s = f"{ntype}:{vertex}:{field}"
+                s = f"{ntype}:{vertex}:{prop}"
         else:
             if label:
-                s = f"{field}"
+                s = f"{prop}"
             else:
-                s = f"{ntype}:{resource}:{field}"
+                s = f"{ntype}:{resource}:{prop}"
     elif ntype == AuxNodeType.TRANSFORM:
         inputs = kwargs.pop("inputs")
         outputs = kwargs.pop("outputs")
@@ -901,38 +904,38 @@ class ManifestPlotter:
             levels[vertex] = component_level[member_map[vertex]]
         return levels
 
-    def plot_fields(self) -> None:
-        """Draw each vertex type with its fields, its identity properties boxed.
+    def plot_properties(self) -> None:
+        """Draw each vertex type with its properties, its identity properties boxed.
 
-        One figure, or one file per vertex type (``fields.<vertex>``) when the
-        schema has more than :data:`FIELDS_SPLIT_FROM_NODES` vertex types and
-        fields together: one such graph is unreadable, and deep enough to
+        One figure, or one file per vertex type (``properties.<vertex>``) when the
+        schema has more than :data:`PROPERTIES_SPLIT_FROM_NODES` vertex types and
+        properties together: one such graph is unreadable, and deep enough to
         exhaust the layout's stack.
         """
         vconf = self.schema.core_schema.vertex_config
         vertex_types = sorted(vconf.vertex_set)
         size = sum(1 + len(vconf.property_names(k)) for k in vertex_types)
-        if size <= FIELDS_SPLIT_FROM_NODES:
-            self._draw(self._fields_dot(vertex_types), "fields")
+        if size <= PROPERTIES_SPLIT_FROM_NODES:
+            self._draw(self._properties_dot(vertex_types), "properties")
             return
         logger.info(
-            "fields: %d vertex types and fields, drawn as one file per vertex type",
+            "properties: %d vertex types and properties, drawn as one file per vertex type",
             size,
         )
         for vertex_type in vertex_types:
-            self._draw(self._fields_dot([vertex_type]), "fields", vertex_type)
+            self._draw(self._properties_dot([vertex_type]), "properties", vertex_type)
 
-    def _fields_dot(self, vertex_types: list[str]) -> DotGraph:
-        """The fields figure of *vertex_types*, ready to draw."""
+    def _properties_dot(self, vertex_types: list[str]) -> DotGraph:
+        """The properties figure of *vertex_types*, ready to draw."""
         g = nx.DiGraph()
         nodes = []
         edges = []
         vconf = self.schema.core_schema.vertex_config
 
-        kwargs: dict[str, Any] = {"vfield": True}
+        kwargs: dict[str, Any] = {"vprop": True}
         for k in vertex_types:
-            index_fields = vconf.identity_properties(k)
-            fields = vconf.property_names(k)
+            identity_props = vconf.identity_properties(k)
+            props = vconf.property_names(k)
             kwargs["vertex"] = k
             nodes_collection = [
                 (
@@ -945,25 +948,25 @@ class ManifestPlotter:
                     },
                 )
             ]
-            nodes_fields = [
+            nodes_props = [
                 (
-                    get_auxnode_id(AuxNodeType.FIELD, field=item, **kwargs),
+                    get_auxnode_id(AuxNodeType.PROPERTY, prop=item, **kwargs),
                     {
                         "type": (
-                            AuxNodeType.FIELD_DEFINITION
-                            if item in index_fields
-                            else AuxNodeType.FIELD
+                            AuxNodeType.IDENTITY_PROPERTY
+                            if item in identity_props
+                            else AuxNodeType.PROPERTY
                         ),
                         "label": get_auxnode_id(
-                            AuxNodeType.FIELD, field=item, label=True, **kwargs
+                            AuxNodeType.PROPERTY, prop=item, label=True, **kwargs
                         ),
                     },
                 )
-                for item in fields
+                for item in props
             ]
             nodes += nodes_collection
-            nodes += nodes_fields
-            edges += [(x[0], y[0]) for x, y in product(nodes_collection, nodes_fields)]
+            nodes += nodes_props
+            edges += [(x[0], y[0]) for x, y in product(nodes_collection, nodes_props)]
 
         g.add_nodes_from(nodes)
         g.add_edges_from(edges)
@@ -977,10 +980,10 @@ class ManifestPlotter:
         for k in vertex_types:
             level_index = [
                 get_auxnode_id(
-                    AuxNodeType.FIELD,
+                    AuxNodeType.PROPERTY,
                     vertex=k,
-                    field=item,
-                    vfield=True,
+                    prop=item,
+                    vprop=True,
                 )
                 for item in vconf.identity_properties(k)
             ]
@@ -994,9 +997,12 @@ class ManifestPlotter:
                 fontsize="10",
             )
 
-        # Stagger the fields of a wide vertex type into rows; a few fields
+        # Stagger the properties of a wide vertex type into rows; a few
         # read best side by side.
-        if max(len(vconf.property_names(k)) for k in vertex_types) > FIELDS_IN_A_ROW:
+        if (
+            max(len(vconf.property_names(k)) for k in vertex_types)
+            > PROPERTIES_IN_A_ROW
+        ):
             ag = stagger(ag)
         add_legend(ag, type_legend(g))
         return ag

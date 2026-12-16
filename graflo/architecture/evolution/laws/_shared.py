@@ -50,7 +50,7 @@ from ..footprint import (
     vertex_slot,
     wired_resources,
 )
-from ..ops import EdgeSelector
+from ..ops import EdgeRef
 from ..references import Context, Renames, renamed
 from ..refusal_subjects import edges as edge_subjects
 from ..refusal_subjects import names as name_subjects
@@ -158,11 +158,11 @@ def apply_remove_edge_ids(
     prune_bindings_for_resources(manifest, _drop_dead_resources(manifest, dead))
 
 
-def _per_edge_reads(entries: Iterable[ops.EdgeSelector]) -> set[Slot]:
+def _per_edge_reads(entries: Iterable[ops.EdgeRef]) -> set[Slot]:
     """The edge triples *entries* name, and the vertices they connect."""
     return {
         vertex_slot(name) for entry in entries for name in (entry.source, entry.target)
-    } | {edge_slot(*entry.edge_id()) for entry in entries}
+    } | {edge_slot(*entry.edge_id) for entry in entries}
 
 
 def _relation_endpoints(
@@ -235,9 +235,9 @@ def _superproperty_reads(
     return reads | _class_chain_reads(child[:2], hierarchy)
 
 
-def _selectors(edges: list[Any]) -> list[EdgeSelector]:
+def _selectors(edges: list[Any]) -> list[EdgeRef]:
     return [
-        EdgeSelector(source=edge.source, target=edge.target, relation=edge.relation)
+        EdgeRef(source=edge.source, target=edge.target, relation=edge.relation)
         for edge in edges
     ]
 

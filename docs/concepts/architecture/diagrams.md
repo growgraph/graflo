@@ -183,8 +183,7 @@ classDiagram
 
     class ProtoTransform {
         +name: str?
-        +module: str?
-        +foo: str?
+        +function: str?
         +params: dict
     }
 

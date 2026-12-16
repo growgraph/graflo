@@ -88,7 +88,7 @@ Another set of properties, declared under `secondary_identities`, that finds an 
 
 ### identity funnel
 
-An ordered list of branches, each naming properties that identify a record; the first branch whose fields are all present is hashed into the vertex's identity property: `id`, or the one field `identity` names. A record that completes no branch gets no identity and is dropped, and a funnel with one branch equals `hash_identity_properties`.
+An ordered list of branches, each naming properties that identify a record; the first branch whose properties are all present is hashed into the vertex's identity property: `id`, or the one field `identity` names. A record that completes no branch gets no identity and is dropped, and a funnel with one branch equals `hash_identity_properties`.
 
 ```yaml
 identity_funnel:
@@ -190,7 +190,7 @@ See [Core components](architecture/core_components.md).
 
 ### transform
 
-A named, reusable function call declared under `ingestion_model.transforms`: a Python `module`, a function `foo`, its `input` and `output` fields and fixed `params`. A transform step runs it by name, and the class is `ProtoTransform`. See [Transforms](ingestion/transforms.md).
+A named, reusable function call declared under `ingestion_model.transforms`: a `function` (a built-in or a Python reference), its `input` and `output` fields and fixed `params`. A transform step runs it by name, and the class is `ProtoTransform`. See [Transforms](ingestion/transforms.md).
 
 ### role
 
@@ -416,7 +416,7 @@ Producing a manifest, or its schema, from an existing source instead of writing 
 
 ### GSTL JSON Schema
 
-The JSON Schema of a manifest as GraFlo writes it, from `graflo json-schema` or `manifest_json_schema()`. It checks shape only; whether an identity property exists or an edge's endpoints are declared is checked when GraFlo loads the manifest. See [Exporting without GraFlo](../guides/exporting_without_graflo.md).
+The JSON Schema of a manifest, from `graflo json-schema` or `manifest_json_schema()`; `--normal` or `normal_json_schema()` gives the schema of its normal form. It checks shape only; whether an identity property exists or an edge's endpoints are declared is checked when GraFlo loads the manifest. See [Exporting without GraFlo](../guides/exporting_without_graflo.md).
 
 ### domain ontology
 

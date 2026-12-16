@@ -98,7 +98,7 @@ def test_an_unknown_declared_key_is_refused() -> None:
 def test_a_schemaless_manifest_is_dumped_unchanged() -> None:
     """Nothing to force, and nothing to trip over."""
     manifest = GraphManifest.from_config(
-        {"ingestion_model": {"resources": [{"name": "r", "apply": []}]}}
+        {"ingestion_model": {"resources": [{"name": "r", "pipeline": []}]}}
     )
     manifest.finish_init()
     payload = manifest_to_dict(manifest, declare=DECLARED_KEYS)

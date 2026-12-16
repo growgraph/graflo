@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from collections.abc import Mapping
+from types import MappingProxyType
+from typing import Annotated, ClassVar, Literal
 
-from pydantic import AliasChoices, model_validator
 from pydantic import Field as PydanticField
+from pydantic import model_validator
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.schema.identity_funnel import IdentityFunnel
@@ -26,7 +28,7 @@ class NaturalIdentityTarget(ConfigBaseModel):
 
 
 class HashIdentityTarget(ConfigBaseModel):
-    """Target a hash identity: a deterministic synthetic ``id`` digested from fields."""
+    """Target a hash identity: a deterministic synthetic ``id`` digested from properties."""
 
     mode: Literal["hash"] = "hash"
     hash_from: list[str] = PydanticField(
@@ -100,7 +102,7 @@ class IdentityReplacement(ConfigBaseModel):
         description=(
             "What happens to the old identity property-set. ``demote`` turns it into a "
             "secondary identity (lookup index follows automatically), ``keep`` leaves "
-            "the fields as plain properties, ``drop`` removes them. Demotion is "
+            "them as plain properties, ``drop`` removes them. Demotion is "
             "downgraded to ``keep`` when the old identity was synthetic (hash / "
             "assigned / blank) or already equals the new one."
         ),
@@ -138,22 +140,24 @@ class IdentityReplacement(ConfigBaseModel):
 class ReplaceIdentityOp(ConfigBaseModel):
     """Replace the identity policy of one or more vertices.
 
-    Covers both a change of identity *fields* and a change of identity *mode*
+    Covers both a change of identity *properties* and a change of identity *mode*
     (``natural`` / ``hash`` / ``assigned`` / ``blank``), because the cascade is the
-    same in either case: the field-set that upserts changes, and everything that
+    same in either case: the property set that upserts changes, and everything that
     referenced the old one must be repointed or retired.
 
     Not covered: ``blank`` vertices cannot retire by demotion (they cannot declare
     secondary identities at all).
     """
 
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {"vertices": "replacements"}
+    )
+
     op: Literal["replace_identity"] = "replace_identity"
     replacements: dict[str, IdentityReplacement] = PydanticField(
         ...,
-        validation_alias=AliasChoices("replacements", "vertices"),
         description=(
-            "Per-vertex identity replacement: ``{vertex_name: replacement}``. "
-            "``vertices`` is accepted as a legacy alias."
+            "Per-vertex identity replacement: ``{vertex_name: replacement}``."
         ),
         min_length=1,
     )
@@ -173,7 +177,7 @@ class AddSecondaryIdentitiesOp(ConfigBaseModel):
         ...,
         description=(
             "Per-vertex secondary identities to declare: "
-            "``{vertex_name: [{name, fields}, ...]}``. A bare field list is accepted "
+            "``{vertex_name: [{name, properties}, ...]}``. A bare property list is accepted "
             "for each entry and auto-named."
         ),
         min_length=1,
@@ -183,7 +187,7 @@ class AddSecondaryIdentitiesOp(ConfigBaseModel):
 class RemoveSecondaryIdentitiesOp(ConfigBaseModel):
     """Withdraw alternate lookup keys, dropping their derived indexes.
 
-    Rejected when a surviving edge step still selects the removed field-set — that
+    Rejected when a surviving edge step still selects the removed property set — that
     step would have no way to resolve its endpoint.
     """
 
@@ -192,7 +196,7 @@ class RemoveSecondaryIdentitiesOp(ConfigBaseModel):
         ...,
         description=(
             "Per-vertex secondary identities to withdraw, addressed by name or by "
-            "field list: ``{vertex_name: [name | [field, ...], ...]}``."
+            "property list: ``{vertex_name: [name | [property, ...], ...]}``."
         ),
         min_length=1,
     )
@@ -210,12 +214,13 @@ class EdgeIdentitiesEntry(ConfigBaseModel):
     identities: list[list[str]] = PydanticField(
         ...,
         description=(
-            "Replacement uniqueness keys. Each key lists fields that, together with "
+            "Replacement uniqueness keys. Each key lists properties that, together with "
             "the resolved endpoints, must be unique; the ``source`` / ``target`` "
             "tokens stand for the endpoints themselves. An empty list clears them."
         ),
     )
 
+    @property
     def edge_id(self) -> tuple[str, str, str | None]:
         return self.source, self.target, self.relation
 
@@ -237,7 +242,7 @@ class ReplaceEdgeIdentitiesOp(ConfigBaseModel):
 
     @model_validator(mode="after")
     def _validate_unique_selectors(self) -> ReplaceEdgeIdentitiesOp:
-        edge_ids = [entry.edge_id() for entry in self.edges]
+        edge_ids = [entry.edge_id for entry in self.edges]
         if len(edge_ids) != len(set(edge_ids)):
             raise ValueError(
                 "replace_edge_identities entries must be unique by "

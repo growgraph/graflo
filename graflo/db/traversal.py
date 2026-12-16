@@ -465,7 +465,7 @@ def _resolve_anchor_id(
         return conn.vertex_address(anchor_key, identity_properties)
     storage = db_aware.vertex_config.vertex_dbname(anchor_type)
     leaves = [
-        {"field": field, "cmp_operator": "==", "value": value}
+        {"property": field, "cmp_operator": "==", "value": value}
         for field, value in anchor_key.items()
     ]
     filters = leaves[0] if len(leaves) == 1 else {"AND": leaves}

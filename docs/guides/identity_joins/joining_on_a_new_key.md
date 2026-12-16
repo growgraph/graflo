@@ -83,7 +83,7 @@ flowchart LR
 flowchart TB
     A["<i>Asset</i> · key asset_id<hr><table><tr><th>asset_id</th><th>serial_number&nbsp;&nbsp;</th></tr><tr><td class='k'>A1</td><td class='k'>SN-100</td></tr><tr><td>A2</td><td>·</td></tr></table>"]
     D["<i>Device</i> · key device_id<hr><table><tr><th>device_id</th><th>serial&nbsp;&nbsp;</th></tr><tr><td class='k'>D7</td><td class='k'>sn-100</td></tr><tr><td>D9</td><td>SN-300</td></tr></table>"]
-    M["<i>Machine</i> · key id, a funnel<hr><table><tr><th>id</th><th>match_key</th><th>maintenance__asset_id</th><th>sensors__device_id</th><th>serial_number&nbsp;&nbsp;</th></tr><tr><td class='k'>fa852126</td><td class='k'>sn-100</td><td class='k'>A1</td><td class='k'>D7</td><td class='k'>sn-100</td></tr><tr><td>dc3af44f</td><td>·</td><td>A2</td><td>·</td><td>·</td></tr><tr><td>29a136e3</td><td>sn-300</td><td>·</td><td>D9</td><td>SN-300</td></tr></table>"]
+    M["<i>Machine</i> · key id, a funnel<hr><table><tr><th>id</th><th>match_key</th><th>maintenance__asset_id</th><th>sensors__device_id</th><th>serial_number&nbsp;&nbsp;</th></tr><tr><td class='k'>d09380bc</td><td class='k'>sn-100</td><td class='k'>A1</td><td class='k'>D7</td><td class='k'>sn-100</td></tr><tr><td>2e26480a</td><td>·</td><td>A2</td><td>·</td><td>·</td></tr><tr><td>4afd2df2</td><td>sn-300</td><td>·</td><td>D9</td><td>SN-300</td></tr></table>"]
     A -->|"match_key from serial_number"| M
     D -->|"match_key from serial"| M
 ```

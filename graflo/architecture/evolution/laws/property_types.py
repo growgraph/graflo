@@ -8,6 +8,7 @@ from graflo.architecture.schema.vertex import Property, PropertyType
 
 from .. import ops
 from ..footprint import (
+    PROPERTY,
     RelationAliases,
     Slot,
     _relation_members,
@@ -27,16 +28,16 @@ def _change_property_types_writes(
     op: ops.ChangePropertyTypesOp, base: GraphManifest | None
 ) -> set[Slot]:
     slots: set[Slot] = set()
-    for vertex, fields in op.vertices.items():
-        slots |= {(*property_slot(vertex, field), "type") for field in fields}
-    for relation, fields in op.edges.items():
+    for vertex, props in op.vertices.items():
+        slots |= {(*property_slot(vertex, prop), "type") for prop in props}
+    for relation, props in op.edges.items():
         slots |= {
-            (*relation_slot(relation), "field", str(field), "type") for field in fields
+            (*relation_slot(relation), PROPERTY, str(prop), "type") for prop in props
         }
     for entry in op.per_edge:
         slots |= {
-            (*edge_property_slot(*entry.edge_id()), str(field), "type")
-            for field in entry.fields
+            (*edge_property_slot(*entry.edge_id), str(name), "type")
+            for name in entry.properties
         }
     return slots
 
@@ -101,7 +102,7 @@ def apply_change_property_types(
                     f"change_property_types: vertex '{vertex.name}' property "
                     f"'{field_name}' participates in the identity and cannot become "
                     "a LIST",
-                    check="identity-field",
+                    check="identity-property",
                     subjects=(prop_subject(vertex.name, field_name),),
                 )
         new_properties = []
@@ -149,20 +150,20 @@ def apply_change_property_types(
                 )
         on_edge = {edge.edge_id: {f.name for f in edge.properties} for edge in edges}
         for entry in op.per_edge:
-            if entry.edge_id() not in on_edge:
+            if entry.edge_id not in on_edge:
                 raise OpRefusal(
-                    f"change_property_types: unknown edge: {entry.edge_id()}",
+                    f"change_property_types: unknown edge: {entry.edge_id}",
                     check="unknown-edge",
-                    subjects=(edge_subject(*entry.edge_id()),),
+                    subjects=(edge_subject(*entry.edge_id),),
                 )
-            missing = sorted(set(entry.fields) - on_edge[entry.edge_id()])
+            missing = sorted(set(entry.properties) - on_edge[entry.edge_id])
             if missing:
                 raise OpRefusal(
-                    f"change_property_types: edge {entry.edge_id()} does not declare "
+                    f"change_property_types: edge {entry.edge_id} does not declare "
                     f"{missing}",
                     check="unknown-property",
                     subjects=names(
-                        prop_subject(edge_subject(*entry.edge_id()), name)
+                        prop_subject(edge_subject(*entry.edge_id), name)
                         for name in missing
                     ),
                 )
@@ -181,7 +182,7 @@ def apply_change_property_types(
                         f"change_property_types: edge '{edge.relation}' property "
                         f"'{field_name}' participates in an identity key and "
                         "cannot become a LIST",
-                        check="identity-field",
+                        check="identity-property",
                         subjects=(
                             prop_subject(edge_subject(*edge.edge_id), field_name),
                         ),

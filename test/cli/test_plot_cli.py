@@ -37,7 +37,7 @@ def test_a_figure_that_cannot_be_drawn_does_not_stop_the_others(monkeypatch, tmp
     def _too_large(self):
         raise RuntimeError("Graphviz ran out of stack laying out a graph")
 
-    monkeypatch.setattr(plotter_module.ManifestPlotter, "plot_fields", _too_large)
+    monkeypatch.setattr(plotter_module.ManifestPlotter, "plot_properties", _too_large)
 
     result = CliRunner().invoke(
         plot,
@@ -47,11 +47,11 @@ def test_a_figure_that_cannot_be_drawn_does_not_stop_the_others(monkeypatch, tmp
 
     assert isinstance(result.exception, click.ClickException)
     assert result.exception.exit_code == 1
-    assert "not drawn: fields" in result.exception.message
+    assert "not drawn: properties" in result.exception.message
     assert "--only" in result.exception.message
     assert "hr.vertices.svg" in drawn
     assert "hr.sources.svg" in drawn
-    assert not any(".fields" in name for name in drawn)
+    assert not any(".properties" in name for name in drawn)
 
 
 def test_default_figures_leave_out_relations(monkeypatch, tmp_path):
@@ -189,3 +189,11 @@ def test_unflatten_needs_the_dot_engine(monkeypatch, tmp_path):
 
     assert result.exit_code == 2
     assert "--unflatten" in result.output
+
+
+def test_a_retired_figure_name_is_refused_with_its_current_one(tmp_path):
+    result = CliRunner().invoke(
+        plot, [str(MANIFEST), "-o", str(tmp_path), "--only", "fields"]
+    )
+    assert result.exit_code == 2
+    assert "`fields` is written `properties`" in result.output

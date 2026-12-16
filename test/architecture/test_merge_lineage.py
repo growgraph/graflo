@@ -241,7 +241,8 @@ class TestIdentityBlock:
         match_key = _identity(preview, "Machine").branches[0]
 
         assert [
-            (s.resource, s.side, s.input, s.foo, s.label) for s in match_key.sources
+            (s.resource, s.side, s.input, s.function, s.label)
+            for s in match_key.sources
         ] == [
             (
                 "assets",
@@ -323,7 +324,9 @@ class TestIdentityBlock:
         preview = _derived_preview(
             {
                 "r_a": {
-                    "Firm": DerivationSpec(input=["shared_raw"], foo="lower"),
+                    "Firm": DerivationSpec(
+                        input=["shared_raw"], function="normalize_label"
+                    ),
                     "Shop": DerivationSpec(input=["shared_raw"]),
                 }
             }
@@ -336,7 +339,7 @@ class TestIdentityBlock:
         ]
         assert sorted(e.id.rpartition("#")[2] for e in edges) == ["Firm", "Shop"]
         assert {e.label for e in edges} == {
-            "lower(shared_raw)",
+            "normalize_label(shared_raw)",
             "normalized_key(shared_raw)",
         }
 

@@ -38,7 +38,7 @@ def _inline_derivation(entry: dict[str, Any]) -> str:
 _LOCAL_KEY_REMOVED = (
     "the `local_key` identity branch was removed. Set `fallback: own_key` on "
     "the equivalence instead: each member's own key, kept on the merged class "
-    "as `<key space>__<field>`, becomes a branch after the declared ones. A "
+    "as `<key space>__<property>`, becomes a branch after the declared ones. A "
     "`tag` that is not the side's origin becomes `key_spaces: {<side>: "
     "{<member>: <tag>}}`"
 )
@@ -54,7 +54,7 @@ class PropertyEquivalence(ConfigBaseModel):
 
     At least one of ``left`` / ``right`` must be set. A bare string applies to
     every member declared on that side of the owning
-    :class:`VertexEquivalence`; a ``{member: field}`` dict maps per member,
+    :class:`VertexEquivalence`; a ``{member: property}`` dict maps per member,
     for when members are not aligned under the same source field name.
 
     Exact-name matches do **not** need a :class:`PropertyEquivalence`: after
@@ -68,8 +68,8 @@ class PropertyEquivalence(ConfigBaseModel):
     left: str | dict[str, str] | None = PydanticField(
         default=None,
         description=(
-            "Field name on the left member(s): a bare string applies to every "
-            "left member of the owning equivalence, a ``{member: field}`` dict "
+            "Property name on the left member(s): a bare string applies to every "
+            "left member of the owning equivalence, a ``{member: property}`` dict "
             "maps per member."
         ),
     )
@@ -124,7 +124,7 @@ class VertexEquivalence(ConfigBaseModel):
 
     ``fallback: own_key`` keeps the records that complete no declared branch:
     each member's own key, kept on the merged class under its key space
-    (``<space>__<field>``), becomes one more branch, after the declared ones
+    (``<space>__<property>``), becomes one more branch, after the declared ones
     and in member order. Such a record becomes a vertex of its own, never
     fused with another source's. A member's key space is its side's origin
     unless ``key_spaces`` names it.
@@ -170,7 +170,7 @@ class VertexEquivalence(ConfigBaseModel):
         description=(
             "`own_key`: a record that completes no branch of `identity` keys on "
             "its member's own key, kept on the merged class as "
-            "`<key space>__<field>`; one branch per member, after the declared "
+            "`<key space>__<property>`; one branch per member, after the declared "
             "ones. Unset, such a record has no key. Requires `identity` and "
             "`retire: demote`."
         ),
@@ -179,9 +179,9 @@ class VertexEquivalence(ConfigBaseModel):
         default_factory=dict,
         description=(
             "The key space a member's own key is kept under, per side and "
-            "member: it names the kept property (`<space>__<field>`) and the "
+            "member: it names the kept property (`<space>__<property>`) and the "
             "lookup identity. Unset, the side's origin. Two members of one side "
-            "keyed on the same fields share a fallback branch only when both "
+            "keyed on the same properties share a fallback branch only when both "
             "are named here alike (their ids are one registry)."
         ),
     )

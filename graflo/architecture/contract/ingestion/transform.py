@@ -11,7 +11,7 @@ Key Components:
     - TransformException: Custom exception for transform errors
 
 The transform system supports:
-    - Functional transformations through imported modules
+    - Functional transformations through a built-in or a Python callable
     - Field mapping and dressing
     - Parameter configuration
     - Input/output field specification
@@ -19,8 +19,7 @@ The transform system supports:
 
 Example:
     >>> transform = Transform(
-    ...     module="my_module",
-    ...     foo="process_data",
+    ...     function="python:my_module.process_data",
     ...     input=("field1", "field2"),
     ...     output=("result1", "result2")
     ... )
@@ -29,14 +28,17 @@ Example:
 
 from __future__ import annotations
 
-import importlib
 import logging
 from copy import deepcopy
 from typing import Any, Literal, Self
 
-from pydantic import Field, PrivateAttr, model_validator
+from pydantic import Field, PrivateAttr, ValidationInfo, model_validator
 
-from graflo.architecture.base import ConfigBaseModel
+from graflo.architecture.base import ConfigBaseModel, lifts_renamed
+from graflo.architecture.contract.ingestion.functions import (
+    read_function,
+    resolve_function,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -67,18 +69,20 @@ def _tuple_groups_it(
     return tuple(normalized)
 
 
+KEYS_SHAPE = (
+    "keys is written {{mode: include, names: [...]}} (or mode exclude / all), "
+    "not {keys!r}"
+)
+
+
 def _normalize_keys_in_dict(data: dict[str, Any]) -> None:
     """Normalize ``data['keys']`` in place for ProtoTransform / Transform YAML."""
     if "keys" not in data:
         return
     keys = data["keys"]
-    if isinstance(keys, str):
-        data["keys"] = {"mode": "include", "names": (keys,)}
-    elif isinstance(keys, list):
-        data["keys"] = {"mode": "include", "names": tuple(keys)}
-    elif isinstance(keys, tuple):
-        data["keys"] = {"mode": "include", "names": keys}
-    elif isinstance(keys, dict):
+    if isinstance(keys, (str, list, tuple)):
+        raise ValueError(KEYS_SHAPE.format(keys=keys))
+    if isinstance(keys, dict):
         keys = dict(keys)
         names = keys.get("names")
         if isinstance(names, str):
@@ -134,8 +138,8 @@ class KeySelectionConfig(ConfigBaseModel):
             data["names"] = (names,)
         elif isinstance(names, list):
             data["names"] = tuple(names)
-        elif names is None:
-            data["names"] = ()
+        elif names is None and "names" in data:
+            raise ValueError("names is an array: write [] or leave it out, not null")
         return data
 
     @model_validator(mode="after")
@@ -157,32 +161,30 @@ class ProtoTransform(ConfigBaseModel):
 
     Attributes:
         name: Optional name of the transform
-        module: Optional module containing the transform function
         params: Dictionary of transform parameters
-        foo: Optional name of the transform function
+        function: Optional function reference (a built-in or ``python:<module>.<name>``)
         input: Tuple of input field names
         output: Tuple of output field names
         dress: Optional pivot dressing for scalar functional results
         target: Whether to transform field values or document keys
         keys: Key selection when target is keys
-        _foo: Internal reference to the transform function
+        _function: The resolved callable
     """
 
     name: str | None = Field(
         default=None,
         description="Optional name for this transform (e.g. for reference in ingestion_model.transforms).",
     )
-    module: str | None = Field(
-        default=None,
-        description="Python module path containing the transform function (e.g. my_package.transforms).",
-    )
     params: dict[str, Any] = Field(
         default_factory=dict,
         description="Extra parameters passed to the transform function at runtime.",
     )
-    foo: str | None = Field(
+    function: str | None = Field(
         default=None,
-        description="Name of the callable in module to use as the transform function.",
+        description=(
+            "The function to run: a built-in (GSTL §11, e.g. normalized_key) or "
+            "python:<module>.<name>, a Python callable."
+        ),
     )
     input: tuple[str, ...] = Field(
         default_factory=tuple,
@@ -226,47 +228,37 @@ class ProtoTransform(ConfigBaseModel):
         description="Key selection for key-target transforms.",
     )
 
-    _foo: Any = PrivateAttr(default=None)
+    _function: Any = PrivateAttr(default=None)
 
     @model_validator(mode="before")
     @classmethod
-    def _normalize_input_output(cls, data: Any) -> Any:
+    def _normalize_input_output(cls, data: Any, info: ValidationInfo) -> Any:
         if not isinstance(data, dict):
             return data
-        data = dict(data)
+        data = dict(read_function(data, lift=lifts_renamed(info)))
         if "dress" in data and isinstance(data["dress"], (list, tuple)):
             raise ValueError(
                 "List-style `dress` is no longer supported. "
                 "Use a dict: dress={key: ..., value: ...}."
             )
+        for key in ("input", "output", "input_groups", "output_groups"):
+            if key in data and data[key] is None:
+                raise ValueError(
+                    f"{key} is an array: write [] or leave it out, not null"
+                )
         for key in ("input", "output"):
             if key in data:
-                if data[key] is not None:
-                    data[key] = _tuple_it(data[key])
-                else:
-                    data[key] = ()
+                data[key] = _tuple_it(data[key])
         for key in ("input_groups", "output_groups"):
             if key in data:
-                if data[key] is None:
-                    data[key] = ()
-                else:
-                    data[key] = _tuple_groups_it(data[key])
+                data[key] = _tuple_groups_it(data[key])
         _normalize_keys_in_dict(data)
         return data
 
     @model_validator(mode="after")
-    def _init_foo_and_output(self) -> Self:
-        if self.module is not None and self.foo is not None:
-            try:
-                _module = importlib.import_module(self.module)
-            except Exception as e:
-                raise TypeError(f"Provided module {self.module} is not valid: {e}")
-            try:
-                object.__setattr__(self, "_foo", getattr(_module, self.foo))
-            except Exception as e:
-                raise ValueError(
-                    f"Could not instantiate transform function. Exception: {e}"
-                )
+    def _init_function_and_output(self) -> Self:
+        if self.function is not None:
+            object.__setattr__(self, "_function", resolve_function(self.function))
         if self.dress is not None:
             if self.target == "keys":
                 raise ValueError("target='keys' is not compatible with dress.")
@@ -284,14 +276,14 @@ class ProtoTransform(ConfigBaseModel):
         """Apply the raw transform function to the given arguments.
 
         This is the core function invocation without any input extraction or
-        output dressing — purely ``self._foo(*args, **kwargs, **self.params)``.
+        output dressing — purely ``self._function(*args, **kwargs, **self.params)``.
 
         Raises:
             TransformException: If no transform function has been set.
         """
-        if self._foo is None:
+        if self._function is None:
             raise TransformException("No transform function set")
-        return self._foo(*args, **kwargs, **self.params)
+        return self._function(*args, **kwargs, **self.params)
 
     def __lt__(self, other: object) -> bool:
         """Compare transforms for ordering.
@@ -304,7 +296,7 @@ class ProtoTransform(ConfigBaseModel):
         """
         if not isinstance(other, ProtoTransform):
             return NotImplemented
-        return bool(self._foo is None and other._foo is not None)
+        return bool(self._function is None and other._function is not None)
 
 
 def effective_io(
@@ -400,7 +392,7 @@ class Transform(ProtoTransform):
 
     functional_transform: bool = Field(
         default=False,
-        description="True when a callable (module.foo) is set; False for pure map/dress transforms.",
+        description="True when a function is set; False for pure map/dress transforms.",
     )
 
     @model_validator(mode="before")
@@ -420,7 +412,7 @@ class Transform(ProtoTransform):
     @model_validator(mode="after")
     def _init_derived(self) -> Self:
         explicit_map = bool(self.rename)
-        object.__setattr__(self, "functional_transform", self._foo is not None)
+        object.__setattr__(self, "functional_transform", self._function is not None)
         next_input, next_output, _next_map = self._derive_effective_io_and_map()
         object.__setattr__(self, "input", next_input)
         object.__setattr__(self, "output", next_output)
@@ -464,7 +456,7 @@ class Transform(ProtoTransform):
                 raise ValueError(
                     "target='keys' does not accept input_groups/output_groups."
                 )
-            if self._foo is None:
+            if self._function is None:
                 raise ValueError("target='keys' requires a functional transform.")
             if self.rename:
                 raise ValueError("target='keys' cannot be combined with map.")
@@ -482,16 +474,16 @@ class Transform(ProtoTransform):
 
         # Reject only user-specified map+function conflict. A derived map
         # (from input/output defaults) is valid for functional transforms.
-        if explicit_map and self.rename and self._foo is not None:
+        if explicit_map and self.rename and self._function is not None:
             raise ValueError("map and functional transform cannot be used together.")
         if self.dress is not None and len(self.input) != 1:
             raise ValueError("dress requires exactly one input field.")
-        if self.strategy != "single" and self._foo is None:
+        if self.strategy != "single" and self._function is None:
             raise ValueError("strategy applies only to functional transforms.")
         if self.input_groups:
-            if self._foo is None:
+            if self._function is None:
                 raise ValueError(
-                    "input_groups requires a functional transform (module + foo)."
+                    "input_groups requires a functional transform (function)."
                 )
             if self.strategy != "single":
                 raise ValueError(
@@ -518,7 +510,7 @@ class Transform(ProtoTransform):
         elif self.output_groups:
             raise ValueError("output_groups requires input_groups.")
         if (
-            self._foo is not None
+            self._function is not None
             and not self.input
             and self.strategy != "all"
             and not self.input_groups
@@ -539,7 +531,7 @@ class Transform(ProtoTransform):
                     "strategy='each' requires output length to match input length."
                 )
         if (
-            self._foo is None
+            self._function is None
             and self.dress is None
             and self.input
             and self.output
@@ -554,7 +546,7 @@ class Transform(ProtoTransform):
             and not self.input_groups
             and not self.output_groups
             and not self.name
-            and not (self._foo is not None and self.strategy == "all")
+            and not (self._function is not None and self.strategy == "all")
         ):
             raise ValueError(
                 "Either input/output, fields, map or name must be provided in "
@@ -703,7 +695,7 @@ class Transform(ProtoTransform):
     @property
     def is_mapping(self) -> bool:
         """True when the transform is pure mapping (no function)."""
-        return self._foo is None
+        return self._function is None
 
     def planned_output_field_names(
         self, doc: dict[str, Any] | None = None
@@ -792,7 +784,7 @@ class Transform(ProtoTransform):
         Returns:
             bool: True if this is a dummy transform
         """
-        return self.name is not None and not self.rename and self._foo is None
+        return self.name is not None and not self.rename and self._function is None
 
     def merge_from(self, t: Transform) -> Transform:
         """Merge another transform's configuration into a copy of it.
@@ -830,13 +822,12 @@ class Transform(ProtoTransform):
             and transform to store in library
         """
         self_param = self.to_dict(exclude_defaults=True)
-        if self.foo is not None:
+        if self.function is not None:
             # self will be the lib transform
             return None, self
-        elif other is not None and other.foo is not None:
+        elif other is not None and other.function is not None:
             # init self from other
-            self_param.pop("foo", None)
-            self_param.pop("module", None)
+            self_param.pop("function", None)
             other_param = other.to_dict(exclude_defaults=True)
             other_param.update(self_param)
             return Transform(**other_param), None

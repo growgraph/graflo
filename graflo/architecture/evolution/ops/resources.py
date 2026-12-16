@@ -2,23 +2,26 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from collections.abc import Mapping
+from types import MappingProxyType
+from typing import Any, ClassVar, Literal
 
+from pydantic import Field as PydanticField
 from pydantic import (
-    AliasChoices,
     SerializationInfo,
+    ValidationInfo,
     field_serializer,
     field_validator,
     model_validator,
 )
-from pydantic import Field as PydanticField
 
-from graflo.architecture.base import ConfigBaseModel
+from graflo.architecture.base import ConfigBaseModel, dumps_normal_form
 from graflo.architecture.contract.ingestion.resource import ResourceConfig
 from graflo.architecture.contract.ingestion.steps import (
     TransformActorConfig,
     as_actor_step,
 )
+from graflo.architecture.contract.ingestion.steps.models import dump_step_normal
 from graflo.architecture.contract.ingestion.transform import ProtoTransform
 
 from .validation import validate_rename_map_is_injective, validate_rename_map_moves
@@ -27,13 +30,14 @@ from .validation import validate_rename_map_is_injective, validate_rename_map_mo
 class RenameResourcesOp(ConfigBaseModel):
     """Rename ingestion resource names and bindings references."""
 
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType({"resources": "renames"})
+
     op: Literal["rename_resources"] = "rename_resources"
     renames: dict[str, str] = PydanticField(
         ...,
-        validation_alias=AliasChoices("renames", "resources"),
         description=(
             "Ingestion resource rename map: ``{old_resource: new_resource}``. Must "
-            "be injective. ``resources`` is accepted as a legacy alias."
+            "be injective."
         ),
         min_length=1,
     )
@@ -71,7 +75,7 @@ class AddResourceTransformsOp(ConfigBaseModel):
     Steps may reference a registry transform via ``call.use`` (resolved
     against the manifest's existing ``ingestion_model.transforms`` union the
     op's own ``transforms``) or carry a fully inline ``call``
-    (``module`` + ``foo`` + ``params``), which cannot collide by name.
+    (``function`` + ``params``), which cannot collide by name.
     """
 
     op: Literal["add_resource_transforms"] = "add_resource_transforms"
@@ -104,7 +108,7 @@ class AddResourceTransformsOp(ConfigBaseModel):
 
     @field_validator("additions", mode="before")
     @classmethod
-    def _steps_as_transforms(cls, value: Any) -> Any:
+    def _steps_as_transforms(cls, value: Any, info: ValidationInfo) -> Any:
         if not isinstance(value, dict):
             return value
         out: dict[str, Any] = {}
@@ -114,7 +118,7 @@ class AddResourceTransformsOp(ConfigBaseModel):
                 continue
             typed = []
             for step in steps:
-                model = as_actor_step(step)
+                model = as_actor_step(step, info.context)
                 if not isinstance(model, TransformActorConfig):
                     raise ValueError(
                         f"add_resource_transforms: step for resource "
@@ -128,6 +132,11 @@ class AddResourceTransformsOp(ConfigBaseModel):
     def _dump_steps_as_shorthand(
         self, additions: dict[str, list[TransformActorConfig]], info: SerializationInfo
     ) -> dict[str, list[dict[str, Any]]]:
+        if dumps_normal_form(info):
+            return {
+                name: [dump_step_normal(step, info) for step in steps]
+                for name, steps in additions.items()
+            }
         return {
             name: [step.to_shorthand(info.mode) for step in steps]
             for name, steps in additions.items()
@@ -162,17 +171,19 @@ class AddResourceTransformsOp(ConfigBaseModel):
         return self
 
 
-class EnsureExtractedFields(ConfigBaseModel):
-    """Fields that must survive extraction for one vertex type at one level."""
+class ExtractedProperties(ConfigBaseModel):
+    """Properties that must survive extraction for one vertex type at one level."""
+
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType({"fields": "properties"})
 
     vertex: str = PydanticField(
         ...,
-        description="The vertex type whose extraction must keep ``fields``.",
+        description="The vertex type whose extraction must keep ``properties``.",
     )
-    fields: list[str] = PydanticField(
+    properties: list[str] = PydanticField(
         ...,
         min_length=1,
-        description="Property names that must reach the extracted vertex document.",
+        description="Properties that must reach the extracted vertex document.",
     )
     at: list[int] = PydanticField(
         default_factory=list,
@@ -183,50 +194,50 @@ class EnsureExtractedFields(ConfigBaseModel):
     )
 
 
-class EnsureExtractedFieldsOp(ConfigBaseModel):
-    """Widen a producing step's projection so named fields are not dropped.
+class EnsureExtractedPropertiesOp(ConfigBaseModel):
+    """Widen a producing step's projection so named properties are not dropped.
 
     Needed because a ``vertex_router`` delivers differently from a ``vertex``
     step. The router builds its child ``VertexActor`` at
     ``lindex.extend((role, 0))``, where the transform buffer is empty, so
     derived properties reach the child only through the merged observation — that
     is, through passthrough or ``from``. A plain ``vertex`` step instead reads
-    the buffer directly, which bypasses ``keep_fields`` and
+    the buffer directly, which bypasses ``keep_properties`` and
     ``extraction_scope`` entirely.
 
-    So on a router, ``extraction_scope: mapped_only`` or a ``keep_fields`` list
-    that does not name the fields drops them silently. This op restores them:
-    ``keep_fields`` gains the names, and under ``mapped_only`` the per-type
+    So on a router, ``extraction_scope: mapped_only`` or a ``keep_properties``
+    list that does not name the properties drops them silently. This op restores
+    them: ``keep_properties`` gains the names, and under ``mapped_only`` the per-type
     ``vertex_from_map`` entry gains identity mappings — seeded from the
     router-level ``from`` when the entry does not exist yet, since creating it
     otherwise replaces the author's projection rather than extending it.
 
     A plain ``vertex`` step, or a router that restricts nothing, is a no-op:
-    the fields already survive.
+    the properties already survive.
     """
 
-    op: Literal["ensure_extracted_fields"] = "ensure_extracted_fields"
-    additions: dict[str, list[EnsureExtractedFields]] = PydanticField(
+    op: Literal["ensure_extracted_properties"] = "ensure_extracted_properties"
+    additions: dict[str, list[ExtractedProperties]] = PydanticField(
         ...,
         description=(
             "Per-resource extraction guarantees: "
-            "``{resource_name: [{vertex, fields, at}, ...]}``."
+            "``{resource_name: [{vertex, properties, at}, ...]}``."
         ),
         min_length=1,
     )
 
     @model_validator(mode="after")
-    def _validate_entries(self) -> EnsureExtractedFieldsOp:
+    def _validate_entries(self) -> EnsureExtractedPropertiesOp:
         for resource_name, entries in self.additions.items():
             if not entries:
                 raise ValueError(
-                    f"ensure_extracted_fields: empty entry list for resource "
+                    f"ensure_extracted_properties: empty entry list for resource "
                     f"{resource_name!r}"
                 )
             for entry in entries:
                 if any(index < 0 for index in entry.at):
                     raise ValueError(
-                        f"ensure_extracted_fields: `at` path for resource "
+                        f"ensure_extracted_properties: `at` path for resource "
                         f"{resource_name!r} has a negative index: {entry.at}"
                     )
         return self

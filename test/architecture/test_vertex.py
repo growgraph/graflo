@@ -586,4 +586,4 @@ class TestDuplicatePropertyMerge:
             identity=["id"],
         )
         email = next(f for f in vertex.properties if f.name == "email")
-        assert email.description == "Work address.\n\nLogin handle."
+        assert email.description == "Login handle.\n\nWork address."

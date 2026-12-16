@@ -173,7 +173,7 @@ def mint_identities(ctx: WriteContext, vcol: str, data: list[dict]) -> None:
     elif vc.is_blank(vcol):
         for doc in data:
             if doc.get(preferred) is None or doc.get(preferred) == "":
-                doc[preferred] = blank_key(vcol, doc, identity_field=preferred)
+                doc[preferred] = blank_key(vc.logical._get_vertex_by_name(vcol), doc)
     else:
         vertex = vc.logical._get_vertex_by_name(vcol)
         for doc in data:

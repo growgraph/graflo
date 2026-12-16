@@ -7,8 +7,8 @@ from graflo.migrate.models import MigrationOperation, OperationType, RiskLevel
 LOW_RISK_OPS = {
     OperationType.ADD_VERTEX,
     OperationType.ADD_EDGE,
-    OperationType.ADD_VERTEX_FIELD,
-    OperationType.ADD_EDGE_FIELD,
+    OperationType.ADD_VERTEX_PROPERTY,
+    OperationType.ADD_EDGE_PROPERTY,
     OperationType.ADD_VERTEX_INDEX,
     OperationType.ADD_EDGE_INDEX,
 }
@@ -23,10 +23,10 @@ MEDIUM_RISK_OPS = {
 }
 
 HIGH_RISK_OPS = {
-    OperationType.REMOVE_VERTEX_FIELD,
-    OperationType.REMOVE_EDGE_FIELD,
-    OperationType.CHANGE_VERTEX_FIELD_TYPE,
-    OperationType.CHANGE_EDGE_FIELD_TYPE,
+    OperationType.REMOVE_VERTEX_PROPERTY,
+    OperationType.REMOVE_EDGE_PROPERTY,
+    OperationType.CHANGE_VERTEX_PROPERTY_TYPE,
+    OperationType.CHANGE_EDGE_PROPERTY_TYPE,
     OperationType.REMOVE_VERTEX,
     OperationType.REMOVE_EDGE,
 }

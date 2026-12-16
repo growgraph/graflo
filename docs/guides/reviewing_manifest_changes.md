@@ -17,7 +17,7 @@ cleanly and CI can check that they stay that way.
   external terms) are sorted by name, or by `source`, `target` and `relation`
   for edges.
 - Lists whose order means something keep it: an identity, a pipeline, the
-  fields of a compound index, the resources (they run in the order written).
+  properties of a compound index, the resources (they run in the order written).
 - Each entry starts with the keys that identify it.
 
 `description` and `semantics` move with their entry and are written as they are.

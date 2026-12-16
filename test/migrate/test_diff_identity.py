@@ -39,12 +39,18 @@ class TestIdentityModeIsVisible:
         """Both resolve to mode ``hash``, so only the funnel itself distinguishes them."""
         old = {
             "name": "party",
-            "properties": ["email", "phone"],
+            "properties": [
+                {"name": "email", "type": "STRING"},
+                {"name": "phone", "type": "STRING"},
+            ],
             "hash_identity_properties": ["email"],
         }
         new = {
             "name": "party",
-            "properties": ["email", "phone"],
+            "properties": [
+                {"name": "email", "type": "STRING"},
+                {"name": "phone", "type": "STRING"},
+            ],
             "identity_funnel": {"branches": [{"id": "email", "properties": ["email"]}]},
         }
 
@@ -56,7 +62,10 @@ class TestIdentityModeIsVisible:
         def _with_branches(branches: list[dict]) -> dict:
             return {
                 "name": "party",
-                "properties": ["email", "phone"],
+                "properties": [
+                    {"name": "email", "type": "STRING"},
+                    {"name": "phone", "type": "STRING"},
+                ],
                 "identity_funnel": {"branches": branches},
             }
 
@@ -69,7 +78,7 @@ class TestIdentityModeIsVisible:
     def test_identical_funnel_is_an_empty_identity_diff(self):
         vertex = {
             "name": "party",
-            "properties": ["email"],
+            "properties": [{"name": "email", "type": "STRING"}],
             "identity_funnel": {"branches": [{"id": "email", "properties": ["email"]}]},
         }
 
@@ -80,12 +89,18 @@ class TestIdentityModeIsVisible:
     def test_hash_source_change_is_detected(self):
         old = {
             "name": "party",
-            "properties": ["email", "phone"],
+            "properties": [
+                {"name": "email", "type": "STRING"},
+                {"name": "phone", "type": "STRING"},
+            ],
             "hash_identity_properties": ["email"],
         }
         new = {
             "name": "party",
-            "properties": ["email", "phone"],
+            "properties": [
+                {"name": "email", "type": "STRING"},
+                {"name": "phone", "type": "STRING"},
+            ],
             "hash_identity_properties": ["email", "phone"],
         }
 
@@ -97,7 +112,7 @@ class TestIdentityModeIsVisible:
     def test_payload_carries_the_mode(self):
         new = {
             "name": "party",
-            "properties": ["uid", "email"],
+            "properties": ["uid", {"name": "email", "type": "STRING"}],
             "hash_identity_properties": ["email"],
         }
         ops = SchemaDiff(_schema(NATURAL), _schema(new)).operations()
@@ -113,7 +128,7 @@ class TestRekeyEmission:
     def test_mode_change_requires_a_rekey(self):
         new = {
             "name": "party",
-            "properties": ["uid", "email"],
+            "properties": ["uid", {"name": "email", "type": "STRING"}],
             "hash_identity_properties": ["email"],
         }
 
@@ -211,7 +226,10 @@ class TestDigestInputOrder:
         """The digest hashes a JSON object with sorted keys, so no key changes."""
         old = {
             "name": "party",
-            "properties": ["email", "phone"],
+            "properties": [
+                {"name": "email", "type": "STRING"},
+                {"name": "phone", "type": "STRING"},
+            ],
             "hash_identity_properties": ["email", "phone"],
         }
         new = {**old, "hash_identity_properties": ["phone", "email"]}
@@ -222,7 +240,10 @@ class TestDigestInputOrder:
         def funnel(fields: list[str]) -> dict:
             return {
                 "name": "party",
-                "properties": ["email", "phone"],
+                "properties": [
+                    {"name": "email", "type": "STRING"},
+                    {"name": "phone", "type": "STRING"},
+                ],
                 "identity_funnel": {"branches": [{"id": "c", "properties": fields}]},
             }
 

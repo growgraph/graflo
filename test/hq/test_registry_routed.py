@@ -49,8 +49,7 @@ def _schema() -> Schema:
 #: A named transform writing a field other than the routed one.
 LABEL = {
     "name": "label_of",
-    "module": "builtins",
-    "foo": "str",
+    "function": "python:builtins.str",
     "input": ["name"],
     "output": ["label"],
 }
@@ -231,8 +230,7 @@ class TestTransformsBesideTheRouter:
         derived = {
             "transform": {
                 "call": {
-                    "module": "graflo.util.transform",
-                    "foo": "tagged_key",
+                    "function": "tagged_key",
                     "params": {"tag": "a", "sep": ":"},
                     "input": ["id"],
                     "output": ["machine_key"],
@@ -260,7 +258,7 @@ class TestTransformsBesideTheRouter:
         connector = TableConnector(name="items", table_name="items")
         in_place = {
             "transform": {
-                "call": {"module": "builtins", "foo": "str", "input": ["kind"]}
+                "call": {"function": "python:builtins.str", "input": ["kind"]}
             }
         }
 
@@ -270,13 +268,13 @@ class TestTransformsBesideTheRouter:
         assert "WHERE" not in query
         assert (
             "Connector 'items' reads every record of resource 'items': its routers "
-            "cannot narrow the read, because step 0 (transform builtins.str): it "
+            "cannot narrow the read, because step 0 (transform python:builtins.str): it "
             "writes ['kind']"
         ) in caplog.text
 
 
 #: A call renaming keys; ``str`` stands for any key function.
-KEYS = {"module": "builtins", "foo": "str", "target": "keys"}
+KEYS = {"function": "python:builtins.str", "target": "keys"}
 
 
 def _joined_view() -> SelectSpec:

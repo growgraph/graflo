@@ -144,23 +144,25 @@ def test_a_renamed_class_stays_on_one_row() -> None:
     assert (row.left.name, row.right.name) == ("Customer", "Account")
     assert row.status == "renamed"
     assert row.changed_on == ["left", "right"]
-    assert "name" in row.aspects and "fields" in row.aspects
+    assert "name" in row.aspects and "properties" in row.aspects
 
 
 def test_a_field_one_side_added_is_on_that_side_only() -> None:
     row = _vertex(_compare(), "vertex/customer")
-    tier = next(f for f in row.fields if f.id == "vertex/customer/field/tier")
+    tier = next(f for f in row.properties if f.id == "vertex/customer/property/tier")
     assert tier.left is not None and tier.right is None
     assert tier.status == "removed"
     assert tier.changed_on == ["left"]
-    email = next(f for f in row.fields if f.id == "vertex/customer/field/email")
+    email = next(f for f in row.properties if f.id == "vertex/customer/property/email")
     assert email.status == "unchanged" and email.changed_on == []
     assert email.left is not None and email.left.in_identity
 
 
 def test_one_field_added_on_both_sides_with_two_types_is_one_changed_row() -> None:
     row = _vertex(_compare(), "vertex/product")
-    category = next(f for f in row.fields if f.id == "vertex/product/field/category")
+    category = next(
+        f for f in row.properties if f.id == "vertex/product/property/category"
+    )
     assert category.left is not None and category.right is not None
     assert (category.left.type, category.right.type) == ("STRING", "INT")
     assert category.status == "changed"
@@ -173,7 +175,7 @@ def test_a_description_both_sides_rewrote_is_changed_on_both() -> None:
     assert row.status == "changed"
     assert "description" in row.aspects
     assert row.changed_on == ["left", "right"]
-    industry = next(f for f in row.fields if f.left and f.left.name == "industry")
+    industry = next(f for f in row.properties if f.left and f.left.name == "industry")
     assert industry.right is None and industry.changed_on == ["left"]
 
 
@@ -183,8 +185,8 @@ def test_an_edge_onto_a_renamed_class_stays_on_one_row() -> None:
     assert purchases.left is not None and purchases.right is not None
     assert (purchases.left.source, purchases.right.source) == ("Customer", "Account")
     assert purchases.left.source_row == purchases.right.source_row == "vertex/customer"
-    assert purchases.status == "changed" and purchases.aspects == ["fields"]
-    channel = purchases.fields[0]
+    assert purchases.status == "changed" and purchases.aspects == ["properties"]
+    channel = purchases.properties[0]
     assert channel.left is None and channel.right is not None
     assert channel.status == "added" and channel.changed_on == ["right"]
     works_at = _relation(comparison, "works_at")
@@ -235,17 +237,17 @@ def test_every_merge_conflict_locates_a_row() -> None:
 
 def test_locate_names_the_field_row_or_the_aspect() -> None:
     comparison = _compare()
-    category = comparison.locate(("vertex", "product", "field", "category"))
+    category = comparison.locate(("vertex", "product", "property", "category"))
     assert category is not None
     assert category.row_id == "vertex/product"
-    assert category.field_row_id == "vertex/product/field/category"
+    assert category.property_row_id == "vertex/product/property/category"
     description = comparison.locate(("vertex", "company", "description"))
     assert description is not None
     assert (description.row_id, description.aspect) == ("vertex/company", "description")
     account = comparison.locate(("vertex", "account"))
     assert account is not None and account.row_id == "vertex/customer"
-    channel = comparison.locate(("relation", "purchase", "field"))
-    assert channel is not None and channel.aspect == "fields"
+    channel = comparison.locate(("relation", "purchase", "property"))
+    assert channel is not None and channel.aspect == "properties"
     assert comparison.locate(("vertex", "nowhere")) is None
 
 

@@ -39,6 +39,7 @@ from graflo.db.identity_inference import (
     IdentityInferenceConfig,
     bootstrap_pass_rate,
     column_values,
+    digest_property_types,
     eligible_columns,
     greedy_unique_key,
     infer_column_type_cost,
@@ -767,6 +768,11 @@ def apply_proposal_to_vertex(
         if name not in known:
             payload.setdefault("properties", []).append({"name": name, "type": None})
             known.add(name)
+    digested = list(proposal.hash_identity_properties)
+    if proposal.identity_funnel is not None:
+        for branch in proposal.identity_funnel.branches:
+            digested.extend(branch.properties)
+    payload["properties"] = digest_property_types(payload["properties"], digested)
     return Vertex.model_validate(payload)
 
 

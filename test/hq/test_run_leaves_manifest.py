@@ -90,7 +90,10 @@ _ASSIGNED = {
     },
     "ingestion_model": {
         "resources": [
-            {"name": "events", "apply": [{"vertex": "Event", "from": {"name": "name"}}]}
+            {
+                "name": "events",
+                "pipeline": [{"vertex": "Event", "from": {"name": "name"}}],
+            }
         ]
     },
 }

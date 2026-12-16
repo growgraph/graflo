@@ -35,8 +35,7 @@ ingestion_model:
                 match_target: referenced_works
     transforms:
     -   name: short_id
-        foo: split_keep_part
-        module: graflo.util.transform
+        function: split_keep_part
         params: {sep: /, keep: -1}
         input: [id]
         output: [id]

@@ -40,7 +40,7 @@ def test_manifest_minimal_canonical_roundtrip_is_idempotent() -> None:
             "resources": [
                 {
                     "name": "people",
-                    "apply": [{"vertex": "person"}],
+                    "pipeline": [{"vertex": "person"}],
                 }
             ]
         },

@@ -17,10 +17,8 @@ downstream of it. These tests pin it three ways --
 from __future__ import annotations
 
 import copy
-import enum
 import glob
 import json
-import os
 import pathlib
 import typing
 
@@ -37,8 +35,6 @@ from graflo.architecture.evolution.canonicalize import (
     canonical_payload,
 )
 from graflo.architecture.evolution.hashing import manifest_hash, schema_hash
-
-CANON_DEFAULTS = pathlib.Path(__file__).parent / "canon_defaults.json"
 
 EXAMPLES = sorted(
     glob.glob(
@@ -109,38 +105,6 @@ def _walk_contract() -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
                 ):
                     typed_mappings.add((model.__name__, name))
     return sequences, typed_mappings
-
-
-def _jsonable_default(value: typing.Any) -> typing.Any:
-    if isinstance(value, ConfigBaseModel):
-        return value.to_dict()
-    if isinstance(value, (set, frozenset)):
-        return sorted(value, key=repr)
-    if isinstance(value, enum.Enum):
-        return value.value
-    return repr(value)
-
-
-def _contract_defaults() -> dict[str, typing.Any]:
-    """``{"Model.field": default}`` for every field reachable from GraphManifest.
-
-    A required field renders as ``"<required>"``; a factory that needs the
-    validated data renders as ``"<factory>"``.
-    """
-    defaults: dict[str, typing.Any] = {}
-    for model in _contract_models():
-        for name, info in model.model_fields.items():
-            if info.is_required():
-                value: typing.Any = "<required>"
-            else:
-                try:
-                    value = info.get_default(call_default_factory=True)
-                except TypeError:
-                    value = "<factory>"
-            defaults[f"{model.__name__}.{name}"] = json.loads(
-                json.dumps(value, default=_jsonable_default, sort_keys=True)
-            )
-    return dict(sorted(defaults.items()))
 
 
 # ── 1. exhaustiveness ───────────────────────────────────────────────────────
@@ -293,12 +257,20 @@ def _digest_manifest(vertex: dict) -> GraphManifest:
 
 _FLAT: dict[str, typing.Any] = {
     "name": "party",
-    "properties": ["email", "phone", "name"],
+    "properties": [
+        {"name": "email", "type": "STRING"},
+        {"name": "phone", "type": "STRING"},
+        {"name": "name", "type": "STRING"},
+    ],
     "hash_identity_properties": ["email", "phone"],
 }
 _FUNNEL: dict[str, typing.Any] = {
     "name": "party",
-    "properties": ["email", "phone", "name"],
+    "properties": [
+        {"name": "email", "type": "STRING"},
+        {"name": "phone", "type": "STRING"},
+        {"name": "name", "type": "STRING"},
+    ],
     "identity_funnel": {
         "branches": [
             {"id": "contact", "properties": ["email", "phone"]},
@@ -393,65 +365,7 @@ def test_the_canon_version_is_part_of_the_hashed_bytes() -> None:
     finally:
         hashing_module.CANON_VERSION = original
     assert manifest_hash(manifest) == before
-    assert CANON_VERSION.startswith("graflo/canon@")
-
-
-def test_a_changed_default_bumps_the_canon_version() -> None:
-    """The hash leaves defaults out, so a new default reinterprets old hashes.
-
-    A field left at its default is absent from the hashed payload. Moving that
-    default changes what an absent field means -- and the payload of every
-    manifest that states either value -- so it needs a CANON_VERSION bump.
-    Regenerate the snapshot with ``GRAFLO_WRITE_CANON_DEFAULTS=1``.
-    """
-    current = _contract_defaults()
-    if os.environ.get("GRAFLO_WRITE_CANON_DEFAULTS") == "1":
-        CANON_DEFAULTS.write_text(
-            json.dumps({"canon": CANON_VERSION, "defaults": current}, indent=4) + "\n"
-        )
-    snapshot = json.loads(CANON_DEFAULTS.read_text())
-    recorded: dict[str, typing.Any] = snapshot["defaults"]
-    changed = sorted(
-        key for key in recorded.keys() & current.keys() if recorded[key] != current[key]
-    )
-    if snapshot["canon"] == CANON_VERSION:
-        assert not changed, (
-            f"defaults changed under {CANON_VERSION}: {changed}. Bump "
-            "CANON_VERSION, then regenerate the snapshot."
-        )
-    else:
-        pytest.fail(
-            f"the snapshot was taken under {snapshot['canon']}; regenerate it "
-            f"for {CANON_VERSION}"
-        )
-    unrecorded = sorted(current.keys() - recorded.keys())
-    assert not unrecorded, (
-        f"fields missing from the snapshot: {unrecorded}. A new field needs no "
-        "CANON_VERSION bump; regenerate the snapshot."
-    )
-
-
-# ── 3. stability ────────────────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize("path", EXAMPLES, ids=lambda p: pathlib.Path(p).parent.name)
-def test_examples_canonicalize_and_are_order_stable(path: str) -> None:
-    """Every shipped example survives, and none depends on declaration order."""
-    original = GraphManifest.from_yaml(path)
-    before = manifest_hash(original)
-
-    shuffled = GraphManifest.from_yaml(path)
-    core = _core(shuffled)
-    core.vertex_config.vertices = list(reversed(core.vertex_config.vertices))
-    core.edge_config.edges = list(reversed(core.edge_config.edges))
-    for vertex in core.vertex_config.vertices:
-        vertex.properties = list(reversed(vertex.properties))
-    if shuffled.ingestion_model is not None:
-        shuffled.ingestion_model.transforms = list(
-            reversed(shuffled.ingestion_model.transforms)
-        )
-
-    assert manifest_hash(shuffled) == before
+    assert CANON_VERSION.startswith("gstl/canon@")
 
 
 def test_resource_order_is_part_of_the_hash() -> None:

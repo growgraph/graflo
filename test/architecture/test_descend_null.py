@@ -47,7 +47,7 @@ def manifest(step: dict[str, Any]) -> GraphManifest:
 
 #: A transform is what a null used to fail on: it has no document to read.
 TO_TEXT = {
-    "call": {"module": "builtins", "foo": "str", "input": ["id"], "output": ["id"]}
+    "call": {"function": "python:builtins.str", "input": ["id"], "output": ["id"]}
 }
 
 

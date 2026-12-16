@@ -32,15 +32,13 @@ DECLARED = {"machine", "sensor", "line"}
 NAMED = {
     "lower_name": ProtoTransform(
         name="lower_name",
-        module="builtins",
-        foo="str",
+        function="python:builtins.str",
         input=("name",),
         output=("label",),
     ),
     "relabel_kind": ProtoTransform(
         name="relabel_kind",
-        module="builtins",
-        foo="str",
+        function="python:builtins.str",
         input=("raw",),
         output=("kind",),
     ),
@@ -102,16 +100,16 @@ class TestFieldsWritten:
         assert self._written({"rename": {"a": "b"}}) == {"b"}
 
     def test_an_explicit_output_is_what_is_written(self) -> None:
-        call = {"module": "builtins", "foo": "str", "input": ["kind"], "output": ["k2"]}
+        call = {"function": "python:builtins.str", "input": ["kind"], "output": ["k2"]}
         assert self._written({"call": call}) == {"k2"}
 
     def test_a_guard_on_the_field_only_reads_it(self) -> None:
-        call = {"module": "builtins", "foo": "str", "input": ["id"], "output": ["key"]}
+        call = {"function": "python:builtins.str", "input": ["id"], "output": ["key"]}
         raw = {"call": call, "when": {"field": "kind", "in": ["mch"]}}
         assert self._written(raw) == {"key"}
 
     def test_a_call_without_output_writes_back_into_its_input(self) -> None:
-        call = {"module": "builtins", "foo": "str", "input": ["kind"]}
+        call = {"function": "python:builtins.str", "input": ["kind"]}
         assert self._written({"call": call}) == {"kind"}
 
     def test_a_named_transform_writes_its_declared_output(self) -> None:
@@ -126,8 +124,7 @@ class TestFieldsWritten:
 
     def test_a_dress_writes_its_key_and_value(self) -> None:
         call = {
-            "module": "builtins",
-            "foo": "str",
+            "function": "python:builtins.str",
             "input": ["open"],
             "dress": {"key": "name", "value": "value"},
         }
@@ -135,15 +132,14 @@ class TestFieldsWritten:
 
     def test_output_groups_are_written(self) -> None:
         call = {
-            "module": "builtins",
-            "foo": "str",
+            "function": "python:builtins.str",
             "input_groups": [["a"], ["b"]],
             "output_groups": [["x"], ["y"]],
         }
         assert self._written({"call": call}) == {"x", "y"}
 
     def test_a_key_target_is_unknown(self) -> None:
-        call = {"module": "builtins", "foo": "str", "target": "keys"}
+        call = {"function": "python:builtins.str", "target": "keys"}
         assert self._written({"call": call}) is None
 
 
@@ -197,8 +193,7 @@ class TestRoutedRecordFilter:
             pytest.param(
                 {
                     "call": {
-                        "module": "builtins",
-                        "foo": "str",
+                        "function": "python:builtins.str",
                         "input": ["id"],
                         "output": ["key"],
                     },
@@ -209,8 +204,7 @@ class TestRoutedRecordFilter:
             pytest.param(
                 {
                     "call": {
-                        "module": "builtins",
-                        "foo": "str",
+                        "function": "python:builtins.str",
                         "input": ["open"],
                         "dress": {"key": "name", "value": "value"},
                     }
@@ -259,10 +253,10 @@ class TestRoutedRecordFilter:
             pytest.param(
                 {
                     "transform": {
-                        "call": {"module": "builtins", "foo": "str", "input": ["kind"]}
+                        "call": {"function": "python:builtins.str", "input": ["kind"]}
                     }
                 },
-                "step 1 (transform builtins.str): it writes ['kind']",
+                "step 1 (transform python:builtins.str): it writes ['kind']",
                 id="in-place-call-on-the-field",
             ),
             pytest.param(
@@ -296,7 +290,7 @@ class TestRoutedRecordFilter:
 
 
 #: A call renaming keys; ``str`` stands for any key function.
-KEYS = {"module": "builtins", "foo": "str", "target": "keys"}
+KEYS = {"function": "python:builtins.str", "target": "keys"}
 
 
 class TestRoutedFieldSource:
@@ -370,8 +364,7 @@ class TestRoutedFieldSource:
                 [
                     {
                         "call": {
-                            "module": "builtins",
-                            "foo": "str",
+                            "function": "python:builtins.str",
                             "input": ["raw"],
                             "output": ["category"],
                         }

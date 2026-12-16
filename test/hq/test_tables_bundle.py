@@ -41,10 +41,10 @@ def _manifest() -> dict[str, Any]:
         {"name": "vip", "type": "BOOL"},
     ]
     config["schema"]["db_profile"] = {
-        "vertex_indexes": {"Person": [{"fields": ["name"]}]}
+        "vertex_indexes": {"Person": [{"properties": ["name"]}]}
     }
     resource = config["ingestion_model"]["resources"][0]
-    resource["apply"][0]["from"].update(
+    resource["pipeline"][0]["from"].update(
         {"tags": "tags", "born": "born", "score": "score", "vip": "vip"}
     )
     return config

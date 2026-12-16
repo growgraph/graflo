@@ -64,7 +64,7 @@ def test_filters_narrow_the_match() -> None:
         BATCH,
         "t",
         ["id"],
-        filters={"field": "kind", "cmp_operator": "==", "value": "x"},
+        filters={"property": "kind", "cmp_operator": "==", "value": "x"},
     )
     assert list(present) == [2]
 

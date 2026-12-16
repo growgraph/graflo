@@ -234,13 +234,13 @@ def test_valid_names_need_no_profile_entry():
 def test_materialized_schema_carries_stored_names_everywhere():
     profile = DatabaseProfile(
         db_flavor=DBType.TIGERGRAPH,
-        vertex_indexes={"route": [Index(fields=["from", "name"])]},
+        vertex_indexes={"route": [Index(properties=["from", "name"])]},
         edge_specs=[
             EdgePhysicalSpec(
                 source="route",
                 target="stop",
                 relation="serves",
-                indexes=[Index(fields=["type"])],
+                indexes=[Index(properties=["type"])],
             )
         ],
         default_property_values=DefaultPropertyValues(vertices={"route": {"from": 0}}),
@@ -251,7 +251,10 @@ def test_materialized_schema_carries_stored_names_everywhere():
     route = stored.core_schema.vertex_config["route"]
     assert route.property_names == ["from_attr", "name"]
     assert route.identity == ["from_attr"]
-    assert stored.db_profile.vertex_indexes["route"][0].fields == ["from_attr", "name"]
+    assert stored.db_profile.vertex_indexes["route"][0].properties == [
+        "from_attr",
+        "name",
+    ]
     assert stored.db_profile.default_property_values is not None
     assert stored.db_profile.default_property_values.vertices == {
         "route": {"from_attr": 0}
@@ -261,7 +264,7 @@ def test_materialized_schema_carries_stored_names_everywhere():
     assert edge.identities == [["source", "target", "type_attr"]]
     spec = stored.db_profile.edge_name_spec(("route", "stop", "serves"))
     assert spec is not None
-    assert spec.indexes[0].fields == ["type_attr"]
+    assert spec.indexes[0].properties == ["type_attr"]
     assert not stored.db_profile.has_property_names()
 
 
@@ -405,7 +408,7 @@ def test_renaming_a_vertex_property_rewrites_its_filters():
                 name="route",
                 properties=[Property(name="from"), Property(name="name")],
                 identity=["from"],
-                filters=[{"field": "name", "cmp_operator": "==", "value": "x"}],
+                filters=[{"property": "name", "cmp_operator": "==", "value": "x"}],
             ),
         ],
         edges=[],
@@ -418,4 +421,4 @@ def test_renaming_a_vertex_property_rewrites_its_filters():
     )
 
     (expression,) = manifest.require_schema().core_schema.vertex_config["route"].filters
-    assert expression.field == "title"
+    assert expression.property == "title"

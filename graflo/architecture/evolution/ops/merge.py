@@ -251,7 +251,7 @@ class MergeManifestsOp(ConfigBaseModel):
         default=None,
         description=(
             "Each side's origin name; unset, the side's schema name. A re-keyed "
-            "member's demoted key is named by it -- property ``<origin>__<field>`` "
+            "member's demoted key is named by it -- property ``<origin>__<property>`` "
             "and secondary identity ``<origin>`` -- unless the equivalence's "
             "``key_spaces`` names it. Needed only when the union names something by "
             "it: then it must be an identifier without ``__``, the two must "

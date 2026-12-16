@@ -17,7 +17,7 @@ from graflo.architecture.graph_types import GraphContainer
 from graflo.filter.onto import FilterExpression
 
 StampFor = Callable[[str, dict[str, Any]], Mapping[str, Any] | None]
-"""``(resource name, record) -> stamp``: reserved-field values for what *record* casts to."""
+"""``(resource name, record) -> stamp``: reserved-property values for what *record* casts to."""
 
 GuardFor = Callable[[str, dict[str, Any]], FilterExpression | None]
 """``(resource name, record) -> guard``: the read guard of *record*'s write-time lookups."""
@@ -65,7 +65,7 @@ class DocCastFailure(BaseModel):
     )
     transform_label: str | None = Field(
         default=None,
-        description="Transform name or module.foo when failure_kind is transform.",
+        description="Transform name or function when failure_kind is transform.",
     )
     nulled_fields: tuple[str, ...] | None = Field(
         default=None,
@@ -279,7 +279,7 @@ class IngestionParams(BaseModel):
         exclude=True,
         description=(
             "Called with the resource name and each source record; returns the "
-            "stamp (reserved-field values, as for DBWriter.write) for what the "
+            "stamp (reserved-property values, as for DBWriter.write) for what the "
             "record casts to. A lifted type cast from a record without a stamp "
             "is refused."
         ),

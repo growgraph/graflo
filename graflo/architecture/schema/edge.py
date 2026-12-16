@@ -30,7 +30,7 @@ Example:
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Collection, Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import (
@@ -199,7 +199,7 @@ class Edge(ConfigBaseModel):
     identities: list[list[str]] = PydanticField(
         default_factory=list,
         description=(
-            "Logical uniqueness keys for this edge: each key names fields that, "
+            "Logical uniqueness keys for this edge: each key names properties that, "
             "together with the resolved source and target vertex ids, must be unique "
             "(``source`` / ``target`` tokens stand for endpoints; other tokens are edge "
             "attributes). Multiple keys define multiple uniqueness constraints. "
@@ -253,11 +253,16 @@ class Edge(ConfigBaseModel):
     @classmethod
     def normalize_identities(cls, v: Any) -> Any:
         if v is None:
-            return []
+            raise ValueError(
+                "identities is an array: write [] or leave it out, not null"
+            )
         if isinstance(v, list):
-            # identities can be provided as [["source", "target"], ["source", "target", "pub_id"]]
-            if all(isinstance(item, str) for item in v):
-                return [list(v)]
+            # An array of keys, each an array of names: [["source", "target", "k"]].
+            if v and all(isinstance(item, str) for item in v):
+                raise ValueError(
+                    "identities is an array of keys: write [[...]] for one key, "
+                    f"not {v!r}"
+                )
             normalized: list[list[str]] = []
             for item in v:
                 if isinstance(item, tuple):
@@ -515,6 +520,19 @@ def normalize_inverse_table(
         [EdgeInverse(relation=a, inverse=b) for a, b in out_pairs],
         sorted(name for name, other in inv.items() if name == other),
     )
+
+
+def normalize_inverse_mapping(
+    inverses: Mapping[str, str], symmetric: Iterable[str], *, kind: str
+) -> tuple[dict[str, str], list[str]]:
+    """:func:`normalize_inverse_table` for a ``{relation: inverse}`` mapping.
+
+    Returns:
+        Each pair once, keyed by its code-point-lesser name, and the sorted
+        symmetric names.
+    """
+    pairs, names = normalize_inverse_table(inverses.items(), symmetric, kind=kind)
+    return {pair.relation: pair.inverse for pair in pairs}, names
 
 
 def inverse_map(

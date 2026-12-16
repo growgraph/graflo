@@ -46,10 +46,17 @@ SCHEMA: dict[str, Any] = {
                 },
                 {
                     "name": "Part",
-                    "properties": ["maker", "code"],
+                    "properties": [
+                        {"name": "maker", "type": "STRING"},
+                        {"name": "code", "type": "STRING"},
+                    ],
                     "hash_identity_properties": ["maker", "code"],
                 },
-                {"name": "Comment", "properties": ["body"], "blank": True},
+                {
+                    "name": "Comment",
+                    "properties": [{"name": "body", "type": "STRING"}],
+                    "blank": True,
+                },
             ]
         },
         "edge_config": {"edges": []},
@@ -93,7 +100,7 @@ def db(
 def _opens(*zones: int) -> FilterExpression:
     return FilterExpression(
         kind="leaf",
-        field="access_zones",
+        property="access_zones",
         cmp_operator=ComparisonOperator.ANY_IN,
         value=[list(zones)],
     )

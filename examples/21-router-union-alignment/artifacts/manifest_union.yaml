@@ -7,13 +7,16 @@ schema:
             vertices:
             -   name: Machine
                 properties:
+                -   name: id
                 -   name: maintenance__asset_id
-                -   name: serial_number
+                    type: STRING
+                -   name: match_key
+                    type: STRING
+                -   name: model
                 -   name: name
                 -   name: sensors__device_id
-                -   name: model
-                -   name: match_key
-                -   name: id
+                    type: STRING
+                -   name: serial_number
                 identity:
                 -   id
                 identity_funnel:
@@ -37,16 +40,18 @@ schema:
             -   name: ProductionLine
                 properties:
                 -   name: asset_id
+                    type: STRING
                 -   name: name
                 identity:
                 -   asset_id
-        edge_config: {}
+        edge_config:
+            edges: []
     db_profile:
         vertex_indexes:
             Machine:
-            -   fields:
+            -   properties:
                 -   maintenance__asset_id
-            -   fields:
+            -   properties:
                 -   sensors__device_id
 ingestion_model:
     resources:
@@ -70,22 +75,20 @@ ingestion_model:
                     -   Machine
                     -   machine
                 call:
-                    module: graflo.util.transform
-                    foo: normalized_key
+                    function: normalized_key
                     input:
                     -   serial_number
                     output:
                     -   match_key
     -   name: devices
         pipeline:
-        -   vertex: Machine
-            from:
+        -   from:
                 serial_number: serial
                 sensors__device_id: device_id
+            vertex: Machine
         -   transform:
                 call:
-                    module: graflo.util.transform
-                    foo: normalized_key
+                    function: normalized_key
                     input:
                     -   serial
                     output:

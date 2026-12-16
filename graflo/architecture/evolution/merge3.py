@@ -9,7 +9,7 @@ Slots
 -----
 
 Reconciliation happens per **slot** -- the addressable location an op touches,
-such as ``("vertex", "person", "field", "age")``. Two sides that touch disjoint
+such as ``("vertex", "person", "property", "age")``. Two sides that touch disjoint
 slots, and do not change what the other depends on, merge automatically. Two sides that make the *same* change to one slot
 merge to that change, once. Two sides that make different changes to one slot
 are a :class:`MergeConflict`, reported rather than guessed at. What each op
@@ -75,7 +75,6 @@ from typing import TYPE_CHECKING, Any
 
 import suthing
 from pydantic import Field as PydanticField
-from pydantic import field_validator
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.contract.manifest import GraphManifest
@@ -85,7 +84,6 @@ from . import ops
 from .autogenerate import RenameHints, diff_manifests_verified
 from .codec import (
     RevisionOp,
-    lift_recorded_ops,
     op_to_dict,
     ops_from_dicts,
     ops_to_dicts,
@@ -393,12 +391,6 @@ class ConflictResolution(ConfigBaseModel):
     @property
     def slot_key(self) -> Slot:
         return tuple(self.slot)
-
-    @field_validator("ops", mode="before")
-    @classmethod
-    def _lift_recorded_ops(cls, value: Any) -> Any:
-        """Recorded ops in the current vocabulary: history is translated, not refused."""
-        return lift_recorded_ops(value)
 
 
 class MergeResult(ConfigBaseModel):

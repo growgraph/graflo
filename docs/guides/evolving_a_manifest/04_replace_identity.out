@@ -4,6 +4,6 @@
   lookup_only: true
 - edge:
     target_match: by_asset_id
-    from: WorkOrder
-    to: Machine
+    source: WorkOrder
+    target: Machine
     relation: targets

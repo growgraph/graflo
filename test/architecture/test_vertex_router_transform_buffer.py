@@ -260,8 +260,7 @@ def test_a_router_reads_the_record_key_beside_a_key_renaming_call() -> None:
     keys = {
         "type": "transform",
         "call": {
-            "module": "graflo.util.transform",
-            "foo": "snake_to_camel",
+            "function": "snake_to_camel",
             "target": "keys",
         },
     }

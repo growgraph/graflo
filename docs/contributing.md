@@ -149,7 +149,7 @@ GraFlo follows [Semantic Versioning](https://semver.org/). Within a major versio
 
 - Deprecate in a minor release with `graflo._compat`: `@deprecated(since=..., removed_in=..., use=...)` on a callable, `rename_key(...)` in a `mode="before"` validator for a renamed config key. Remove in the next major.
 - `.github/scripts/api_breaks.py` compares the public API with the newest release tag and fails on a break unless `pyproject.toml` already declares a new major version. It is not run in CI for now.
-- A change to a contract field's default moves content hashes: bump `CANON_VERSION` as well (see [Versioning](concepts/schema/versioning.md)).
+- A change to a contract field's default or to a list's order moves content hashes. Those are Appendices A and B of the GSTL specification, which `test/architecture/test_spec_appendices.py` checks: change the specification, copy its appendices to `test/architecture/spec_appendix/`, and raise `CANON_VERSION` when an existing entry moved (see [Versioning](concepts/schema/versioning.md)). `test/architecture/test_spec_vectors.py` reproduces the specification's operation vectors, copied to `test/architecture/spec_vectors/`; a change to an operation's canonical form regenerates them there first.
 
 ## Pull Request Process
 

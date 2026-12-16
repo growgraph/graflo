@@ -4,7 +4,7 @@ A text rarely states a value exactly as the graph stores it: "Berlin" for "Berli
 
 ## How do I say how a field compares?
 
-Declare `match` on the field:
+Declare `match` on the property:
 
 ```yaml
 properties:
@@ -82,7 +82,7 @@ A `form: normal` field may be a key or a `hash_identity_properties` field. One a
 -   name: Alias
     properties:
     -   {name: label, match: {normalizer: label_v1}}
-    -   {name: normalized_label, derived: {source: label, form: normal}}
+    -   {name: normalized_label, type: STRING, derived: {source: label, form: normal}}
     identity: [id]
     hash_identity_properties: [normalized_label]
 ```

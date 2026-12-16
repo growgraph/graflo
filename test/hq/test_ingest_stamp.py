@@ -97,7 +97,7 @@ def _zone_stamp(resource: str, record: dict[str, Any]) -> dict[str, Any] | None:
 def _zone_guard(resource: str, record: dict[str, Any]) -> FilterExpression:
     return FilterExpression(
         kind="leaf",
-        field=ZONES,
+        property=ZONES,
         cmp_operator=ComparisonOperator.ANY_IN,
         value=[[ZONE_OF[record["channel"]]]],
     )

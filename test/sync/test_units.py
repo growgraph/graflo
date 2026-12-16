@@ -83,7 +83,7 @@ def _chunk() -> SyncOwnerChunk:
             relation_name="at",
             match_keys_source=["aid"],
             match_keys_target=["pid"],
-            side="field",
+            side="property",
             owner_property="work",
         ),
     ]
@@ -238,7 +238,7 @@ def test_a_sync_into_an_unowned_type_with_properties_is_refused(
     memory, tmp_path
 ) -> None:
     config = copy.deepcopy(MANIFEST)
-    config["ingestion_model"]["resources"][0]["apply"][2]["descend"]["pipeline"][0][
+    config["ingestion_model"]["resources"][0]["pipeline"][2]["descend"]["pipeline"][0][
         "from"
     ]["name"] = "aname"
     del config["ingestion_model"]["resources"][1]["sync"]

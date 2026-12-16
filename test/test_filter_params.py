@@ -102,7 +102,7 @@ def test_a_value_the_driver_takes_is_bound(kind, value, bound) -> None:
     params = BoundParams(kind)
     op = "IN" if isinstance(value, list) else "=="
 
-    _expr({"field": "x", "cmp_operator": op, "value": [value]})(
+    _expr({"property": "x", "cmp_operator": op, "value": [value]})(
         doc_name="v", kind=kind, params=params
     )
 
@@ -122,7 +122,7 @@ def test_a_value_the_driver_cannot_take_stays_a_literal(kind, value, literal) ->
     params = BoundParams(kind)
     op = "IN" if isinstance(value, list) else "=="
 
-    rendered = _expr({"field": "x", "cmp_operator": op, "value": [value]})(
+    rendered = _expr({"property": "x", "cmp_operator": op, "value": [value]})(
         doc_name="v", kind=kind, params=params
     )
 
@@ -145,7 +145,7 @@ def test_a_flavor_without_parameters_refuses_them() -> None:
 
 
 def test_a_python_style_operator_is_not_written_into_a_query() -> None:
-    expr = _expr({"field": "x", "operator": "__eq__", "value": 1})
+    expr = _expr({"property": "x", "cmp_operator": "==", "value": 1})
 
     assert expr(doc_name="d", kind=ExpressionFlavor.AQL) == 'd["x"] == 1'
     assert expr(doc_name="n", kind=ExpressionFlavor.CYPHER) == "n.x = 1"
@@ -211,7 +211,7 @@ def test_a_sql_field_the_table_lacks_reads_as_null() -> None:
 def test_a_null_check_on_a_missing_sql_field_is_decided(operator, expected) -> None:
     leaf = FilterExpression(
         kind="leaf",
-        field="installation",
+        property="installation",
         cmp_operator=operator,
         value=[] if operator != ComparisonOperator.EQ else ["i1"],
     )

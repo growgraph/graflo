@@ -63,12 +63,12 @@ Four declarations cover records without a natural key:
   cast from.
 - `assigned: true`: a vertex whose key is a UUID made when the record is cast.
 - `hash_identity_properties: [a, b]`: a key computed by hashing the listed
-  fields, so the same values always give the same key.
+  properties, so the same values always give the same key.
 - `identity_funnel`: ordered alternatives for that hash; the first whose
-  fields are all present is used.
+  properties are all present is used.
 
 When `identity` is omitted, each of them makes the identity `id`. They are
-mutually exclusive. `secondary_identities` declares other field sets that an
+mutually exclusive. `secondary_identities` declares other property sets that an
 edge step may match endpoints on. The rules for each are on
 [vertex identity](../schema/vertex_identity.md).
 
@@ -84,8 +84,8 @@ record or through `from`. The
     properties: [name, value]
     identity: [name, value]
     filters:
-    -   field: value
-        operator: __gt__
+    -   property: value
+        cmp_operator: ">"
         value: 0
 ```
 
@@ -141,7 +141,7 @@ Rules for `LIST`, each checked when the schema loads:
 - `item_type` is required and must be a scalar type; a list of lists or a list
   of objects is not a `LIST`.
 - `item_type` is only valid together with `type: LIST`.
-- A `LIST` property cannot be an identity, a hash or funnel field, or part of
+- A `LIST` property cannot be an identity, a hash or funnel property, or part of
   a secondary identity, because two lists have no stable order to compare.
 - NebulaGraph has no list property: defining a schema with a `LIST` property
   there raises `UnsupportedPropertyTypeError`. The other targets store lists
@@ -348,7 +348,7 @@ Two rules explain most results:
   `mapped_only` on a reference declared before the record's own entity. See
   the [roles and edge links example](../../examples/vertex-roles-edge-links/index.md)
   (6).
-- `keep_fields`: restrict passthrough to the listed properties.
+- `keep_properties`: restrict passthrough to the listed properties.
 - `role`: a name for this vertex when one record produces several vertices of
   the same type (`role: parent`, `role: child`). An `edge` step refers to
   them by `source_role` and `target_role`.
@@ -412,11 +412,11 @@ Payload and selection:
 
 - `properties`: more edge properties, added to the schema edge. Like the ones
   the schema declares, their values are read from the record.
-- `vertex_weights`: `[{name: <vertex type>, fields: [...]}]` copies properties
-  of an endpoint vertex onto the edge, under the name `<vertex type>@<field>`
+- `vertex_weights`: `[{name: <vertex type>, properties: [...]}]` copies properties
+  of an endpoint vertex onto the edge, under the name `<vertex type>@<property>`
   (see the [filters and weights example](../../examples/vertex-filters-and-weights/index.md)
-  (5)). `filter: {<field>: <value>}` on an entry reads only the vertices whose
-  field has that value. Each entry goes on every edge the step writes for the
+  (5)). `filter: {<property>: <value>}` on an entry reads only the vertices whose
+  property has that value. Each entry goes on every edge the step writes for the
   record. When an entry reads as many vertices as there are edges, they pair by
   position; any other count takes the first vertex, with a warning.
 - `match_source` / `match_target` / `match`: only connect vertices reached
@@ -439,16 +439,15 @@ Payload and selection:
 ### The `transform` step
 
 A transform renames fields or computes new ones before a `vertex` or `edge`
-step reads them. `rename` maps field names; `call` runs a Python function,
-named by `module` and `foo`, on chosen fields.
+step reads them. `rename` maps field names; `call` runs a function, a
+built-in or a Python callable named by `function`, on chosen fields.
 
 ```yaml
 -   transform:
         rename: {wo_id: id}
 -   transform:
         call:
-            module: builtins
-            foo: int
+            function: python:builtins.int
             input: [quantity]
 ```
 
@@ -500,7 +499,7 @@ matching type.
   after `type_map`, to any other type is skipped. Unlike `type_map_only`, it
   bounds the types rather than the raw values, so unmapped values still pass
   through as type names.
-- `from`, `keep_fields`, `extraction_scope`: as on the vertex step, applied to
+- `from`, `keep_properties`, `extraction_scope`: as on the vertex step, applied to
   every routed type. `vertex_from_map: {type: {property: field}}` replaces
   `from` for one type; it says how a type is projected, not that the router
   produces it.
@@ -598,11 +597,11 @@ declared inverse name. `fetch_docs`, `fetch_edges`, `fetch_all_docs` and
 show the database's view, not the schema's.
 
 A traversal starts at an anchor, and an anchor is a complete key
-(`graflo.architecture.schema.anchor`): the value of a one-field primary
+(`graflo.architecture.schema.anchor`): the value of a one-property primary
 identity, or a mapping naming exactly the primary identity, a derived key's
 source fields, or one secondary identity. A secondary identity is looked up and
 must find exactly one vertex; a primary key is not looked up, so one that names
-no vertex reaches nothing. A mapping on any other fields, a whole row included,
+no vertex reaches nothing. A mapping on any other properties, a whole row included,
 is a lookup, not an anchor, and is refused with an `AnchorKeyError`.
 
 Beyond names, `db_profile` holds the target flavor (`db_flavor`, default

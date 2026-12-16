@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 def test_weight_config_b(vertex_helper_b):
     wc = Weight.from_dict(vertex_helper_b)
-    assert len(wc.fields) == 2
+    assert len(wc.properties) == 2
 
 
 def test_schema_edge_rejects_weights_key():
@@ -54,7 +54,7 @@ def test_edge_rejects_legacy_indexes_field():
             {
                 "source": "entity",
                 "target": "entity",
-                "indexes": [{"fields": ["pub_id"]}],
+                "indexes": [{"properties": ["pub_id"]}],
             }
         )
 
@@ -92,7 +92,7 @@ def test_compile_identity_indexes_registers_each_identity_key(vertex_config_kg):
     ec_db = EdgeConfigDBAware(EdgeConfig(edges=[edge]), vc_db, profile)
     ec_db.compile_identity_indexes()
     indexes = profile.edge_secondary_indexes(edge.edge_id)
-    field_sets = {tuple(ix.fields) for ix in indexes}
+    field_sets = {tuple(ix.properties) for ix in indexes}
     assert field_sets == {("_from", "_to", "pub_id"), ("_from", "_to", "kind")}
     assert all(ix.unique for ix in indexes)
 
@@ -116,7 +116,7 @@ def test_compile_identity_indexes_arango_prepends_from_to_when_identity_omits_en
     ec_db.compile_identity_indexes()
     indexes = profile.edge_secondary_indexes(edge.edge_id)
     assert len(indexes) == 1
-    assert tuple(indexes[0].fields) == ("_from", "_to", "_role")
+    assert tuple(indexes[0].properties) == ("_from", "_to", "_role")
     assert indexes[0].unique is True
 
 
@@ -138,7 +138,7 @@ def test_a_declared_index_over_identity_fields_stays_unique(vertex_config_kg):
                 {
                     "source": "entity",
                     "target": "entity",
-                    "indexes": [{"fields": ["_from", "_to", "pub_id"]}],
+                    "indexes": [{"properties": ["_from", "_to", "pub_id"]}],
                 }
             ],
         }
@@ -147,7 +147,7 @@ def test_a_declared_index_over_identity_fields_stays_unique(vertex_config_kg):
     ec_db = EdgeConfigDBAware(EdgeConfig(edges=[edge]), vc_db, profile)
     ec_db.compile_identity_indexes()
     indexes = profile.edge_secondary_indexes(edge.edge_id)
-    assert [(tuple(ix.fields), ix.unique) for ix in indexes] == [
+    assert [(tuple(ix.properties), ix.unique) for ix in indexes] == [
         (("_from", "_to", "pub_id"), True)
     ]
 
@@ -171,7 +171,7 @@ def test_compile_identity_indexes_neo4j_property_indexes_not_globally_unique(
     ec_db.compile_identity_indexes()
     indexes = profile.edge_secondary_indexes(edge.edge_id)
     assert len(indexes) == 1
-    assert tuple(indexes[0].fields) == ("_role",)
+    assert tuple(indexes[0].properties) == ("_role",)
     assert indexes[0].unique is False
 
 
