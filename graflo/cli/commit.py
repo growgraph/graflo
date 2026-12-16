@@ -29,12 +29,10 @@ from graflo.architecture.evolution.autogenerate import (
 from graflo.architecture.evolution.canonicalize import CANON_VERSION
 from graflo.architecture.evolution.codec import ops_to_yaml_str
 from graflo.architecture.evolution.commit import (
-    Commit,
     CommitError,
     build_commit,
     build_multi_parent_commit,
     build_revert_commit,
-    compute_commit_id,
 )
 from graflo.architecture.evolution.footprint import describe_slot
 from graflo.architecture.evolution.hashing import manifest_hash
@@ -43,6 +41,7 @@ from graflo.architecture.evolution.history import (
     History,
     checkout,
     checkout_parent,
+    rehash_ids,
     rehash_trees,
     verify_history,
 )
@@ -698,30 +697,10 @@ def rehash_cmd(store: Path, base_specs: tuple[str, ...], dry: bool) -> None:
             )
         history = rehashed
 
-    mapping: dict[str, str] = {}
-    rebuilt: list[Commit] = []
-    for commit in history.topological():
-        parents = [mapping.get(parent, parent) for parent in commit.parents]
-        new_id = compute_commit_id(
-            tree=commit.tree,
-            ops=list(commit.ops),
-            parents=parents,
-            base=commit.tree_before,
-            scope=commit.scope,
-        )
-        mapping[commit.id] = new_id
-        rebuilt.append(commit.model_copy(update={"id": new_id, "parents": parents}))
-
-    merged: dict[str, list[str]] = {}
-    for old, new in mapping.items():
-        merged.setdefault(new, []).append(old)
-    collisions = sorted(olds for olds in merged.values() if len(olds) > 1)
-    if collisions:
-        raise click.ClickException(
-            "these commits would share one id, so the store is left as it is: "
-            + "; ".join(", ".join(olds) for olds in collisions)
-            + ". Roots naming the same tree need a scope recorded on each."
-        )
+    try:
+        rebuilt, mapping = rehash_ids(history.commits)
+    except CommitError as exc:
+        raise click.ClickException(f"{exc} The store is left as it is.") from exc
     changed = {old: new for old, new in mapping.items() if old != new}
     for old, new in changed.items():
         click.echo(f"{old} -> {new}")
