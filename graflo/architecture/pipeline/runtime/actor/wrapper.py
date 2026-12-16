@@ -31,6 +31,7 @@ from graflo.architecture.schema.identity_blank import (
     ensure_blank_identities_in_acc_vertex,
 )
 from graflo.architecture.schema.identity_digest import (
+    DigestPlans,
     ensure_digest_identities_in_acc_vertex,
 )
 from graflo.architecture.schema.identity_uuid import (
@@ -198,7 +199,7 @@ class ActorWrapper:
                     if isinstance(rep.vertex, dict):
                         stored.store_vertex(vertex_name, rep.vertex)
         ensure_digest_identities_in_acc_vertex(
-            assembly_ctx.acc_vertex, self.vertex_config
+            assembly_ctx.acc_vertex, self._digest_plans()
         )
         ensure_blank_identities_in_acc_vertex(
             assembly_ctx.acc_vertex, self.vertex_config
@@ -263,6 +264,15 @@ class ActorWrapper:
         if cached is None or cached.vertex_config is not vertex_config:
             cached = StoredForms(vertex_config, self.init_ctx.edge_config)
             self.__dict__["_stored_forms_cache"] = cached
+        return cached
+
+    def _digest_plans(self) -> DigestPlans:
+        """The digest policies of this cast's vertices, kept per vertex config."""
+        vertex_config = self.init_ctx.vertex_config
+        cached = self.__dict__.get("_digest_plans_cache")
+        if cached is None or cached.vertex_config is not vertex_config:
+            cached = DigestPlans(vertex_config)
+            self.__dict__["_digest_plans_cache"] = cached
         return cached
 
     def _fuse_attached(

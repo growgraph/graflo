@@ -80,7 +80,9 @@ For flat sources, skip this step: `sample.docs` is already the record list.
 
 `apply_identity_inference_to_vertices` takes the vertex types of your manifest
 and a dict of records per vertex type, and returns updated copies of the
-vertex types plus one result per type. Nothing in the manifest changes yet.
+vertex types plus one result per type. Nothing in the manifest changes yet. A
+hashed property with no `type` gets the type its records show, since a digest
+reads each value as its type.
 
 ```python
 from suthing import FileHandle

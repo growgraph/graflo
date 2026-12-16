@@ -257,12 +257,20 @@ def _digest_manifest(vertex: dict) -> GraphManifest:
 
 _FLAT: dict[str, typing.Any] = {
     "name": "party",
-    "properties": ["email", "phone", "name"],
+    "properties": [
+        {"name": "email", "type": "STRING"},
+        {"name": "phone", "type": "STRING"},
+        {"name": "name", "type": "STRING"},
+    ],
     "hash_identity_properties": ["email", "phone"],
 }
 _FUNNEL: dict[str, typing.Any] = {
     "name": "party",
-    "properties": ["email", "phone", "name"],
+    "properties": [
+        {"name": "email", "type": "STRING"},
+        {"name": "phone", "type": "STRING"},
+        {"name": "name", "type": "STRING"},
+    ],
     "identity_funnel": {
         "branches": [
             {"id": "contact", "properties": ["email", "phone"]},

@@ -66,12 +66,15 @@ def _side_a(*, reference_step: dict | None = None) -> GraphManifest:
                         "vertices": [
                             {
                                 "name": "X",
-                                "properties": ["x_id", "name"],
+                                "properties": [
+                                    {"name": "x_id", "type": "STRING"},
+                                    {"name": "name", "type": "STRING"},
+                                ],
                                 "identity": ["x_id"],
                             },
                             {
                                 "name": "Ap",
-                                "properties": ["ap_id"],
+                                "properties": [{"name": "ap_id", "type": "STRING"}],
                                 "identity": ["ap_id"],
                             },
                         ]
@@ -100,7 +103,7 @@ def _side_a(*, reference_step: dict | None = None) -> GraphManifest:
     return manifest
 
 
-def _side_b(*, properties: list[str] | None = None) -> GraphManifest:
+def _side_b(*, properties: list[str | dict[str, str]] | None = None) -> GraphManifest:
     manifest = GraphManifest.from_config(
         {
             "schema": {
@@ -110,7 +113,10 @@ def _side_b(*, properties: list[str] | None = None) -> GraphManifest:
                         "vertices": [
                             {
                                 "name": "Y",
-                                "properties": properties or ["y_id", "cname"],
+                                "properties": [
+                                    {"name": p, "type": "STRING"} if p == "y_id" else p
+                                    for p in properties or ["y_id", "cname"]
+                                ],
                                 "identity": ["y_id"],
                             }
                         ]
@@ -281,7 +287,13 @@ class TestDeclaredIdentityCoverage:
                 VertexEquivalence(
                     left="X", right="Y", into="Z", identity=["x_id", "y_id"]
                 ),
-                right=_side_b(properties=["y_id", "cname", "id"]),
+                right=_side_b(
+                    properties=[
+                        {"name": "y_id", "type": "STRING"},
+                        "cname",
+                        {"name": "id", "type": "STRING"},
+                    ]
+                ),
             )
         assert excinfo.value.check == "identity-collision"
 
@@ -368,7 +380,13 @@ class TestDigestField:
                 identity=["x_id", "y_id"],
                 digest_property="cid",
             ),
-            right=_side_b(properties=["y_id", "cname", "id"]),
+            right=_side_b(
+                properties=[
+                    {"name": "y_id", "type": "STRING"},
+                    "cname",
+                    {"name": "id", "type": "STRING"},
+                ]
+            ),
         )
         assert _z(merged).identity == ["cid"]
         assert _z(merged).identity_funnel is not None
@@ -385,7 +403,13 @@ class TestDigestField:
                 fallback="own_key",
                 digest_property="cid",
             ),
-            right=_side_b(properties=["y_id", "cname", "id"]),
+            right=_side_b(
+                properties=[
+                    {"name": "y_id", "type": "STRING"},
+                    "cname",
+                    {"name": "id", "type": "STRING"},
+                ]
+            ),
         )
         assert _z(merged).identity == ["cid"]
         caster = DocumentCaster(merged.require_ingestion_model())
@@ -454,7 +478,13 @@ class TestDigestField:
     ) -> None:
         preview = preview_merge(
             _side_a(),
-            _side_b(properties=["y_id", "cname", "id"]),
+            _side_b(
+                properties=[
+                    {"name": "y_id", "type": "STRING"},
+                    "cname",
+                    {"name": "id", "type": "STRING"},
+                ]
+            ),
             MergeManifestsOp(
                 vertex_equivalences=[
                     VertexEquivalence(
@@ -515,7 +545,18 @@ def _merge_sides(
 
 
 def _y_side(**vertex: Any) -> GraphManifest:
-    return _keyed_side("Y", {"properties": ["y_id", "cname"], **vertex}, "b", "r_y")
+    return _keyed_side(
+        "Y",
+        {
+            "properties": [
+                {"name": "y_id", "type": "STRING"},
+                {"name": "cname", "type": "STRING"},
+            ],
+            **vertex,
+        },
+        "b",
+        "r_y",
+    )
 
 
 _DIGEST_MODES = {
@@ -583,7 +624,13 @@ class TestSyntheticMemberKeys:
                     left="X", right="Y", into="Z", identity=["x_id", "y_id"]
                 ),
                 right=_y_side(
-                    properties=["y_id", "cname", "id"], identity=["uid"], **mode
+                    properties=[
+                        {"name": "y_id", "type": "STRING"},
+                        "cname",
+                        {"name": "id", "type": "STRING"},
+                    ],
+                    identity=["uid"],
+                    **mode,
                 ),
             )
         assert excinfo.value.check == "identity-collision"
@@ -592,7 +639,15 @@ class TestSyntheticMemberKeys:
     def test_the_preview_finds_the_same_collision(self, mode: dict) -> None:
         preview = preview_merge(
             _side_a(),
-            _y_side(properties=["y_id", "cname", "id"], identity=["uid"], **mode),
+            _y_side(
+                properties=[
+                    {"name": "y_id", "type": "STRING"},
+                    "cname",
+                    {"name": "id", "type": "STRING"},
+                ],
+                identity=["uid"],
+                **mode,
+            ),
             MergeManifestsOp(
                 vertex_equivalences=[
                     VertexEquivalence(
@@ -650,7 +705,7 @@ class TestSyntheticMemberKeys:
         right = _keyed_side(
             "Y",
             {
-                "properties": ["y_id", "cname"],
+                "properties": [{"name": "y_id", "type": "STRING"}, "cname"],
                 "identity": ["uid"],
                 **_DIGEST_MODES["hash"],
             },
@@ -689,7 +744,13 @@ class TestSyntheticMemberKeys:
         """No member has a natural key: the class is keyed by the funnel alone."""
         x = _keyed_side(
             "X",
-            {"properties": ["x_id", "name"], "hash_identity_properties": ["x_id"]},
+            {
+                "properties": [
+                    {"name": "x_id", "type": "STRING"},
+                    {"name": "name", "type": "STRING"},
+                ],
+                "hash_identity_properties": ["x_id"],
+            },
             "a",
             "r_x",
         )
@@ -713,7 +774,16 @@ class TestSyntheticMemberKeys:
     def test_a_blank_or_assigned_key_covers_a_declared_key(self, mode: dict) -> None:
         """``Y``'s records may supply their ``id``, so a key over it covers them."""
         x = _keyed_side(
-            "X", {"properties": ["id", "name"], "identity": ["id"]}, "a", "r_x"
+            "X",
+            {
+                "properties": [
+                    {"name": "id", "type": "UUID"},
+                    {"name": "name", "type": "STRING"},
+                ],
+                "identity": ["id"],
+            },
+            "a",
+            "r_x",
         )
         merged = _merge_sides(
             VertexEquivalence(left="X", right="Y", into="Z", identity=["id"]),
@@ -725,7 +795,16 @@ class TestSyntheticMemberKeys:
     def test_a_field_beside_an_assigned_key_is_carried(self) -> None:
         """Only an assigned vertex's first key field is generated; ``tenant`` is real."""
         x = _keyed_side(
-            "X", {"properties": ["x_id", "tenant"], "identity": ["x_id"]}, "a", "r_x"
+            "X",
+            {
+                "properties": [
+                    {"name": "x_id", "type": "STRING"},
+                    {"name": "tenant", "type": "STRING"},
+                ],
+                "identity": ["x_id"],
+            },
+            "a",
+            "r_x",
         )
         merged = _merge_sides(
             VertexEquivalence(left="X", right="Y", into="Z", identity=["tenant"]),
@@ -733,7 +812,7 @@ class TestSyntheticMemberKeys:
             _keyed_side(
                 "Y",
                 {
-                    "properties": ["tenant"],
+                    "properties": [{"name": "tenant", "type": "STRING"}],
                     "identity": ["id", "tenant"],
                     "assigned": True,
                 },
@@ -945,12 +1024,18 @@ def _side_a_two_keyed_members() -> GraphManifest:
                         "vertices": [
                             {
                                 "name": "X",
-                                "properties": ["x_id", "name"],
+                                "properties": [
+                                    {"name": "x_id", "type": "STRING"},
+                                    {"name": "name", "type": "STRING"},
+                                ],
                                 "identity": ["x_id"],
                             },
                             {
                                 "name": "C",
-                                "properties": ["c_id", "name"],
+                                "properties": [
+                                    {"name": "c_id", "type": "STRING"},
+                                    {"name": "name", "type": "STRING"},
+                                ],
                                 "identity": ["c_id"],
                             },
                         ]
@@ -1000,17 +1085,23 @@ def _left_members() -> GraphManifest:
                         "vertices": [
                             {
                                 "name": "L1",
-                                "properties": ["lid", "l1_note"],
+                                "properties": [
+                                    {"name": "lid", "type": "STRING"},
+                                    "l1_note",
+                                ],
                                 "identity": ["lid"],
                             },
                             {
                                 "name": "L2",
-                                "properties": ["lid", "l2_note"],
+                                "properties": [
+                                    {"name": "lid", "type": "STRING"},
+                                    "l2_note",
+                                ],
                                 "identity": ["lid"],
                             },
                             {
                                 "name": "Site",
-                                "properties": ["site_id"],
+                                "properties": [{"name": "site_id", "type": "STRING"}],
                                 "identity": ["site_id"],
                             },
                         ]
@@ -1064,7 +1155,10 @@ def _right_member() -> GraphManifest:
                         "vertices": [
                             {
                                 "name": "R",
-                                "properties": ["rid", "r_note"],
+                                "properties": [
+                                    {"name": "rid", "type": "STRING"},
+                                    "r_note",
+                                ],
                                 "identity": ["rid"],
                             }
                         ]
@@ -1245,8 +1339,16 @@ def _cyclic_side() -> GraphManifest:
                 "graph": {
                     "vertex_config": {
                         "vertices": [
-                            {"name": "P", "properties": ["p_id"], "identity": ["p_id"]},
-                            {"name": "Q", "properties": ["q_id"], "identity": ["q_id"]},
+                            {
+                                "name": "P",
+                                "properties": [{"name": "p_id", "type": "STRING"}],
+                                "identity": ["p_id"],
+                            },
+                            {
+                                "name": "Q",
+                                "properties": [{"name": "q_id", "type": "STRING"}],
+                                "identity": ["q_id"],
+                            },
                         ]
                     },
                     "edge_config": {
@@ -1352,13 +1454,22 @@ def _side_a_routed() -> GraphManifest:
                         "vertices": [
                             {
                                 "name": "X",
-                                "properties": ["x_id", "name"],
+                                "properties": [
+                                    {"name": "x_id", "type": "STRING"},
+                                    {"name": "name", "type": "STRING"},
+                                ],
                                 "identity": ["x_id"],
                             },
-                            {"name": "C", "properties": ["x_id"], "identity": ["x_id"]},
+                            {
+                                "name": "C",
+                                "properties": [{"name": "x_id", "type": "STRING"}],
+                                "identity": ["x_id"],
+                            },
                             {
                                 "name": "WorkOrder",
-                                "properties": ["work_order_id"],
+                                "properties": [
+                                    {"name": "work_order_id", "type": "STRING"}
+                                ],
                                 "identity": ["work_order_id"],
                             },
                         ]
@@ -1459,12 +1570,15 @@ def _side_b_with_org() -> GraphManifest:
                         "vertices": [
                             {
                                 "name": "Y",
-                                "properties": ["y_id", "cname"],
+                                "properties": [
+                                    {"name": "y_id", "type": "STRING"},
+                                    "cname",
+                                ],
                                 "identity": ["y_id"],
                             },
                             {
                                 "name": "Org",
-                                "properties": ["x_id"],
+                                "properties": [{"name": "x_id", "type": "STRING"}],
                                 "identity": ["x_id"],
                             },
                         ]
@@ -1669,7 +1783,7 @@ class TestRoutedReferences:
         side.finish_init()
         merged = merge_manifests(
             side,
-            _side_b(properties=["y_id", "cname"]),
+            _side_b(properties=[{"name": "y_id", "type": "STRING"}, "cname"]),
             MergeManifestsOp(
                 vertex_equivalences=[
                     VertexEquivalence(
@@ -1698,10 +1812,17 @@ def _side_a_linked() -> GraphManifest:
                         "vertices": [
                             {
                                 "name": "X",
-                                "properties": ["x_id", "name"],
+                                "properties": [
+                                    {"name": "x_id", "type": "STRING"},
+                                    {"name": "name", "type": "STRING"},
+                                ],
                                 "identity": ["x_id"],
                             },
-                            {"name": "C", "properties": ["x_id"], "identity": ["x_id"]},
+                            {
+                                "name": "C",
+                                "properties": [{"name": "x_id", "type": "STRING"}],
+                                "identity": ["x_id"],
+                            },
                         ]
                     },
                     "edge_config": {
@@ -1844,10 +1965,17 @@ def test_pin_to_retired_rewrites_flat_edge_steps() -> None:
                         "vertices": [
                             {
                                 "name": "X",
-                                "properties": ["x_id", "name"],
+                                "properties": [
+                                    {"name": "x_id", "type": "STRING"},
+                                    {"name": "name", "type": "STRING"},
+                                ],
                                 "identity": ["x_id"],
                             },
-                            {"name": "P", "properties": ["p_id"], "identity": ["p_id"]},
+                            {
+                                "name": "P",
+                                "properties": [{"name": "p_id", "type": "STRING"}],
+                                "identity": ["p_id"],
+                            },
                         ]
                     },
                     "edge_config": {"edges": [{"source": "P", "target": "X"}]},
@@ -1991,12 +2119,18 @@ def _side_a_two_keys() -> GraphManifest:
                         "vertices": [
                             {
                                 "name": "X",
-                                "properties": ["x_id", "name"],
+                                "properties": [
+                                    {"name": "x_id", "type": "STRING"},
+                                    {"name": "name", "type": "STRING"},
+                                ],
                                 "identity": ["x_id"],
                             },
                             {
                                 "name": "W",
-                                "properties": ["w_id", "name"],
+                                "properties": [
+                                    {"name": "w_id", "type": "STRING"},
+                                    {"name": "name", "type": "STRING"},
+                                ],
                                 "identity": ["w_id"],
                             },
                         ]
@@ -2059,7 +2193,11 @@ def _side_b_composite() -> GraphManifest:
                         "vertices": [
                             {
                                 "name": "Y",
-                                "properties": ["y_id", "site", "cname"],
+                                "properties": [
+                                    {"name": "y_id", "type": "STRING"},
+                                    {"name": "site", "type": "STRING"},
+                                    "cname",
+                                ],
                                 "identity": ["y_id", "site"],
                             }
                         ]
@@ -2109,20 +2247,42 @@ def _two_cluster_sides(
         manifest.finish_init()
         return manifest
 
-    w = {"name": "W", "properties": ["w_id"], "identity": ["w_id"]}
+    w = {
+        "name": "W",
+        "properties": [{"name": "w_id", "type": "STRING"}],
+        "identity": ["w_id"],
+    }
     if w_secondaries is not None:
         w["properties"] = ["w_id", "label"]
         w["secondary_identities"] = w_secondaries
     return (
         side(
             "a",
-            [{"name": "X", "properties": ["x_id", "name"], "identity": ["x_id"]}, w],
+            [
+                {
+                    "name": "X",
+                    "properties": [
+                        {"name": "x_id", "type": "STRING"},
+                        {"name": "name", "type": "STRING"},
+                    ],
+                    "identity": ["x_id"],
+                },
+                w,
+            ],
         ),
         side(
             "b",
             [
-                {"name": "Y", "properties": ["y_id", "cname"], "identity": ["y_id"]},
-                {"name": "V", "properties": ["w_id"], "identity": ["w_id"]},
+                {
+                    "name": "Y",
+                    "properties": [{"name": "y_id", "type": "STRING"}, "cname"],
+                    "identity": ["y_id"],
+                },
+                {
+                    "name": "V",
+                    "properties": [{"name": "w_id", "type": "STRING"}],
+                    "identity": ["w_id"],
+                },
             ],
         ),
     )
@@ -2229,7 +2389,7 @@ class TestOriginNaming:
     ) -> None:
         """``a__x_id`` names ``X``'s demoted key, but ``Y`` declares it over ``extra``."""
         right = _named_side(
-            _side_b(properties=["y_id", "cname", "extra"]),
+            _side_b(properties=[{"name": "y_id", "type": "STRING"}, "cname", "extra"]),
             "b",
             secondaries=[{"name": "a__x_id", "properties": ["extra"]}],
         )
@@ -2288,7 +2448,13 @@ class TestOriginNaming:
     ) -> None:
         """``Y`` declares ``legacy`` over ``x_id``: ``X``'s demoted key takes it."""
         right = _named_side(
-            _side_b(properties=["y_id", "cname", "x_id"]),
+            _side_b(
+                properties=[
+                    {"name": "y_id", "type": "STRING"},
+                    "cname",
+                    {"name": "x_id", "type": "STRING"},
+                ]
+            ),
             "b",
             secondaries=[{"name": "legacy", "properties": ["x_id"]}],
         )
@@ -2482,7 +2648,9 @@ class TestOriginNaming:
 
     def test_an_origin_named_like_an_authored_secondary_is_refused(self) -> None:
         left = _named_side(
-            _side_a(), "a", secondaries=[{"name": "a", "properties": ["name"]}]
+            _side_a(),
+            "a",
+            secondaries=[{"name": "a", "properties": ["name"]}],
         )
         with pytest.raises(MergeIdentityError, match="'a'") as excinfo:
             _merge(_rekey(), left=left)
@@ -2610,7 +2778,9 @@ class TestOriginNaming:
                         PropertyEquivalence(left="x_id", right="ref", into="x_id"),
                     ]
                 ),
-                right=_side_b(properties=["y_id", "cname", "ref"]),
+                right=_side_b(
+                    properties=[{"name": "y_id", "type": "STRING"}, "cname", "ref"]
+                ),
             )
         assert "double-home" in {f.kind for f in excinfo.value.findings}
         assert "property branch" in str(excinfo.value)
@@ -2649,7 +2819,12 @@ class TestOriginNaming:
         from graflo.architecture.evolution.naming_graph import MergeNamingError
 
         with pytest.raises(MergeNamingError) as excinfo:
-            _merge(_rekey(), right=_side_b(properties=["y_id", "cname", "b__y_id"]))
+            _merge(
+                _rekey(),
+                right=_side_b(
+                    properties=[{"name": "y_id", "type": "STRING"}, "cname", "b__y_id"]
+                ),
+            )
         assert "property-rename-collision" in {f.kind for f in excinfo.value.findings}
 
     def test_a_key_space_is_the_origin_unless_key_spaces_names_it(self) -> None:
@@ -2703,7 +2878,10 @@ def _funnel_side(name: str, vertex: str, branch_order: list[str]) -> GraphManife
                         "vertices": [
                             {
                                 "name": vertex,
-                                "properties": ["email", "phone"],
+                                "properties": [
+                                    {"name": "email", "type": "STRING"},
+                                    {"name": "phone", "type": "STRING"},
+                                ],
                                 "identity_funnel": {
                                     "branches": [
                                         {"id": f, "properties": [f]}

@@ -20,6 +20,7 @@ from graflo.architecture.graph_types import (
 from graflo.architecture.pipeline.runtime.actor.wrapper import ActorWrapper
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.identity_digest import (
+    DigestPlans,
     compute_funnel_identity,
     compute_hash_identity,
     compute_vertex_identity,
@@ -34,7 +35,24 @@ from graflo.architecture.schema.vertex import (
 )
 from graflo.hq.document_caster import filter_graph_container_drop_empty_identity_inplace
 
-PARTY_PROPERTIES = ["name", "email", "phone", "country", "dob"]
+PARTY_PROPERTIES = [
+    {"name": name, "type": "STRING"}
+    for name in ("name", "email", "phone", "country", "dob")
+]
+
+
+class _Text(dict[str, Property]):
+    """Every property a STRING, as the digest functions look them up."""
+
+    def __missing__(self, name: str) -> Property:
+        return Property(name=name, type=PropertyType.STRING)
+
+
+TEXT = _Text()
+
+
+def _text(*names: str) -> list[dict[str, str]]:
+    return [{"name": name, "type": "STRING"} for name in names]
 
 
 def _funnel() -> IdentityFunnel:
@@ -112,9 +130,10 @@ class TestFunnelOnVertex:
         assert config.hash_identity_vertices == ["party"]
         assert config.identity_funnel_vertices == ["party"]
 
-    def test_funnel_fields_are_synthesized_as_properties(self) -> None:
-        vertex = Vertex(name="party", properties=["name"], identity_funnel=_funnel())
-        assert set(vertex.property_names) >= set(_funnel().field_names)
+    def test_an_undeclared_digest_field_is_refused(self) -> None:
+        """The digest renders a value by its declared type, so it needs one."""
+        with pytest.raises(ValueError, match="with no declared type"):
+            Vertex(name="party", properties=["name"], identity_funnel=_funnel())
 
     def test_funnel_and_hash_properties_are_mutually_exclusive(self) -> None:
         with pytest.raises(ValueError, match="mutually exclusive"):
@@ -149,33 +168,35 @@ class TestDigest:
     def test_first_complete_branch_wins(self) -> None:
         funnel = _funnel()
         doc = {"email": "a@b.c", "phone": "123", "country": "FR"}
-        assert compute_funnel_identity(doc, funnel) == compute_funnel_identity(
-            {"email": "a@b.c"}, funnel
+        assert compute_funnel_identity(doc, funnel, TEXT) == compute_funnel_identity(
+            {"email": "a@b.c"}, funnel, TEXT
         )
 
     def test_later_branch_fires_when_earlier_is_incomplete(self) -> None:
         funnel = _funnel()
-        by_phone = compute_funnel_identity({"phone": "123", "country": "FR"}, funnel)
+        by_phone = compute_funnel_identity(
+            {"phone": "123", "country": "FR"}, funnel, TEXT
+        )
         assert by_phone is not None
-        assert by_phone != compute_funnel_identity({"email": "a@b.c"}, funnel)
+        assert by_phone != compute_funnel_identity({"email": "a@b.c"}, funnel, TEXT)
 
     def test_partial_branch_condition_falls_through(self) -> None:
         """phone without country must not fire the phone branch."""
         funnel = _funnel()
         doc = {"phone": "123", "name": "Ada", "dob": "1815-12-10"}
-        assert compute_funnel_identity(doc, funnel) == compute_funnel_identity(
-            {"name": "Ada", "dob": "1815-12-10"}, funnel
+        assert compute_funnel_identity(doc, funnel, TEXT) == compute_funnel_identity(
+            {"name": "Ada", "dob": "1815-12-10"}, funnel, TEXT
         )
 
     def test_empty_string_counts_as_absent(self) -> None:
         funnel = _funnel()
         doc = {"email": "", "phone": "123", "country": "FR"}
-        assert compute_funnel_identity(doc, funnel) == compute_funnel_identity(
-            {"phone": "123", "country": "FR"}, funnel
+        assert compute_funnel_identity(doc, funnel, TEXT) == compute_funnel_identity(
+            {"phone": "123", "country": "FR"}, funnel, TEXT
         )
 
     def test_no_complete_branch_yields_none(self) -> None:
-        assert compute_funnel_identity({"name": "Ada"}, _funnel()) is None
+        assert compute_funnel_identity({"name": "Ada"}, _funnel(), TEXT) is None
 
     def test_branch_id_separates_equal_payloads(self) -> None:
         """Two branches over the same value must not collide."""
@@ -185,27 +206,28 @@ class TestDigest:
                 IdentityBranch(id="secondary", properties=["email"]),
             ]
         )
-        with_branch = compute_funnel_identity({"email": "a@b.c"}, funnel)
+        with_branch = compute_funnel_identity({"email": "a@b.c"}, funnel, TEXT)
         without_branch = compute_funnel_identity(
             {"email": "a@b.c"},
             funnel.model_copy(update={"include_branch_id": False}),
+            TEXT,
         )
         assert with_branch != without_branch
 
     def test_legacy_flat_digest_is_untouched_by_branch_marker(self) -> None:
         """A one-branch funnel is not byte-compatible with a flat hash by design."""
-        flat = compute_hash_identity({"email": "a@b.c"}, ["email"])
+        flat = compute_hash_identity({"email": "a@b.c"}, ["email"], TEXT)
         single_branch = IdentityFunnel(
             branches=[IdentityBranch(id="email", properties=["email"])],
             include_branch_id=False,
         )
-        assert compute_funnel_identity({"email": "a@b.c"}, single_branch) == flat
+        assert compute_funnel_identity({"email": "a@b.c"}, single_branch, TEXT) == flat
 
     def test_all_empty_flat_sources_yield_no_identity(self) -> None:
         """Otherwise every empty doc digests to one shared key and merges."""
         vertex = Vertex(
             name="party",
-            properties=["email", "country"],
+            properties=PARTY_PROPERTIES,
             hash_identity_properties=["email", "country"],
         )
         assert compute_vertex_identity({"email": None, "country": ""}, vertex) is None
@@ -224,7 +246,7 @@ def _hash_party_config() -> VertexConfig:
         vertices=[
             Vertex(
                 name="party",
-                properties=["email", "country"],
+                properties=_text("email", "country"),
                 hash_identity_properties=["email", "country"],
             )
         ]
@@ -244,7 +266,7 @@ class TestCastPathMaterialization:
             VertexRep(vertex={"name": "Ada"}),
         ]
 
-        ensure_digest_identities_in_acc_vertex(ext.acc_vertex, config)
+        ensure_digest_identities_in_acc_vertex(ext.acc_vertex, DigestPlans(config))
 
         ids = [rep.vertex.get("id") for rep in ext.acc_vertex["party"][loc]]
         assert ids[0] and ids[1] and ids[0] != ids[1]
@@ -290,7 +312,7 @@ class TestCastPathMaterialization:
             vertices=[
                 Vertex(
                     name="party",
-                    properties=["email", "country"],
+                    properties=_text("email", "country"),
                     hash_identity_properties=["email", "country"],
                 ),
                 Vertex(name="order", properties=[Property(name="id")], identity=["id"]),
@@ -394,7 +416,7 @@ class TestARecordCannotSupplyTheDigestKey:
         manifest = self._manifest(
             {
                 "name": "reading",
-                "properties": ["id", "sensor_id", "taken_at"],
+                "properties": ["id", *_text("sensor_id", "taken_at")],
                 "identity": ["id"],
                 "hash_identity_properties": ["sensor_id", "taken_at"],
             }
@@ -405,14 +427,14 @@ class TestARecordCannotSupplyTheDigestKey:
         )
 
         assert doc["id"] == compute_hash_identity(
-            {"sensor_id": "s1", "taken_at": "t1"}, ["sensor_id", "taken_at"]
+            {"sensor_id": "s1", "taken_at": "t1"}, ["sensor_id", "taken_at"], TEXT
         )
 
     def test_a_normalized_hash_vertex_ignores_a_source_id_column(self) -> None:
         manifest = self._manifest(
             {
                 "name": "reading",
-                "properties": ["sensor_id", "taken_at"],
+                "properties": _text("sensor_id", "taken_at"),
                 "hash_identity_properties": ["sensor_id", "taken_at"],
             }
         )
@@ -432,7 +454,7 @@ class TestARecordCannotSupplyTheDigestKey:
         manifest = self._manifest(
             {
                 "name": "reading",
-                "properties": ["serial", "label"],
+                "properties": [*_text("serial"), "label"],
                 "identity_funnel": {
                     "branches": [{"id": "serial", "properties": ["serial"]}]
                 },
@@ -462,7 +484,7 @@ class TestARecordCannotSupplyTheDigestKey:
         manifest = self._manifest(
             {
                 "name": "reading",
-                "properties": ["sensor_id", "taken_at"],
+                "properties": _text("sensor_id", "taken_at"),
                 "hash_identity_properties": ["sensor_id", "taken_at"],
             }
         )

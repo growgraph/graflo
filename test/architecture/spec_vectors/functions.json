@@ -1,6 +1,6 @@
 {
     "canon": "gstl/canon@1",
-    "generated_by": "GraFlo 1.32.1",
+    "generated_by": "GraFlo 2.0.0",
     "subject": "function",
     "vectors": [
         {
@@ -145,6 +145,17 @@
             "section": "11.3"
         },
         {
+            "id": "fn/camel_to_snake/large-number-argument",
+            "input": {
+                "args": [
+                    1e+16
+                ],
+                "function": "camel_to_snake"
+            },
+            "result": "10000000000000000",
+            "section": "11.2"
+        },
+        {
             "id": "fn/coalesce_fields/absent",
             "input": {
                 "args": [
@@ -275,6 +286,17 @@
             "section": "11.3"
         },
         {
+            "id": "fn/normalize_label/null-argument",
+            "input": {
+                "args": [
+                    null
+                ],
+                "function": "normalize_label"
+            },
+            "result": null,
+            "section": "11.2"
+        },
+        {
             "id": "fn/normalize_label/punctuation",
             "input": {
                 "args": [
@@ -297,6 +319,19 @@
             "section": "11.3"
         },
         {
+            "fails": true,
+            "id": "fn/normalized_key/array-argument",
+            "input": {
+                "args": [
+                    [
+                        "a"
+                    ]
+                ],
+                "function": "normalized_key"
+            },
+            "section": "11.2"
+        },
+        {
             "id": "fn/normalized_key/empty-is-null",
             "input": {
                 "args": [
@@ -317,6 +352,28 @@
             },
             "result": "strasse",
             "section": "11.3"
+        },
+        {
+            "id": "fn/normalized_key/integer-argument",
+            "input": {
+                "args": [
+                    7
+                ],
+                "function": "normalized_key"
+            },
+            "result": "7",
+            "section": "11.2"
+        },
+        {
+            "id": "fn/normalized_key/integral-number-argument",
+            "input": {
+                "args": [
+                    7.0
+                ],
+                "function": "normalized_key"
+            },
+            "result": "7",
+            "section": "11.2"
         },
         {
             "id": "fn/normalized_key/keep-case",
@@ -406,6 +463,22 @@
             },
             "result": "x",
             "section": "11.3"
+        },
+        {
+            "fails": true,
+            "id": "fn/remove_prefix/object-argument",
+            "input": {
+                "args": [
+                    {
+                        "a": 1
+                    }
+                ],
+                "function": "remove_prefix",
+                "params": {
+                    "prefix": "a"
+                }
+            },
+            "section": "11.2"
         },
         {
             "id": "fn/remove_prefix/present",
@@ -596,6 +669,20 @@
             },
             "result": "b",
             "section": "11.3"
+        },
+        {
+            "id": "fn/tagged_key/boolean-argument",
+            "input": {
+                "args": [
+                    true
+                ],
+                "function": "tagged_key",
+                "params": {
+                    "tag": "flag"
+                }
+            },
+            "result": "flag:true",
+            "section": "11.2"
         },
         {
             "id": "fn/tagged_key/empty-tag",

@@ -10,11 +10,18 @@ def _config() -> VertexConfig:
         {
             "vertices": [
                 {"name": "plain", "properties": ["id"], "identity": ["id"]},
-                {"name": "blank", "properties": ["note"], "blank": True},
+                {
+                    "name": "blank",
+                    "properties": [{"name": "note", "type": "STRING"}],
+                    "blank": True,
+                },
                 {"name": "assigned", "properties": ["id"], "assigned": True},
                 {
                     "name": "hashed",
-                    "properties": ["a", "b"],
+                    "properties": [
+                        {"name": "a", "type": "STRING"},
+                        {"name": "b", "type": "STRING"},
+                    ],
                     "identity": ["id"],
                     "hash_identity_properties": ["a", "b"],
                 },

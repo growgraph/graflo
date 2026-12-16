@@ -56,7 +56,11 @@ SCHEMA = {
                     "properties": ["building", "number"],
                     "identity": ["building", "number"],
                 },
-                {"name": "Comment", "properties": ["body"], "blank": True},
+                {
+                    "name": "Comment",
+                    "properties": [{"name": "body", "type": "STRING"}],
+                    "blank": True,
+                },
             ]
         },
         "edge_config": {

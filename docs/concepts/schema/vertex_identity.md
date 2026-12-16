@@ -68,10 +68,19 @@ not create duplicates.
 
 ```yaml
 -   name: reading
-    properties: [sensor_id, taken_at, value]
+    properties:
+    -   {name: sensor_id, type: STRING}
+    -   {name: taken_at, type: DATETIME}
+    -   value
     identity: [id]
     hash_identity_properties: [sensor_id, taken_at]
 ```
+
+Each hashed property declares its `type`, and a vertex where one does not is
+refused when it is loaded. The hash reads each value as its type, so `"7"` and
+`7` of an `INT` give one `id`, and so do `2024-03-05T10:00:00` and
+`2024-03-05T12:00:00+02:00` of a `DATETIME` (a value without a zone is UTC). A
+value that does not fit its type fails its record.
 
 The hash owns `id`: a record's own `id` is discarded at cast, whatever column
 or mapping it comes from. A vertex keyed by a hash that leaves `identity` out
@@ -83,7 +92,7 @@ To store the hash under another name, put that name in `identity`
 (`identity: [reading_key]`). Which field each database keys on is listed in
 [The key property on each backend](backend_indexes.md#the-key-property-on-each-backend).
 
-Only the listed properties enter the hash, and an empty string counts as no value:
+Only the listed properties enter the hash, and an empty or blank string counts as no value:
 `{sensor_id: "S1", taken_at: ""}` hashes like `{sensor_id: "S1"}`. A record whose
 listed properties are all empty gets no `id`, rather than the hash of
 `{sensor_id: null, taken_at: null}`;
@@ -105,9 +114,15 @@ that value.
 
 ```yaml
 -   name: mention
-    properties: [text]
+    properties:
+    -   name: text
+        type: STRING
     blank: true
 ```
+
+Each property the key reads declares a type, and its value enters the key as
+its text, as in a hash key; a property with no value is left out, so adding a
+property moves no existing key. The key is specified by GSTL §6.10.
 
 The key exists once the record is cast, so edges to a blank vertex are built
 with the record, like any other edge, and blank vertices load in bulk and into
@@ -304,7 +319,11 @@ present and non-empty wins, and its values are hashed into `id`.
 
 ```yaml
 -   name: party
-    properties: [email, phone, country, name]
+    properties:
+    -   {name: email, type: STRING}
+    -   {name: phone, type: STRING}
+    -   {name: country, type: STRING}
+    -   name
     identity: [id]
     identity_funnel:
         branches:

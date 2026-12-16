@@ -481,7 +481,7 @@ def _attach_manifest(
                         "vertices": [
                             {
                                 "name": "C",
-                                "properties": ["k", "name"],
+                                "properties": ["k", {"name": "name", "type": "STRING"}],
                                 "hash_identity_properties": ["name"],
                                 "secondary_identities": [
                                     {"name": "by_k", "properties": ["k"]}

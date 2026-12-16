@@ -82,6 +82,7 @@ def _alias() -> Vertex:
                 {"name": "label", "match": LABEL},
                 {
                     "name": "normalized_label",
+                    "type": "STRING",
                     "derived": {"source": "label", "form": "normal"},
                 },
             ],
@@ -322,13 +323,18 @@ def test_a_derived_identity_names_its_normalizer_and_a_plain_one_is_unchanged():
     one = compute_vertex_identity({"label": "Berlin pump"}, alias)
     assert one == compute_vertex_identity({"label": " BERLIN-pump! "}, alias)
     assert one != compute_hash_identity(
-        {"normalized_label": "berlin pump"}, ["normalized_label"]
+        {"normalized_label": "berlin pump"},
+        ["normalized_label"],
+        {p.name: p for p in alias.properties},
     )
     plain = Vertex(
-        name="P", identity=["id"], hash_identity_properties=["a"], properties=["a"]
+        name="P",
+        identity=["id"],
+        hash_identity_properties=["a"],
+        properties=[Property(name="a", type="STRING")],
     )
     assert compute_vertex_identity({"a": "x"}, plain) == compute_hash_identity(
-        {"a": "x"}, ["a"]
+        {"a": "x"}, ["a"], {p.name: p for p in plain.properties}
     )
 
 

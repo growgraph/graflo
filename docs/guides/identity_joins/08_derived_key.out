@@ -12,7 +12,7 @@
 
 | record | `id` | `maintenance__asset_id` | `serial_number` | `sensors__device_id` | `match_key` |
 | --- | --- | --- | --- | --- | --- |
-| *assets* #1 | fa852126 | A1 | SN-100 | · | sn-100 |
-| *devices* #1 | fa852126 | · | sn-100 | D7 | sn-100 |
-| *assets* #2 | dc3af44f | A2 | · | · | · |
-| *devices* #2 | 29a136e3 | · | SN-300 | D9 | sn-300 |
+| *assets* #1 | d09380bc | A1 | SN-100 | · | sn-100 |
+| *devices* #1 | d09380bc | · | sn-100 | D7 | sn-100 |
+| *assets* #2 | 2e26480a | A2 | · | · | · |
+| *devices* #2 | 4afd2df2 | · | SN-300 | D9 | sn-300 |

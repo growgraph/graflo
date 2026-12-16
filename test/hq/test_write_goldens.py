@@ -78,7 +78,10 @@ MANIFEST: dict[str, Any] = {
                     },
                     {
                         "name": "Org",
-                        "properties": ["name", "country"],
+                        "properties": [
+                            {"name": "name", "type": "STRING"},
+                            {"name": "country", "type": "STRING"},
+                        ],
                         "identity": ["id"],
                         "hash_identity_properties": ["name", "country"],
                     },
@@ -99,6 +102,7 @@ MANIFEST: dict[str, Any] = {
                             {"name": "label", "match": {"normalizer": "label_v1"}},
                             {
                                 "name": "normalized_label",
+                                "type": "STRING",
                                 "derived": {"source": "label", "form": "normal"},
                             },
                         ],

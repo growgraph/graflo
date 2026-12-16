@@ -44,7 +44,10 @@ class TestRenamePropagation:
             [
                 {
                     "name": "party",
-                    "properties": ["email", "country"],
+                    "properties": [
+                        {"name": "email", "type": "STRING"},
+                        {"name": "country", "type": "STRING"},
+                    ],
                     "hash_identity_properties": ["email", "country"],
                 }
             ]
@@ -67,7 +70,11 @@ class TestRenamePropagation:
             [
                 {
                     "name": "party",
-                    "properties": ["email", "phone", "country"],
+                    "properties": [
+                        {"name": "email", "type": "STRING"},
+                        {"name": "phone", "type": "STRING"},
+                        {"name": "country", "type": "STRING"},
+                    ],
                     "identity_funnel": {
                         "branches": [
                             {"id": "email", "properties": ["email"]},
@@ -187,12 +194,15 @@ class TestMergePropagation:
             [
                 {
                     "name": "party_a",
-                    "properties": ["email"],
+                    "properties": [{"name": "email", "type": "STRING"}],
                     "hash_identity_properties": ["email"],
                 },
                 {
                     "name": "party_b",
-                    "properties": ["email", "country"],
+                    "properties": [
+                        {"name": "email", "type": "STRING"},
+                        {"name": "country", "type": "STRING"},
+                    ],
                     "hash_identity_properties": ["email", "country"],
                 },
             ]
@@ -210,10 +220,17 @@ class TestMergePropagation:
         funnel = {"branches": [{"id": "email", "properties": ["email"]}]}
         manifest = _manifest(
             [
-                {"name": "party_a", "properties": ["email"], "identity_funnel": funnel},
+                {
+                    "name": "party_a",
+                    "properties": [{"name": "email", "type": "STRING"}],
+                    "identity_funnel": funnel,
+                },
                 {
                     "name": "party_b",
-                    "properties": ["email", "country"],
+                    "properties": [
+                        {"name": "email", "type": "STRING"},
+                        {"name": "country", "type": "STRING"},
+                    ],
                     "identity_funnel": funnel,
                 },
             ]
@@ -233,14 +250,17 @@ class TestMergePropagation:
             [
                 {
                     "name": "party_a",
-                    "properties": ["email"],
+                    "properties": [{"name": "email", "type": "STRING"}],
                     "identity_funnel": {
                         "branches": [{"id": "email", "properties": ["email"]}]
                     },
                 },
                 {
                     "name": "party_b",
-                    "properties": ["email", "country"],
+                    "properties": [
+                        {"name": "email", "type": "STRING"},
+                        {"name": "country", "type": "STRING"},
+                    ],
                     "identity_funnel": {
                         "branches": [{"id": "country", "properties": ["country"]}]
                     },
@@ -258,14 +278,14 @@ class TestMergePropagation:
             [
                 {
                     "name": "party_a",
-                    "properties": ["email"],
+                    "properties": [{"name": "email", "type": "STRING"}],
                     "identity_funnel": {
                         "branches": [{"id": "email", "properties": ["email"]}]
                     },
                 },
                 {
                     "name": "party_b",
-                    "properties": ["email"],
+                    "properties": [{"name": "email", "type": "STRING"}],
                     "hash_identity_properties": ["email"],
                 },
             ]
@@ -395,7 +415,11 @@ class TestMergePropagation:
             merge_vertex_models(
                 [
                     Vertex.model_validate(
-                        {"name": "a", "properties": ["x"], "blank": True}
+                        {
+                            "name": "a",
+                            "properties": [{"name": "x", "type": "STRING"}],
+                            "blank": True,
+                        }
                     ),
                     Vertex.model_validate(
                         {"name": "b", "properties": ["y"], "assigned": True}
@@ -414,7 +438,7 @@ class TestMergePropagation:
                     Vertex.model_validate(
                         {
                             "name": "b",
-                            "properties": ["y"],
+                            "properties": [{"name": "y", "type": "STRING"}],
                             "hash_identity_properties": ["y"],
                         }
                     ),
@@ -427,7 +451,11 @@ class TestMergePropagation:
             merge_vertex_models(
                 [
                     Vertex.model_validate(
-                        {"name": "a", "properties": ["x"], "blank": True}
+                        {
+                            "name": "a",
+                            "properties": [{"name": "x", "type": "STRING"}],
+                            "blank": True,
+                        }
                     ),
                     Vertex.model_validate(
                         {

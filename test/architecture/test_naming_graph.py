@@ -63,17 +63,28 @@ def _register_manifest(*, bench_identity: list[str] | None = None) -> GraphManif
                         "vertices": [
                             {
                                 "name": "Press",
-                                "properties": ["asset_id", "press_serial", "name"],
+                                "properties": [
+                                    {"name": "asset_id", "type": "STRING"},
+                                    "press_serial",
+                                    "name",
+                                ],
                                 "identity": ["asset_id"],
                             },
                             {
                                 "name": "Lathe",
-                                "properties": ["asset_id", "lathe_serial", "name"],
+                                "properties": [
+                                    {"name": "asset_id", "type": "STRING"},
+                                    "lathe_serial",
+                                    "name",
+                                ],
                                 "identity": ["asset_id"],
                             },
                             {
                                 "name": "Bench",
-                                "properties": ["asset_id", "name"],
+                                "properties": [
+                                    {"name": "asset_id", "type": "STRING"},
+                                    {"name": "name", "type": "STRING"},
+                                ],
                                 "identity": bench_identity or ["asset_id"],
                             },
                         ]
@@ -111,7 +122,10 @@ def _devices_manifest(*, gauges: bool = False) -> GraphManifest:
     vertices = [
         {
             "name": "Device",
-            "properties": ["device_id", "serial"],
+            "properties": [
+                {"name": "device_id", "type": "STRING"},
+                {"name": "serial", "type": "STRING"},
+            ],
             "identity": ["device_id"],
         }
     ]
@@ -120,7 +134,10 @@ def _devices_manifest(*, gauges: bool = False) -> GraphManifest:
         vertices.append(
             {
                 "name": "Gauge",
-                "properties": ["gauge_id", "serial"],
+                "properties": [
+                    {"name": "gauge_id", "type": "STRING"},
+                    {"name": "serial", "type": "STRING"},
+                ],
                 "identity": ["gauge_id"],
             }
         )
@@ -663,12 +680,17 @@ def _maintenance() -> GraphManifest:
                         "vertices": [
                             {
                                 "name": "Asset",
-                                "properties": ["asset_id", "serial_number"],
+                                "properties": [
+                                    {"name": "asset_id", "type": "STRING"},
+                                    "serial_number",
+                                ],
                                 "identity": ["asset_id"],
                             },
                             {
                                 "name": "WorkOrder",
-                                "properties": ["work_order_id"],
+                                "properties": [
+                                    {"name": "work_order_id", "type": "STRING"}
+                                ],
                                 "identity": ["work_order_id"],
                             },
                         ]
@@ -700,7 +722,10 @@ def _sensors() -> GraphManifest:
                         "vertices": [
                             {
                                 "name": "Device",
-                                "properties": ["asset_id", "serial_number"],
+                                "properties": [
+                                    {"name": "asset_id", "type": "STRING"},
+                                    "serial_number",
+                                ],
                                 "identity": ["asset_id"],
                             }
                         ]
@@ -840,7 +865,11 @@ def _customers(*names: str) -> GraphManifest:
                 "graph": {
                     "vertex_config": {
                         "vertices": [
-                            {"name": n, "properties": ["id"], "identity": ["id"]}
+                            {
+                                "name": n,
+                                "properties": [{"name": "id", "type": "STRING"}],
+                                "identity": ["id"],
+                            }
                             for n in names
                         ]
                     },
@@ -976,7 +1005,11 @@ class TestAVocabularyAcknowledgesItsOwnMerges:
                     "graph": {
                         "vertex_config": {
                             "vertices": [
-                                {"name": n, "properties": ["id"], "identity": ["id"]}
+                                {
+                                    "name": n,
+                                    "properties": [{"name": "id", "type": "STRING"}],
+                                    "identity": ["id"],
+                                }
                                 for n in ("Engine", "Pump")
                             ]
                         },
@@ -1032,7 +1065,11 @@ def _two_pairs() -> GraphManifest:
                 "graph": {
                     "vertex_config": {
                         "vertices": [
-                            {"name": n, "properties": ["id"], "identity": ["id"]}
+                            {
+                                "name": n,
+                                "properties": [{"name": "id", "type": "STRING"}],
+                                "identity": ["id"],
+                            }
                             for n in ("Engine", "Pump", "Valve", "Pipe")
                         ]
                     },
@@ -1149,7 +1186,10 @@ def _links_manifest() -> GraphManifest:
                         "vertices": [
                             {
                                 "name": name,
-                                "properties": ["asset_id", "name"],
+                                "properties": [
+                                    {"name": "asset_id", "type": "STRING"},
+                                    "name",
+                                ],
                                 "identity": ["asset_id"],
                             }
                             for name in ("Press", "Bench")

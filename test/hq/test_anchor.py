@@ -39,7 +39,10 @@ SCHEMA: dict[str, Any] = {
                 {"name": "Ticket", "properties": ["number"], "identity": ["number"]},
                 {
                     "name": "Alias",
-                    "properties": ["label", "normalized_label"],
+                    "properties": [
+                        "label",
+                        {"name": "normalized_label", "type": "STRING"},
+                    ],
                     "hash_identity_properties": ["normalized_label"],
                 },
                 {"name": "Product", "properties": ["sku"], "identity": ["sku"]},

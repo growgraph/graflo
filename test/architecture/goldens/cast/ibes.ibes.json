@@ -35,14 +35,14 @@
                         "last_name": "ARFSTROM"
                     },
                     {
-                        "_key": "93290be58dfa6f47f671f295185ab59134c118a300276806f3492e1e40c447c3"
+                        "_key": "a896565cf0134dee870280bf5e5fce47de308ca0ae18c20fce3405146d16321c"
                     },
                     {}
                 ]
             ],
             "publication": [
                 {
-                    "_key": "93290be58dfa6f47f671f295185ab59134c118a300276806f3492e1e40c447c3",
+                    "_key": "a896565cf0134dee870280bf5e5fce47de308ca0ae18c20fce3405146d16321c",
                     "datetime_announce": "2014-03-10T0:20:00Z",
                     "datetime_review": "2016-01-26T9:35:52Z"
                 }
@@ -50,7 +50,7 @@
             "publication|recommendation|None": [
                 [
                     {
-                        "_key": "93290be58dfa6f47f671f295185ab59134c118a300276806f3492e1e40c447c3"
+                        "_key": "a896565cf0134dee870280bf5e5fce47de308ca0ae18c20fce3405146d16321c"
                     },
                     {
                         "erec": "2",
@@ -64,7 +64,7 @@
             "publication|ticker|None": [
                 [
                     {
-                        "_key": "93290be58dfa6f47f671f295185ab59134c118a300276806f3492e1e40c447c3"
+                        "_key": "a896565cf0134dee870280bf5e5fce47de308ca0ae18c20fce3405146d16321c"
                     },
                     {
                         "cname": "TALMER BANCORP",
@@ -127,14 +127,14 @@
                         "last_name": "ALEXOPOULOS"
                     },
                     {
-                        "_key": "0dce0ddd52f510da624dcd88f81693618ba988ab9cae14d7775d96bb27ccef68"
+                        "_key": "ddb6fdf6d8a35ba07b063f9f76e9b901e512c84d080b78a4ca00feec89bfc7ad"
                     },
                     {}
                 ]
             ],
             "publication": [
                 {
-                    "_key": "0dce0ddd52f510da624dcd88f81693618ba988ab9cae14d7775d96bb27ccef68",
+                    "_key": "ddb6fdf6d8a35ba07b063f9f76e9b901e512c84d080b78a4ca00feec89bfc7ad",
                     "datetime_announce": "2014-03-10T0:25:00Z",
                     "datetime_review": "2016-01-26T10:09:34Z"
                 }
@@ -142,7 +142,7 @@
             "publication|recommendation|None": [
                 [
                     {
-                        "_key": "0dce0ddd52f510da624dcd88f81693618ba988ab9cae14d7775d96bb27ccef68"
+                        "_key": "ddb6fdf6d8a35ba07b063f9f76e9b901e512c84d080b78a4ca00feec89bfc7ad"
                     },
                     {
                         "erec": NaN,
@@ -156,7 +156,7 @@
             "publication|ticker|None": [
                 [
                     {
-                        "_key": "0dce0ddd52f510da624dcd88f81693618ba988ab9cae14d7775d96bb27ccef68"
+                        "_key": "ddb6fdf6d8a35ba07b063f9f76e9b901e512c84d080b78a4ca00feec89bfc7ad"
                     },
                     {
                         "cname": "TALMER BANCORP",
@@ -219,14 +219,14 @@
                         "last_name": "MCGRATTY"
                     },
                     {
-                        "_key": "9e09575af3cd1821fb8998de36a34edeb1fe052985b7241ab140b1f366fa48e3"
+                        "_key": "0cca8aa20181fb0b287a8850b144d10ab093c355ddf06978698f23c4595dc23f"
                     },
                     {}
                 ]
             ],
             "publication": [
                 {
-                    "_key": "9e09575af3cd1821fb8998de36a34edeb1fe052985b7241ab140b1f366fa48e3",
+                    "_key": "0cca8aa20181fb0b287a8850b144d10ab093c355ddf06978698f23c4595dc23f",
                     "datetime_announce": "2014-03-09T17:05:00Z",
                     "datetime_review": "2015-07-30T7:25:58Z"
                 }
@@ -234,7 +234,7 @@
             "publication|recommendation|None": [
                 [
                     {
-                        "_key": "9e09575af3cd1821fb8998de36a34edeb1fe052985b7241ab140b1f366fa48e3"
+                        "_key": "0cca8aa20181fb0b287a8850b144d10ab093c355ddf06978698f23c4595dc23f"
                     },
                     {
                         "erec": "2",
@@ -248,7 +248,7 @@
             "publication|ticker|None": [
                 [
                     {
-                        "_key": "9e09575af3cd1821fb8998de36a34edeb1fe052985b7241ab140b1f366fa48e3"
+                        "_key": "0cca8aa20181fb0b287a8850b144d10ab093c355ddf06978698f23c4595dc23f"
                     },
                     {
                         "cname": "TALMER BANCORP",
@@ -311,14 +311,14 @@
                         "last_name": "LONG"
                     },
                     {
-                        "_key": "20c0854abe38f52e520feb6a2b35131db4cfb2820de7079cb26b1c753364fdbe"
+                        "_key": "d627bead7c2db72a53ba1568ca5de83ead79d0ea7eb11b4badff95df9fe2776c"
                     },
                     {}
                 ]
             ],
             "publication": [
                 {
-                    "_key": "20c0854abe38f52e520feb6a2b35131db4cfb2820de7079cb26b1c753364fdbe",
+                    "_key": "d627bead7c2db72a53ba1568ca5de83ead79d0ea7eb11b4badff95df9fe2776c",
                     "datetime_announce": "2014-03-10T6:48:00Z",
                     "datetime_review": "2016-01-19T8:06:44Z"
                 }
@@ -326,7 +326,7 @@
             "publication|recommendation|None": [
                 [
                     {
-                        "_key": "20c0854abe38f52e520feb6a2b35131db4cfb2820de7079cb26b1c753364fdbe"
+                        "_key": "d627bead7c2db72a53ba1568ca5de83ead79d0ea7eb11b4badff95df9fe2776c"
                     },
                     {
                         "erec": "1",
@@ -340,7 +340,7 @@
             "publication|ticker|None": [
                 [
                     {
-                        "_key": "20c0854abe38f52e520feb6a2b35131db4cfb2820de7079cb26b1c753364fdbe"
+                        "_key": "d627bead7c2db72a53ba1568ca5de83ead79d0ea7eb11b4badff95df9fe2776c"
                     },
                     {
                         "cname": "TALMER BANCORP",
@@ -403,14 +403,14 @@
                         "last_name": "GREEN"
                     },
                     {
-                        "_key": "1ec240a56674129ea7399704671b5b8ada2b0d98acdc75bccec0525db3a5297b"
+                        "_key": "2e45880a149d0d3c8f2bc46d837d961c23eb93300d8637b5f79c5c5e1eb984da"
                     },
                     {}
                 ]
             ],
             "publication": [
                 {
-                    "_key": "1ec240a56674129ea7399704671b5b8ada2b0d98acdc75bccec0525db3a5297b",
+                    "_key": "2e45880a149d0d3c8f2bc46d837d961c23eb93300d8637b5f79c5c5e1eb984da",
                     "datetime_announce": "2014-03-10T7:45:00Z",
                     "datetime_review": "2014-11-07T12:20:17Z"
                 }
@@ -418,7 +418,7 @@
             "publication|recommendation|None": [
                 [
                     {
-                        "_key": "1ec240a56674129ea7399704671b5b8ada2b0d98acdc75bccec0525db3a5297b"
+                        "_key": "2e45880a149d0d3c8f2bc46d837d961c23eb93300d8637b5f79c5c5e1eb984da"
                     },
                     {
                         "erec": "2",
@@ -432,7 +432,7 @@
             "publication|ticker|None": [
                 [
                     {
-                        "_key": "1ec240a56674129ea7399704671b5b8ada2b0d98acdc75bccec0525db3a5297b"
+                        "_key": "2e45880a149d0d3c8f2bc46d837d961c23eb93300d8637b5f79c5c5e1eb984da"
                     },
                     {
                         "cname": "TALMER BANCORP",
@@ -495,14 +495,14 @@
                         "last_name": "RODIS"
                     },
                     {
-                        "_key": "c7519331a34556f7c6b73bc5c67be06f9531587746933ce3a7ea0d080bb30e11"
+                        "_key": "363992942aeaf30e0aead4f6879a438e35a9918caa69fc8c143626983fff3897"
                     },
                     {}
                 ]
             ],
             "publication": [
                 {
-                    "_key": "c7519331a34556f7c6b73bc5c67be06f9531587746933ce3a7ea0d080bb30e11",
+                    "_key": "363992942aeaf30e0aead4f6879a438e35a9918caa69fc8c143626983fff3897",
                     "datetime_announce": "2014-12-03T7:36:00Z",
                     "datetime_review": "2015-02-18T14:40:30Z"
                 }
@@ -510,7 +510,7 @@
             "publication|recommendation|None": [
                 [
                     {
-                        "_key": "c7519331a34556f7c6b73bc5c67be06f9531587746933ce3a7ea0d080bb30e11"
+                        "_key": "363992942aeaf30e0aead4f6879a438e35a9918caa69fc8c143626983fff3897"
                     },
                     {
                         "erec": NaN,
@@ -524,7 +524,7 @@
             "publication|ticker|None": [
                 [
                     {
-                        "_key": "c7519331a34556f7c6b73bc5c67be06f9531587746933ce3a7ea0d080bb30e11"
+                        "_key": "363992942aeaf30e0aead4f6879a438e35a9918caa69fc8c143626983fff3897"
                     },
                     {
                         "cname": "TALMER BANCORP",
@@ -587,14 +587,14 @@
                         "last_name": "RODIS"
                     },
                     {
-                        "_key": "a62c0a1228d66f6f16bd8fe02f33c2774842c44d7522548e69e6c5e0f1b25592"
+                        "_key": "fb2f1a6afa47e3a594d09dfa6e5b3ce966dc0b8222641eff700a49f4815cfaf1"
                     },
                     {}
                 ]
             ],
             "publication": [
                 {
-                    "_key": "a62c0a1228d66f6f16bd8fe02f33c2774842c44d7522548e69e6c5e0f1b25592",
+                    "_key": "fb2f1a6afa47e3a594d09dfa6e5b3ce966dc0b8222641eff700a49f4815cfaf1",
                     "datetime_announce": "2015-04-30T14:03:00Z",
                     "datetime_review": "2015-12-29T14:04:42Z"
                 }
@@ -602,7 +602,7 @@
             "publication|recommendation|None": [
                 [
                     {
-                        "_key": "a62c0a1228d66f6f16bd8fe02f33c2774842c44d7522548e69e6c5e0f1b25592"
+                        "_key": "fb2f1a6afa47e3a594d09dfa6e5b3ce966dc0b8222641eff700a49f4815cfaf1"
                     },
                     {
                         "erec": NaN,
@@ -616,7 +616,7 @@
             "publication|ticker|None": [
                 [
                     {
-                        "_key": "a62c0a1228d66f6f16bd8fe02f33c2774842c44d7522548e69e6c5e0f1b25592"
+                        "_key": "fb2f1a6afa47e3a594d09dfa6e5b3ce966dc0b8222641eff700a49f4815cfaf1"
                     },
                     {
                         "cname": "TALMER BANCORP",
@@ -679,14 +679,14 @@
                         "last_name": "MCGRATTY"
                     },
                     {
-                        "_key": "766df1b410207b4d8da0695a78418c03955b86aad45b5750399fd45275ba2dcd"
+                        "_key": "03a586aa90e54c617b495dcee348b0b12493b12cd9c3d858c109512236ae80ff"
                     },
                     {}
                 ]
             ],
             "publication": [
                 {
-                    "_key": "766df1b410207b4d8da0695a78418c03955b86aad45b5750399fd45275ba2dcd",
+                    "_key": "03a586aa90e54c617b495dcee348b0b12493b12cd9c3d858c109512236ae80ff",
                     "datetime_announce": "2015-07-30T16:40:00Z",
                     "datetime_review": "2016-01-26T10:18:25Z"
                 }
@@ -694,7 +694,7 @@
             "publication|recommendation|None": [
                 [
                     {
-                        "_key": "766df1b410207b4d8da0695a78418c03955b86aad45b5750399fd45275ba2dcd"
+                        "_key": "03a586aa90e54c617b495dcee348b0b12493b12cd9c3d858c109512236ae80ff"
                     },
                     {
                         "erec": "3",
@@ -708,7 +708,7 @@
             "publication|ticker|None": [
                 [
                     {
-                        "_key": "766df1b410207b4d8da0695a78418c03955b86aad45b5750399fd45275ba2dcd"
+                        "_key": "03a586aa90e54c617b495dcee348b0b12493b12cd9c3d858c109512236ae80ff"
                     },
                     {
                         "cname": "TALMER BANCORP",
@@ -771,14 +771,14 @@
                         "last_name": "MCEVOY"
                     },
                     {
-                        "_key": "325d150ab132702181966b202408300371578aa376fa2012f87a76b52d648332"
+                        "_key": "fde180a10e265f5a30261ee446f3d2d4035430b9c1050ff599222940664b3099"
                     },
                     {}
                 ]
             ],
             "publication": [
                 {
-                    "_key": "325d150ab132702181966b202408300371578aa376fa2012f87a76b52d648332",
+                    "_key": "fde180a10e265f5a30261ee446f3d2d4035430b9c1050ff599222940664b3099",
                     "datetime_announce": "2015-08-04T8:00:00Z",
                     "datetime_review": "2016-05-03T8:19:53Z"
                 }
@@ -786,7 +786,7 @@
             "publication|recommendation|None": [
                 [
                     {
-                        "_key": "325d150ab132702181966b202408300371578aa376fa2012f87a76b52d648332"
+                        "_key": "fde180a10e265f5a30261ee446f3d2d4035430b9c1050ff599222940664b3099"
                     },
                     {
                         "erec": "3",
@@ -800,7 +800,7 @@
             "publication|ticker|None": [
                 [
                     {
-                        "_key": "325d150ab132702181966b202408300371578aa376fa2012f87a76b52d648332"
+                        "_key": "fde180a10e265f5a30261ee446f3d2d4035430b9c1050ff599222940664b3099"
                     },
                     {
                         "cname": "TALMER BANCORP",
@@ -863,14 +863,14 @@
                         "last_name": "ARFSTROM"
                     },
                     {
-                        "_key": "b5834e1ced8342f11486167a39e60905e3a52901ad6b2c480c577c191f1351b8"
+                        "_key": "dd86404355444641d0dc6ea6454d35fd24656daf3e1796e3d9b2bfcab37fb57d"
                     },
                     {}
                 ]
             ],
             "publication": [
                 {
-                    "_key": "b5834e1ced8342f11486167a39e60905e3a52901ad6b2c480c577c191f1351b8",
+                    "_key": "dd86404355444641d0dc6ea6454d35fd24656daf3e1796e3d9b2bfcab37fb57d",
                     "datetime_announce": "2016-01-26T21:44:00Z",
                     "datetime_review": "2016-04-28T10:48:13Z"
                 }
@@ -878,7 +878,7 @@
             "publication|recommendation|None": [
                 [
                     {
-                        "_key": "b5834e1ced8342f11486167a39e60905e3a52901ad6b2c480c577c191f1351b8"
+                        "_key": "dd86404355444641d0dc6ea6454d35fd24656daf3e1796e3d9b2bfcab37fb57d"
                     },
                     {
                         "erec": "3",
@@ -892,7 +892,7 @@
             "publication|ticker|None": [
                 [
                     {
-                        "_key": "b5834e1ced8342f11486167a39e60905e3a52901ad6b2c480c577c191f1351b8"
+                        "_key": "dd86404355444641d0dc6ea6454d35fd24656daf3e1796e3d9b2bfcab37fb57d"
                     },
                     {
                         "cname": "TALMER BANCORP",
@@ -955,14 +955,14 @@
                         "last_name": "MCGRATTY"
                     },
                     {
-                        "_key": "4f6212fc66212d36c00e168dbc18f4e0aafdddd2c6a9f4286e6d480190a49d52"
+                        "_key": "1866f72927385dca59f4e050092cebfe65f74beb2b1ff25e18c5c7788fc84cab"
                     },
                     {}
                 ]
             ],
             "publication": [
                 {
-                    "_key": "4f6212fc66212d36c00e168dbc18f4e0aafdddd2c6a9f4286e6d480190a49d52",
+                    "_key": "1866f72927385dca59f4e050092cebfe65f74beb2b1ff25e18c5c7788fc84cab",
                     "datetime_announce": "2016-01-27T5:07:00Z",
                     "datetime_review": "2016-07-27T22:26:07Z"
                 }
@@ -970,7 +970,7 @@
             "publication|recommendation|None": [
                 [
                     {
-                        "_key": "4f6212fc66212d36c00e168dbc18f4e0aafdddd2c6a9f4286e6d480190a49d52"
+                        "_key": "1866f72927385dca59f4e050092cebfe65f74beb2b1ff25e18c5c7788fc84cab"
                     },
                     {
                         "erec": "2",
@@ -984,7 +984,7 @@
             "publication|ticker|None": [
                 [
                     {
-                        "_key": "4f6212fc66212d36c00e168dbc18f4e0aafdddd2c6a9f4286e6d480190a49d52"
+                        "_key": "1866f72927385dca59f4e050092cebfe65f74beb2b1ff25e18c5c7788fc84cab"
                     },
                     {
                         "cname": "TALMER BANCORP",
@@ -1047,14 +1047,14 @@
                         "last_name": "LONG"
                     },
                     {
-                        "_key": "1c6137986ffc5c172b1895002547826d5ecbe6e8b9e2ccd3def1ffb84fc2d3c2"
+                        "_key": "475038c2df61d959932db635b2ef7e50cdee2caff570009901e8e2d5879c7712"
                     },
                     {}
                 ]
             ],
             "publication": [
                 {
-                    "_key": "1c6137986ffc5c172b1895002547826d5ecbe6e8b9e2ccd3def1ffb84fc2d3c2",
+                    "_key": "475038c2df61d959932db635b2ef7e50cdee2caff570009901e8e2d5879c7712",
                     "datetime_announce": "2016-01-27T4:10:00Z",
                     "datetime_review": "2016-03-02T9:02:37Z"
                 }
@@ -1062,7 +1062,7 @@
             "publication|recommendation|None": [
                 [
                     {
-                        "_key": "1c6137986ffc5c172b1895002547826d5ecbe6e8b9e2ccd3def1ffb84fc2d3c2"
+                        "_key": "475038c2df61d959932db635b2ef7e50cdee2caff570009901e8e2d5879c7712"
                     },
                     {
                         "erec": "3",
@@ -1076,7 +1076,7 @@
             "publication|ticker|None": [
                 [
                     {
-                        "_key": "1c6137986ffc5c172b1895002547826d5ecbe6e8b9e2ccd3def1ffb84fc2d3c2"
+                        "_key": "475038c2df61d959932db635b2ef7e50cdee2caff570009901e8e2d5879c7712"
                     },
                     {
                         "cname": "TALMER BANCORP",
@@ -1139,14 +1139,14 @@
                         "last_name": "LONG"
                     },
                     {
-                        "_key": "6727fc5d333b28a0e3ea397a1f3c9d7b07b5042f8b994a583ccd2e0df90f0b61"
+                        "_key": "4a5a6b00661e103f84559c91aef60af6b7ae8b95629cb0156444a7839c3de674"
                     },
                     {}
                 ]
             ],
             "publication": [
                 {
-                    "_key": "6727fc5d333b28a0e3ea397a1f3c9d7b07b5042f8b994a583ccd2e0df90f0b61",
+                    "_key": "4a5a6b00661e103f84559c91aef60af6b7ae8b95629cb0156444a7839c3de674",
                     "datetime_announce": "2016-03-02T16:47:00Z",
                     "datetime_review": "2016-07-28T7:51:12Z"
                 }
@@ -1154,7 +1154,7 @@
             "publication|recommendation|None": [
                 [
                     {
-                        "_key": "6727fc5d333b28a0e3ea397a1f3c9d7b07b5042f8b994a583ccd2e0df90f0b61"
+                        "_key": "4a5a6b00661e103f84559c91aef60af6b7ae8b95629cb0156444a7839c3de674"
                     },
                     {
                         "erec": "1",
@@ -1168,7 +1168,7 @@
             "publication|ticker|None": [
                 [
                     {
-                        "_key": "6727fc5d333b28a0e3ea397a1f3c9d7b07b5042f8b994a583ccd2e0df90f0b61"
+                        "_key": "4a5a6b00661e103f84559c91aef60af6b7ae8b95629cb0156444a7839c3de674"
                     },
                     {
                         "cname": "TALMER BANCORP",
@@ -1231,14 +1231,14 @@
                         "last_name": "MCEVOY"
                     },
                     {
-                        "_key": "2cbc3961109568e5dec499aadba3fa5b09a22aed3feb19c22640658b82e4ab41"
+                        "_key": "fab5a141da890d0d62c119ff82e4c9d79b5da343be50e96f6fcfef421948512a"
                     },
                     {}
                 ]
             ],
             "publication": [
                 {
-                    "_key": "2cbc3961109568e5dec499aadba3fa5b09a22aed3feb19c22640658b82e4ab41",
+                    "_key": "fab5a141da890d0d62c119ff82e4c9d79b5da343be50e96f6fcfef421948512a",
                     "datetime_announce": "2016-09-02T8:01:00Z",
                     "datetime_review": "2016-09-02T15:45:05Z"
                 }
@@ -1246,7 +1246,7 @@
             "publication|recommendation|None": [
                 [
                     {
-                        "_key": "2cbc3961109568e5dec499aadba3fa5b09a22aed3feb19c22640658b82e4ab41"
+                        "_key": "fab5a141da890d0d62c119ff82e4c9d79b5da343be50e96f6fcfef421948512a"
                     },
                     {
                         "erec": "3",
@@ -1260,7 +1260,7 @@
             "publication|ticker|None": [
                 [
                     {
-                        "_key": "2cbc3961109568e5dec499aadba3fa5b09a22aed3feb19c22640658b82e4ab41"
+                        "_key": "fab5a141da890d0d62c119ff82e4c9d79b5da343be50e96f6fcfef421948512a"
                     },
                     {
                         "cname": "TALMER BANCORP",
@@ -1323,14 +1323,14 @@
                         "last_name": "HANOLD"
                     },
                     {
-                        "_key": "53cbec764a7673b6af21e0a1b57aa0bdb357083981f21ae373920880340fab98"
+                        "_key": "eeff69dc88ac8a4e8abb204cff461ea40be82bdd5f0819845f1e5235adc6a2f6"
                     },
                     {}
                 ]
             ],
             "publication": [
                 {
-                    "_key": "53cbec764a7673b6af21e0a1b57aa0bdb357083981f21ae373920880340fab98",
+                    "_key": "eeff69dc88ac8a4e8abb204cff461ea40be82bdd5f0819845f1e5235adc6a2f6",
                     "datetime_announce": "2014-02-26T0:16:00Z",
                     "datetime_review": "2017-05-24T18:05:43Z"
                 }
@@ -1338,7 +1338,7 @@
             "publication|recommendation|None": [
                 [
                     {
-                        "_key": "53cbec764a7673b6af21e0a1b57aa0bdb357083981f21ae373920880340fab98"
+                        "_key": "eeff69dc88ac8a4e8abb204cff461ea40be82bdd5f0819845f1e5235adc6a2f6"
                     },
                     {
                         "erec": "2",
@@ -1352,7 +1352,7 @@
             "publication|ticker|None": [
                 [
                     {
-                        "_key": "53cbec764a7673b6af21e0a1b57aa0bdb357083981f21ae373920880340fab98"
+                        "_key": "eeff69dc88ac8a4e8abb204cff461ea40be82bdd5f0819845f1e5235adc6a2f6"
                     },
                     {
                         "cname": "EP ENERGY",
@@ -1415,14 +1415,14 @@
                         "last_name": "JAYARAM"
                     },
                     {
-                        "_key": "d72b340278b2b2071632c41800a19afc758227489a055bbb5e54b162607aae2c"
+                        "_key": "e2b7e1acecc7ec0a3f463cb52a3be5ac829069578765ea0ed07810e8e7c2b510"
                     },
                     {}
                 ]
             ],
             "publication": [
                 {
-                    "_key": "d72b340278b2b2071632c41800a19afc758227489a055bbb5e54b162607aae2c",
+                    "_key": "e2b7e1acecc7ec0a3f463cb52a3be5ac829069578765ea0ed07810e8e7c2b510",
                     "datetime_announce": "2014-02-26T6:36:00Z",
                     "datetime_review": "2016-03-08T3:03:44Z"
                 }
@@ -1430,7 +1430,7 @@
             "publication|recommendation|None": [
                 [
                     {
-                        "_key": "d72b340278b2b2071632c41800a19afc758227489a055bbb5e54b162607aae2c"
+                        "_key": "e2b7e1acecc7ec0a3f463cb52a3be5ac829069578765ea0ed07810e8e7c2b510"
                     },
                     {
                         "erec": "10",
@@ -1444,7 +1444,7 @@
             "publication|ticker|None": [
                 [
                     {
-                        "_key": "d72b340278b2b2071632c41800a19afc758227489a055bbb5e54b162607aae2c"
+                        "_key": "e2b7e1acecc7ec0a3f463cb52a3be5ac829069578765ea0ed07810e8e7c2b510"
                     },
                     {
                         "cname": "EP ENERGY",
@@ -1507,14 +1507,14 @@
                         "last_name": "SINGER,"
                     },
                     {
-                        "_key": "626b826b6d9167345b8020cf3a8dc03e51a7a161894b4977a3b0cb13d20feca0"
+                        "_key": "6b8681e2db1fe0342ff69e4950fc1075b8ed26da9a633418231e286173e6b0f0"
                     },
                     {}
                 ]
             ],
             "publication": [
                 {
-                    "_key": "626b826b6d9167345b8020cf3a8dc03e51a7a161894b4977a3b0cb13d20feca0",
+                    "_key": "6b8681e2db1fe0342ff69e4950fc1075b8ed26da9a633418231e286173e6b0f0",
                     "datetime_announce": "2014-02-26T3:30:00Z",
                     "datetime_review": "2014-09-08T18:28:16Z"
                 }
@@ -1522,7 +1522,7 @@
             "publication|recommendation|None": [
                 [
                     {
-                        "_key": "626b826b6d9167345b8020cf3a8dc03e51a7a161894b4977a3b0cb13d20feca0"
+                        "_key": "6b8681e2db1fe0342ff69e4950fc1075b8ed26da9a633418231e286173e6b0f0"
                     },
                     {
                         "erec": NaN,
@@ -1536,7 +1536,7 @@
             "publication|ticker|None": [
                 [
                     {
-                        "_key": "626b826b6d9167345b8020cf3a8dc03e51a7a161894b4977a3b0cb13d20feca0"
+                        "_key": "6b8681e2db1fe0342ff69e4950fc1075b8ed26da9a633418231e286173e6b0f0"
                     },
                     {
                         "cname": "EP ENERGY",
@@ -1599,14 +1599,14 @@
                         "last_name": "SMITH"
                     },
                     {
-                        "_key": "f6bc5503ca4a7989e6c0f653d1dfc50e444e9176eba156d9977e1333a5589ad5"
+                        "_key": "3e550d74ab999129b8bd5cf057328b0c0f53ea88f9f2c4587c3468eef7ba8c6c"
                     },
                     {}
                 ]
             ],
             "publication": [
                 {
-                    "_key": "f6bc5503ca4a7989e6c0f653d1dfc50e444e9176eba156d9977e1333a5589ad5",
+                    "_key": "3e550d74ab999129b8bd5cf057328b0c0f53ea88f9f2c4587c3468eef7ba8c6c",
                     "datetime_announce": "2014-02-26T0:07:00Z",
                     "datetime_review": "2016-03-21T16:34:32Z"
                 }
@@ -1614,7 +1614,7 @@
             "publication|recommendation|None": [
                 [
                     {
-                        "_key": "f6bc5503ca4a7989e6c0f653d1dfc50e444e9176eba156d9977e1333a5589ad5"
+                        "_key": "3e550d74ab999129b8bd5cf057328b0c0f53ea88f9f2c4587c3468eef7ba8c6c"
                     },
                     {
                         "erec": "2",
@@ -1628,7 +1628,7 @@
             "publication|ticker|None": [
                 [
                     {
-                        "_key": "f6bc5503ca4a7989e6c0f653d1dfc50e444e9176eba156d9977e1333a5589ad5"
+                        "_key": "3e550d74ab999129b8bd5cf057328b0c0f53ea88f9f2c4587c3468eef7ba8c6c"
                     },
                     {
                         "cname": "EP ENERGY",
@@ -1691,14 +1691,14 @@
                         "last_name": "NELSON"
                     },
                     {
-                        "_key": "b3d2ef0209e76c066650efe32dc3156b4f1deede23bb1a8e433c5a5077384008"
+                        "_key": "df9f447fd600678991ea330f30b441a4ff4e5efa9f5146e55af6666fd5a7a7f2"
                     },
                     {}
                 ]
             ],
             "publication": [
                 {
-                    "_key": "b3d2ef0209e76c066650efe32dc3156b4f1deede23bb1a8e433c5a5077384008",
+                    "_key": "df9f447fd600678991ea330f30b441a4ff4e5efa9f5146e55af6666fd5a7a7f2",
                     "datetime_announce": "2014-02-26T0:00:00Z",
                     "datetime_review": "2015-01-06T19:33:56Z"
                 }
@@ -1706,7 +1706,7 @@
             "publication|recommendation|None": [
                 [
                     {
-                        "_key": "b3d2ef0209e76c066650efe32dc3156b4f1deede23bb1a8e433c5a5077384008"
+                        "_key": "df9f447fd600678991ea330f30b441a4ff4e5efa9f5146e55af6666fd5a7a7f2"
                     },
                     {
                         "erec": "1",
@@ -1720,7 +1720,7 @@
             "publication|ticker|None": [
                 [
                     {
-                        "_key": "b3d2ef0209e76c066650efe32dc3156b4f1deede23bb1a8e433c5a5077384008"
+                        "_key": "df9f447fd600678991ea330f30b441a4ff4e5efa9f5146e55af6666fd5a7a7f2"
                     },
                     {
                         "cname": "EP ENERGY",
@@ -1783,14 +1783,14 @@
                         "last_name": "DOUTHAT"
                     },
                     {
-                        "_key": "777240165d48f76fff29ea29c6d34089882c9d792e0b30ced055732cffaf7813"
+                        "_key": "44a6c47a88393d1b2a1ccc1ddc1d734c8f8dc9363520f49009ac492f03e548c8"
                     },
                     {}
                 ]
             ],
             "publication": [
                 {
-                    "_key": "777240165d48f76fff29ea29c6d34089882c9d792e0b30ced055732cffaf7813",
+                    "_key": "44a6c47a88393d1b2a1ccc1ddc1d734c8f8dc9363520f49009ac492f03e548c8",
                     "datetime_announce": "2014-02-26T7:02:00Z",
                     "datetime_review": "2014-11-24T3:29:44Z"
                 }
@@ -1798,7 +1798,7 @@
             "publication|recommendation|None": [
                 [
                     {
-                        "_key": "777240165d48f76fff29ea29c6d34089882c9d792e0b30ced055732cffaf7813"
+                        "_key": "44a6c47a88393d1b2a1ccc1ddc1d734c8f8dc9363520f49009ac492f03e548c8"
                     },
                     {
                         "erec": NaN,
@@ -1812,7 +1812,7 @@
             "publication|ticker|None": [
                 [
                     {
-                        "_key": "777240165d48f76fff29ea29c6d34089882c9d792e0b30ced055732cffaf7813"
+                        "_key": "44a6c47a88393d1b2a1ccc1ddc1d734c8f8dc9363520f49009ac492f03e548c8"
                     },
                     {
                         "cname": "EP ENERGY",
@@ -1875,14 +1875,14 @@
                         "last_name": "JUNGWIRTH"
                     },
                     {
-                        "_key": "4ccd75068481c6e6a8ec8aa2f70add5b884ff19ea0c0f35496aca469c5729b98"
+                        "_key": "4d1c37867c4fa256218e7c742b7fad2f1408fd044393183499e1f401fd94e593"
                     },
                     {}
                 ]
             ],
             "publication": [
                 {
-                    "_key": "4ccd75068481c6e6a8ec8aa2f70add5b884ff19ea0c0f35496aca469c5729b98",
+                    "_key": "4d1c37867c4fa256218e7c742b7fad2f1408fd044393183499e1f401fd94e593",
                     "datetime_announce": "2014-02-26T5:37:00Z",
                     "datetime_review": "2014-02-28T5:37:00Z"
                 }
@@ -1890,7 +1890,7 @@
             "publication|recommendation|None": [
                 [
                     {
-                        "_key": "4ccd75068481c6e6a8ec8aa2f70add5b884ff19ea0c0f35496aca469c5729b98"
+                        "_key": "4d1c37867c4fa256218e7c742b7fad2f1408fd044393183499e1f401fd94e593"
                     },
                     {
                         "erec": "3",
@@ -1904,7 +1904,7 @@
             "publication|ticker|None": [
                 [
                     {
-                        "_key": "4ccd75068481c6e6a8ec8aa2f70add5b884ff19ea0c0f35496aca469c5729b98"
+                        "_key": "4d1c37867c4fa256218e7c742b7fad2f1408fd044393183499e1f401fd94e593"
                     },
                     {
                         "cname": "EP ENERGY",
@@ -1967,14 +1967,14 @@
                         "last_name": "JOHNSTON"
                     },
                     {
-                        "_key": "e1f3ad97985242aa952368f4de1d2dc5257a34953645a7b7689dcf2f381c94ff"
+                        "_key": "14d3a5d7d1a7caf0fe86158fd8e39bab2749645d3266a7703d3a92a483466046"
                     },
                     {}
                 ]
             ],
             "publication": [
                 {
-                    "_key": "e1f3ad97985242aa952368f4de1d2dc5257a34953645a7b7689dcf2f381c94ff",
+                    "_key": "14d3a5d7d1a7caf0fe86158fd8e39bab2749645d3266a7703d3a92a483466046",
                     "datetime_announce": "2014-02-26T8:32:00Z",
                     "datetime_review": "2016-02-23T11:31:05Z"
                 }
@@ -1982,7 +1982,7 @@
             "publication|recommendation|None": [
                 [
                     {
-                        "_key": "e1f3ad97985242aa952368f4de1d2dc5257a34953645a7b7689dcf2f381c94ff"
+                        "_key": "14d3a5d7d1a7caf0fe86158fd8e39bab2749645d3266a7703d3a92a483466046"
                     },
                     {
                         "erec": "2",
@@ -1996,7 +1996,7 @@
             "publication|ticker|None": [
                 [
                     {
-                        "_key": "e1f3ad97985242aa952368f4de1d2dc5257a34953645a7b7689dcf2f381c94ff"
+                        "_key": "14d3a5d7d1a7caf0fe86158fd8e39bab2749645d3266a7703d3a92a483466046"
                     },
                     {
                         "cname": "EP ENERGY",
@@ -2059,14 +2059,14 @@
                         "last_name": "FEATHERSTON"
                     },
                     {
-                        "_key": "2b213721c2b1d3767c51e8c3112d27d5b915e8c84940436fb4c4531548a18e49"
+                        "_key": "4f2aa19b605a64e5b98b3074a4215a053812104836d145c3aabb73085d65ff35"
                     },
                     {}
                 ]
             ],
             "publication": [
                 {
-                    "_key": "2b213721c2b1d3767c51e8c3112d27d5b915e8c84940436fb4c4531548a18e49",
+                    "_key": "4f2aa19b605a64e5b98b3074a4215a053812104836d145c3aabb73085d65ff35",
                     "datetime_announce": "2014-02-28T4:15:00Z",
                     "datetime_review": "2016-02-06T1:36:09Z"
                 }
@@ -2074,7 +2074,7 @@
             "publication|recommendation|None": [
                 [
                     {
-                        "_key": "2b213721c2b1d3767c51e8c3112d27d5b915e8c84940436fb4c4531548a18e49"
+                        "_key": "4f2aa19b605a64e5b98b3074a4215a053812104836d145c3aabb73085d65ff35"
                     },
                     {
                         "erec": NaN,
@@ -2088,7 +2088,7 @@
             "publication|ticker|None": [
                 [
                     {
-                        "_key": "2b213721c2b1d3767c51e8c3112d27d5b915e8c84940436fb4c4531548a18e49"
+                        "_key": "4f2aa19b605a64e5b98b3074a4215a053812104836d145c3aabb73085d65ff35"
                     },
                     {
                         "cname": "EP ENERGY",
@@ -2151,14 +2151,14 @@
                         "last_name": "DINGMANN"
                     },
                     {
-                        "_key": "d720165bb210f3ccad8ccc592d70ddfd20c287168ba0cb1ff3865ff9c55e8edc"
+                        "_key": "18e41ce0174c032f238171e394b65c835013fae7d254e7733924f2392d859990"
                     },
                     {}
                 ]
             ],
             "publication": [
                 {
-                    "_key": "d720165bb210f3ccad8ccc592d70ddfd20c287168ba0cb1ff3865ff9c55e8edc",
+                    "_key": "18e41ce0174c032f238171e394b65c835013fae7d254e7733924f2392d859990",
                     "datetime_announce": "2014-02-26T7:21:00Z",
                     "datetime_review": "2015-04-30T21:19:17Z"
                 }
@@ -2166,7 +2166,7 @@
             "publication|recommendation|None": [
                 [
                     {
-                        "_key": "d720165bb210f3ccad8ccc592d70ddfd20c287168ba0cb1ff3865ff9c55e8edc"
+                        "_key": "18e41ce0174c032f238171e394b65c835013fae7d254e7733924f2392d859990"
                     },
                     {
                         "erec": "2",
@@ -2180,7 +2180,7 @@
             "publication|ticker|None": [
                 [
                     {
-                        "_key": "d720165bb210f3ccad8ccc592d70ddfd20c287168ba0cb1ff3865ff9c55e8edc"
+                        "_key": "18e41ce0174c032f238171e394b65c835013fae7d254e7733924f2392d859990"
                     },
                     {
                         "cname": "EP ENERGY",
@@ -2243,14 +2243,14 @@
                         "last_name": "CALIO"
                     },
                     {
-                        "_key": "5490d37d04196c1e214bce2f0ceb0b8acbc25c8de0dda948919d90b4e3e0bdff"
+                        "_key": "a8f826f2dbff3a924e32b6b3290f101e28e02102ff0ad6faededbbbb9c7ffe44"
                     },
                     {}
                 ]
             ],
             "publication": [
                 {
-                    "_key": "5490d37d04196c1e214bce2f0ceb0b8acbc25c8de0dda948919d90b4e3e0bdff",
+                    "_key": "a8f826f2dbff3a924e32b6b3290f101e28e02102ff0ad6faededbbbb9c7ffe44",
                     "datetime_announce": "2014-02-28T19:22:00Z",
                     "datetime_review": "2015-12-21T20:15:35Z"
                 }
@@ -2258,7 +2258,7 @@
             "publication|recommendation|None": [
                 [
                     {
-                        "_key": "5490d37d04196c1e214bce2f0ceb0b8acbc25c8de0dda948919d90b4e3e0bdff"
+                        "_key": "a8f826f2dbff3a924e32b6b3290f101e28e02102ff0ad6faededbbbb9c7ffe44"
                     },
                     {
                         "erec": "5",
@@ -2272,7 +2272,7 @@
             "publication|ticker|None": [
                 [
                     {
-                        "_key": "5490d37d04196c1e214bce2f0ceb0b8acbc25c8de0dda948919d90b4e3e0bdff"
+                        "_key": "a8f826f2dbff3a924e32b6b3290f101e28e02102ff0ad6faededbbbb9c7ffe44"
                     },
                     {
                         "cname": "EP ENERGY",

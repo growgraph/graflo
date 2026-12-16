@@ -184,7 +184,15 @@ class TestAddSecondaryIdentities:
             )
 
     def test_blank_vertex_is_rejected(self):
-        manifest = _manifest([{"name": "note", "properties": ["text"], "blank": True}])
+        manifest = _manifest(
+            [
+                {
+                    "name": "note",
+                    "properties": [{"name": "text", "type": "STRING"}],
+                    "blank": True,
+                }
+            ]
+        )
 
         with pytest.raises(ValueError, match="is blank"):
             apply_evolution(

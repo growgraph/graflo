@@ -67,7 +67,10 @@ class TestRealRuntimeSurface:
     """Pin the ResourceRuntime attribute names the gate relies on."""
 
     def _manifest(self, *, blank: bool) -> GraphManifest:
-        person: dict = {"name": "person", "properties": [{"name": "pid"}]}
+        person: dict = {
+            "name": "person",
+            "properties": [{"name": "pid", "type": "STRING"}],
+        }
         if blank:
             person["blank"] = True
         else:

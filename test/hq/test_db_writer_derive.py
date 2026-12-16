@@ -43,6 +43,7 @@ SCHEMA: dict[str, Any] = {
                         {"name": "label", "match": {"normalizer": "label_v1"}},
                         {
                             "name": "normalized_label",
+                            "type": "STRING",
                             "derived": {"source": "label", "form": "normal"},
                         },
                     ],

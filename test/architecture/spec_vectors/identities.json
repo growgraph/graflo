@@ -1,0 +1,2093 @@
+{
+    "canon": "gstl/canon@1",
+    "generated_by": "GraFlo 2.0.0",
+    "subject": "identity",
+    "vectors": [
+        {
+            "id": "id/bool/from-bool",
+            "identity": "3f35780b3bfc11e3ec60e6a9af0b58fcc93352b739b2c46d82fb26d1a76daab8",
+            "input": {
+                "record": {
+                    "k": false
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "BOOL"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"false\"}",
+            "section": "6.8"
+        },
+        {
+            "id": "id/bool/from-text",
+            "identity": "ec8c2dccb3b1b0dd7359378a4577c90c481edcdadc9d3931582a5c37135504d0",
+            "input": {
+                "record": {
+                    "k": "true"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "BOOL"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"true\"}",
+            "section": "6.8"
+        },
+        {
+            "id": "id/bool/one",
+            "identity": "ec8c2dccb3b1b0dd7359378a4577c90c481edcdadc9d3931582a5c37135504d0",
+            "input": {
+                "record": {
+                    "k": 1
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "BOOL"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"true\"}",
+            "section": "6.9"
+        },
+        {
+            "fails": true,
+            "id": "id/bool/one-with-fraction",
+            "input": {
+                "record": {
+                    "k": 1.0
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "BOOL"
+                        }
+                    ]
+                }
+            },
+            "section": "6.9"
+        },
+        {
+            "fails": true,
+            "id": "id/bool/other-text",
+            "input": {
+                "record": {
+                    "k": "maybe"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "BOOL"
+                        }
+                    ]
+                }
+            },
+            "section": "6.9"
+        },
+        {
+            "id": "id/bool/upper-case-yes",
+            "identity": "ec8c2dccb3b1b0dd7359378a4577c90c481edcdadc9d3931582a5c37135504d0",
+            "input": {
+                "record": {
+                    "k": "YES"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "BOOL"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"true\"}",
+            "section": "6.9"
+        },
+        {
+            "id": "id/date/day",
+            "identity": "56dcbf18dca00f41621d1b269fdf9abe27625b13cba1a9120cee10ce3ec96b0e",
+            "input": {
+                "record": {
+                    "k": "2024-03-05"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "DATE"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"2024-03-05\"}",
+            "section": "6.8"
+        },
+        {
+            "fails": true,
+            "id": "id/date/invalid-day",
+            "input": {
+                "record": {
+                    "k": "2024-02-30"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "DATE"
+                        }
+                    ]
+                }
+            },
+            "section": "6.9"
+        },
+        {
+            "id": "id/date/month",
+            "identity": "19560c1de8ebea08c4f401bf475789c521b3727b4b38845c13c78bb376de4a49",
+            "input": {
+                "record": {
+                    "k": "2024-03"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "DATE"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"2024-03\"}",
+            "section": "6.8"
+        },
+        {
+            "fails": true,
+            "id": "id/date/with-time",
+            "input": {
+                "record": {
+                    "k": "2024-03-05T10:00:00"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "DATE"
+                        }
+                    ]
+                }
+            },
+            "section": "6.8"
+        },
+        {
+            "id": "id/date/year",
+            "identity": "26dfd9847d7e5b7952f17cb7eff9428d4e5e4735cd995d73de0fc59ffb31d76f",
+            "input": {
+                "record": {
+                    "k": "2024"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "DATE"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"2024\"}",
+            "section": "6.8"
+        },
+        {
+            "fails": true,
+            "id": "id/date/year-zero",
+            "input": {
+                "record": {
+                    "k": "0000"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "DATE"
+                        }
+                    ]
+                }
+            },
+            "section": "6.9"
+        },
+        {
+            "id": "id/datetime/beyond-microseconds",
+            "identity": "f080a04491efbb7e0c2564650f85a046cb820ecc5504f7d03f1c968a30154108",
+            "input": {
+                "record": {
+                    "k": "2024-03-05T10:00:00.1234567"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "DATETIME"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"2024-03-05T10:00:00.123456Z\"}",
+            "section": "6.8"
+        },
+        {
+            "id": "id/datetime/compact-offset",
+            "identity": "d27a1c658963d24dcbd12acc1df6f4167e8d8229b787ad4f00f581a48cb986f7",
+            "input": {
+                "record": {
+                    "k": "2024-03-05T12:00+0200"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "DATETIME"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"2024-03-05T10:00:00Z\"}",
+            "section": "6.9"
+        },
+        {
+            "id": "id/datetime/date-alone",
+            "identity": "12e6563b19337634abe40f407c00933e85d13ad80a408796fd2cc8e9379b504b",
+            "input": {
+                "record": {
+                    "k": "2024-03-05"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "DATETIME"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"2024-03-05T00:00:00Z\"}",
+            "section": "6.9"
+        },
+        {
+            "fails": true,
+            "id": "id/datetime/hour-24",
+            "input": {
+                "record": {
+                    "k": "2024-03-05T24:00"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "DATETIME"
+                        }
+                    ]
+                }
+            },
+            "section": "6.9"
+        },
+        {
+            "id": "id/datetime/minutes",
+            "identity": "d27a1c658963d24dcbd12acc1df6f4167e8d8229b787ad4f00f581a48cb986f7",
+            "input": {
+                "record": {
+                    "k": "2024-03-05T10:00"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "DATETIME"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"2024-03-05T10:00:00Z\"}",
+            "section": "6.9"
+        },
+        {
+            "id": "id/datetime/no-zone",
+            "identity": "d27a1c658963d24dcbd12acc1df6f4167e8d8229b787ad4f00f581a48cb986f7",
+            "input": {
+                "record": {
+                    "k": "2024-03-05T10:00:00"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "DATETIME"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"2024-03-05T10:00:00Z\"}",
+            "section": "6.8"
+        },
+        {
+            "id": "id/datetime/offset",
+            "identity": "d27a1c658963d24dcbd12acc1df6f4167e8d8229b787ad4f00f581a48cb986f7",
+            "input": {
+                "record": {
+                    "k": "2024-03-05T12:00:00+02:00"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "DATETIME"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"2024-03-05T10:00:00Z\"}",
+            "section": "6.8"
+        },
+        {
+            "id": "id/datetime/space-and-lower-z",
+            "identity": "d27a1c658963d24dcbd12acc1df6f4167e8d8229b787ad4f00f581a48cb986f7",
+            "input": {
+                "record": {
+                    "k": "2024-03-05 10:00:00z"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "DATETIME"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"2024-03-05T10:00:00Z\"}",
+            "section": "6.9"
+        },
+        {
+            "id": "id/datetime/trailing-zeros",
+            "identity": "bce747fa79bddbe305e94c021a855339f0801d7d47f35462be6b4a4bb39c0529",
+            "input": {
+                "record": {
+                    "k": "2024-03-05T10:00:00.120000"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "DATETIME"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"2024-03-05T10:00:00.12Z\"}",
+            "section": "6.8"
+        },
+        {
+            "id": "id/datetime/utc",
+            "identity": "d27a1c658963d24dcbd12acc1df6f4167e8d8229b787ad4f00f581a48cb986f7",
+            "input": {
+                "record": {
+                    "k": "2024-03-05T10:00:00Z"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "DATETIME"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"2024-03-05T10:00:00Z\"}",
+            "section": "6.8"
+        },
+        {
+            "fails": true,
+            "id": "id/datetime/year-alone",
+            "input": {
+                "record": {
+                    "k": "2024"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "DATETIME"
+                        }
+                    ]
+                }
+            },
+            "section": "6.9"
+        },
+        {
+            "id": "id/double/from-number",
+            "identity": "6fa749a32082ac5246052c359eafd7ecb6c5f2bf83601b071453012c440a010d",
+            "input": {
+                "record": {
+                    "k": 0.1
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "DOUBLE"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"0.1\"}",
+            "section": "6.8"
+        },
+        {
+            "id": "id/flat/all-empty",
+            "identity": null,
+            "input": {
+                "record": {
+                    "a": null,
+                    "b": ""
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "a",
+                        "b"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "a",
+                            "type": "STRING"
+                        },
+                        {
+                            "name": "b",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "section": "6.8"
+        },
+        {
+            "id": "id/flat/one-empty",
+            "identity": "617b676667cb9615270635c7ba50bcc5da5ce0d46b879f04d7d73ba51cf56579",
+            "input": {
+                "record": {
+                    "a": "x",
+                    "b": ""
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "a",
+                        "b"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "a",
+                            "type": "STRING"
+                        },
+                        {
+                            "name": "b",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"a\":\"x\",\"b\":null}",
+            "section": "6.8"
+        },
+        {
+            "id": "id/flat/one-missing",
+            "identity": "617b676667cb9615270635c7ba50bcc5da5ce0d46b879f04d7d73ba51cf56579",
+            "input": {
+                "record": {
+                    "a": "x"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "a",
+                        "b"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "a",
+                            "type": "STRING"
+                        },
+                        {
+                            "name": "b",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"a\":\"x\",\"b\":null}",
+            "section": "6.8"
+        },
+        {
+            "id": "id/flat/two-properties",
+            "identity": "978e4e179516c8a985ca456817f20e9e5dd03413e76086679714afa71d98f474",
+            "input": {
+                "record": {
+                    "a": "x",
+                    "b": "2"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "a",
+                        "b"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "a",
+                            "type": "STRING"
+                        },
+                        {
+                            "name": "b",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"a\":\"x\",\"b\":\"2\"}",
+            "section": "6.8"
+        },
+        {
+            "fails": true,
+            "id": "id/float/beyond-range",
+            "input": {
+                "record": {
+                    "k": "1e400"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "FLOAT"
+                        }
+                    ]
+                }
+            },
+            "section": "6.9"
+        },
+        {
+            "fails": true,
+            "id": "id/float/grouped-digits",
+            "input": {
+                "record": {
+                    "k": "1,000"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "FLOAT"
+                        }
+                    ]
+                }
+            },
+            "section": "6.9"
+        },
+        {
+            "id": "id/float/integral",
+            "identity": "8c70a508dd76c675c23c0660e30f34402cb96c29964f67b302a609975a627c4d",
+            "input": {
+                "record": {
+                    "k": "3"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "FLOAT"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"3\"}",
+            "section": "6.8"
+        },
+        {
+            "id": "id/float/large",
+            "identity": "0205828343e4d1bb2aaa65181b1bdc43062f8f6bc984c6da5b45071251ea69fe",
+            "input": {
+                "record": {
+                    "k": 1e+21
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "FLOAT"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"1e+21\"}",
+            "section": "6.8"
+        },
+        {
+            "id": "id/float/leading-point",
+            "identity": "4dab8fbfad2cd12052dba36eb1ad3e005fc923dd0f15a10428dcd7060207066c",
+            "input": {
+                "record": {
+                    "k": ".5"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "FLOAT"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"0.5\"}",
+            "section": "6.9"
+        },
+        {
+            "id": "id/float/negative-zero",
+            "identity": "61ead0fb316bdb16911a47abacae5f49c6ca5f07df7982c16c72fa51d336cd3e",
+            "input": {
+                "record": {
+                    "k": "-0"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "FLOAT"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"0\"}",
+            "section": "6.9"
+        },
+        {
+            "id": "id/float/trailing-zero",
+            "identity": "dd72054b25f535c17c9ec572624bc145fe4112fdf31399315cfd49741225fe0d",
+            "input": {
+                "record": {
+                    "k": "1.50"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "FLOAT"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"1.5\"}",
+            "section": "6.8"
+        },
+        {
+            "id": "id/funnel/blank-required",
+            "identity": "2806ecc9bc20904a97e03a78cbc5e26ac487fd4c9f51d56d76cdeff2019a2bcb",
+            "input": {
+                "record": {
+                    "email": "  ",
+                    "phone": "1"
+                },
+                "vertex": {
+                    "identity_funnel": {
+                        "branches": [
+                            {
+                                "id": "by_email",
+                                "properties": [
+                                    "email"
+                                ]
+                            },
+                            {
+                                "id": "by_phone",
+                                "properties": [
+                                    "phone",
+                                    "country"
+                                ],
+                                "when_all_present": [
+                                    "phone"
+                                ]
+                            }
+                        ]
+                    },
+                    "name": "Party",
+                    "properties": [
+                        {
+                            "name": "email",
+                            "type": "STRING"
+                        },
+                        {
+                            "name": "phone",
+                            "type": "STRING"
+                        },
+                        {
+                            "name": "country",
+                            "type": "STRING"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"_branch\":\"by_phone\",\"country\":null,\"phone\":\"1\"}",
+            "section": "6.8"
+        },
+        {
+            "id": "id/funnel/first-branch",
+            "identity": "3cec7acf69926fa9a121d1606c004b36e48d79967c0e0f7289a96b9f08c6dbf6",
+            "input": {
+                "record": {
+                    "email": "a@x.org",
+                    "phone": "1"
+                },
+                "vertex": {
+                    "identity_funnel": {
+                        "branches": [
+                            {
+                                "id": "by_email",
+                                "properties": [
+                                    "email"
+                                ]
+                            },
+                            {
+                                "id": "by_phone",
+                                "properties": [
+                                    "phone",
+                                    "country"
+                                ],
+                                "when_all_present": [
+                                    "phone"
+                                ]
+                            }
+                        ]
+                    },
+                    "name": "Party",
+                    "properties": [
+                        {
+                            "name": "email",
+                            "type": "STRING"
+                        },
+                        {
+                            "name": "phone",
+                            "type": "STRING"
+                        },
+                        {
+                            "name": "country",
+                            "type": "STRING"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"_branch\":\"by_email\",\"email\":\"a@x.org\"}",
+            "section": "6.8"
+        },
+        {
+            "id": "id/funnel/no-branch",
+            "identity": null,
+            "input": {
+                "record": {
+                    "country": "FR"
+                },
+                "vertex": {
+                    "identity_funnel": {
+                        "branches": [
+                            {
+                                "id": "by_email",
+                                "properties": [
+                                    "email"
+                                ]
+                            },
+                            {
+                                "id": "by_phone",
+                                "properties": [
+                                    "phone",
+                                    "country"
+                                ],
+                                "when_all_present": [
+                                    "phone"
+                                ]
+                            }
+                        ]
+                    },
+                    "name": "Party",
+                    "properties": [
+                        {
+                            "name": "email",
+                            "type": "STRING"
+                        },
+                        {
+                            "name": "phone",
+                            "type": "STRING"
+                        },
+                        {
+                            "name": "country",
+                            "type": "STRING"
+                        }
+                    ]
+                }
+            },
+            "section": "6.8"
+        },
+        {
+            "id": "id/funnel/second-branch",
+            "identity": "2806ecc9bc20904a97e03a78cbc5e26ac487fd4c9f51d56d76cdeff2019a2bcb",
+            "input": {
+                "record": {
+                    "phone": "1"
+                },
+                "vertex": {
+                    "identity_funnel": {
+                        "branches": [
+                            {
+                                "id": "by_email",
+                                "properties": [
+                                    "email"
+                                ]
+                            },
+                            {
+                                "id": "by_phone",
+                                "properties": [
+                                    "phone",
+                                    "country"
+                                ],
+                                "when_all_present": [
+                                    "phone"
+                                ]
+                            }
+                        ]
+                    },
+                    "name": "Party",
+                    "properties": [
+                        {
+                            "name": "email",
+                            "type": "STRING"
+                        },
+                        {
+                            "name": "phone",
+                            "type": "STRING"
+                        },
+                        {
+                            "name": "country",
+                            "type": "STRING"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"_branch\":\"by_phone\",\"country\":null,\"phone\":\"1\"}",
+            "section": "6.8"
+        },
+        {
+            "fails": true,
+            "id": "id/funnel/unfit-in-incomplete-branch",
+            "input": {
+                "record": {
+                    "code": "x",
+                    "phone": "1"
+                },
+                "vertex": {
+                    "identity_funnel": {
+                        "branches": [
+                            {
+                                "id": "by_code",
+                                "properties": [
+                                    "code",
+                                    "email"
+                                ]
+                            },
+                            {
+                                "id": "by_phone",
+                                "properties": [
+                                    "phone"
+                                ]
+                            }
+                        ]
+                    },
+                    "name": "Party",
+                    "properties": [
+                        {
+                            "name": "email",
+                            "type": "STRING"
+                        },
+                        {
+                            "name": "code",
+                            "type": "INT"
+                        },
+                        {
+                            "name": "phone",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "section": "6.8"
+        },
+        {
+            "id": "id/funnel/unfit-in-untried-branch",
+            "identity": "8cca44f64739e3ce9e7e1caa758b4a06fea9fe464f7b36db47e36c2340362da6",
+            "input": {
+                "record": {
+                    "code": "7",
+                    "email": "a@x.org",
+                    "phone": "x"
+                },
+                "vertex": {
+                    "identity_funnel": {
+                        "branches": [
+                            {
+                                "id": "by_code",
+                                "properties": [
+                                    "code",
+                                    "email"
+                                ]
+                            },
+                            {
+                                "id": "by_phone",
+                                "properties": [
+                                    "phone"
+                                ]
+                            }
+                        ]
+                    },
+                    "name": "Party",
+                    "properties": [
+                        {
+                            "name": "email",
+                            "type": "STRING"
+                        },
+                        {
+                            "name": "code",
+                            "type": "INT"
+                        },
+                        {
+                            "name": "phone",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"_branch\":\"by_code\",\"code\":\"7\",\"email\":\"a@x.org\"}",
+            "section": "6.8"
+        },
+        {
+            "id": "id/funnel/without-branch-id",
+            "identity": "32d0e9020a60418af106c0f4530e5522b8ba831b1457058aeef8cf7cc5d19048",
+            "input": {
+                "record": {
+                    "email": "a@x.org"
+                },
+                "vertex": {
+                    "identity_funnel": {
+                        "branches": [
+                            {
+                                "id": "by_email",
+                                "properties": [
+                                    "email"
+                                ]
+                            },
+                            {
+                                "id": "by_phone",
+                                "properties": [
+                                    "phone",
+                                    "country"
+                                ],
+                                "when_all_present": [
+                                    "phone"
+                                ]
+                            }
+                        ],
+                        "include_branch_id": false
+                    },
+                    "name": "Party",
+                    "properties": [
+                        {
+                            "name": "email",
+                            "type": "STRING"
+                        },
+                        {
+                            "name": "phone",
+                            "type": "STRING"
+                        },
+                        {
+                            "name": "country",
+                            "type": "STRING"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"email\":\"a@x.org\"}",
+            "section": "6.8"
+        },
+        {
+            "fails": true,
+            "id": "id/int/above-range",
+            "input": {
+                "record": {
+                    "k": "9223372036854775808"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "section": "6.9"
+        },
+        {
+            "fails": true,
+            "id": "id/int/array",
+            "input": {
+                "record": {
+                    "k": [
+                        "7"
+                    ]
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "section": "6.9"
+        },
+        {
+            "fails": true,
+            "id": "id/int/below-range",
+            "input": {
+                "record": {
+                    "k": "-9223372036854775809"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "section": "6.9"
+        },
+        {
+            "id": "id/int/beyond-2-53",
+            "identity": "8c3ae39a9f94d59d97ae6002999f2d1a802b802f6552cfb1c09fee7f2d186108",
+            "input": {
+                "record": {
+                    "k": "1152921504606846976"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"1152921504606846976\"}",
+            "section": "6.8"
+        },
+        {
+            "fails": true,
+            "id": "id/int/boolean",
+            "input": {
+                "record": {
+                    "k": true
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "section": "6.9"
+        },
+        {
+            "id": "id/int/decimal-text",
+            "identity": "082e231120c28eae5f04f69360778cc7fe7ea21763a74bd3325ae05c45c46d55",
+            "input": {
+                "record": {
+                    "k": "7.0"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"7\"}",
+            "section": "6.9"
+        },
+        {
+            "fails": true,
+            "id": "id/int/digit-of-another-script",
+            "input": {
+                "record": {
+                    "k": "\u0663"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "section": "6.9"
+        },
+        {
+            "id": "id/int/empty-array",
+            "identity": null,
+            "input": {
+                "record": {
+                    "k": []
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "section": "6.9"
+        },
+        {
+            "id": "id/int/exponent-text",
+            "identity": "334f5f2b5a811530b5deacf1fee895882981df3fab6694d4edc86e7f6c9afe75",
+            "input": {
+                "record": {
+                    "k": "1e3"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"1000\"}",
+            "section": "6.9"
+        },
+        {
+            "fails": true,
+            "id": "id/int/fractional-text",
+            "input": {
+                "record": {
+                    "k": "7.5"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "section": "6.9"
+        },
+        {
+            "id": "id/int/from-number",
+            "identity": "082e231120c28eae5f04f69360778cc7fe7ea21763a74bd3325ae05c45c46d55",
+            "input": {
+                "record": {
+                    "k": 7
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"7\"}",
+            "section": "6.8"
+        },
+        {
+            "id": "id/int/from-text",
+            "identity": "082e231120c28eae5f04f69360778cc7fe7ea21763a74bd3325ae05c45c46d55",
+            "input": {
+                "record": {
+                    "k": "7"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"7\"}",
+            "section": "6.8"
+        },
+        {
+            "id": "id/int/greatest",
+            "identity": "c8f6f996468454027d13c505a45658be6cf0cbc4aa81abd202f22af1a8410978",
+            "input": {
+                "record": {
+                    "k": "9223372036854775807"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"9223372036854775807\"}",
+            "section": "6.9"
+        },
+        {
+            "fails": true,
+            "id": "id/int/huge-exponent",
+            "input": {
+                "record": {
+                    "k": "1e999999999"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "section": "6.9"
+        },
+        {
+            "id": "id/int/integral-number",
+            "identity": "082e231120c28eae5f04f69360778cc7fe7ea21763a74bd3325ae05c45c46d55",
+            "input": {
+                "record": {
+                    "k": 7.0
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"7\"}",
+            "section": "6.9"
+        },
+        {
+            "id": "id/int/least",
+            "identity": "35ba843dcc58ccdb45d3c0ca34e92af93d16ddb6b0f42e5f537c3d2560e07b9c",
+            "input": {
+                "record": {
+                    "k": "-9223372036854775808"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"-9223372036854775808\"}",
+            "section": "6.9"
+        },
+        {
+            "id": "id/int/negative",
+            "identity": "32d88d398b0b9ccb59b86f241483e94b9df087cb8cff8d386f7fe06430ffdbf0",
+            "input": {
+                "record": {
+                    "k": "-42"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"-42\"}",
+            "section": "6.8"
+        },
+        {
+            "fails": true,
+            "id": "id/int/not-a-number",
+            "input": {
+                "record": {
+                    "k": "seven"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "section": "6.8"
+        },
+        {
+            "fails": true,
+            "id": "id/int/number-above-range",
+            "input": {
+                "record": {
+                    "k": 1e+30
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "section": "6.9"
+        },
+        {
+            "id": "id/int/padded-text",
+            "identity": "082e231120c28eae5f04f69360778cc7fe7ea21763a74bd3325ae05c45c46d55",
+            "input": {
+                "record": {
+                    "k": " 7 "
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"7\"}",
+            "section": "6.8"
+        },
+        {
+            "id": "id/refused/list",
+            "input": {
+                "record": {
+                    "k": [
+                        "7"
+                    ]
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "item_type": "STRING",
+                            "name": "k",
+                            "type": "LIST"
+                        }
+                    ]
+                }
+            },
+            "refused": true,
+            "section": "6.8"
+        },
+        {
+            "id": "id/refused/undeclared",
+            "input": {
+                "record": {
+                    "k": "7"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": []
+                }
+            },
+            "refused": true,
+            "section": "6.8"
+        },
+        {
+            "id": "id/refused/untyped",
+            "input": {
+                "record": {
+                    "k": "7"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k"
+                        }
+                    ]
+                }
+            },
+            "refused": true,
+            "section": "6.8"
+        },
+        {
+            "fails": true,
+            "id": "id/string/boolean",
+            "input": {
+                "record": {
+                    "k": true
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "STRING"
+                        }
+                    ]
+                }
+            },
+            "section": "6.9"
+        },
+        {
+            "id": "id/string/from-number",
+            "identity": "082e231120c28eae5f04f69360778cc7fe7ea21763a74bd3325ae05c45c46d55",
+            "input": {
+                "record": {
+                    "k": 7
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "STRING"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"7\"}",
+            "section": "6.8"
+        },
+        {
+            "id": "id/string/integral-number",
+            "identity": "082e231120c28eae5f04f69360778cc7fe7ea21763a74bd3325ae05c45c46d55",
+            "input": {
+                "record": {
+                    "k": 7.0
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "STRING"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"7\"}",
+            "section": "6.9"
+        },
+        {
+            "id": "id/string/large-number",
+            "identity": "50075be3a3edc7b9609a77659e84e4247e7d715efda703ceb7fc39eabc912afc",
+            "input": {
+                "record": {
+                    "k": 1e+16
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "STRING"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"10000000000000000\"}",
+            "section": "6.9"
+        },
+        {
+            "id": "id/string/no-normalization",
+            "identity": "ae7219228523c7c83d57644d1fbe25a69cdc0f18f661744b4741e91bdbc6e7f9",
+            "input": {
+                "record": {
+                    "k": "Cafe\u0301"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "STRING"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"Cafe\u0301\"}",
+            "section": "6.8"
+        },
+        {
+            "id": "id/string/stripped",
+            "identity": "a30ba8a4b1c03e3927263dc78c51080bf67252aec7a6d0f89e06e8f347fcbe4b",
+            "input": {
+                "record": {
+                    "k": "  HP-0042 "
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "STRING"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"HP-0042\"}",
+            "section": "6.8"
+        },
+        {
+            "id": "id/string/white-space-only",
+            "identity": null,
+            "input": {
+                "record": {
+                    "k": "   "
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "STRING"
+                        }
+                    ]
+                }
+            },
+            "section": "6.8"
+        },
+        {
+            "fails": true,
+            "id": "id/uint/above-range",
+            "input": {
+                "record": {
+                    "k": "18446744073709551616"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "UINT"
+                        }
+                    ]
+                }
+            },
+            "section": "6.9"
+        },
+        {
+            "id": "id/uint/from-text",
+            "identity": "082e231120c28eae5f04f69360778cc7fe7ea21763a74bd3325ae05c45c46d55",
+            "input": {
+                "record": {
+                    "k": "7"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "UINT"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"7\"}",
+            "section": "6.8"
+        },
+        {
+            "id": "id/uint/greatest",
+            "identity": "8771f90fd79b99ccb11b31ef95307ca6fed9fa7a7ce746ef91584bf6e439be6a",
+            "input": {
+                "record": {
+                    "k": "18446744073709551615"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "UINT"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"18446744073709551615\"}",
+            "section": "6.9"
+        },
+        {
+            "fails": true,
+            "id": "id/uint/negative",
+            "input": {
+                "record": {
+                    "k": "-1"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "UINT"
+                        }
+                    ]
+                }
+            },
+            "section": "6.9"
+        },
+        {
+            "id": "id/unit/declared",
+            "identity": "35edb15a81c143fc50d0d57779bf7298f97a082b271522dfa3694576661e91bb",
+            "input": {
+                "record": {
+                    "k": "200 kV"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "semantics": {
+                                "unit": "kV"
+                            },
+                            "type": "FLOAT"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"200\"}",
+            "section": "6.9"
+        },
+        {
+            "id": "id/unit/declared-no-space",
+            "identity": "35edb15a81c143fc50d0d57779bf7298f97a082b271522dfa3694576661e91bb",
+            "input": {
+                "record": {
+                    "k": "200kV"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "semantics": {
+                                "unit": "kV"
+                            },
+                            "type": "FLOAT"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"200\"}",
+            "section": "6.9"
+        },
+        {
+            "id": "id/unit/kept-on-a-string",
+            "identity": "c1629862692b6fd9936a95d1c64d19093e575ca1cfb38f635f244033b90bc62e",
+            "input": {
+                "record": {
+                    "k": "200 kV"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "semantics": {
+                                "unit": "kV"
+                            },
+                            "type": "STRING"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"200 kV\"}",
+            "section": "6.9"
+        },
+        {
+            "fails": true,
+            "id": "id/unit/other",
+            "input": {
+                "record": {
+                    "k": "200 V"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "semantics": {
+                                "unit": "kV"
+                            },
+                            "type": "FLOAT"
+                        }
+                    ]
+                }
+            },
+            "section": "6.9"
+        },
+        {
+            "fails": true,
+            "id": "id/unit/undeclared",
+            "input": {
+                "record": {
+                    "k": "200 kV"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "INT"
+                        }
+                    ]
+                }
+            },
+            "section": "6.9"
+        },
+        {
+            "fails": true,
+            "id": "id/uuid/no-hyphens",
+            "input": {
+                "record": {
+                    "k": "0f8fad5bd9cb469fa16570867728950e"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "UUID"
+                        }
+                    ]
+                }
+            },
+            "section": "6.9"
+        },
+        {
+            "id": "id/uuid/upper-case",
+            "identity": "01de481fef7e5e9037c50604731aa4940bd98a7ae64f57652c75648062950d00",
+            "input": {
+                "record": {
+                    "k": "0F8FAD5B-D9CB-469F-A165-70867728950E"
+                },
+                "vertex": {
+                    "hash_identity_properties": [
+                        "k"
+                    ],
+                    "name": "T",
+                    "properties": [
+                        {
+                            "name": "k",
+                            "type": "UUID"
+                        }
+                    ]
+                }
+            },
+            "payload": "{\"k\":\"0f8fad5b-d9cb-469f-a165-70867728950e\"}",
+            "section": "6.8"
+        }
+    ]
+}

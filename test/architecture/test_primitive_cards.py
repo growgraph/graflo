@@ -234,7 +234,9 @@ class TestVertexCard:
         assert card.id == "my-uuid"
 
     def test_blank_vertex(self):
-        v = Vertex(name="doc", properties=[Property(name="body")], blank=True)
+        v = Vertex(
+            name="doc", properties=[Property(name="body", type="STRING")], blank=True
+        )
         card = build_vertex_card(v)
         assert card.identity_mode == "blank"
         assert card.identity_properties == []

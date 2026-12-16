@@ -137,7 +137,7 @@ class TestValidation:
         """UUID/digest primary key plus a business key is the canonical case."""
         payload: dict = {
             "name": "V",
-            "properties": ["isin", "src"],
+            "properties": ["isin", {"name": "src", "type": "STRING"}],
             "secondary_identities": [{"properties": ["isin"]}],
         }
         if mode == "assigned":

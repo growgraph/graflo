@@ -31,7 +31,11 @@ def _manifest(
 ) -> GraphManifest:
     vertices: list[dict[str, Any]] = [
         {"name": "Person", "properties": ["pid"], "identity": ["pid"]},
-        {"name": "Note", "properties": ["text"], "blank": True},
+        {
+            "name": "Note",
+            "properties": [{"name": "text", "type": "STRING"}],
+            "blank": True,
+        },
     ]
     apply: list[dict[str, Any]] = [
         {"vertex": "Person", "from": {"pid": "pid"}},
@@ -47,7 +51,11 @@ def _manifest(
     ]
     if assigned_device:
         vertices.append(
-            {"name": "Device", "properties": ["id", "label"], "assigned": True}
+            {
+                "name": "Device",
+                "properties": ["id", {"name": "label", "type": "STRING"}],
+                "assigned": True,
+            }
         )
         apply.insert(1, {"vertex": "Device", "from": {"label": "device"}})
     manifest = GraphManifest.from_config(
@@ -128,7 +136,9 @@ def test_the_writer_keys_a_blank_document_by_its_own_fields() -> None:
     assert (
         docs[0]["id"]
         == docs[1]["id"]
-        == blank_key("Note", {"text": "a"}, identity_field="id")
+        == blank_key(
+            schema.core_schema.vertex_config._get_vertex_by_name("Note"), {"text": "a"}
+        )
     )
     assert docs[2]["id"] != docs[0]["id"]
 

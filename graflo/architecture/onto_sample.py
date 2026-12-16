@@ -30,14 +30,15 @@ from pydantic import model_validator
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.schema.identity_uuid import UUID_PATTERN
-from graflo.architecture.schema.vertex import PropertyType
+from graflo.architecture.schema.vertex import INT_RANGE, PropertyType
 
 #: Path segment appended when descending into a list of objects, e.g. ``items[].sku``.
 LIST_MARKER = "[]"
 
 #: An ISO 8601 date, or date and time (seconds optional), with an optional offset.
 ISO_DATETIME_PATTERN = re.compile(
-    r"^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$"
+    r"^[0-9]{4}-[0-9]{2}-[0-9]{2}"
+    r"(?:[T ][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]+)?)?(?:Z|[+-][0-9]{2}:?[0-9]{2})?)?$"
 )
 _LONG_TEXT_THRESHOLD = 256
 
@@ -291,6 +292,15 @@ def iter_paths(
             yield path, depth, value
 
 
+def _integer_type(least: int, greatest: int) -> PropertyType:
+    """The type that holds every integer between the two; ``STRING`` past 64 bits."""
+    for ptype in (PropertyType.INT, PropertyType.UINT):
+        low, high = INT_RANGE[ptype]
+        if low <= least and greatest <= high:
+            return ptype
+    return PropertyType.STRING
+
+
 def infer_field_type(values: list[Any]) -> tuple[PropertyType, PropertyType | None]:
     """Infer a ``PropertyType`` (and ``item_type`` for lists) from observed values.
 
@@ -311,7 +321,7 @@ def infer_field_type(values: list[Any]) -> tuple[PropertyType, PropertyType | No
     if all(
         isinstance(value, int) and not isinstance(value, bool) for value in non_null
     ):
-        return PropertyType.INT, None
+        return _integer_type(min(non_null), max(non_null)), None
     if all(
         isinstance(value, (int, float)) and not isinstance(value, bool)
         for value in non_null

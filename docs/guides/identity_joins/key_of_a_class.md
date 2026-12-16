@@ -125,12 +125,14 @@ runs a source that describes only relations.
 
 Neither the vendor nor the part number identifies a part alone.
 `hash_identity_properties` keys the class on a digest of both, stored in `id`.
+Each property a digest reads declares its `type`: the digest hashes the
+typed value, so `"7"` from a CSV and `7` from JSON give one key.
 
 ```mermaid
 --8<-- "docs/guides/identity_joins/table_style.mmd"
 flowchart LR
     R["<i>parts</i> · records<hr><table><tr><th>vendor</th><th>part_no</th><th>description&nbsp;&nbsp;</th></tr><tr><td class='k'>Acme</td><td class='k'>B-12</td><td class='k'>belt</td></tr><tr><td class='k'>Acme</td><td class='k'>B-12</td><td class='k'>drive&nbsp;belt</td></tr><tr><td>Bolt&nbsp;&amp;&nbsp;Co</td><td>B-12</td><td>bolt</td></tr></table>"]
-    P["<i>Part</i> · key id, a digest of vendor and part_no<hr><table><tr><th>id</th><th>vendor</th><th>part_no</th><th>description&nbsp;&nbsp;</th></tr><tr><td class='k'>46b7573c</td><td class='k'>Acme</td><td class='k'>B-12</td><td class='k'>drive&nbsp;belt</td></tr><tr><td>5fb2dba9</td><td>Bolt&nbsp;&amp;&nbsp;Co</td><td>B-12</td><td>bolt</td></tr></table>"]
+    P["<i>Part</i> · key id, a digest of vendor and part_no<hr><table><tr><th>id</th><th>vendor</th><th>part_no</th><th>description&nbsp;&nbsp;</th></tr><tr><td class='k'>f48a5ca3</td><td class='k'>Acme</td><td class='k'>B-12</td><td class='k'>drive&nbsp;belt</td></tr><tr><td>8541238e</td><td>Bolt&nbsp;&amp;&nbsp;Co</td><td>B-12</td><td>bolt</td></tr></table>"]
     R --> P
 ```
 
@@ -156,7 +158,7 @@ flowchart LR
 --8<-- "docs/guides/identity_joins/table_style.mmd"
 flowchart LR
     R["<i>network</i> · records<hr><table><tr><th>serial_number</th><th>mac</th><th>name&nbsp;&nbsp;</th></tr><tr><td class='k'>SN-100</td><td class='k'>00:1a:3c</td><td class='k'>Press&nbsp;1</td></tr><tr><td class='k'>SN-100</td><td class='k'>·</td><td class='k'>Press&nbsp;1</td></tr><tr><td class='x'>·</td><td class='x'>00:1a:3c</td><td class='x'>Press&nbsp;1</td></tr></table>"]
-    M["<i>Machine</i> · key id, a funnel<hr><table><tr><th>id</th><th>serial_number</th><th>mac</th><th>name&nbsp;&nbsp;</th></tr><tr><td class='k'>273c348c</td><td class='k'>SN-100</td><td class='k'>00:1a:3c</td><td class='k'>Press&nbsp;1</td></tr><tr><td class='x'>5f17b4f1</td><td class='x'>·</td><td class='x'>00:1a:3c</td><td class='x'>Press&nbsp;1</td></tr></table>"]
+    M["<i>Machine</i> · key id, a funnel<hr><table><tr><th>id</th><th>serial_number</th><th>mac</th><th>name&nbsp;&nbsp;</th></tr><tr><td class='k'>c12dc98e</td><td class='k'>SN-100</td><td class='k'>00:1a:3c</td><td class='k'>Press&nbsp;1</td></tr><tr><td class='x'>a7a2bc95</td><td class='x'>·</td><td class='x'>00:1a:3c</td><td class='x'>Press&nbsp;1</td></tr></table>"]
     R --> M
 ```
 

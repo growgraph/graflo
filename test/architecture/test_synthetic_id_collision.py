@@ -60,7 +60,11 @@ def _rekey(manifest: GraphManifest, to: dict) -> GraphManifest:
 )
 def test_re_keying_onto_a_digest_over_a_declared_id_is_refused(to) -> None:
     manifest = _manifest(
-        {"name": "person", "properties": ["id", "email"], "identity": ["email"]}
+        {
+            "name": "person",
+            "properties": ["id", {"name": "email", "type": "STRING"}],
+            "identity": ["email"],
+        }
     )
     with pytest.raises(ValueError, match="declares a property `id`"):
         _rekey(manifest, to)
@@ -68,7 +72,11 @@ def test_re_keying_onto_a_digest_over_a_declared_id_is_refused(to) -> None:
 
 def test_re_keying_onto_a_digest_without_an_id_is_accepted() -> None:
     manifest = _manifest(
-        {"name": "person", "properties": ["email", "name"], "identity": ["email"]}
+        {
+            "name": "person",
+            "properties": [{"name": "email", "type": "STRING"}, "name"],
+            "identity": ["email"],
+        }
     )
     out = _rekey(manifest, {"mode": "funnel", "funnel": _FUNNEL})
     vertex = out.require_schema().core_schema.vertex_config["person"]
@@ -80,7 +88,7 @@ def test_re_keying_a_digest_vertex_again_is_accepted() -> None:
     manifest = _manifest(
         {
             "name": "person",
-            "properties": ["email", "name"],
+            "properties": [{"name": "email", "type": "STRING"}, "name"],
             "hash_identity_properties": ["email"],
         }
     )
@@ -96,7 +104,15 @@ def test_re_keying_a_digest_vertex_again_is_accepted() -> None:
 def test_a_digest_vertex_declaring_id_is_refused(keying) -> None:
     with pytest.raises(ValueError, match="declares a property `id`"):
         VertexConfig.model_validate(
-            {"vertices": [{"name": "person", "properties": ["id", "email"], **keying}]}
+            {
+                "vertices": [
+                    {
+                        "name": "person",
+                        "properties": ["id", {"name": "email", "type": "STRING"}],
+                        **keying,
+                    }
+                ]
+            }
         )
 
 
@@ -104,7 +120,11 @@ def test_a_normalized_digest_vertex_reloads() -> None:
     config = VertexConfig.model_validate(
         {
             "vertices": [
-                {"name": "person", "properties": ["email"], "identity_funnel": _FUNNEL}
+                {
+                    "name": "person",
+                    "properties": [{"name": "email", "type": "STRING"}],
+                    "identity_funnel": _FUNNEL,
+                }
             ]
         }
     )
@@ -117,12 +137,16 @@ def test_the_differ_reports_a_re_key_onto_a_digest_over_a_natural_id() -> None:
     from graflo.architecture.evolution.autogenerate import diff_manifests_verified
 
     base = _manifest(
-        {"name": "person", "properties": ["id", "email"], "identity": ["id"]}
+        {
+            "name": "person",
+            "properties": ["id", {"name": "email", "type": "STRING"}],
+            "identity": ["id"],
+        }
     )
     target = _manifest(
         {
             "name": "person",
-            "properties": ["email"],
+            "properties": [{"name": "email", "type": "STRING"}],
             "hash_identity_properties": ["email"],
         }
     )
@@ -134,7 +158,11 @@ def test_the_differ_reports_a_re_key_onto_a_digest_over_a_natural_id() -> None:
 
 def test_a_funnel_stored_in_digest_field_keeps_a_declared_id() -> None:
     manifest = _manifest(
-        {"name": "person", "properties": ["id", "email"], "identity": ["email"]}
+        {
+            "name": "person",
+            "properties": ["id", {"name": "email", "type": "STRING"}],
+            "identity": ["email"],
+        }
     )
     out = _rekey(
         manifest, {"mode": "funnel", "funnel": _FUNNEL, "digest_property": "pid"}
@@ -159,7 +187,7 @@ def test_a_funnel_vertex_keyed_on_a_branch_field_is_refused() -> None:
                 "vertices": [
                     {
                         "name": "person",
-                        "properties": ["email"],
+                        "properties": [{"name": "email", "type": "STRING"}],
                         "identity": ["email"],
                         "identity_funnel": _FUNNEL,
                     }
@@ -172,12 +200,16 @@ def test_the_differ_replays_a_funnel_stored_in_digest_field() -> None:
     from graflo.architecture.evolution.autogenerate import diff_manifests_verified
 
     base = _manifest(
-        {"name": "person", "properties": ["id", "email"], "identity": ["email"]}
+        {
+            "name": "person",
+            "properties": ["id", {"name": "email", "type": "STRING"}],
+            "identity": ["email"],
+        }
     )
     target = _manifest(
         {
             "name": "person",
-            "properties": ["id", "email"],
+            "properties": ["id", {"name": "email", "type": "STRING"}],
             "identity": ["pid"],
             "identity_funnel": _FUNNEL,
         }

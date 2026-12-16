@@ -791,7 +791,7 @@ class TestValidateAndCompleteCanonicalMap:
                 ),
                 Vertex(
                     name="Shop",
-                    properties=[Property(name="company_id")],
+                    properties=[Property(name="company_id", type=PropertyType.STRING)],
                     identity=["company_id"],
                 ),
             ],
@@ -801,7 +801,7 @@ class TestValidateAndCompleteCanonicalMap:
             vertices=[
                 Vertex(
                     name="Org",
-                    properties=[Property(name="org_id")],
+                    properties=[Property(name="org_id", type=PropertyType.STRING)],
                     identity=["org_id"],
                 )
             ],
@@ -843,12 +843,12 @@ class TestValidateAndCompleteCanonicalMap:
             vertices=[
                 Vertex(
                     name="Org",
-                    properties=[Property(name="org_id")],
+                    properties=[Property(name="org_id", type=PropertyType.STRING)],
                     identity=["org_id"],
                 ),
                 Vertex(
                     name="Branch",
-                    properties=[Property(name="branch_id")],
+                    properties=[Property(name="branch_id", type=PropertyType.STRING)],
                     identity=["branch_id"],
                 ),
             ],

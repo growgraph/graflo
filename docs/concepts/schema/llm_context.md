@@ -104,10 +104,10 @@ The JSON Schema of one extraction. It is flat:
 
 | Type | Result |
 |---|---|
-| `INT`, `UINT` | `int`. Digit strings and integral floats are accepted. `bool` and grouped digits (`1,000`) are not. `UINT` refuses negatives |
+| `INT`, `UINT` | `int` of 64 bits, signed for `INT` and unsigned for `UINT`. Integral numbers and number text denoting an integer exactly (`"7.0"`, `"1e3"`) are accepted. `bool`, grouped digits (`1,000`) and digits of other scripts are not |
 | `FLOAT`, `DOUBLE` | Finite `float` |
 | `BOOL` | `bool`. Also accepts `true/false/yes/no/1/0` in any case |
-| `STRING` | Stripped `str`. Numbers are stringified |
+| `STRING` | Stripped `str`. A number becomes its canonical text (`7.0` gives `"7"`) |
 | `DATETIME` | ISO 8601 **string**; a partial date (`YYYY`, `YYYY-MM`) is refused |
 | `DATE` | ISO 8601 date **string** at year, month or day precision (`2010`, `2010-03`, `2010-03-15`); a time of day is refused |
 | `UUID` | Lower-cased UUID string |

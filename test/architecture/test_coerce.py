@@ -193,3 +193,55 @@ def test_a_strict_list_refuses_a_null_or_blank_member():
 def test_strict_needs_a_list():
     with pytest.raises(ValueError, match="strict needs type LIST"):
         Property(name="f", type="STRING", strict=True)
+
+
+@pytest.mark.parametrize(
+    ("type_", "raw", "expected"),
+    [
+        ("INT", "9223372036854775807", 2**63 - 1),
+        ("INT", "-9223372036854775808.0", -(2**63)),
+        ("INT", "9.007199254740993e15", 2**53 + 1),
+        ("UINT", "18446744073709551615", 2**64 - 1),
+        ("UINT", "00000000000000000000007", 7),
+    ],
+)
+def test_integer_text_is_read_exactly(type_, raw, expected):
+    assert coerce_value(raw, _property(type_)) == expected
+
+
+@pytest.mark.parametrize("type_", ["INT", "FLOAT", "DATE", "DATETIME"])
+def test_only_ascii_digits_are_digits(type_):
+    with pytest.raises(CoercionError):
+        coerce_value("٣", _property(type_))
+
+
+@pytest.mark.parametrize(
+    ("type_", "raw"),
+    [
+        ("INT", 2**63),
+        ("INT", "9223372036854775808"),
+        ("INT", -(2**63) - 1),
+        ("INT", 1e30),
+        ("INT", "1e999999999"),
+        ("UINT", 2**64),
+        ("UINT", 10**5000),
+        ("STRING", 10**5000),
+    ],
+    ids=range(8),
+)
+def test_an_integer_beyond_its_type_is_refused(type_, raw):
+    with pytest.raises(CoercionError) as caught:
+        coerce_value(raw, _property(type_))
+    assert caught.value.kind == "type"
+
+
+def test_an_integer_beyond_64_bits_is_a_string():
+    assert coerce_value(2**70, _property("STRING")) == str(2**70)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [(7, "7"), (7.0, "7"), (0.1, "0.1"), (1e16, "10000000000000000"), (1e21, "1e+21")],
+)
+def test_a_number_becomes_its_canonical_text(raw, expected):
+    assert coerce_value(raw, _property("STRING")) == expected

@@ -27,7 +27,11 @@ def _manifest(
                     or [
                         {
                             "name": "party",
-                            "properties": ["legacy_id", "party_uid", "name"],
+                            "properties": [
+                                {"name": "legacy_id", "type": "STRING"},
+                                {"name": "party_uid", "type": "STRING"},
+                                {"name": "name", "type": "STRING"},
+                            ],
                             "identity": ["legacy_id"],
                         }
                     ]
@@ -120,7 +124,10 @@ class TestTargetModes:
             [
                 {
                     "name": "party",
-                    "properties": ["email", "party_uid"],
+                    "properties": [
+                        {"name": "email", "type": "STRING"},
+                        {"name": "party_uid", "type": "STRING"},
+                    ],
                     "identity_funnel": {
                         "branches": [{"id": "email", "properties": ["email"]}]
                     },
@@ -150,7 +157,7 @@ class TestTargetModes:
             [
                 {
                     "name": "party",
-                    "properties": ["email"],
+                    "properties": [{"name": "email", "type": "STRING"}],
                     "identity_funnel": funnel,
                 }
             ]
@@ -166,7 +173,10 @@ class TestTargetModes:
             [
                 {
                     "name": "party",
-                    "properties": ["email", "party_uid"],
+                    "properties": [
+                        {"name": "email", "type": "STRING"},
+                        {"name": "party_uid", "type": "STRING"},
+                    ],
                     "hash_identity_properties": ["email"],
                 }
             ]
@@ -236,7 +246,10 @@ class TestRetirePolicy:
             [
                 {
                     "name": "party",
-                    "properties": ["email", "party_uid"],
+                    "properties": [
+                        {"name": "email", "type": "STRING"},
+                        {"name": "party_uid", "type": "STRING"},
+                    ],
                     "hash_identity_properties": ["email"],
                 }
             ]

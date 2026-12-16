@@ -79,6 +79,7 @@ from graflo.architecture.contract.ingestion.steps.models import (
 from graflo.architecture.contract.ingestion.steps.scope import scope_in_level
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.schema.identity_funnel import IdentityFunnel
+from graflo.architecture.schema.vertex import Property, PropertyType
 
 from .canonical import CanonicalMap
 from .equivalence import Side
@@ -755,6 +756,23 @@ def validate_identity(
         )
     known_resources = {r.name for r in manifest.ingestion_model.resources}
 
+    declared = {p.name: p for p in vertex_config.properties(plan.vertex)}
+    untyped = sorted(
+        {
+            name
+            for fields in plan.raw
+            for name in fields
+            if name in declared and declared[name].type is None
+        }
+    )
+    if untyped:
+        raise _conflict(
+            "untyped identity",
+            f"{plan.vertex!r} keys on {untyped}: each needs a declared type; the "
+            "identity digest renders each value by its type",
+            "Declare the type of each on the member it comes from.",
+        )
+
     resource_refs: set[str] = set(plan.at)
     raw_inputs: dict[str, list[str]] = {}
     for branch in plan.stepped:
@@ -1167,7 +1185,17 @@ def identity_to_ops(
     ops: list[ManifestOp] = []
     into_names = plan.derived_names()
     if into_names:
-        ops.append(AddVertexPropertiesOp(additions={plan.vertex: list(into_names)}))
+        # Derived keys are declared strings; a derivation result converts to one.
+        ops.append(
+            AddVertexPropertiesOp(
+                additions={
+                    plan.vertex: [
+                        Property(name=name, type=PropertyType.STRING)
+                        for name in into_names
+                    ]
+                }
+            )
+        )
 
     if manifest is not None:
         levels = resolve_derivation_levels(plan, manifest, productions=productions)

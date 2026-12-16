@@ -40,10 +40,17 @@ def _source(name: str, vertex: str, key: str, label: str, code: str) -> GraphMan
                         "vertices": [
                             {
                                 "name": vertex,
-                                "properties": [key, label, code],
+                                "properties": [
+                                    {"name": p, "type": "STRING"}
+                                    for p in (key, label, code)
+                                ],
                                 "identity": [key],
                             },
-                            {"name": note, "properties": ["nid"], "identity": ["nid"]},
+                            {
+                                "name": note,
+                                "properties": [{"name": "nid", "type": "STRING"}],
+                                "identity": ["nid"],
+                            },
                         ]
                     },
                     "edge_config": {
@@ -243,7 +250,12 @@ class TestChaining:
                             "vertices": [
                                 {
                                     "name": "M",
-                                    "properties": ["name", "sku", "local_key", "id"],
+                                    "properties": [
+                                        {"name": "name", "type": "STRING"},
+                                        {"name": "sku", "type": "STRING"},
+                                        {"name": "local_key", "type": "STRING"},
+                                        {"name": "id", "type": "STRING"},
+                                    ],
                                     "identity": ["id"],
                                     "identity_funnel": {
                                         "branches": [
@@ -306,12 +318,18 @@ class TestSameSideMembers:
                             "vertices": [
                                 {
                                     "name": "Machine",
-                                    "properties": ["asset_id", "serial"],
+                                    "properties": [
+                                        {"name": "asset_id", "type": "STRING"},
+                                        {"name": "serial", "type": "STRING"},
+                                    ],
                                     "identity": ["asset_id"],
                                 },
                                 {
                                     "name": "Bench",
-                                    "properties": ["asset_id", "serial"],
+                                    "properties": [
+                                        {"name": "asset_id", "type": "STRING"},
+                                        {"name": "serial", "type": "STRING"},
+                                    ],
                                     "identity": ["asset_id"],
                                 },
                             ]
@@ -416,7 +434,12 @@ class TestMemberKinds:
         m = self._merged_with(
             {
                 "name": "Y",
-                "properties": ["plant", "tag", "name", "sku"],
+                "properties": [
+                    {"name": "plant", "type": "STRING"},
+                    {"name": "tag", "type": "STRING"},
+                    {"name": "name", "type": "STRING"},
+                    {"name": "sku", "type": "STRING"},
+                ],
                 "identity": ["plant", "tag"],
             }
         )
@@ -427,7 +450,12 @@ class TestMemberKinds:
         m = self._merged_with(
             {
                 "name": "Y",
-                "properties": ["name", "sku", "batch", "lot"],
+                "properties": [
+                    {"name": "name", "type": "STRING"},
+                    {"name": "sku", "type": "STRING"},
+                    {"name": "batch", "type": "STRING"},
+                    {"name": "lot", "type": "STRING"},
+                ],
                 "hash_identity_properties": ["batch", "lot"],
             }
         )
@@ -438,7 +466,13 @@ class TestMemberKinds:
         m = self._merged_with(
             {
                 "name": "Y",
-                "properties": ["name", "sku", "ean", "upc", "id"],
+                "properties": [
+                    {"name": "name", "type": "STRING"},
+                    {"name": "sku", "type": "STRING"},
+                    {"name": "ean", "type": "STRING"},
+                    {"name": "upc", "type": "STRING"},
+                    {"name": "id", "type": "STRING"},
+                ],
                 "identity": ["id"],
                 "identity_funnel": {
                     "branches": [

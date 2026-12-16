@@ -62,7 +62,7 @@ def _manifest_a() -> GraphManifest:
                             {
                                 "name": "Firm",
                                 "properties": [
-                                    "firm_id",
+                                    {"name": "firm_id", "type": "STRING"},
                                     "secondary_key",
                                     "shared_raw",
                                 ],
@@ -93,7 +93,10 @@ def _manifest_b() -> GraphManifest:
                         "vertices": [
                             {
                                 "name": "Org",
-                                "properties": ["org_id", "shared_raw"],
+                                "properties": [
+                                    {"name": "org_id", "type": "STRING"},
+                                    "shared_raw",
+                                ],
                                 "identity": ["org_id"],
                             }
                         ]
@@ -513,17 +516,23 @@ def _routed_manifest_a() -> GraphManifest:
                         "vertices": [
                             {
                                 "name": "Firm",
-                                "properties": ["firm_id", "secondary_key"],
+                                "properties": [
+                                    {"name": "firm_id", "type": "STRING"},
+                                    "secondary_key",
+                                ],
                                 "identity": ["firm_id"],
                             },
                             {
                                 "name": "Shop",
-                                "properties": ["shop_id", "secondary_key"],
+                                "properties": [
+                                    {"name": "shop_id", "type": "STRING"},
+                                    "secondary_key",
+                                ],
                                 "identity": ["shop_id"],
                             },
                             {
                                 "name": "Person",
-                                "properties": ["person_id"],
+                                "properties": [{"name": "person_id", "type": "STRING"}],
                                 "identity": ["person_id"],
                             },
                         ]
@@ -1073,7 +1082,10 @@ class TestDynamicRouterFusion:
 
 def _inventory_manifest() -> GraphManifest:
     """Left: one router for machines and devices, each keyed by its own id."""
-    member = {"properties": ["aid", "machine", "group"], "identity": ["aid"]}
+    member = {
+        "properties": [{"name": "aid", "type": "STRING"}, "machine", "group"],
+        "identity": ["aid"],
+    }
     return GraphManifest.from_config(
         {
             "schema": {
@@ -1110,13 +1122,22 @@ def _inventory_manifest() -> GraphManifest:
 def _api_manifest(*, extra_vertices: list[dict] | None = None) -> GraphManifest:
     """Right: one open router reads every class from ``_class``."""
     member = {
-        "properties": ["key", "machine_name", "group_id", "name"],
+        "properties": [
+            {"name": "key", "type": "STRING"},
+            "machine_name",
+            "group_id",
+            "name",
+        ],
         "identity": ["key"],
     }
     vertices = [
         {"name": "Press", **member},
         {"name": "Gauge", **member},
-        {"name": "Other", "properties": ["key", "name"], "identity": ["key"]},
+        {
+            "name": "Other",
+            "properties": [{"name": "key", "type": "STRING"}, "name"],
+            "identity": ["key"],
+        },
         *(extra_vertices or []),
     ]
     return GraphManifest.from_config(
@@ -1346,7 +1367,7 @@ class TestCompositeDerivedKey:
     ) -> None:
         line = {
             "name": "Line",
-            "properties": ["line_no", "name"],
+            "properties": [{"name": "line_no", "type": "STRING"}, "name"],
             "identity": ["line_no"],
         }
         _api_manifest(extra_vertices=[line]).finish_init(strict_references=True)

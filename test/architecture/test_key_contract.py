@@ -22,10 +22,18 @@ ROOM = _vertex(
     secondary_identities=[{"name": "by_code", "properties": ["code"]}],
 )
 TAG = _vertex(
-    properties=["label", "group"], hash_identity_properties=["label", "group"]
+    properties=[
+        {"name": "label", "type": "STRING"},
+        {"name": "group", "type": "STRING"},
+    ],
+    hash_identity_properties=["label", "group"],
 )
 PARTY = _vertex(
-    properties=["email", "phone", "country"],
+    properties=[
+        {"name": "email", "type": "STRING"},
+        {"name": "phone", "type": "STRING"},
+        {"name": "country", "type": "STRING"},
+    ],
     identity_funnel={
         "branches": [
             {"id": "email", "properties": ["email"]},
@@ -33,7 +41,7 @@ PARTY = _vertex(
         ]
     },
 )
-NOTE = _vertex(properties=["body"], blank=True)
+NOTE = _vertex(properties=[{"name": "body", "type": "STRING"}], blank=True)
 ORDER = _vertex(
     properties=["ref"],
     assigned=True,

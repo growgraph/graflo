@@ -53,7 +53,9 @@ For two such exports the proposal is `natural` with identity `[serial_no]`,
 the alphabetically first of the two column names. Its `suggested_transforms`
 rename `serial_number` to `serial_no` in the maintenance resource.
 `apply_proposal_to_vertex` returns a new vertex with the proposed identity; the
-manifest is unchanged until you put the vertex back into it.
+manifest is unchanged until you put the vertex back into it. A property the
+proposed digest reads that has no `type` is declared `STRING`, since a digest
+reads each value as its type.
 
 Fuzzy signals decide which columns to compare; only exact equality decides
 whether a field set is a key. Column-name similarity and value overlap pair up

@@ -351,7 +351,11 @@ def test_blank_vertices_get_the_same_key_in_every_version(tmp_path: Path) -> Non
     """A blank key is derived from its record, so two runs agree on it."""
     config = copy.deepcopy(MANIFEST)
     vertices = config["schema"]["core_schema"]["vertex_config"]["vertices"]
-    vertices[1] = {"name": "City", "properties": ["label"], "blank": True}
+    vertices[1] = {
+        "name": "City",
+        "properties": [{"name": "label", "type": "STRING"}],
+        "blank": True,
+    }
     config["ingestion_model"]["resources"][0]["pipeline"][1] = {
         "vertex": "City",
         "from": {"label": "label"},

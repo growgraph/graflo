@@ -801,12 +801,18 @@ def test_nary_cluster_composes_schema_and_ingestion() -> None:
         vertices=[
             Vertex(
                 name="Company",
-                properties=[Property(name="company_id"), Property(name="shared")],
+                properties=[
+                    Property(name="company_id", type=PropertyType.STRING),
+                    Property(name="shared"),
+                ],
                 identity=["company_id"],
             ),
             Vertex(
                 name="Shop",
-                properties=[Property(name="shop_id"), Property(name="shared")],
+                properties=[
+                    Property(name="shop_id", type=PropertyType.STRING),
+                    Property(name="shared"),
+                ],
                 identity=["shop_id"],
             ),
         ],
@@ -821,12 +827,18 @@ def test_nary_cluster_composes_schema_and_ingestion() -> None:
         vertices=[
             Vertex(
                 name="Org",
-                properties=[Property(name="org_id"), Property(name="shared")],
+                properties=[
+                    Property(name="org_id", type=PropertyType.STRING),
+                    Property(name="shared"),
+                ],
                 identity=["org_id"],
             ),
             Vertex(
                 name="Branch",
-                properties=[Property(name="branch_id"), Property(name="shared")],
+                properties=[
+                    Property(name="branch_id", type=PropertyType.STRING),
+                    Property(name="shared"),
+                ],
                 identity=["branch_id"],
             ),
         ],
@@ -1043,7 +1055,7 @@ def test_undeclared_identity_disagreement_raises() -> None:
         vertices=[
             Vertex(
                 name="Company",
-                properties=[Property(name="company_id")],
+                properties=[Property(name="company_id", type=PropertyType.STRING)],
                 identity=["company_id"],
             )
         ],
@@ -1054,7 +1066,9 @@ def test_undeclared_identity_disagreement_raises() -> None:
         name="r",
         vertices=[
             Vertex(
-                name="Org", properties=[Property(name="org_id")], identity=["org_id"]
+                name="Org",
+                properties=[Property(name="org_id", type=PropertyType.STRING)],
+                identity=["org_id"],
             )
         ],
         edges=[],
@@ -1075,7 +1089,10 @@ def test_property_branches_lower_to_one_funnel_in_declared_order() -> None:
         vertices=[
             Vertex(
                 name="Company",
-                properties=[Property(name="tax_id"), Property(name="company_id")],
+                properties=[
+                    Property(name="tax_id", type=PropertyType.STRING),
+                    Property(name="company_id", type=PropertyType.STRING),
+                ],
                 identity=["company_id"],
             )
         ],
@@ -1087,7 +1104,10 @@ def test_property_branches_lower_to_one_funnel_in_declared_order() -> None:
         vertices=[
             Vertex(
                 name="Org",
-                properties=[Property(name="tax_id"), Property(name="org_id")],
+                properties=[
+                    Property(name="tax_id", type=PropertyType.STRING),
+                    Property(name="org_id", type=PropertyType.STRING),
+                ],
                 identity=["org_id"],
             )
         ],
@@ -1132,7 +1152,7 @@ def test_a_property_branch_no_member_declares_is_refused() -> None:
         vertices=[
             Vertex(
                 name="Company",
-                properties=[Property(name="company_id")],
+                properties=[Property(name="company_id", type=PropertyType.STRING)],
                 identity=["company_id"],
             )
         ],
@@ -1143,7 +1163,9 @@ def test_a_property_branch_no_member_declares_is_refused() -> None:
         name="r",
         vertices=[
             Vertex(
-                name="Org", properties=[Property(name="org_id")], identity=["org_id"]
+                name="Org",
+                properties=[Property(name="org_id", type=PropertyType.STRING)],
+                identity=["org_id"],
             )
         ],
         edges=[],
@@ -1204,7 +1226,7 @@ def test_a_demoted_key_keeps_its_declared_field_order() -> None:
             Vertex(
                 name="Company",
                 properties=[
-                    Property(name="company_id"),
+                    Property(name="company_id", type=PropertyType.STRING),
                     Property(name="b"),
                     Property(name="a"),
                 ],
@@ -1219,7 +1241,10 @@ def test_a_demoted_key_keeps_its_declared_field_order() -> None:
         vertices=[
             Vertex(
                 name="Org",
-                properties=[Property(name="company_id"), Property(name="org_id")],
+                properties=[
+                    Property(name="company_id", type=PropertyType.STRING),
+                    Property(name="org_id", type=PropertyType.STRING),
+                ],
                 identity=["org_id"],
             )
         ],

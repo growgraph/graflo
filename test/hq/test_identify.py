@@ -46,10 +46,17 @@ SCHEMA: dict[str, Any] = {
                 },
                 {
                     "name": "Part",
-                    "properties": ["maker", "code"],
+                    "properties": [
+                        {"name": "maker", "type": "STRING"},
+                        {"name": "code", "type": "STRING"},
+                    ],
                     "hash_identity_properties": ["maker", "code"],
                 },
-                {"name": "Comment", "properties": ["body"], "blank": True},
+                {
+                    "name": "Comment",
+                    "properties": [{"name": "body", "type": "STRING"}],
+                    "blank": True,
+                },
             ]
         },
         "edge_config": {"edges": []},

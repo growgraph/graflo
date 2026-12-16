@@ -629,7 +629,10 @@ def extraction_schema():
         ),
         Vertex(
             name="Machine",
-            properties=[Property(name="serial"), Property(name="plate_no")],
+            properties=[
+                Property(name="serial", type="STRING"),
+                Property(name="plate_no", type="STRING"),
+            ],
             identity_funnel={
                 "branches": [
                     {"id": "by_serial", "properties": ["serial"]},

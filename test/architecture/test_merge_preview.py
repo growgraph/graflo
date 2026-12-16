@@ -622,21 +622,38 @@ def _pair(
 
 
 def _natural(name: str, **overrides) -> dict:
-    return {"name": name, "properties": ["p", "q"], "identity": ["p"], **overrides}
+    return {
+        "name": name,
+        "properties": [
+            {"name": "p", "type": "STRING"},
+            {"name": "q", "type": "STRING"},
+        ],
+        "identity": ["p"],
+        **overrides,
+    }
 
 
 def _funnel(name: str, branch_id: str, field: str) -> dict:
     return {
         "name": name,
-        "properties": ["p", "q"],
+        "properties": [
+            {"name": "p", "type": "STRING"},
+            {"name": "q", "type": "STRING"},
+        ],
         "identity_funnel": {"branches": [{"id": branch_id, "properties": [field]}]},
     }
 
 
 #: Two vertices per side that a pair of clusters renames onto one pair of
 #: endpoints, which is what makes two edges collide by ``edge_id`` at all.
-_EDGE_LEFT = [_natural("A"), {"name": "X", "properties": ["k"], "identity": ["k"]}]
-_EDGE_RIGHT = [_natural("B"), {"name": "Y", "properties": ["k"], "identity": ["k"]}]
+_EDGE_LEFT = [
+    _natural("A"),
+    {"name": "X", "properties": [{"name": "k", "type": "STRING"}], "identity": ["k"]},
+]
+_EDGE_RIGHT = [
+    _natural("B"),
+    {"name": "Y", "properties": [{"name": "k", "type": "STRING"}], "identity": ["k"]},
+]
 _EDGE_CLUSTERS = [
     VertexEquivalence(left="A", right="B", into="Party"),
     VertexEquivalence(left="X", right="Y", into="Place"),
@@ -725,7 +742,12 @@ def _key_space_pair(
         return manifest
 
     def keyed(name: str, key: str, **extra: object) -> dict:
-        return {"name": name, "properties": [key, "name"], "identity": [key], **extra}
+        return {
+            "name": name,
+            "properties": [{"name": key, "type": "STRING"}, "name"],
+            "identity": [key],
+            **extra,
+        }
 
     l1 = keyed("L1", "lid", secondary_identities=l1_secondaries or [])
     router = {
@@ -748,7 +770,11 @@ def _key_space_pair(
                 keyed(
                     "R",
                     "rid",
-                    properties=["rid", "name", "lid"],
+                    properties=[
+                        {"name": "rid", "type": "STRING"},
+                        "name",
+                        {"name": "lid", "type": "STRING"},
+                    ],
                     secondary_identities=r_secondaries,
                 )
                 if r_secondaries is not None
@@ -794,13 +820,30 @@ def _fallback_key_pair(
     *, right_secondaries: list[dict] | None = None
 ) -> tuple[GraphManifest, GraphManifest, MergeManifestsOp]:
     """``[A, C] ~ B`` re-keyed on ``q``: origin ``l`` demotes ``p`` and ``k``."""
-    right = _natural("B", properties=["p", "q", "s"])
+    right = _natural(
+        "B",
+        properties=[
+            {"name": "p", "type": "STRING"},
+            {"name": "q", "type": "STRING"},
+            "s",
+        ],
+    )
     if right_secondaries is not None:
         right["secondary_identities"] = right_secondaries
     return (
         _schema_manifest(
             "l",
-            [_natural("A"), {"name": "C", "properties": ["k", "q"], "identity": ["k"]}],
+            [
+                _natural("A"),
+                {
+                    "name": "C",
+                    "properties": [
+                        {"name": "k", "type": "STRING"},
+                        {"name": "q", "type": "STRING"},
+                    ],
+                    "identity": ["k"],
+                },
+            ],
             [],
         ),
         _schema_manifest("r", [right], []),
@@ -831,9 +874,18 @@ def _authored_reuse_pair() -> tuple[GraphManifest, GraphManifest, MergeManifests
             [
                 {
                     "name": "B",
-                    "properties": ["p", "q", "k"],
+                    "properties": [
+                        {"name": "p", "type": "STRING"},
+                        {"name": "q", "type": "STRING"},
+                        {"name": "k", "type": "STRING"},
+                    ],
                     "identity": ["k"],
-                    "secondary_identities": [{"name": "by_p", "properties": ["p"]}],
+                    "secondary_identities": [
+                        {
+                            "name": "by_p",
+                            "properties": ["p"],
+                        }
+                    ],
                 }
             ],
             [],
@@ -879,12 +931,27 @@ def _union_cases() -> dict[str, tuple[GraphManifest, GraphManifest, MergeManifes
         "divergent-funnels": _pair(_funnel("A", "b1", "p"), _funnel("B", "b2", "q")),
         "blank-x-secondary": _pair(
             _natural("A", blank=True),
-            _natural("B", secondary_identities=[{"name": "k", "properties": ["q"]}]),
+            _natural(
+                "B",
+                secondary_identities=[{"name": "k", "properties": ["q"]}],
+            ),
         ),
         "secondary-name-clash": _pair(
-            _natural("A", secondary_identities=[{"name": "k", "properties": ["q"]}]),
             _natural(
-                "B", secondary_identities=[{"name": "k", "properties": ["p", "q"]}]
+                "A",
+                secondary_identities=[{"name": "k", "properties": ["q"]}],
+            ),
+            _natural(
+                "B",
+                secondary_identities=[
+                    {
+                        "name": "k",
+                        "properties": [
+                            "p",
+                            "q",
+                        ],
+                    }
+                ],
             ),
         ),
         "type-clash": _pair(
@@ -946,7 +1013,8 @@ def _union_cases() -> dict[str, tuple[GraphManifest, GraphManifest, MergeManifes
             "l",
             "r",
             left_vertex=_natural(
-                "A", secondary_identities=[{"name": "l", "properties": ["q"]}]
+                "A",
+                secondary_identities=[{"name": "l", "properties": ["q"]}],
             ),
         ),
         "edge-kind-clash": _edge_pair(
@@ -1023,7 +1091,11 @@ def _clean_cases() -> dict[str, tuple[GraphManifest, GraphManifest, MergeManifes
             "properties": [{"name": "p", "type": "STRING"}],
             "identity": ["p"],
         },
-        {"name": "B", "properties": ["p"], "identity": ["p"]},
+        {
+            "name": "B",
+            "properties": [{"name": "p", "type": "STRING"}],
+            "identity": ["p"],
+        },
     )
     type_left, type_right, type_op = _union_cases()["type-clash"]
     cases["type-clash-declared"] = (
@@ -1134,7 +1206,14 @@ def test_an_origin_no_demoted_key_can_be_named_by_is_refused_and_found(case):
 
 def test_an_invalid_origin_finding_is_about_the_classes_it_names_keys_of():
     """``C ~ D`` agrees on its key ``k``, so neither origin names anything there."""
-    shared = {"name": "C", "properties": ["k", "q"], "identity": ["k"]}
+    shared = {
+        "name": "C",
+        "properties": [
+            {"name": "k", "type": "STRING"},
+            {"name": "q", "type": "STRING"},
+        ],
+        "identity": ["k"],
+    }
     preview = preview_merge(
         _schema_manifest("union-left", [_natural("A"), shared], []),
         _schema_manifest("union-right", [_natural("B"), {**shared, "name": "D"}], []),

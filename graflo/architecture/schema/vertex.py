@@ -100,6 +100,13 @@ class PropertyType(BaseEnum):
     LIST = "LIST"
 
 
+#: The least and greatest value of each integer type (GSTL §6.9): 64 bits.
+INT_RANGE: dict[PropertyType, tuple[int, int]] = {
+    PropertyType.INT: (-(2**63), 2**63 - 1),
+    PropertyType.UINT: (0, 2**64 - 1),
+}
+
+
 # Scalar types allowed as ``LIST.item_type`` (and as bare property types).
 SCALAR_FIELD_TYPES: frozenset[PropertyType] = frozenset(
     {
@@ -890,6 +897,17 @@ def _dedupe_ordered(values: list[str]) -> list[str]:
     return out
 
 
+def _blank_key_properties(
+    properties: list[Property], identity: list[str]
+) -> list[Property]:
+    keys = set(identity or [SYNTHETIC_ID_FIELD])
+    return [
+        p
+        for p in properties
+        if p.name not in keys and not p.reserved and p.derived is None
+    ]
+
+
 class Vertex(ConfigBaseModel):
     """Represents a vertex in the graph database.
 
@@ -1148,6 +1166,33 @@ class Vertex(ConfigBaseModel):
                     f"Vertex '{self.name}': LIST-typed property '{name}' "
                     "cannot be used in identity_funnel"
                 )
+        digested = list(hash_identity_names)
+        if self.identity_funnel is not None:
+            for branch in self.identity_funnel.branches:
+                digested.extend(branch.properties)
+        typed = {f.name for f in merged_properties if f.type is not None}
+        untyped = sorted(set(digested) - typed)
+        if untyped:
+            # A digest renders each value by its declared type, so one entity
+            # keys alike from text and from a number (GSTL §6.8).
+            raise ValueError(
+                f"Vertex '{self.name}': the identity digest reads "
+                f"{', '.join(repr(n) for n in untyped)} with no declared type; "
+                "declare each in `properties` with its `type`"
+            )
+        if self.blank:
+            untyped = [
+                p.name
+                for p in _blank_key_properties(merged_properties, identity_names)
+                if p.type is None
+            ]
+            if untyped:
+                # A blank key renders each value by its declared type (GSTL §6.10).
+                raise ValueError(
+                    f"Vertex '{self.name}': the blank key reads "
+                    f"{', '.join(repr(n) for n in untyped)} with no declared type; "
+                    "declare each in `properties` with its `type`"
+                )
         reserved_names = {f.name for f in merged_properties if f.reserved}
         keyed = sorted(
             reserved_names
@@ -1162,7 +1207,8 @@ class Vertex(ConfigBaseModel):
             )
         seen_names = {f.name for f in merged_properties}
         augmented = list(merged_properties)
-        for name in identity_names + hash_identity_names + funnel_field_names:
+        # A digest property was refused above unless declared.
+        for name in identity_names:
             if name not in seen_names:
                 synth_type = (
                     PropertyType.UUID
@@ -1340,6 +1386,11 @@ class Vertex(ConfigBaseModel):
         if self.identity_funnel is not None:
             return self.identity_funnel.field_names
         return list(self.hash_identity_properties)
+
+    @property
+    def blank_key_properties(self) -> list[Property]:
+        """The properties a blank key reads: neither identity, reserved nor derived."""
+        return _blank_key_properties(self.properties, self.identity)
 
     @property
     def derived_properties(self) -> list[Property]:

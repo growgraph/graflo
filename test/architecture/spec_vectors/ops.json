@@ -1,8 +1,43 @@
 {
     "canon": "gstl/canon@1",
-    "generated_by": "GraFlo 1.32.1",
+    "generated_by": "GraFlo 2.0.0",
     "subject": "operation",
     "vectors": [
+        {
+            "canonical": "{\"op\":\"set_db_profile\",\"profile\":{\"default_property_values\":{\"vertices\":{\"V\":{\"p\":9007199254740991}}}}}",
+            "hash": "33f2cc635bdc747f2118387014645f9d1ea6203ea97f0fe01edf12747e7dd908",
+            "id": "i-json/greatest-integer",
+            "input": {
+                "op": "set_db_profile",
+                "profile": {
+                    "default_property_values": {
+                        "vertices": {
+                            "V": {
+                                "p": 9007199254740991
+                            }
+                        }
+                    }
+                }
+            },
+            "section": "3.1"
+        },
+        {
+            "id": "i-json/integer-beyond",
+            "input": {
+                "op": "set_db_profile",
+                "profile": {
+                    "default_property_values": {
+                        "vertices": {
+                            "V": {
+                                "p": 9007199254740992
+                            }
+                        }
+                    }
+                }
+            },
+            "refused": true,
+            "section": "3.1"
+        },
         {
             "canonical": "{\"edges\":[{\"indexes\":[{\"properties\":[\"weight\"]}],\"relation\":\"knows\",\"source\":\"person\",\"target\":\"person\"}],\"op\":\"add_edge_indexes\"}",
             "hash": "c8a76ff920acee934ad92ff900b9473677117b0123215f7a01b3a0a97d3906ae",

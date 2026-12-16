@@ -10,11 +10,13 @@ A transform names the function it runs with one string, ``function``:
 
 from __future__ import annotations
 
+import functools
 import importlib
 from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import Any
 
+from graflo.architecture.schema.coerce import scalar_text
 from graflo.util import transform as _library
 
 #: The prefix of a reference to a Python callable.
@@ -23,23 +25,54 @@ PYTHON_PREFIX = "python:"
 #: The module the built-ins live in, and the retired ``module`` default.
 BUILTIN_MODULE = _library.__name__
 
-#: The built-in functions of GSTL §11, by name.
+
+def text_argument(value: Any) -> str | None:
+    """An argument of a built-in as the text it reads (GSTL §11.2).
+
+    ``None`` as it is, a scalar by
+    :func:`~graflo.architecture.schema.coerce.scalar_text`.
+
+    Raises:
+        TypeError: an array, an object or any other value, which fails the call.
+        ValueError: a number that is not finite.
+    """
+    if value is None:
+        return None
+    if isinstance(value, (str, int, float)):
+        return scalar_text(value)
+    raise TypeError(f"a built-in reads text, not {type(value).__name__}")
+
+
+def _reading_text(function: Callable[..., Any]) -> Callable[..., Any]:
+    """*function* with each positional argument read by :func:`text_argument`."""
+
+    @functools.wraps(function)
+    def call(*args: Any, **params: Any) -> Any:
+        return function(*(text_argument(arg) for arg in args), **params)
+
+    return call
+
+
+#: The built-in functions of GSTL §11, by name. ``coalesce_fields`` takes the
+#: whole record; every other one reads its arguments as text.
 BUILTINS: Mapping[str, Callable[..., Any]] = MappingProxyType(
     {
-        name: getattr(_library, name)
-        for name in (
-            "affix_gated_key",
-            "camel_to_snake",
-            "coalesce_fields",
-            "gated_normalized_key",
-            "normalize_label",
-            "normalized_key",
-            "remove_prefix",
-            "remove_suffix",
-            "snake_to_camel",
-            "split_keep_part",
-            "tagged_key",
-        )
+        "coalesce_fields": _library.coalesce_fields,
+        **{
+            name: _reading_text(getattr(_library, name))
+            for name in (
+                "affix_gated_key",
+                "camel_to_snake",
+                "gated_normalized_key",
+                "normalize_label",
+                "normalized_key",
+                "remove_prefix",
+                "remove_suffix",
+                "snake_to_camel",
+                "split_keep_part",
+                "tagged_key",
+            )
+        },
     }
 )
 

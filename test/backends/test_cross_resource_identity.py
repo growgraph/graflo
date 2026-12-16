@@ -328,7 +328,9 @@ class TestApplyProposal:
         blank would accept the proposal and then key on a generated id anyway --
         the declared key never consulted, and nothing said.
         """
-        vertex = Vertex(name="party", properties=[Property(name="email")], blank=True)
+        vertex = Vertex(
+            name="party", properties=[Property(name="email", type="STRING")], blank=True
+        )
         proposal = _inferencer().infer(_shared_email(), vertex_name="party")
 
         applied = apply_proposal_to_vertex(vertex, proposal)

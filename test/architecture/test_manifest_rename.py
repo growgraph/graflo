@@ -259,7 +259,7 @@ def test_remove_edges_prunes_schema_ingestion_and_profile() -> None:
         (
             {
                 "name": "team",
-                "properties": ["email"],
+                "properties": [{"name": "email", "type": "STRING"}],
                 "hash_identity_properties": ["email"],
             },
             "hash identity",
@@ -267,7 +267,10 @@ def test_remove_edges_prunes_schema_ingestion_and_profile() -> None:
         (
             {
                 "name": "team",
-                "properties": ["email", "code"],
+                "properties": [
+                    {"name": "email", "type": "STRING"},
+                    {"name": "code", "type": "STRING"},
+                ],
                 "identity_funnel": {
                     "branches": [
                         {"id": "e", "properties": ["email"]},

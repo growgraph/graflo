@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import random
 import re
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -12,6 +13,7 @@ from typing import Any, Literal
 from pydantic import Field as PydanticField
 
 from graflo.architecture.base import ConfigBaseModel
+from graflo.architecture.onto_sample import infer_field_type
 from graflo.architecture.schema.graflo_output import GraFloOutput
 
 # ``compute_hash_identity`` lives in ``architecture.schema`` because the pipeline
@@ -21,7 +23,7 @@ from graflo.architecture.schema.identity_digest import (  # noqa: F401
     compute_hash_identity,
 )
 from graflo.architecture.schema.identity_uuid import UUID_PATTERN
-from graflo.architecture.schema.vertex import Vertex, VertexConfig
+from graflo.architecture.schema.vertex import PropertyType, Vertex, VertexConfig
 from graflo.db.graph_introspection import strip_internal_properties
 
 logger = logging.getLogger(__name__)
@@ -381,6 +383,31 @@ class IdentityInferencer:
         )
 
 
+def digest_property_types(
+    properties: list[dict[str, Any]],
+    names: list[str],
+    samples: Sequence[Mapping[str, Any]] = (),
+) -> list[dict[str, Any]]:
+    """*properties* with a type on each of *names* that has none.
+
+    A digest renders each value by its declared type (GSTL §6.8), so a key
+    inference proposes must be typed: the type its *samples* show, else
+    ``STRING``. A name *properties* lacks is added.
+    """
+    out = [dict(p) for p in properties]
+    by_name = {p.get("name"): p for p in out}
+    for name in names:
+        entry = by_name.get(name)
+        if entry is None:
+            entry = {"name": name}
+            out.append(entry)
+            by_name[name] = entry
+        if entry.get("type") is None:
+            ptype, _ = infer_field_type([doc.get(name) for doc in samples])
+            entry["type"] = PropertyType.STRING if ptype == PropertyType.LIST else ptype
+    return out
+
+
 def apply_identity_inference_to_vertices(
     vertices: list[Vertex],
     samples_by_name: dict[str, list[dict]],
@@ -414,14 +441,13 @@ def apply_identity_inference_to_vertices(
                 result.warning,
             )
 
-        updated_vertices.append(
-            vertex.model_copy(
-                update={
-                    "identity": result.identity,
-                    "hash_identity_properties": result.hash_identity_properties,
-                }
-            )
+        payload = vertex.to_dict(skip_defaults=False)
+        payload["identity"] = result.identity
+        payload["hash_identity_properties"] = result.hash_identity_properties
+        payload["properties"] = digest_property_types(
+            payload.get("properties", []), result.hash_identity_properties, samples
         )
+        updated_vertices.append(Vertex.model_validate(payload))
 
     return updated_vertices, results
 

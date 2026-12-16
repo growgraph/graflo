@@ -7,13 +7,15 @@ schema:
             vertices:
             -   name: Org
                 properties:
-                -   org_id
+                -   name: org_id
+                    type: STRING
                 -   shared_raw
                 identity:
                 -   org_id
             -   name: Branch
                 properties:
-                -   branch_id
+                -   name: branch_id
+                    type: STRING
                 -   shared_raw
                 identity:
                 -   branch_id

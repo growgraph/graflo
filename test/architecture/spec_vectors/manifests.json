@@ -1,8 +1,220 @@
 {
     "canon": "gstl/canon@1",
-    "generated_by": "GraFlo 1.32.1",
+    "generated_by": "GraFlo 2.0.0",
     "subject": "manifest",
     "vectors": [
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":null,\"schema\":{\"core_schema\":{\"edge_config\":{},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"V\",\"properties\":[{\"name\":\"id\",\"type\":\"STRING\"}]}]}},\"db_profile\":{\"default_property_values\":{\"vertices\":{\"V\":{\"p\":9007199254740991}}}}}}",
+            "hash": "f1b7198b1b05237a07d5fb5256220643a45e00ef042114b2442610e993cf1b2b",
+            "id": "i-json/greatest-integer",
+            "input": {
+                "schema": {
+                    "db_profile": {
+                        "default_property_values": {
+                            "vertices": {
+                                "V": {
+                                    "p": 9007199254740991
+                                }
+                            }
+                        }
+                    },
+                    "graph": {
+                        "edge_config": {
+                            "edges": []
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "V",
+                                    "properties": [
+                                        {
+                                            "name": "id",
+                                            "type": "STRING"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "g"
+                    }
+                }
+            },
+            "section": "3.1"
+        },
+        {
+            "id": "i-json/integer-beyond",
+            "input": {
+                "schema": {
+                    "db_profile": {
+                        "default_property_values": {
+                            "vertices": {
+                                "V": {
+                                    "p": 9007199254740992
+                                }
+                            }
+                        }
+                    },
+                    "graph": {
+                        "edge_config": {
+                            "edges": []
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "V",
+                                    "properties": [
+                                        {
+                                            "name": "id",
+                                            "type": "STRING"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "g"
+                    }
+                }
+            },
+            "refused": true,
+            "section": "3.1"
+        },
+        {
+            "id": "i-json/least-integer-beyond",
+            "input": {
+                "schema": {
+                    "db_profile": {
+                        "default_property_values": {
+                            "vertices": {
+                                "V": {
+                                    "p": -9007199254740992
+                                }
+                            }
+                        }
+                    },
+                    "graph": {
+                        "edge_config": {
+                            "edges": []
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "V",
+                                    "properties": [
+                                        {
+                                            "name": "id",
+                                            "type": "STRING"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "g"
+                    }
+                }
+            },
+            "refused": true,
+            "section": "3.1"
+        },
+        {
+            "id": "i-json/number-rendered-as-integer-beyond",
+            "input": {
+                "schema": {
+                    "db_profile": {
+                        "default_property_values": {
+                            "vertices": {
+                                "V": {
+                                    "p": 1e+20
+                                }
+                            }
+                        }
+                    },
+                    "graph": {
+                        "edge_config": {
+                            "edges": []
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "V",
+                                    "properties": [
+                                        {
+                                            "name": "id",
+                                            "type": "STRING"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "g"
+                    }
+                }
+            },
+            "refused": true,
+            "section": "3.1"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":null,\"schema\":{\"core_schema\":{\"edge_config\":{},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"V\",\"properties\":[{\"name\":\"id\",\"type\":\"STRING\"}]}]}},\"db_profile\":{\"default_property_values\":{\"vertices\":{\"V\":{\"p\":1e+21}}}}}}",
+            "hash": "741f77c2c8f88783be4b665d41e3d7011b93d65bec83bf9d895f8409b394b153",
+            "id": "i-json/number-with-exponent",
+            "input": {
+                "schema": {
+                    "db_profile": {
+                        "default_property_values": {
+                            "vertices": {
+                                "V": {
+                                    "p": 1e+21
+                                }
+                            }
+                        }
+                    },
+                    "graph": {
+                        "edge_config": {
+                            "edges": []
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "V",
+                                    "properties": [
+                                        {
+                                            "name": "id",
+                                            "type": "STRING"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "g"
+                    }
+                }
+            },
+            "section": "3.1"
+        },
         {
             "canonical": "{\"bindings\":null,\"ingestion_model\":null,\"schema\":{\"core_schema\":{\"edge_config\":{},\"vertex_config\":{\"vertices\":[{\"identity\":[\"last\",\"first\"],\"name\":\"person\",\"properties\":[{\"name\":\"first\"},{\"name\":\"last\"}]}]}},\"db_profile\":{}}}",
             "hash": "99da5907bffc0c9dc0cbcd9e9f59c64ebebb6c8d61f29ee5e860f7b0a479c1ae",

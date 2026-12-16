@@ -14,12 +14,18 @@ schema:
             vertices:
             # --8<-- [start:hash]
             -   name: Part
-                properties: [vendor, part_no, description]
+                properties:
+                -   {name: vendor, type: STRING}
+                -   {name: part_no, type: STRING}
+                -   description
                 hash_identity_properties: [vendor, part_no]
             # --8<-- [end:hash]
             # --8<-- [start:funnel]
             -   name: Machine
-                properties: [serial_number, mac, name]
+                properties:
+                -   {name: serial_number, type: STRING}
+                -   {name: mac, type: STRING}
+                -   name
                 identity_funnel:
                     branches:
                     -   {id: serial, properties: [serial_number]}

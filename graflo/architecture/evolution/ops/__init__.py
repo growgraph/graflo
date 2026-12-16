@@ -15,10 +15,11 @@ from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 from typing import Annotated, Any
 
-from pydantic import BeforeValidator, ValidationInfo
+from pydantic import AfterValidator, BeforeValidator, ValidationInfo
 from pydantic import Field as PydanticField
 
 from graflo.architecture.base import lifts_renamed
+from graflo.architecture.i_json import require_i_json
 
 from .branches import (
     DerivationSpec,
@@ -249,6 +250,12 @@ def read_op_kind(data: Any, info: ValidationInfo) -> Any:
     return data
 
 
+def refuse_beyond_i_json(op: Any) -> Any:
+    """*op*, refused when it holds a value outside I-JSON (spec §3.1)."""
+    require_i_json(op)
+    return op
+
+
 ManifestOp = Annotated[
     RemoveVerticesOp
     | AddResourceTransformsOp
@@ -303,6 +310,7 @@ ManifestOp = Annotated[
     | MergeManifestsOp,
     PydanticField(discriminator="op"),
     BeforeValidator(read_op_kind),
+    AfterValidator(refuse_beyond_i_json),
 ]
 
 

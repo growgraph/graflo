@@ -311,6 +311,10 @@ only them runs the same in any implementation. Name them bare:
 | `normalize_label(value)` | NFKC, casefold, punctuation read as spaces: `" PUMP-x1! "` gives `"pump x1"` |
 | `coalesce_fields(doc, fields)` | the first non-empty value among `fields`; use with `strategy: all` |
 
+Every built-in except `coalesce_fields` reads its arguments as text: a number
+as its canonical text (`7` and `7.0` give `"7"`), `true` and `false` as
+`"true"` and `"false"`. An array or an object fails the transform.
+
 `graflo.util.transform` holds more functions, reached as Python references
 (`python:graflo.util.transform.round_str`): `round_str(x, ndigits=...)` reads a
 number from a string and rounds it, `try_int(x)` converts to `int` and keeps the

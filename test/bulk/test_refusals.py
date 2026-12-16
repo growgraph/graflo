@@ -37,7 +37,13 @@ def test_a_blank_vertex_is_loaded() -> None:
     """Its key is derived from its record at the cast, so the fold sees it."""
     config = copy.deepcopy(MANIFEST)
     vertices = config["schema"]["core_schema"]["vertex_config"]["vertices"]
-    vertices.append({"name": "Note", "properties": ["text"], "blank": True})
+    vertices.append(
+        {
+            "name": "Note",
+            "properties": [{"name": "text", "type": "STRING"}],
+            "blank": True,
+        }
+    )
     config["ingestion_model"]["resources"][1]["pipeline"].append(
         {"vertex": "Note", "from": {"text": "topic"}}
     )

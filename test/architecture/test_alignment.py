@@ -78,9 +78,9 @@ def _union_manifest() -> GraphManifest:
                             {
                                 "name": "Company",
                                 "properties": [
-                                    "company_id",
-                                    "org_id",
-                                    "shared_raw",
+                                    {"name": "company_id", "type": "STRING"},
+                                    {"name": "org_id", "type": "STRING"},
+                                    {"name": "shared_raw", "type": "STRING"},
                                 ],
                                 "identity": ["company_id", "org_id"],
                             }
@@ -538,13 +538,18 @@ def _routed_manifest(
                         "vertices": [
                             {
                                 "name": "Company",
-                                "properties": ["company_id", "org_id", "shared_raw"]
+                                "properties": [
+                                    {"name": "company_id", "type": "STRING"},
+                                    {"name": "org_id", "type": "STRING"},
+                                    {"name": "shared_raw", "type": "STRING"},
+                                ]
                                 + list(company_props or []),
                                 "identity": ["company_id", "org_id"],
                             },
                             {
                                 "name": "Person",
-                                "properties": ["person_id"] + list(sibling_props or []),
+                                "properties": [{"name": "person_id", "type": "STRING"}]
+                                + list(sibling_props or []),
                                 "identity": ["person_id"],
                             },
                         ]
@@ -1051,17 +1056,23 @@ def _left_side(*, plain_shop: bool = False) -> GraphManifest:
                         "vertices": [
                             {
                                 "name": "Company",
-                                "properties": ["company_id", "secondary_key"],
+                                "properties": [
+                                    {"name": "company_id", "type": "STRING"},
+                                    {"name": "secondary_key", "type": "STRING"},
+                                ],
                                 "identity": ["company_id"],
                             },
                             {
                                 "name": "Shop",
-                                "properties": ["shop_id", "secondary_key"],
+                                "properties": [
+                                    {"name": "shop_id", "type": "STRING"},
+                                    {"name": "secondary_key", "type": "STRING"},
+                                ],
                                 "identity": ["shop_id"],
                             },
                             {
                                 "name": "Person",
-                                "properties": ["person_id"],
+                                "properties": [{"name": "person_id", "type": "STRING"}],
                                 "identity": ["person_id"],
                             },
                         ]
@@ -1096,7 +1107,10 @@ def _right_side() -> GraphManifest:
                         "vertices": [
                             {
                                 "name": "Org",
-                                "properties": ["org_id", "shared_raw"],
+                                "properties": [
+                                    {"name": "org_id", "type": "STRING"},
+                                    "shared_raw",
+                                ],
                                 "identity": ["org_id"],
                             }
                         ]

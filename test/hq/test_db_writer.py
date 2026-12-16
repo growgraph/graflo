@@ -178,7 +178,10 @@ def _digest_writer(properties: list[str]) -> DBWriter:
         vertices=[
             Vertex(
                 name="software",
-                properties=properties,
+                properties=[
+                    Property(name=name, type="STRING" if name == "serial" else None)
+                    for name in properties
+                ],
                 identity=["uid"],
                 hash_identity_properties=["serial"],
             )
@@ -663,7 +666,11 @@ def _pump_schema(flavor: str = "neo4j") -> Schema:
                         },
                         {
                             "name": "probe",
-                            "properties": ["name", "serial", "owner"],
+                            "properties": [
+                                {"name": "name", "type": "STRING"},
+                                "serial",
+                                "owner",
+                            ],
                             "hash_identity_properties": ["name"],
                             "secondary_identities": [
                                 {"name": "by_serial", "properties": ["serial"]}
@@ -1380,7 +1387,11 @@ def test_a_resource_less_write_keeps_only_its_explicit_edges(tmp_path):
             "core_schema": {
                 "vertex_config": {
                     "vertices": [
-                        {"name": "note", "properties": ["body"], "blank": True},
+                        {
+                            "name": "note",
+                            "properties": [{"name": "body", "type": "STRING"}],
+                            "blank": True,
+                        },
                         {
                             "name": "machine",
                             "properties": ["serial"],

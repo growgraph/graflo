@@ -20,7 +20,7 @@ from graflo.util import transform as library
 
 class TestResolve:
     def test_a_built_in_resolves_by_its_bare_name(self) -> None:
-        assert resolve_function("split_keep_part") is library.split_keep_part
+        assert resolve_function("split_keep_part") is BUILTINS["split_keep_part"]
 
     def test_a_python_reference_imports(self) -> None:
         assert resolve_function("python:builtins.int") is int
@@ -43,7 +43,25 @@ class TestResolve:
             resolve_function(reference)
 
     def test_every_built_in_lives_in_the_library(self) -> None:
-        assert all(getattr(library, name) is f for name, f in BUILTINS.items())
+        assert all(
+            getattr(library, name) is getattr(f, "__wrapped__", f)
+            for name, f in BUILTINS.items()
+        )
+
+    @pytest.mark.parametrize(
+        ("argument", "read"),
+        [(7, "7"), (7.0, "7"), (1e16, "10000000000000000"), (True, "true")],
+    )
+    def test_a_built_in_reads_a_scalar_as_text(self, argument: Any, read: str) -> None:
+        assert BUILTINS["camel_to_snake"](argument) == read
+
+    @pytest.mark.parametrize("argument", [["a"], {"a": 1}, float("nan")])
+    def test_a_built_in_fails_on_a_value_with_no_text(self, argument: Any) -> None:
+        with pytest.raises((TypeError, ValueError)):
+            BUILTINS["normalized_key"](argument)
+
+    def test_coalesce_fields_takes_the_record_as_it_is(self) -> None:
+        assert BUILTINS["coalesce_fields"]({"a": 7}, fields=["a"]) == 7
 
 
 RETIRED: list[tuple[dict[str, Any], str]] = [

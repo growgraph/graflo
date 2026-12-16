@@ -7,8 +7,10 @@ schema:
             -   name: publication
                 blank: true
                 properties:
-                -   datetime_review
-                -   datetime_announce
+                -   name: datetime_review
+                    type: STRING
+                -   name: datetime_announce
+                    type: STRING
                 identity:
                 -   _key
             -   name: ticker

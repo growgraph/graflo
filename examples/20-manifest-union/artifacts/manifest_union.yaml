@@ -7,13 +7,16 @@ schema:
             vertices:
             -   name: Machine
                 properties:
+                -   name: id
                 -   name: maintenance__asset_id
-                -   name: serial_number
+                    type: STRING
+                -   name: match_key
+                    type: STRING
+                -   name: model
                 -   name: name
                 -   name: sensors__device_id
-                -   name: model
-                -   name: match_key
-                -   name: id
+                    type: STRING
+                -   name: serial_number
                 identity:
                 -   id
                 identity_funnel:
@@ -55,9 +58,9 @@ ingestion_model:
     resources:
     -   name: assets
         pipeline:
-        -   vertex: Machine
-            from:
+        -   from:
                 maintenance__asset_id: asset_id
+            vertex: Machine
         -   transform:
                 call:
                     function: normalized_key
@@ -67,10 +70,10 @@ ingestion_model:
                     -   match_key
     -   name: devices
         pipeline:
-        -   vertex: Machine
-            from:
+        -   from:
                 serial_number: serial
                 sensors__device_id: device_id
+            vertex: Machine
         -   transform:
                 call:
                     function: normalized_key
@@ -81,14 +84,14 @@ ingestion_model:
     -   name: work_orders
         pipeline:
         -   vertex: WorkOrder
-        -   vertex: Machine
-            from:
+        -   from:
                 maintenance__asset_id: asset_id
+            vertex: Machine
             lookup_only: true
         -   edge:
                 target_match: maintenance
-                from: WorkOrder
-                to: Machine
+                source: WorkOrder
+                target: Machine
                 relation: targets
 metadata:
     gstl: '1.0'

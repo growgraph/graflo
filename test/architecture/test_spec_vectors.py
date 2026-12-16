@@ -4,8 +4,10 @@
 Each vector is an input document with the canonical rendering (spec §6.4) of
 its payload and that payload's content hash (§6.5): the operation payload
 (§8.1) of an operation, the payload a manifest hash digests (§6.6) of a
-manifest. A function vector is a call of a built-in (§11) and its result. A failure here means a canonical form changed: change the
-specification with it, regenerate the vectors there, then copy them here.
+manifest. A function vector is a call of a built-in (§11) and its result; an
+identity vector, a record keyed under a vertex type and its digest (§6.8). A
+failure here means a canonical form changed: change the specification with it,
+regenerate the vectors there, then copy them here.
 """
 
 from __future__ import annotations
@@ -17,7 +19,7 @@ from typing import Any
 import jsonschema
 import pytest
 from jsonschema.protocols import Validator
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
 from graflo.architecture.contract.ingestion.functions import BUILTINS
 from graflo.architecture.contract.json_schema import (
@@ -33,17 +35,33 @@ from graflo.architecture.evolution.canonicalize import (
 from graflo.architecture.evolution.hashing import manifest_hash_payload, stable_hash
 from graflo.architecture.evolution.laws import op_laws
 from graflo.architecture.evolution.ops import ManifestOp
+from graflo.architecture.schema.coerce import CoercionError
+from graflo.architecture.schema.identity_blank import blank_key, blank_payload
+from graflo.architecture.schema.identity_digest import (
+    compute_vertex_identity,
+    digest_payload,
+)
+from graflo.architecture.schema.vertex import Vertex
 
 FILES = {
     path.stem: json.loads(path.read_text())
     for path in sorted((pathlib.Path(__file__).parent / "spec_vectors").glob("*.json"))
 }
-VECTORS = [
-    pytest.param(document["subject"], vector, id=vector["id"])
-    for document in FILES.values()
-    if document["subject"] != "function"
-    for vector in document["vectors"]
-]
+
+
+def _documents(*, refused: bool) -> list[Any]:
+    """The manifest and operation vectors that load, or those that do not."""
+    return [
+        pytest.param(document["subject"], vector, id=vector["id"])
+        for document in FILES.values()
+        if document["subject"] not in ("function", "identity", "blank")
+        for vector in document["vectors"]
+        if bool(vector.get("refused")) == refused
+    ]
+
+
+VECTORS = _documents(refused=False)
+REFUSED = _documents(refused=True)
 FUNCTION_VECTORS = [
     vector
     for document in FILES.values()
@@ -51,11 +69,24 @@ FUNCTION_VECTORS = [
     for vector in document["vectors"]
 ]
 CALLS = [pytest.param(vector, id=vector["id"]) for vector in FUNCTION_VECTORS]
+IDENTITIES = [
+    pytest.param(vector, id=vector["id"])
+    for document in FILES.values()
+    if document["subject"] == "identity"
+    for vector in document["vectors"]
+]
+BLANKS = [
+    pytest.param(vector, id=vector["id"])
+    for document in FILES.values()
+    if document["subject"] == "blank"
+    for vector in document["vectors"]
+]
 OPERATIONS = [
     vector
     for document in FILES.values()
     if document["subject"] == "operation"
     for vector in document["vectors"]
+    if not vector.get("refused")
 ]
 _OPERATION: TypeAdapter[Any] = TypeAdapter(ManifestOp)
 
@@ -106,7 +137,9 @@ def _with_metadata(subject: str, document: dict[str, Any]) -> dict[str, Any]:
 def test_vectors_are_for_this_canonical_version() -> None:
     assert {document["canon"] for document in FILES.values()} == {CANON_VERSION}
     assert {document["subject"] for document in FILES.values()} == {
+        "blank",
         "function",
+        "identity",
         "manifest",
         "operation",
     }
@@ -122,6 +155,12 @@ def test_graflo_reproduces_the_vector(subject: str, vector: dict[str, Any]) -> N
     payload = _payload(subject, vector["input"])
     assert canonical_bytes(payload).decode("utf-8") == vector["canonical"]
     assert stable_hash(payload) == vector["hash"]
+
+
+@pytest.mark.parametrize(("subject", "vector"), REFUSED)
+def test_graflo_refuses_the_document(subject: str, vector: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        _payload(subject, vector["input"])
 
 
 def test_the_schema_describes_every_operation_kind() -> None:
@@ -186,3 +225,39 @@ def test_graflo_reproduces_the_call(vector: dict[str, Any]) -> None:
             function(*call["args"], **call.get("params", {}))
     else:
         assert function(*call["args"], **call.get("params", {})) == vector["result"]
+
+
+@pytest.mark.parametrize("vector", IDENTITIES)
+def test_graflo_reproduces_the_identity(vector: dict[str, Any]) -> None:
+    document = vector["input"]
+    if vector.get("refused"):
+        with pytest.raises(ValidationError):
+            Vertex.model_validate(document["vertex"])
+        return
+    vertex = Vertex.model_validate(document["vertex"])
+    if vector.get("fails"):
+        with pytest.raises(CoercionError):
+            compute_vertex_identity(document["record"], vertex)
+        return
+    assert compute_vertex_identity(document["record"], vertex) == vector["identity"]
+    if vector["identity"] is not None:
+        payload = digest_payload(document["record"], vertex)
+        assert canonical_bytes(payload).decode("utf-8") == vector["payload"]
+
+
+@pytest.mark.parametrize("vector", BLANKS)
+def test_graflo_reproduces_the_blank_key(vector: dict[str, Any]) -> None:
+    document = vector["input"]
+    if vector.get("refused"):
+        with pytest.raises(ValidationError):
+            Vertex.model_validate(document["vertex"])
+        return
+    vertex = Vertex.model_validate(document["vertex"])
+    inputs = {"path": document["path"], "neighbours": document["neighbours"]}
+    if vector.get("fails"):
+        with pytest.raises(CoercionError):
+            blank_key(vertex, document["document"], **inputs)
+        return
+    payload = blank_payload(vertex, document["document"], **inputs)
+    assert canonical_bytes(payload).decode("utf-8") == vector["payload"]
+    assert blank_key(vertex, document["document"], **inputs) == vector["key"]

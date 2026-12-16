@@ -46,7 +46,10 @@ SCHEMA: dict[str, Any] = {
                 },
                 {
                     "name": "Part",
-                    "properties": ["maker", "code"],
+                    "properties": [
+                        {"name": "maker", "type": "STRING"},
+                        {"name": "code", "type": "STRING"},
+                    ],
                     "hash_identity_properties": ["maker", "code"],
                 },
             ]
@@ -138,7 +141,7 @@ def test_a_filled_hash_key_keeps_its_digest(schema: Schema) -> None:
     part = schema.core_schema.vertex_config["Part"]
     payload = {"maker": "acme", "code": "X-1"}
     legacy = hashlib.sha256(
-        json.dumps(payload, sort_keys=True, default=str).encode()
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
 
     assert compute_vertex_identity(dict(payload), part) == legacy

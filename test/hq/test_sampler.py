@@ -220,6 +220,19 @@ def test_infer_field_type(values, expected):
     assert field_type == expected
 
 
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        ([2**63 - 1, -(2**63)], PropertyType.INT),
+        ([0, 2**63], PropertyType.UINT),
+        ([-1, 2**63], PropertyType.STRING),
+        ([2**64], PropertyType.STRING),
+    ],
+)
+def test_an_integer_gets_a_type_that_holds_it(values, expected):
+    assert infer_field_type(values) == (expected, None)
+
+
 def test_infer_field_type_lists_carry_item_type():
     field_type, item_type = infer_field_type([["a", "b"], ["c"]])
     assert field_type == PropertyType.LIST

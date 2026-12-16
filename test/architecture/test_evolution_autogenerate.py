@@ -21,7 +21,14 @@ from graflo.architecture.evolution.codec import ops_from_yaml, ops_to_yaml_str
 from graflo.architecture.evolution.hashing import manifest_hash
 
 PARTY = {"name": "party", "properties": ["id", "name"], "identity": ["id"]}
-BY_EMAIL = {"name": "party", "properties": ["name", "email"], "identity": ["email"]}
+BY_EMAIL = {
+    "name": "party",
+    "properties": [
+        {"name": "name", "type": "STRING"},
+        {"name": "email", "type": "STRING"},
+    ],
+    "identity": ["email"],
+}
 ORDER = {"name": "order", "properties": ["oid", "total"], "identity": ["oid"]}
 PLACES = {"source": "party", "target": "order", "relation": "places"}
 
@@ -131,7 +138,10 @@ class TestReplayInvariant:
     def test_moving_to_a_funnel_identity_replays(self) -> None:
         funnelled = {
             "name": "party",
-            "properties": ["name", "email"],
+            "properties": [
+                {"name": "name", "type": "STRING"},
+                {"name": "email", "type": "STRING"},
+            ],
             "identity_funnel": {
                 "branches": [
                     {"id": "email", "properties": ["email"]},
@@ -148,7 +158,10 @@ class TestReplayInvariant:
     def test_moving_to_a_hash_identity_replays(self) -> None:
         hashed = {
             "name": "party",
-            "properties": ["name", "email"],
+            "properties": [
+                {"name": "name", "type": "STRING"},
+                {"name": "email", "type": "STRING"},
+            ],
             "hash_identity_properties": ["name"],
         }
         ops = _assert_replays(_manifest([BY_EMAIL]), _manifest([hashed]))
@@ -628,7 +641,16 @@ class TestSerializableOutput:
 
 
 def test_turning_a_vertex_blank_replays() -> None:
-    blank = [{"name": "party", "properties": ["id", "name"], "blank": True}]
+    blank = [
+        {
+            "name": "party",
+            "properties": [
+                "id",
+                {"name": "name", "type": "STRING"},
+            ],
+            "blank": True,
+        }
+    ]
     _assert_replays(_manifest([PARTY]), _manifest(blank))
 
 
