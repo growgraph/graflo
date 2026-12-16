@@ -1,6 +1,7 @@
 repos:
-  # Repository hygiene and JSON formatting. Env files, fixture data and vendored
-  # font files are excluded: their bytes are kept as committed.
+  # Repository hygiene and JSON formatting. Env files, fixture data, vendored
+  # font files and the copies of the specification's appendix and vector files
+  # are excluded: their bytes are kept as committed.
 -   repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
@@ -8,12 +9,13 @@ repos:
     -   id: check-added-large-files
         args: [--maxkb=2000]
     -   id: end-of-file-fixer
-        exclude: (^|/)(\.env|data/)|^graflo/plot/fonts/|\.svg$
+        exclude: (^|/)(\.env|data/)|^graflo/plot/fonts/|^test/architecture/spec_(appendix|vectors)/|\.svg$
     -   id: trailing-whitespace
         args: [--markdown-linebreak-ext=md]
-        exclude: (^|/)(\.env|data/)|^graflo/plot/fonts/|\.svg$
+        exclude: (^|/)(\.env|data/)|^graflo/plot/fonts/|^test/architecture/spec_(appendix|vectors)/|\.svg$
     -   id: pretty-format-json
         args: [--autofix, --indent, '4', --no-sort-keys]
+        exclude: ^test/architecture/spec_(appendix|vectors)/
 
   # Python linting and formatting
 -   repo: https://github.com/astral-sh/ruff-pre-commit
