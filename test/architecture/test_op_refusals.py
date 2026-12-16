@@ -197,7 +197,7 @@ KNOWS = {"source": "person", "target": "company", "relation": "knows"}
         (
             {"op": "remove_vertex_properties", "removals": {"person": ["id"]}},
             None,
-            "identity-field",
+            "identity-property",
             ("person.id",),
         ),
         (

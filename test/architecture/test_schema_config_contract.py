@@ -165,11 +165,11 @@ def test_edge_step_properties_and_weights_load_as_models():
             "from": "person",
             "to": "team",
             "properties": ["since", {"name": "role", "type": "STRING"}],
-            "vertex_weights": [{"name": "person", "fields": ["id"]}],
+            "vertex_weights": [{"name": "person", "properties": ["id"]}],
         }
     )
     assert [p.name for p in step.properties] == ["since", "role"]
-    assert step.vertex_weights[0].fields == ["id"]
+    assert step.vertex_weights[0].properties == ["id"]
 
 
 @pytest.mark.parametrize(

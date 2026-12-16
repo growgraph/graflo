@@ -19,17 +19,17 @@ def vertex_pub():
         filters:
         -   OR:
             -   IF_THEN:
-                -   field: name
+                -   property: name
                     cmp_operator: "=="
                     value: Open
-                -   field: value
+                -   property: value
                     cmp_operator: ">"
                     value: 0
             -   IF_THEN:
-                -   field: name
+                -   property: name
                     cmp_operator: "=="
                     value: Close
-                -   field: value
+                -   property: value
                     cmp_operator: ">"
                     value: 0
     """
@@ -41,7 +41,7 @@ def vertex_pub():
 def vertex_helper_b():
     tc = yaml.safe_load(
         """
-            fields:
+            properties:
             -   datetime_review
             -   datetime_announce
     """
@@ -502,7 +502,7 @@ def vc_ticker_filtered():
             -   name
             -   value
             filters:
-            -   field: name
+            -   property: name
                 cmp_operator: "!="
                 value: Volume
     """
@@ -581,7 +581,7 @@ def context_schema():
             edge_config=EdgeConfig(edges=edges),
         ),
         db_profile=DatabaseProfile(
-            vertex_indexes={"person": [Index(fields=["name"])]},
+            vertex_indexes={"person": [Index(properties=["name"])]},
         ),
     )
 

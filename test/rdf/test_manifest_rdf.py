@@ -345,14 +345,14 @@ def test_profile_and_transform_actor_semantic_links_are_emitted() -> None:
     manifest = _load_example_manifest("02-json-self-edges")
     assert manifest.graph_schema is not None
     manifest.graph_schema.db_profile.vertex_indexes = {
-        "Person": [Index(fields=["name"])]
+        "Person": [Index(properties=["name"])]
     }
     manifest.graph_schema.db_profile.edge_specs = [
         EdgePhysicalSpec(
             source="Person",
             target="Person",
             relation="follows",
-            indexes=[Index(fields=["created_at"])],
+            indexes=[Index(properties=["created_at"])],
         )
     ]
 
@@ -614,7 +614,7 @@ def test_semantics_emits_expected_triples() -> None:
         Literal("human"),
         Literal("individual"),
     }
-    speed = URIRef(f"{BASE_URI}schema/core/vertex/person/field/speed")
+    speed = URIRef(f"{BASE_URI}schema/core/vertex/person/property/speed")
     assert (speed, ns.unit, Literal("m/s")) in graph
 
 
@@ -809,7 +809,7 @@ def test_every_field_type_has_an_individual() -> None:
     """
     ontology = load_ontology_graph()
     for member in PropertyType:
-        individual = ns.FIELD_TYPE_INDIVIDUALS.get(member.value)
+        individual = ns.PROPERTY_TYPE_INDIVIDUALS.get(member.value)
         assert individual is not None, member.value
         uri = URIRef(str(individual))
         assert (uri, RDF.type, ns.GF.PropertyType) in ontology, member.value

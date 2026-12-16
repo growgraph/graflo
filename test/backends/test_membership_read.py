@@ -64,7 +64,7 @@ class _Falkor(FalkordbConnection):
 def test_falkordb_reads_a_keys_field_by_membership_under_the_guard():
     guard = FilterExpression(
         kind="leaf",
-        field="access_zones",
+        property="access_zones",
         cmp_operator=ComparisonOperator.ANY_IN,
         value=[[1]],
     )

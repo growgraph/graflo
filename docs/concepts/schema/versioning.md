@@ -69,8 +69,8 @@ preserved, and every sorted field states why its order does not matter.
 | | `Vertex.identity`: a database addresses an endpoint through the first key field |
 | index sets, edge specs | the columns of a compound index |
 | semantic `exact_match` / `synonyms` | identity funnel branches (the first branch that fires wins) |
-| selector and membership sets, weight `fields` | transform arguments, join and projection order, filter operands |
-| identity digest inputs: `hash_identity_properties`, a branch's `fields` and `when_all_present` (the digest hashes a JSON object with sorted keys) | |
+| selector and membership sets, weight `properties` | transform arguments, join and projection order, filter operands |
+| identity digest inputs: `hash_identity_properties`, a branch's `properties` and `when_all_present` (the digest hashes a JSON object with sorted keys) | |
 
 Sorting orders the elements by the UTF-8 bytes of their canonical rendering,
 so it works for mixed element types, needs no tie-break rule, and cannot depend
@@ -199,7 +199,7 @@ reason. Checking out the parent commit is always exact.
 | add and remove: vertices, edges, vertex and edge properties, indexes | `merge_vertices`, `merge_edges` |
 | rename: vertices, relations, resources, properties; `canonicalize` that only renames | `change_property_types`, `canonicalize` that merges |
 | `set_edge_directed`, `retarget_edges`, `add_inverse_edges`, `set_native_inverses`, `set_inverse_emission`; `declare_edge_inverses` and `retract_edge_inverses` | `sanitize`, `project_manifest` |
-| `replace_identity` (with `retire: keep`), secondary identities, `replace_edge_identities` | `add_resource_transforms`, `ensure_extracted_fields`, `merge_manifests` |
+| `replace_identity` (with `retire: keep`), secondary identities, `replace_edge_identities` | `add_resource_transforms`, `ensure_extracted_properties`, `merge_manifests` |
 | add, remove and replace resources; `set_bindings`, `set_db_profile`; grounding, superclasses, superproperties and descriptions | |
 
 Whether an op can be undone depends on the op and on the manifest it met.

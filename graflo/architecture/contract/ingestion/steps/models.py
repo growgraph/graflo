@@ -55,28 +55,34 @@ class VertexExtractionOptionsConfig(ConfigBaseModel):
     # `from` is a Python keyword: the field is `from_doc` in code, `from` in a
     # document, and a dump writes `from` so that it reads back.
     model_config = {**ConfigBaseModel.model_config, "serialize_by_alias": True}
-    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType({"from_doc": "from"})
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {"from_doc": "from", "keep_fields": "keep_properties"}
+    )
 
     from_doc: dict[str, str] | None = PydanticField(
         default=None,
         alias="from",
         description=(
-            "Projection: {vertex_field: doc_field}. A doc_field that is not a key "
-            "of the document is read as a dot path (fields.status.name); a "
-            "missing segment yields None."
+            "Projection: {property: field}. A field that is not a key of the "
+            "document is read as a dot path (fields.status.name); a missing "
+            "segment yields None."
         ),
     )
-    keep_fields: list[str] | None = PydanticField(
-        default=None, description="Optional list of fields to keep"
+    keep_properties: list[str] | None = PydanticField(
+        default=None,
+        description=(
+            "Properties passed through from same-named fields; unset, every "
+            "declared property is."
+        ),
     )
     extraction_scope: Literal["full", "mapped_only"] | None = PydanticField(
         default=None,
         description=(
-            "Field extraction policy. full includes passthrough for remaining "
+            "Property extraction policy. full includes passthrough for remaining "
             "schema properties from the merged observation "
             "(doc + same-location transform buffer); mapped_only limits extraction "
-            "to explicit field mappings declared in from. Unset: mapped_only for a "
-            "step whose from names an identity or lookup-key field and that is not "
+            "to the mappings declared in from. Unset: mapped_only for a "
+            "step whose from names an identity or lookup-key property and that is not "
             "the first non-lookup vertex step of its level, full otherwise."
         ),
     )
@@ -121,8 +127,8 @@ class VertexActorConfig(VertexExtractionOptionsConfig):
     identity_optional: bool = PydanticField(
         default=False,
         description=(
-            "When true a record with no value for the fields this step is keyed "
-            "by (the identity, or the find fields) has no such vertex: the step "
+            "When true a record with no value for the properties this step is keyed "
+            "by (the identity, or the find properties) has no such vertex: the step "
             "emits nothing for it, so neither the vertex nor its edges are "
             "written, and no keyless document is reported. For a source that "
             "omits the key by contract, such as an account whose email is "
@@ -667,7 +673,7 @@ class EdgeEndpointMatchOptionsConfig(ConfigBaseModel):
         description=(
             "Which identity to match the source endpoint on: omitted or 'identity' "
             "for the primary identity (default), a declared secondary identity name, "
-            "an explicit field list equal to a declared secondary identity, or "
+            "an explicit property list equal to a declared secondary identity, or "
             "'secondary' when the vertex declares exactly one. For an endpoint of "
             "several classes, a mapping {class: selector}; unnamed classes match "
             "on their primary identity."
@@ -1049,7 +1055,7 @@ class VertexRouterActorConfig(VertexExtractionOptionsConfig):
     """Configuration for a VertexRouterActor.
 
     Field handling matches :class:`VertexActorConfig`: optional router-level ``from`` /
-    ``from_doc`` (and per-type ``vertex_from_map``), optional ``keep_fields``, and the
+    ``from_doc`` (and per-type ``vertex_from_map``), optional ``keep_properties``, and the
     same merged observation dict is passed to the lazily created :class:`VertexActor`
     (no separate slice / rename layer).
     """

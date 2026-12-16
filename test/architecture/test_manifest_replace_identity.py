@@ -206,7 +206,7 @@ class TestRetirePolicy:
 
         assert out.graph_schema is not None
         indexes = out.graph_schema.db_profile.vertex_indexes.get("party", [])
-        assert any(index.fields == ["legacy_id"] for index in indexes)
+        assert any(index.properties == ["legacy_id"] for index in indexes)
 
     def test_keep_leaves_the_old_fields_as_plain_properties(self):
         out = _replace(
@@ -491,7 +491,7 @@ class TestValidation:
 
 class TestProfileAndRoundTrip:
     def test_index_encoding_the_old_identity_is_dropped(self):
-        manifest = _manifest(vertex_indexes={"party": [{"fields": ["legacy_id"]}]})
+        manifest = _manifest(vertex_indexes={"party": [{"properties": ["legacy_id"]}]})
 
         out = _replace(
             manifest, to={"mode": "natural", "identity": ["party_uid"]}, retire="keep"
@@ -499,7 +499,7 @@ class TestProfileAndRoundTrip:
 
         assert out.graph_schema is not None
         indexes = out.graph_schema.db_profile.vertex_indexes.get("party", [])
-        assert all(index.fields != ["legacy_id"] for index in indexes)
+        assert all(index.properties != ["legacy_id"] for index in indexes)
 
     def test_identity_mode_survives_a_yaml_round_trip(self):
         out = _replace(_manifest(), to={"mode": "hash", "hash_from": ["name"]})

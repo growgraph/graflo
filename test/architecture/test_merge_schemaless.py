@@ -54,7 +54,7 @@ def _typed_manifest(
                 "db_profile": {
                     "db_flavor": db_flavor,
                     "target_namespace": target_namespace,
-                    "vertex_indexes": {vertex: [{"fields": ["label"]}]},
+                    "vertex_indexes": {vertex: [{"properties": ["label"]}]},
                 },
             }
         }

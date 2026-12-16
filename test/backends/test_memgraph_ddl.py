@@ -167,8 +167,8 @@ def test_an_edge_index_memgraph_cannot_build_is_skipped(monkeypatch, caplog) -> 
                         "target": "person",
                         "relation": "KNOWS",
                         "indexes": [
-                            {"fields": ["since"]},
-                            {"fields": ["since", "role"]},
+                            {"properties": ["since"]},
+                            {"properties": ["since", "role"]},
                         ],
                     }
                 ],

@@ -90,7 +90,7 @@ class Schema(ConfigBaseModel):
         """
         return resolve_namespace(self, db_flavor, override)
 
-    def reserved_fields(self) -> frozenset[str]:
+    def reserved_properties(self) -> frozenset[str]:
         """Names of every reserved property, on any vertex or edge type."""
         core = self.core_schema
         return frozenset(

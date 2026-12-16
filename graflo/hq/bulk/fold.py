@@ -14,7 +14,7 @@ The rules are the upsert's, applied once to the whole load:
 
 Rows whose key occurs once pass through; only repeated keys are exploded into
 one row per field and reduced. Edges whose endpoint is not a folded vertex are
-rejected with their reason, as are edges owned through an ``owner_field`` whose
+rejected with their reason, as are edges owned through an ``owner_property`` whose
 owner is not a folded vertex. DuckDB spills to the staging directory under the
 memory limit it is given.
 
@@ -258,14 +258,22 @@ def _fold_edges(
     source_type, target_type, _ = run.edge_id
     src = key_tables.get(source_type)
     tgt = key_tables.get(target_type)
-    own = key_tables.get(run.owner) if run.owner_side == "field" and run.owner else None
+    own = (
+        key_tables.get(run.owner)
+        if run.owner_side == "property" and run.owner
+        else None
+    )
     src_join = f"LEFT JOIN {src} s ON s.key = f.skey" if src else ""
     tgt_join = f"LEFT JOIN {tgt} t ON t.key = f.tkey" if tgt else ""
     own_join = f"LEFT JOIN {own} o ON o.key = f.okey" if own else ""
     src_found = "s.key IS NOT NULL" if src else "false"
     tgt_found = "t.key IS NOT NULL" if tgt else "false"
     own_found = (
-        "o.key IS NOT NULL" if own else "false" if run.owner_side == "field" else "true"
+        "o.key IS NOT NULL"
+        if own
+        else "false"
+        if run.owner_side == "property"
+        else "true"
     )
     dense = (
         ", s.dense AS sdense, t.dense AS tdense" if dense_ids and src and tgt else ""

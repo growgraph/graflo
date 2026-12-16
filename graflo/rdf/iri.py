@@ -9,9 +9,9 @@ be replaced by a schema-level IRI policy without a deprecation:
 - base: the caller's ``base_iri``, else ``metadata.base_iri``, else
   ``urn:graflo:<schema name>:``;
 - vertex: ``semantics.iri``, else ``{base}{name}``;
-- field: ``semantics.iri``, else ``{base}{Vertex}_{field}`` -- always qualified
-  by its vertex, so a field's IRI does not change when another vertex gains a
-  field of the same name;
+- property: ``semantics.iri``, else ``{base}{Vertex}_{property}`` -- always qualified
+  by its vertex, so a property's IRI does not change when another vertex gains a
+  property of the same name;
 - edge: ``semantics.iri``, else ``{base}{relation}`` when one (source, target)
   pair uses the relation, else ``{base}{source}_{relation}_{target}``, a
   subproperty of the domain-less ``{base}{relation}``; a relation-less edge is
@@ -73,10 +73,10 @@ class _Minter:
     def vertex_by_name(self, name: str) -> str:
         return self.vertex(self._vertices[name])
 
-    def vertex_property(self, owner: str, field: Property) -> str:
-        if field.semantics is not None and field.semantics.iri is not None:
-            return field.semantics.iri
-        return f"{self.base}{owner}_{field.name}"
+    def vertex_property(self, owner: str, prop: Property) -> str:
+        if prop.semantics is not None and prop.semantics.iri is not None:
+            return prop.semantics.iri
+        return f"{self.base}{owner}_{prop.name}"
 
     def relation(self, name: str) -> str:
         """The relation's own IRI: the edge's, or the parent of a shared one."""

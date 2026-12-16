@@ -380,7 +380,12 @@ def materialize_physical_schema(schema: Schema) -> Schema:
     payload["vertex_property_names"] = {}
     payload["vertex_indexes"] = {
         vertex_name: [
-            {**idx, "fields": _renamed_fields(idx["fields"], vertex_maps[vertex_name])}
+            {
+                **idx,
+                "properties": _renamed_fields(
+                    idx["properties"], vertex_maps[vertex_name]
+                ),
+            }
             for idx in indexes
         ]
         if vertex_name in vertex_maps
@@ -392,7 +397,7 @@ def materialize_physical_schema(schema: Schema) -> Schema:
         spec["property_names"] = {}
         if names:
             spec["indexes"] = [
-                {**idx, "fields": _renamed_fields(idx["fields"], names)}
+                {**idx, "properties": _renamed_fields(idx["properties"], names)}
                 for idx in spec["indexes"]
             ]
     dpv = payload.get("default_property_values")

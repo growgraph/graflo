@@ -84,8 +84,8 @@ def test_the_view_holds_the_index_its_flavor_compiles() -> None:
 
     [on_arango] = arango.edge_secondary_indexes(EDGE_ID)
     [on_neo4j] = neo4j.edge_secondary_indexes(EDGE_ID)
-    assert (on_arango.fields, on_arango.unique) == (["_from", "_to", "role"], True)
-    assert (on_neo4j.fields, on_neo4j.unique) == (["role"], False)
+    assert (on_arango.properties, on_arango.unique) == (["_from", "_to", "role"], True)
+    assert (on_neo4j.properties, on_neo4j.unique) == (["role"], False)
 
 
 class _Recorder:
@@ -95,7 +95,7 @@ class _Recorder:
         self.added: list[tuple[str, list[str]]] = []
 
     def _add_index(self, label: str, index: Any, **_: Any) -> None:
-        self.added.append((label, list(index.fields)))
+        self.added.append((label, list(index.properties)))
 
 
 @pytest.mark.parametrize(
@@ -127,7 +127,7 @@ def test_the_neo4j_bundle_creates_the_edge_identity_index() -> None:
     schema = _schema(DBType.NEO4J)
 
     edge_rules = [
-        (label, index.fields)
+        (label, index.properties)
         for label, index, on_nodes, _ in index_rules(schema)
         if not on_nodes
     ]

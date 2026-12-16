@@ -238,8 +238,8 @@
             "target": "required"
         },
         "EdgeIndexEntry": {
-            "fields": [],
             "indexes": [],
+            "properties": [],
             "purpose": null,
             "relation": null,
             "source": "required",
@@ -292,13 +292,13 @@
         },
         "EdgePropertyDescriptionTarget": {
             "description": null,
-            "field": "required",
+            "property": "required",
             "relation": null,
             "source": "required",
             "target": "required"
         },
         "EdgePropertyRemovals": {
-            "fields": "required",
+            "properties": "required",
             "relation": null,
             "source": "required",
             "target": "required"
@@ -310,14 +310,14 @@
             "target": "required"
         },
         "EdgePropertySemanticsTarget": {
-            "field": "required",
+            "property": "required",
             "relation": null,
             "semantics": null,
             "source": "required",
             "target": "required"
         },
         "EdgePropertyTypes": {
-            "fields": "required",
+            "properties": "required",
             "relation": null,
             "source": "required",
             "target": "required"
@@ -350,14 +350,14 @@
             "subproperty_of": [],
             "target": "required"
         },
-        "EnsureExtractedFields": {
-            "at": [],
-            "fields": "required",
-            "vertex": "required"
-        },
-        "EnsureExtractedFieldsOp": {
+        "EnsureExtractedPropertiesOp": {
             "additions": "required",
-            "op": "ensure_extracted_fields"
+            "op": "ensure_extracted_properties"
+        },
+        "ExtractedProperties": {
+            "at": [],
+            "properties": "required",
+            "vertex": "required"
         },
         "FileConnector": {
             "file_type": null,
@@ -373,9 +373,9 @@
         "FilterExpression": {
             "cmp_operator": null,
             "deps": [],
-            "field": null,
             "kind": "required",
             "operator": null,
+            "property": null,
             "unary_op": null,
             "value": []
         },
@@ -423,8 +423,8 @@
         "Index": {
             "deduplicate": true,
             "exclude_edge_endpoints": false,
-            "fields": [],
             "name": null,
+            "properties": [],
             "sparse": false,
             "type": "persistent",
             "unique": false
@@ -562,7 +562,7 @@
         },
         "PropertyDescriptionTarget": {
             "description": null,
-            "field": "required",
+            "property": "required",
             "vertex": "required"
         },
         "PropertyEquivalence": {
@@ -590,7 +590,7 @@
             "unit": null
         },
         "PropertySemanticsTarget": {
-            "field": "required",
+            "property": "required",
             "semantics": null,
             "vertex": "required"
         },
@@ -847,7 +847,7 @@
             "iri": null
         },
         "SyncEdge": {
-            "owner_field": null,
+            "owner_property": null,
             "relation": null,
             "source": "required",
             "target": "required"
@@ -914,7 +914,7 @@
             "find": null,
             "from": null,
             "identity_optional": false,
-            "keep_fields": null,
+            "keep_properties": null,
             "lookup_only": false,
             "role": null,
             "type": "vertex",
@@ -943,7 +943,7 @@
             "extraction_scope": null,
             "find": null,
             "from": null,
-            "keep_fields": null,
+            "keep_properties": null,
             "lookup_only": false,
             "role": null,
             "type": "vertex_router",
@@ -960,11 +960,11 @@
             "template": null
         },
         "Weight": {
-            "fields": [],
             "filter": {},
             "keep_vertex_name": true,
             "map": {},
-            "name": null
+            "name": null,
+            "properties": []
         }
     }
 }

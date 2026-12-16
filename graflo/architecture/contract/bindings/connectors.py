@@ -16,7 +16,9 @@ import suthing
 from pydantic import (
     ConfigDict,
     Field,
+    SerializerFunctionWrapHandler,
     ValidationError,
+    field_serializer,
     field_validator,
     model_validator,
 )
@@ -451,7 +453,10 @@ class TableConnector(ResourceConnector):
     time_filter: ColumnTimeFilter | None = None
     filters: list[Any] = Field(
         default_factory=list,
-        description="Pushdown FilterExpression filters (rendered to SQL WHERE).",
+        description=(
+            "Pushdown filters over the table's rows, rendered to SQL WHERE; a "
+            "leaf names a column as its `field`."
+        ),
     )
     joins: list[JoinClause] = Field(
         default_factory=list,
@@ -473,7 +478,7 @@ class TableConnector(ResourceConnector):
     @field_validator("filters", mode="before")
     @classmethod
     def _coerce_filters(cls, v: Any) -> list[Any]:
-        from graflo.filter.onto import parse_filter_expression
+        from graflo.filter.onto import parse_record_filter
 
         if v is None:
             raise ValueError("filters is an array: write [] or leave it out, not null")
@@ -482,10 +487,16 @@ class TableConnector(ResourceConnector):
         result: list[Any] = []
         for i, item in enumerate(v):
             try:
-                result.append(parse_filter_expression(item))
+                result.append(parse_record_filter(item))
             except (ValueError, ValidationError) as e:
                 raise ValueError(f"filters[{i}]: {e}") from e
         return result
+
+    @field_serializer("filters", mode="wrap")
+    def _dump_filters(self, value: Any, handler: SerializerFunctionWrapHandler) -> Any:
+        from graflo.filter.onto import record_filter_payload
+
+        return record_filter_payload(handler(value))
 
     @field_validator("view", mode="before")
     @classmethod
@@ -770,9 +781,9 @@ class TableConnector(ResourceConnector):
         if base_alias is None:
             return qualified
         if qualified.get("kind") == "leaf":
-            field = qualified.get("field")
-            if isinstance(field, str) and "." not in field:
-                qualified["field"] = f"{base_alias}.{field}"
+            name = qualified.get("property")
+            if isinstance(name, str) and "." not in name:
+                qualified["property"] = f"{base_alias}.{name}"
             return qualified
         deps = qualified.get("deps")
         if isinstance(deps, list):

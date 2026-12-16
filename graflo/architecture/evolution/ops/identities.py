@@ -28,7 +28,7 @@ class NaturalIdentityTarget(ConfigBaseModel):
 
 
 class HashIdentityTarget(ConfigBaseModel):
-    """Target a hash identity: a deterministic synthetic ``id`` digested from fields."""
+    """Target a hash identity: a deterministic synthetic ``id`` digested from properties."""
 
     mode: Literal["hash"] = "hash"
     hash_from: list[str] = PydanticField(
@@ -102,7 +102,7 @@ class IdentityReplacement(ConfigBaseModel):
         description=(
             "What happens to the old identity property-set. ``demote`` turns it into a "
             "secondary identity (lookup index follows automatically), ``keep`` leaves "
-            "the fields as plain properties, ``drop`` removes them. Demotion is "
+            "them as plain properties, ``drop`` removes them. Demotion is "
             "downgraded to ``keep`` when the old identity was synthetic (hash / "
             "assigned / blank) or already equals the new one."
         ),
@@ -140,9 +140,9 @@ class IdentityReplacement(ConfigBaseModel):
 class ReplaceIdentityOp(ConfigBaseModel):
     """Replace the identity policy of one or more vertices.
 
-    Covers both a change of identity *fields* and a change of identity *mode*
+    Covers both a change of identity *properties* and a change of identity *mode*
     (``natural`` / ``hash`` / ``assigned`` / ``blank``), because the cascade is the
-    same in either case: the field-set that upserts changes, and everything that
+    same in either case: the property set that upserts changes, and everything that
     referenced the old one must be repointed or retired.
 
     Not covered: ``blank`` vertices cannot retire by demotion (they cannot declare
@@ -177,7 +177,7 @@ class AddSecondaryIdentitiesOp(ConfigBaseModel):
         ...,
         description=(
             "Per-vertex secondary identities to declare: "
-            "``{vertex_name: [{name, fields}, ...]}``. A bare field list is accepted "
+            "``{vertex_name: [{name, properties}, ...]}``. A bare property list is accepted "
             "for each entry and auto-named."
         ),
         min_length=1,
@@ -187,7 +187,7 @@ class AddSecondaryIdentitiesOp(ConfigBaseModel):
 class RemoveSecondaryIdentitiesOp(ConfigBaseModel):
     """Withdraw alternate lookup keys, dropping their derived indexes.
 
-    Rejected when a surviving edge step still selects the removed field-set — that
+    Rejected when a surviving edge step still selects the removed property set — that
     step would have no way to resolve its endpoint.
     """
 
@@ -196,7 +196,7 @@ class RemoveSecondaryIdentitiesOp(ConfigBaseModel):
         ...,
         description=(
             "Per-vertex secondary identities to withdraw, addressed by name or by "
-            "field list: ``{vertex_name: [name | [field, ...], ...]}``."
+            "property list: ``{vertex_name: [name | [property, ...], ...]}``."
         ),
         min_length=1,
     )
@@ -214,7 +214,7 @@ class EdgeIdentitiesEntry(ConfigBaseModel):
     identities: list[list[str]] = PydanticField(
         ...,
         description=(
-            "Replacement uniqueness keys. Each key lists fields that, together with "
+            "Replacement uniqueness keys. Each key lists properties that, together with "
             "the resolved endpoints, must be unique; the ``source`` / ``target`` "
             "tokens stand for the endpoints themselves. An empty list clears them."
         ),

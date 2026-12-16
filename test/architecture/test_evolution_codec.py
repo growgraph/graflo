@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from graflo.architecture.base import LIFT_RENAMED
 from graflo.architecture.evolution import ops as ops_module
 from graflo.architecture.evolution.codec import (
     RevisionOp,
@@ -25,6 +26,8 @@ from graflo.architecture.evolution.codec import (
     ops_to_yaml_str,
 )
 from graflo.architecture.evolution.commit import Commit
+from graflo.architecture.evolution.history import FileCommitStore
+from graflo.architecture.evolution.merge3 import MergeRecipe
 from graflo.architecture.evolution.ops import (
     CanonicalizeOp,
     ManifestOp,
@@ -52,19 +55,19 @@ OP_PAYLOADS: dict[str, dict] = {
         "edges": [{"source": "party", "target": "order", "identities": [["ref"]]}]
     },
     "change_property_types": {"vertices": {"party": {"amount": {"type": "FLOAT"}}}},
-    "add_vertex_indexes": {"indexes": {"party": [{"fields": ["email"]}]}},
+    "add_vertex_indexes": {"indexes": {"party": [{"properties": ["email"]}]}},
     "remove_vertex_indexes": {"indexes": {"party": [["email"]]}},
     "add_edge_indexes": {
         "edges": [
             {
                 "source": "party",
                 "target": "order",
-                "indexes": [{"fields": ["ref"]}],
+                "indexes": [{"properties": ["ref"]}],
             }
         ]
     },
     "remove_edge_indexes": {
-        "edges": [{"source": "party", "target": "order", "fields": [["ref"]]}]
+        "edges": [{"source": "party", "target": "order", "properties": [["ref"]]}]
     },
     "set_edge_directed": {
         "edges": [{"source": "party", "target": "order"}],
@@ -105,18 +108,18 @@ OP_PAYLOADS: dict[str, dict] = {
         "targets": [
             {
                 "vertex": "party",
-                "field": "mail",
+                "property": "mail",
                 "semantics": {"iri": "https://schema.org/email"},
             }
         ],
     },
     "set_property_descriptions": {
         "targets": [
-            {"vertex": "party", "field": "mail", "description": "Where to write."},
+            {"vertex": "party", "property": "mail", "description": "Where to write."},
             {
                 "source": "party",
                 "target": "order",
-                "field": "since",
+                "property": "since",
                 "description": None,
             },
         ],
@@ -157,8 +160,10 @@ OP_PAYLOADS: dict[str, dict] = {
         },
         "at": {"crm": [1]},
     },
-    "ensure_extracted_fields": {
-        "additions": {"crm": [{"vertex": "party", "fields": ["own_ref"], "at": [1]}]}
+    "ensure_extracted_properties": {
+        "additions": {
+            "crm": [{"vertex": "party", "properties": ["own_ref"], "at": [1]}]
+        }
     },
     "add_resources": {
         "resources": [{"name": "crm", "pipeline": [{"vertex": "party"}]}]
@@ -206,8 +211,8 @@ SCHEMA_ONLY_FIXTURE: dict = {
             },
         },
         "db_profile": {
-            "vertex_indexes": {"party": [{"fields": ["amount"]}]},
-            "edge_specs": [{**_PURCHASES, "indexes": [{"fields": ["ref"]}]}],
+            "vertex_indexes": {"party": [{"properties": ["amount"]}]},
+            "edge_specs": [{**_PURCHASES, "indexes": [{"properties": ["ref"]}]}],
         },
     },
     "ingestion_model": {
@@ -226,7 +231,9 @@ SCHEMA_ONLY_FIXTURE: dict = {
 
 #: One applicable payload per op that ``INGESTION_REWRITING_OPS`` leaves out.
 SCHEMA_ONLY_PAYLOADS: dict[str, dict] = {
-    "add_edge_indexes": {"edges": [{**_PURCHASES, "indexes": [{"fields": ["note"]}]}]},
+    "add_edge_indexes": {
+        "edges": [{**_PURCHASES, "indexes": [{"properties": ["note"]}]}]
+    },
     "add_edge_properties": {"additions": {"purchases": ["memo"]}},
     "add_edges": {
         "edges": [{"source": "party", "target": "invoice", "relation": "pays"}]
@@ -234,14 +241,14 @@ SCHEMA_ONLY_PAYLOADS: dict[str, dict] = {
     "add_secondary_identities": {
         "additions": {"party": [{"name": "by_amount", "properties": ["amount"]}]}
     },
-    "add_vertex_indexes": {"indexes": {"party": [{"fields": ["email", "amount"]}]}},
+    "add_vertex_indexes": {"indexes": {"party": [{"properties": ["email", "amount"]}]}},
     "add_vertex_properties": {"additions": {"party": ["nickname"]}},
     "add_vertices": {
         "vertices": [{"name": "audit", "properties": ["aid"], "identity": ["aid"]}]
     },
     "change_property_types": {"vertices": {"party": {"amount": {"type": "FLOAT"}}}},
     "declare_edge_inverses": {"inverses": {"purchases": "purchased_by"}},
-    "remove_edge_indexes": {"edges": [{**_PURCHASES, "fields": [["ref"]]}]},
+    "remove_edge_indexes": {"edges": [{**_PURCHASES, "properties": [["ref"]]}]},
     "remove_secondary_identities": {"removals": {"party": ["by_email"]}},
     "remove_vertex_indexes": {"indexes": {"party": [["amount"]]}},
     "retract_edge_inverses": {"relations": ["billed"]},
@@ -259,14 +266,14 @@ SCHEMA_ONLY_PAYLOADS: dict[str, dict] = {
         "targets": [
             {
                 "vertex": "party",
-                "field": "email",
+                "property": "email",
                 "semantics": {"iri": "https://schema.org/email"},
             }
         ]
     },
     "set_property_descriptions": {
         "targets": [
-            {"vertex": "party", "field": "email", "description": "Where to write."}
+            {"vertex": "party", "property": "email", "description": "Where to write."}
         ]
     },
     "set_vertex_semantics": {
@@ -298,12 +305,12 @@ def _all_ops() -> list:
 
 
 #: Field names that changed to say what they hold; the old spelling still parses.
-LEGACY_FIELD_NAMES: list[tuple[str, str, str, Any]] = [
+LEGACY_PROPERTY_NAMES: list[tuple[str, str, str, Any]] = [
     ("rename_vertices", "vertices", "renames", {"a": "b"}),
     ("rename_relations", "relations", "renames", {"a": "b"}),
 ]
 
-RETIRED_FIELD_NAMES: list[tuple[str, str, str, Any]] = [
+RETIRED_PROPERTY_NAMES: list[tuple[str, str, str, Any]] = [
     ("rename_resources", "resources", "renames", {"a": "b"}),
     (
         "replace_identity",
@@ -315,7 +322,7 @@ RETIRED_FIELD_NAMES: list[tuple[str, str, str, Any]] = [
 
 
 class TestLegacyFieldNames:
-    @pytest.mark.parametrize(("op", "old", "new", "value"), LEGACY_FIELD_NAMES)
+    @pytest.mark.parametrize(("op", "old", "new", "value"), LEGACY_PROPERTY_NAMES)
     def test_the_old_key_parses_and_the_new_key_serializes(
         self, op: str, old: str, new: str, value: Any
     ) -> None:
@@ -325,7 +332,7 @@ class TestLegacyFieldNames:
         assert new in ops_to_dicts([legacy])[0]
         assert old not in ops_to_dicts([legacy])[0]
 
-    @pytest.mark.parametrize(("op", "old", "new", "value"), RETIRED_FIELD_NAMES)
+    @pytest.mark.parametrize(("op", "old", "new", "value"), RETIRED_PROPERTY_NAMES)
     def test_a_retired_key_is_refused_with_its_current_name(
         self, op: str, old: str, new: str, value: Any
     ) -> None:
@@ -337,6 +344,155 @@ class TestLegacyFieldNames:
             MergeManifestsOp.model_validate(
                 {"vertices": [{"left": "A", "right": "B", "into": "A"}]}
             )
+
+
+#: Members that held a vertex or edge property under a ``field`` name: the
+#: recorded op, the current one, and the refusal a strict read gives.
+RENAMED_TO_PROPERTY: list[tuple[dict[str, Any], dict[str, Any], str]] = [
+    (
+        {"op": "add_vertex_indexes", "indexes": {"party": [{"fields": ["email"]}]}},
+        {"op": "add_vertex_indexes", "indexes": {"party": [{"properties": ["email"]}]}},
+        "`fields` is written `properties`",
+    ),
+    (
+        {
+            "op": "remove_edge_indexes",
+            "edges": [{"source": "party", "target": "order", "fields": [["ref"]]}],
+        },
+        {
+            "op": "remove_edge_indexes",
+            "edges": [{"source": "party", "target": "order", "properties": [["ref"]]}],
+        },
+        "`fields` is written `properties`",
+    ),
+    (
+        {
+            "op": "remove_edge_properties",
+            "per_edge": [{"source": "party", "target": "order", "fields": ["since"]}],
+        },
+        {
+            "op": "remove_edge_properties",
+            "per_edge": [
+                {"source": "party", "target": "order", "properties": ["since"]}
+            ],
+        },
+        "`fields` is written `properties`",
+    ),
+    (
+        {
+            "op": "set_property_descriptions",
+            "targets": [{"vertex": "party", "field": "mail", "description": "d"}],
+        },
+        {
+            "op": "set_property_descriptions",
+            "targets": [{"vertex": "party", "property": "mail", "description": "d"}],
+        },
+        "`field` is written `property`",
+    ),
+    (
+        {
+            "op": "ensure_extracted_fields",
+            "additions": {"crm": [{"vertex": "party", "fields": ["ref"], "at": [1]}]},
+        },
+        {
+            "op": "ensure_extracted_properties",
+            "additions": {
+                "crm": [{"vertex": "party", "properties": ["ref"], "at": [1]}]
+            },
+        },
+        "op `ensure_extracted_fields` is written `ensure_extracted_properties`",
+    ),
+]
+
+
+class TestPropertyRename:
+    """A name that held a property is refused under its old spelling, and a
+    rehash reads it as the new one."""
+
+    @pytest.mark.parametrize(("recorded", "current", "refusal"), RENAMED_TO_PROPERTY)
+    def test_a_retired_name_is_refused_with_its_current_one(
+        self, recorded: dict[str, Any], current: dict[str, Any], refusal: str
+    ) -> None:
+        with pytest.raises(ValueError, match=refusal):
+            ops_from_dicts([recorded])
+
+    @pytest.mark.parametrize(("recorded", "current", "refusal"), RENAMED_TO_PROPERTY)
+    def test_a_rehash_reads_a_retired_name_as_its_current_one(
+        self, recorded: dict[str, Any], current: dict[str, Any], refusal: str
+    ) -> None:
+        lifted = ops_from_dicts([recorded], {LIFT_RENAMED: True})
+        assert lifted == ops_from_dicts([current])
+        assert ops_to_dicts(lifted) == ops_to_dicts(ops_from_dicts([current]))
+
+    def test_both_spellings_at_once_are_refused_even_by_a_rehash(self) -> None:
+        both = {
+            "op": "add_vertex_indexes",
+            "indexes": {"party": [{"fields": ["a"], "properties": ["a"]}]},
+        }
+        with pytest.raises(ValueError, match="both written"):
+            ops_from_dicts([both], {LIFT_RENAMED: True})
+
+    def test_a_merge_recipe_is_lifted_and_rehashed(self) -> None:
+        recorded_recipe = {
+            "left": "l" * 12,
+            "right": "r" * 12,
+            "base": "b" * 12,
+            "resolutions": [
+                {
+                    "slot": ["vertex", "party", "field", "mail"],
+                    "ops": [RENAMED_TO_PROPERTY[3][0]],
+                },
+                {"slot": ["vertex", "party", "field-names"], "ops": []},
+                {"slot": ["edge", "party", "order", "field"], "ops": []},
+            ],
+        }
+        commit = {
+            "ops": [],
+            "recipe": {"kind": "merge3", "hash": "h" * 12, "payload": recorded_recipe},
+        }
+        lifted = lift_recorded_commit(commit)["recipe"]
+        recipe = MergeRecipe.model_validate(lifted["payload"])
+        assert [r.slot for r in recipe.resolutions] == [
+            ["vertex", "party", "property", "mail"],
+            ["vertex", "party", "property-names"],
+            ["edge", "party", "order", "property"],
+        ]
+        assert ops_to_dicts(recipe.resolutions[0].ops) == [RENAMED_TO_PROPERTY[3][1]]
+        assert lifted["hash"] == recipe.content_hash()
+
+    def test_a_current_payload_is_left_as_it_is(self) -> None:
+        recipe = MergeRecipe(left="l" * 12, right="r" * 12)
+        commit = {
+            "ops": [],
+            "recipe": {
+                "kind": "merge3",
+                "hash": recipe.content_hash(),
+                "payload": recipe.to_dict(),
+            },
+        }
+        assert lift_recorded_commit(commit) == commit
+
+    def test_a_store_written_with_retired_names_loads_only_through_a_rehash(
+        self, tmp_path: Any
+    ) -> None:
+        import yaml
+
+        recorded = {
+            "id": "c" * 12,
+            "parents": [],
+            "tree": "t" * 12,
+            "ops": [RENAMED_TO_PROPERTY[0][0], RENAMED_TO_PROPERTY[4][0]],
+        }
+        (tmp_path / f"0000_{'c' * 12}_x.yaml").write_text(yaml.safe_dump(recorded))
+        store = FileCommitStore(tmp_path)
+        with pytest.raises(ValueError, match="graflo rehash"):
+            store.load()
+        history, translated = store.load_recorded()
+        assert translated == 1
+        (commit,) = history.commits
+        assert ops_to_dicts(list(commit.ops)) == ops_to_dicts(
+            ops_from_dicts([RENAMED_TO_PROPERTY[0][1], RENAMED_TO_PROPERTY[4][1]])
+        )
 
 
 class TestParseTimeValidation:
@@ -407,20 +563,20 @@ class TestParseTimeValidation:
                 {
                     "op": "add_edge_indexes",
                     "edges": [
-                        {**spec, "indexes": [{"fields": ["a"]}]},
-                        {**spec, "indexes": [{"fields": ["b"]}]},
+                        {**spec, "indexes": [{"properties": ["a"]}]},
+                        {**spec, "indexes": [{"properties": ["b"]}]},
                     ],
                 }
             )
         with pytest.raises(ValidationError, match="list no `indexes`"):
             op_from_dict(
-                {"op": "add_edge_indexes", "edges": [{**spec, "fields": [["a"]]}]}
+                {"op": "add_edge_indexes", "edges": [{**spec, "properties": [["a"]]}]}
             )
-        with pytest.raises(ValidationError, match="list no `fields`"):
+        with pytest.raises(ValidationError, match="list no `properties`"):
             op_from_dict(
                 {
                     "op": "remove_edge_indexes",
-                    "edges": [{**spec, "indexes": [{"fields": ["a"]}]}],
+                    "edges": [{**spec, "indexes": [{"properties": ["a"]}]}],
                 }
             )
 

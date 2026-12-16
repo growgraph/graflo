@@ -8,7 +8,13 @@ from types import MappingProxyType
 from typing import Any, ClassVar, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, SerializationInfo, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    SerializationInfo,
+    ValidationInfo,
+    model_validator,
+)
 from suthing import yaml_dumper, yaml_loader
 
 #: Serialization context key: a model dumped with ``context={NORMAL_FORM: True}``
@@ -17,10 +23,46 @@ from suthing import yaml_dumper, yaml_loader
 NORMAL_FORM = "normal_form"
 
 
+#: Validation context key: under ``context={LIFT_RENAMED: True}`` a retired name
+#: (:attr:`ConfigBaseModel.RENAMED`, a retired op kind) is read as its current
+#: one instead of refused. Only a rehash of a stored history validates so.
+LIFT_RENAMED = "lift_renamed"
+
+
 def dumps_normal_form(info: SerializationInfo) -> bool:
     """Whether a serializer runs under the :data:`NORMAL_FORM` context."""
     context = info.context
     return isinstance(context, dict) and bool(context.get(NORMAL_FORM))
+
+
+def lifts_renamed(info: ValidationInfo) -> bool:
+    """Whether a validator runs under the :data:`LIFT_RENAMED` context."""
+    context = info.context
+    return isinstance(context, dict) and bool(context.get(LIFT_RENAMED))
+
+
+def read_renamed(
+    data: Mapping[str, Any], renamed: Mapping[str, str], *, lift: bool
+) -> Mapping[str, Any]:
+    """*data* with no retired key: refused, or under *lift* read as the current one.
+
+    Raises:
+        ValueError: naming each retired key and its current name; when lifting,
+            only for a key written under both names.
+    """
+    present = sorted(key for key in renamed if key in data)
+    if not present:
+        return data
+    if not lift:
+        raise ValueError(
+            "; ".join(f"`{key}` is written `{renamed[key]}`" for key in present)
+        )
+    both = [key for key in present if renamed[key] in data]
+    if both:
+        raise ValueError(
+            "; ".join(f"`{key}` and `{renamed[key]}` are both written" for key in both)
+        )
+    return {renamed.get(key, key): value for key, value in data.items()}
 
 
 class ConfigBaseModel(BaseModel):
@@ -45,20 +87,15 @@ class ConfigBaseModel(BaseModel):
     )
 
     #: Member names a document no longer uses, ``old -> current``: reading one is
-    #: refused with the current name, never rewritten to it.
+    #: refused with the current name; only a rehash (:data:`LIFT_RENAMED`) reads
+    #: it as the current one.
     RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType({})
 
     @model_validator(mode="before")
     @classmethod
-    def _refuse_renamed(cls, data: Any) -> Any:
+    def _refuse_renamed(cls, data: Any, info: ValidationInfo) -> Any:
         if cls.RENAMED and isinstance(data, Mapping):
-            present = sorted(key for key in cls.RENAMED if key in data)
-            if present:
-                raise ValueError(
-                    "; ".join(
-                        f"`{key}` is written `{cls.RENAMED[key]}`" for key in present
-                    )
-                )
+            return read_renamed(data, cls.RENAMED, lift=lifts_renamed(info))
         return data
 
     @classmethod

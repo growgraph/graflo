@@ -55,7 +55,7 @@ def compile_secondary_identity_indexes(
             if not entry.properties:
                 continue
             db_profile.add_vertex_index(
-                vertex.name, Index(fields=list(entry.properties), unique=False)
+                vertex.name, Index(properties=list(entry.properties), unique=False)
             )
 
 
@@ -93,7 +93,7 @@ def edge_identity_index(identity_key: Sequence[str], db_flavor: DBType) -> Index
         return None
     if db_flavor == DBType.ARANGO:
         rest = [f for f in fields if f not in ("_from", "_to")]
-        return Index(fields=["_from", "_to", *rest], unique=True)
+        return Index(properties=["_from", "_to", *rest], unique=True)
     unique = db_flavor not in (
         DBType.NEO4J,
         DBType.FALKORDB,
@@ -101,7 +101,7 @@ def edge_identity_index(identity_key: Sequence[str], db_flavor: DBType) -> Index
         DBType.NEBULA,
         DBType.GRAFEO,
     )
-    return Index(fields=fields, unique=unique)
+    return Index(properties=fields, unique=unique)
 
 
 @runtime_checkable
@@ -224,7 +224,7 @@ class VertexConfigDBAware:
 
     def index(self, vertex_name: str) -> Index:
         """Get primary index for a vertex (DB layer needs Index for collection setup)."""
-        return Index(fields=self.identity_properties(vertex_name), unique=True)
+        return Index(properties=self.identity_properties(vertex_name), unique=True)
 
     def identity_properties(self, vertex_name: str) -> list[str]:
         identity = self.logical.identity_properties(vertex_name)

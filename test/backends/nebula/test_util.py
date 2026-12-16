@@ -132,14 +132,14 @@ def test_render_filters_ngql_none():
 
 def test_render_filters_ngql_dict():
     result = render_filters_ngql(
-        {"field": "age", "cmp_operator": ">=", "value": 18}, "v.Person"
+        {"property": "age", "cmp_operator": ">=", "value": 18}, "v.Person"
     )
     assert "v.Person.age >= 18" in result
 
 
 def test_render_filters_ngql_filter_expression():
     fe = FilterExpression.from_dict(
-        {"field": "name", "cmp_operator": "==", "value": "Alice"}
+        {"property": "name", "cmp_operator": "==", "value": "Alice"}
     )
     result = render_filters_ngql(fe, "v.Tag")
     assert 'v.Tag.name == "Alice"' in result
@@ -154,7 +154,7 @@ def test_render_filters_cypher_none():
 
 def test_render_filters_cypher_dict():
     result = render_filters_cypher(
-        {"field": "age", "cmp_operator": ">=", "value": 18}, "v"
+        {"property": "age", "cmp_operator": ">=", "value": 18}, "v"
     )
     assert "age" in result
     assert "18" in result
@@ -164,21 +164,23 @@ def test_render_filters_cypher_dict():
 
 
 def test_filter_ngql_equality():
-    fe = FilterExpression.from_dict({"field": "age", "cmp_operator": "==", "value": 30})
+    fe = FilterExpression.from_dict(
+        {"property": "age", "cmp_operator": "==", "value": 30}
+    )
     result = fe(doc_name="v.Person", kind=ExpressionFlavor.NGQL)
     assert result == "v.Person.age == 30"
 
 
 def test_filter_ngql_string_value():
     fe = FilterExpression.from_dict(
-        {"field": "name", "cmp_operator": "==", "value": "Alice"}
+        {"property": "name", "cmp_operator": "==", "value": "Alice"}
     )
     result = fe(doc_name="v.Tag", kind=ExpressionFlavor.NGQL)
     assert result == 'v.Tag.name == "Alice"'
 
 
 def test_filter_ngql_is_empty():
-    fe = FilterExpression.from_dict({"field": "name", "cmp_operator": "IS_NULL"})
+    fe = FilterExpression.from_dict({"property": "name", "cmp_operator": "IS_NULL"})
     result = fe(doc_name="v.Tag", kind=ExpressionFlavor.NGQL)
     assert isinstance(result, str)
     assert "IS EMPTY" in result
@@ -188,8 +190,8 @@ def test_filter_ngql_composite_and():
     fe = FilterExpression.from_dict(
         {
             "AND": [
-                {"field": "age", "cmp_operator": ">", "value": 20},
-                {"field": "age", "cmp_operator": "<", "value": 40},
+                {"property": "age", "cmp_operator": ">", "value": 20},
+                {"property": "age", "cmp_operator": "<", "value": 40},
             ]
         }
     )

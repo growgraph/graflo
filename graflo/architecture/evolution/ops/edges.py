@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
-from typing import Any, Literal
+from types import MappingProxyType
+from typing import Any, ClassVar, Literal
 
 from pydantic import AliasChoices, field_validator, model_validator
 from pydantic import Field as PydanticField
@@ -147,14 +148,16 @@ class EdgePropertyRenames(EdgeSelector):
     """Property renames on one edge triple."""
 
     renames: dict[str, str] = PydanticField(
-        ..., description="``{old_field: new_field}``.", min_length=1
+        ..., description="``{old_property: new_property}``.", min_length=1
     )
 
 
 class EdgePropertyRemovals(EdgeSelector):
     """Property removals on one edge triple."""
 
-    fields: list[str] = PydanticField(
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType({"fields": "properties"})
+
+    properties: list[str] = PydanticField(
         ..., description="Names of the properties to remove.", min_length=1
     )
 
@@ -164,7 +167,7 @@ class EdgePropertyAdditions(EdgeSelector):
 
     properties: list[str | Property] = PydanticField(
         ...,
-        description="Properties to add: a bare name or a full field.",
+        description="Properties to add: a bare name or a full property.",
         min_length=1,
     )
 
@@ -196,7 +199,7 @@ class RenameEdgePropertiesOp(ConfigBaseModel):
         default_factory=dict,
         description=(
             "Per-relation edge property rename map: "
-            "``{relation_name: {old_field: new_field}}``."
+            "``{relation_name: {old_property: new_property}}``."
         ),
     )
     per_edge: list[EdgePropertyRenames] = PydanticField(
@@ -241,7 +244,7 @@ class RemoveEdgePropertiesOp(ConfigBaseModel):
     removals: dict[str, list[str]] = PydanticField(
         default_factory=dict,
         description=(
-            "Per-relation edge property removals: ``{relation_name: [field_name, ...]}``."
+            "Per-relation edge property removals: ``{relation_name: [property_name, ...]}``."
         ),
     )
     per_edge: list[EdgePropertyRemovals] = PydanticField(
@@ -253,7 +256,7 @@ class RemoveEdgePropertiesOp(ConfigBaseModel):
         validate_per_edge(
             self.removals,
             self.per_edge,
-            lambda entry: entry.fields,
+            lambda entry: entry.properties,
             kind="remove_edge_properties",
         )
         return self
@@ -265,7 +268,7 @@ class RemoveEdgePropertiesOp(ConfigBaseModel):
         )
         for entry in self.per_edge:
             if entry.edge_id() == edge_id:
-                out |= set(entry.fields)
+                out |= set(entry.properties)
         return out
 
 
@@ -286,7 +289,7 @@ class AddEdgePropertiesOp(ConfigBaseModel):
         default_factory=dict,
         description=(
             "Per-relation edge property additions: "
-            "``{relation_name: [field_name | Property, ...]}``."
+            "``{relation_name: [property_name | Property, ...]}``."
         ),
     )
 

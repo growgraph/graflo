@@ -262,7 +262,7 @@ def _unit_ops(spec: LiftSpec, by_name: dict[str, Vertex]) -> list[ManifestOp]:
         targets.append(
             PropertySemanticsTarget(
                 vertex=vertex_name,
-                field=field_name,
+                property=field_name,
                 # Preserve any grounding already on the property: a unit is an
                 # addition to what a field means, not a replacement for it.
                 semantics=(

@@ -314,7 +314,7 @@ builds a preview from the op alone, with the same ids, so the plots take either.
    then derived branches).
 2. `AddResourceTransformsOp`: the derivation steps per resource, with inline
    calls.
-3. `EnsureExtractedFieldsOp`, when a producing router restricts `keep_fields`
+3. `EnsureExtractedPropertiesOp`, when a producing router restricts `keep_properties`
    or `extraction_scope`.
 4. `ReplaceIdentityOp`: a funnel with one branch per declared branch, in
    declared order, with `retire: keep`. Property branches emit no steps; they
@@ -333,7 +333,7 @@ nothing. A resource producing the type at several levels raises unless
 **Behind a router, delivery goes through the merged observation.** A router
 builds its child `VertexActor` at `lindex.extend((role, 0))`, where the transform
 buffer is empty, so derived keys arrive by passthrough or `from`, subject
-to `keep_fields` and `extraction_scope`. Because that observation reaches
+to `keep_properties` and `extraction_scope`. Because that observation reaches
 whichever type the router picks, every derivation behind a router is guarded:
 member-keyed ones per member, an unkeyed one on the discriminator values that
 route onto the type (the `type_map` keys, or its own name for pass-through).

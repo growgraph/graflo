@@ -47,9 +47,9 @@ schema:
     db_profile:
         vertex_indexes:
             Machine:
-            -   fields:
+            -   properties:
                 -   maintenance__asset_id
-            -   fields:
+            -   properties:
                 -   sensors__device_id
 ingestion_model:
     resources:

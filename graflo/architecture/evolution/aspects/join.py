@@ -251,7 +251,7 @@ def join(
         if joined.retyped:
             retypes[name] = joined.retyped
         groundings += [
-            PropertySemanticsTarget(vertex=name, field=field, semantics=semantics)
+            PropertySemanticsTarget(vertex=name, property=field, semantics=semantics)
             for field, semantics in joined.grounded.items()
         ]
 
@@ -323,7 +323,7 @@ def join(
                     source=source,
                     target=target,
                     relation=relation,
-                    fields=joined.retyped,
+                    properties=joined.retyped,
                 )
             )
         groundings += [
@@ -331,7 +331,7 @@ def join(
                 source=source,
                 target=target,
                 relation=relation,
-                field=field,
+                property=field,
                 semantics=semantics,
             )
             for field, semantics in joined.grounded.items()

@@ -21,12 +21,12 @@ resources:
         edges:
         -   {source: Work, target: Topic, relation: about}
         -   {source: Author, target: Work, relation: wrote}
-        -   {source: Author, target: Place, relation: at, owner_field: work}
+        -   {source: Author, target: Place, relation: at, owner_property: work}
 ```
 
 An edge belongs to the record of the owned vertex at its source, else at its
 target. An edge touching neither, such as `at` above, names the edge identity
-field that holds its owner's identity value as `owner_field`; the owned type
+field that holds its owner's identity value as `owner_property`; the owned type
 then has a single identity property.
 
 When the ingestion model initialises, it refuses a type owned twice, an owned

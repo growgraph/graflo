@@ -30,7 +30,7 @@ from ..footprint import (
 from ..ops import (
     AddResourcesOp,
     AddResourceTransformsOp,
-    EnsureExtractedFieldsOp,
+    EnsureExtractedPropertiesOp,
     ManifestOp,
     RemoveResourcesOp,
     RenameResourcesOp,
@@ -67,7 +67,7 @@ def apply_rename_resources(manifest: GraphManifest, op: RenameResourcesOp) -> No
 
 
 def _pipeline_additions_writes(
-    op: ops.AddResourceTransformsOp | ops.EnsureExtractedFieldsOp,
+    op: ops.AddResourceTransformsOp | ops.EnsureExtractedPropertiesOp,
     base: GraphManifest | None,
 ) -> set[Slot]:
     # A pipeline is one slot per resource: an ordered program cannot be
@@ -551,7 +551,7 @@ def _widen_router_projection(
 
     *step* itself when nothing needs widening — a plain ``vertex`` step (it reads the
     transform buffer directly), a router that cannot produce *vertex*, or one
-    that restricts neither ``keep_fields`` nor its scope in *level*. A router
+    that restricts neither ``keep_properties`` nor its scope in *level*. A router
     produces *vertex* when it is in its reach (:meth:`VertexRouterActorConfig.reach`) -- an open router
     without ``vertex_types`` routes an unmapped discriminator value as the
     class name, so one without an entry for *vertex* still produces it, and a
@@ -564,15 +564,15 @@ def _widen_router_projection(
     if reach is not None and vertex not in reach:
         return step
 
-    keep_fields = step.keep_fields
+    keep_properties = step.keep_properties
     mapped_only = scope_in_level(step, level, vertex_config, vertex) == "mapped_only"
-    if keep_fields is None and not mapped_only:
+    if keep_properties is None and not mapped_only:
         return step
 
     changes: dict[str, Any] = {}
-    if keep_fields is not None:
-        changes["keep_fields"] = list(keep_fields) + [
-            field for field in fields if field not in keep_fields
+    if keep_properties is not None:
+        changes["keep_properties"] = list(keep_properties) + [
+            field for field in fields if field not in keep_properties
         ]
     if mapped_only:
         vertex_from_map = dict(step.vertex_from_map or {})
@@ -587,8 +587,8 @@ def _widen_router_projection(
     return revised(step, **changes)
 
 
-def apply_ensure_extracted_fields(
-    manifest: GraphManifest, op: EnsureExtractedFieldsOp
+def apply_ensure_extracted_properties(
+    manifest: GraphManifest, op: EnsureExtractedPropertiesOp
 ) -> None:
     """Widen producing steps' projections so named fields survive, in place.
 
@@ -601,7 +601,7 @@ def apply_ensure_extracted_fields(
     im = manifest.ingestion_model
     if im is None:
         raise OpRefusal(
-            "ensure_extracted_fields requires ingestion_model — the op's "
+            "ensure_extracted_properties requires ingestion_model — the op's "
             "entire effect is the pipeline",
             check="missing-block",
             subjects=("ingestion_model",),
@@ -611,7 +611,7 @@ def apply_ensure_extracted_fields(
     missing = sorted(set(op.additions) - known)
     if missing:
         raise OpRefusal(
-            f"ensure_extracted_fields: unknown resources {missing}; "
+            f"ensure_extracted_properties: unknown resources {missing}; "
             f"manifest defines {sorted(known)}",
             check="unknown-resource",
             subjects=names(missing),
@@ -634,7 +634,7 @@ def apply_ensure_extracted_fields(
                         _widen_router_projection(
                             step,
                             e.vertex,
-                            list(e.fields),
+                            list(e.properties),
                             level=level,
                             vertex_config=vertex_config,
                         )
@@ -643,7 +643,7 @@ def apply_ensure_extracted_fields(
                 )
             except ValueError as exc:
                 raise OpRefusal(
-                    f"ensure_extracted_fields: resource {resource.name!r}: {exc}",
+                    f"ensure_extracted_properties: resource {resource.name!r}: {exc}",
                     check="unknown-step",
                     subjects=(f"{resource.name}:{'/'.join(map(str, entry.at))}",),
                 ) from exc
@@ -680,8 +680,8 @@ register(
 
 
 register(
-    ops.EnsureExtractedFieldsOp,
-    apply=apply_ensure_extracted_fields,
+    ops.EnsureExtractedPropertiesOp,
+    apply=apply_ensure_extracted_properties,
     writes=_pipeline_additions_writes,
     reads=_reads_nothing,
     irreversible="widened projections are not tracked per-op; there is no narrowing op",

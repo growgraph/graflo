@@ -13,6 +13,7 @@ from graflo.architecture.schema.vertex import SecondaryIdentity, Vertex
 from .. import ops
 from ..canonicalize import canonical_payload
 from ..footprint import (
+    PROPERTY,
     RelationAliases,
     Slot,
     _edge_triple_writes,
@@ -161,7 +162,7 @@ def _replace_edge_identities_reads(
         reads |= {vertex_slot(entry.source), vertex_slot(entry.target)}
         tokens = {token for key in entry.identities for token in key}
         if entry.relation is not None and tokens - _ENDPOINT_TOKENS:
-            reads.add((*relation_slot(entry.relation), "field"))
+            reads.add((*relation_slot(entry.relation), PROPERTY))
     return reads
 
 
@@ -497,7 +498,7 @@ def _drop_old_identity_indexes(
         return
     old_field_set = frozenset(old_identity)
     schema.db_profile.vertex_indexes[vertex_name] = [
-        index for index in indexes if frozenset(index.fields) != old_field_set
+        index for index in indexes if frozenset(index.properties) != old_field_set
     ]
 
 
@@ -879,7 +880,7 @@ def apply_remove_secondary_identities(
         if not indexes:
             continue
         schema.db_profile.vertex_indexes[vertex_name] = [
-            index for index in indexes if frozenset(index.fields) not in field_sets
+            index for index in indexes if frozenset(index.properties) not in field_sets
         ]
 
     schema.finish_init()

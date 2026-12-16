@@ -66,7 +66,7 @@ def _make_vertex_actor(
     *,
     role: str | None = None,
     from_doc: dict | None = None,
-    keep_fields: list[str] | None = None,
+    keep_properties: list[str] | None = None,
     extraction_scope: str | None = None,
 ) -> VertexActor:
     cfg = VertexActorConfig.model_validate(
@@ -74,7 +74,7 @@ def _make_vertex_actor(
             "vertex": name,
             **({"role": role} if role else {}),
             **({"from": from_doc} if from_doc else {}),
-            **({"keep_fields": keep_fields} if keep_fields else {}),
+            **({"keep_properties": keep_properties} if keep_properties else {}),
             **({"extraction_scope": extraction_scope} if extraction_scope else {}),
         }
     )
@@ -176,12 +176,12 @@ def test_passthrough_does_not_mutate_doc_when_role_is_set() -> None:
     assert ctx.acc_vertex["person"][slot_parent][0].vertex["id"] == "13"
 
 
-def test_keep_fields_restricts_passthrough_for_role_vertex() -> None:
-    """keep_fields on a role-vertex step prevents other schema properties from leaking in."""
+def test_keep_properties_restricts_passthrough_for_role_vertex() -> None:
+    """keep_properties on a role-vertex step prevents other schema properties from leaking in."""
     vc = _vc("person")
     # parent step: only take id; name must not be absorbed from the shared doc
     va_parent = _make_vertex_actor(
-        "person", role="parent", from_doc={"id": "parent"}, keep_fields=["id"]
+        "person", role="parent", from_doc={"id": "parent"}, keep_properties=["id"]
     )
     va_parent.finish_init(_init(vc))
 
@@ -540,10 +540,10 @@ def test_full_pipeline_role_vertices_and_links() -> None:
 
     va_self = _make_vertex_actor("person", role="self", from_doc={"id": "person"})
     va_parent = _make_vertex_actor(
-        "person", role="parent", from_doc={"id": "parent"}, keep_fields=["id"]
+        "person", role="parent", from_doc={"id": "parent"}, keep_properties=["id"]
     )
     va_child = _make_vertex_actor(
-        "person", role="child", from_doc={"id": "child"}, keep_fields=["id"]
+        "person", role="child", from_doc={"id": "child"}, keep_properties=["id"]
     )
     ea = _make_edge_actor_links(
         [

@@ -391,7 +391,7 @@ def test_a_written_value_is_visible_where_its_statements_are(
             about=("Release", {"rid": "R-3.1"}),
             guard=FilterExpression(
                 kind="leaf",
-                field="access_zones",
+                property="access_zones",
                 cmp_operator=ComparisonOperator.ANY_IN,
                 value=[1],
             ),
@@ -401,7 +401,7 @@ def test_a_written_value_is_visible_where_its_statements_are(
             schema,
             guard=FilterExpression(
                 kind="leaf",
-                field="access_zones",
+                property="access_zones",
                 cmp_operator=ComparisonOperator.ANY_IN,
                 value=[1],
             ),

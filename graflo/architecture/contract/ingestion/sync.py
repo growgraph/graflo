@@ -8,13 +8,14 @@ and deletes and recreates the edges it owns. A child belongs to the owner its
 **owner key**: the source endpoint when the resource owns the source type, else
 the target endpoint when it owns the target type, else the child endpoint (the
 edge then belongs to that child's owner), else the value of the edge's
-``owner_field``.
+``owner_property``.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from typing import TYPE_CHECKING, Literal, NamedTuple
+from types import MappingProxyType
+from typing import TYPE_CHECKING, ClassVar, Literal, NamedTuple
 
 from pydantic import Field as PydanticField
 
@@ -25,8 +26,8 @@ if TYPE_CHECKING:
     from graflo.architecture.contract.ingestion.resource import ResourceConfig
     from graflo.architecture.schema import CoreSchema
 
-#: Where an owned edge's owner key is read: an endpoint, or ``owner_field``.
-OwnerSide = Literal["source", "target", "field"]
+#: Where an owned edge's owner key is read: an endpoint, or ``owner_property``.
+OwnerSide = Literal["source", "target", "property"]
 
 
 class OwnedEdge(NamedTuple):
@@ -34,7 +35,7 @@ class OwnedEdge(NamedTuple):
 
     owner: str
     side: OwnerSide
-    owner_field: str | None
+    owner_property: str | None
     child: str | None = None
     """The child type at ``side``: the edge belongs to that child's owner."""
     via: Literal["source", "target"] | None = None
@@ -44,10 +45,14 @@ class OwnedEdge(NamedTuple):
 class SyncEdge(ConfigBaseModel):
     """An edge a resource's records own."""
 
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {"owner_field": "owner_property"}
+    )
+
     source: str = PydanticField(..., description="Edge source vertex type.")
     target: str = PydanticField(..., description="Edge target vertex type.")
     relation: str | None = PydanticField(default=None, description="Edge relation.")
-    owner_field: str | None = PydanticField(
+    owner_property: str | None = PydanticField(
         default=None,
         description=(
             "Edge identity property holding the owner key, for an edge whose "
@@ -102,7 +107,7 @@ class ResourceSync(ConfigBaseModel):
                 return "source"
             if edge.target in owners:
                 return "target"
-        return "field"
+        return "property"
 
     def owned(self, edge: SyncEdge) -> OwnedEdge:
         """How *edge* is owned."""
@@ -113,7 +118,7 @@ class ResourceSync(ConfigBaseModel):
         for vertex in self.vertices:
             if vertex.via.edge_id == edge.edge_id:
                 via = "source" if edge.source == vertex.type else "target"
-        return OwnedEdge(self.owns, side, edge.owner_field, child, via)
+        return OwnedEdge(self.owns, side, edge.owner_property, child, via)
 
 
 def owned_edges(resources: Iterable[ResourceConfig]) -> dict[EdgeId, OwnedEdge]:
@@ -204,22 +209,22 @@ def sync_errors(
                 )
             side = sync.owner_side(entry)
             identity = edge.identities[0] if edge.identities else []
-            if side != "field":
-                if entry.owner_field is not None:
+            if side != "property":
+                if entry.owner_property is not None:
                     errors.append(
                         f"{name}: edge {edge_id} is owned by its {side}; "
-                        "it takes no owner_field"
+                        "it takes no owner_property"
                     )
-            elif entry.owner_field is None:
+            elif entry.owner_property is None:
                 errors.append(
                     f"{name}: edge {edge_id} touches no {sync.owns!r}; name the "
-                    "identity property that holds its owner as owner_field"
+                    "identity property that holds its owner as owner_property"
                 )
-            elif entry.owner_field in ("source", "target", "relation") or (
-                entry.owner_field not in identity
+            elif entry.owner_property in ("source", "target", "relation") or (
+                entry.owner_property not in identity
             ):
                 errors.append(
-                    f"{name}: owner_field {entry.owner_field!r} of edge {edge_id} "
+                    f"{name}: owner_property {entry.owner_property!r} of edge {edge_id} "
                     f"is not an identity property of the edge ({identity})"
                 )
             elif (
@@ -228,7 +233,7 @@ def sync_errors(
             ):
                 # The field holds one value, so it names an owner by one field.
                 errors.append(
-                    f"{name}: edge {edge_id} names its owner by owner_field, which "
+                    f"{name}: edge {edge_id} names its owner by owner_property, which "
                     f"needs {sync.owns!r} to have a single identity property"
                 )
     children: dict[str, str] = {}

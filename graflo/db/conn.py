@@ -250,7 +250,7 @@ def _refuse_reserved(
 
     named: set[str] = set(key) if isinstance(key, dict) else set()
     if filters is not None:
-        named |= parse_filter_expression(filters).fields()
+        named |= parse_filter_expression(filters).property_names()
     if named & reserved:
         raise ReservedPropertyError()
 
@@ -271,7 +271,7 @@ def _hook_kwargs(guarded: dict[str, Any], deadline: Deadline) -> dict[str, Any]:
 
 def _reserved_names(schema: Schema, stored: Schema) -> frozenset[str]:
     """Reserved properties under their logical and their stored names."""
-    return schema.reserved_fields() | stored.reserved_fields()
+    return schema.reserved_properties() | stored.reserved_properties()
 
 
 class Connection(abc.ABC):
@@ -1295,7 +1295,7 @@ class Connection(abc.ABC):
         if not identity_properties or not addresses:
             return []
         leaves = [
-            {"field": identity_properties[0], "cmp_operator": "==", "value": address}
+            {"property": identity_properties[0], "cmp_operator": "==", "value": address}
             for address in dict.fromkeys(addresses)
         ]
         # One value is a bare leaf: ``FilterExpression`` refuses a one-member OR.

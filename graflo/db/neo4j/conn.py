@@ -390,15 +390,17 @@ class Neo4jConnection(Connection):
             if db_vertex:
                 identity_properties = db_vertex.identity_properties(c)
                 if identity_properties:
-                    identity_idx = Index(fields=identity_properties, unique=True)
-                    seen = {tuple(ix.fields) for ix in index_list}
-                    if tuple(identity_idx.fields) not in seen:
+                    identity_idx = Index(properties=identity_properties, unique=True)
+                    seen = {tuple(ix.properties) for ix in index_list}
+                    if tuple(identity_idx.properties) not in seen:
                         index_list = [identity_idx, *index_list]
             label = db_vertex.vertex_dbname(c) if db_vertex else c
             identity = tuple(db_vertex.identity_properties(c)) if db_vertex else ()
             for index_obj in index_list:
                 self._add_index(
-                    label, index_obj, is_identity=tuple(index_obj.fields) == identity
+                    label,
+                    index_obj,
+                    is_identity=tuple(index_obj.properties) == identity,
                 )
 
     def define_edge_indexes(self, edges: list[Edge], schema: Schema | None = None):
@@ -458,13 +460,13 @@ class Neo4jConnection(Connection):
         try:
             _create_schema_rule(self, constraint)
         except _neo4j_exceptions.ClientError as e:
-            if not is_identity or len(index.fields) == 1:
+            if not is_identity or len(index.properties) == 1:
                 raise
             logger.warning(
                 "Neo4j refused a uniqueness constraint on %s(%s): %s. Creating an "
                 "index instead; the identity is not enforced as unique.",
                 obj_name,
-                ", ".join(index.fields),
+                ", ".join(index.properties),
                 e.message,
             )
             _create_schema_rule(self, plain)
@@ -741,7 +743,7 @@ class Neo4jConnection(Connection):
         if chunk.replay:
             self._add_index(
                 chunk.class_name,
-                Index(fields=chunk.match_keys, unique=True),
+                Index(properties=chunk.match_keys, unique=True),
                 is_identity=True,
             )
             self._await_indexes()
@@ -757,7 +759,7 @@ class Neo4jConnection(Connection):
             if fields:
                 self._add_index(
                     vc.vertex_dbname(vertex),
-                    Index(fields=fields, unique=True),
+                    Index(properties=fields, unique=True),
                     is_identity=True,
                 )
         self._await_indexes()
@@ -803,7 +805,7 @@ class Neo4jConnection(Connection):
             if edge.owner_property is not None:
                 self._add_index(
                     edge.relation_name,
-                    Index(fields=[edge.owner_property]),
+                    Index(properties=[edge.owner_property]),
                     is_vertex_index=False,
                 )
         self._await_indexes()

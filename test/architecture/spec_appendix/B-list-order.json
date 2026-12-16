@@ -33,7 +33,7 @@
         "IdentityBranch.properties": "sorted",
         "IdentityBranch.when_all_present": "sorted",
         "IdentityFunnel.branches": "preserved",
-        "Index.fields": "preserved",
+        "Index.properties": "preserved",
         "IngestionModel.resources": "preserved",
         "IngestionModel.transforms": "sorted",
         "JoinClause.select_fields": "preserved",
@@ -77,11 +77,11 @@
         "Vertex.properties": "sorted",
         "Vertex.secondary_identities": "sorted",
         "Vertex.subclass_of": "sorted",
-        "VertexActorConfig.keep_fields": "preserved",
+        "VertexActorConfig.keep_properties": "preserved",
         "VertexConfig.vertices": "sorted",
-        "VertexRouterActorConfig.keep_fields": "preserved",
+        "VertexRouterActorConfig.keep_properties": "preserved",
         "VertexRouterActorConfig.lookup_only": "preserved",
         "VertexRouterActorConfig.vertex_types": "preserved",
-        "Weight.fields": "sorted"
+        "Weight.properties": "sorted"
     }
 }

@@ -116,7 +116,7 @@ describe the same machines.
 | Field | Meaning |
 |---|---|
 | `strategy` | One of the strategies below |
-| `identity`, `hash_identity_properties`, `identity_funnel` | The proposed identity, in the fields a vertex declares |
+| `identity`, `hash_identity_properties`, `identity_funnel` | The proposed identity, in the properties a vertex declares |
 | `confidence` | The best alignment score, in `[0, 1]`; multiplied by 0.8 for a funnel and by 0.5 for a hash |
 | `alignments` | Each column pair with its `name_score`, `value_jaccard` and whether it was `declared` |
 | `resource_field_maps` | Per resource, `{source column: canonical name}` |

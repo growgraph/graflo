@@ -70,8 +70,8 @@ def _descriptions(manifest: GraphManifest) -> tuple[str | None, str | None]:
 def test_a_vertex_and_an_edge_property_are_described_and_restored() -> None:
     base = _manifest()
     op = _describe(
-        name={"vertex": "person", "field": "name", "description": "Full name."},
-        weight={**_KNOWS, "field": "weight", "description": "How well."},
+        name={"vertex": "person", "property": "name", "description": "Full name."},
+        weight={**_KNOWS, "property": "weight", "description": "How well."},
     )
 
     out = apply_evolution(base, [op], bump_version=False)
@@ -86,7 +86,7 @@ def test_a_vertex_and_an_edge_property_are_described_and_restored() -> None:
 def test_none_clears_a_description() -> None:
     out = apply_evolution(
         _manifest("Full name."),
-        [_describe(name={"vertex": "person", "field": "name", "description": None})],
+        [_describe(name={"vertex": "person", "property": "name", "description": None})],
         bump_version=False,
     )
     assert _descriptions(out) == (None, None)
@@ -95,9 +95,9 @@ def test_none_clears_a_description() -> None:
 @pytest.mark.parametrize(
     ("target", "message"),
     [
-        ({"vertex": "nobody", "field": "name"}, "unknown vertices"),
-        ({"vertex": "person", "field": "email"}, "unknown properties"),
-        ({**_KNOWS, "relation": "likes", "field": "weight"}, "unknown edges"),
+        ({"vertex": "nobody", "property": "name"}, "unknown vertices"),
+        ({"vertex": "person", "property": "email"}, "unknown properties"),
+        ({**_KNOWS, "relation": "likes", "property": "weight"}, "unknown edges"),
     ],
 )
 def test_an_unknown_target_is_refused(target: dict[str, Any], message: str) -> None:

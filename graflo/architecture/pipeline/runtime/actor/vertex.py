@@ -129,8 +129,8 @@ class VertexActor(VertexProducingActor):
     def __init__(self, config: VertexActorConfig):
         self.name = config.vertex
         self.from_doc: dict[str, str] | None = config.from_doc
-        self.keep_fields: tuple[str, ...] | None = (
-            tuple(config.keep_fields) if config.keep_fields else None
+        self.keep_properties: tuple[str, ...] | None = (
+            tuple(config.keep_properties) if config.keep_properties else None
         )
         self.extraction_scope: ExtractionScope | None = config.extraction_scope
         self.role: str | None = config.role
@@ -151,7 +151,7 @@ class VertexActor(VertexProducingActor):
             (
                 "name",
                 "from_doc",
-                "keep_fields",
+                "keep_properties",
                 "extraction_scope",
                 "role",
                 "lookup_only",
@@ -392,9 +392,9 @@ class VertexActor(VertexProducingActor):
         names_nothing = shape.names_entity and not agg
         if shape.scope == "full" and not names_nothing:
             remaining_keys = set(vertex_keys) - set().union(*[d.keys() for d in agg])
-            # When keep_fields is set, restrict passthrough to only those declared fields.
-            if self.keep_fields is not None:
-                remaining_keys = remaining_keys & set(self.keep_fields)
+            # When keep_properties is set, restrict passthrough to only those declared fields.
+            if self.keep_properties is not None:
+                remaining_keys = remaining_keys & set(self.keep_properties)
             passthrough_doc = {
                 k: effective_doc.get(k) for k in remaining_keys if k in effective_doc
             }

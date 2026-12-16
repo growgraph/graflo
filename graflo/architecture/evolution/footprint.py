@@ -1,7 +1,7 @@
 """What each manifest op writes and what it reads: its footprint.
 
 A **slot** is an addressable location in a manifest, such as
-``("vertex", "person", "field", "age")``. Slots form a tree: a vertex's slot
+``("vertex", "person", "property", "age")``. Slots form a tree: a vertex's slot
 contains its fields', identity's and grounding's, and a relation's slot
 contains its edges'. The whole-manifest slot :data:`WHOLE_MANIFEST` is the root
 and contains every other slot.
@@ -49,11 +49,16 @@ Slot = tuple[str, ...]
 #: Only read, never written: see :func:`_relation_members`.
 MEMBERS = "edges"
 
-#: The last element of a vertex's field-name set, ``("vertex", v, "field-names")``.
-#: Only read, never written: a pipeline naming the vertex reads it, since a field
-#: renamed or removed rewrites every step that fills the vertex. Like
-#: :data:`MEMBERS`, it is disturbed by a write of a field directly under the vertex.
-FIELD_NAMES = "field-names"
+#: The element under a vertex, a relation or an edge that holds its properties:
+#: ``("vertex", v, "property", p)``.
+PROPERTY = "property"
+
+#: The last element of a vertex's property-name set,
+#: ``("vertex", v, "property-names")``. Only read, never written: a pipeline
+#: naming the vertex reads it, since a property renamed or removed rewrites every
+#: step that fills the vertex. Like :data:`MEMBERS`, it is disturbed by a write
+#: of a property directly under the vertex.
+PROPERTY_NAMES = "property-names"
 
 #: The slot of an op that may change anything: it contains every other slot.
 WHOLE_MANIFEST: Slot = ("manifest",)
@@ -117,13 +122,13 @@ def edge_property_slot(source: str, target: str, relation: str | None) -> Slot:
     no relation has properties under its own root.
     """
     if relation is None:
-        return (*edge_slot(source, target, None), "field")
-    return (*relation_slot(relation), "field")
+        return (*edge_slot(source, target, None), PROPERTY)
+    return (*relation_slot(relation), PROPERTY)
 
 
-def property_slot(vertex: str, field: str) -> Slot:
+def property_slot(vertex: str, name: str) -> Slot:
     """A vertex property's slot, under its vertex's, keyed on canonical names."""
-    return (*vertex_slot(vertex), "field", "/".join(canonical_key(field)) or field)
+    return (*vertex_slot(vertex), PROPERTY, "/".join(canonical_key(name)) or name)
 
 
 def relation_slot(relation: str) -> Slot:
@@ -149,7 +154,7 @@ def resource_name_slot(name: str) -> Slot:
 
 
 def describe_slot(slot: Slot) -> str:
-    """A slot as a human reads it: ``vertex/person/field/age``."""
+    """A slot as a human reads it: ``vertex/person/property/age``."""
     return "/".join(slot)
 
 
@@ -157,11 +162,11 @@ def covers(outer: Slot, inner: Slot) -> bool:
     """Whether *outer* is *inner* or an ancestor of it.
 
     Slots form a tree -- ``("vertex", "person")`` contains
-    ``("vertex", "person", "field", "age")`` and
+    ``("vertex", "person", "property", "age")`` and
     ``("vertex", "person", "identity")`` -- and containment is what makes a
     rename collide with an edit to the renamed thing. Comparing slots for
     *equality* alone would let one side rename ``person`` while the other adds
-    a field to ``person``, merge both cleanly, and produce a change set whose
+    a property to ``person``, merge both cleanly, and produce a change set whose
     second half addresses a vertex the first half removed.
 
     The whole-manifest slot is the root of the tree: it contains every slot.
@@ -177,7 +182,7 @@ def depends_on(read: Slot, written: Slot) -> bool:
     Three exceptions. A relation's edge set (:func:`_relation_members`) is also
     disturbed by a write of an edge directly under the relation -- an edge
     added, retargeted or re-keyed there -- but not by a write beneath an edge.
-    A vertex's field-name set (:data:`FIELD_NAMES`) is likewise disturbed by a
+    A vertex's property-name set (:data:`PROPERTY_NAMES`) is likewise disturbed by a
     write of a field directly under the vertex. A whole name space
     (:data:`NAMESPACES`) is disturbed by any write in it.
     """
@@ -189,8 +194,8 @@ def depends_on(read: Slot, written: Slot) -> bool:
         return False
     if read[2] == MEMBERS:
         return len(written) == 5 and written[2] == "edge"
-    if read[2] == FIELD_NAMES:
-        return len(written) == 4 and written[2] == "field"
+    if read[2] == PROPERTY_NAMES:
+        return len(written) == 4 and written[2] == PROPERTY
     return False
 
 
@@ -510,11 +515,12 @@ def ops_independent(
 
 
 __all__ = [
-    "FIELD_NAMES",
     "INGESTION",
     "MEMBERS",
     "NAMESPACES",
     "PROFILE",
+    "PROPERTY",
+    "PROPERTY_NAMES",
     "READS",  # noqa: F822 - derived in __getattr__
     "SPEC",
     "WHOLE_MANIFEST",

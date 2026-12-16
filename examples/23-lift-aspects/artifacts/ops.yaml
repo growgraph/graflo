@@ -36,7 +36,7 @@
 -   op: set_property_semantics
     targets:
     -   vertex: Machine
-        field: operating_temp
+        property: operating_temp
         semantics:
             unit: Cel
 -   op: add_vertices

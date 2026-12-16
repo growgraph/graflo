@@ -4,7 +4,7 @@ A text rarely states a value exactly as the graph stores it: "Berlin" for "Berli
 
 ## How do I say how a field compares?
 
-Declare `match` on the field:
+Declare `match` on the property:
 
 ```yaml
 properties:

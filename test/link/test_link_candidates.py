@@ -567,7 +567,7 @@ def test_the_relation_lane_never_offers_the_entity_of_a_related_record(db):
 def _opens(*zones: int) -> FilterExpression:
     return FilterExpression(
         kind="leaf",
-        field="access_zones",
+        property="access_zones",
         cmp_operator=ComparisonOperator.ANY_IN,
         value=[list(zones)],
     )

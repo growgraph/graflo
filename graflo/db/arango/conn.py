@@ -828,7 +828,7 @@ class ArangoConnection(Connection):
             ih = general_collection.add_index({**data, "type": "persistent"})
         elif index.type == IndexType.FULLTEXT:
             ih = general_collection.add_index(
-                data={"fields": index.fields, "type": "fulltext"}
+                data={"fields": index.properties, "type": "fulltext"}
             )
         return ih
 
@@ -863,7 +863,7 @@ class ArangoConnection(Connection):
                 else []
             )
             for index_obj in index_list:
-                if tuple(index_obj.fields) not in field_combinations:
+                if tuple(index_obj.properties) not in field_combinations:
                     self._add_index(general_collection, index_obj)
 
     def define_edge_indexes(
@@ -941,7 +941,7 @@ class ArangoConnection(Connection):
             else:
                 self.conn.create_collection(db_class_name)
             general_collection = self.conn.collection(db_class_name)
-            if index is not None and index.fields != ["_key"]:
+            if index is not None and index.properties != ["_key"]:
                 ih = self._add_index(general_collection, index)
                 return ih
             else:
@@ -1267,7 +1267,7 @@ class ArangoConnection(Connection):
         vc = schema.resolve_db_aware(DBType.ARANGO).vertex_config
         for vertex in vc.vertex_set:
             index = vc.index(vertex)
-            if index.fields and index.fields != ["_key"]:
+            if index.properties and index.properties != ["_key"]:
                 # Idempotent: ArangoDB returns an index that already exists.
                 self._add_index(self.conn.collection(vc.vertex_dbname(vertex)), index)
         self.define_indexes(schema)

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from types import MappingProxyType
+from typing import ClassVar
 
 from pydantic import Field
 
@@ -11,66 +13,61 @@ from graflo.architecture.graph_types.enums import IndexType
 from graflo.onto import DBType
 
 
-class ABCFields(ConfigBaseModel):
-    """Base model for entities that have fields.
+class Weight(ConfigBaseModel):
+    """Vertex properties an edge copies from one of its endpoints.
 
     Attributes:
-        name: Optional name of the entity
-        fields: List of field names
+        name: The vertex type the properties are copied from
+        properties: Vertex properties copied, each under :meth:`edge_property`
+        keep_vertex_name: Whether the copied name is prefixed with the vertex's
+        map: Vertex property to the edge property it is copied to
+        filter: Conditions a vertex document must meet to be copied from
     """
+
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType({"fields": "properties"})
 
     name: str | None = Field(
         default=None,
-        description="Optional name of the entity (e.g. vertex name for composite field prefix).",
+        description="The vertex type the properties are copied from.",
     )
-    fields: list[str] = Field(
+    properties: list[str] = Field(
         default_factory=list,
-        description="List of field names for this entity.",
+        description="Vertex properties copied onto the edge.",
     )
     keep_vertex_name: bool = Field(
         default=True,
-        description="If True, composite field names use entity@field format; otherwise use field only.",
+        description=(
+            "If True, a copied property is named vertex@property on the edge; "
+            "otherwise it keeps its name."
+        ),
     )
-
-    def cfield(self, x: str) -> str:
-        """Creates a composite field name by combining the entity name with a field name.
-
-        Args:
-            x: Field name to combine with entity name
-
-        Returns:
-            Composite field name in format "entity@field"
-        """
-        return f"{self.name}@{x}" if self.keep_vertex_name else x
-
-
-class Weight(ABCFields):
-    """Defines weight configuration for edges.
-
-    Attributes:
-        map: Dictionary mapping field values to weights
-        filter: Dictionary of filter conditions for weights
-    """
-
     map: dict = Field(
         default_factory=dict,
-        description="Mapping of field values to weight values for vertex-based edge properties.",
+        description="Vertex property to the edge property it is copied to.",
     )
     filter: dict = Field(
         default_factory=dict,
         description="Filter conditions applied when resolving vertex-based weights.",
     )
 
+    def edge_property(self, name: str) -> str:
+        """The edge property vertex property *name* is copied to.
+
+        ``<vertex>@<name>`` when :attr:`keep_vertex_name` is set, else *name*.
+        """
+        return f"{self.name}@{name}" if self.keep_vertex_name else name
+
     def edge_properties(self, identity: Sequence[str]) -> dict[str, str]:
         """Each edge property this weight writes, to the vertex property it copies.
 
-        ``fields`` write under :meth:`cfield`, then ``map`` under its values;
-        with neither, the vertex's *identity* fields write as ``<vertex>.<field>``.
+        ``properties`` write under :meth:`edge_property`, then ``map`` under its
+        values; with neither, the vertex's *identity* properties write as
+        ``<vertex>.<property>``.
         """
-        if not self.fields and not self.map:
-            return {f"{self.name}.{field}": field for field in identity}
-        written = {self.cfield(field): field for field in self.fields}
-        written.update({edge_field: field for field, edge_field in self.map.items()})
+        if not self.properties and not self.map:
+            return {f"{self.name}.{name}": name for name in identity}
+        written = {self.edge_property(name): name for name in self.properties}
+        written.update({edge_name: name for name, edge_name in self.map.items()})
         return written
 
 
@@ -79,7 +76,7 @@ class Index(ConfigBaseModel):
 
     Attributes:
         name: Optional name of the index
-        fields: List of fields to index
+        properties: The properties indexed, in order
         unique: Whether the index enforces uniqueness; off unless declared
         type: Type of index to create
         deduplicate: ArangoDB only: whether to deduplicate array index entries
@@ -87,18 +84,20 @@ class Index(ConfigBaseModel):
         exclude_edge_endpoints: Has no effect
     """
 
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType({"fields": "properties"})
+
     name: str | None = Field(
         default=None,
-        description="Optional index name. For edges, can reference a vertex name for composite fields.",
+        description="Optional index name. For edges, can reference a vertex name for composite properties.",
     )
-    fields: list[str] = Field(
+    properties: list[str] = Field(
         default_factory=list,
-        description="List of field names included in this index.",
+        description="The properties included in this index, in order.",
     )
     unique: bool = Field(
         default=False,
         description=(
-            "If True, the index is a uniqueness constraint on the field "
+            "If True, the index is a uniqueness constraint on the property "
             "combination, and a write repeating a value is rejected."
         ),
     )
@@ -112,16 +111,16 @@ class Index(ConfigBaseModel):
     )
     sparse: bool = Field(
         default=False,
-        description="ArangoDB only: if True, leave out documents missing an indexed field.",
+        description="ArangoDB only: if True, leave out documents missing an indexed property.",
     )
     exclude_edge_endpoints: bool = Field(
         default=False,
-        description="Has no effect: no backend adds endpoint fields to a declared index.",
+        description="Has no effect: no backend adds endpoint properties to a declared index.",
     )
 
     def __iter__(self):
-        """Iterate over the indexed fields."""
-        return iter(self.fields)
+        """Iterate over the indexed properties."""
+        return iter(self.properties)
 
     def db_form(self, db_type: DBType) -> dict:
         """Convert index configuration to database-specific format.
@@ -135,7 +134,12 @@ class Index(ConfigBaseModel):
         Raises:
             ValueError: If db_type is not supported
         """
-        r = dict(self.to_dict())
+        # `fields` is the driver's word for the indexed properties.
+        r = {
+            ("fields" if key == "properties" else key): value
+            for key, value in self.to_dict().items()
+        }
+        r.setdefault("fields", [])
         if db_type == DBType.ARANGO:
             r.pop("name", None)
             r.pop("exclude_edge_endpoints", None)

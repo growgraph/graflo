@@ -17,7 +17,7 @@ from graflo.onto import ExpressionFlavor
 def _zones(*ids: int) -> FilterExpression:
     return FilterExpression(
         kind="leaf",
-        field="zones",
+        property="zones",
         cmp_operator=ComparisonOperator.ANY_IN,
         value=[list(ids)],
     )
@@ -62,7 +62,7 @@ def test_any_in_is_refused_where_it_is_not_rendered(kind: ExpressionFlavor) -> N
 
 
 def test_any_in_inside_a_composite_is_refused_too() -> None:
-    expr = conjoin({"field": "name", "cmp_operator": "==", "value": "a"}, _zones(1))
+    expr = conjoin({"property": "name", "cmp_operator": "==", "value": "a"}, _zones(1))
     assert expr is not None
 
     with pytest.raises(ValueError, match="ANY_IN"):
@@ -92,7 +92,7 @@ def test_any_in_overlaps_a_typed_array_in_sql() -> None:
 def test_sql_any_in_refuses_members_of_mixed_types() -> None:
     mixed = FilterExpression(
         kind="leaf",
-        field="tags",
+        property="tags",
         cmp_operator=ComparisonOperator.ANY_IN,
         value=[[1, "a"]],
     )

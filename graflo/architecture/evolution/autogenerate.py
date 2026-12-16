@@ -134,11 +134,11 @@ class RenameHints(ConfigBaseModel):
     )
     vertex_properties: dict[str, dict[str, str]] = PydanticField(
         default_factory=dict,
-        description="``{vertex_name: {old_field: new_field}}``.",
+        description="``{vertex_name: {old_property: new_property}}``.",
     )
     edge_properties: dict[str, dict[str, str]] = PydanticField(
         default_factory=dict,
-        description="``{relation: {old_field: new_field}}``.",
+        description="``{relation: {old_property: new_property}}``.",
     )
 
     @model_validator(mode="after")
@@ -834,7 +834,7 @@ def _edge_property_ops(
             ChangePropertyTypesOp(
                 edges=type_changes,
                 per_edge=[
-                    EdgePropertyTypes(**_selector(key), fields=changes)
+                    EdgePropertyTypes(**_selector(key), properties=changes)
                     for key, changes in sorted(
                         types_per_edge.items(), key=lambda item: _edge_sort_key(item[0])
                     )
@@ -863,7 +863,7 @@ def _edge_property_ops(
             RemoveEdgePropertiesOp(
                 removals=removals,
                 per_edge=[
-                    EdgePropertyRemovals(**_selector(key), fields=names)
+                    EdgePropertyRemovals(**_selector(key), properties=names)
                     for key, names in sorted(
                         remove_per_edge.items(),
                         key=lambda item: _edge_sort_key(item[0]),
@@ -953,13 +953,13 @@ def _semantics_ops(
             if old_field.semantics != field.semantics:
                 field_targets.append(
                     PropertySemanticsTarget(
-                        vertex=name, field=field.name, semantics=field.semantics
+                        vertex=name, property=field.name, semantics=field.semantics
                     )
                 )
             if old_field.description != field.description:
                 field_descriptions.append(
                     PropertyDescriptionTarget(
-                        vertex=name, field=field.name, description=field.description
+                        vertex=name, property=field.name, description=field.description
                     )
                 )
     if vertex_semantics:
@@ -1006,7 +1006,7 @@ def _semantics_ops(
                         source=key[0],
                         target=key[1],
                         relation=key[2],
-                        field=field.name,
+                        property=field.name,
                         semantics=field.semantics,
                     )
                 )
@@ -1016,7 +1016,7 @@ def _semantics_ops(
                         source=key[0],
                         target=key[1],
                         relation=key[2],
-                        field=field.name,
+                        property=field.name,
                         description=field.description,
                     )
                 )
@@ -1431,22 +1431,26 @@ def _index_ops(
     added: dict[str, list[Index]] = {}
     removed: dict[str, list[list[str]]] = {}
     for name, indexes in target_profile.vertex_indexes.items():
-        old = {tuple(ix.fields) for ix in base_vertex_indexes.get(name, [])}
+        old = {tuple(ix.properties) for ix in base_vertex_indexes.get(name, [])}
         derived = target_derived.get(name, set())
         new_ones = [
             ix
             for ix in indexes
-            if tuple(ix.fields) not in old and frozenset(ix.fields) not in derived
+            if tuple(ix.properties) not in old
+            and frozenset(ix.properties) not in derived
         ]
         if new_ones:
             added[name] = new_ones
     for name, indexes in base_vertex_indexes.items():
-        new = {tuple(ix.fields) for ix in target_profile.vertex_indexes.get(name, [])}
+        new = {
+            tuple(ix.properties) for ix in target_profile.vertex_indexes.get(name, [])
+        }
         derived = base_derived.get(name, set())
         gone = [
-            list(ix.fields)
+            list(ix.properties)
             for ix in indexes
-            if tuple(ix.fields) not in new and frozenset(ix.fields) not in derived
+            if tuple(ix.properties) not in new
+            and frozenset(ix.properties) not in derived
         ]
         if gone:
             removed[name] = gone
@@ -1485,15 +1489,17 @@ def _edge_index_ops(
 
     for key, spec in target_specs.items():
         old = base_specs.get(key)
-        old_fields = {tuple(ix.fields) for ix in old.indexes} if old else set()
-        new_ones = [ix for ix in spec.indexes if tuple(ix.fields) not in old_fields]
+        old_fields = {tuple(ix.properties) for ix in old.indexes} if old else set()
+        new_ones = [ix for ix in spec.indexes if tuple(ix.properties) not in old_fields]
         if new_ones:
             added.append(_edge_index_entry(key, indexes=new_ones))
     for key, spec in base_specs.items():
         new = target_specs.get(key)
-        new_fields = {tuple(ix.fields) for ix in new.indexes} if new else set()
+        new_fields = {tuple(ix.properties) for ix in new.indexes} if new else set()
         gone = [
-            list(ix.fields) for ix in spec.indexes if tuple(ix.fields) not in new_fields
+            list(ix.properties)
+            for ix in spec.indexes
+            if tuple(ix.properties) not in new_fields
         ]
         if gone:
             removed.append(_edge_index_entry(key, fields=gone))
@@ -1648,7 +1654,9 @@ def _spec_presence_differs(base: GraphManifest, target: GraphManifest) -> bool:
     base_specs, target_specs = _edge_specs(base_profile), _edge_specs(target_profile)
     for key in base_specs.keys() | target_specs.keys():
         old, new = base_specs.get(key), target_specs.get(key)
-        wanted = {tuple(ix.fields) for ix in new.indexes} if new is not None else set()
+        wanted = (
+            {tuple(ix.properties) for ix in new.indexes} if new is not None else set()
+        )
         if old is None:
             kept = bool(wanted)
         else:
@@ -1788,7 +1796,7 @@ def _edge_index_entry(
         relation=key[2],
         purpose=key[3],
         indexes=indexes or [],
-        fields=fields or [],
+        properties=fields or [],
     )
 
 

@@ -39,7 +39,7 @@ def _vertex_index_tuples(schema: Schema, vertex_name: str) -> set[tuple]:
     indexes = schema.db_profile.vertex_secondary_indexes(vertex_name)
     return {
         (
-            tuple(index.fields),
+            tuple(index.properties),
             bool(index.unique),
             str(index.type),
             bool(index.sparse),
@@ -52,7 +52,7 @@ def _edge_index_tuples(schema: Schema, edge: Edge) -> set[tuple]:
     indexes = schema.db_profile.edge_secondary_indexes(edge.edge_id)
     return {
         (
-            tuple(index.fields),
+            tuple(index.properties),
             bool(index.unique),
             str(index.type),
             bool(index.sparse),

@@ -87,9 +87,9 @@ an error; `--only vertices --engine twopi` draws its types in rings instead.
 
 ### What identifies each type? (`fields`)
 
-Each vertex type with its fields. The **identity**, the fields that make two
+Each vertex type with its properties. The **identity**, the properties that make two
 records the same vertex, sits in the grey *identity* box as orange square boxes;
-every other field is a rounded box:
+every other property is a rounded box:
 
 ![instrument with identity sid and fields isin and name; issuer with identity iid and fields lei and name](../assets/plot/fields.svg)
 

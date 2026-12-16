@@ -56,7 +56,7 @@ does, and whether it can be [undone](#undoing-ops).
 | Op | What it does | Undo |
 |---|---|---|
 | `add_vertex_properties` | Adds properties to vertex types, as bare names or with `type` and grounding. | yes |
-| `remove_vertex_properties` | Removes properties and the indexes, `from` mappings and `keep_fields` entries that name them, and each transform, at a level producing the type, that no other step then reads. Refuses a property the type does not declare. | yes; the property comes back with its type and grounding |
+| `remove_vertex_properties` | Removes properties and the indexes, `from` mappings and `keep_properties` entries that name them, and each transform, at a level producing the type, that no other step then reads. Refuses a property the type does not declare. | yes; the property comes back with its type and grounding |
 | `rename_vertex_properties` | Renames properties per type. Resources keep reading the old column name, through a `from` mapping. Refuses a new name the type already declares, unless the map sends both names there on purpose (`{a: c, b: c}`): that folds them into one property, combined as a manifest merge combines a property, and refused when their definitions disagree. | yes, unless it folded two properties into one |
 | `add_edge_properties` | Adds properties to every edge of a relation, or to one edge (`per_edge`). | yes |
 | `remove_edge_properties` | Removes properties from every edge of a relation, or from one edge (`per_edge`). | yes |
@@ -75,7 +75,7 @@ an edge with no relation) and leaves its sibling edges alone:
 ```yaml
 -   op: remove_edge_properties
     per_edge:
-    -   {source: person, target: city, relation: works_at, fields: [weight]}
+    -   {source: person, target: city, relation: works_at, properties: [weight]}
 ```
 
 An op may name a property for a relation or for one of its edges, not both. A
@@ -112,7 +112,7 @@ A declared inverse is a second name for reading a relation backwards, such as
 
 | Op | What it does | Undo |
 |---|---|---|
-| `replace_identity` | Replaces how a vertex type is keyed: new fields or a new mode. Decides what becomes of the old key and of the edge steps that match on it. See [Evolving a manifest](../../guides/evolving_a_manifest.md#4-key-machines-by-serial-number). | only with `retire: keep` |
+| `replace_identity` | Replaces how a vertex type is keyed: new properties or a new mode. Decides what becomes of the old key and of the edge steps that match on it. See [Evolving a manifest](../../guides/evolving_a_manifest.md#4-key-machines-by-serial-number). | only with `retire: keep` |
 | `add_secondary_identities` | Adds lookup keys to vertex types; each gets an index. | yes |
 | `remove_secondary_identities` | Removes lookup keys. Refused while an edge step matches on one. | yes |
 | `replace_edge_identities` | Replaces the uniqueness keys of edges. | yes |
@@ -136,7 +136,7 @@ A declared inverse is a second name for reading a relation backwards, such as
 | `rename_resources` | Renames resources and every bindings reference to them. | yes |
 | `reorder_resources` | Puts the named resources in the given order, in the positions they hold; resources not named keep theirs. Resources run in declaration order, so the order is part of the manifest. | yes |
 | `add_resource_transforms` | Appends transform steps to resources, at the root or at a nested level (`at`). | no |
-| `ensure_extracted_fields` | Makes a vertex router keep named fields that its `keep_fields` or `extraction_scope` would drop. | no |
+| `ensure_extracted_properties` | Makes a vertex router keep named properties that its `keep_properties` or `extraction_scope` would drop. | no |
 | `set_bindings` | Replaces the whole bindings block; `null` removes it. Refuses bindings that name a resource the ingestion model does not declare. | yes |
 
 ### Grounding and descriptions
@@ -213,7 +213,7 @@ input manifest as it was. Besides its message it carries two fields a program
 can act on without reading the prose:
 
 - `check`: a stable kind id, such as `unknown-vertex`, `name-collision` or
-  `identity-field`. Ids are never renamed or reused. A result that fails
+  `identity-property`. Ids are never renamed or reused. A result that fails
   validation after the op ran is `invalid-result`.
 - `subjects`: the names the refusal is about. A vertex type, relation or
   resource is its name (`Machine`), a property is `Machine.serial_number`, and
@@ -279,7 +279,7 @@ gone once they run:
 | `change_property_types` | the previous type is overwritten |
 | `sanitize` | the storage names it replaces are not recorded |
 | `project_manifest` | it drops everything outside the part kept |
-| `add_resource_transforms`, `ensure_extracted_fields` | no op removes the steps or fields they add |
+| `add_resource_transforms`, `ensure_extracted_properties` | no op removes the steps or fields they add |
 | `merge_manifests` | it has two inputs, so there is no single earlier manifest |
 
 Others can be undone only from some manifests, as the tables above say: a

@@ -205,23 +205,23 @@ class TestVertexIndexes:
     def test_adds_an_index(self):
         out = apply_evolution(
             _manifest(),
-            [AddVertexIndexesOp(indexes={"party": [{"fields": ["name"]}]})],
+            [AddVertexIndexesOp(indexes={"party": [{"properties": ["name"]}]})],
         )
 
         assert out.graph_schema is not None
         indexes = out.graph_schema.db_profile.vertex_indexes.get("party", [])
-        assert any(index.fields == ["name"] for index in indexes)
+        assert any(index.properties == ["name"] for index in indexes)
 
     def test_undeclared_field_is_rejected(self):
         with pytest.raises(ValueError, match="does not declare"):
             apply_evolution(
                 _manifest(),
-                [AddVertexIndexesOp(indexes={"party": [{"fields": ["ghost"]}]})],
+                [AddVertexIndexesOp(indexes={"party": [{"properties": ["ghost"]}]})],
             )
 
     def test_removes_an_authored_index(self):
         manifest = _manifest(
-            db_profile={"vertex_indexes": {"party": [{"fields": ["name"]}]}}
+            db_profile={"vertex_indexes": {"party": [{"properties": ["name"]}]}}
         )
 
         out = apply_evolution(
@@ -230,7 +230,7 @@ class TestVertexIndexes:
 
         assert out.graph_schema is not None
         indexes = out.graph_schema.db_profile.vertex_indexes.get("party", [])
-        assert all(index.fields != ["name"] for index in indexes)
+        assert all(index.properties != ["name"] for index in indexes)
 
     def test_removing_the_last_index_drops_the_key_entirely(self):
         """An empty list and a missing key mean the same thing but hash differently.
@@ -239,7 +239,7 @@ class TestVertexIndexes:
         to an identically-authored one, which breaks revision verification.
         """
         manifest = _manifest(
-            db_profile={"vertex_indexes": {"party": [{"fields": ["name"]}]}}
+            db_profile={"vertex_indexes": {"party": [{"properties": ["name"]}]}}
         )
 
         out = apply_evolution(
@@ -278,7 +278,7 @@ class TestVertexIndexes:
 
 
 HOLDS = {"source": "party", "target": "asset", "relation": "holds"}
-SINCE = {"fields": ["since"]}
+SINCE = {"properties": ["since"]}
 
 
 class TestEdgeIndexes:
@@ -307,7 +307,7 @@ class TestEdgeIndexes:
                             "source": "party",
                             "target": "asset",
                             "relation": "holds",
-                            "indexes": [{"fields": ["since"]}],
+                            "indexes": [{"properties": ["since"]}],
                         }
                     ]
                 )
@@ -316,12 +316,12 @@ class TestEdgeIndexes:
 
         assert out.graph_schema is not None
         spec = out.graph_schema.db_profile.edge_specs[0]
-        assert any(index.fields == ["since"] for index in spec.indexes)
+        assert any(index.properties == ["since"] for index in spec.indexes)
 
     def test_duplicate_index_is_rejected(self):
         with pytest.raises(ValueError, match="already indexes"):
             apply_evolution(
-                self._with_spec([{"fields": ["since"]}]),
+                self._with_spec([{"properties": ["since"]}]),
                 [
                     AddEdgeIndexesOp(
                         edges=[
@@ -329,7 +329,7 @@ class TestEdgeIndexes:
                                 "source": "party",
                                 "target": "asset",
                                 "relation": "holds",
-                                "indexes": [{"fields": ["since"]}],
+                                "indexes": [{"properties": ["since"]}],
                             }
                         ]
                     )
@@ -338,7 +338,7 @@ class TestEdgeIndexes:
 
     def test_removes_an_index(self):
         out = apply_evolution(
-            self._with_spec([{"fields": ["since"]}, {"fields": ["qty"]}]),
+            self._with_spec([{"properties": ["since"]}, {"properties": ["qty"]}]),
             [
                 RemoveEdgeIndexesOp(
                     edges=[
@@ -346,7 +346,7 @@ class TestEdgeIndexes:
                             "source": "party",
                             "target": "asset",
                             "relation": "holds",
-                            "fields": [["since"]],
+                            "properties": [["since"]],
                         }
                     ]
                 )
@@ -355,8 +355,8 @@ class TestEdgeIndexes:
 
         assert out.graph_schema is not None
         spec = out.graph_schema.db_profile.edge_specs[0]
-        assert all(index.fields != ["since"] for index in spec.indexes)
-        assert [index.fields for index in spec.indexes] == [["qty"]]
+        assert all(index.properties != ["since"] for index in spec.indexes)
+        assert [index.properties for index in spec.indexes] == [["qty"]]
 
     def test_the_first_index_creates_the_spec(self):
         out = apply_evolution(
@@ -366,12 +366,12 @@ class TestEdgeIndexes:
         assert out.graph_schema is not None
         (spec,) = out.graph_schema.db_profile.edge_specs
         assert spec.physical_key == ("party", "asset", "holds", None)
-        assert [index.fields for index in spec.indexes] == [["since"]]
+        assert [index.properties for index in spec.indexes] == [["since"]]
 
     def test_removing_the_last_index_drops_the_spec(self):
         out = apply_evolution(
             self._with_spec([SINCE]),
-            [RemoveEdgeIndexesOp(edges=[{**HOLDS, "fields": [["since"]]}])],
+            [RemoveEdgeIndexesOp(edges=[{**HOLDS, "properties": [["since"]]}])],
         )
 
         assert out.graph_schema is not None
@@ -385,7 +385,8 @@ class TestEdgeIndexes:
             }
         )
         out = apply_evolution(
-            manifest, [RemoveEdgeIndexesOp(edges=[{**HOLDS, "fields": [["since"]]}])]
+            manifest,
+            [RemoveEdgeIndexesOp(edges=[{**HOLDS, "properties": [["since"]]}])],
         )
 
         assert out.graph_schema is not None
@@ -421,7 +422,7 @@ class TestEdgeIndexes:
                                 "source": "party",
                                 "target": "asset",
                                 "relation": "nope",
-                                "indexes": [{"fields": ["since"]}],
+                                "indexes": [{"properties": ["since"]}],
                             }
                         ]
                     )
@@ -439,7 +440,7 @@ class TestEdgeIndexes:
                                 "source": "party",
                                 "target": "asset",
                                 "relation": "holds",
-                                "fields": [["since"]],
+                                "properties": [["since"]],
                             }
                         ]
                     )

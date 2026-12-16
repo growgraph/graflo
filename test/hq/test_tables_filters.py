@@ -61,7 +61,12 @@ def _leaf(draw: Any) -> dict[str, Any]:
         value = []
     else:
         value = draw(_values)
-    return {"kind": "leaf", "field": draw(_fields), "cmp_operator": op, "value": value}
+    return {
+        "kind": "leaf",
+        "property": draw(_fields),
+        "cmp_operator": op,
+        "value": value,
+    }
 
 
 _filters = st.recursive(
@@ -122,12 +127,12 @@ _NULL_ROW = {c: None for c in COLUMNS}
     raw={
         "kind": "composite",
         "operator": "NOT",
-        "deps": [{"kind": "leaf", "field": "s", "cmp_operator": "!=", "value": "a"}],
+        "deps": [{"kind": "leaf", "property": "s", "cmp_operator": "!=", "value": "a"}],
     },
     rows=[_NULL_ROW, {**_NULL_ROW, "s": "a"}, {**_NULL_ROW, "s": "b"}],
 )
 @example(
-    raw={"kind": "leaf", "field": "l", "cmp_operator": "ANY_IN", "value": ["a"]},
+    raw={"kind": "leaf", "property": "l", "cmp_operator": "ANY_IN", "value": ["a"]},
     rows=[_NULL_ROW, {**_NULL_ROW, "l": [None, "a"]}, {**_NULL_ROW, "l": ["b"]}],
 )
 @settings(max_examples=examples(300), deadline=None)
@@ -148,17 +153,17 @@ def test_a_rendered_filter_selects_what_python_matching_selects(
 @pytest.mark.parametrize(
     "raw",
     [
-        {"kind": "leaf", "field": "s", "cmp_operator": "==", "value": "a"},
-        {"kind": "leaf", "field": "i", "cmp_operator": ">=", "value": 2},
-        {"kind": "leaf", "field": "d", "cmp_operator": "<", "value": 2},
-        {"kind": "leaf", "field": "i", "cmp_operator": "IN", "value": [1, 2]},
-        {"kind": "leaf", "field": "l", "cmp_operator": "ANY_IN", "value": ["a"]},
-        {"kind": "leaf", "field": "missing", "cmp_operator": "IS_NULL"},
+        {"kind": "leaf", "property": "s", "cmp_operator": "==", "value": "a"},
+        {"kind": "leaf", "property": "i", "cmp_operator": ">=", "value": 2},
+        {"kind": "leaf", "property": "d", "cmp_operator": "<", "value": 2},
+        {"kind": "leaf", "property": "i", "cmp_operator": "IN", "value": [1, 2]},
+        {"kind": "leaf", "property": "l", "cmp_operator": "ANY_IN", "value": ["a"]},
+        {"kind": "leaf", "property": "missing", "cmp_operator": "IS_NULL"},
         {
             "kind": "composite",
             "operator": "NOT",
             "deps": [
-                {"kind": "leaf", "field": "s", "cmp_operator": "!=", "value": "a"}
+                {"kind": "leaf", "property": "s", "cmp_operator": "!=", "value": "a"}
             ],
         },
     ],
@@ -171,15 +176,15 @@ def test_filters_on_values_of_their_columns_type_render(raw: dict[str, Any]) -> 
     "raw",
     [
         # int.__eq__(1.5) is NotImplemented: Python matches nothing.
-        {"kind": "leaf", "field": "i", "cmp_operator": "==", "value": 1.5},
+        {"kind": "leaf", "property": "i", "cmp_operator": "==", "value": 1.5},
         # Comparing an aware timestamp with a naive one raises in Python.
         {
             "kind": "leaf",
-            "field": "t",
+            "property": "t",
             "cmp_operator": "<",
             "value": dt.datetime(2020, 1, 1),
         },
-        {"kind": "leaf", "field": "s", "cmp_operator": "==", "value": 1},
+        {"kind": "leaf", "property": "s", "cmp_operator": "==", "value": 1},
     ],
 )
 def test_a_value_compared_otherwise_than_sql_compares_it_is_matched_in_python(

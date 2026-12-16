@@ -16,7 +16,7 @@ from graflo.architecture.contract.ingestion.steps import (
 )
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import apply_evolution
-from graflo.architecture.evolution.footprint import FIELD_NAMES, vertex_slot
+from graflo.architecture.evolution.footprint import PROPERTY_NAMES, vertex_slot
 from graflo.architecture.evolution.laws import FootprintError
 from graflo.architecture.evolution.ops import RenameRelationsOp, RenameVerticesOp
 from graflo.architecture.evolution.pipeline_fold import (
@@ -71,8 +71,8 @@ class TestReads:
         step = as_actor_step({"vertex": "person", "from": {"name": "full_name"}})
         assert reads(step) == {
             vertex_slot("person"),
-            (*vertex_slot("person"), FIELD_NAMES),
-            (*vertex_slot("person"), "field", "name"),
+            (*vertex_slot("person"), PROPERTY_NAMES),
+            (*vertex_slot("person"), "property", "name"),
         }
 
     def test_an_endpoint_addressed_by_role_reads_what_the_role_holds(self) -> None:

@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from graflo.architecture.base import LIFT_RENAMED
 from graflo.architecture.refusal import RefusalKind
 
 from .ops.accept import REMOVED_ALLOW_KINDS, REMOVED_FLAG_KINDS
@@ -156,13 +157,36 @@ def _lift_recipe_key(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+#: Retired slot tags and their current names (``footprint.PROPERTY``,
+#: ``footprint.PROPERTY_NAMES``).
+_RENAMED_SLOT_TAGS = {"field": "property", "field-names": "property-names"}
+
+#: Where a slot holds its tag: under a vertex or a relation, or under an edge
+#: with no relation.
+_SLOT_TAG_AT = {"vertex": 2, "relation": 2, "edge": 3}
+
+
+def _lift_slot(slot: Any) -> Any:
+    """A recorded slot with its retired tag under the current name."""
+    if not isinstance(slot, list) or not slot:
+        return slot
+    at = _SLOT_TAG_AT.get(slot[0])
+    if at is None or len(slot) <= at or slot[at] not in _RENAMED_SLOT_TAGS:
+        return slot
+    return [*slot[:at], _RENAMED_SLOT_TAGS[slot[at]], *slot[at + 1 :]]
+
+
 def _lift_merge_recipe(payload: Mapping[str, Any]) -> dict[str, Any]:
-    """A recorded merge or merge3 recipe: its resolutions' ops and its declaration."""
+    """A recorded merge or merge3 recipe: its resolutions' slots and ops, its declaration."""
     out = dict(payload)
     resolutions = out.get("resolutions")
     if isinstance(resolutions, list):
         out["resolutions"] = [
-            {**entry, "ops": [lift_recorded_op(op) for op in entry.get("ops") or []]}
+            {
+                **entry,
+                "slot": _lift_slot(entry.get("slot")),
+                "ops": [lift_recorded_op(op) for op in entry.get("ops") or []],
+            }
             if isinstance(entry, dict)
             else entry
             for entry in resolutions
@@ -173,12 +197,31 @@ def _lift_merge_recipe(payload: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _lift_renamed_recipe(payload: dict[str, Any]) -> dict[str, Any] | None:
+    """*payload* re-dumped with its retired member names and op kinds read as
+    their current ones; ``None`` when a strict read accepts it or a lifted one
+    does not either, so the payload is left to the caller as it is."""
+    from .merge3 import MergeRecipe
+
+    try:
+        MergeRecipe.model_validate(payload)
+    except ValueError:
+        try:
+            return MergeRecipe.model_validate(
+                payload, context={LIFT_RENAMED: True}
+            ).to_dict()
+        except ValueError:
+            return None
+    return None
+
+
 def lift_recorded_commit(payload: Mapping[str, Any]) -> dict[str, Any]:
     """A stored commit payload in the current vocabulary, ready to validate.
 
     Translates the ``merge_recipe`` key, recorded ops, and a merge recipe's
-    resolutions and declaration. A recipe whose payload changes gets its content
-    hash recomputed. A payload already current is returned unchanged.
+    resolutions and declaration; a retired member name or op kind inside a
+    merge recipe is read as its current one. A recipe whose payload changes gets
+    its content hash recomputed. A payload already current is returned unchanged.
     """
     data = _lift_recipe_key(dict(payload))
     ops = data.get("ops")
@@ -188,10 +231,11 @@ def lift_recorded_commit(payload: Mapping[str, Any]) -> dict[str, Any]:
     if isinstance(recipe, Mapping) and recipe.get("kind") in ("merge", "merge3"):
         recorded = recipe.get("payload")
         if isinstance(recorded, Mapping):
-            lifted = _lift_merge_recipe(recorded)
-            if lifted != recorded:
-                from .merge3 import MergeRecipe
+            from .merge3 import MergeRecipe
 
+            lifted = _lift_merge_recipe(recorded)
+            lifted = _lift_renamed_recipe(lifted) or lifted
+            if lifted != recorded:
                 rehashed = MergeRecipe.model_validate(lifted).content_hash()
                 data["recipe"] = {**recipe, "payload": lifted, "hash": rehashed}
     return data

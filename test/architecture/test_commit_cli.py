@@ -758,7 +758,7 @@ def test_merge3_reads_each_side_s_renames_from_its_commits(workspace) -> None:
 
     refused = _run(*args)
     assert refused.exit_code != 0
-    assert "vertex/person/field/shared" in refused.output
+    assert "vertex/person/property/shared" in refused.output
 
     taken = _run(*args, "--take", "right")
     assert taken.exit_code == 0, taken.output

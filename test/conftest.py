@@ -459,7 +459,7 @@ def resource_ticker():
         -   t_obs
         vertex_weights:
         -   name: feature
-            fields:
+            properties:
             -   name
     """)
 

@@ -9,7 +9,7 @@ Schema                                    OWL
 ========================================  =====================================
 vertex                                    ``owl:Class``
 ``subclass_of``                           ``rdfs:subClassOf``
-field                                     ``owl:DatatypeProperty``, one domain,
+property                                  ``owl:DatatypeProperty``, one domain,
                                           XSD range (a ``DATE``: the union of
                                           ``xsd:date``, ``xsd:gYearMonth``,
                                           ``xsd:gYear``); ``owl:FunctionalProperty``
@@ -26,7 +26,7 @@ indirect) travel as the ``gf:edgeExtension`` annotation, and every exported term
 carries its manifest name as ``gf:elementName``.
 
 :func:`schema_to_shacl` emits the shapes a user's instance data must satisfy:
-one ``sh:NodeShape`` per class, a property shape per field (identity properties
+one ``sh:NodeShape`` per class, a property shape per property (identity properties
 exactly once) and per edge. Keys are therefore stated twice, as ``owl:hasKey``
 and as SHACL cardinalities, because ``owl:hasKey`` neither requires a value nor
 enforces uniqueness on its own.
@@ -55,7 +55,7 @@ from graflo.rdf.iri import _Minter
 from graflo.rdf.utils import json_literal
 
 #: The XSD datatype each scalar property type is exported as.
-XSD_BY_FIELD_TYPE: dict[str, URIRef] = {
+XSD_BY_PROPERTY_TYPE: dict[str, URIRef] = {
     PropertyType.INT.value: XSD.integer,
     PropertyType.UINT.value: XSD.nonNegativeInteger,
     PropertyType.FLOAT.value: XSD.float,
@@ -71,16 +71,16 @@ XSD_BY_FIELD_TYPE: dict[str, URIRef] = {
 DATE_DATATYPES: tuple[URIRef, ...] = (XSD.date, XSD.gYearMonth, XSD.gYear)
 
 
-def _datatypes(field: Property) -> tuple[URIRef, ...]:
-    """The XSD datatypes *field*'s values take; empty when it is untyped."""
-    type_value = property_type_value(field.type)
+def _datatypes(prop: Property) -> tuple[URIRef, ...]:
+    """The XSD datatypes *prop*'s values take; empty when it is untyped."""
+    type_value = property_type_value(prop.type)
     if type_value == PropertyType.LIST.value:
-        type_value = property_type_value(field.item_type)
+        type_value = property_type_value(prop.item_type)
     if type_value is None:
         return ()
     if type_value == PropertyType.DATE.value:
         return DATE_DATATYPES
-    return (XSD_BY_FIELD_TYPE[type_value],)
+    return (XSD_BY_PROPERTY_TYPE[type_value],)
 
 
 def _range(graph: Graph, datatypes: tuple[URIRef, ...]) -> URIRef | BNode:
@@ -94,8 +94,8 @@ def _range(graph: Graph, datatypes: tuple[URIRef, ...]) -> URIRef | BNode:
     return union
 
 
-def _is_list(field: Property) -> bool:
-    return property_type_value(field.type) == PropertyType.LIST.value
+def _is_list(prop: Property) -> bool:
+    return property_type_value(prop.type) == PropertyType.LIST.value
 
 
 def _new_graph(schema: Schema) -> Graph:
@@ -144,8 +144,8 @@ def _edge_extension(edge: Edge) -> dict[str, object]:
     extension: dict[str, object] = {}
     if edge.properties:
         extension["properties"] = [
-            field.model_dump(mode="json", exclude_defaults=True)
-            for field in edge.properties
+            prop.model_dump(mode="json", exclude_defaults=True)
+            for prop in edge.properties
         ]
     if edge.identities:
         extension["identities"] = edge.identities
@@ -201,30 +201,30 @@ def schema_to_owl(schema: Schema, base_iri: str | None = None) -> Graph:
             )
             graph.add((cls, RDFS.subClassOf, URIRef(str(target))))
 
-        field_iris: dict[str, URIRef] = {}
-        for field in vertex.properties:
-            prop = URIRef(mint.vertex_property(vertex.name, field))
-            field_iris[field.name] = prop
+        prop_iris: dict[str, URIRef] = {}
+        for prop in vertex.properties:
+            prop_iri = URIRef(mint.vertex_property(vertex.name, prop))
+            prop_iris[prop.name] = prop_iri
             _add_term(
                 graph,
-                prop,
+                prop_iri,
                 OWL.DatatypeProperty,
-                field.name,
-                field.description,
-                field.semantics,
+                prop.name,
+                prop.description,
+                prop.semantics,
             )
-            graph.add((prop, RDFS.domain, cls))
-            datatypes = _datatypes(field)
+            graph.add((prop_iri, RDFS.domain, cls))
+            datatypes = _datatypes(prop)
             if datatypes:
-                graph.add((prop, RDFS.range, _range(graph, datatypes)))
-            if not _is_list(field):
-                graph.add((prop, RDF.type, OWL.FunctionalProperty))
+                graph.add((prop_iri, RDFS.range, _range(graph, datatypes)))
+            if not _is_list(prop):
+                graph.add((prop_iri, RDF.type, OWL.FunctionalProperty))
 
         keys = [vertex.identity] + [s.properties for s in vertex.secondary_identities]
         for number, key in enumerate(keys):
-            if key and all(name in field_iris for name in key):
+            if key and all(name in prop_iris for name in key):
                 label = f"{slugify(vertex.name, fallback='vertex')}_{number}"
-                _add_key(graph, cls, label, [field_iris[name] for name in key])
+                _add_key(graph, cls, label, [prop_iris[name] for name in key])
 
     edge_config = schema.core_schema.edge_config
     for edge in edge_config.edges:
@@ -294,13 +294,13 @@ def schema_to_shacl(schema: Schema, base_iri: str | None = None) -> Graph:
         graph.add((shape, SH.targetClass, cls))
         graph.add((shape, ns.elementName, Literal(vertex.name)))
         identity = set(vertex.identity)
-        for field in vertex.properties:
-            prop_shape = URIRef(f"{shape}_{field.name}")
+        for prop in vertex.properties:
+            prop_shape = URIRef(f"{shape}_{prop.name}")
             graph.add((shape, SH.property, prop_shape))
             graph.add(
-                (prop_shape, SH.path, URIRef(mint.vertex_property(vertex.name, field)))
+                (prop_shape, SH.path, URIRef(mint.vertex_property(vertex.name, prop)))
             )
-            datatypes = _datatypes(field)
+            datatypes = _datatypes(prop)
             if len(datatypes) == 1:
                 graph.add((prop_shape, SH.datatype, datatypes[0]))
             elif datatypes:
@@ -312,9 +312,9 @@ def schema_to_shacl(schema: Schema, base_iri: str | None = None) -> Graph:
                 members = BNode()
                 Collection(graph, members, alternatives)
                 graph.add((prop_shape, SH["or"], members))
-            if field.name in identity:
+            if prop.name in identity:
                 graph.add((prop_shape, SH.minCount, Literal(1)))
-            if field.name in identity or not _is_list(field):
+            if prop.name in identity or not _is_list(prop):
                 graph.add((prop_shape, SH.maxCount, Literal(1)))
         for edge in edges_by_source.get(vertex.name, []):
             relation = edge.relation or f"{edge.source}_{edge.target}"

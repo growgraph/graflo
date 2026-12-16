@@ -9,7 +9,7 @@ Slots
 -----
 
 Reconciliation happens per **slot** -- the addressable location an op touches,
-such as ``("vertex", "person", "field", "age")``. Two sides that touch disjoint
+such as ``("vertex", "person", "property", "age")``. Two sides that touch disjoint
 slots, and do not change what the other depends on, merge automatically. Two sides that make the *same* change to one slot
 merge to that change, once. Two sides that make different changes to one slot
 are a :class:`MergeConflict`, reported rather than guessed at. What each op

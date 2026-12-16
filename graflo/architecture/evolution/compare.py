@@ -29,6 +29,7 @@ from graflo.architecture.schema.vertex import Property, Vertex
 from .autogenerate import RenameHints, _edges, _identity_target, _vertices
 from .canonicalize import canonical_payload
 from .footprint import (
+    PROPERTY,
     Slot,
     covers,
     describe_slot,
@@ -184,7 +185,7 @@ class SchemaComparison(ConfigBaseModel):
                     continue
                 rest = target[len(outer) :]
                 aspect = rest[0] if rest else None
-                if aspect == "field":
+                if aspect == PROPERTY:
                     aspect = "fields"
                 best = (
                     len(outer),
@@ -400,7 +401,7 @@ def _property_rows(
         )
     else:
         pairs = _align(left_names, right_names, cross_renames=cross_renames)
-    ids = _row_ids([(*row_slot, "field", _canon(p.anchor)) for p in pairs])
+    ids = _row_ids([(*row_slot, PROPERTY, _canon(p.anchor)) for p in pairs])
 
     rows: list[PropertyRow] = []
     for pair, row_id in zip(pairs, ids):

@@ -246,8 +246,8 @@ class ManifestRdfSerializer:
         if payload:
             graph.add((vertex_uri, ns.vertexPayload, json_literal(payload)))
 
-        for index, field in enumerate(vertex.properties):
-            self._emit_property(graph, vertex_uri, field, index)
+        for index, prop in enumerate(vertex.properties):
+            self._emit_property(graph, vertex_uri, prop, index)
 
     def _emit_identity_funnel(
         self, graph: Graph, vertex_uri: URIRef, funnel: Any
@@ -291,7 +291,7 @@ class ManifestRdfSerializer:
         """Emit the optional semantic-grounding block for any element.
 
         One helper for all four attachment points (schema metadata, vertex, edge,
-        field) so the vocabulary cannot drift between them.
+        prop) so the vocabulary cannot drift between them.
         """
         if semantics is None:
             return
@@ -366,59 +366,59 @@ class ManifestRdfSerializer:
         self,
         graph: Graph,
         owner_uri: URIRef,
-        field: Property | str,
+        prop: Property | str,
         index: int,
     ) -> None:
-        if isinstance(field, str):
-            field_obj = Property(name=field)
+        if isinstance(prop, str):
+            prop_obj = Property(name=prop)
         else:
-            field_obj = field
-        field_uri = URIRef(join_uri(str(owner_uri), "field", field_obj.name))
-        graph.add((owner_uri, ns.hasProperty, field_uri))
-        graph.add((field_uri, RDF.type, ns.Property))
-        add_literal(graph, field_uri, ns.artifactIndex, index)
-        add_literal(graph, field_uri, ns.name, field_obj.name)
-        add_literal(graph, field_uri, ns.description, field_obj.description)
-        self._emit_semantics(graph, field_uri, field_obj.semantics)
-        if field_obj.type is not None:
+            prop_obj = prop
+        prop_uri = URIRef(join_uri(str(owner_uri), "property", prop_obj.name))
+        graph.add((owner_uri, ns.hasProperty, prop_uri))
+        graph.add((prop_uri, RDF.type, ns.Property))
+        add_literal(graph, prop_uri, ns.artifactIndex, index)
+        add_literal(graph, prop_uri, ns.name, prop_obj.name)
+        add_literal(graph, prop_uri, ns.description, prop_obj.description)
+        self._emit_semantics(graph, prop_uri, prop_obj.semantics)
+        if prop_obj.type is not None:
             add_enum_individual(
                 graph,
-                field_uri,
+                prop_uri,
                 ns.propertyType,
-                str(field_obj.type),
-                ns.ENUM_REGISTRIES["field_type"],
+                str(prop_obj.type),
+                ns.ENUM_REGISTRIES["property_type"],
             )
         # A `LIST` carries its element type in a second slot; without it the
-        # field round-trips to a list of nothing and fails its own validator.
-        if field_obj.item_type is not None:
+        # property round-trips to a list of nothing and fails its own validator.
+        if prop_obj.item_type is not None:
             add_enum_individual(
                 graph,
-                field_uri,
+                prop_uri,
                 ns.itemType,
-                str(field_obj.item_type),
-                ns.ENUM_REGISTRIES["field_type"],
+                str(prop_obj.item_type),
+                ns.ENUM_REGISTRIES["property_type"],
             )
         # Emitted only when not the default, as `directed` is.
-        if field_obj.reserved:
-            add_literal(graph, field_uri, ns.propertyReserved, True)
-        if field_obj.merge != "replace":
-            add_literal(graph, field_uri, ns.propertyMergeMode, field_obj.merge)
-        if field_obj.strict:
-            add_literal(graph, field_uri, ns.propertyStrict, True)
-        if field_obj.set_by != "stamp":
-            add_literal(graph, field_uri, ns.propertySetBy, field_obj.set_by)
-        self._emit_match(graph, field_uri, field_obj)
-        if field_obj.derived is not None:
-            add_literal(graph, field_uri, ns.derivedSource, field_obj.derived.source)
-            add_literal(graph, field_uri, ns.derivedForm, field_obj.derived.form)
+        if prop_obj.reserved:
+            add_literal(graph, prop_uri, ns.propertyReserved, True)
+        if prop_obj.merge != "replace":
+            add_literal(graph, prop_uri, ns.propertyMergeMode, prop_obj.merge)
+        if prop_obj.strict:
+            add_literal(graph, prop_uri, ns.propertyStrict, True)
+        if prop_obj.set_by != "stamp":
+            add_literal(graph, prop_uri, ns.propertySetBy, prop_obj.set_by)
+        self._emit_match(graph, prop_uri, prop_obj)
+        if prop_obj.derived is not None:
+            add_literal(graph, prop_uri, ns.derivedSource, prop_obj.derived.source)
+            add_literal(graph, prop_uri, ns.derivedForm, prop_obj.derived.form)
 
-    def _emit_match(self, graph: Graph, field_uri: URIRef, field_obj: Property) -> None:
-        """Emit a field's ``match`` as a node of its own, so an empty one survives."""
-        match = field_obj.match
+    def _emit_match(self, graph: Graph, prop_uri: URIRef, prop_obj: Property) -> None:
+        """Emit a property's ``match`` as a node of its own, so an empty one survives."""
+        match = prop_obj.match
         if match is None:
             return
-        match_uri = URIRef(join_uri(str(field_uri), "match"))
-        graph.add((field_uri, ns.propertyMatch, match_uri))
+        match_uri = URIRef(join_uri(str(prop_uri), "match"))
+        graph.add((prop_uri, ns.propertyMatch, match_uri))
         graph.add((match_uri, RDF.type, ns.PropertyMatch))
         add_literal(graph, match_uri, ns.matchNormalizer, match.normalizer)
         if match.parts is not None:
@@ -480,8 +480,8 @@ class ManifestRdfSerializer:
         if edge.by is not None:
             add_literal(graph, edge_uri, ns.edgeBy, edge.by)
 
-        for index, field in enumerate(edge.properties):
-            self._emit_property(graph, edge_uri, field, index)
+        for index, prop in enumerate(edge.properties):
+            self._emit_property(graph, edge_uri, prop, index)
 
     def _emit_database_profile(
         self,
@@ -586,8 +586,8 @@ class ManifestRdfSerializer:
             ns.indexExcludeEdgeEndpoints,
             index.exclude_edge_endpoints,
         )
-        for field in index.fields:
-            add_literal(graph, index_uri, ns.indexProperty, field)
+        for prop in index.properties:
+            add_literal(graph, index_uri, ns.indexProperty, prop)
 
     def _emit_ingestion_model(
         self,

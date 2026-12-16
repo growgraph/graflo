@@ -137,7 +137,7 @@ def test_malformed_manifests_fail(
         ),
         pytest.param(
             lambda d: _first_vertex(d).update(
-                filters=[{"field": "x", "operator": "__gt__", "value": 1}]
+                filters=[{"property": "x", "operator": "__gt__", "value": 1}]
             ),
             id="leaf operator",
         ),

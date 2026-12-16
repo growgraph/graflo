@@ -71,7 +71,7 @@ def _rest_expressible(expression: FilterExpression) -> bool:
     """Whether *expression* is one plain comparison of a field, as REST++ reads it."""
     return (
         expression.kind == "leaf"
-        and expression.field is not None
+        and expression.property is not None
         and expression.unary_op is None
         and expression.cmp_operator in _REST_COMPARISONS
     )

@@ -109,12 +109,12 @@ class DefaultPropertyValues(ConfigBaseModel):
 def index_identity(index: Index) -> tuple:
     """Everything about an index except its cosmetic name.
 
-    Indexes are addressed by field list (``RemoveVertexIndexesOp``), so two
+    Indexes are addressed by property list (``RemoveVertexIndexesOp``), so two
     entries differing only by name are one index; two differing on uniqueness,
     type or sparsity are two contradictory claims about one field-set.
     """
     return (
-        tuple(index.fields),
+        tuple(index.properties),
         bool(index.unique),
         str(index.type),
         bool(index.deduplicate),
@@ -134,9 +134,9 @@ def append_index(indexes: list[Index], index: Index, *, owner: str) -> None:
     for existing in indexes:
         if index_identity(existing) == index_identity(index):
             return
-        if tuple(existing.fields) == tuple(index.fields):
+        if tuple(existing.properties) == tuple(index.properties):
             raise ValueError(
-                f"Conflicting index on {owner} fields {list(index.fields)!r}: "
+                f"Conflicting index on {owner} fields {list(index.properties)!r}: "
                 f"unique={existing.unique}/type={existing.type}/sparse={existing.sparse} "
                 f"vs unique={index.unique}/type={index.type}/sparse={index.sparse}"
             )
@@ -587,7 +587,7 @@ class DatabaseProfile(ConfigBaseModel):
         deduped: list[Index] = []
         seen: set[tuple[str, ...]] = set()
         for idx in effective:
-            key = tuple(idx.fields)
+            key = tuple(idx.properties)
             if key in seen:
                 continue
             seen.add(key)
@@ -636,7 +636,7 @@ class DatabaseProfile(ConfigBaseModel):
         :func:`append_index`.
         """
         indexes = self.vertex_indexes.setdefault(vertex_name, [])
-        if tuple(index.fields) not in {tuple(ix.fields) for ix in indexes}:
+        if tuple(index.properties) not in {tuple(ix.properties) for ix in indexes}:
             indexes.append(index)
 
     def prune_empty_vertex_indexes(self) -> None:
@@ -679,7 +679,7 @@ class DatabaseProfile(ConfigBaseModel):
             spec.indexes_mode = "append" if purpose is not None else "inherit"
             self.edge_specs.append(spec)
         for position, existing in enumerate(spec.indexes):
-            if tuple(existing.fields) != tuple(index.fields):
+            if tuple(existing.properties) != tuple(index.properties):
                 continue
             if index.unique and not existing.unique:
                 spec.indexes[position] = existing.model_copy(update={"unique": True})

@@ -31,6 +31,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keep each paragraph once in alphabetical order, and a disagreeing `strict` is refused.
 - An invalid vertex, descend or vertex_router step reports the rule it broke, as edge and
   transform steps do.
+- **Breaking:** a member that names a vertex or edge property says `property`; `field` is kept for
+  a key of a source record. Renamed: `fields` → `properties` on indexes, vertex and edge weights,
+  edge index and edge property entries of ops; `field` → `property` on property targets and
+  vertex filter leaves; `keep_fields` → `keep_properties`; `owner_field` → `owner_property` (owner
+  side `property`); op `ensure_extracted_fields` → `ensure_extracted_properties`; checks
+  `identity-field`, `field-type-conflict`, `field-units-conflict`, `field-type-declaration` →
+  `identity-property`, `property-type-conflict`, `property-units-conflict`,
+  `property-type-declaration`. The old names are refused with the new one; `graflo rehash`
+  translates a stored history, merge recipe slots included.
+- **Breaking:** Python names follow: `Index.properties`, `Weight.properties` and
+  `Weight.edge_property()` (`ABCFields` is folded into `Weight`), `FilterExpression.property`,
+  `rename_properties()` and `property_names()`, `EnsureExtractedPropertiesOp` and
+  `ExtractedProperties`, footprint `PROPERTY` / `PROPERTY_NAMES`.
+- A filter over source records (`TableConnector.filters`, a view's `where`) names its operand
+  `field` and refuses `property`; a vertex filter names it `property` and refuses `field`.
+- An RDF property node's IRI ends in `/property/<name>` instead of `/field/<name>`.
 
 ### Removed
 

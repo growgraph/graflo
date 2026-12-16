@@ -188,11 +188,11 @@ def _rewrite_index_fields(indexes: list[Index], renames: dict[str, str]) -> list
         return indexes
     new_indexes: list[Index] = []
     for idx in indexes:
-        new_fields = [renames.get(f, f) for f in idx.fields]
-        if new_fields == list(idx.fields):
+        new_fields = [renames.get(f, f) for f in idx.properties]
+        if new_fields == list(idx.properties):
             new_indexes.append(idx)
             continue
-        new_indexes.append(idx.model_copy(update={"fields": new_fields}, deep=True))
+        new_indexes.append(idx.model_copy(update={"properties": new_fields}, deep=True))
     return new_indexes
 
 
@@ -202,7 +202,7 @@ def apply_property_rename_to_db_profile(
 ) -> None:
     """Rewrite vertex property names referenced by a :class:`DatabaseProfile`.
 
-    ``renames`` maps each vertex name to a per-vertex ``{old_field: new_field}``
+    ``renames`` maps each vertex name to a per-vertex ``{old_property: new_property}``
     map. Updates:
 
     - ``profile.vertex_indexes[vertex_name]`` field tuples.
@@ -267,9 +267,9 @@ def apply_property_removal_to_db_profile(
             continue
         kept: list[Index] = []
         for index in indexes:
-            fields = [field for field in index.fields if field not in removed]
+            fields = [field for field in index.properties if field not in removed]
             if fields:
-                kept.append(index.model_copy(update={"fields": fields}))
+                kept.append(index.model_copy(update={"properties": fields}))
         profile.vertex_indexes[vertex_name] = kept
 
     profile.vertex_property_names = {
@@ -522,9 +522,11 @@ def apply_edge_property_removal_to_db_profile(
             continue
         indexes: list[Index] = []
         for index in spec.indexes:
-            fields = [field for field in index.fields if field not in removals]
+            fields = [field for field in index.properties if field not in removals]
             if fields:
-                indexes.append(index.model_copy(update={"fields": fields}, deep=True))
+                indexes.append(
+                    index.model_copy(update={"properties": fields}, deep=True)
+                )
         updated_specs.append(spec.model_copy(update={"indexes": indexes}, deep=True))
     profile.edge_specs = updated_specs
 

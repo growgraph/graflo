@@ -23,7 +23,7 @@ def test_lists_of_flat_dicts_nested_in_a_dict_are_sorted():
         ["b", "a"],
         [[2], [1]],
         [{"k": 2}, 1],
-        [{"fields": ["b", "a"]}, {"fields": ["a"]}],
+        [{"properties": ["b", "a"]}, {"properties": ["a"]}],
         [],
     ],
 )

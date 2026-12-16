@@ -560,13 +560,13 @@ def _define_declared_edge_indexes(
 ) -> None:
     """Create *edge*'s declared indexes on *table*, less those its identities compile to."""
     derived = {
-        tuple(index.fields)
+        tuple(index.properties)
         for key in edge.identities
         if (index := edge_identity_index(key, DBType.POSTGRES)) is not None
     }
     columns = {field.name for field in edge.properties}
     for index in schema.db_profile.edge_secondary_indexes(edge.edge_id):
-        fields = [str(f) for f in index.fields]
+        fields = [str(f) for f in index.properties]
         if not fields or tuple(fields) in derived:
             continue
         missing = [f for f in fields if f not in columns]
@@ -1532,7 +1532,7 @@ class PostgresTargetWriteMixin:
                     f"by its identity {keys}"
                 )
             leaves = [
-                {"field": f, "cmp_operator": "==", "value": identity.get(f)}
+                {"property": f, "cmp_operator": "==", "value": identity.get(f)}
                 for f in keys
             ]
             branches.append(leaves[0] if len(leaves) == 1 else {"AND": leaves})
@@ -1776,7 +1776,7 @@ class PostgresTargetWriteMixin:
         for vertex_name in vertex_config.vertex_set:
             table = vertex_table_name(vertex_name)
             for index in schema.db_profile.vertex_secondary_indexes(vertex_name):
-                fields = [str(f) for f in index.fields]
+                fields = [str(f) for f in index.properties]
                 if not fields:
                     continue
                 index_name = _pg_index_name(f"ix_{table}_{'_'.join(fields)}")

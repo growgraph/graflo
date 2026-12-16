@@ -93,7 +93,7 @@ def db(
 def _opens(*zones: int) -> FilterExpression:
     return FilterExpression(
         kind="leaf",
-        field="access_zones",
+        property="access_zones",
         cmp_operator=ComparisonOperator.ANY_IN,
         value=[list(zones)],
     )

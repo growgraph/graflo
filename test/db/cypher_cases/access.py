@@ -38,7 +38,7 @@ def zones_guard(zones: set[int]) -> FilterExpression:
     """A read guard: the element shares a zone with *zones*."""
     return FilterExpression(
         kind="leaf",
-        field="access_zones",
+        property="access_zones",
         cmp_operator=ComparisonOperator.ANY_IN,
         value=[sorted(zones)],
     )

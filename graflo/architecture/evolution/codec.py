@@ -17,12 +17,12 @@ from __future__ import annotations
 import typing
 from typing import TYPE_CHECKING, Annotated, Any, Union
 
+from pydantic import BeforeValidator, TypeAdapter
 from pydantic import Field as PydanticField
-from pydantic import TypeAdapter
 from suthing import FileHandle, yaml_dumper, yaml_loader
 
 from .canonicalize import canonical_op_payload
-from .ops import ManifestOp, MergeManifestsOp
+from .ops import ManifestOp, MergeManifestsOp, read_op_kind
 
 #: Every op that can appear in a revision: the full vocabulary except the
 #: binary ``merge_manifests``, derived from ``ManifestOp``.
@@ -38,6 +38,7 @@ else:
     RevisionOp = Annotated[
         Union[_REVISION_MODELS],  # noqa: UP007 - a union built from a tuple
         PydanticField(discriminator="op"),
+        BeforeValidator(read_op_kind),
     ]
 
 _op_adapter: TypeAdapter[Any] = TypeAdapter(RevisionOp)
@@ -49,9 +50,11 @@ def op_from_dict(payload: dict[str, Any]) -> Any:
     return _op_adapter.validate_python(payload)
 
 
-def ops_from_dicts(payloads: list[dict[str, Any]]) -> list[Any]:
-    """Validate a heterogeneous list of op payloads."""
-    return _op_list_adapter.validate_python(payloads)
+def ops_from_dicts(
+    payloads: list[dict[str, Any]], context: dict[str, Any] | None = None
+) -> list[Any]:
+    """Validate a heterogeneous list of op payloads under validation *context*."""
+    return _op_list_adapter.validate_python(payloads, context=context)
 
 
 def op_to_dict(op: Any) -> dict[str, Any]:

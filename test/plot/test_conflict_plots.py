@@ -330,7 +330,7 @@ def test_trimming_never_drops_an_attribute_the_reader_came_for():
     preview = _wide(40)
     preview.findings.append(
         MergeFinding(
-            kind="field-type-conflict",
+            kind="property-type-conflict",
             severity="possible",
             message="types differ",
             source="structure",

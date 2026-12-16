@@ -4,26 +4,26 @@
     "subject": "operation",
     "vectors": [
         {
-            "canonical": "{\"edges\":[{\"indexes\":[{\"fields\":[\"weight\"]}],\"relation\":\"knows\",\"source\":\"person\",\"target\":\"person\"}],\"op\":\"add_edge_indexes\"}",
-            "hash": "b6c083afc6c1aacef384956d68e12878f8922251e6ada0b962f4fbb0b7198f2c",
+            "canonical": "{\"edges\":[{\"indexes\":[{\"properties\":[\"weight\"]}],\"relation\":\"knows\",\"source\":\"person\",\"target\":\"person\"}],\"op\":\"add_edge_indexes\"}",
+            "hash": "c8a76ff920acee934ad92ff900b9473677117b0123215f7a01b3a0a97d3906ae",
             "id": "op/add_edge_indexes",
             "input": {
                 "edges": [
                     {
-                        "fields": [],
                         "indexes": [
                             {
                                 "deduplicate": true,
                                 "exclude_edge_endpoints": false,
-                                "fields": [
+                                "name": null,
+                                "properties": [
                                     "weight"
                                 ],
-                                "name": null,
                                 "sparse": false,
                                 "type": "persistent",
                                 "unique": false
                             }
                         ],
+                        "properties": [],
                         "purpose": null,
                         "relation": "knows",
                         "source": "person",
@@ -154,7 +154,7 @@
                                 "find": null,
                                 "from": null,
                                 "identity_optional": false,
-                                "keep_fields": null,
+                                "keep_properties": null,
                                 "lookup_only": false,
                                 "role": null,
                                 "type": "vertex",
@@ -190,8 +190,8 @@
             "section": "8.1"
         },
         {
-            "canonical": "{\"indexes\":{\"person\":[{\"fields\":[\"id\"]}]},\"op\":\"add_vertex_indexes\"}",
-            "hash": "3b8b6b73d59d446411cc91dcb12afaa4bf2cc769d12d1526629f84acf06037a9",
+            "canonical": "{\"indexes\":{\"person\":[{\"properties\":[\"id\"]}]},\"op\":\"add_vertex_indexes\"}",
+            "hash": "fc479a9559d341f85a9d30f489bd5f4a109a0c389b69812352b04b49e84c1cab",
             "id": "op/add_vertex_indexes",
             "input": {
                 "indexes": {
@@ -199,10 +199,10 @@
                         {
                             "deduplicate": true,
                             "exclude_edge_endpoints": false,
-                            "fields": [
+                            "name": null,
+                            "properties": [
                                 "id"
                             ],
-                            "name": null,
                             "sparse": false,
                             "type": "persistent",
                             "unique": false
@@ -353,9 +353,9 @@
             "section": "8.1"
         },
         {
-            "canonical": "{\"additions\":{\"intake\":[{\"at\":[0],\"fields\":[\"id\"],\"vertex\":\"person\"}]},\"op\":\"ensure_extracted_fields\"}",
-            "hash": "21ba7279104c7b1460bfeef65e1659d1a47fca32ee713b211980537ef5e711c0",
-            "id": "op/ensure_extracted_fields",
+            "canonical": "{\"additions\":{\"intake\":[{\"at\":[0],\"properties\":[\"id\"],\"vertex\":\"person\"}]},\"op\":\"ensure_extracted_properties\"}",
+            "hash": "0d9b954f4dc704f6342c7ff15e66bca2470836992aac13069edf9a4b391586b2",
+            "id": "op/ensure_extracted_properties",
             "input": {
                 "additions": {
                     "intake": [
@@ -363,14 +363,14 @@
                             "at": [
                                 0
                             ],
-                            "fields": [
+                            "properties": [
                                 "id"
                             ],
                             "vertex": "person"
                         }
                     ]
                 },
-                "op": "ensure_extracted_fields"
+                "op": "ensure_extracted_properties"
             },
             "section": "8.1"
         },
@@ -473,18 +473,18 @@
             "section": "8.1"
         },
         {
-            "canonical": "{\"edges\":[{\"fields\":[[\"weight\"]],\"relation\":\"knows\",\"source\":\"person\",\"target\":\"person\"}],\"op\":\"remove_edge_indexes\"}",
-            "hash": "74dbecef5bb5ea0f24e025b7b3954281a1776ff053d2311afa095dbdc2f63765",
+            "canonical": "{\"edges\":[{\"properties\":[[\"weight\"]],\"relation\":\"knows\",\"source\":\"person\",\"target\":\"person\"}],\"op\":\"remove_edge_indexes\"}",
+            "hash": "4eee7a14de6f5fd2f208f5e762b76d806784f524b66800a5b0d867e31eb1847c",
             "id": "op/remove_edge_indexes",
             "input": {
                 "edges": [
                     {
-                        "fields": [
+                        "indexes": [],
+                        "properties": [
                             [
                                 "weight"
                             ]
                         ],
-                        "indexes": [],
                         "purpose": null,
                         "relation": "knows",
                         "source": "person",
@@ -767,7 +767,7 @@
                                 "find": null,
                                 "from": null,
                                 "identity_optional": false,
-                                "keep_fields": null,
+                                "keep_properties": null,
                                 "lookup_only": false,
                                 "role": null,
                                 "type": "vertex",
@@ -963,15 +963,15 @@
             "section": "8.1"
         },
         {
-            "canonical": "{\"op\":\"set_property_descriptions\",\"targets\":[{\"field\":\"id\",\"vertex\":\"person\"}]}",
-            "hash": "cb84f883e83e8805194d6c83b0de2050d4bc244ff1c50c748bd465bb3b1ce45d",
+            "canonical": "{\"op\":\"set_property_descriptions\",\"targets\":[{\"property\":\"id\",\"vertex\":\"person\"}]}",
+            "hash": "6d038ca68f8f2a5d7a9f5da82b3a4e59c8243bfe865b601d5a4dbee9b568ccd6",
             "id": "op/set_property_descriptions",
             "input": {
                 "op": "set_property_descriptions",
                 "targets": [
                     {
                         "description": null,
-                        "field": "id",
+                        "property": "id",
                         "vertex": "person"
                     }
                 ]
@@ -979,14 +979,14 @@
             "section": "8.1"
         },
         {
-            "canonical": "{\"op\":\"set_property_semantics\",\"targets\":[{\"field\":\"id\",\"vertex\":\"person\"}]}",
-            "hash": "8ee67ca0c1145e455c93bf8d657f2e8f273b73ce68adba04d85c5efa23346b58",
+            "canonical": "{\"op\":\"set_property_semantics\",\"targets\":[{\"property\":\"id\",\"vertex\":\"person\"}]}",
+            "hash": "ef3599ab26d232aedd44a7f483a69d919e98458e4c33f240f0f4fd5c7c968a46",
             "id": "op/set_property_semantics",
             "input": {
                 "op": "set_property_semantics",
                 "targets": [
                     {
-                        "field": "id",
+                        "property": "id",
                         "semantics": null,
                         "vertex": "person"
                     }

@@ -72,7 +72,7 @@ are.
 `graflo tables ddl` writes the views that mount a whole version, as tables or
 as a property graph.
 
-A vertex table holds the vertex's fields, `_key` and `_hash`; an edge table
+A vertex table holds the vertex's properties, `_key` and `_hash`; an edge table
 holds `_src_<field>` and `_dst_<field>` columns for its endpoints' identities,
 then its own fields. See [which columns a table
 has](graph_tables.md#which-columns-does-a-table-have).

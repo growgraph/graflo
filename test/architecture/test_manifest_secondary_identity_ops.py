@@ -115,7 +115,7 @@ class TestAddSecondaryIdentities:
 
         assert out.graph_schema is not None
         indexes = out.graph_schema.db_profile.vertex_indexes.get("instrument", [])
-        matching = [index for index in indexes if index.fields == ["isin"]]
+        matching = [index for index in indexes if index.properties == ["isin"]]
         assert matching and matching[0].unique is False
 
     def test_undeclared_field_is_rejected(self):
@@ -251,7 +251,7 @@ class TestRemoveSecondaryIdentities:
 
         assert out.graph_schema is not None
         indexes = out.graph_schema.db_profile.vertex_indexes.get("instrument", [])
-        assert all(index.fields != ["isin"] for index in indexes)
+        assert all(index.properties != ["isin"] for index in indexes)
 
     def test_unknown_selector_lists_what_is_declared(self):
         with pytest.raises(ValueError, match="by_isin"):

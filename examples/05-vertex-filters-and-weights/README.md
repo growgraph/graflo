@@ -56,7 +56,7 @@ vertices:
     properties: [name, value]
     identity: [name, value]
     filters:
-    -   field: value
+    -   property: value
         cmp_operator: ">"
         value: 0
 edges:
@@ -126,7 +126,7 @@ pipeline:
         to: metric
         vertex_weights:
         -   name: metric
-            fields: [name]
+            properties: [name]
 ```
 
 The first three steps make three measurements per row; the fourth turns

@@ -16,14 +16,14 @@ def schema_rule_statements(
         fields the uniqueness constraint that Neo4j backs with its own index
         (``None`` otherwise). Both are idempotent (``IF NOT EXISTS``).
     """
-    fields_str = ", ".join(f"x.{cypher_name(f)}" for f in index.fields)
-    index_name = cypher_name(f"{obj_name}_{'_'.join(index.fields)}")
+    fields_str = ", ".join(f"x.{cypher_name(f)}" for f in index.properties)
+    index_name = cypher_name(f"{obj_name}_{'_'.join(index.properties)}")
     label = cypher_name(obj_name)
     formula = f"(x:{label})" if is_vertex_index else f"()-[x:{label}]-()"
     plain = f"CREATE INDEX {index_name} IF NOT EXISTS FOR {formula} ON ({fields_str});"
-    if not (index.unique and index.fields):
+    if not (index.unique and index.properties):
         return plain, None
-    req = fields_str if len(index.fields) == 1 else f"({fields_str})"
+    req = fields_str if len(index.properties) == 1 else f"({fields_str})"
     constraint = (
         f"CREATE CONSTRAINT {index_name} IF NOT EXISTS "
         f"FOR {formula} REQUIRE {req} IS UNIQUE;"

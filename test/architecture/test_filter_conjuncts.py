@@ -29,7 +29,7 @@ from graflo.onto import ExpressionFlavor
 
 def _eq(field: str, value: object) -> FilterExpression:
     return FilterExpression(
-        kind="leaf", field=field, cmp_operator=ComparisonOperator.EQ, value=[value]
+        kind="leaf", property=field, cmp_operator=ComparisonOperator.EQ, value=[value]
     )
 
 
@@ -41,7 +41,7 @@ def _or(*deps: FilterExpression) -> FilterExpression:
 
 def _in(field: str, value: object) -> FilterExpression:
     return parse_filter_expression(
-        {"field": field, "cmp_operator": "IN", "value": value}
+        {"property": field, "cmp_operator": "IN", "value": value}
     )
 
 
@@ -179,19 +179,19 @@ class TestLoadErrors:
     def test_an_unknown_logical_key_is_refused(self) -> None:
         with pytest.raises(ValueError, match="XOR"):
             parse_filter_expression(
-                {"XOR": [{"field": "a", "cmp_operator": "==", "value": 1}]}
+                {"XOR": [{"property": "a", "cmp_operator": "==", "value": 1}]}
             )
 
     def test_an_unknown_leaf_key_is_refused(self) -> None:
         with pytest.raises(ValueError, match="vlaue"):
-            parse_filter_expression({"field": "a", "cmp_operator": "==", "vlaue": 1})
+            parse_filter_expression({"property": "a", "cmp_operator": "==", "vlaue": 1})
 
     def test_a_leaf_without_an_operator_is_refused(self) -> None:
         with pytest.raises(ValueError, match="operator"):
-            parse_filter_expression({"field": "a", "value": 1})
+            parse_filter_expression({"property": "a", "value": 1})
 
     def test_two_logical_keys_in_one_entry_are_refused(self) -> None:
-        leaf = {"field": "a", "cmp_operator": "==", "value": 1}
+        leaf = {"property": "a", "cmp_operator": "==", "value": 1}
         with pytest.raises(ValueError, match="one logical operator"):
             parse_filter_expression({"OR": [leaf, leaf], "AND": [leaf, leaf]})
 
@@ -206,7 +206,11 @@ class TestLoadErrors:
                             "filters": [
                                 {
                                     "XOR": [
-                                        {"field": "a", "cmp_operator": "==", "value": 1}
+                                        {
+                                            "property": "a",
+                                            "cmp_operator": "==",
+                                            "value": 1,
+                                        }
                                     ]
                                 }
                             ],
@@ -215,26 +219,30 @@ class TestLoadErrors:
                 }
             )
 
-    def test_a_leaf_without_a_field_does_not_render_to_nothing_in_sql(self) -> None:
+    def test_a_leaf_without_an_operand_does_not_render_to_nothing_in_sql(self) -> None:
         expr = FilterExpression(
             kind="leaf", cmp_operator=ComparisonOperator.EQ, value=[1]
         )
 
-        with pytest.raises(ValueError, match="field"):
+        with pytest.raises(ValueError, match="column"):
             expr(kind=ExpressionFlavor.SQL)
 
     def test_the_operator_key_names_the_comparison(self) -> None:
-        expr = parse_filter_expression({"field": "a", "cmp_operator": ">", "value": 1})
+        expr = parse_filter_expression(
+            {"property": "a", "cmp_operator": ">", "value": 1}
+        )
 
         assert expr.cmp_operator == ComparisonOperator.GT
 
     def test_the_removed_foo_key_is_refused_with_its_new_spelling(self) -> None:
         with pytest.raises(ValueError, match="`foo` was removed.*operator"):
-            parse_filter_expression({"field": "a", "foo": "__gt__", "value": 1})
+            parse_filter_expression({"property": "a", "foo": "__gt__", "value": 1})
 
     def test_the_removed_foo_key_is_refused_when_validated_directly(self) -> None:
         with pytest.raises(ValueError, match="`foo` was removed.*operator"):
-            FilterExpression.model_validate({"field": "a", "foo": "__gt__", "value": 1})
+            FilterExpression.model_validate(
+                {"property": "a", "foo": "__gt__", "value": 1}
+            )
 
 
 class TestViewConditions:
@@ -315,7 +323,11 @@ class TestViewConditions:
     def test_an_invalid_where_fails_when_the_view_loads(self) -> None:
         with pytest.raises(ValueError, match="where"):
             SelectSpec.from_dict(
-                {"where": {"XOR": [{"field": "a", "cmp_operator": "==", "value": 1}]}}
+                {
+                    "where": {
+                        "XOR": [{"property": "a", "cmp_operator": "==", "value": 1}]
+                    }
+                }
             )
 
 

@@ -249,7 +249,7 @@ class TestRetargetEdges:
                     "source": "party",
                     "target": "asset",
                     "relation": "holds",
-                    "indexes": [{"fields": ["since"]}],
+                    "indexes": [{"properties": ["since"]}],
                 }
             ]
         )
@@ -274,7 +274,7 @@ class TestRetargetEdges:
         specs = [
             spec
             for spec in out.graph_schema.db_profile.edge_specs
-            if spec.indexes and spec.indexes[0].fields == ["since"]
+            if spec.indexes and spec.indexes[0].properties == ["since"]
         ]
         assert specs and specs[0].source == "legal_entity"
 

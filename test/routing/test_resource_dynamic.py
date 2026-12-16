@@ -199,7 +199,7 @@ class TestFilteredVertexResources:
         # Resource "machine" -> classes WHERE class_name = 'machine'
         f_machine = FilterExpression(
             kind="leaf",
-            field="class_name",
+            property="class_name",
             cmp_operator=ComparisonOperator.EQ,
             value=["machine"],
         )
@@ -211,7 +211,7 @@ class TestFilteredVertexResources:
         # Resource "line" -> classes WHERE class_name = 'line'
         f_line = FilterExpression(
             kind="leaf",
-            field="class_name",
+            property="class_name",
             cmp_operator=ComparisonOperator.EQ,
             value=["line"],
         )

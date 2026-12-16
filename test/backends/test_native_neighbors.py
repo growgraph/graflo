@@ -149,7 +149,7 @@ def test_arango_returns_the_edges_of_the_walk(schema: Schema) -> None:
 def _zones(*ids: int) -> FilterExpression:
     return FilterExpression(
         kind="leaf",
-        field="access_zones",
+        property="access_zones",
         cmp_operator=ComparisonOperator.ANY_IN,
         value=[list(ids)],
     )

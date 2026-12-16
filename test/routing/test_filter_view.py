@@ -548,7 +548,7 @@ class TestSelectKindSelectAsymmetricLookup:
             ],
             where=FilterExpression(
                 kind="leaf",
-                field="t.entity_id",
+                property="t.entity_id",
                 cmp_operator=ComparisonOperator.IS_NOT_NULL,
                 value=[],
             ),

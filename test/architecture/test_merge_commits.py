@@ -37,7 +37,7 @@ from graflo.architecture.evolution.ops import (
     RenameVerticesOp,
 )
 
-TOTAL = ("vertex", "order", "field", "total")
+TOTAL = ("vertex", "order", "property", "total")
 
 
 def _base() -> GraphManifest:

@@ -148,7 +148,9 @@ def db_profile():
 
     return DatabaseProfile(
         db_flavor="arango",
-        vertex_indexes={"person": [Index(fields=["name"]), Index(fields=["age"])]},
+        vertex_indexes={
+            "person": [Index(properties=["name"]), Index(properties=["age"])]
+        },
         target_namespace="mydb",
     )
 

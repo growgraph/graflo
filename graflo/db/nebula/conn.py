@@ -180,10 +180,12 @@ def tag_index_specs(
             if schema is not None
             else []
         )
-        identity = Index(fields=vertex_config.identity_properties(vname), unique=True)
+        identity = Index(
+            properties=vertex_config.identity_properties(vname), unique=True
+        )
         seen: set[tuple[str, ...]] = set()
         for idx in [identity, *declared]:
-            key = tuple(str(f) for f in idx.fields)
+            key = tuple(str(f) for f in idx.properties)
             if not key or key in seen:
                 continue
             seen.add(key)
@@ -214,7 +216,7 @@ def edge_index_specs(edges: list[Edge], schema: Schema | None) -> list[IndexSpec
             profile.edge_secondary_indexes(edge.edge_id) if profile is not None else []
         )
         for idx in indexes:
-            key = [str(f) for f in idx.fields]
+            key = [str(f) for f in idx.properties]
             name = f"idx_{rel}_{'_'.join(key)}"
             if name in seen:
                 continue

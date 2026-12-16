@@ -33,7 +33,7 @@ class TestIsNullIsNotNull:
     """FilterExpression rendering of IS_NULL / IS_NOT_NULL across flavours."""
 
     def _leaf(self, field: str, op: ComparisonOperator) -> FilterExpression:
-        return FilterExpression(kind="leaf", field=field, cmp_operator=op)
+        return FilterExpression(kind="leaf", property=field, cmp_operator=op)
 
     # --- SQL ---
 
@@ -132,7 +132,7 @@ class TestIsNullIsNotNull:
     def test_value_cleared(self):
         expr = FilterExpression(
             kind="leaf",
-            field="f",
+            property="f",
             cmp_operator=ComparisonOperator.IS_NULL,
             value=["should_be_cleared"],
         )
@@ -167,7 +167,7 @@ class TestTableConnectorBuildQuery:
     def test_with_filter_expression(self):
         f = FilterExpression(
             kind="leaf",
-            field="class_name",
+            property="class_name",
             cmp_operator=ComparisonOperator.EQ,
             value=["machine"],
         )
@@ -179,13 +179,13 @@ class TestTableConnectorBuildQuery:
     def test_with_multiple_filters(self):
         f1 = FilterExpression(
             kind="leaf",
-            field="status",
+            property="status",
             cmp_operator=ComparisonOperator.EQ,
             value=["active"],
         )
         f2 = FilterExpression(
             kind="leaf",
-            field="age",
+            property="age",
             cmp_operator=ComparisonOperator.GE,
             value=[18],
         )
@@ -226,12 +226,12 @@ class TestTableConnectorBuildQuery:
         )
         f1 = FilterExpression(
             kind="leaf",
-            field="s.id",
+            property="s.id",
             cmp_operator=ComparisonOperator.IS_NOT_NULL,
         )
         f2 = FilterExpression(
             kind="leaf",
-            field="t.id",
+            property="t.id",
             cmp_operator=ComparisonOperator.IS_NOT_NULL,
         )
         tp = TableConnector(
@@ -282,7 +282,7 @@ class TestTableConnectorBuildQuery:
         )
         filt = FilterExpression(
             kind="leaf",
-            field="status",
+            property="status",
             cmp_operator=ComparisonOperator.EQ,
             value=["active"],
         )
@@ -298,14 +298,14 @@ class TestTableConnectorBuildQuery:
             select=[{"base": "id"}],
             where=FilterExpression(
                 kind="leaf",
-                field="role",
+                property="role",
                 cmp_operator=ComparisonOperator.EQ,
                 value=["admin"],
             ),
         )
         filt = FilterExpression(
             kind="leaf",
-            field="status",
+            property="status",
             cmp_operator=ComparisonOperator.EQ,
             value=["active"],
         )
@@ -341,7 +341,7 @@ class TestTableConnectorBuildQuery:
         expr = FilterExpression.model_validate(
             {
                 "cmp_operator": ComparisonOperator.IS_NOT_NULL,
-                "field": "source.record_id",
+                "property": "source.record_id",
             }
         )
         assert expr.kind == "leaf"
@@ -349,7 +349,7 @@ class TestTableConnectorBuildQuery:
 
     def test_untagged_composite_operator_not_consumed_as_unary(self):
         """Logical ``operator`` + ``deps`` must stay composite (not unary_op)."""
-        inner = {"field": "a", "cmp_operator": ComparisonOperator.EQ, "value": [1]}
+        inner = {"property": "a", "cmp_operator": ComparisonOperator.EQ, "value": [1]}
         expr = FilterExpression.model_validate(
             {"operator": "AND", "deps": [inner, dict(inner)]}
         )
@@ -360,7 +360,7 @@ class TestTableConnectorBuildQuery:
     def test_joined_query_qualifies_date_and_filter_columns(self):
         filt = FilterExpression(
             kind="leaf",
-            field="status",
+            property="status",
             cmp_operator=ComparisonOperator.EQ,
             value=["active"],
         )

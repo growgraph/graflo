@@ -530,7 +530,7 @@ def _employment_model(schema: Schema) -> IngestionModel:
                                 "relation": "works_at",
                             },
                             "vertex_weights": [
-                                {"name": "contract", "fields": ["grade"]}
+                                {"name": "contract", "properties": ["grade"]}
                             ],
                         }
                     ],
@@ -1566,7 +1566,7 @@ def _zone_guard(*zones: int):
 
     return FilterExpression(
         kind="leaf",
-        field="access_zones",
+        property="access_zones",
         cmp_operator=ComparisonOperator.ANY_IN,
         value=[list(zones)],
     )

@@ -134,7 +134,7 @@ def assert_index_kind_supported(db_type: DBType, index: Index, owner: str) -> No
         return
     flavor = getattr(db_type, "value", db_type)
     raise UnsupportedIndexKindError(
-        f"A {getattr(index.type, 'value', index.type)} index on {index.fields} of '{owner}' cannot be "
+        f"A {getattr(index.type, 'value', index.type)} index on {index.properties} of '{owner}' cannot be "
         f"built on backend '{flavor}'. Declare a plain index, or remove it."
     )
 
@@ -163,7 +163,7 @@ def index_limit(db_type: DBType, index: Index, *, on_edge: bool) -> str | None:
     if on_edge and "edge" in limits:
         return "edge"
     owner = "edge" if on_edge else "vertex"
-    if len(index.fields) > 1 and f"composite {owner}" in limits:
+    if len(index.properties) > 1 and f"composite {owner}" in limits:
         return f"composite {owner}"
     if index.unique and f"unique {owner}" in limits:
         return f"unique {owner}"
@@ -179,7 +179,7 @@ def _assert_index_buildable(
     flavor = getattr(db_type, "value", db_type)
     article = "An" if limit == "edge" else "A"
     raise UnsupportedIndexError(
-        f"{article} {limit} index on {index.fields} of '{owner}' cannot be built on "
+        f"{article} {limit} index on {index.properties} of '{owner}' cannot be built on "
         f"backend '{flavor}'. Remove it from the database profile."
     )
 
@@ -200,17 +200,17 @@ def assert_schema_indexes_supported(db_type: DBType, schema: Schema) -> None:
         }
         for index in profile.vertex_secondary_indexes(vertex.name):
             assert_index_kind_supported(db_type, index, vertex.name)
-            if tuple(index.fields) not in derived:
+            if tuple(index.properties) not in derived:
                 _assert_index_buildable(db_type, index, vertex.name, on_edge=False)
     for edge in schema.core_schema.edge_config.values():
         derived = {
-            tuple(index.fields)
+            tuple(index.properties)
             for key in edge.identities
             if (index := edge_identity_index(key, db_type)) is not None
         }
         for index in profile.edge_secondary_indexes(edge.edge_id):
             assert_index_kind_supported(db_type, index, str(edge.edge_id))
-            if tuple(index.fields) not in derived:
+            if tuple(index.properties) not in derived:
                 _assert_index_buildable(db_type, index, str(edge.edge_id), on_edge=True)
 
 

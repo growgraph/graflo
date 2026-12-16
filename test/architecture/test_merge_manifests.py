@@ -1260,7 +1260,7 @@ def test_compose_deduplicates_a_vertex_index_declared_on_both_sides() -> None:
         )
         assert manifest.graph_schema is not None
         manifest.graph_schema.db_profile = DatabaseProfile(
-            vertex_indexes={vertex: [{"fields": ["label"]}]}
+            vertex_indexes={vertex: [{"properties": ["label"]}]}
         )
         return manifest
 
@@ -1274,7 +1274,8 @@ def test_compose_deduplicates_a_vertex_index_declared_on_both_sides() -> None:
     )
     assert out.graph_schema is not None
     assert [
-        list(ix.fields) for ix in out.graph_schema.db_profile.vertex_indexes["Company"]
+        list(ix.properties)
+        for ix in out.graph_schema.db_profile.vertex_indexes["Company"]
     ] == [["label"]]
 
 
@@ -1857,14 +1858,16 @@ class TestComposedProfileFold:
                     "l",
                     "A",
                     DatabaseProfile(
-                        vertex_indexes={"A": [Index(fields=["email"], unique=True)]}
+                        vertex_indexes={"A": [Index(properties=["email"], unique=True)]}
                     ),
                 ),
                 self._side(
                     "r",
                     "B",
                     DatabaseProfile(
-                        vertex_indexes={"B": [Index(fields=["email"], unique=False)]}
+                        vertex_indexes={
+                            "B": [Index(properties=["email"], unique=False)]
+                        }
                     ),
                 ),
                 self._op(),

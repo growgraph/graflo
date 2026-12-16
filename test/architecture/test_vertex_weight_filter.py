@@ -36,18 +36,18 @@ def _weights(badges: list[dict], weight: Weight) -> list[dict]:
 
 
 def test_filter_keeps_the_document_that_matches() -> None:
-    weight = Weight(name="badge", fields=["code"], filter={"kind": "main"})
+    weight = Weight(name="badge", properties=["code"], filter={"kind": "main"})
 
     attributes = _weights(
         [{"code": "b-other", "kind": "spare"}, {"code": "b-main", "kind": "main"}],
         weight,
     )
 
-    assert attributes == [{weight.cfield("code"): "b-main"}]
+    assert attributes == [{weight.edge_property("code"): "b-main"}]
 
 
 def test_filter_skips_a_document_without_the_field() -> None:
-    weight = Weight(name="badge", fields=["code"], filter={"kind": "main"})
+    weight = Weight(name="badge", properties=["code"], filter={"kind": "main"})
 
     attributes = _weights([{"code": "b-untyped"}], weight)
 
@@ -55,11 +55,11 @@ def test_filter_skips_a_document_without_the_field() -> None:
 
 
 def test_no_filter_reads_every_document() -> None:
-    weight = Weight(name="badge", fields=["code"])
+    weight = Weight(name="badge", properties=["code"])
 
     attributes = _weights([{"code": "b-1", "kind": "spare"}], weight)
 
-    assert attributes == [{weight.cfield("code"): "b-1"}]
+    assert attributes == [{weight.edge_property("code"): "b-1"}]
 
 
 # -- pairing a weight with a record's edges --------------------------------------
@@ -88,36 +88,42 @@ def _render(vertices: dict[str, list[dict]], edge_count: int, weights: list[Weig
 
 
 def test_one_weight_vertex_goes_on_every_edge() -> None:
-    weight = Weight(name="badge", fields=["code"])
+    weight = Weight(name="badge", properties=["code"])
 
     attributes = _render({"badge": [{"code": "b1"}]}, 2, [weight])
 
-    assert attributes == [{weight.cfield("code"): "b1"}] * 2
+    assert attributes == [{weight.edge_property("code"): "b1"}] * 2
 
 
 def test_every_weight_entry_goes_on_every_edge() -> None:
-    badge = Weight(name="badge", fields=["code"])
-    site = Weight(name="site", fields=["sid"])
+    badge = Weight(name="badge", properties=["code"])
+    site = Weight(name="site", properties=["sid"])
 
     attributes = _render(
         {"badge": [{"code": "b1"}], "site": [{"sid": "s1"}]}, 2, [badge, site]
     )
 
-    assert attributes == [{badge.cfield("code"): "b1", site.cfield("sid"): "s1"}] * 2
+    assert (
+        attributes
+        == [{badge.edge_property("code"): "b1", site.edge_property("sid"): "s1"}] * 2
+    )
 
 
 def test_as_many_weight_vertices_as_edges_pair_by_position() -> None:
-    weight = Weight(name="badge", fields=["code"])
+    weight = Weight(name="badge", properties=["code"])
 
     attributes = _render({"badge": [{"code": "b1"}, {"code": "b2"}]}, 2, [weight])
 
-    assert attributes == [{weight.cfield("code"): "b1"}, {weight.cfield("code"): "b2"}]
+    assert attributes == [
+        {weight.edge_property("code"): "b1"},
+        {weight.edge_property("code"): "b2"},
+    ]
 
 
 def test_a_count_mismatch_keeps_every_edge_and_says_so(caplog) -> None:
-    weight = Weight(name="badge", fields=["code"])
+    weight = Weight(name="badge", properties=["code"])
 
     attributes = _render({"badge": [{"code": "b1"}, {"code": "b2"}]}, 3, [weight])
 
-    assert attributes == [{weight.cfield("code"): "b1"}] * 3
+    assert attributes == [{weight.edge_property("code"): "b1"}] * 3
     assert "badge" in caplog.text

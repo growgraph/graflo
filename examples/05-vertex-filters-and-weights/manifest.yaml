@@ -11,7 +11,7 @@ schema:
                 properties: [name, value]
                 identity: [name, value]
                 filters:
-                -   field: value
+                -   property: value
                     cmp_operator: ">"
                     value: 0
         edge_config:
@@ -53,7 +53,7 @@ ingestion_model:
                 to: metric
                 vertex_weights:
                 -   name: metric
-                    fields: [name]
+                    properties: [name]
 bindings:
     connectors:
     -   regex: "^prices\\.csv$"

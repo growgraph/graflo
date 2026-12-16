@@ -1363,9 +1363,9 @@ def test_routing_rows_survive_a_round_trip_through_json():
         # A name too long for the target.
         ("identifier", "key-space"),
         # What the schema union refuses.
-        ("field-type-conflict", "field-type-conflict"),
-        ("field-units-conflict", "field-units-conflict"),
-        ("field-type-declaration", "dangling-entry"),
+        ("property-type-conflict", "property-type-conflict"),
+        ("property-units-conflict", "property-units-conflict"),
+        ("property-type-declaration", "dangling-entry"),
         ("identity-mode-conflict", "identity-mode-conflict"),
         ("identity-funnel-conflict", "identity-funnel-conflict"),
         ("secondary-identity-conflict", "secondary-identity-conflict"),

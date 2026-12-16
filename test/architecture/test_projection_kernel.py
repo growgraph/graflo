@@ -126,8 +126,8 @@ def test_project_db_profile_prunes_every_keyed_entry(context_schema):
     profile = context_schema.db_profile
     profile.vertex_storage_names = {"person": "people", "city": "cities"}
     profile.vertex_indexes = {
-        "person": [Index(fields=["name"])],
-        "city": [Index(fields=["code"])],
+        "person": [Index(properties=["name"])],
+        "city": [Index(properties=["code"])],
     }
     profile.edge_specs = [
         EdgePhysicalSpec(source="person", target="company", relation="works_at"),

@@ -83,7 +83,7 @@ def _chunk() -> SyncOwnerChunk:
             relation_name="at",
             match_keys_source=["aid"],
             match_keys_target=["pid"],
-            side="field",
+            side="property",
             owner_property="work",
         ),
     ]

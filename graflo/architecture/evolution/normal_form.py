@@ -124,7 +124,7 @@ SITES: dict[Site, tuple[str, ...] | str] = {
     ("EdgeLinkConfig", "resolve_and_validate"): REFUSES,
     ("EdgePropertyAdditions", "_names_as_properties"): ("S3",),
     ("EdgeRetargetEntry", "_require_a_change"): REFUSES,
-    ("EnsureExtractedFieldsOp", "_validate_entries"): REFUSES,
+    ("EnsureExtractedPropertiesOp", "_validate_entries"): REFUSES,
     ("FileConnector", "_validate_file_connector"): REFUSES,
     ("FilterExpression", "check_discriminated_shape"): ("D5",),
     ("FilterExpression", "infer_kind"): ("S13",),

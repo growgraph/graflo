@@ -102,7 +102,7 @@ pipeline:
     -   any_key: true
         pipeline:
         -   vertex: package
-            keep_fields: [name]
+            keep_properties: [name]
 -   edge:
         from: maintainer
         to: package
@@ -118,7 +118,7 @@ pipeline:
 `key: maintainer` descends into the nested maintainer object. Under
 `dependencies`, `any_key: true` descends into every key in turn, whatever its
 name, and makes a package vertex of each entry of the list found there.
-`keep_fields: [name]` keeps only the name: the `version` of a dependency entry
+`keep_properties: [name]` keeps only the name: the `version` of a dependency entry
 is a version bound, not the version of that package.
 
 `relation_from_key: true` names each package-to-package edge after the key the

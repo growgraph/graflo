@@ -18,7 +18,7 @@ from graflo.onto import ExpressionFlavor
 def _zones(*ids: Any) -> FilterExpression:
     return FilterExpression(
         kind="leaf",
-        field="access_zones",
+        property="access_zones",
         cmp_operator=ComparisonOperator.ANY_IN,
         value=[list(ids)],
     )
@@ -148,7 +148,7 @@ def test_tigergraph_declares_the_guard() -> None:
         {"OR": [["==", "t1", "key"], ["==", "t2", "key"]]},
         {"AND": [["==", "t1", "key"], ["==", "open", "state"]]},
         {"NOT": [["==", "t1", "key"]]},
-        {"field": "key", "cmp_operator": "IN", "value": [["t1", "t2"]]},
+        {"property": "key", "cmp_operator": "IN", "value": [["t1", "t2"]]},
     ],
 )
 def test_a_filter_rest_cannot_read_runs_as_interpreted_gsql(filters) -> None:
@@ -169,7 +169,7 @@ def test_an_interpreted_read_declares_its_values_as_parameters() -> None:
         filters={
             "OR": [
                 ["==", hostile, "key"],
-                {"field": "n", "cmp_operator": "IN", "value": [[1, 2]]},
+                {"property": "n", "cmp_operator": "IN", "value": [[1, 2]]},
             ]
         },
     )

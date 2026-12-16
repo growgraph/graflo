@@ -11,10 +11,14 @@ the other.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from types import MappingProxyType
 from typing import Annotated, Any
 
+from pydantic import BeforeValidator, ValidationInfo
 from pydantic import Field as PydanticField
+
+from graflo.architecture.base import lifts_renamed
 
 from .branches import (
     DerivationSpec,
@@ -83,8 +87,8 @@ from .property_types import (
 from .resources import (
     AddResourcesOp,
     AddResourceTransformsOp,
-    EnsureExtractedFields,
-    EnsureExtractedFieldsOp,
+    EnsureExtractedPropertiesOp,
+    ExtractedProperties,
     RemoveResourcesOp,
     RenameResourcesOp,
     ReorderResourcesOp,
@@ -125,6 +129,7 @@ from .vertices import (
 )
 
 __all__ = [
+    "RENAMED_OP_KINDS",
     "AddEdgeIndexesOp",
     "AddEdgePropertiesOp",
     "AddEdgesOp",
@@ -155,8 +160,8 @@ __all__ = [
     "EdgeRetargetEntry",
     "EdgeSelector",
     "EdgeSubpropertyTarget",
-    "EnsureExtractedFields",
-    "EnsureExtractedFieldsOp",
+    "EnsureExtractedPropertiesOp",
+    "ExtractedProperties",
     "FunnelIdentityTarget",
     "HashIdentityTarget",
     "IdentityBranchDecl",
@@ -216,6 +221,7 @@ __all__ = [
     "check_identity_branches",
     "identity_branches_funnel",
     "ops_reaching_ingestion",
+    "read_op_kind",
     "validate_merge_sources",
     "validate_rename_map_is_injective",
     "validate_rename_map_moves",
@@ -225,10 +231,28 @@ __all__ = [
 ]
 
 
+#: Op kinds a document no longer uses, ``old -> current``.
+RENAMED_OP_KINDS: Mapping[str, str] = MappingProxyType(
+    {"ensure_extracted_fields": "ensure_extracted_properties"}
+)
+
+
+def read_op_kind(data: Any, info: ValidationInfo) -> Any:
+    """Refuse a retired op kind with its current name; a rehash reads it as that."""
+    if isinstance(data, Mapping):
+        kind = data.get("op")
+        current = RENAMED_OP_KINDS.get(kind) if isinstance(kind, str) else None
+        if current is not None:
+            if not lifts_renamed(info):
+                raise ValueError(f"op `{kind}` is written `{current}`")
+            return {**data, "op": current}
+    return data
+
+
 ManifestOp = Annotated[
     RemoveVerticesOp
     | AddResourceTransformsOp
-    | EnsureExtractedFieldsOp
+    | EnsureExtractedPropertiesOp
     | AddResourcesOp
     | RemoveResourcesOp
     | ReorderResourcesOp
@@ -278,6 +302,7 @@ ManifestOp = Annotated[
     | SanitizeOp
     | MergeManifestsOp,
     PydanticField(discriminator="op"),
+    BeforeValidator(read_op_kind),
 ]
 
 

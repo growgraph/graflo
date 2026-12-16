@@ -28,6 +28,7 @@ from pydantic import (
     ConfigDict,
     PrivateAttr,
     SerializerFunctionWrapHandler,
+    ValidationInfo,
     field_serializer,
     field_validator,
     model_validator,
@@ -228,7 +229,7 @@ class PropertyParts(ConfigBaseModel):
 
 
 class PropertyMatch(ConfigBaseModel):
-    """How a stated value of the field is compared with a stored one.
+    """How a stated value of the property is compared with a stored one.
 
     It declares the value's structure, never its meaning. See
     :mod:`graflo.architecture.schema.compare` for the levels it yields.
@@ -254,7 +255,7 @@ class PropertyMatch(ConfigBaseModel):
         description=(
             "Whether two different values are evidence against a match "
             "(``conflict``) rather than ``differs``. Unset: true on a key or "
-            "alternate-key field, false otherwise."
+            "alternate-key property, false otherwise."
         ),
     )
 
@@ -269,13 +270,13 @@ class PropertyMatch(ConfigBaseModel):
 
 
 class PropertyDerived(ConfigBaseModel):
-    """A field core computes from another field of the same vertex.
+    """A property core computes from another property of the same vertex.
 
     Stored, never supplied: core overwrites a stated value, and a type sheet
     never shows the field.
     """
 
-    source: str = PydanticField(..., description="The field it is computed from.")
+    source: str = PydanticField(..., description="The property it is computed from.")
     form: DerivedForm = PydanticField(
         ...,
         description=(
@@ -315,7 +316,7 @@ class Property(ConfigBaseModel):
 
     name: VertexName = PydanticField(
         ...,
-        description="Name of the field (e.g. column or attribute name).",
+        description="Name of the property.",
     )
     type: PropertyType | None = PydanticField(
         default=None,
@@ -330,11 +331,11 @@ class Property(ConfigBaseModel):
     )
     description: str | None = PydanticField(
         default=None,
-        description="Optional semantic description of the field for schema inference and downstream reasoning.",
+        description="Optional semantic description of the property for schema inference and downstream reasoning.",
     )
     semantics: PropertySemantics | None = PydanticField(
         default=None,
-        description="Optional external-vocabulary anchors and unit for this field.",
+        description="Optional external-vocabulary anchors and unit for this property.",
     )
     # Both flags are left out of a dump at their defaults, so a manifest that
     # uses neither dumps exactly as before they existed.
@@ -383,7 +384,7 @@ class Property(ConfigBaseModel):
         default=None,
         exclude_if=lambda value: value is None,
         description=(
-            "Computed by core from another field of the vertex, before every write "
+            "Computed by core from another property of the vertex, before every write "
             "and digest; never supplied by a document."
         ),
     )
@@ -544,7 +545,7 @@ class SecondaryIdentity(ConfigBaseModel):
     """An alternative set of properties that finds a vertex without upserting it.
 
     Vertices upsert on their primary ``identity``. Edge-only sources often
-    reference endpoints by another field-set — a business key, an ISIN, a
+    reference endpoints by another property set — a business key, an ISIN, a
     source-local code — which is what a secondary identity names.
 
     Uniqueness is *soft*: it is not enforced by a database constraint, so a
@@ -559,7 +560,7 @@ class SecondaryIdentity(ConfigBaseModel):
     name: str | None = PydanticField(
         default=None,
         description=(
-            "Optional handle used by an edge step to select this field-set "
+            "Optional handle used by an edge step to select this property set "
             "(e.g. source_match: by_isin)."
         ),
     )
@@ -706,8 +707,8 @@ def _conflict_heading(reasons: list[str], owner: str) -> str:
 
 #: The refusal kind a field conflict of each kind refuses under.
 _FIELD_CHECK: dict[str, RefusalKind] = {
-    "types": "field-type-conflict",
-    "units": "field-units-conflict",
+    "types": "property-type-conflict",
+    "units": "property-units-conflict",
 }
 
 
@@ -934,7 +935,7 @@ class Vertex(ConfigBaseModel):
     )
     properties: list[Property] = PydanticField(
         default_factory=list,
-        description="List of fields (names, Property objects, or dicts). Normalized to Property objects.",
+        description="List of properties (names, Property objects, or dicts). Normalized to Property objects.",
     )
     identity: list[str] = PydanticField(
         default_factory=list,
@@ -978,7 +979,7 @@ class Vertex(ConfigBaseModel):
     hash_identity_properties: list[str] = PydanticField(
         default_factory=list,
         description=(
-            "Source field names whose combined values are SHA256-hashed to produce "
+            "Property names whose combined values are SHA256-hashed to produce "
             "a deterministic synthetic 'id'. Non-empty only when no natural key is "
             "narrow enough to store directly. Distinct from blank, whose key also covers "
             "the record around the vertex."
@@ -988,7 +989,7 @@ class Vertex(ConfigBaseModel):
         default=None,
         description=(
             "Ordered fallback branches deriving a deterministic synthetic 'id'. "
-            "The first branch whose fields are all present wins. Generalizes "
+            "The first branch whose properties are all present wins. Generalizes "
             "hash_identity_properties (the single-branch case); the two are "
             "mutually exclusive."
         ),
@@ -996,7 +997,7 @@ class Vertex(ConfigBaseModel):
     secondary_identities: list[SecondaryIdentity] = PydanticField(
         default_factory=list,
         description=(
-            "Alternate field-sets that identify this vertex for lookup only. Edge "
+            "Alternate property sets that identify this vertex for lookup only. Edge "
             "endpoints may be matched on one of these instead of the primary "
             "identity; upserts always use identity. Soft uniqueness."
         ),
@@ -1011,7 +1012,7 @@ class Vertex(ConfigBaseModel):
 
     @field_validator("filters", mode="before")
     @classmethod
-    def convert_to_expressions(cls, v: Any) -> Any:
+    def convert_to_expressions(cls, v: Any, info: ValidationInfo) -> Any:
         if not isinstance(v, list):
             return v
         result: list[FilterExpression] = []
@@ -1021,7 +1022,7 @@ class Vertex(ConfigBaseModel):
             elif isinstance(item, (dict, list)):
                 from graflo.filter.onto import parse_filter_expression
 
-                result.append(parse_filter_expression(item))
+                result.append(parse_filter_expression(item, info.context))
             else:
                 raise ValueError(
                     "each filter must be a FilterExpression instance or a dict/list (parsed as FilterExpression)"
@@ -1303,7 +1304,7 @@ class Vertex(ConfigBaseModel):
     def secondary_identity(self, selector: str | list[str]) -> SecondaryIdentity | None:
         """Resolve *selector* to a declared secondary identity.
 
-        Accepts a declared name, an explicit field list equal to a declared
+        Accepts a declared name, an explicit property list equal to a declared
         field-set, or the literal ``"secondary"`` when exactly one is declared.
         """
         if not self.secondary_identities:

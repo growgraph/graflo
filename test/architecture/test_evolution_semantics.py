@@ -149,7 +149,7 @@ def test_a_property_carries_a_unit_which_a_type_may_not() -> None:
                 targets=[
                     PropertySemanticsTarget(
                         vertex="Asset",
-                        field="temp_c",
+                        property="temp_c",
                         semantics=PropertySemantics(unit="Cel"),
                     )
                 ]
@@ -175,7 +175,7 @@ def test_an_edge_property_can_be_grounded_and_inverted() -> None:
         source="Asset",
         target="Site",
         relation="partOf",
-        field="since",
+        property="since",
         semantics=PropertySemantics(iri=PROV_GENERATED, unit="s"),
     )
     op = SetPropertySemanticsOp(targets=[target])
@@ -195,7 +195,7 @@ def test_grounding_an_unknown_edge_property_names_the_edge() -> None:
     op = SetPropertySemanticsOp(
         targets=[
             EdgePropertySemanticsTarget(
-                source="Asset", target="Site", relation="partOf", field="ghost"
+                source="Asset", target="Site", relation="partOf", property="ghost"
             )
         ]
     )
@@ -216,7 +216,7 @@ def test_grounding_a_missing_property_names_the_property_not_the_vertex() -> Non
                     targets=[
                         PropertySemanticsTarget(
                             vertex="Asset",
-                            field="gone",
+                            property="gone",
                             semantics=PropertySemantics(unit="Cel"),
                         )
                     ]
@@ -229,8 +229,8 @@ def test_the_same_property_cannot_be_targeted_twice() -> None:
     with pytest.raises(ValueError, match="unique by"):
         SetPropertySemanticsOp(
             targets=[
-                PropertySemanticsTarget(vertex="Asset", field="temp_c"),
-                PropertySemanticsTarget(vertex="Asset", field="temp_c"),
+                PropertySemanticsTarget(vertex="Asset", property="temp_c"),
+                PropertySemanticsTarget(vertex="Asset", property="temp_c"),
             ]
         )
 
@@ -294,7 +294,7 @@ def test_grounding_inverts_back_to_ungrounded() -> None:
             targets=[
                 PropertySemanticsTarget(
                     vertex="Asset",
-                    field="temp_c",
+                    property="temp_c",
                     semantics=PropertySemantics(unit="Cel"),
                 )
             ]

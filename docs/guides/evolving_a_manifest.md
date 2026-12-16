@@ -131,7 +131,7 @@ The choices the op offers:
 | Setting | Values |
 |---|---|
 | `to.mode` | `natural` (with `identity: [...]`), `hash` (with `hash_from: [...]`), `funnel` (with `funnel:`), `assigned`, `blank`; see [Vertex identity](../concepts/schema/vertex_identity.md) |
-| `retire` | `demote` (default): the old key becomes a secondary identity; `keep`: its fields stay as plain properties; `drop`: its fields are removed |
+| `retire` | `demote` (default): the old key becomes a secondary identity; `keep`: they stay as plain properties; `drop`: they are removed |
 | `retire_as` | the name of the demoted key; default `retired_identity` |
 | `endpoints` | `follow_new` (default): edge steps match on the new key; `pin_to_retired`: they match on the demoted key, for sources that carry only the old one |
 
@@ -158,7 +158,7 @@ type cannot have secondary identities, so demoting into one is refused; use
 --8<-- "docs/guides/evolving_a_manifest/05_remove_property.out"
 ```
 
-Indexes, `from` mappings and `keep_fields` entries that named the property are
+Indexes, `from` mappings and `keep_properties` entries that named the property are
 removed with it. A property the type does not declare is refused, so a typo
 fails instead of doing nothing.
 

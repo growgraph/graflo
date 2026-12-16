@@ -277,11 +277,11 @@ def index_rules(schema: Schema) -> list[tuple[str, Index, bool, bool]]:
     for vertex in (v.name for v in schema.core_schema.vertex_config.vertices):
         indexes = list(schema.db_profile.vertex_secondary_indexes(vertex))
         identity = tuple(vc.identity_properties(vertex))
-        if identity and identity not in {tuple(ix.fields) for ix in indexes}:
-            indexes.insert(0, Index(fields=list(identity), unique=True))
+        if identity and identity not in {tuple(ix.properties) for ix in indexes}:
+            indexes.insert(0, Index(properties=list(identity), unique=True))
         label = vc.vertex_dbname(vertex)
         for index in indexes:
-            rules.append((label, index, True, tuple(index.fields) == identity))
+            rules.append((label, index, True, tuple(index.properties) == identity))
     for edge in schema.core_schema.edge_config.values():
         relation = (
             schema.db_profile.edge_relation_name(
@@ -310,7 +310,7 @@ def indexes_cypher(schema: Schema) -> str:
         )
         if constraint is None:
             lines.append(plain)
-        elif is_identity and len(index.fields) > 1:
+        elif is_identity and len(index.properties) > 1:
             lines.append(
                 "// Enterprise edition: replace the next line with\n// " + constraint
             )

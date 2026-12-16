@@ -70,7 +70,7 @@ def _people() -> Schema:
             },
             "db_profile": {
                 "db_flavor": "falkordb",
-                "vertex_indexes": {"person": [{"fields": ["name", "tenant"]}]},
+                "vertex_indexes": {"person": [{"properties": ["name", "tenant"]}]},
             },
         }
     )
@@ -97,7 +97,7 @@ def test_a_unique_edge_index_is_an_edge_constraint() -> None:
     db, sent = _falkordb(graph)
 
     db._add_index(
-        "KNOWS", Index(fields=["since", "role"], unique=True), is_vertex_index=False
+        "KNOWS", Index(properties=["since", "role"], unique=True), is_vertex_index=False
     )
 
     assert sent == [
@@ -110,7 +110,7 @@ def test_a_unique_edge_index_is_an_edge_constraint() -> None:
 def test_a_refused_identity_constraint_only_warns(caplog) -> None:
     db, _ = _falkordb(_Graph(refusal="pending constraint failed"))
 
-    db._add_index("person", Index(fields=["id"], unique=True), is_identity=True)
+    db._add_index("person", Index(properties=["id"], unique=True), is_identity=True)
 
     assert "not enforced as unique" in caplog.text
 
@@ -119,13 +119,13 @@ def test_a_refused_declared_constraint_raises() -> None:
     db, _ = _falkordb(_Graph(refusal="pending constraint failed"))
 
     with pytest.raises(RuntimeError, match="pending constraint failed"):
-        db._add_index("person", Index(fields=["code"], unique=True))
+        db._add_index("person", Index(properties=["code"], unique=True))
 
 
 def test_an_existing_constraint_is_kept() -> None:
     db, _ = _falkordb(_Graph(refusal="Constraint already exists"))
 
-    db._add_index("person", Index(fields=["code"], unique=True))
+    db._add_index("person", Index(properties=["code"], unique=True))
 
 
 def test_deleting_a_label_drops_its_unique_constraints() -> None:

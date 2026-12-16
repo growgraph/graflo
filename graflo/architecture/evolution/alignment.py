@@ -10,7 +10,7 @@ for that —
 1. ``AddVertexPropertiesOp`` — declare the derived keys on the class;
 2. ``AddResourceTransformsOp`` — per-resource derivation steps
    (normalization) appended to the pipelines;
-3. ``EnsureExtractedFieldsOp`` — when a producing router restricts what it
+3. ``EnsureExtractedPropertiesOp`` — when a producing router restricts what it
    extracts;
 4. ``ReplaceIdentityOp`` — a priority funnel over the branches, in declared
    order. ``merge_manifests`` then demotes each member's own key to a
@@ -88,8 +88,8 @@ from .ops import (
     CanonicalizeOp,
     DerivationSpec,
     DerivedKey,
-    EnsureExtractedFields,
-    EnsureExtractedFieldsOp,
+    EnsureExtractedPropertiesOp,
+    ExtractedProperties,
     FunnelIdentityTarget,
     IdentityBranchDecl,
     IdentityReplacement,
@@ -1215,7 +1215,7 @@ def identity_to_ops(
         )
 
     if manifest is not None and into_names:
-        ensure = _ensure_extracted_fields_op(plan, manifest, levels, into_names)
+        ensure = _ensure_extracted_properties_op(plan, manifest, levels, into_names)
         if ensure is not None:
             ops.append(ensure)
 
@@ -1310,21 +1310,21 @@ def _branch_steps(
     return steps
 
 
-def _ensure_extracted_fields_op(
+def _ensure_extracted_properties_op(
     plan: IdentityPlan,
     manifest: GraphManifest,
     levels: dict[str, list[int]],
     into_names: list[str],
-) -> EnsureExtractedFieldsOp | None:
+) -> EnsureExtractedPropertiesOp | None:
     """Widen restrictive routers so the derived keys reach the class.
 
     Only routers need this. A router's child ``VertexActor`` runs at a
     ``LocationIndex`` whose transform buffer is empty, so derived keys
-    arrive through the merged observation — subject to ``keep_fields`` and
+    arrive through the merged observation — subject to ``keep_properties`` and
     ``extraction_scope``. A plain ``vertex`` step reads the buffer directly and
     is unaffected, so it gets no entry.
     """
-    additions: dict[str, list[EnsureExtractedFields]] = {}
+    additions: dict[str, list[ExtractedProperties]] = {}
     schema = manifest.graph_schema
     vertex_config = schema.core_schema.vertex_config if schema is not None else None
     for resource, path in sorted(levels.items()):
@@ -1333,13 +1333,13 @@ def _ensure_extracted_fields_op(
             if not isinstance(step, VertexRouterActorConfig):
                 continue
             scope = scope_in_level(step, level, vertex_config, plan.vertex)
-            if step.keep_fields is None and scope != "mapped_only":
+            if step.keep_properties is None and scope != "mapped_only":
                 continue
             additions.setdefault(resource, []).append(
-                EnsureExtractedFields(
-                    vertex=plan.vertex, fields=list(into_names), at=list(path)
+                ExtractedProperties(
+                    vertex=plan.vertex, properties=list(into_names), at=list(path)
                 )
             )
     if not additions:
         return None
-    return EnsureExtractedFieldsOp(additions=additions)
+    return EnsureExtractedPropertiesOp(additions=additions)

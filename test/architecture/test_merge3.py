@@ -660,10 +660,12 @@ def test_slot_values_for_the_edge_addressed_ops() -> None:
         ops_module.ReplaceEdgeIdentitiesOp(edges=[{**KNOWS, "identities": [["x"]]}])
     ) == {edge}
     assert op_slots(
-        ops_module.AddEdgeIndexesOp(edges=[{**KNOWS, "indexes": [{"fields": ["x"]}]}])
+        ops_module.AddEdgeIndexesOp(
+            edges=[{**KNOWS, "indexes": [{"properties": ["x"]}]}]
+        )
     ) == {edge}
     assert op_slots(
-        ops_module.RemoveEdgeIndexesOp(edges=[{**KNOWS, "fields": [["x"]]}])
+        ops_module.RemoveEdgeIndexesOp(edges=[{**KNOWS, "properties": [["x"]]}])
     ) == {edge}
     assert op_slots(
         ops_module.SetEdgeSemanticsOp(edges=[KNOWS], semantics={"iri": "x:y"})
@@ -674,14 +676,16 @@ def test_slot_values_for_the_edge_addressed_ops() -> None:
             edges={"knows": {"since": {"type": "INT"}}},
         )
     ) == {
-        ("vertex", "person", "field", "age", "type"),
-        (*relation, "field", "since", "type"),
+        ("vertex", "person", "property", "age", "type"),
+        (*relation, "property", "since", "type"),
     }
     assert op_slots(
         ops_module.SetPropertySemanticsOp(
-            targets=[{"vertex": "person", "field": "age", "semantics": {"iri": "x:y"}}]
+            targets=[
+                {"vertex": "person", "property": "age", "semantics": {"iri": "x:y"}}
+            ]
         )
-    ) == {("vertex", "person", "field", "age", "semantics")}
+    ) == {("vertex", "person", "property", "age", "semantics")}
     assert op_slots(ops_module.RenameResourcesOp(renames={"a": "b"})) == {
         ("resource", "a"),
         ("resource", "b"),
@@ -692,7 +696,7 @@ def test_slot_values_for_the_edge_addressed_ops() -> None:
 
 def test_slots_are_renderable_for_a_human() -> None:
     slots = op_slots(AddVertexPropertiesOp(additions={"person": ["age"]}))
-    assert describe_slot(next(iter(slots))) == "vertex/person/field/age"
+    assert describe_slot(next(iter(slots))) == "vertex/person/property/age"
 
 
 # ── automatic merge ─────────────────────────────────────────────────────────
@@ -1114,7 +1118,7 @@ def test_a_resource_reads_what_its_pipeline_depends_on() -> None:
     }
     for vertex in ("person", "company"):
         slot = footprint.vertex_slot(vertex)
-        expected |= {slot, (*slot, footprint.FIELD_NAMES), (*slot, "identity")}
+        expected |= {slot, (*slot, footprint.PROPERTY_NAMES), (*slot, "identity")}
     assert op_reads(op) == expected
     assert op_reads(replace) == expected
     assert op_slots(replace) == {footprint.resource_slot("links")}
@@ -1786,7 +1790,7 @@ def test_a_whole_profile_conflicts_with_an_index_added_beside_it() -> None:
     """A whole profile drops an index added beside it in one order only."""
     base = _person(["id", "name"])
     reset = ops_module.SetDbProfileOp(profile={"db_flavor": "arango"})
-    index = ops_module.AddVertexIndexesOp(indexes={"person": [{"fields": ["id"]}]})
+    index = ops_module.AddVertexIndexesOp(indexes={"person": [{"properties": ["id"]}]})
 
     assert not ops_independent(reset, index, base)
 
@@ -1870,7 +1874,7 @@ _PERSON = _vertex("person", ["id", "name"], ["id"])
 _ORDER = _vertex("order", ["id", "total"], ["id"])
 _ORDER_INDEXED = {
     "db_flavor": "neo4j",
-    "vertex_indexes": {"order": [{"fields": ["total"]}]},
+    "vertex_indexes": {"order": [{"properties": ["total"]}]},
 }
 
 
@@ -1893,7 +1897,10 @@ def test_index_additions_on_both_sides_merge_the_same_in_either_order() -> None:
     indexed = _profiled([_PERSON, _ORDER], _ORDER_INDEXED)
     person_indexed = _profiled(
         [_PERSON],
-        {"db_flavor": "neo4j", "vertex_indexes": {"person": [{"fields": ["name"]}]}},
+        {
+            "db_flavor": "neo4j",
+            "vertex_indexes": {"person": [{"properties": ["name"]}]},
+        },
     )
 
     first, _ = merge_three_way(base, indexed, person_indexed)

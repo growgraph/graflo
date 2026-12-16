@@ -352,7 +352,7 @@ def relabel_vertex_properties(vertex: Vertex, renames: Mapping[str, str]) -> Ver
         ]
     if vertex.filters:
         payload["filters"] = [
-            expression.rename_fields(renames) for expression in vertex.filters
+            expression.rename_properties(renames) for expression in vertex.filters
         ]
 
     payload["properties"] = [

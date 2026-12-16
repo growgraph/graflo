@@ -385,7 +385,7 @@ MIRRORED = {
     ],
 }
 INTAKE = {"name": "intake", "pipeline": [{"vertex": "person"}]}
-INDEXED = {"edge_specs": [{**SELF_EMPLOYS, "indexes": [{"fields": ["weight"]}]}]}
+INDEXED = {"edge_specs": [{**SELF_EMPLOYS, "indexes": [{"properties": ["weight"]}]}]}
 
 
 class TestPhaseOrder:
@@ -402,7 +402,7 @@ class TestPhaseOrder:
             pytest.param(
                 _schema(
                     [_type("person", "name")],
-                    profile={"vertex_indexes": {"person": [{"fields": ["name"]}]}},
+                    profile={"vertex_indexes": {"person": [{"properties": ["name"]}]}},
                 ),
                 _schema([_type("person")]),
                 id="index-pruned-by-its-property",
@@ -410,11 +410,11 @@ class TestPhaseOrder:
             pytest.param(
                 _schema(
                     [EMAIL_KEYED],
-                    profile={"vertex_indexes": {"person": [{"fields": ["email"]}]}},
+                    profile={"vertex_indexes": {"person": [{"properties": ["email"]}]}},
                 ),
                 _schema(
                     [_type("person", "email")],
-                    profile={"vertex_indexes": {"person": [{"fields": ["email"]}]}},
+                    profile={"vertex_indexes": {"person": [{"properties": ["email"]}]}},
                 ),
                 id="authored-index-shared-with-a-lookup-key",
             ),

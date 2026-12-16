@@ -43,7 +43,7 @@ def is_exclusive(field: Property, *, keyed: bool) -> bool:
     """Whether a difference on *field* is a ``conflict``.
 
     The field's ``match.exclusive`` when declared; otherwise true exactly for a
-    key or alternate-key field (*keyed*). A LIST property is never exclusive unless
+    key or alternate-key property (*keyed*). A LIST property is never exclusive unless
     it says so.
     """
     if field.match is not None and field.match.exclusive is not None:

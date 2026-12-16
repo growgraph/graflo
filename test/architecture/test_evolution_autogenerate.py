@@ -157,20 +157,20 @@ class TestReplayInvariant:
     def test_adding_an_index_replays(self) -> None:
         ops = _assert_replays(
             _manifest([PARTY]),
-            _manifest([PARTY], vertex_indexes={"party": [{"fields": ["name"]}]}),
+            _manifest([PARTY], vertex_indexes={"party": [{"properties": ["name"]}]}),
         )
         assert [op.op for op in ops] == ["add_vertex_indexes"]
 
     def test_removing_an_index_replays(self) -> None:
         ops = _assert_replays(
-            _manifest([PARTY], vertex_indexes={"party": [{"fields": ["name"]}]}),
+            _manifest([PARTY], vertex_indexes={"party": [{"properties": ["name"]}]}),
             _manifest([PARTY], vertex_indexes={}),
         )
         assert [op.op for op in ops] == ["remove_vertex_indexes"]
 
     def test_an_edge_index_diff_replays(self) -> None:
         """`edge_specs` is a list; the differ must read it as one."""
-        spec = {**PLACES, "indexes": [{"fields": ["when"]}]}
+        spec = {**PLACES, "indexes": [{"properties": ["when"]}]}
         ops = _assert_replays(
             _manifest([PARTY, ORDER], edges=[PLACES], edge_specs=[PLACES]),
             _manifest([PARTY, ORDER], edges=[PLACES], edge_specs=[spec]),
@@ -184,7 +184,7 @@ class TestReplayInvariant:
 
     def test_a_spec_kept_bare_is_out_of_the_index_ops_reach(self) -> None:
         """Removing the last index drops the spec, so keeping it takes the profile."""
-        spec = {**PLACES, "indexes": [{"fields": ["when"]}]}
+        spec = {**PLACES, "indexes": [{"properties": ["when"]}]}
         ops = _assert_replays(
             _manifest([PARTY, ORDER], edges=[PLACES], edge_specs=[spec]),
             _manifest([PARTY, ORDER], edges=[PLACES], edge_specs=[PLACES]),
@@ -193,9 +193,9 @@ class TestReplayInvariant:
 
     def test_an_edge_index_diff_addresses_the_purpose_variant(self) -> None:
         """A `purpose` variant is its own spec; the diff must not fold it onto the base."""
-        base_spec = {**PLACES, "indexes": [{"fields": ["when"]}]}
+        base_spec = {**PLACES, "indexes": [{"properties": ["when"]}]}
         variant = {**PLACES, "purpose": "audit"}
-        indexed_variant = {**variant, "indexes": [{"fields": ["when"]}]}
+        indexed_variant = {**variant, "indexes": [{"properties": ["when"]}]}
         ops = _assert_replays(
             _manifest([PARTY, ORDER], edges=[PLACES], edge_specs=[base_spec, variant]),
             _manifest(
@@ -260,7 +260,7 @@ class TestEdgePropertiesAreAddressedPerRelation:
         )
         ops = _assert_replays(base, target)
         assert [op.op for op in ops] == ["remove_edge_properties"]
-        assert [(e.edge_id(), e.fields) for e in ops[0].per_edge] == [
+        assert [(e.edge_id(), e.properties) for e in ops[0].per_edge] == [
             (("party", "order", "places"), ["p"])
         ]
 

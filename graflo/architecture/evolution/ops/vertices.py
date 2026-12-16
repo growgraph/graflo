@@ -91,7 +91,7 @@ class MergeVerticesOp(ConfigBaseModel):
 class RenameVertexPropertiesOp(ConfigBaseModel):
     """Rename vertex properties (and identity references) and propagate to ingestion.
 
-    ``renames`` maps each vertex name to a per-vertex ``{old_field: new_field}`` map.
+    ``renames`` maps each vertex name to a per-vertex ``{old_property: new_property}`` map.
     Schema-side: rewrites ``Property.name``, ``vertex.identity``, and any DB profile
     structures that reference field names (``vertex_indexes``, ``edge_specs.indexes``).
     Ingestion-side: rewrites ``VertexActor.from`` so the doc still uses the OLD field
@@ -105,7 +105,7 @@ class RenameVertexPropertiesOp(ConfigBaseModel):
     renames: dict[str, dict[str, str]] = PydanticField(
         ...,
         description=(
-            "Per-vertex property rename map: ``{vertex_name: {old_field: new_field}}``."
+            "Per-vertex property rename map: ``{vertex_name: {old_property: new_property}}``."
         ),
         min_length=1,
     )
@@ -126,7 +126,7 @@ class RemoveVertexPropertiesOp(ConfigBaseModel):
     removals: dict[str, list[str]] = PydanticField(
         ...,
         description=(
-            "Per-vertex property removal map: ``{vertex_name: [field_name, ...]}``."
+            "Per-vertex property removal map: ``{vertex_name: [property_name, ...]}``."
         ),
         min_length=1,
     )
@@ -146,7 +146,7 @@ class AddVertexPropertiesOp(ConfigBaseModel):
     additions: dict[str, list[str | Property]] = PydanticField(
         ...,
         description=(
-            "Per-vertex property additions: ``{vertex_name: [field_name | Property, ...]}``."
+            "Per-vertex property additions: ``{vertex_name: [property_name | Property, ...]}``."
         ),
         min_length=1,
     )

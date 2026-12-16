@@ -468,7 +468,7 @@ refuses and names it (`identity coverage`); it refuses a branch no member
 declares for the same reason. A funnel also refuses a member that declares a
 property named like its `digest_property`: the digest would replace that column's
 values, so they would be lost (`identity collision`). To keep a member's own
-`id`, store the digest in another field:
+`id`, store the digest in another property:
 
 ```yaml
 identity: [asset_id, device_id]
@@ -478,7 +478,7 @@ digest_property: machine_key
 `digest_property` must not be a field of any branch, since the digest would
 replace the value that branch is computed from. Any other name works on every
 backend; see
-[The key field on each backend](backend_indexes.md#the-key-field-on-each-backend).
+[The key property on each backend](backend_indexes.md#the-key-property-on-each-backend).
 
 The check reads the manifests, not the data. A record whose key field is empty
 still has no identity: it is not written, and the cast logs a warning such as
@@ -516,7 +516,7 @@ origins: {left: maintenance, right: sensors}
   side share a lookup identity only when they share the key field and the key
   space.
 - When one key space brings two different key fields to one type, each
-  identity is named `<space>__<fields>`. A secondary identity a member already
+  identity is named `<space>__<properties>`. A secondary identity a member already
   declares under that name over other fields is refused (`key space`).
 - A key listed as a property branch of `identity` is still demoted, but keeps
   its name. Two members of one side in different key spaces whose key is that
@@ -549,7 +549,7 @@ is keyed on:
 
 The conveyor `A2` keys on `maintenance__asset_id = A2`: it is written, and it
 never fuses with a device, whose own key is another field. The fallback adds
-no property and no pipeline step; the branch fields are the demoted keys
+no property and no pipeline step; the branch properties are the demoted keys
 above, so the same column keys a record and finds it.
 
 - Members follow in order, left then right. A composite or hash key is one

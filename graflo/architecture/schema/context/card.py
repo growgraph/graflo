@@ -156,7 +156,7 @@ def build_card(
                 identity=list(vertex.identity),
                 identity_mode=vertex.identity_mode,
                 secondary_identities=vertex.secondary_identity_names,
-                indexed_fields=[list(index.fields) for index in indexes],
+                indexed_fields=[list(index.properties) for index in indexes],
                 description=vertex.description,
             )
         )

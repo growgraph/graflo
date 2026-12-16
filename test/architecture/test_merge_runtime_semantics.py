@@ -33,7 +33,7 @@ DOC = {"a_id": "a1", "b_id": "b1", "c_id": "c1"}
 
 # A flat DOC carries every key, so a ``full``-scope step would scoop all of the
 # merged class's properties and every step would emit the same entity. Mapping
-# each step to its own key is what real pipelines do (``from`` + ``keep_fields``).
+# each step to its own key is what real pipelines do (``from`` + ``keep_properties``).
 _MAPPED = {"extraction_scope": "mapped_only"}
 
 
@@ -622,7 +622,7 @@ class TestAttachedVertices:
     @pytest.mark.parametrize(
         ("weight", "edge_property"),
         [
-            ({"name": "C", "fields": ["name"]}, "C@name"),
+            ({"name": "C", "properties": ["name"]}, "C@name"),
             ({"name": "C", "map": {"name": "c_name"}}, "c_name"),
         ],
     )
@@ -678,7 +678,7 @@ class TestAttachedVertices:
         """Absent (not ``None``) find key: the row is still attached, never written."""
         manifest = _attach_manifest(
             [
-                {"vertex": "C", "find": "by_k", "keep_fields": ["k", "name"]},
+                {"vertex": "C", "find": "by_k", "keep_properties": ["k", "name"]},
                 _D_STEP,
                 _EDGE,
             ]
@@ -692,7 +692,7 @@ class TestAttachedVertices:
     def test_an_attached_row_missing_its_find_key_is_never_a_vertex(self) -> None:
         manifest = _attach_manifest(
             [
-                {"vertex": "C", "find": "by_k", "keep_fields": ["k", "name"]},
+                {"vertex": "C", "find": "by_k", "keep_properties": ["k", "name"]},
                 _D_STEP,
                 _EDGE,
             ]

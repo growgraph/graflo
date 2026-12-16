@@ -12,7 +12,7 @@ GraFlo.
 
 GraFlo distinguishes two kinds of vertex index:
 
-- The **identity index** covers the fields a vertex type upserts on: its
+- The **identity index** covers the properties a vertex type upserts on: its
   natural key, or `id` for hash, funnel, blank and assigned vertices (see
   [Vertex identity](vertex_identity.md)). GraFlo creates it on every database
   backend. You do not declare it.
@@ -25,31 +25,31 @@ schema:
     db_profile:
         vertex_indexes:
             machine:
-            -   fields: [plant, model]
+            -   properties: [plant, model]
         edge_specs:
         -   source: work_order
             target: machine
             relation: targets
             indexes:
-            -   fields: [opened_at]
+            -   properties: [opened_at]
 ```
 
-An index entry takes `fields` and, optionally, `unique` (default `false`),
+An index entry takes `properties` and, optionally, `unique` (default `false`),
 `type` (`persistent`, the default, `hash`, `skiplist` or `fulltext`) and
 `name`. Every backend builds `persistent`, `hash` and `skiplist` as a plain
 index. Only ArangoDB builds `fulltext`; on any other database a `fulltext`
 index is refused when the schema is applied, with the vertex or edge it is
 declared on. Graph tables build no index and ignore it. With
-`unique: true`, the index is a uniqueness constraint over its fields together,
+`unique: true`, the index is a uniqueness constraint over its properties together,
 and a write that repeats their values is rejected.
 
-An index over several fields is one index over them, in the order you list
-them; put the field your lookups filter on most first. Some backends cannot
+An index over several properties is one index over them, in the order you list
+them; put the property your lookups filter on most first. Some backends cannot
 build every index: TigerGraph builds no edge index, no index over several
-fields and no uniqueness constraint, Memgraph builds edge indexes over one
-field and without uniqueness, and NebulaGraph builds no uniqueness
+properties and no uniqueness constraint, Memgraph builds edge indexes over one
+property and without uniqueness, and NebulaGraph builds no uniqueness
 constraint. An index you declare that the backend cannot build is refused
-when the schema is applied, naming the vertex or edge and the fields. An index
+when the schema is applied, naming the vertex or edge and the properties. An index
 GraFlo derives itself, for an identity or a secondary identity, is skipped
 there with a warning instead.
 
@@ -64,20 +64,20 @@ bidirectional edges](../architecture/core_components.md#directed-undirected-and-
 ## Indexes from secondary identities
 
 Every [secondary identity](../glossary.md#secondary-identity) on a vertex adds
-one non-unique index over its fields to `db_profile.vertex_indexes` when the
+one non-unique index over its properties to `db_profile.vertex_indexes` when the
 schema is loaded. You do not declare it. If `vertex_indexes` already has an
-index on the same fields, GraFlo keeps yours and adds nothing.
+index on the same properties, GraFlo keeps yours and adds nothing.
 
 The index is more than an optimization. Endpoint lookups filter on those
-fields, and on NebulaGraph a filtered lookup cannot run without a tag index.
+properties, and on NebulaGraph a filtered lookup cannot run without a tag index.
 
 The index is non-unique because a secondary identity is only softly unique: a
 unique index would reject exactly the duplicate values that the
 [ambiguity policy](vertex_identity.md#when-a-lookup-matches-several-vertices)
-exists to handle. An index you declare yourself on the same fields keeps the
+exists to handle. An index you declare yourself on the same properties keeps the
 `unique` setting you gave it.
 
-TigerGraph accepts indexes on a single field only. A composite secondary
+TigerGraph accepts indexes on a single property only. A composite secondary
 identity logs a warning and gets no index there; the lookup does not depend on
 it, because GraFlo finds TigerGraph endpoints with an interpreted GSQL query.
 
@@ -88,13 +88,13 @@ NebulaGraph stores as strings. When NebulaGraph rejects an index anyway, GraFlo
 logs a warning, because every filtered read on that tag then fails with
 `IndexNotFound`.
 
-## The key field on each backend
+## The key property on each backend
 
 A generated key (a hash or funnel digest, an assigned UUID, a blank id) is
-stored in the vertex's first identity property. That field is `id` unless you name
+stored in the vertex's first identity property. That property is `id` unless you name
 it: `identity: [reading_key]` on the vertex, or `digest_property` on a merge. Any
 name works on every backend, and the identity index follows the identity
-fields whatever they are called.
+properties whatever they are called.
 
 | Backend | The database keys a vertex on |
 |---|---|
@@ -118,12 +118,12 @@ For the same limits at a glance, beside the other features of each backend, see
 | Backend | Identity index | Declared vertex indexes | Declared edge indexes |
 |---|---|---|---|
 | Neo4j | A uniqueness constraint over the identity properties, created with the other indexes. If the server refuses a composite constraint, a plain index with a warning | `CREATE INDEX`, or a uniqueness constraint when `unique: true`; a constraint the server refuses is an error | A relationship index, or a uniqueness constraint when `unique: true` |
-| Memgraph (3.2 or later) | One index over the identity properties and a uniqueness constraint over them, created with the other indexes | One index over the fields, plus a uniqueness constraint when `unique: true` | `CREATE EDGE INDEX ON :<relation>(<field>)`, one field only, never unique |
-| FalkorDB | Each identity property indexed and a uniqueness constraint over them, created with the other indexes | Each field indexed (FalkorDB keeps one index per label), plus a uniqueness constraint when `unique: true` | The same, on the relationship type |
-| Grafeo | Each identity property indexed, in the graph alone; no uniqueness constraint, since Grafeo's constraints are shared by every graph in a database file. `MERGE`, run one query at a time, keeps the identity unique | Each field indexed; `unique: true` is refused | None: Grafeo has no index on edge properties, so a declared one is refused |
+| Memgraph (3.2 or later) | One index over the identity properties and a uniqueness constraint over them, created with the other indexes | One index over the properties, plus a uniqueness constraint when `unique: true` | `CREATE EDGE INDEX ON :<relation>(<field>)`, one property only, never unique |
+| FalkorDB | Each identity property indexed and a uniqueness constraint over them, created with the other indexes | Each property indexed (FalkorDB keeps one index per label), plus a uniqueness constraint when `unique: true` | The same, on the relationship type |
+| Grafeo | Each identity property indexed, in the graph alone; no uniqueness constraint, since Grafeo's constraints are shared by every graph in a database file. `MERGE`, run one query at a time, keeps the identity unique | Each property indexed; `unique: true` is refused | None: Grafeo has no index on edge properties, so a declared one is refused |
 | NebulaGraph | A tag index over the identity properties, always created, because `LOOKUP` and filtered `MATCH` need it | A tag index; never unique | An edge index; never unique |
 | ArangoDB | A unique persistent index over the identity properties, created with the collection; none when the identity is `_key`, which ArangoDB indexes itself | As declared, with `unique` and `type` applied | As declared, on each edge collection |
-| TigerGraph | The primary key (`PRIMARY_ID`, or `PRIMARY KEY` for a composite identity), which TigerGraph indexes itself | One field only, never unique | None |
+| TigerGraph | The primary key (`PRIMARY_ID`, or `PRIMARY KEY` for a composite identity), which TigerGraph indexes itself | One property only, never unique | None |
 | PostgreSQL | The vertex table's `PRIMARY KEY` | `CREATE INDEX`, or `CREATE UNIQUE INDEX` when `unique: true` | The same, over the edge's property columns. Every edge table also gets an index on its target columns, and a unique index over its endpoint columns and the edge's identity properties, which covers its `identities` |
 | Graph tables | None | None | None |
 
@@ -139,7 +139,7 @@ sharing a prefix stay two indexes.
 ## Defining indexes without a schema
 
 The low-level `define_vertex_indexes` call takes the schema as an optional
-argument, and only the schema says which fields form each identity. Called
+argument, and only the schema says which properties form each identity. Called
 without it, Neo4j, Memgraph, FalkorDB and Grafeo get no identity index and GraFlo logs
 a warning; NebulaGraph gets one anyway, and PostgreSQL gets no secondary
 indexes. `GraphEngine.define_schema` and `define_and_ingest` always pass the

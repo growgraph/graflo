@@ -17,7 +17,7 @@ Submodules (for lighter imports):
 
 - ``identifiers`` — vertex/edge id aliases and edge-key serialization
 - ``enums`` — EdgeMapping, EncodingType, IndexType, EdgeType, EdgeDirection, EdgeCastingType
-- ``index_config`` — ABCFields, Weight, Index
+- ``index_config`` — Weight, Index
 - ``container`` — GraphContainer
 - ``pending`` — PendingEdge, EdgeEndpoint (edges awaiting a secondary-identity lookup)
 - ``location`` — LocationIndex
@@ -56,7 +56,7 @@ from graflo.architecture.graph_types.identifiers import (
     deserialize_edge_key,
     serialize_edge_key,
 )
-from graflo.architecture.graph_types.index_config import ABCFields, Index, Weight
+from graflo.architecture.graph_types.index_config import Index, Weight
 from graflo.architecture.graph_types.location import LocationIndex
 from graflo.architecture.graph_types.pending import EdgeEndpoint, PendingEdge
 from graflo.architecture.graph_types.transform import (
@@ -67,7 +67,6 @@ from graflo.architecture.graph_types.transform import (
 )
 
 __all__ = [
-    "ABCFields",
     "ActionContext",
     "AssemblyContext",
     "EdgeCastingType",

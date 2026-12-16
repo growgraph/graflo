@@ -570,15 +570,15 @@ class GraphAdmin:
             return
 
         try:
-            if not index.fields:
+            if not index.properties:
                 logger.warning(f"No fields specified for index on {obj_name}, skipping")
                 return
 
             # TigerGraph only supports secondary indexes on a single field
-            if len(index.fields) > 1:
+            if len(index.properties) > 1:
                 logger.warning(
                     f"TigerGraph only supports indexes on a single field. "
-                    f"Skipping multi-field index on {obj_name} with fields {index.fields}"
+                    f"Skipping multi-field index on {obj_name} with fields {index.properties}"
                 )
                 return
 
@@ -591,7 +591,7 @@ class GraphAdmin:
             job = vertex_index_job(graph_name, obj_name, index)
             assert job is not None
             job_name, create_job_cmd, run_job_cmd = job
-            index_name = index.name or f"{obj_name}_{index.fields[0]}_index"
+            index_name = index.name or f"{obj_name}_{index.properties[0]}_index"
 
             # Step 1: Drop existing job if it exists (ignore errors)
             try:

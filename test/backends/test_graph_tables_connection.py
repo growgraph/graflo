@@ -510,7 +510,7 @@ class TestReads:
                 "person",
                 one,
                 edge_type="knows",
-                filters={"field": "since", "cmp_operator": ">", "value": 2015},
+                filters={"property": "since", "cmp_operator": ">", "value": 2015},
             )
             two = conn.vertex_address({"id": "2"}, ["id"])
 
@@ -681,7 +681,7 @@ class TestAggregate:
         count = conn.aggregate(
             "item",
             AggregationType.COUNT,
-            filters={"field": "kind", "cmp_operator": "==", "value": "food"},
+            filters={"property": "kind", "cmp_operator": "==", "value": "food"},
         )
         assert count == 2
 

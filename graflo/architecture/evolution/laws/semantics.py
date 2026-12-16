@@ -10,6 +10,7 @@ from graflo.architecture.refusal import OpRefusal
 
 from .. import ops
 from ..footprint import (
+    PROPERTY,
     RelationAliases,
     Slot,
     _edge_selector_reads,
@@ -87,9 +88,11 @@ def _property_part_writes(part: str) -> Any:
         slots: set[Slot] = set()
         for target in op.targets:
             if isinstance(target, (PropertySemanticsTarget, PropertyDescriptionTarget)):
-                slots.add((*property_slot(target.vertex, target.field), part))
+                slots.add((*property_slot(target.vertex, target.property), part))
             else:
-                slots.add((*edge_slot(*target.edge_id()), "field", target.field, part))
+                slots.add(
+                    (*edge_slot(*target.edge_id()), PROPERTY, target.property, part)
+                )
         return slots
 
     return writes
@@ -130,7 +133,7 @@ def _property_targets_reads(
         ):
             reads |= {vertex_slot(target.source), vertex_slot(target.target)}
             # The property it addresses, which lives under the relation.
-            reads.add((*edge_property_slot(*target.edge_id()), target.field))
+            reads.add((*edge_property_slot(*target.edge_id()), target.property))
     return reads
 
 
@@ -331,7 +334,9 @@ def _invert_property_part(part: str) -> Any:
             )
             if holder is None:
                 return None
-            field = next((f for f in holder.properties if f.name == target.field), None)
+            field = next(
+                (f for f in holder.properties if f.name == target.property), None
+            )
             if field is None:
                 return None
             targets.append(target.model_copy(update={part: getattr(field, part)}))
@@ -587,7 +592,7 @@ def _target_fields(
     missing: list[str] = []
     missing_subjects: list[str] = []
     for target, holder in holders:
-        field = next((f for f in holder.properties if f.name == target.field), None)
+        field = next((f for f in holder.properties if f.name == target.property), None)
         if field is not None:
             found.append((target, field))
             continue
@@ -597,8 +602,8 @@ def _target_fields(
         else:
             label = str(target.edge_id())
             owner = edge_subject(*target.edge_id())
-        missing.append(f"{label}.{target.field}")
-        missing_subjects.append(prop_subject(owner, target.field))
+        missing.append(f"{label}.{target.property}")
+        missing_subjects.append(prop_subject(owner, target.property))
     if missing:
         # Naming the property rather than the vertex: the likely mistake is a
         # stale field name after a rename, and "unknown vertex" would send the

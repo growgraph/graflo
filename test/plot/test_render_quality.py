@@ -119,7 +119,7 @@ def _dot_sources(out: Path) -> dict[str, str]:
                 nodes=["left:Firm"],
             ),
             MergeFinding(
-                kind="field-type-conflict",
+                kind="property-type-conflict",
                 severity="possible",
                 message="note is STRING on the left and INT on the right",
                 source="structure",

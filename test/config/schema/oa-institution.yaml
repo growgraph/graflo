@@ -28,10 +28,10 @@ schema:
             institution:
             -   unique: false
                 type: fulltext
-                fields:
+                properties:
                 -   display_name
             -   unique: false
-                fields:
+                properties:
                 -   type
 ingestion_model:
     resources:

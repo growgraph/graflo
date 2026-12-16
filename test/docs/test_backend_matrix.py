@@ -50,10 +50,10 @@ TYPES = "Types and constraints"
 READING = "Reading and changing a graph"
 FREE_EDITIONS = "What the free editions allow"
 
-COMPOSITE = Index(fields=["a", "b"], unique=False)
-UNIQUE = Index(fields=["a"], unique=True)
-PLAIN = Index(fields=["a"], unique=False)
-FULLTEXT = Index(fields=["a"], type=IndexType.FULLTEXT, unique=False)
+COMPOSITE = Index(properties=["a", "b"], unique=False)
+UNIQUE = Index(properties=["a"], unique=True)
+PLAIN = Index(properties=["a"], unique=False)
+FULLTEXT = Index(properties=["a"], type=IndexType.FULLTEXT, unique=False)
 
 INDEX_SHAPES: dict[str, tuple[Index, bool]] = {
     "Composite on vertices": (COMPOSITE, False),

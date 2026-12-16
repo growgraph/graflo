@@ -227,12 +227,15 @@ class TestReversibleRoundTrip:
 
     def test_add_vertex_indexes_round_trips(self) -> None:
         _assert_round_trips(
-            {"op": "add_vertex_indexes", "indexes": {"party": [{"fields": ["email"]}]}}
+            {
+                "op": "add_vertex_indexes",
+                "indexes": {"party": [{"properties": ["email"]}]},
+            }
         )
 
     def test_remove_vertex_indexes_round_trips(self) -> None:
         manifest = _manifest(
-            db_profile={"vertex_indexes": {"party": [{"fields": ["email"]}]}}
+            db_profile={"vertex_indexes": {"party": [{"properties": ["email"]}]}}
         )
         _assert_round_trips(
             {"op": "remove_vertex_indexes", "indexes": {"party": [["email"]]}},
@@ -368,7 +371,7 @@ class TestAdditiveInversesUndoOnlyWhatWasAdded:
             manifest=manifest,
         )
         assert inverse.removals == {}
-        assert [(e.edge_id(), e.fields) for e in inverse.per_edge] == [
+        assert [(e.edge_id(), e.properties) for e in inverse.per_edge] == [
             (("party", "order", "places"), ["channel"])
         ]
 
@@ -423,12 +426,14 @@ class TestAdditiveInversesUndoOnlyWhatWasAdded:
 
     def test_add_vertex_indexes_keeps_a_pre_existing_index(self) -> None:
         manifest = _manifest(
-            db_profile={"vertex_indexes": {"party": [{"fields": ["email"]}]}}
+            db_profile={"vertex_indexes": {"party": [{"properties": ["email"]}]}}
         )
         inverse = _assert_round_trips(
             {
                 "op": "add_vertex_indexes",
-                "indexes": {"party": [{"fields": ["email"]}, {"fields": ["name"]}]},
+                "indexes": {
+                    "party": [{"properties": ["email"]}, {"properties": ["name"]}]
+                },
             },
             manifest=manifest,
         )
@@ -571,19 +576,19 @@ class TestIrreversible:
         assert is_reversible(op) is False
         assert invert_op(op, manifest=_manifest()) is None
 
-    def test_ensure_extracted_fields_is_reported_with_its_reason(self) -> None:
+    def test_ensure_extracted_properties_is_reported_with_its_reason(self) -> None:
         manifest = _manifest(
             resources=[{"name": "crm", "pipeline": [{"vertex": "party"}]}]
         )
         op = op_from_dict(
             {
-                "op": "ensure_extracted_fields",
-                "additions": {"crm": [{"vertex": "party", "fields": ["name"]}]},
+                "op": "ensure_extracted_properties",
+                "additions": {"crm": [{"vertex": "party", "properties": ["name"]}]},
             }
         )
         _, blockers = invert_ops([op], manifest=manifest)
         assert blockers == [
-            f"ensure_extracted_fields: {IRREVERSIBLE['ensure_extracted_fields']}"
+            f"ensure_extracted_properties: {IRREVERSIBLE['ensure_extracted_properties']}"
         ]
 
     def test_merge_vertices_has_no_inverse(self) -> None:

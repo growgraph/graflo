@@ -202,8 +202,8 @@ FindingKind = Literal[
     "identity-collision",
     "origin",
     "key-space",
-    "field-type-conflict",
-    "field-units-conflict",
+    "property-type-conflict",
+    "property-units-conflict",
     "identity-mode-conflict",
     "identity-funnel-conflict",
     "secondary-identity-conflict",
@@ -235,9 +235,9 @@ _KIND_BY_CHECK: dict[RefusalKind, FindingKind] = {
     # A key-space-named property too long for the target: renamed by its tag.
     "identifier": "key-space",
     # What the schema union refuses.
-    "field-type-conflict": "field-type-conflict",
-    "field-units-conflict": "field-units-conflict",
-    "field-type-declaration": "dangling-entry",
+    "property-type-conflict": "property-type-conflict",
+    "property-units-conflict": "property-units-conflict",
+    "property-type-declaration": "dangling-entry",
     "identity-mode-conflict": "identity-mode-conflict",
     "identity-funnel-conflict": "identity-funnel-conflict",
     "secondary-identity-conflict": "secondary-identity-conflict",
@@ -295,7 +295,9 @@ _KINDS_BY_TYPE: dict[type[BaseException], frozenset[FindingKind]] = {
     # Inert while the union's refusals set ``check`` -- which they all do. Kept
     # so a raise site added later without one still classifies rather than
     # silently becoming exempt.
-    PropertyMergeError: frozenset({"field-type-conflict", "field-units-conflict"}),
+    PropertyMergeError: frozenset(
+        {"property-type-conflict", "property-units-conflict"}
+    ),
     VertexMergeError: frozenset(
         {
             "identity-mode-conflict",

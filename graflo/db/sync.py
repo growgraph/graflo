@@ -27,10 +27,10 @@ class SyncEdgeType(BaseModel):
     relation_name: str
     match_keys_source: list[str]
     match_keys_target: list[str]
-    side: Literal["source", "target", "field"]
-    """The endpoint that is the owner, or ``field``: the owner is ``owner_property``."""
+    side: Literal["source", "target", "property"]
+    """The endpoint that is the owner, or ``property``: the owner is ``owner_property``."""
     owner_property: str | None = None
-    """For ``side == "field"``: the edge property holding the owner's identity value."""
+    """For ``side == "property"``: the edge property holding the owner's identity value."""
     with_children: bool = False
     """Every such edge touches a child of its owner, so deleting the children deletes it."""
 

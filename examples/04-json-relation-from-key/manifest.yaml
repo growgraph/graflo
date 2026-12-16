@@ -38,7 +38,7 @@ ingestion_model:
             -   any_key: true
                 pipeline:
                 -   vertex: package
-                    keep_fields: [name]
+                    keep_properties: [name]
         -   edge:
                 from: maintainer
                 to: package

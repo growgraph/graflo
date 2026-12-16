@@ -247,7 +247,7 @@ class TestReferencesThatUsedToBeLeftBehind:
                             "source": "a",
                             "target": "b",
                             "relation": "ab",
-                            "vertex_weights": [{"name": "a", "fields": ["a_id"]}],
+                            "vertex_weights": [{"name": "a", "properties": ["a_id"]}],
                         }
                     },
                 ],

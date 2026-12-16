@@ -228,7 +228,7 @@ class TestComposedSchema:
             manifest=union,
             canonical_maps=[_CANONICAL],
         )
-        # No router restricts extraction, so no EnsureExtractedFieldsOp; and
+        # No router restricts extraction, so no EnsureExtractedPropertiesOp; and
         # secondaries are merge's to demote, not the lowering's.
         assert [type(op) for op in ops] == [
             AddVertexPropertiesOp,
@@ -543,7 +543,7 @@ def _routed_manifest_a() -> GraphManifest:
                                         {
                                             "vertex_router": {
                                                 "type_field": "kind",
-                                                "keep_fields": [
+                                                "keep_properties": [
                                                     "firm_id",
                                                     "shop_id",
                                                     "person_id",
@@ -949,7 +949,7 @@ def _dynamic_manifest_a() -> GraphManifest:
                         {
                             "vertex_router": {
                                 "type_field": "kind",
-                                "keep_fields": [
+                                "keep_properties": [
                                     "firm_id",
                                     "shop_id",
                                     "person_id",

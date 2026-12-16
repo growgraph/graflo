@@ -33,7 +33,9 @@ def _schema_v1() -> Schema:
                 },
             },
             "db_profile": {
-                "vertex_indexes": {"person": [{"fields": ["name"], "unique": False}]}
+                "vertex_indexes": {
+                    "person": [{"properties": ["name"], "unique": False}]
+                }
             },
         }
     )
@@ -85,8 +87,8 @@ def _schema_v2() -> Schema:
             "db_profile": {
                 "vertex_indexes": {
                     "person": [
-                        {"fields": ["full_name"], "unique": False},
-                        {"fields": ["age"], "unique": False},
+                        {"properties": ["full_name"], "unique": False},
+                        {"properties": ["age"], "unique": False},
                     ]
                 }
             },

@@ -103,7 +103,7 @@ MANIFEST: dict[str, Any] = {
                             "source": "Author",
                             "target": "Place",
                             "relation": "at",
-                            "owner_field": "work",
+                            "owner_property": "work",
                         },
                     ],
                 },

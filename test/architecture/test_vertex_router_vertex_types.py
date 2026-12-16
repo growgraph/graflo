@@ -516,7 +516,7 @@ class TestOps:
     def test_field_projection_leaves_a_router_that_cannot_produce_the_class(
         self,
     ) -> None:
-        router = _as_router({**PROBE, "keep_fields": ["id"]})
+        router = _as_router({**PROBE, "keep_properties": ["id"]})
         level: list[ActorConfig] = [router]
         assert (
             _widen_router_projection(
@@ -528,7 +528,7 @@ class TestOps:
             router, "Sensor", ["key"], level=level, vertex_config=None
         )
         assert isinstance(widened, VertexRouterActorConfig)
-        assert widened.keep_fields == ["id", "key"]
+        assert widened.keep_properties == ["id", "key"]
 
     def test_lookup_marking_skips_a_router_that_cannot_produce_the_class(
         self,

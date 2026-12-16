@@ -38,6 +38,7 @@ from graflo.architecture.contract.manifest import GraphManifest
 from .footprint import (
     INGESTION,
     PROFILE,
+    PROPERTY,
     SPEC,
     Slot,
     covers,
@@ -236,7 +237,7 @@ def _project_edges(out: _Projection, manifest: GraphManifest) -> None:
             for part in _FIELD_PARTS:
                 if part in payload:
                     out.put(
-                        (*slot, "field", prop.name, part), payload[part], part_names
+                        (*slot, PROPERTY, prop.name, part), payload[part], part_names
                     )
 
     # A declaration lasts while its relations have edges, so it names their

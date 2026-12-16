@@ -279,7 +279,7 @@ def test_a_reserved_field_is_left_out_of_every_model_facing_view() -> None:
     assert ACCESS_ZONES not in render_type_sheet(schema)
     assert ACCESS_ZONES not in str(instance_json_schema(schema))
     assert all(ACCESS_ZONES not in element.text for element in iter_elements(schema))
-    assert schema.reserved_fields() == {ACCESS_ZONES}
+    assert schema.reserved_properties() == {ACCESS_ZONES}
 
 
 # -- reserved properties cannot be queried ------------------------------------------
@@ -291,12 +291,12 @@ def test_a_reserved_field_is_left_out_of_every_model_facing_view() -> None:
         NodeQuery(vertex_type="Ticket", projection=[ACCESS_ZONES]),
         NodeQuery(
             vertex_type="Ticket",
-            filters={"field": ACCESS_ZONES, "cmp_operator": "==", "value": 1},
+            filters={"property": ACCESS_ZONES, "cmp_operator": "==", "value": 1},
         ),
         NeighborQuery(
             vertex_type="Ticket",
             key="SUP-1",
-            filters={"field": ACCESS_ZONES, "cmp_operator": "==", "value": 1},
+            filters={"property": ACCESS_ZONES, "cmp_operator": "==", "value": 1},
         ),
         AggregateQuery(vertex_type="Ticket", group_by=ACCESS_ZONES),
     ],

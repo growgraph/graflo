@@ -31,11 +31,11 @@ schema:
             researchField: ResearchField
         vertex_indexes:
             author:
-            -   fields:
+            -   properties:
                 -   id
                 -   full_name
             researchField:
-            -   fields:
+            -   properties:
                 -   id
         edge_specs:
         -   source: author
@@ -43,7 +43,7 @@ schema:
             relation: belongsTo
             purpose:
             indexes:
-            -   fields:
+            -   properties:
                 -   t_obs
 ingestion_model:
     resources:

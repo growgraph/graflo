@@ -199,7 +199,7 @@ class Edge(ConfigBaseModel):
     identities: list[list[str]] = PydanticField(
         default_factory=list,
         description=(
-            "Logical uniqueness keys for this edge: each key names fields that, "
+            "Logical uniqueness keys for this edge: each key names properties that, "
             "together with the resolved source and target vertex ids, must be unique "
             "(``source`` / ``target`` tokens stand for endpoints; other tokens are edge "
             "attributes). Multiple keys define multiple uniqueness constraints. "

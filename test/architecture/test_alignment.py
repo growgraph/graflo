@@ -31,7 +31,7 @@ from graflo.architecture.evolution.ops import (
     CanonicalMap,
     DerivationSpec,
     DerivedKey,
-    EnsureExtractedFieldsOp,
+    EnsureExtractedPropertiesOp,
     FunnelIdentityTarget,
     IdentityBranchDecl,
     NaturalIdentityTarget,
@@ -349,13 +349,13 @@ class TestComposedOps:
 
     def test_a_restrictive_router_adds_ensure_before_the_funnel(self) -> None:
         ops = identity_to_ops(
-            _routed_plan(), manifest=_routed_manifest(keep_fields=["firm_id"])
+            _routed_plan(), manifest=_routed_manifest(keep_properties=["firm_id"])
         )
 
         assert [type(o) for o in ops] == [
             AddVertexPropertiesOp,
             AddResourceTransformsOp,
-            EnsureExtractedFieldsOp,
+            EnsureExtractedPropertiesOp,
             ReplaceIdentityOp,
         ]
 
@@ -502,7 +502,7 @@ class TestValidation:
 def _routed_manifest(
     *,
     nested: bool = True,
-    keep_fields: list[str] | None = None,
+    keep_properties: list[str] | None = None,
     extraction_scope: str = "full",
     sibling_props: list[str] | None = None,
     company_props: list[str] | None = None,
@@ -519,8 +519,8 @@ def _routed_manifest(
         "type_map": {"firm": "Company", "shop": "Company", "person": "Person"},
         "extraction_scope": extraction_scope,
     }
-    if keep_fields is not None:
-        router_config["keep_fields"] = list(keep_fields)
+    if keep_properties is not None:
+        router_config["keep_properties"] = list(keep_properties)
     if router_from is not None:
         router_config["from"] = dict(router_from)
     router = {"vertex_router": router_config}
@@ -858,20 +858,22 @@ class TestExplicitGuard:
 class TestRouterDelivery:
     """A router's child reads the merged observation, not the transform buffer."""
 
-    def _ensure(self, ops) -> EnsureExtractedFieldsOp | None:
-        return next((op for op in ops if isinstance(op, EnsureExtractedFieldsOp)), None)
+    def _ensure(self, ops) -> EnsureExtractedPropertiesOp | None:
+        return next(
+            (op for op in ops if isinstance(op, EnsureExtractedPropertiesOp)), None
+        )
 
-    def test_a_keep_fields_router_gets_the_canonical_attributes(self) -> None:
+    def test_a_keep_properties_router_gets_the_canonical_attributes(self) -> None:
         ops = identity_to_ops(
             _routed_plan(),
-            manifest=_routed_manifest(keep_fields=["firm_id", "shop_id"]),
+            manifest=_routed_manifest(keep_properties=["firm_id", "shop_id"]),
         )
 
         ensure = self._ensure(ops)
         assert ensure is not None
         entries = ensure.additions["r_view"]
         assert [e.vertex for e in entries] == ["Company"]
-        assert entries[0].fields == ["match_key"]
+        assert entries[0].properties == ["match_key"]
         assert entries[0].at == [0]
 
     def test_a_mapped_only_router_gets_the_canonical_attributes(self) -> None:
@@ -954,7 +956,7 @@ class TestRouterDelivery:
         assert all(s.when for s in transforms)
 
 
-class TestEnsureExtractedFieldsApplies:
+class TestExtractedPropertiesApplies:
     """The op's effect on the pipeline, not just its emission."""
 
     def _router(self, manifest: GraphManifest) -> VertexRouterActorConfig:
@@ -965,8 +967,8 @@ class TestEnsureExtractedFieldsApplies:
         assert isinstance(router, VertexRouterActorConfig)
         return router
 
-    def test_keep_fields_gains_the_canonical_attributes(self) -> None:
-        manifest = _routed_manifest(keep_fields=["firm_id", "shop_id"])
+    def test_keep_properties_gains_the_canonical_attributes(self) -> None:
+        manifest = _routed_manifest(keep_properties=["firm_id", "shop_id"])
 
         out = apply_evolution(
             manifest,
@@ -975,7 +977,7 @@ class TestEnsureExtractedFieldsApplies:
         )
 
         router = self._router(out)
-        assert router.keep_fields == ["firm_id", "shop_id", "match_key"]
+        assert router.keep_properties == ["firm_id", "shop_id", "match_key"]
 
     def test_mapped_only_gains_identity_mappings_for_the_class_only(self) -> None:
         manifest = _routed_manifest(extraction_scope="mapped_only")
@@ -1033,7 +1035,7 @@ def _left_side(*, plain_shop: bool = False) -> GraphManifest:
         {
             "vertex_router": {
                 "type_field": "kind",
-                "keep_fields": ["firm_id", "shop_id", "person_id", "secondary_key"],
+                "keep_properties": ["firm_id", "shop_id", "person_id", "secondary_key"],
                 "type_map": type_map,
             }
         }
@@ -1442,11 +1444,11 @@ class TestDynamicRouterUnion:
         routed = _transforms_op(ops).additions["r_view"]
         assert routed and all(s.when == _when("kind", "Company") for s in routed)
 
-    def test_keep_fields_are_widened(self) -> None:
+    def test_keep_properties_are_widened(self) -> None:
         router = {
             "vertex_router": {
                 "type_field": "kind",
-                "keep_fields": ["firm_id", "shop_id"],
+                "keep_properties": ["firm_id", "shop_id"],
             }
         }
         manifest = _dynamic_union([_nested(router)])
@@ -1457,7 +1459,7 @@ class TestDynamicRouterUnion:
             bump_version=False,
         )
 
-        assert self._router(out).keep_fields == ["firm_id", "shop_id", "match_key"]
+        assert self._router(out).keep_properties == ["firm_id", "shop_id", "match_key"]
 
 
 # --------------------------------------------------------------------------- #

@@ -255,7 +255,7 @@ DB_TYPE_INDIVIDUALS: dict[str, object] = {
     "sparql": GF.SparqlEndpoint,
 }
 
-FIELD_TYPE_INDIVIDUALS: dict[str, object] = {
+PROPERTY_TYPE_INDIVIDUALS: dict[str, object] = {
     "INT": GF.INT,
     "UINT": GF.UINT,
     "FLOAT": GF.FLOAT,
@@ -332,7 +332,7 @@ CONNECTOR_MODELS = {
 
 ENUM_REGISTRIES: dict[str, dict[str, object]] = {
     "db_type": DB_TYPE_INDIVIDUALS,
-    "field_type": FIELD_TYPE_INDIVIDUALS,
+    "property_type": PROPERTY_TYPE_INDIVIDUALS,
     "bound_source_kind": BOUND_SOURCE_KIND_INDIVIDUALS,
     "transform_target": TRANSFORM_TARGET_INDIVIDUALS,
     "transform_strategy": TRANSFORM_STRATEGY_INDIVIDUALS,

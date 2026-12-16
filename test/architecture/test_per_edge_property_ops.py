@@ -47,7 +47,7 @@ def _manifest(pipeline: list[dict] | None = None) -> GraphManifest:
             "db_profile": {
                 "db_flavor": "tigergraph",
                 "edge_specs": [
-                    {**_selector(edge_id), "indexes": [{"fields": ["weight"]}]}
+                    {**_selector(edge_id), "indexes": [{"properties": ["weight"]}]}
                     for edge_id in (TO_COMPANY, TO_CITY)
                 ],
             },
@@ -85,7 +85,7 @@ def _properties(manifest: GraphManifest) -> dict[tuple, list[str]]:
 def _index_fields(manifest: GraphManifest) -> dict[tuple, list[list[str]]]:
     assert manifest.graph_schema is not None
     return {
-        spec.edge_id: [list(index.fields) for index in spec.indexes]
+        spec.edge_id: [list(index.properties) for index in spec.indexes]
         for spec in manifest.graph_schema.db_profile.edge_specs
     }
 
@@ -118,12 +118,12 @@ class TestTheOpModels:
                 {
                     "op": "remove_edge_properties",
                     "removals": {"works_at": ["weight"]},
-                    "per_edge": [{**_selector(TO_CITY), "fields": ["weight"]}],
+                    "per_edge": [{**_selector(TO_CITY), "properties": ["weight"]}],
                 }
             )
 
     def test_a_triple_named_twice_is_refused(self) -> None:
-        entry = {**_selector(TO_CITY), "fields": ["weight"]}
+        entry = {**_selector(TO_CITY), "properties": ["weight"]}
         with pytest.raises(ValueError, match="unique"):
             op_from_dict({"op": "remove_edge_properties", "per_edge": [entry, entry]})
 
@@ -139,7 +139,7 @@ class TestTheOpModels:
         payload = {
             "op": "change_property_types",
             "per_edge": [
-                {**_selector(TO_CITY), "fields": {"weight": {"type": "FLOAT"}}}
+                {**_selector(TO_CITY), "properties": {"weight": {"type": "FLOAT"}}}
             ],
         }
         op = op_from_dict(payload)
@@ -165,7 +165,7 @@ class TestApplyReachesOneEdge:
             _manifest(_static_steps()),
             {
                 "op": "remove_edge_properties",
-                "per_edge": [{**_selector(TO_CITY), "fields": ["weight"]}],
+                "per_edge": [{**_selector(TO_CITY), "properties": ["weight"]}],
             },
         )
         assert _properties(out) == {
@@ -194,7 +194,7 @@ class TestApplyReachesOneEdge:
             {
                 "op": "change_property_types",
                 "per_edge": [
-                    {**_selector(TO_CITY), "fields": {"weight": {"type": "FLOAT"}}}
+                    {**_selector(TO_CITY), "properties": {"weight": {"type": "FLOAT"}}}
                 ],
             },
         )
@@ -210,10 +210,10 @@ class TestApplyReachesOneEdge:
         "payload",
         [
             {"op": "add_edge_properties", "per_edge": [{"properties": ["p"]}]},
-            {"op": "remove_edge_properties", "per_edge": [{"fields": ["since"]}]},
+            {"op": "remove_edge_properties", "per_edge": [{"properties": ["since"]}]},
             {
                 "op": "change_property_types",
-                "per_edge": [{"fields": {"since": {"type": "INT"}}}],
+                "per_edge": [{"properties": {"since": {"type": "INT"}}}],
             },
         ],
     )
@@ -228,7 +228,7 @@ class TestApplyReachesOneEdge:
                 _manifest(),
                 {
                     "op": "remove_edge_properties",
-                    "per_edge": [{**_selector(TO_CITY), "fields": ["note"]}],
+                    "per_edge": [{**_selector(TO_CITY), "properties": ["note"]}],
                 },
             )
 
@@ -258,7 +258,7 @@ class TestAStepThatMayWriteSeveralEdges:
                 _manifest([{"vertex": "person"}, {"vertex": "city"}, step]),
                 {
                     "op": "remove_edge_properties",
-                    "per_edge": [{**_selector(TO_CITY), "fields": ["weight"]}],
+                    "per_edge": [{**_selector(TO_CITY), "properties": ["weight"]}],
                 },
             )
 
@@ -275,7 +275,7 @@ class TestAStepThatMayWriteSeveralEdges:
             _manifest([{"vertex": "person"}, {"vertex": "city"}, step]),
             {
                 "op": "remove_edge_properties",
-                "per_edge": [{**_selector(TO_CITY), "fields": ["weight"]}],
+                "per_edge": [{**_selector(TO_CITY), "properties": ["weight"]}],
             },
         )
         assert _step_properties(out) == [["since"]]
@@ -288,7 +288,7 @@ class TestAStepThatMayWriteSeveralEdges:
             _manifest([{"vertex": "person"}, {"vertex": "city"}, step]),
             {
                 "op": "remove_edge_properties",
-                "per_edge": [{**_selector(TO_CITY), "fields": ["weight"]}],
+                "per_edge": [{**_selector(TO_CITY), "properties": ["weight"]}],
             },
         )
         assert _step_properties(out) == [["weight"]]
@@ -321,7 +321,7 @@ class TestMerge:
                 ],
             }
         )
-        assert op_slots(op) == {("edge", "person", "city", "field")}
+        assert op_slots(op) == {("edge", "person", "city", "property")}
 
     def test_split_by_slot_separates_the_two_forms(self) -> None:
         lives_in = ("person", "city", "lives_in")
@@ -330,8 +330,8 @@ class TestMerge:
                 "op": "remove_edge_properties",
                 "removals": {"knows": ["since"]},
                 "per_edge": [
-                    {**_selector(TO_CITY), "fields": ["weight"]},
-                    {**_selector(lives_in), "fields": ["weight"]},
+                    {**_selector(TO_CITY), "properties": ["weight"]},
+                    {**_selector(lives_in), "properties": ["weight"]},
                 ],
             }
         )
@@ -355,8 +355,8 @@ class TestMerge:
                 "op": "remove_edge_properties",
                 "removals": {"works_at": ["since"]},
                 "per_edge": [
-                    {**_selector(TO_CITY), "fields": ["weight"]},
-                    {**_selector(TO_COMPANY), "fields": ["weight"]},
+                    {**_selector(TO_CITY), "properties": ["weight"]},
+                    {**_selector(TO_COMPANY), "properties": ["weight"]},
                 ],
             }
         )

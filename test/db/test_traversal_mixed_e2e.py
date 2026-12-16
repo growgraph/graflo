@@ -52,13 +52,13 @@ def _link_resource(name: str) -> dict[str, Any]:
                 "vertex": source,
                 "role": "a",
                 "from": {"key": "src"},
-                "keep_fields": ["key"],
+                "keep_properties": ["key"],
             },
             {
                 "vertex": target,
                 "role": "b",
                 "from": {"key": "dst"},
-                "keep_fields": ["key"],
+                "keep_properties": ["key"],
             },
             {
                 "edge": {

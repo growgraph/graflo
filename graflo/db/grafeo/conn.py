@@ -342,9 +342,9 @@ class GrafeoConnection(Connection):
             if db_vertex:
                 identity = db_vertex.identity_properties(vertex)
                 if identity and tuple(identity) not in {
-                    tuple(i.fields) for i in indexes
+                    tuple(i.properties) for i in indexes
                 }:
-                    indexes = [Index(fields=identity, unique=True), *indexes]
+                    indexes = [Index(properties=identity, unique=True), *indexes]
             label = db_vertex.vertex_dbname(vertex) if db_vertex else vertex
             for index in indexes:
                 self._add_index(label, index)
@@ -364,11 +364,11 @@ class GrafeoConnection(Connection):
         The identity is kept unique by ``MERGE``, which runs under the store
         lock; a declared unique index is refused when the schema is validated.
         """
-        if not index.fields:
+        if not index.properties:
             return
-        name = cypher_name(f"{label}_{'_'.join(index.fields)}", quoted=True)
+        name = cypher_name(f"{label}_{'_'.join(index.properties)}", quoted=True)
         target = f"(x:{cypher_name(label, quoted=True)})"
-        fields = ", ".join(f"x.{cypher_name(f, quoted=True)}" for f in index.fields)
+        fields = ", ".join(f"x.{cypher_name(f, quoted=True)}" for f in index.properties)
         self._rows(f"CREATE INDEX {name} IF NOT EXISTS FOR {target} ON ({fields})")
 
     def delete_graph_structure(
@@ -436,7 +436,7 @@ class GrafeoConnection(Connection):
         """``CREATE`` the chunk's nodes; a replay ``MERGE``s them on their identity."""
         if chunk.replay:
             self._add_index(
-                chunk.class_name, Index(fields=chunk.match_keys, unique=True)
+                chunk.class_name, Index(properties=chunk.match_keys, unique=True)
             )
             self.upsert_docs_batch(chunk.rows, chunk.class_name, chunk.match_keys)
             return
@@ -449,7 +449,7 @@ class GrafeoConnection(Connection):
             fields = vc.identity_properties(vertex)
             if fields:
                 self._add_index(
-                    vc.vertex_dbname(vertex), Index(fields=fields, unique=True)
+                    vc.vertex_dbname(vertex), Index(properties=fields, unique=True)
                 )
 
     def bulk_write_edges(self, schema: Schema, chunk: BulkEdgeChunk) -> None:

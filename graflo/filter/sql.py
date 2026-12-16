@@ -34,7 +34,7 @@ def datetime_range_filter(
         parts.append(
             FilterExpression(
                 kind="leaf",
-                field=date_column,
+                property=date_column,
                 cmp_operator=ComparisonOperator.GE,
                 value=[datetime_after],
             )
@@ -43,7 +43,7 @@ def datetime_range_filter(
         parts.append(
             FilterExpression(
                 kind="leaf",
-                field=date_column,
+                property=date_column,
                 cmp_operator=ComparisonOperator.LT,
                 value=[datetime_before],
             )
@@ -75,7 +75,7 @@ def values_in_filter(
         parts.append(
             FilterExpression(
                 kind="leaf",
-                field=column,
+                property=column,
                 cmp_operator=ComparisonOperator.IN,
                 value=sorted(values),
             )

@@ -559,7 +559,10 @@ def test_a_table_sample_reads_the_connector_query(monkeypatch, tmp_path: Path) -
         schema_name="main",
         filters=[
             FilterExpression(
-                kind="leaf", field="id", cmp_operator=ComparisonOperator.GT, value=[2]
+                kind="leaf",
+                property="id",
+                cmp_operator=ComparisonOperator.GT,
+                value=[2],
             )
         ],
     )

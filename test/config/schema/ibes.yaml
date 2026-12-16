@@ -67,11 +67,11 @@ schema:
             publication:
             -   type: hash
                 unique: false
-                fields:
+                properties:
                 -   datetime_review
             -   type: hash
                 unique: false
-                fields:
+                properties:
                 -   datetime_announce
 ingestion_model:
     resources:
@@ -129,7 +129,7 @@ ingestion_model:
             vertex_weights:
             -   name: publication
                 keep_vertex_name: false
-                fields:
+                properties:
                 -   datetime_review
                 -   datetime_announce
 bindings: {}

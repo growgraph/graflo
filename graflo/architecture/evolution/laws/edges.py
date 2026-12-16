@@ -36,6 +36,7 @@ from ..db_profile import (
     merge_relation_entries_in_db_profile,
 )
 from ..footprint import (
+    PROPERTY,
     RelationAliases,
     Slot,
     _edge_selector_reads,
@@ -456,7 +457,7 @@ def apply_remove_edge_properties(
             subjects=("schema",),
         )
     removals = {relation: set(fields) for relation, fields in op.removals.items()}
-    removals_by_edge = {entry.edge_id(): set(entry.fields) for entry in op.per_edge}
+    removals_by_edge = {entry.edge_id(): set(entry.properties) for entry in op.per_edge}
     _refuse_unknown_edge_properties(
         "remove_edge_properties", schema, removals, removals_by_edge
     )
@@ -475,7 +476,7 @@ def apply_remove_edge_properties(
             raise OpRefusal(
                 "remove_edge_properties cannot remove identity properties "
                 f"for edge {edge.edge_id}: {overlap}",
-                check="identity-field",
+                check="identity-property",
                 subjects=tuple(
                     prop_subject(edge_subject(*edge.edge_id), field)
                     for field in overlap
@@ -601,7 +602,7 @@ def _merge_edges_writes(op: ops.MergeEdgesOp, base: GraphManifest | None) -> set
 def _add_edge_properties_writes(
     op: ops.AddEdgePropertiesOp, base: GraphManifest | None
 ) -> set[Slot]:
-    slots: set[Slot] = {(*relation_slot(rel), "field") for rel in op.additions}
+    slots: set[Slot] = {(*relation_slot(rel), PROPERTY) for rel in op.additions}
     slots |= {edge_property_slot(*entry.edge_id()) for entry in op.per_edge}
     return slots
 
@@ -610,7 +611,7 @@ def _add_edge_properties_writes(
 def _remove_edge_properties_writes(
     op: ops.RemoveEdgePropertiesOp, base: GraphManifest | None
 ) -> set[Slot]:
-    slots: set[Slot] = {(*relation_slot(rel), "field") for rel in op.removals}
+    slots: set[Slot] = {(*relation_slot(rel), PROPERTY) for rel in op.removals}
     slots |= {edge_property_slot(*entry.edge_id()) for entry in op.per_edge}
     return slots
 
@@ -619,7 +620,7 @@ def _remove_edge_properties_writes(
 def _rename_edge_properties_writes(
     op: ops.RenameEdgePropertiesOp, base: GraphManifest | None
 ) -> set[Slot]:
-    slots: set[Slot] = {(*relation_slot(rel), "field") for rel in op.renames}
+    slots: set[Slot] = {(*relation_slot(rel), PROPERTY) for rel in op.renames}
     slots |= {edge_property_slot(*entry.edge_id()) for entry in op.per_edge}
     return slots
 
@@ -816,7 +817,7 @@ def _invert_add_edge_properties(
     return RemoveEdgePropertiesOp(
         removals=removals,
         per_edge=[
-            EdgePropertyRemovals(**_selector(edge_id), fields=names)
+            EdgePropertyRemovals(**_selector(edge_id), properties=names)
             for edge_id, names in per_edge.items()
         ],
     )

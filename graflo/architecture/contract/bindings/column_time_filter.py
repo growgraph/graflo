@@ -199,7 +199,7 @@ class ColumnTimeFilter(ConfigBaseModel):
         if self.not_equals is not None:
             return FilterExpression(
                 kind="leaf",
-                field=self.column,
+                property=self.column,
                 cmp_operator=ComparisonOperator.NEQ,
                 value=[self.not_equals],
             )
@@ -212,7 +212,7 @@ class ColumnTimeFilter(ConfigBaseModel):
             leaves.append(
                 FilterExpression(
                     kind="leaf",
-                    field=self.column,
+                    property=self.column,
                     cmp_operator=ComparisonOperator.GE,
                     value=[self._lower_literal()],
                 )
@@ -220,7 +220,7 @@ class ColumnTimeFilter(ConfigBaseModel):
             leaves.append(
                 FilterExpression(
                     kind="leaf",
-                    field=self.column,
+                    property=self.column,
                     cmp_operator=ComparisonOperator.LT,
                     value=[self._interval_upper_literal()],
                 )
@@ -235,7 +235,7 @@ class ColumnTimeFilter(ConfigBaseModel):
                 leaves.append(
                     FilterExpression(
                         kind="leaf",
-                        field=self.column,
+                        property=self.column,
                         cmp_operator=lower_op,
                         value=[self._lower_literal()],
                     )
@@ -249,7 +249,7 @@ class ColumnTimeFilter(ConfigBaseModel):
                 leaves.append(
                     FilterExpression(
                         kind="leaf",
-                        field=self.column,
+                        property=self.column,
                         cmp_operator=upper_op,
                         value=[self._upper_literal()],
                     )

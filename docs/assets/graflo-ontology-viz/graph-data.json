@@ -1108,7 +1108,7 @@
             "local": "IdentityBranch"
         },
         {
-            "comment": "Ordered fallback branches deriving a deterministic synthetic id. The first branch whose fields are all present wins. Generalizes hash_identity_properties, which is the single-branch case.",
+            "comment": "Ordered fallback branches deriving a deterministic synthetic id. The first branch whose properties are all present wins. Generalizes hash_identity_properties, which is the single-branch case.",
             "datatypeProperties": [
                 {
                     "label": "funnelDigest",

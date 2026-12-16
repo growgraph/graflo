@@ -26,7 +26,12 @@ from graflo.connections.provider import InMemoryConnectionProvider
 from graflo.data_source.file import TableFileDataSource
 from graflo.data_source.sql import SQLDataSource
 from graflo.filter import JoinClause
-from graflo.filter.onto import ComparisonOperator, FilterExpression, LogicalOperator
+from graflo.filter.onto import (
+    ComparisonOperator,
+    FilterExpression,
+    LogicalOperator,
+    record_filter_payload,
+)
 from graflo.hq.ingestion_parameters import IngestionParams
 from graflo.hq.registry_builder import RegistryBuilder
 from test.hq.test_registry_routed import inlined
@@ -149,7 +154,7 @@ class TestRunTimeDateRange:
         def leaf(field: str) -> FilterExpression:
             return FilterExpression(
                 kind="leaf",
-                field=field,
+                property=field,
                 cmp_operator=ComparisonOperator.EQ,
                 value=[1],
             )
@@ -468,7 +473,10 @@ class TestFilterValuesAreBound:
 
     def _leaf(self, field: str, value: object) -> FilterExpression:
         return FilterExpression(
-            kind="leaf", field=field, cmp_operator=ComparisonOperator.EQ, value=[value]
+            kind="leaf",
+            property=field,
+            cmp_operator=ComparisonOperator.EQ,
+            value=[value],
         )
 
     def _config(self, connector: TableConnector, params: IngestionParams):
@@ -511,7 +519,7 @@ class TestFilterValuesAreBound:
         view = SelectSpec.model_validate(
             {
                 "select": [{"base": "id"}, {"base": "who"}],
-                "where": self._leaf("who", "ann").model_dump(),
+                "where": record_filter_payload(self._leaf("who", "ann").model_dump()),
             }
         )
         connector = TableConnector(

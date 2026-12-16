@@ -118,7 +118,7 @@ LIST_ORDER: dict[tuple[str, str], ListOrder] = {
     ("SecondaryIdentity", "properties"): PRESERVED,
     # ── Indexes and physical profile ────────────────────────────────────────
     # Compound-index column order is significant to every backend that has one.
-    ("Index", "fields"): PRESERVED,
+    ("Index", "properties"): PRESERVED,
     # ...but the set of indexes on a vertex or edge is not ordered.
     ("DatabaseProfile", "vertex_indexes"): SORTED,
     ("DatabaseProfile", "edge_specs"): SORTED,
@@ -164,8 +164,8 @@ LIST_ORDER: dict[tuple[str, str], ListOrder] = {
     ("TransformCallConfig", "output"): PRESERVED,
     ("TransformCallConfig", "output_groups"): PRESERVED,
     ("TransformGuardConfig", "values"): PRESERVED,
-    ("VertexActorConfig", "keep_fields"): PRESERVED,
-    ("VertexRouterActorConfig", "keep_fields"): PRESERVED,
+    ("VertexActorConfig", "keep_properties"): PRESERVED,
+    ("VertexRouterActorConfig", "keep_properties"): PRESERVED,
     ("VertexRouterActorConfig", "lookup_only"): PRESERVED,
     ("VertexRouterActorConfig", "vertex_types"): PRESERVED,
     # Selector and membership sets.
@@ -178,8 +178,8 @@ LIST_ORDER: dict[tuple[str, str], ListOrder] = {
     ("ResourceSync", "edges"): SORTED,
     # Owned child types: a set, each named by its type.
     ("ResourceSync", "vertices"): SORTED,
-    # Vertex fields copied onto an edge under their own names: a set.
-    ("Weight", "fields"): SORTED,
+    # Vertex properties copied onto an edge under their own names: a set.
+    ("Weight", "properties"): SORTED,
     # A transform's argument binding: these name the doc fields fed to a
     # function's positional parameters and the fields its results are written
     # back to. Order *is* the binding. Declared as `tuple[str, ...]` rather than
