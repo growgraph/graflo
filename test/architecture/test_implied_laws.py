@@ -716,7 +716,7 @@ def aspect_kits(draw: Any, name: str, owns: str | None = None) -> GraphManifest:
     resource: dict[str, Any] = {
         "name": f"{name}_rows",
         "infer_edges": False,
-        "apply": [
+        "pipeline": [
             {
                 "vertex": v["name"],
                 "from": {p["name"]: p["name"] for p in v["properties"]},

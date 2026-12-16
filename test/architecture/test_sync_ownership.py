@@ -48,7 +48,7 @@ MANIFEST: dict[str, Any] = {
             {
                 "name": "works",
                 "infer_edges": False,
-                "apply": [
+                "pipeline": [
                     {"vertex": "Work", "from": {"wid": "wid", "title": "title"}},
                     {"vertex": "Author", "from": {"aid": "aid"}},
                     {"vertex": "Place", "from": {"pid": "pid"}},
@@ -80,7 +80,9 @@ MANIFEST: dict[str, Any] = {
             {
                 "name": "authors",
                 "infer_edges": False,
-                "apply": [{"vertex": "Author", "from": {"aid": "aid", "name": "name"}}],
+                "pipeline": [
+                    {"vertex": "Author", "from": {"aid": "aid", "name": "name"}}
+                ],
                 "sync": {"owns": "Author"},
             },
         ],
@@ -125,7 +127,7 @@ def test_an_undeclared_type_cannot_be_owned() -> None:
 def test_a_type_has_one_owner() -> None:
     config = copy.deepcopy(MANIFEST)
     config["ingestion_model"]["resources"][1]["sync"]["owns"] = "Work"
-    config["ingestion_model"]["resources"][1]["apply"].append(
+    config["ingestion_model"]["resources"][1]["pipeline"].append(
         {"vertex": "Work", "from": {"wid": "wid"}}
     )
     _refused(config, "owns 'Work', already owned by 'works'")
@@ -145,7 +147,7 @@ def test_an_owned_edge_is_declared_and_written_by_its_owner() -> None:
     _refused(config, r"owns edge \('Work', 'Author', 'by'\), which the schema")
 
     config = copy.deepcopy(MANIFEST)
-    _works(config)["apply"].pop(3)
+    _works(config)["pipeline"].pop(3)
     _refused(config, r"owns edge \('Work', 'Work', 'cites'\), which it does not write")
 
 
@@ -169,7 +171,7 @@ def test_an_edge_touching_the_owned_type_takes_no_owner_field() -> None:
 def test_an_owned_edge_has_one_writer() -> None:
     config = copy.deepcopy(MANIFEST)
     authors = config["ingestion_model"]["resources"][1]
-    authors["apply"] += [
+    authors["pipeline"] += [
         {"vertex": "Work", "from": {"wid": "wid"}},
         {"edge": {"from": "Author", "to": "Work", "relation": "wrote"}},
     ]
@@ -180,7 +182,7 @@ def test_an_owned_edge_written_by_inference_elsewhere_is_refused() -> None:
     config = copy.deepcopy(MANIFEST)
     authors = config["ingestion_model"]["resources"][1]
     authors["infer_edges"] = True
-    authors["apply"].append({"vertex": "Work", "from": {"wid": "wid"}})
+    authors["pipeline"].append({"vertex": "Work", "from": {"wid": "wid"}})
     _refused(config, r"owned by 'works' but also written by \['authors'\]")
 
 

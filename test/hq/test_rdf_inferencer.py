@@ -81,8 +81,8 @@ class TestRdfInferenceManager:
             },
             {
                 "edge": {
-                    "from": "Person",
-                    "to": "Person",
+                    "source": "Person",
+                    "target": "Person",
                     "relation": "knows",
                     "match_source": "subject",
                     "match_target": "knows",
@@ -96,8 +96,8 @@ class TestRdfInferenceManager:
             },
             {
                 "edge": {
-                    "from": "Person",
-                    "to": "Organization",
+                    "source": "Person",
+                    "target": "Organization",
                     "relation": "worksFor",
                     "match_source": "subject",
                     "match_target": "worksFor",

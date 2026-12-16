@@ -145,7 +145,7 @@ def test_a_flavor_without_parameters_refuses_them() -> None:
 
 
 def test_a_python_style_operator_is_not_written_into_a_query() -> None:
-    expr = _expr({"field": "x", "operator": "__eq__", "value": 1})
+    expr = _expr({"field": "x", "cmp_operator": "==", "value": 1})
 
     assert expr(doc_name="d", kind=ExpressionFlavor.AQL) == 'd["x"] == 1'
     assert expr(doc_name="n", kind=ExpressionFlavor.CYPHER) == "n.x = 1"

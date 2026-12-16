@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, ClassVar, Literal
 
-from pydantic import AliasChoices, model_validator
+from pydantic import AliasChoices, field_validator, model_validator
 from pydantic import Field as PydanticField
 
 from graflo.architecture.base import ConfigBaseModel
@@ -150,6 +150,19 @@ class AddVertexPropertiesOp(ConfigBaseModel):
         ),
         min_length=1,
     )
+
+    @field_validator("additions", mode="before")
+    @classmethod
+    def _names_as_properties(cls, value: Any) -> Any:
+        """A bare name is the untyped property of that name (normal-form rule S3)."""
+        return (
+            {
+                key: [{"name": e} if isinstance(e, str) else e for e in entries]
+                for key, entries in value.items()
+            }
+            if isinstance(value, dict)
+            else value
+        )
 
     def field_names(self, vertex: str) -> list[str]:
         """The names added to *vertex*, whichever shape they were written in."""

@@ -42,11 +42,13 @@ def subject_with_references(
     pipeline: list[ActorConfig] = [VertexActorConfig(vertex=vertex, role=subject)]
     for target, relation, fields, role in resolved:
         pipeline.append(
-            VertexActorConfig(
-                vertex=target,
-                from_doc=dict(fields),
-                extraction_scope="mapped_only",
-                role=role,
+            VertexActorConfig.model_validate(
+                {
+                    "vertex": target,
+                    "from": dict(fields),
+                    "extraction_scope": "mapped_only",
+                    "role": role,
+                }
             )
         )
         pipeline.append(

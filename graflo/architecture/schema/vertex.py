@@ -43,8 +43,8 @@ from graflo.architecture.schema.semantics import (
     PropertySemantics,
     Semantics,
     check_iri,
-    fold_descriptions,
     merge_property_semantics,
+    union_descriptions,
 )
 from graflo.filter.onto import FilterExpression
 from graflo.onto import (
@@ -151,14 +151,18 @@ def _normalize_property_type_input(v: Any, *, label: str) -> PropertyType | None
     if isinstance(v, PropertyType):
         return v
     if isinstance(v, str):
-        type_upper = v.upper()
-        if type_upper not in PropertyType:
+        if v not in PropertyType:
             allowed_types = sorted(ft.value for ft in PropertyType)
+            hint = (
+                f" (types are written in upper case: '{v.upper()}')"
+                if v.upper() in PropertyType
+                else ""
+            )
             raise ValueError(
-                f"Property {label} '{v}' is not allowed. "
+                f"Property {label} '{v}' is not allowed{hint}. "
                 f"Allowed types are: {', '.join(allowed_types)}"
             )
-        return PropertyType(type_upper)
+        return PropertyType(v)
     allowed_types = sorted(ft.value for ft in PropertyType)
     raise ValueError(
         f"Property {label} must be PropertyType enum, str, or None, got {type(v)}. "
@@ -568,11 +572,11 @@ class SecondaryIdentity(ConfigBaseModel):
     @model_validator(mode="before")
     @classmethod
     def normalize_authored_shape(cls, data: Any) -> Any:
-        """Accept a bare ``[field, ...]`` list alongside the mapping form."""
-        if isinstance(data, (list, tuple)):
-            return {"properties": list(data)}
-        if isinstance(data, str):
-            return {"properties": [data]}
+        """Refuse a bare array or name: a secondary identity is an object."""
+        if isinstance(data, (list, tuple, str)):
+            raise ValueError(
+                f"a secondary identity is written {{properties: [...]}}, not {data!r}"
+            )
         return data
 
     @field_validator("properties", mode="after")
@@ -707,6 +711,24 @@ _FIELD_CHECK: dict[str, RefusalKind] = {
 }
 
 
+#: The members :func:`merge_properties` combines by a rule of its own; every
+#: other member must be equal on both sides.
+_UNION_MEMBERS = frozenset(
+    {
+        "name",
+        "type",
+        "item_type",
+        "reserved",
+        "merge",
+        "set_by",
+        "match",
+        "derived",
+        "description",
+        "semantics",
+    }
+)
+
+
 def merge_properties(
     a: Property, b: Property, *, owner: str, retype_remedy: str | None = None
 ) -> Property:
@@ -719,9 +741,11 @@ def merge_properties(
     because widening (``INT`` + ``FLOAT`` -> ``DOUBLE``) would elect a type
     neither author wrote.
 
-    Descriptions from both sides survive and grounding folds through
-    :func:`~graflo.architecture.schema.semantics.merge_property_semantics`. Nothing
-    here is decided by which side was seen first.
+    Descriptions from both sides survive (:func:`union_descriptions`) and
+    grounding folds through
+    :func:`~graflo.architecture.schema.semantics.merge_property_semantics`. Every
+    other member must be equal on both sides. The union is commutative (spec
+    §5.6): nothing here is decided by which side was seen first.
 
     ``owner`` is a rendered label -- ``vertex 'party'``, ``edge ('order',
     'invoice', 'places')`` -- so a merge kernel keyed by ``into`` name and a
@@ -767,6 +791,23 @@ def merge_properties(
             )
         declared[attribute] = left if left is not None else right
 
+    differing = [
+        name
+        for name in Property.model_fields
+        if name not in _UNION_MEMBERS and getattr(a, name) != getattr(b, name)
+    ]
+    if differing:
+        raise PropertyMergeConflict(
+            owner,
+            f"property {a.name!r}: "
+            + ", ".join(
+                f"{name} {getattr(a, name)!r} vs {getattr(b, name)!r}"
+                for name in differing
+            ),
+            "Declare the property the same way on both sides before merging.",
+            field=a.name,
+        )
+
     try:
         semantics = merge_property_semantics(
             base.semantics, other.semantics, owner=owner, field=a.name
@@ -787,9 +828,7 @@ def merge_properties(
     return Property.model_validate(
         {
             **base.to_dict(skip_defaults=False),
-            "description": fold_descriptions(
-                (base.description, other.description), "\n\n"
-            ),
+            "description": union_descriptions(a.description, b.description),
             "semantics": semantics,
             **declared,
         }
@@ -993,7 +1032,7 @@ class Vertex(ConfigBaseModel):
     @classmethod
     def convert_identity(cls, v: Any) -> Any:
         if v is None:
-            return []
+            raise ValueError("identity is an array: write [] or leave it out, not null")
         if isinstance(v, tuple):
             return list(v)
         if isinstance(v, list):
@@ -1004,7 +1043,9 @@ class Vertex(ConfigBaseModel):
     @classmethod
     def convert_hash_identity_properties(cls, v: Any) -> Any:
         if v is None:
-            return []
+            raise ValueError(
+                "hash_identity_properties is an array: write [] or leave it out, not null"
+            )
         if isinstance(v, tuple):
             return list(v)
         if isinstance(v, list):

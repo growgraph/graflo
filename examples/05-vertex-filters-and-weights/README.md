@@ -57,7 +57,7 @@ vertices:
     identity: [name, value]
     filters:
     -   field: value
-        operator: __gt__
+        cmp_operator: ">"
         value: 0
 edges:
 -   source: ticker
@@ -70,8 +70,8 @@ identity is the name and the value, so two readings of the same value share one
 vertex. The edge from the ticker carries the date of the measurement.
 
 `filters` lists conditions that every `metric` must meet to be stored. Here
-`value` must be greater than 0: `foo` names the comparison, as the Python
-method `__gt__`. A measurement that fails is dropped, and so is its edge.
+`value` must be greater than 0: `cmp_operator` names the comparison. A
+measurement that fails is dropped, and so is its edge.
 
 The schema, drawn with `graflo plot`:
 

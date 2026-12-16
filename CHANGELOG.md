@@ -7,8 +7,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** content hashes and commit ids follow the GSTL specification's canonical form
+  `gstl/canon@1`: RFC 8785 bytes, every member equal to its constant default left out (`null`
+  kept, discriminators kept), pipeline steps typed with `source`/`target`/`pipeline`. Every
+  tree and commit id moves; run `graflo rehash --base <manifest>` on a stored history.
+- **Breaking:** a commit id is one formula over tree, base, ops, parents and scope
+  (`compute_commit_id(tree=…, …)`); `compute_root_commit_id` is removed, and a root records its
+  `scope`.
+- Recorded ops are stored in canonical form; a property may be given by name in
+  `add_vertex_properties` and `add_edge_properties`.
+- **Breaking:** a commit store recorded by an earlier release (`allow_*` flags, `merge_recipe`, old
+  merge declarations) is refused on read; `graflo rehash` translates it and writes it back. A store
+  can call `lift_recorded_commit` on each stored payload for the same translation.
+- Written edge steps use `source`/`target`; `from`/`to` are still read.
+- **Breaking:** `declare_edge_inverses` and a canonical map's `inverses`/`symmetric` are read in normal form: each pair once, keyed by its code-point-lesser name, symmetric names sorted and unique.
+- A manifest holding `NaN` or an infinity is refused when it is read.
+- **Breaking:** a property rename that folds two properties (`{a: c, b: c}`) makes them one property
+  by the manifest-merge rule, and refuses with `definition-conflict` when they disagree; it used to keep
+  the first-declared one.
+- Combining two definitions of a property no longer depends on their order: differing descriptions
+  keep each paragraph once in alphabetical order, and a disagreeing `strict` is refused.
+- An invalid vertex, descend or vertex_router step reports the rule it broke, as edge and
+  transform steps do.
+
+### Removed
+
+- **Breaking:** the `create_edge` step is refused; write `{edge: {...}}`.
+- **Breaking:** retired spellings are refused on read, and the message names the spelling to
+  write: resource `apply` (`pipeline`), `source_type_field`/`target_type_field`
+  (`source_role`/`target_role`), `rename_resources.resources` and `replace_identity.vertices`
+  (`renames`, `replacements`), `EdgePropertyDefaults.properties` (`values`),
+  `TableConnector.table`/`schema` (`table_name`/`schema_name`), a bare edge in `extra_weights`, a
+  secondary identity as an array or string, a flat `identities` array, `keys` as a string or array,
+  `null` for an array member, a filter leaf's `operator` (`cmp_operator`), Kafka topic names with
+  surrounding white space, property types not in upper case, and the field names `from_doc`
+  (`from`) and `values` (`in`), which code also writes under their document names.
+
 ### Added
 
+- `graflo json-schema` describes every operation as `$defs/Operation`, and every authoring spelling
+  the normal-form rules accept as well as the normal form.
 - The provenance aspect adds `Activity` (`prov:Activity`: `activity_id`, `activity_kind`,
   `started_at`, `ended_at`) and `SourceRecord -wasGeneratedBy-> Activity` (`merge: replace`):
   the run that produced a record's current version. Every provenance lift now emits them.

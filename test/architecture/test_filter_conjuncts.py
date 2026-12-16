@@ -224,7 +224,7 @@ class TestLoadErrors:
             expr(kind=ExpressionFlavor.SQL)
 
     def test_the_operator_key_names_the_comparison(self) -> None:
-        expr = parse_filter_expression({"field": "a", "operator": "__gt__", "value": 1})
+        expr = parse_filter_expression({"field": "a", "cmp_operator": ">", "value": 1})
 
         assert expr.cmp_operator == ComparisonOperator.GT
 

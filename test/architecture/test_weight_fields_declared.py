@@ -171,8 +171,7 @@ def test_extra_weights_declare_on_their_edge() -> None:
                         "pipeline": [{"vertex": "person"}, {"vertex": "badge"}],
                         "extra_weights": [
                             {
-                                "source": "person",
-                                "target": "badge",
+                                "edge": {"source": "person", "target": "badge"},
                                 "vertex_weights": [
                                     {"name": "badge", "fields": ["level"]}
                                 ],

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any, Literal
 
-from pydantic import AliasChoices, model_validator
+from pydantic import AliasChoices, field_validator, model_validator
 from pydantic import Field as PydanticField
 
 from graflo.architecture.base import ConfigBaseModel
@@ -168,6 +168,16 @@ class EdgePropertyAdditions(EdgeSelector):
         min_length=1,
     )
 
+    @field_validator("properties", mode="before")
+    @classmethod
+    def _names_as_properties(cls, value: Any) -> Any:
+        """A bare name is the untyped property of that name (normal-form rule S3)."""
+        return (
+            [{"name": e} if isinstance(e, str) else e for e in value]
+            if isinstance(value, list)
+            else value
+        )
+
     def field_names(self) -> list[str]:
         return [
             entry if isinstance(entry, str) else entry.name for entry in self.properties
@@ -279,6 +289,20 @@ class AddEdgePropertiesOp(ConfigBaseModel):
             "``{relation_name: [field_name | Property, ...]}``."
         ),
     )
+
+    @field_validator("additions", mode="before")
+    @classmethod
+    def _names_as_properties(cls, value: Any) -> Any:
+        """A bare name is the untyped property of that name (normal-form rule S3)."""
+        return (
+            {
+                key: [{"name": e} if isinstance(e, str) else e for e in entries]
+                for key, entries in value.items()
+            }
+            if isinstance(value, dict)
+            else value
+        )
+
     per_edge: list[EdgePropertyAdditions] = PydanticField(
         default_factory=list, description="Additions on single edge triples."
     )

@@ -318,7 +318,7 @@ def test_a_schemaless_overlay_composes(tmp_path: pathlib.Path) -> None:
         "overlay.yaml",
         {
             "ingestion_model": {
-                "resources": [{"name": "r_feed", "apply": []}],
+                "resources": [{"name": "r_feed", "pipeline": []}],
                 "transforms": [],
             }
         },

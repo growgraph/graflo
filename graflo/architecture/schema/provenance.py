@@ -41,7 +41,7 @@ class Provenance(ConfigBaseModel):
         default=None,
         description=(
             "Canonicalization version that produced content_hash (e.g. "
-            "'graflo/canon@2'). Hashes compare only within one canon."
+            "'gstl/canon@1'). Hashes compare only within one canon."
         ),
     )
     parents: list[str] = PydanticField(

@@ -59,7 +59,7 @@ def manifest() -> GraphManifest:
                         # A type caster gives a document that fails outright rather
                         # than one that degrades into a tolerated transform failure.
                         "types": {"rank": "int"},
-                        "apply": [
+                        "pipeline": [
                             {
                                 "vertex": "person",
                                 "from": {"pid": "pid", "name": "name"},

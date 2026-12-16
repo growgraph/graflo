@@ -47,8 +47,7 @@ class VertexRouterActor(VertexProducingActor):
     Vertices are accumulated at ``lindex.extend((role, 0))``. ``role`` is normalized
     by config validation (defaults to :attr:`type_field` when omitted), so runtime slot
     addressing uses a single internal key. A downstream dynamic ``EdgeActor`` references
-    this slot via ``source_role`` / ``target_role`` (or ``source_type_field`` /
-    ``target_type_field``) using the same segment name.
+    this slot via ``source_role`` / ``target_role`` using the same segment name.
 
     ``lookup_only`` (every routed class, or the listed ones) is handed to the
     vertex actor of each class it covers, so those records locate edge endpoints

@@ -66,7 +66,7 @@ MANIFEST: dict[str, Any] = {
             {
                 "name": "works",
                 "infer_edges": False,
-                "apply": [
+                "pipeline": [
                     {"vertex": "Work", "from": {"wid": "wid", "title": "title"}},
                     {
                         "descend": {
@@ -111,7 +111,9 @@ MANIFEST: dict[str, Any] = {
             {
                 "name": "authors",
                 "infer_edges": False,
-                "apply": [{"vertex": "Author", "from": {"aid": "aid", "name": "name"}}],
+                "pipeline": [
+                    {"vertex": "Author", "from": {"aid": "aid", "name": "name"}}
+                ],
                 "sync": {"owns": "Author"},
             },
         ],

@@ -2951,12 +2951,15 @@ def test_an_op_split_by_slot_is_the_op(kind, data) -> None:
 @PER_KIND
 @given(data=st.data())
 def test_an_op_serializes_to_a_payload_that_loads_back(kind, data) -> None:
-    """A change set is stored as payloads; each must load back as the same op.
+    """A change set is stored as payloads; each loads back to the same payload.
 
+    The payload is the op's canonical form, so a set-valued list comes back
+    sorted: the loaded op is the same op, not always an equal object.
     ``merge_manifests`` is not a stored op: the codec refuses it by design.
     """
     _manifest, op = data.draw(manifest_and_op(kind))
-    assert op_from_dict(op_to_dict(op)) == op
+    payload = op_to_dict(op)
+    assert op_to_dict(op_from_dict(payload)) == payload
 
 
 def _describe_vertex(vertex: str, text: str) -> dict[str, Any]:

@@ -5,10 +5,12 @@ This module stores physical DB features that are separate from logical graph ide
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal
+from collections.abc import Mapping
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
-from pydantic import AliasChoices, model_validator
 from pydantic import Field as PydanticField
+from pydantic import model_validator
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.graph_types import EdgeId, EdgePhysicalKey, Index
@@ -77,10 +79,11 @@ class EdgePhysicalSpec(EdgeRef):
 class EdgePropertyDefaults(EdgeRef):
     """Per logical edge type: optional GSQL ``DEFAULT`` values for edge attributes."""
 
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType({"properties": "values"})
+
     values: dict[str, Any] = PydanticField(
         default_factory=dict,
         description="Edge property name to default value (YAML/JSON literals).",
-        validation_alias=AliasChoices("values", "properties"),
     )
 
 

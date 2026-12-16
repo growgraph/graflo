@@ -59,7 +59,7 @@ def _manifest(
                     "edge_config": {"edges": edges},
                 },
             },
-            "ingestion_model": {"resources": [{"name": "people", "apply": apply}]},
+            "ingestion_model": {"resources": [{"name": "people", "pipeline": apply}]},
         }
     )  # fmt: skip
     manifest.finish_init()

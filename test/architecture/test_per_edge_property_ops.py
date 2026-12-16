@@ -127,9 +127,13 @@ class TestTheOpModels:
         with pytest.raises(ValueError, match="unique"):
             op_from_dict({"op": "remove_edge_properties", "per_edge": [entry, entry]})
 
-    def test_a_relation_wide_op_serializes_as_before(self) -> None:
+    def test_a_relation_wide_op_serializes_in_normal_form(self) -> None:
+        """A property given by name is recorded as ``{"name": ...}`` (sugar S3)."""
         payload = {"op": "add_edge_properties", "additions": {"works_at": ["note"]}}
-        assert op_to_dict(op_from_dict(payload)) == payload
+        assert op_to_dict(op_from_dict(payload)) == {
+            "op": "add_edge_properties",
+            "additions": {"works_at": [{"name": "note"}]},
+        }
 
     def test_a_per_edge_op_round_trips(self) -> None:
         payload = {

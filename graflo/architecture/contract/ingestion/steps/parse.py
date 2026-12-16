@@ -29,8 +29,11 @@ _STEP_STRIP_KEYS = frozenset(
 
 #: The model a recognised step is validated as, by its ``type``.
 _STEP_MODEL_NAMES = {
+    "vertex": "VertexActorConfig",
     "transform": "TransformActorConfig",
     "edge": "EdgeActorConfig",
+    "descend": "DescendActorConfig",
+    "vertex_router": "VertexRouterActorConfig",
 }
 
 
@@ -118,23 +121,6 @@ def as_actor_step(step: ActorConfig | dict[str, Any]) -> ActorConfig:
     raise TypeError(
         f"a pipeline step is an actor config or a dict, not {type(step).__name__}"
     )
-
-
-def canonical_actor_step(step: ActorConfig | dict[str, Any]) -> dict[str, Any]:
-    """One spelling for a pipeline step, whatever spelling it was authored in.
-
-    A step accepts several equivalent spellings -- ``{"vertex": v}`` with or
-    without an explicit ``type``, ``{"edge": {...}}`` or its flat body,
-    ``from``/``to`` or ``source``/``target``, a ``descend`` with ``apply`` or
-    ``pipeline``. This renders the minimal canonical dict of its actor model
-    with the discriminator made explicit; content hashes and the differ read
-    it.
-
-    Lists inside a step keep their order: whether any of them is a set has not
-    been established, and preserving is the safe direction for a content hash.
-    """
-    model = as_actor_step(step)
-    return {"type": model.type, **model.to_minimal_canonical_dict()}
 
 
 def parse_root_config(

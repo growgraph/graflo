@@ -2,12 +2,25 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from copy import deepcopy
-from typing import Any, Self
+from types import MappingProxyType
+from typing import Any, ClassVar, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, SerializationInfo, model_validator
 from suthing import yaml_dumper, yaml_loader
+
+#: Serialization context key: a model dumped with ``context={NORMAL_FORM: True}``
+#: writes its normal form (spec §5.4), every authoring shorthand expanded.
+#: Content hashing dumps under it; written documents keep the shorthand.
+NORMAL_FORM = "normal_form"
+
+
+def dumps_normal_form(info: SerializationInfo) -> bool:
+    """Whether a serializer runs under the :data:`NORMAL_FORM` context."""
+    context = info.context
+    return isinstance(context, dict) and bool(context.get(NORMAL_FORM))
 
 
 class ConfigBaseModel(BaseModel):
@@ -25,9 +38,28 @@ class ConfigBaseModel(BaseModel):
     model_config = ConfigDict(
         populate_by_name=True,
         extra="forbid",
+        # GSTL documents are I-JSON (spec §3.1): no NaN or infinities.
+        allow_inf_nan=False,
         use_enum_values=True,
         validate_assignment=True,
     )
+
+    #: Member names a document no longer uses, ``old -> current``: reading one is
+    #: refused with the current name, never rewritten to it.
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType({})
+
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_renamed(cls, data: Any) -> Any:
+        if cls.RENAMED and isinstance(data, Mapping):
+            present = sorted(key for key in cls.RENAMED if key in data)
+            if present:
+                raise ValueError(
+                    "; ".join(
+                        f"`{key}` is written `{cls.RENAMED[key]}`" for key in present
+                    )
+                )
+        return data
 
     @classmethod
     def from_yaml(cls, path: str) -> Self:

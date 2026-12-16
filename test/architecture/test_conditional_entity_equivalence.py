@@ -539,7 +539,7 @@ def _routed_manifest_a() -> GraphManifest:
                             {
                                 "descend": {
                                     "key": "records",
-                                    "apply": [
+                                    "pipeline": [
                                         {
                                             "vertex_router": {
                                                 "type_field": "kind",
@@ -945,7 +945,7 @@ def _dynamic_manifest_a() -> GraphManifest:
             {
                 "descend": {
                     "key": "records",
-                    "apply": [
+                    "pipeline": [
                         {
                             "vertex_router": {
                                 "type_field": "kind",

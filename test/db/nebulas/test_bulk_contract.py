@@ -39,7 +39,7 @@ def _nebula_manifest() -> dict[str, Any]:
     person["properties"] = [p for p in person["properties"] if isinstance(p, str)]
     edge = core["edge_config"]["edges"][0]
     edge["properties"] = ["role", {"name": "since", "type": "INT"}]
-    steps = manifest["ingestion_model"]["resources"][0]["apply"]
+    steps = manifest["ingestion_model"]["resources"][0]["pipeline"]
     steps[0]["from"].pop("tags")
     return manifest
 

@@ -668,8 +668,8 @@ class TestTypeLookupView:
                     from: { id: target_id }
                     type_map: { Car: car, Teacher: teacher, Person: person }
                 - edge:
-                    source_type_field: source_type
-                    target_type_field: target_type
+                    source_role: source_type
+                    target_role: target_type
                     relation_field: relation
 
         connectors:
@@ -737,8 +737,8 @@ class TestTypeLookupView:
                         },
                         {
                             "edge": {
-                                "source_type_field": "source_type",
-                                "target_type_field": "target_type",
+                                "source_role": "source_type",
+                                "target_role": "target_type",
                                 "relation_field": "relation",
                             }
                         },

@@ -41,9 +41,9 @@ def _three_vertex_manifest() -> GraphManifest:
     )
     ingestion = {
         "resources": [
-            {"name": "r_a", "apply": [{"vertex": "a"}]},
-            {"name": "r_b", "apply": [{"vertex": "b"}]},
-            {"name": "r_c", "apply": [{"vertex": "c"}]},
+            {"name": "r_a", "pipeline": [{"vertex": "a"}]},
+            {"name": "r_b", "pipeline": [{"vertex": "b"}]},
+            {"name": "r_c", "pipeline": [{"vertex": "c"}]},
         ],
         "transforms": [],
     }
@@ -240,7 +240,7 @@ def test_a_projection_leaving_no_resource_drops_the_block() -> None:
                 ),
             ).to_dict(skip_defaults=False),
             "ingestion_model": {
-                "resources": [{"name": "r1", "apply": [{"vertex": "only"}]}],
+                "resources": [{"name": "r1", "pipeline": [{"vertex": "only"}]}],
                 "transforms": [],
             },
         }
@@ -306,7 +306,7 @@ def _neighborhood_manifest() -> GraphManifest:
     )
     ingestion = {
         "resources": [
-            {"name": f"r_{name}", "apply": [{"vertex": name}]}
+            {"name": f"r_{name}", "pipeline": [{"vertex": name}]}
             for name in ("hub", "left", "right", "far")
         ],
         "transforms": [],

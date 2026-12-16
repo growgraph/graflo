@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from graflo.architecture.schema.database_features import (
     DatabaseProfile,
     DefaultPropertyValues,
@@ -35,7 +37,7 @@ def test_database_profile_parses_default_property_values_yaml_shape() -> None:
     assert not dp.has_edge_property_default(eid, "nope")
 
 
-def test_default_property_values_accepts_properties_alias_in_raw_dict() -> None:
+def test_default_property_values_refuses_the_retired_properties_key() -> None:
     raw = {
         "db_flavor": "tigergraph",
         "default_property_values": {
@@ -50,8 +52,8 @@ def test_default_property_values_accepts_properties_alias_in_raw_dict() -> None:
             ],
         },
     }
-    dp = DatabaseProfile.model_validate(raw)
-    assert dp.edge_property_default(("A", "B", None), "x") == 1
+    with pytest.raises(ValueError, match="`properties` is written `values`"):
+        DatabaseProfile.model_validate(raw)
 
 
 def test_edge_property_defaults_last_spec_wins() -> None:

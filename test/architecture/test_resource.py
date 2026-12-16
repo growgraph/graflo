@@ -383,7 +383,7 @@ def test_resource_infer_edge_except_excludes_edges_handled_by_edge_actors():
                 {"vertex": "c", "from": {"id": "c"}},
                 {
                     "key": "nested",
-                    "apply": [{"edge": {"from": "a", "to": "b"}}],
+                    "pipeline": [{"edge": {"from": "a", "to": "b"}}],
                 },
             ],
         },

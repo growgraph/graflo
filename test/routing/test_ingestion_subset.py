@@ -306,8 +306,8 @@ def test_dynamic_edge_early_exit_skips_disallowed_endpoints() -> None:
                 },
                 {
                     "edge": {
-                        "source_type_field": "src_type",
-                        "target_type_field": "tgt_type",
+                        "source_role": "src_type",
+                        "target_role": "tgt_type",
                     }
                 },
             ],

@@ -35,7 +35,7 @@ def test_the_ontology_page_names_every_class() -> None:
 
 def test_the_versioning_page_shows_the_current_canon_version() -> None:
     page = (DOCS / "concepts/schema/versioning.md").read_text()
-    assert set(re.findall(r"graflo/canon@\d+", page)) == {CANON_VERSION}
+    assert set(re.findall(r"gstl/canon@\d+", page)) == {CANON_VERSION}
 
 
 def test_the_concepts_overview_links_every_concept_page() -> None:

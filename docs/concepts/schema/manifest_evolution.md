@@ -57,7 +57,7 @@ does, and whether it can be [undone](#undoing-ops).
 |---|---|---|
 | `add_vertex_properties` | Adds properties to vertex types, as bare names or with `type` and grounding. | yes |
 | `remove_vertex_properties` | Removes properties and the indexes, `from` mappings and `keep_fields` entries that name them, and each transform, at a level producing the type, that no other step then reads. Refuses a property the type does not declare. | yes; the property comes back with its type and grounding |
-| `rename_vertex_properties` | Renames properties per type. Resources keep reading the old column name, through a `from` mapping. Refuses a new name the type already declares, unless the map sends both names there on purpose (`{a: c, b: c}`). | yes, unless it folded two properties into one |
+| `rename_vertex_properties` | Renames properties per type. Resources keep reading the old column name, through a `from` mapping. Refuses a new name the type already declares, unless the map sends both names there on purpose (`{a: c, b: c}`): that folds them into one property, combined as a manifest merge combines a property, and refused when their definitions disagree. | yes, unless it folded two properties into one |
 | `add_edge_properties` | Adds properties to every edge of a relation, or to one edge (`per_edge`). | yes |
 | `remove_edge_properties` | Removes properties from every edge of a relation, or from one edge (`per_edge`). | yes |
 | `rename_edge_properties` | Renames properties of a relation or of one edge (`per_edge`), in the schema, profile and edge steps. | yes |

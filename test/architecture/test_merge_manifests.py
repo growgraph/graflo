@@ -86,7 +86,7 @@ def _left_client_manifest() -> GraphManifest:
             ),
         ],
         edges=[Edge(source="Client", target="Order", relation="places")],
-        resources=[{"name": "r_clients", "apply": [{"vertex": "Client"}]}],
+        resources=[{"name": "r_clients", "pipeline": [{"vertex": "Client"}]}],
         bindings={
             "connectors": [
                 FileConnector(
@@ -117,7 +117,7 @@ def _right_customer_manifest() -> GraphManifest:
             ),
         ],
         edges=[Edge(source="Customer", target="Invoice", relation="billed")],
-        resources=[{"name": "r_customers", "apply": [{"vertex": "Customer"}]}],
+        resources=[{"name": "r_customers", "pipeline": [{"vertex": "Customer"}]}],
         bindings={
             "connectors": [
                 FileConnector(
@@ -138,7 +138,7 @@ def test_disjoint_union_keeps_resources_and_bindings() -> None:
             Vertex(name="A", properties=[Property(name="id")], identity=["id"]),
         ],
         edges=[],
-        resources=[{"name": "r_a", "apply": [{"vertex": "A"}]}],
+        resources=[{"name": "r_a", "pipeline": [{"vertex": "A"}]}],
         bindings={
             "connectors": [
                 FileConnector(name="c_a", regex="a.*", resource_name="r_a").to_dict(
@@ -154,7 +154,7 @@ def test_disjoint_union_keeps_resources_and_bindings() -> None:
             Vertex(name="B", properties=[Property(name="id")], identity=["id"]),
         ],
         edges=[],
-        resources=[{"name": "r_b", "apply": [{"vertex": "B"}]}],
+        resources=[{"name": "r_b", "pipeline": [{"vertex": "B"}]}],
         bindings={
             "connectors": [
                 FileConnector(name="c_b", regex="b.*", resource_name="r_b").to_dict(
@@ -257,7 +257,7 @@ def test_incompatible_property_types_raise() -> None:
             )
         ],
         edges=[],
-        resources=[{"name": "r_l", "apply": [{"vertex": "A"}]}],
+        resources=[{"name": "r_l", "pipeline": [{"vertex": "A"}]}],
     )
     right = _manifest(
         name="r",
@@ -269,7 +269,7 @@ def test_incompatible_property_types_raise() -> None:
             )
         ],
         edges=[],
-        resources=[{"name": "r_r", "apply": [{"vertex": "B"}]}],
+        resources=[{"name": "r_r", "pipeline": [{"vertex": "B"}]}],
     )
     op = MergeManifestsOp(
         vertex_equivalences=[
@@ -306,7 +306,7 @@ def test_resource_name_collision_error_and_rename() -> None:
             Vertex(name="A", properties=[Property(name="id")], identity=["id"]),
         ],
         edges=[],
-        resources=[{"name": "shared", "apply": [{"vertex": "A"}]}],
+        resources=[{"name": "shared", "pipeline": [{"vertex": "A"}]}],
     )
     right = _manifest(
         name="r",
@@ -314,7 +314,7 @@ def test_resource_name_collision_error_and_rename() -> None:
             Vertex(name="B", properties=[Property(name="id")], identity=["id"]),
         ],
         edges=[],
-        resources=[{"name": "shared", "apply": [{"vertex": "B"}]}],
+        resources=[{"name": "shared", "pipeline": [{"vertex": "B"}]}],
     )
     with pytest.raises(ValueError, match="resource name collision"):
         merge_manifests(left, right, MergeManifestsOp(), bump_version=False)
@@ -351,8 +351,8 @@ def test_relation_equivalence_and_self_loop_after_boundary() -> None:
         ],
         edges=[Edge(source="A", target="B", relation="link")],
         resources=[
-            {"name": "r_a", "apply": [{"vertex": "A"}]},
-            {"name": "r_b", "apply": [{"vertex": "B"}]},
+            {"name": "r_a", "pipeline": [{"vertex": "A"}]},
+            {"name": "r_b", "pipeline": [{"vertex": "B"}]},
         ],
     )
     right = _manifest(
@@ -363,8 +363,8 @@ def test_relation_equivalence_and_self_loop_after_boundary() -> None:
         ],
         edges=[Edge(source="X", target="Y", relation="link")],
         resources=[
-            {"name": "r_x", "apply": [{"vertex": "X"}]},
-            {"name": "r_y", "apply": [{"vertex": "Y"}]},
+            {"name": "r_x", "pipeline": [{"vertex": "X"}]},
+            {"name": "r_y", "pipeline": [{"vertex": "Y"}]},
         ],
     )
     op = MergeManifestsOp(
@@ -397,7 +397,7 @@ def test_apply_evolution_rejects_compose_op() -> None:
             Vertex(name="A", properties=[Property(name="id")], identity=["id"]),
         ],
         edges=[],
-        resources=[{"name": "r", "apply": [{"vertex": "A"}]}],
+        resources=[{"name": "r", "pipeline": [{"vertex": "A"}]}],
     )
     with pytest.raises(ValueError, match="merge_manifests is binary"):
         apply_evolution(m, [MergeManifestsOp()], bump_version=False)
@@ -432,7 +432,7 @@ def _named(
         resources=[
             {
                 "name": resource or f"r_{name.lower()}",
-                "apply": [{"vertex": name}],
+                "pipeline": [{"vertex": name}],
             }
         ],
     )
@@ -557,13 +557,13 @@ def test_resources_that_key_alike_still_compose() -> None:
         name="l",
         vertices=[Vertex(name="A", properties=[Property(name="id")], identity=["id"])],
         edges=[],
-        resources=[{"name": "orders", "apply": [{"vertex": "A"}]}],
+        resources=[{"name": "orders", "pipeline": [{"vertex": "A"}]}],
     )
     right = _manifest(
         name="r",
         vertices=[Vertex(name="B", properties=[Property(name="id")], identity=["id"])],
         edges=[],
-        resources=[{"name": "order", "apply": [{"vertex": "B"}]}],
+        resources=[{"name": "order", "pipeline": [{"vertex": "B"}]}],
     )
     merged = merge_manifests(left, right, MergeManifestsOp())
     assert merged.ingestion_model is not None
@@ -586,7 +586,7 @@ def test_properties_that_key_alike_are_not_fused() -> None:
             )
         ],
         edges=[],
-        resources=[{"name": "r_l", "apply": [{"vertex": "Party"}]}],
+        resources=[{"name": "r_l", "pipeline": [{"vertex": "Party"}]}],
     )
     right = _manifest(
         name="r",
@@ -598,7 +598,7 @@ def test_properties_that_key_alike_are_not_fused() -> None:
             )
         ],
         edges=[],
-        resources=[{"name": "r_r", "apply": [{"vertex": "Party"}]}],
+        resources=[{"name": "r_r", "pipeline": [{"vertex": "Party"}]}],
     )
     merged = merge_manifests(
         left,
@@ -630,7 +630,7 @@ def test_exact_name_properties_fuse_without_equivalence() -> None:
             )
         ],
         edges=[],
-        resources=[{"name": "r_l", "apply": [{"vertex": "A"}]}],
+        resources=[{"name": "r_l", "pipeline": [{"vertex": "A"}]}],
     )
     right = _manifest(
         name="r",
@@ -645,7 +645,7 @@ def test_exact_name_properties_fuse_without_equivalence() -> None:
             )
         ],
         edges=[],
-        resources=[{"name": "r_r", "apply": [{"vertex": "B"}]}],
+        resources=[{"name": "r_r", "pipeline": [{"vertex": "B"}]}],
     )
     merged = merge_manifests(
         left,
@@ -675,8 +675,8 @@ def test_disagreeing_into_on_shared_node_raises() -> None:
         ],
         edges=[],
         resources=[
-            {"name": "r_a1", "apply": [{"vertex": "CA1"}]},
-            {"name": "r_a2", "apply": [{"vertex": "CA2"}]},
+            {"name": "r_a1", "pipeline": [{"vertex": "CA1"}]},
+            {"name": "r_a2", "pipeline": [{"vertex": "CA2"}]},
         ],
     )
     right = _manifest(
@@ -687,8 +687,8 @@ def test_disagreeing_into_on_shared_node_raises() -> None:
         ],
         edges=[],
         resources=[
-            {"name": "r_b1", "apply": [{"vertex": "CB1"}]},
-            {"name": "r_b2", "apply": [{"vertex": "CB2"}]},
+            {"name": "r_b1", "pipeline": [{"vertex": "CB1"}]},
+            {"name": "r_b2", "pipeline": [{"vertex": "CB2"}]},
         ],
     )
     with pytest.raises(MergeNamingError) as excinfo:
@@ -724,7 +724,7 @@ def test_a_derived_identity_applies_inside_compose() -> None:
             )
         ],
         edges=[],
-        resources=[{"name": "r_a", "apply": [{"vertex": "Company"}]}],
+        resources=[{"name": "r_a", "pipeline": [{"vertex": "Company"}]}],
     )
     right = _manifest(
         name="r",
@@ -739,7 +739,7 @@ def test_a_derived_identity_applies_inside_compose() -> None:
             )
         ],
         edges=[],
-        resources=[{"name": "r_b", "apply": [{"vertex": "Org"}]}],
+        resources=[{"name": "r_b", "pipeline": [{"vertex": "Org"}]}],
     )
     identity = [
         DerivedKey(
@@ -812,8 +812,8 @@ def test_nary_cluster_composes_schema_and_ingestion() -> None:
         ],
         edges=[],
         resources=[
-            {"name": "r_company", "apply": [{"vertex": "Company"}]},
-            {"name": "r_shop", "apply": [{"vertex": "Shop"}]},
+            {"name": "r_company", "pipeline": [{"vertex": "Company"}]},
+            {"name": "r_shop", "pipeline": [{"vertex": "Shop"}]},
         ],
     )
     right = _manifest(
@@ -832,8 +832,8 @@ def test_nary_cluster_composes_schema_and_ingestion() -> None:
         ],
         edges=[],
         resources=[
-            {"name": "r_org", "apply": [{"vertex": "Org"}]},
-            {"name": "r_branch", "apply": [{"vertex": "Branch"}]},
+            {"name": "r_org", "pipeline": [{"vertex": "Org"}]},
+            {"name": "r_branch", "pipeline": [{"vertex": "Branch"}]},
         ],
     )
     op = MergeManifestsOp(
@@ -907,8 +907,8 @@ def test_per_member_property_equivalence_maps() -> None:
         ],
         edges=[],
         resources=[
-            {"name": "r_company", "apply": [{"vertex": "Company"}]},
-            {"name": "r_shop", "apply": [{"vertex": "Shop"}]},
+            {"name": "r_company", "pipeline": [{"vertex": "Company"}]},
+            {"name": "r_shop", "pipeline": [{"vertex": "Shop"}]},
         ],
     )
     right = _manifest(
@@ -919,7 +919,7 @@ def test_per_member_property_equivalence_maps() -> None:
             )
         ],
         edges=[],
-        resources=[{"name": "r_org", "apply": [{"vertex": "Org"}]}],
+        resources=[{"name": "r_org", "pipeline": [{"vertex": "Org"}]}],
     )
     op = MergeManifestsOp(
         vertex_equivalences=[
@@ -962,8 +962,8 @@ def test_relation_nary_collapse() -> None:
             Edge(source="P", target="Q", relation="owns"),
         ],
         resources=[
-            {"name": "r_p", "apply": [{"vertex": "P"}]},
-            {"name": "r_q", "apply": [{"vertex": "Q"}]},
+            {"name": "r_p", "pipeline": [{"vertex": "P"}]},
+            {"name": "r_q", "pipeline": [{"vertex": "Q"}]},
         ],
     )
     right = _manifest(
@@ -974,8 +974,8 @@ def test_relation_nary_collapse() -> None:
         ],
         edges=[Edge(source="X", target="Y", relation="has")],
         resources=[
-            {"name": "r_x", "apply": [{"vertex": "X"}]},
-            {"name": "r_y", "apply": [{"vertex": "Y"}]},
+            {"name": "r_x", "pipeline": [{"vertex": "X"}]},
+            {"name": "r_y", "pipeline": [{"vertex": "Y"}]},
         ],
     )
     op = MergeManifestsOp(
@@ -1005,8 +1005,8 @@ def test_union_right_unions_relations_of_the_same_name() -> None:
         ],
         edges=[Edge(source="A", target="B", relation="placedBy")],
         resources=[
-            {"name": "r_a", "apply": [{"vertex": "A"}]},
-            {"name": "r_b", "apply": [{"vertex": "B"}]},
+            {"name": "r_a", "pipeline": [{"vertex": "A"}]},
+            {"name": "r_b", "pipeline": [{"vertex": "B"}]},
         ],
     )
     right = _manifest(
@@ -1017,8 +1017,8 @@ def test_union_right_unions_relations_of_the_same_name() -> None:
         ],
         edges=[Edge(source="AR", target="BR", relation="placedBy")],
         resources=[
-            {"name": "r_ar", "apply": [{"vertex": "AR"}]},
-            {"name": "r_br", "apply": [{"vertex": "BR"}]},
+            {"name": "r_ar", "pipeline": [{"vertex": "AR"}]},
+            {"name": "r_br", "pipeline": [{"vertex": "BR"}]},
         ],
     )
     op = MergeManifestsOp(
@@ -1048,7 +1048,7 @@ def test_undeclared_identity_disagreement_raises() -> None:
             )
         ],
         edges=[],
-        resources=[{"name": "r_l", "apply": [{"vertex": "Company"}]}],
+        resources=[{"name": "r_l", "pipeline": [{"vertex": "Company"}]}],
     )
     right = _manifest(
         name="r",
@@ -1058,7 +1058,7 @@ def test_undeclared_identity_disagreement_raises() -> None:
             )
         ],
         edges=[],
-        resources=[{"name": "r_r", "apply": [{"vertex": "Org"}]}],
+        resources=[{"name": "r_r", "pipeline": [{"vertex": "Org"}]}],
     )
     op = MergeManifestsOp(
         vertex_equivalences=[
@@ -1080,7 +1080,7 @@ def test_property_branches_lower_to_one_funnel_in_declared_order() -> None:
             )
         ],
         edges=[],
-        resources=[{"name": "r_l", "apply": [{"vertex": "Company"}]}],
+        resources=[{"name": "r_l", "pipeline": [{"vertex": "Company"}]}],
     )
     right = _manifest(
         name="r",
@@ -1092,7 +1092,7 @@ def test_property_branches_lower_to_one_funnel_in_declared_order() -> None:
             )
         ],
         edges=[],
-        resources=[{"name": "r_r", "apply": [{"vertex": "Org"}]}],
+        resources=[{"name": "r_r", "pipeline": [{"vertex": "Org"}]}],
     )
     op = MergeManifestsOp(
         vertex_equivalences=[
@@ -1137,7 +1137,7 @@ def test_a_property_branch_no_member_declares_is_refused() -> None:
             )
         ],
         edges=[],
-        resources=[{"name": "r_l", "apply": [{"vertex": "Company"}]}],
+        resources=[{"name": "r_l", "pipeline": [{"vertex": "Company"}]}],
     )
     right = _manifest(
         name="r",
@@ -1147,7 +1147,7 @@ def test_a_property_branch_no_member_declares_is_refused() -> None:
             )
         ],
         edges=[],
-        resources=[{"name": "r_r", "apply": [{"vertex": "Org"}]}],
+        resources=[{"name": "r_r", "pipeline": [{"vertex": "Org"}]}],
     )
     op = MergeManifestsOp(
         vertex_equivalences=[
@@ -1174,15 +1174,15 @@ def test_occupied_into_raises_through_compose() -> None:
         ],
         edges=[],
         resources=[
-            {"name": "r_a", "apply": [{"vertex": "A"}]},
-            {"name": "r_person", "apply": [{"vertex": "Person"}]},
+            {"name": "r_a", "pipeline": [{"vertex": "A"}]},
+            {"name": "r_person", "pipeline": [{"vertex": "Person"}]},
         ],
     )
     right = _manifest(
         name="r",
         vertices=[Vertex(name="B", properties=[Property(name="id")], identity=["id"])],
         edges=[],
-        resources=[{"name": "r_b", "apply": [{"vertex": "B"}]}],
+        resources=[{"name": "r_b", "pipeline": [{"vertex": "B"}]}],
     )
     op = MergeManifestsOp(
         vertex_equivalences=[VertexEquivalence(left="A", right="B", into="Person")]
@@ -1212,7 +1212,7 @@ def test_a_demoted_key_keeps_its_declared_field_order() -> None:
             )
         ],
         edges=[],
-        resources=[{"name": "r_company", "apply": [{"vertex": "Company"}]}],
+        resources=[{"name": "r_company", "pipeline": [{"vertex": "Company"}]}],
     )
     right = _manifest(
         name="r",
@@ -1224,7 +1224,7 @@ def test_a_demoted_key_keeps_its_declared_field_order() -> None:
             )
         ],
         edges=[],
-        resources=[{"name": "r_org", "apply": [{"vertex": "Org"}]}],
+        resources=[{"name": "r_org", "pipeline": [{"vertex": "Org"}]}],
     )
     op = MergeManifestsOp(
         vertex_equivalences=[
@@ -1256,7 +1256,7 @@ def test_compose_deduplicates_a_vertex_index_declared_on_both_sides() -> None:
                 )
             ],
             edges=[],
-            resources=[{"name": f"r_{name}", "apply": [{"vertex": vertex}]}],
+            resources=[{"name": f"r_{name}", "pipeline": [{"vertex": vertex}]}],
         )
         assert manifest.graph_schema is not None
         manifest.graph_schema.db_profile = DatabaseProfile(
@@ -1295,7 +1295,7 @@ def test_a_merge_chain_through_an_occupied_into_composes() -> None:
         resources=[
             {
                 "name": "r_left",
-                "apply": [{"vertex": "X"}, {"vertex": "X2"}, {"vertex": "Z"}],
+                "pipeline": [{"vertex": "X"}, {"vertex": "X2"}, {"vertex": "Z"}],
             }
         ],
     )
@@ -1303,7 +1303,7 @@ def test_a_merge_chain_through_an_occupied_into_composes() -> None:
         name="right",
         vertices=[_v("Y", "y_id"), _v("W", "w_id")],
         edges=[],
-        resources=[{"name": "r_right", "apply": [{"vertex": "Y"}, {"vertex": "W"}]}],
+        resources=[{"name": "r_right", "pipeline": [{"vertex": "Y"}, {"vertex": "W"}]}],
     )
     op = MergeManifestsOp(
         vertex_equivalences=[
@@ -1353,7 +1353,7 @@ def test_role_separated_members_compose_without_the_fusion_flag() -> None:
         resources=[
             {
                 "name": "r_left",
-                "apply": [
+                "pipeline": [
                     {"vertex": "X", "role": "x"},
                     {"vertex": "X2", "role": "x2"},
                 ],
@@ -1364,7 +1364,7 @@ def test_role_separated_members_compose_without_the_fusion_flag() -> None:
         name="right",
         vertices=[_v("Y", "y_id")],
         edges=[],
-        resources=[{"name": "r_right", "apply": [{"vertex": "Y"}]}],
+        resources=[{"name": "r_right", "pipeline": [{"vertex": "Y"}]}],
     )
     op = MergeManifestsOp(
         vertex_equivalences=[
@@ -1401,13 +1401,13 @@ def test_a_rename_chain_through_an_occupied_into_composes() -> None:
         name="left",
         vertices=[_v("X"), _v("Z")],
         edges=[Edge(source="X", target="Z", relation="knows")],
-        resources=[{"name": "r_left", "apply": [{"vertex": "X"}, {"vertex": "Z"}]}],
+        resources=[{"name": "r_left", "pipeline": [{"vertex": "X"}, {"vertex": "Z"}]}],
     )
     right = _manifest(
         name="right",
         vertices=[_v("Y"), _v("W")],
         edges=[Edge(source="Y", target="W", relation="likes")],
-        resources=[{"name": "r_right", "apply": [{"vertex": "Y"}, {"vertex": "W"}]}],
+        resources=[{"name": "r_right", "pipeline": [{"vertex": "Y"}, {"vertex": "W"}]}],
     )
     op = MergeManifestsOp(
         vertex_equivalences=[
@@ -1439,7 +1439,7 @@ def test_prefix_right_terminates_when_the_right_name_is_already_prefixed() -> No
             Vertex(name="r_A", properties=[Property(name="id")], identity=["id"])
         ],
         edges=[],
-        resources=[{"name": "r_a", "apply": [{"vertex": "r_A"}]}],
+        resources=[{"name": "r_a", "pipeline": [{"vertex": "r_A"}]}],
     )
     out = merge_manifests(
         left,
@@ -1467,7 +1467,7 @@ def _with_connector(connector: str, *, side: str) -> GraphManifest:
             Vertex(name=vertex, properties=[Property(name="id")], identity=["id"])
         ],
         edges=[],
-        resources=[{"name": resource, "apply": [{"vertex": vertex}]}],
+        resources=[{"name": resource, "pipeline": [{"vertex": vertex}]}],
         bindings={
             "connectors": [
                 FileConnector(
@@ -1519,7 +1519,7 @@ def _kit(side: str, connectors: list[dict]) -> GraphManifest:
             Vertex(name=vertex, properties=[Property(name="id")], identity=["id"])
         ],
         edges=[],
-        resources=[{"name": f"{side}_records", "apply": [{"vertex": vertex}]}],
+        resources=[{"name": f"{side}_records", "pipeline": [{"vertex": vertex}]}],
         bindings={
             "connectors": [{"name": "source_records", "kind": "push"}, *connectors],
             "resource_connector": [
@@ -1643,7 +1643,7 @@ class TestComposedPropertyAttributes:
                 )
             ],
             edges=[],
-            resources=[{"name": f"r_{name}", "apply": [{"vertex": vertex}]}],
+            resources=[{"name": f"r_{name}", "pipeline": [{"vertex": vertex}]}],
         )
 
     @staticmethod
@@ -1714,7 +1714,7 @@ class TestComposedPropertyAttributes:
                     )
                 ],
                 edges=[],
-                resources=[{"name": f"r_{name}", "apply": [{"vertex": vertex}]}],
+                resources=[{"name": f"r_{name}", "pipeline": [{"vertex": vertex}]}],
             )
 
         merged = merge_manifests(
@@ -1759,7 +1759,9 @@ class TestComposedProfileFold:
             {
                 "schema": schema.to_dict(skip_defaults=False),
                 "ingestion_model": {
-                    "resources": [{"name": f"r_{name}", "apply": [{"vertex": vertex}]}],
+                    "resources": [
+                        {"name": f"r_{name}", "pipeline": [{"vertex": vertex}]}
+                    ],
                     "transforms": [],
                 },
             }
@@ -1885,7 +1887,7 @@ def test_union_right_unions_the_right_model_rather_than_dropping_it() -> None:
             )
         ],
         edges=[],
-        resources=[{"name": "r_right", "apply": [{"vertex": "OrderLine"}]}],
+        resources=[{"name": "r_right", "pipeline": [{"vertex": "OrderLine"}]}],
     )
     merged = merge_manifests(
         _named("OrderLine"), right, MergeManifestsOp(name_conflict="union_right")

@@ -80,7 +80,7 @@ def _manifest(
         {
             "schema": schema.to_dict(skip_defaults=False),
             "ingestion_model": {
-                "resources": [{"name": "res", "apply": pipeline}],
+                "resources": [{"name": "res", "pipeline": pipeline}],
                 "transforms": [],
             },
         }
@@ -318,7 +318,7 @@ class TestFusionIsJudgedPerSlot:
                     ),
                 ).to_dict(skip_defaults=False),
                 "ingestion_model": {
-                    "resources": [{"name": "res_r", "apply": [{"vertex": "D"}]}],
+                    "resources": [{"name": "res_r", "pipeline": [{"vertex": "D"}]}],
                     "transforms": [],
                 },
             }

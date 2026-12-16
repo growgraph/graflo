@@ -50,9 +50,9 @@ def vertex_person():
     return Vertex(
         name="person",
         properties=[
-            Property(name="email", type="string"),
-            Property(name="name", type="string"),
-            Property(name="age", type="int"),
+            Property(name="email", type="STRING"),
+            Property(name="name", type="STRING"),
+            Property(name="age", type="INT"),
         ],
         identity=["email"],
         description="A human being.",
@@ -65,7 +65,7 @@ def edge_works_at():
         source="person",
         target="company",
         relation="works_at",
-        properties=[Property(name="since", type="datetime")],
+        properties=[Property(name="since", type="DATETIME")],
         identities=[("since",)],
         description="Employment relation.",
     )
@@ -157,7 +157,7 @@ def db_profile():
 def vertex_company():
     return Vertex(
         name="company",
-        properties=[Property(name="tax_id", type="string")],
+        properties=[Property(name="tax_id", type="STRING")],
         identity=["tax_id"],
     )
 

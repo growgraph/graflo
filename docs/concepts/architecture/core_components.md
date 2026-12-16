@@ -85,7 +85,7 @@ record or through `from`. The
     identity: [name, value]
     filters:
     -   field: value
-        operator: __gt__
+        cmp_operator: ">"
         value: 0
 ```
 

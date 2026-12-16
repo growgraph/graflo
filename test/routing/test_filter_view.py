@@ -132,8 +132,8 @@ def _make_symmetric_pipeline() -> ActorWrapper:
             },
             {
                 "edge": {
-                    "source_type_field": "source_type",
-                    "target_type_field": "target_type",
+                    "source_role": "source_type",
+                    "target_role": "target_type",
                     "relation_field": "relation",
                 }
             },
@@ -572,7 +572,7 @@ class TestSelectKindSelectAsymmetricLookup:
                 {
                     "edge": {
                         "from": "project",
-                        "target_type_field": "target_type",
+                        "target_role": "target_type",
                         "relation_field": "relation",
                     }
                 },

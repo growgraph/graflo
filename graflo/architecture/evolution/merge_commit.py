@@ -17,17 +17,13 @@ which is what a re-merge reads.
 
 from __future__ import annotations
 
-from typing import Any
-
 from graflo.architecture.contract.manifest import GraphManifest
-from graflo.architecture.refusal import RefusalKind
 
 from .commit import Commit, CommitError, RecipeRef, build_multi_parent_commit
 from .hashing import manifest_hash
 from .history import History
 from .merge3 import MergeRecipe
 from .ops import ManifestOp
-from .ops.accept import lift_removed_keys
 
 
 def find_commit_by_tree(history: History, manifest: GraphManifest) -> Commit | None:
@@ -53,96 +49,6 @@ def find_commit_by_tree(history: History, manifest: GraphManifest) -> Commit | N
     return min(preferred, key=lambda commit: commit.id)
 
 
-#: Op-level acknowledgements a recorded declaration may still carry, and the
-#: kind each became on every vertex equivalence.
-_RECORDED_ACKNOWLEDGEMENTS: dict[str, RefusalKind] = {
-    "allow_self_relations": "self-relation",
-    "allow_observation_fusion": "observation-fusion",
-    "allow_row_fusion": "observation-fusion",
-}
-
-
-def _lift_inline_derivations(entry: dict[str, Any]) -> dict[str, Any]:
-    """*entry* with each inline ``{name, sources}`` identity branch moved to ``derive``.
-
-    The branch keeps its place in ``identity`` under its name; its derivation
-    follows the ``derive`` entries already declared, the order the pipelines
-    ran them in.
-    """
-    identity = entry.get("identity")
-    if not isinstance(identity, list):
-        return entry
-    inline = [b for b in identity if isinstance(b, dict) and "sources" in b]
-    if not inline:
-        return entry
-    derive = dict(entry.get("derive") or {})
-    for branch in inline:
-        derive[branch["name"]] = branch["sources"]
-    return {
-        **entry,
-        "identity": [
-            b["name"] if isinstance(b, dict) and "sources" in b else b for b in identity
-        ],
-        "derive": derive,
-    }
-
-
-def lift_recorded_merge_op(payload: dict[str, Any]) -> dict[str, Any]:
-    """A recorded merge declaration in the current op vocabulary.
-
-    Authored op documents are refused when they use a removed key, naming its
-    replacement; a recorded one is history and cannot be edited, so it is
-    translated: ``vertices`` / ``relations`` to the ``*_equivalences`` lists,
-    ``resource_renames`` to ``renames.right.resources``, an op-level
-    acknowledgement onto every vertex equivalence's ``accept``, ``fuse_right``
-    to ``union_right``, ``allow_merges`` dropped, an inline ``{name, sources}``
-    identity branch to a ``derive`` entry named in ``identity``, and every ``allow``,
-    ``allow_*`` flag and ``override_relation_semantics`` -- on the op, its
-    equivalences and its canonical maps -- to ``accept``.
-    """
-    out = dict(payload)
-    for old, new in (
-        ("vertices", "vertex_equivalences"),
-        ("relations", "relation_equivalences"),
-    ):
-        if old in out:
-            out.setdefault(new, out.pop(old))
-    out.pop("allow_merges", None)
-    resources = out.pop("resource_renames", None)
-    if resources:
-        renames = dict(out.get("renames") or {})
-        right = dict(renames.get("right") or {})
-        right["resources"] = {**dict(resources), **dict(right.get("resources") or {})}
-        renames["right"] = right
-        out["renames"] = renames
-    acknowledged = list(
-        dict.fromkeys(
-            kind
-            for key, kind in _RECORDED_ACKNOWLEDGEMENTS.items()
-            if out.pop(key, False)
-        )
-    )
-    equivalences = []
-    for entry in out.get("vertex_equivalences", []):
-        lifted = _lift_inline_derivations(lift_removed_keys(dict(entry)))
-        accept = list(lifted.get("accept", []))
-        accept += [kind for kind in acknowledged if kind not in accept]
-        if accept:
-            lifted["accept"] = accept
-        equivalences.append(lifted)
-    if "vertex_equivalences" in out:
-        out["vertex_equivalences"] = equivalences
-    if out.get("canonical_maps"):
-        out["canonical_maps"] = {
-            scope: lift_removed_keys(dict(cm))
-            for scope, cm in dict(out["canonical_maps"]).items()
-        }
-    out = lift_removed_keys(out)
-    if out.get("name_conflict") == "fuse_right":
-        out["name_conflict"] = "union_right"
-    return out
-
-
 def left_relabel_ops(
     left: GraphManifest, right: GraphManifest, recipe: MergeRecipe
 ) -> list[ManifestOp]:
@@ -164,13 +70,11 @@ def left_relabel_ops(
     if recipe.kind != "merge":
         return []
     try:
-        op = MergeManifestsOp.model_validate(
-            lift_recorded_merge_op(dict(recipe.equivalences))
-        )
+        op = MergeManifestsOp.model_validate(dict(recipe.equivalences))
     except ValueError as exc:
         raise CommitError(
-            "the recorded merge declaration no longer loads (the merge op "
-            f"vocabulary changed since it was recorded): {exc}"
+            "the recorded merge declaration does not load; a history recorded "
+            f"by an earlier release is brought up to date by `graflo rehash`: {exc}"
         ) from exc
     try:
         resolution = resolve_clusters(

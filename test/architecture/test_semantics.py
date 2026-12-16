@@ -26,10 +26,10 @@ def _schema_with_semantics() -> Schema:
                     Vertex(
                         name="person",
                         properties=[
-                            Property(name="email", type="string"),
+                            Property(name="email", type="STRING"),
                             Property(
                                 name="speed",
-                                type="float",
+                                type="FLOAT",
                                 semantics=PropertySemantics(unit="m/s"),
                             ),
                         ],
@@ -42,7 +42,7 @@ def _schema_with_semantics() -> Schema:
                     ),
                     Vertex(
                         name="company",
-                        properties=[Property(name="tax_id", type="string")],
+                        properties=[Property(name="tax_id", type="STRING")],
                         identity=["tax_id"],
                     ),
                 ]

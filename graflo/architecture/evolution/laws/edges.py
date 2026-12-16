@@ -25,6 +25,7 @@ from .. import ops
 from ..apply import (
     _rebuild_ingestion_with_pipeline_rewrite,
     _revalidate_db_profile,
+    fold_renamed_properties,
     prune_bindings_for_resources,
 )
 from ..db_profile import (
@@ -413,15 +414,12 @@ def apply_rename_edge_properties(
         renames = op.renames_for(edge.edge_id)
         if not renames:
             continue
-        seen: set[str] = set()
-        new_properties: list[Property] = []
-        for field in edge.properties:
-            new_name = renames.get(field.name, field.name)
-            if new_name in seen:
-                continue
-            seen.add(new_name)
-            new_properties.append(field.model_copy(update={"name": new_name}))
-        edge.properties = new_properties
+        edge.properties = fold_renamed_properties(
+            edge.properties,
+            renames,
+            owner=f"edge {edge.edge_id}",
+            subject_owner=edge_subject(*edge.edge_id),
+        )
         edge.identities = [
             [
                 renames.get(token, token)

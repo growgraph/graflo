@@ -146,7 +146,7 @@ MANIFEST: dict[str, Any] = {
         "resources": [
             {
                 "name": "people",
-                "apply": [
+                "pipeline": [
                     {"vertex": "Person", "from": {"pid": "pid", "name": "name"}},
                     {"vertex": "Org", "from": {"name": "org", "country": "country"}},
                     {"vertex": "Event", "from": {"eid": "eid", "title": "event"}},
@@ -160,7 +160,7 @@ MANIFEST: dict[str, Any] = {
             },
             {
                 "name": "topics",
-                "apply": [
+                "pipeline": [
                     {"vertex": "Topic", "from": {"name": "topic", "tags": "tags"}}
                 ],
             },

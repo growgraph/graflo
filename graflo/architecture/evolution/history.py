@@ -466,11 +466,45 @@ class FileCommitStore:
         self.root = Path(root)
 
     def load(self) -> History:
-        """Read every stored commit and assemble the DAG."""
+        """Read every stored commit and assemble the DAG.
+
+        Raises:
+            ValueError: for a commit that does not load under this release,
+                naming its file; ``graflo rehash`` brings a history recorded by
+                an earlier release up to date.
+        """
+        commits = []
+        for path, payload in self._payloads():
+            try:
+                commits.append(_commit_from_dict(payload))
+            except ValueError as exc:
+                raise ValueError(
+                    f"{path.name} does not load: {exc}\nA history recorded by an "
+                    "earlier release is brought up to date by `graflo rehash`."
+                ) from exc
+        return History(commits=commits)
+
+    def load_recorded(self) -> tuple[History, int]:
+        """Read a history written by an earlier release, for a rehash to rewrite.
+
+        Each payload goes through :func:`~.recorded.lift_recorded_commit`
+        first. Returns the history and how many payloads that translated.
+        """
+        from .recorded import lift_recorded_commit
+
+        commits, translated = [], 0
+        for _, payload in self._payloads():
+            lifted = lift_recorded_commit(payload)
+            translated += lifted != payload
+            commits.append(_commit_from_dict(lifted))
+        return History(commits=commits), translated
+
+    def _payloads(self) -> list[tuple[Path, dict[str, Any]]]:
         if not self.root.exists():
-            return History()
-        payloads = [FileHandle.load(path) for path in sorted(self.root.glob("*.yaml"))]
-        return History(commits=[_commit_from_dict(payload) for payload in payloads])
+            return []
+        return [
+            (path, FileHandle.load(path)) for path in sorted(self.root.glob("*.yaml"))
+        ]
 
     def save(self, history: History) -> list[Path]:
         """Write *history*, replacing whatever was there."""
@@ -502,28 +536,9 @@ def _commit_to_dict(commit: Commit) -> dict[str, Any]:
 
 
 def _commit_from_dict(payload: dict[str, Any]) -> Commit:
-    data = _recorded_recipe(dict(payload))
+    data = dict(payload)
     data["ops"] = ops_from_dicts(list(data.get("ops", [])))
     return Commit.model_validate(data)
-
-
-def _recorded_recipe(data: dict[str, Any]) -> dict[str, Any]:
-    """A stored commit's recipe under the current key, with its kind stated.
-
-    A recorded commit is history and cannot be edited, so one written under
-    ``merge_recipe`` -- whose ``kind`` was left out when it was ``merge3`` --
-    is translated rather than refused.
-    """
-    recorded = data.pop("merge_recipe", None)
-    if recorded is not None and "recipe" not in data:
-        recipe = dict(recorded)
-        payload = recipe.get("payload")
-        recipe.setdefault(
-            "kind",
-            payload.get("kind", "merge3") if isinstance(payload, dict) else "merge3",
-        )
-        data["recipe"] = recipe
-    return data
 
 
 __all__ = [

@@ -32,7 +32,7 @@ def vertex_config() -> VertexConfig:
                     "identity": ["sid"],
                     "secondary_identities": [
                         {"name": "by_isin", "properties": ["isin"]},
-                        ["org", "local_code"],
+                        {"properties": ["org", "local_code"]},
                     ],
                 }
             ),

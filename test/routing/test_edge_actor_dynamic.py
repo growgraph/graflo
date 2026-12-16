@@ -4,7 +4,7 @@ Covers all scenario dimensions:
   - VRA slots by role (role inferred from type_field when omitted)
   - Static types with static relation
   - Static types with dynamic relation via relation_field
-  - Dynamic types via VRA type_field → EdgeActor source/target_type_field
+  - Dynamic types via VRA type_field → EdgeActor source_role/target_role
   - Strict vs permissive edge type registration
   - relation_map normalisation
   - Multi-edge flat-row (vertex B as source and target in different edges)
@@ -77,8 +77,8 @@ def _make_static_ea(
 
 
 def _make_dynamic_ea(
-    source_type_field: str,
-    target_type_field: str,
+    source_role: str,
+    target_role: str,
     *,
     relation: str | None = None,
     relation_field: str | None = None,
@@ -89,8 +89,8 @@ def _make_dynamic_ea(
     cfg = EdgeActorConfig.model_validate(
         {
             "type": "edge",
-            "source_type_field": source_type_field,
-            "target_type_field": target_type_field,
+            "source_role": source_role,
+            "target_role": target_role,
             **({"relation": relation} if relation else {}),
             **({"relation_field": relation_field} if relation_field else {}),
             **({"relation_map": relation_map} if relation_map else {}),
@@ -488,41 +488,39 @@ def test_edge_config_requires_target() -> None:
         EdgeActorConfig.model_validate({"type": "edge", "from": "machine"})
 
 
-def test_edge_config_from_and_source_type_field_exclusive() -> None:
+def test_edge_config_from_and_source_role_exclusive() -> None:
     with pytest.raises(Exception, match="mutually exclusive"):
         EdgeActorConfig.model_validate(
             {
                 "type": "edge",
                 "from": "machine",
-                "source_type_field": "S",
+                "source_role": "S",
                 "to": "line",
             }
         )
 
 
-def test_edge_config_mixed_mode_source_type_field_static_target_is_valid() -> None:
-    """source_type_field + static 'to' (mixed mode) is now a valid configuration."""
+def test_edge_config_mixed_mode_source_role_static_target_is_valid() -> None:
+    """source_role + static 'to' (mixed mode) is a valid configuration."""
     cfg = EdgeActorConfig.model_validate(
         {
             "type": "edge",
-            "source_type_field": "S",
+            "source_role": "S",
             "to": "line",
         }
     )
     assert cfg.source_role == "S"
-    assert cfg.source_type_field is None
     assert cfg.target == "line"
 
 
-def test_edge_config_mixed_mode_static_source_target_type_field_is_valid() -> None:
-    """Static 'from' + target_type_field (mixed mode) is a valid configuration."""
+def test_edge_config_mixed_mode_static_source_target_role_is_valid() -> None:
+    """Static 'from' + target_role (mixed mode) is a valid configuration."""
     cfg = EdgeActorConfig.model_validate(
         {
             "type": "edge",
             "from": "machine",
-            "target_type_field": "T",
+            "target_role": "T",
         }
     )
     assert cfg.source == "machine"
     assert cfg.target_role == "T"
-    assert cfg.target_type_field is None

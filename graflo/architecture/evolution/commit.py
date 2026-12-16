@@ -35,16 +35,15 @@ import logging
 import re
 from typing import TYPE_CHECKING, Any
 
-import suthing
 from pydantic import Field as PydanticField
-from pydantic import field_validator, model_validator
+from pydantic import model_validator
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.refusal import Refusal
 
-from .codec import RevisionOp, lift_recorded_ops, ops_from_dicts, ops_to_dicts
-from .hashing import manifest_hash
+from .codec import RevisionOp, ops_from_dicts, ops_to_dicts
+from .hashing import manifest_hash, stable_hash
 from .ops import ManifestOp
 
 if TYPE_CHECKING:
@@ -80,21 +79,36 @@ class CommitError(RuntimeError):
     """A commit is malformed, or a replay did not reproduce a recorded hash."""
 
 
-def compute_commit_id(ops: list[ManifestOp], parents: list[str]) -> str:
-    """Content-derived id: sha256 over the canonical ops plus the parent ids.
+def compute_commit_id(
+    *,
+    tree: str,
+    ops: list[ManifestOp] | None = None,
+    parents: list[str] | None = None,
+    base: str | None = None,
+    scope: str | None = None,
+) -> str:
+    """The commit id (spec §7.2): one formula for every kind of commit.
 
-    Deterministic on purpose -- the same change set on the same parents always
-    yields the same id, so a regenerated commit is recognisably *the same one*
-    rather than a duplicate under a fresh random name.
+    The first :data:`COMMIT_ID_LENGTH` hex digits of the content hash of
+    ``{"base", "ops", "parents", "scope", "tree"}``, leaving out ``base`` and
+    ``scope`` when absent and ``ops`` and ``parents`` when empty. A naming root
+    is identified by its tree and scope, a derived root also by the base its
+    ops start from, and every other commit by its whole transition.
 
     Parent order is part of the id, because it is part of the meaning: a merge
     materialized against A-then-B is not the commit materialized against
     B-then-A.
     """
-    return suthing.stable_hash(
-        {"ops": ops_to_dicts(list(ops)), "parents": list(parents)},
-        length=COMMIT_ID_LENGTH,
-    )
+    payload: dict[str, Any] = {"tree": tree}
+    if base is not None:
+        payload["base"] = base
+    if ops:
+        payload["ops"] = ops_to_dicts(list(ops))
+    if parents:
+        payload["parents"] = list(parents)
+    if scope is not None:
+        payload["scope"] = scope
+    return stable_hash(payload)[:COMMIT_ID_LENGTH]
 
 
 class Commit(ConfigBaseModel):
@@ -127,6 +141,13 @@ class Commit(ConfigBaseModel):
     tree: str = PydanticField(
         ..., description="Content hash of the manifest this commit produces."
     )
+    scope: str | None = PydanticField(
+        default=None,
+        description=(
+            "On a root only: the lineage it starts, which separates two lineages "
+            "whose first commits are otherwise identical."
+        ),
+    )
     kind: str = PydanticField(
         default="edit",
         description="One of root / edit / merge / merge3 / revert / lift.",
@@ -148,12 +169,6 @@ class Commit(ConfigBaseModel):
         ),
     )
     notes: str | None = None
-
-    @field_validator("ops", mode="before")
-    @classmethod
-    def _lift_recorded_ops(cls, value: Any) -> Any:
-        """Recorded ops in the current vocabulary: history is translated, not refused."""
-        return lift_recorded_ops(value)
 
     @model_validator(mode="after")
     def _a_recipe_matches_its_commit(self) -> Commit:
@@ -196,6 +211,11 @@ class Commit(ConfigBaseModel):
         exists, which is the only thing that can be said about an artifact that
         simply arrived.
         """
+        if self.parents and self.scope is not None:
+            raise ValueError(
+                f"commit '{self.id}' has parents and a scope; only a root starts a "
+                "lineage"
+            )
         if self.parents and not self.ops:
             raise ValueError(
                 f"commit '{self.id}' has parents but no operations; only a root "
@@ -260,22 +280,6 @@ class RecipeRef(ConfigBaseModel):
 Commit.model_rebuild()
 
 
-def compute_root_commit_id(tree: str, scope: str | None = None) -> str:
-    """Content-derived id for a root that names *tree*.
-
-    :func:`compute_commit_id` hashes the ops and the parents, both of which are
-    empty on a naming root -- so every root in existence would share one id.
-    The tree is what a root asserts, so the tree is what identifies it.
-
-    *scope* separates two roots that name the same tree but belong to different
-    lineages. A registry keyed by artifact passes the artifact id: without it,
-    two artifacts whose first version has identical content collide, the store
-    dedupes the second against the first, and one of them silently ends up with
-    no root at all.
-    """
-    return suthing.stable_hash({"root": tree, "scope": scope}, length=COMMIT_ID_LENGTH)
-
-
 def build_root_commit(
     manifest: GraphManifest,
     *,
@@ -299,19 +303,22 @@ def build_root_commit(
 
     Args:
         manifest: The artifact this root names.
-        scope: Lineage discriminator folded into the id; see
-            :func:`compute_root_commit_id`.
+        scope: Lineage name folded into the id. It separates two roots that
+            name the same tree but belong to different lineages: a registry
+            keyed by artifact passes the artifact id, so two artifacts whose
+            first version has identical content keep one root each.
         label: Short human-readable name.
         created_at: ISO-8601 timestamp.
         notes: Free-form annotation.
     """
     tree = manifest_hash(manifest)
     return Commit(
-        id=compute_root_commit_id(tree, scope),
+        id=compute_commit_id(tree=tree, scope=scope),
         parents=[],
         ops=[],
         tree_before=None,
         tree=tree,
+        scope=scope,
         kind="root",
         label=label,
         created_at=created_at,
@@ -330,6 +337,7 @@ def build_commit(
     created_at: str | None = None,
     notes: str | None = None,
     recipe: RecipeRef | None = None,
+    scope: str | None = None,
 ) -> Commit:
     """Apply *ops* to *base* and record the result as a :class:`Commit`.
 
@@ -371,7 +379,9 @@ def build_commit(
         )
 
     return Commit(
-        id=compute_commit_id(ops, parent_ids),
+        id=compute_commit_id(
+            tree=after, ops=ops, parents=parent_ids, base=before, scope=scope
+        ),
         parents=parent_ids,
         # Round-tripped through the codec on the way in, so a commit can only
         # ever hold ops that survive serialization -- the property replay
@@ -380,6 +390,7 @@ def build_commit(
         ops=ops_from_dicts(ops_to_dicts(list(ops))),
         tree_before=before,
         tree=after,
+        scope=scope,
         kind=kind,
         label=label,
         created_at=created_at,

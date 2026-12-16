@@ -55,12 +55,12 @@ ingestion_model:
         -   vertex: person
         -   vertex: institution
         -   edge:
-                from: person
-                to: institution
+                source: person
+                target: institution
                 relation: employed_by
         -   edge:
-                from: institution
-                to: person
+                source: institution
+                target: person
                 relation: employs
         infer_edges: false
     -   name: registry
@@ -68,8 +68,8 @@ ingestion_model:
         -   vertex: person
         -   vertex: institution
         -   edge:
-                from: person
-                to: institution
+                source: person
+                target: institution
                 emit_inverse: true
                 relation: employed_by
         infer_edges: false
@@ -78,8 +78,8 @@ ingestion_model:
         -   vertex: person
         -   vertex: institution
         -   edge:
-                from: person
-                to: institution
+                source: person
+                target: institution
                 relation: alumnus_of
         infer_edges: false
 metadata:

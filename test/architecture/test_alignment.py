@@ -525,7 +525,7 @@ def _routed_manifest(
         router_config["from"] = dict(router_from)
     router = {"vertex_router": router_config}
     pipeline = (
-        [{"descend": {"key": "records", "apply": [router]}}] if nested else [router]
+        [{"descend": {"key": "records", "pipeline": [router]}}] if nested else [router]
     )
     manifest = GraphManifest.from_config(
         {
@@ -625,7 +625,7 @@ class TestLevelResolution:
         manifest.require_ingestion_model().resources[0].pipeline = [
             as_actor_step(step)
             for step in [
-                {"descend": {"key": "items", "apply": [{"vertex": "Company"}]}}
+                {"descend": {"key": "items", "pipeline": [{"vertex": "Company"}]}}
             ]
         ]
         manifest.finish_init()
@@ -657,7 +657,7 @@ class TestLevelResolution:
             as_actor_step(step)
             for step in [
                 {"vertex": "Company"},
-                {"descend": {"key": "items", "apply": [{"vertex": "Company"}]}},
+                {"descend": {"key": "items", "pipeline": [{"vertex": "Company"}]}},
             ]
         ]
         manifest.finish_init()
@@ -673,7 +673,7 @@ class TestLevelResolution:
             as_actor_step(step)
             for step in [
                 {"vertex": "Company"},
-                {"descend": {"key": "items", "apply": [{"vertex": "Company"}]}},
+                {"descend": {"key": "items", "pipeline": [{"vertex": "Company"}]}},
             ]
         ]
         manifest.finish_init()
@@ -1069,7 +1069,9 @@ def _left_side(*, plain_shop: bool = False) -> GraphManifest:
                 "resources": [
                     {
                         "name": "r_view",
-                        "pipeline": [{"descend": {"key": "records", "apply": apply}}],
+                        "pipeline": [
+                            {"descend": {"key": "records", "pipeline": apply}}
+                        ],
                     }
                 ],
                 "transforms": [],
@@ -1301,7 +1303,7 @@ _BARE = {"vertex_router": {"type_field": "kind"}}
 
 
 def _nested(*steps: dict) -> dict:
-    return {"descend": {"key": "records", "apply": list(steps)}}
+    return {"descend": {"key": "records", "pipeline": list(steps)}}
 
 
 def _side_with(pipeline: list[dict]) -> GraphManifest:

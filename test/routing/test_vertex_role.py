@@ -5,10 +5,11 @@ Covers:
   - VertexActor without role stores at bare lindex
   - Two vertex+role steps for the same vertex type accumulate at distinct slots
   - Passthrough does not mutate shared doc when role is set (sibling steps see same col)
-  - source_role / target_role on EdgeActorConfig resolve to source_type_field / target_type_field
+  - source_role / target_role on EdgeActorConfig name the dynamic slots; the retired
+    source_type_field / target_type_field are refused
   - EdgeActor with links emits N intents per row
   - Full pipeline: 3 role-vertex steps + 2-link edge → 2 correct edge intents
-  - Validation: links + from raises; source_role + source_type_field raises; link missing source raises
+  - Validation: links + from raises; a retired slot name raises; link missing source raises
 """
 
 from __future__ import annotations
@@ -282,7 +283,6 @@ def test_source_role_is_canonical_slot_key() -> None:
         {"type": "edge", "source_role": "buyer", "to": "company"}
     )
     assert cfg.source_role == "buyer"
-    assert cfg.source_type_field is None
 
 
 def test_target_role_is_canonical_slot_key() -> None:
@@ -291,60 +291,28 @@ def test_target_role_is_canonical_slot_key() -> None:
         {"type": "edge", "from": "company", "target_role": "seller"}
     )
     assert cfg.target_role == "seller"
-    assert cfg.target_type_field is None
 
 
-def test_source_role_and_source_type_field_equal_values_canonicalize() -> None:
-    cfg = EdgeActorConfig.model_validate(
-        {
-            "type": "edge",
-            "source_role": "buyer",
-            "source_type_field": "buyer",
-            "to": "company",
-        }
-    )
-    assert cfg.source_role == "buyer"
-    assert cfg.source_type_field is None
+@pytest.mark.parametrize(
+    ("model", "retired", "current"),
+    [
+        (EdgeActorConfig, "source_type_field", "source_role"),
+        (EdgeActorConfig, "target_type_field", "target_role"),
+        (EdgeLinkConfig, "source_type_field", "source_role"),
+        (EdgeLinkConfig, "target_type_field", "target_role"),
+    ],
+)
+def test_a_retired_slot_name_is_refused_with_its_current_name(
+    model: type[EdgeActorConfig | EdgeLinkConfig], retired: str, current: str
+) -> None:
+    payload = {"source_role": "buyer", "target_role": "seller", retired: "buyer"}
+    if model is EdgeActorConfig:
+        payload["type"] = "edge"
+    with pytest.raises(Exception, match=f"`{retired}` is written `{current}`"):
+        model.model_validate(payload)
 
 
-def test_target_role_and_target_type_field_equal_values_canonicalize() -> None:
-    cfg = EdgeActorConfig.model_validate(
-        {
-            "type": "edge",
-            "from": "company",
-            "target_role": "seller",
-            "target_type_field": "seller",
-        }
-    )
-    assert cfg.target_role == "seller"
-    assert cfg.target_type_field is None
-
-
-def test_source_role_and_source_type_field_mismatch_raises() -> None:
-    with pytest.raises(Exception, match="must match"):
-        EdgeActorConfig.model_validate(
-            {
-                "type": "edge",
-                "source_role": "buyer",
-                "source_type_field": "seller",
-                "to": "company",
-            }
-        )
-
-
-def test_target_role_and_target_type_field_mismatch_raises() -> None:
-    with pytest.raises(Exception, match="must match"):
-        EdgeActorConfig.model_validate(
-            {
-                "type": "edge",
-                "from": "company",
-                "target_role": "seller",
-                "target_type_field": "buyer",
-            }
-        )
-
-
-def test_edge_actor_config_roundtrip_does_not_retrigger_alias_conflict() -> None:
+def test_edge_actor_config_roundtrip_keeps_roles() -> None:
     cfg = EdgeActorConfig.model_validate(
         {"type": "edge", "source_role": "buyer", "target_role": "seller"}
     )
@@ -352,8 +320,6 @@ def test_edge_actor_config_roundtrip_does_not_retrigger_alias_conflict() -> None
     reparsed = EdgeActorConfig.model_validate(payload)
     assert reparsed.source_role == "buyer"
     assert reparsed.target_role == "seller"
-    assert reparsed.source_type_field is None
-    assert reparsed.target_type_field is None
 
 
 # ---------------------------------------------------------------------------
@@ -367,8 +333,6 @@ def test_edge_link_config_source_role_resolved() -> None:
     )
     assert lk.source_role == "self"
     assert lk.target_role == "parent"
-    assert lk.source_type_field is None
-    assert lk.target_type_field is None
 
 
 def test_edge_link_config_missing_source_raises() -> None:
@@ -379,27 +343,6 @@ def test_edge_link_config_missing_source_raises() -> None:
 def test_edge_link_config_missing_target_raises() -> None:
     with pytest.raises(Exception, match="target"):
         EdgeLinkConfig.model_validate({"source_role": "self"})
-
-
-def test_edge_link_config_legacy_alias_canonicalizes_to_role() -> None:
-    lk = EdgeLinkConfig.model_validate(
-        {"source_type_field": "self", "target_type_field": "parent"}
-    )
-    assert lk.source_role == "self"
-    assert lk.target_role == "parent"
-    assert lk.source_type_field is None
-    assert lk.target_type_field is None
-
-
-def test_edge_link_config_role_and_type_field_mismatch_raises() -> None:
-    with pytest.raises(Exception, match="must match"):
-        EdgeLinkConfig.model_validate(
-            {
-                "source_role": "self",
-                "source_type_field": "other",
-                "target_role": "parent",
-            }
-        )
 
 
 # ---------------------------------------------------------------------------
@@ -421,12 +364,12 @@ def test_links_and_from_are_exclusive() -> None:
         )
 
 
-def test_links_and_source_type_field_are_exclusive() -> None:
+def test_links_and_source_role_are_exclusive() -> None:
     with pytest.raises(Exception, match="mutually exclusive"):
         EdgeActorConfig.model_validate(
             {
                 "type": "edge",
-                "source_type_field": "self",
+                "source_role": "self",
                 "links": [
                     {"source_role": "self", "target_role": "parent", "relation": "x"}
                 ],

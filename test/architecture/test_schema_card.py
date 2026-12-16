@@ -41,7 +41,7 @@ def test_name_lists_are_bounded_but_counts_are_honest():
     vertices = [
         Vertex(
             name=f"v{i:03d}",
-            properties=[Property(name="p0", type="string")],
+            properties=[Property(name="p0", type="STRING")],
             identity=["p0"],
         )
         for i in range(400)
@@ -99,7 +99,7 @@ def test_card_stays_small_as_schema_grows():
                         Vertex(
                             name=f"v{i:03d}",
                             properties=[
-                                Property(name=f"p{j}", type="string") for j in range(6)
+                                Property(name=f"p{j}", type="STRING") for j in range(6)
                             ],
                             identity=["p0"],
                         )

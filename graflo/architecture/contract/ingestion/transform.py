@@ -67,18 +67,20 @@ def _tuple_groups_it(
     return tuple(normalized)
 
 
+KEYS_SHAPE = (
+    "keys is written {{mode: include, names: [...]}} (or mode exclude / all), "
+    "not {keys!r}"
+)
+
+
 def _normalize_keys_in_dict(data: dict[str, Any]) -> None:
     """Normalize ``data['keys']`` in place for ProtoTransform / Transform YAML."""
     if "keys" not in data:
         return
     keys = data["keys"]
-    if isinstance(keys, str):
-        data["keys"] = {"mode": "include", "names": (keys,)}
-    elif isinstance(keys, list):
-        data["keys"] = {"mode": "include", "names": tuple(keys)}
-    elif isinstance(keys, tuple):
-        data["keys"] = {"mode": "include", "names": keys}
-    elif isinstance(keys, dict):
+    if isinstance(keys, (str, list, tuple)):
+        raise ValueError(KEYS_SHAPE.format(keys=keys))
+    if isinstance(keys, dict):
         keys = dict(keys)
         names = keys.get("names")
         if isinstance(names, str):
@@ -134,8 +136,8 @@ class KeySelectionConfig(ConfigBaseModel):
             data["names"] = (names,)
         elif isinstance(names, list):
             data["names"] = tuple(names)
-        elif names is None:
-            data["names"] = ()
+        elif names is None and "names" in data:
+            raise ValueError("names is an array: write [] or leave it out, not null")
         return data
 
     @model_validator(mode="after")
@@ -239,18 +241,17 @@ class ProtoTransform(ConfigBaseModel):
                 "List-style `dress` is no longer supported. "
                 "Use a dict: dress={key: ..., value: ...}."
             )
+        for key in ("input", "output", "input_groups", "output_groups"):
+            if key in data and data[key] is None:
+                raise ValueError(
+                    f"{key} is an array: write [] or leave it out, not null"
+                )
         for key in ("input", "output"):
             if key in data:
-                if data[key] is not None:
-                    data[key] = _tuple_it(data[key])
-                else:
-                    data[key] = ()
+                data[key] = _tuple_it(data[key])
         for key in ("input_groups", "output_groups"):
             if key in data:
-                if data[key] is None:
-                    data[key] = ()
-                else:
-                    data[key] = _tuple_groups_it(data[key])
+                data[key] = _tuple_groups_it(data[key])
         _normalize_keys_in_dict(data)
         return data
 

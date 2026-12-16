@@ -85,7 +85,7 @@ def enrich_edge_connector_with_joins(
             continue
         if der.match_source in roles or der.match_target in roles:
             continue
-        # Dynamic EdgeActors (source_type_field set) resolve types while processing
+        # Dynamic EdgeActors (source_role set) resolve types while processing
         # documents; static vertex type info is not available for JOIN generation.
         if edge is None:
             continue

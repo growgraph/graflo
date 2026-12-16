@@ -85,7 +85,7 @@ class TestRealRuntimeSurface:
                     "resources": [
                         {
                             "name": "r",
-                            "apply": [{"vertex": "person", "from": {"pid": "pid"}}],
+                            "pipeline": [{"vertex": "person", "from": {"pid": "pid"}}],
                         }
                     ],
                     "transforms": [],
@@ -133,7 +133,7 @@ class TestRealRuntimeSurface:
                     "resources": [
                         {
                             "name": "r",
-                            "apply": [
+                            "pipeline": [
                                 {"vertex": "person", "from": {"pid": "pid"}},
                                 {"vertex": "org", "find": "by_name"},
                             ],

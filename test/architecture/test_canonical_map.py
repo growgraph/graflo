@@ -1048,7 +1048,7 @@ class TestTheTwoChecksDoNotOverlap:
             {
                 "schema": schema.to_dict(skip_defaults=False),
                 "ingestion_model": {
-                    "resources": [{"name": resource, "apply": [{"vertex": name}]}],
+                    "resources": [{"name": resource, "pipeline": [{"vertex": name}]}],
                     "transforms": [],
                 },
             }

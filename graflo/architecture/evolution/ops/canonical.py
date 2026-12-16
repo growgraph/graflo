@@ -9,7 +9,7 @@ from pydantic import model_validator
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.refusal import RefusalKind
-from graflo.architecture.schema.edge import normalize_inverse_table
+from graflo.architecture.schema.edge import normalize_inverse_mapping
 
 from .accept import (
     REMOVED_FLAG_KINDS,
@@ -133,9 +133,11 @@ class CanonicalMap(ConfigBaseModel):
             validate_vocabulary_is_idempotent(
                 attr_map, kind=f"canonical property (class {source_class!r})"
             )
-        normalize_inverse_table(
-            self.inverses.items(), self.symmetric, kind="canonical map"
+        inverses, symmetric = normalize_inverse_mapping(
+            self.inverses, self.symmetric, kind="canonical map"
         )
+        object.__setattr__(self, "inverses", inverses)
+        object.__setattr__(self, "symmetric", symmetric)
         renamed_away = sorted(
             {s for s, t in self.relations.items() if s != t} & self.semantic_relations
         )

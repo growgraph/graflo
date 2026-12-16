@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from collections.abc import Mapping
+from types import MappingProxyType
+from typing import Annotated, ClassVar, Literal
 
-from pydantic import AliasChoices, model_validator
 from pydantic import Field as PydanticField
+from pydantic import model_validator
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.schema.identity_funnel import IdentityFunnel
@@ -147,13 +149,15 @@ class ReplaceIdentityOp(ConfigBaseModel):
     secondary identities at all).
     """
 
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {"vertices": "replacements"}
+    )
+
     op: Literal["replace_identity"] = "replace_identity"
     replacements: dict[str, IdentityReplacement] = PydanticField(
         ...,
-        validation_alias=AliasChoices("replacements", "vertices"),
         description=(
-            "Per-vertex identity replacement: ``{vertex_name: replacement}``. "
-            "``vertices`` is accepted as a legacy alias."
+            "Per-vertex identity replacement: ``{vertex_name: replacement}``."
         ),
         min_length=1,
     )

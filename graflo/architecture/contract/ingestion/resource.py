@@ -3,25 +3,26 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Collection, Sequence
-from typing import Any
+from collections.abc import Callable, Collection, Mapping, Sequence
+from types import MappingProxyType
+from typing import Any, ClassVar
 
+from pydantic import Field as PydanticField
 from pydantic import (
-    AliasChoices,
     SerializationInfo,
     field_serializer,
     field_validator,
     model_validator,
 )
-from pydantic import Field as PydanticField
 
-from graflo.architecture.base import ConfigBaseModel
+from graflo.architecture.base import ConfigBaseModel, dumps_normal_form
 from graflo.architecture.contract.ingestion.steps.models import (
     ActorConfig,
     DescendActorConfig,
     EdgeActorConfig,
     VertexActorConfig,
     VertexRouterActorConfig,
+    dump_step_normal,
 )
 from graflo.architecture.contract.ingestion.steps.parse import as_actor_step
 from graflo.architecture.contract.ingestion.sync import ResourceSync
@@ -342,28 +343,23 @@ class ResourceExtraWeightEntry(ConfigBaseModel):
     @model_validator(mode="before")
     @classmethod
     def _from_yaml(cls, data: Any) -> Any:
-        if data is None:
-            return data
-        if isinstance(data, Edge):
-            return {"edge": data, "vertex_weights": []}
-        if not isinstance(data, dict):
-            raise TypeError(
-                f"extra_weights item must be dict or Edge, got {type(data)}"
-            )
-        d = dict(data)
-        vw_raw = d.pop("vertex_weights", None) or []
-        if not isinstance(vw_raw, list):
-            vw_raw = [vw_raw]
-        v_w = [Weight.model_validate(x) for x in vw_raw]
-        if "edge" in d and isinstance(d["edge"], dict | Edge):
-            edge = Edge.model_validate(d.pop("edge"))
-            if d:
+        """Refuse the shorthand shapes: an entry is ``{edge, vertex_weights: [...]}``."""
+        if isinstance(data, dict):
+            if "edge" not in data:
                 raise ValueError(
-                    f"extra_weights entry has unexpected keys with 'edge': {sorted(d)}"
+                    "an extra_weights entry is written {edge: {...}, vertex_weights: "
+                    f"[...]}}, not a bare edge: {sorted(data)}"
                 )
-            return {"edge": edge, "vertex_weights": v_w}
-        edge = Edge.model_validate(d)
-        return {"edge": edge, "vertex_weights": v_w}
+            weights = data.get("vertex_weights")
+            if weights is not None and not isinstance(weights, list):
+                raise ValueError(
+                    "vertex_weights is an array: write [{...}], not a single object"
+                )
+            if "vertex_weights" in data and weights is None:
+                raise ValueError(
+                    "vertex_weights is an array: write [] or leave it out, not null"
+                )
+        return data
 
     @model_validator(mode="after")
     def _normalize_edge(self) -> ResourceExtraWeightEntry:
@@ -375,6 +371,8 @@ class ResourceExtraWeightEntry(ConfigBaseModel):
 
 class ResourceConfig(ConfigBaseModel):
     """Declarative resource definition (serializable contract)."""
+
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType({"apply": "pipeline"})
 
     model_config = {"extra": "forbid"}
 
@@ -388,7 +386,6 @@ class ResourceConfig(ConfigBaseModel):
         "descend, vertex_router). Input accepts every step spelling, e.g. "
         '{"vertex": "user"} or {"edge": {"from": "a", "to": "b"}}; a step that is not '
         "valid on its own is refused. Dumped in that compact shorthand.",
-        validation_alias=AliasChoices("pipeline", "apply"),
     )
     encoding: EncodingType = PydanticField(
         default=EncodingType.UTF_8,
@@ -472,6 +469,8 @@ class ResourceConfig(ConfigBaseModel):
     def _dump_steps_as_shorthand(
         self, pipeline: list[ActorConfig], info: SerializationInfo
     ) -> list[dict[str, Any]]:
+        if dumps_normal_form(info):
+            return [dump_step_normal(step, info) for step in pipeline]
         return [step.to_shorthand(info.mode) for step in pipeline]
 
     @model_validator(mode="after")
@@ -503,22 +502,6 @@ class ResourceConfig(ConfigBaseModel):
                 if weight.name is not None:
                     names.add(weight.name)
         return names
-
-    def canonical_field_payload(self, field_name: str) -> Any | None:
-        """Canonical rendering of *field_name*, when it differs from its dump.
-
-        Consulted by content hashing and by the manifest differ. ``pipeline``
-        is stored as authored dicts, and a step has several equivalent
-        spellings; this renders each step in one spelling (see
-        :func:`~graflo.architecture.contract.ingestion.steps.parse.canonical_actor_step`).
-        ``None`` means the field's ordinary dump is already canonical.
-        """
-        if field_name != "pipeline":
-            return None
-        return [
-            {"type": step.type, **step.to_minimal_canonical_dict()}
-            for step in self.pipeline
-        ]
 
     def pipeline_actor_count(self) -> int:
         """Count actors in the pipeline without binding schema context."""

@@ -14,20 +14,24 @@ different hashes by construction rather than reinterpreting old ones.
 
 from __future__ import annotations
 
+import hashlib
 from typing import Any
 
-import suthing
-
-from graflo.architecture.evolution.canonicalize import CANON_VERSION, canonical_payload
+from graflo.architecture.evolution.canonicalize import (
+    CANON_VERSION,
+    canonical_bytes,
+    canonical_payload,
+)
 
 
 def stable_hash(payload_obj: Any) -> str:
-    """SHA-256 over a canonical JSON rendering of *payload_obj*.
+    """Content hash of *payload_obj* (spec §6.5): SHA-256 over its RFC 8785 rendering.
 
     The canonicalization version is part of the hashed bytes, not a wrapper
     around them, so it cannot be stripped by a caller that re-serializes.
     """
-    return suthing.stable_hash({"canon": CANON_VERSION, "payload": payload_obj})
+    rendered = canonical_bytes({"canon": CANON_VERSION, "payload": payload_obj})
+    return hashlib.sha256(rendered).hexdigest()
 
 
 def graph_hash(schema: Any) -> str:
@@ -72,9 +76,8 @@ def full_hash(schema: Any, ingestion_model: Any, bindings: Any) -> str:
 def _schema_payload(schema: Any) -> dict[str, Any] | None:
     """Canonical payload of a ``Schema``, minus its metadata block.
 
-    Mirrors :func:`schema_hash`, so a manifest's hash covers its schema's hash
-    by construction (Merkle-style) and no redundant schema hash has to be
-    stored alongside it.
+    The payload :func:`schema_hash` digests. A manifest's hash covers this
+    payload itself, not the schema hash (spec §6.6).
     """
     if schema is None:
         return None
@@ -84,13 +87,9 @@ def _schema_payload(schema: Any) -> dict[str, Any] | None:
     }
 
 
-def manifest_hash(manifest: Any) -> str:
-    """Stable hash over all three manifest blocks.
-
-    This is the identity a revision chain verifies against: replaying a chain
-    from its base must reproduce the recorded hash at every step.
-    """
-    payload = {
+def manifest_hash_payload(manifest: Any) -> dict[str, Any]:
+    """The payload a manifest hash digests (spec §6.6): its three blocks, ``null`` when absent."""
+    return {
         "schema": _schema_payload(manifest.graph_schema),
         "ingestion_model": (
             canonical_payload(manifest.ingestion_model)
@@ -103,4 +102,12 @@ def manifest_hash(manifest: Any) -> str:
             else None
         ),
     }
-    return stable_hash(payload)
+
+
+def manifest_hash(manifest: Any) -> str:
+    """Stable hash over all three manifest blocks.
+
+    This is the identity a revision chain verifies against: replaying a chain
+    from its base must reproduce the recorded hash at every step.
+    """
+    return stable_hash(manifest_hash_payload(manifest))

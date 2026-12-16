@@ -1,0 +1,2344 @@
+{
+    "canon": "gstl/canon@1",
+    "generated_by": "GraFlo 1.32.1",
+    "subject": "manifest",
+    "vectors": [
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":null,\"schema\":{\"core_schema\":{\"edge_config\":{},\"vertex_config\":{\"vertices\":[{\"identity\":[\"last\",\"first\"],\"name\":\"person\",\"properties\":[{\"name\":\"first\"},{\"name\":\"last\"}]}]}},\"db_profile\":{}}}",
+            "hash": "99da5907bffc0c9dc0cbcd9e9f59c64ebebb6c8d61f29ee5e860f7b0a479c1ae",
+            "id": "rule/D1/identity",
+            "input": {
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": []
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "last"
+                                        },
+                                        {
+                                            "name": "first"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F D1"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":null,\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"identities\":[[\"source\",\"target\",\"since\"]],\"properties\":[{\"name\":\"since\"}],\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "d87a44f19e780c4fd08fd0ee893ad5bd33c0a9f16d4f423ff06760106cb7f667",
+            "id": "rule/D10/identity-names",
+            "input": {
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "identities": [
+                                        [
+                                            "source",
+                                            "target",
+                                            "since"
+                                        ]
+                                    ],
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F D10"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"type\":\"vertex\",\"vertex\":\"person\"},{\"type\":\"vertex\",\"vertex\":\"company\"},{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\",\"type\":\"edge\",\"vertex_weights\":[{\"fields\":[\"name\"],\"name\":\"company\"}]}]}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"properties\":[{\"name\":\"company@name\"}],\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "6a211b80ec2314765e7250bf9be90cbbbe462a3bf9cc094ecff87aa1c1a38a65",
+            "id": "rule/D11/vertex-weights",
+            "input": {
+                "ingestion_model": {
+                    "resources": [
+                        {
+                            "name": "rows",
+                            "pipeline": [
+                                {
+                                    "vertex": "person"
+                                },
+                                {
+                                    "vertex": "company"
+                                },
+                                {
+                                    "edge": {
+                                        "relation": "works_at",
+                                        "source": "person",
+                                        "target": "company",
+                                        "vertex_weights": [
+                                            {
+                                                "fields": [
+                                                    "name"
+                                                ],
+                                                "name": "company"
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                },
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F D11"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":null,\"schema\":{\"core_schema\":{\"edge_config\":{},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"match\":{\"parts\":{\"order\":\"general_first\",\"split\":[\",\",\";\"]}},\"name\":\"address\"},{\"name\":\"id\"}]}]}},\"db_profile\":{}}}",
+            "hash": "4f56c75d2fdcb2544c6f68900aadfc3187315decc060bb6b0a0d63de873fb0aa",
+            "id": "rule/D12/split",
+            "input": {
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": []
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "match": {
+                                                "parts": {
+                                                    "order": "general_first",
+                                                    "split": [
+                                                        ",",
+                                                        ";",
+                                                        ","
+                                                    ]
+                                                }
+                                            },
+                                            "name": "address"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F D12"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"type\":\"vertex\",\"vertex\":\"person\"}]}],\"transforms\":[{\"foo\":\"str\",\"input\":[\"name\"],\"module\":\"builtins\",\"name\":\"clean\",\"output\":[\"name\"]}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "4595040450862ed68bdc23a62fa35afb2488aea4947cc00101d53c38cde9fc09",
+            "id": "rule/D13/output-from-input",
+            "input": {
+                "ingestion_model": {
+                    "resources": [
+                        {
+                            "name": "rows",
+                            "pipeline": [
+                                {
+                                    "vertex": "person"
+                                }
+                            ]
+                        }
+                    ],
+                    "transforms": [
+                        {
+                            "foo": "str",
+                            "input": [
+                                "name"
+                            ],
+                            "module": "builtins",
+                            "name": "clean"
+                        }
+                    ]
+                },
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F D13"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":null,\"schema\":{\"core_schema\":{\"edge_config\":{},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"email\"},{\"name\":\"id\"}],\"secondary_identities\":[{\"name\":\"by_email\",\"properties\":[\"email\"]}]}]}},\"db_profile\":{\"vertex_indexes\":{\"person\":[{\"fields\":[\"email\"]}]}}}}",
+            "hash": "a966e63b3a67f7382b76a902c2c99f67f9b1e1dd1f70dd88bdb9136dbaaea3a2",
+            "id": "rule/D14/secondary-repeat",
+            "input": {
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": []
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "email"
+                                        }
+                                    ],
+                                    "secondary_identities": [
+                                        {
+                                            "name": "by_email",
+                                            "properties": [
+                                                "email",
+                                                "email"
+                                            ]
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F D14"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":null,\"schema\":{\"core_schema\":{\"edge_config\":{},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"email\"},{\"name\":\"id\"},{\"name\":\"name\"}],\"secondary_identities\":[{\"name\":\"secondary_0\",\"properties\":[\"email\"]}]}]}},\"db_profile\":{\"vertex_indexes\":{\"person\":[{\"fields\":[\"email\"]}]}}}}",
+            "hash": "d7d091a6bdc13a3e80df084b61c37b50d6663f3f7f4a2c3f66c8a944dd029d63",
+            "id": "rule/D15/appended",
+            "input": {
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": []
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id",
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "name"
+                                        }
+                                    ],
+                                    "secondary_identities": [
+                                        {
+                                            "properties": [
+                                                "email"
+                                            ]
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F D15"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":null,\"schema\":{\"core_schema\":{\"edge_config\":{},\"vertex_config\":{\"vertices\":[{\"assigned\":true,\"identity\":[\"id\"],\"name\":\"event\",\"properties\":[{\"name\":\"at\"},{\"name\":\"id\",\"type\":\"UUID\"}]}]}},\"db_profile\":{}}}",
+            "hash": "816b506e30a6029a7651f217417a52b89286f22565a4d5e02da1532dbafa7d42",
+            "id": "rule/D16/assigned",
+            "input": {
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": []
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "assigned": true,
+                                    "name": "event",
+                                    "properties": [
+                                        {
+                                            "name": "at"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F D16"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"role\":\"kind\",\"type\":\"vertex_router\",\"type_field\":\"kind\",\"vertex_types\":[\"company\",\"person\"]}]}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "dab9efaddf79dccecf743690fd06286452fd5d5bacf94563588389cb04dab3d2",
+            "id": "rule/D17/vertex-types",
+            "input": {
+                "ingestion_model": {
+                    "resources": [
+                        {
+                            "name": "rows",
+                            "pipeline": [
+                                {
+                                    "vertex_router": {
+                                        "type_field": "kind",
+                                        "vertex_types": [
+                                            "person",
+                                            "company",
+                                            "person"
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                },
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F D17"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":null,\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"directed\":false,\"relation\":\"colleague\",\"source\":\"person\",\"target\":\"person\"},{\"directed\":false,\"relation\":\"knows\",\"source\":\"person\",\"target\":\"person\"},{\"relation\":\"employs\",\"source\":\"company\",\"target\":\"person\"},{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}],\"inverses\":[{\"inverse\":\"works_at\",\"relation\":\"employs\"}],\"symmetric\":[\"colleague\",\"knows\"]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "8ca9f6d02fe44601282b374a782fa676b7d08b737f2d33d43d79944be1985852",
+            "id": "rule/D2/inverses",
+            "input": {
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                },
+                                {
+                                    "relation": "employs",
+                                    "source": "company",
+                                    "target": "person"
+                                },
+                                {
+                                    "directed": false,
+                                    "relation": "knows",
+                                    "source": "person",
+                                    "target": "person"
+                                },
+                                {
+                                    "directed": false,
+                                    "relation": "colleague",
+                                    "source": "person",
+                                    "target": "person"
+                                }
+                            ],
+                            "inverses": [
+                                {
+                                    "inverse": "employs",
+                                    "relation": "works_at"
+                                }
+                            ],
+                            "symmetric": [
+                                "knows",
+                                "colleague"
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F D2"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":null,\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"identities\":[[\"since\"]],\"properties\":[{\"name\":\"since\"}],\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "5a2c8eb4dbba05809cbe3e52aa58013d235139681722cb234e24f16551c3bf0d",
+            "id": "rule/D3/identities",
+            "input": {
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "identities": [
+                                        [
+                                            "since"
+                                        ],
+                                        [
+                                            "since"
+                                        ]
+                                    ],
+                                    "properties": [
+                                        {
+                                            "name": "since"
+                                        }
+                                    ],
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F D3"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"role\":\"kind\",\"type\":\"vertex_router\",\"type_field\":\"kind\"}]}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "5596e884e46a1a8198fb31e1a9bcf071477118b57f0b2de8eb62ff73dbd8b509",
+            "id": "rule/D4/role",
+            "input": {
+                "ingestion_model": {
+                    "resources": [
+                        {
+                            "name": "rows",
+                            "pipeline": [
+                                {
+                                    "vertex_router": {
+                                        "type_field": "kind"
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                },
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F D4"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":null,\"schema\":{\"core_schema\":{\"edge_config\":{},\"vertex_config\":{\"vertices\":[{\"filters\":[{\"cmp_operator\":\"IS_NOT_NULL\",\"field\":\"email\",\"kind\":\"leaf\"}],\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"email\"},{\"name\":\"id\"}]}]}},\"db_profile\":{}}}",
+            "hash": "20913f765deef5d9d9f89e65d3ff5c08a7361ae1fb6d4bfa34e9cbcf6d82d1f9",
+            "id": "rule/D5/is-null",
+            "input": {
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": []
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "filters": [
+                                        {
+                                            "cmp_operator": "IS_NOT_NULL",
+                                            "field": "email",
+                                            "kind": "leaf"
+                                        }
+                                    ],
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "email"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F D5"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":null,\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}],\"inverses\":[{\"inverse\":\"works_at\",\"relation\":\"employs\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{\"db_flavor\":\"tigergraph\",\"native_inverses\":[\"works_at\"]}}}",
+            "hash": "2f4325f57257ef7ef89d2e77de9fb0c398aae44d8ea8c7798b47e981b969941a",
+            "id": "rule/D6/native-inverses",
+            "input": {
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ],
+                            "inverses": [
+                                {
+                                    "inverse": "employs",
+                                    "relation": "works_at"
+                                }
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "db_profile": {
+                        "db_flavor": "tigergraph",
+                        "native_inverses": [
+                            "works_at",
+                            "works_at"
+                        ]
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F D6"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":null,\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"properties\":[{\"name\":\"role\"},{\"name\":\"since\"}],\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{\"edge_specs\":[{\"indexes\":[{\"fields\":[\"role\"]},{\"fields\":[\"since\"]}],\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]}}}",
+            "hash": "822a90ba9dde6fe35f65fda5183b62b465e528ac059c75ccb071ee832c1ac89e",
+            "id": "rule/D7/edge-specs",
+            "input": {
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "properties": [
+                                        {
+                                            "name": "since"
+                                        },
+                                        {
+                                            "name": "role"
+                                        }
+                                    ],
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "db_profile": {
+                        "edge_specs": [
+                            {
+                                "indexes": [
+                                    {
+                                        "fields": [
+                                            "since"
+                                        ]
+                                    }
+                                ],
+                                "relation": "works_at",
+                                "source": "person",
+                                "target": "company"
+                            },
+                            {
+                                "indexes": [
+                                    {
+                                        "fields": [
+                                            "role"
+                                        ]
+                                    }
+                                ],
+                                "relation": "works_at",
+                                "source": "person",
+                                "target": "company"
+                            }
+                        ]
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F D7"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":null,\"schema\":{\"core_schema\":{\"edge_config\":{},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"email\"},{\"name\":\"id\"}],\"secondary_identities\":[{\"name\":\"by_email\",\"properties\":[\"email\"]}]}]}},\"db_profile\":{\"vertex_indexes\":{\"person\":[{\"fields\":[\"email\"]}]}}}}",
+            "hash": "a966e63b3a67f7382b76a902c2c99f67f9b1e1dd1f70dd88bdb9136dbaaea3a2",
+            "id": "rule/D8/lookup-index",
+            "input": {
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": []
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "email"
+                                        }
+                                    ],
+                                    "secondary_identities": [
+                                        {
+                                            "name": "by_email",
+                                            "properties": [
+                                                "email"
+                                            ]
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F D8"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":null,\"schema\":{\"core_schema\":{\"edge_config\":{},\"vertex_config\":{\"vertices\":[{\"identity\":[\"b\",\"a\"],\"name\":\"person\",\"properties\":[{\"name\":\"a\"},{\"name\":\"b\",\"type\":\"INT\"}]}]}},\"db_profile\":{}}}",
+            "hash": "473555224c5dc52d5b02d7bc64b2b409709868cb775969e80f6afc34dbb39696",
+            "id": "rule/D9/property-union",
+            "input": {
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": []
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "b"
+                                        },
+                                        {
+                                            "name": "a"
+                                        },
+                                        {
+                                            "name": "b",
+                                            "type": "INT"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F D9"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":null,\"schema\":{\"core_schema\":{\"edge_config\":{},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "fa24c5f165ad72805c3db056b85fee4d2a8503231a838ce4dc7b9847b27d659f",
+            "id": "rule/S1/graph_schema",
+            "input": {
+                "graph_schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": []
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F S1"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"type\":\"vertex\",\"vertex\":\"person\"}]}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"filters\":[{\"cmp_operator\":\"!=\",\"field\":\"name\",\"kind\":\"leaf\",\"value\":[\"anonymous\"]}],\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]},{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]}]}},\"db_profile\":{}}}",
+            "hash": "e0d3b89944e23512bc171d8d0680510f462b6c6f9515655e83dd824ccde073e0",
+            "id": "rule/S11/filter-value",
+            "input": {
+                "ingestion_model": {
+                    "resources": [
+                        {
+                            "name": "rows",
+                            "pipeline": [
+                                {
+                                    "vertex": "person"
+                                }
+                            ]
+                        }
+                    ]
+                },
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "filters": [
+                                        {
+                                            "cmp_operator": "!=",
+                                            "field": "name",
+                                            "value": "anonymous"
+                                        }
+                                    ],
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F S11"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"call\":{\"input\":[\"name\"],\"use\":\"lower\"},\"type\":\"transform\"},{\"type\":\"vertex\",\"vertex\":\"person\"}]}],\"transforms\":[{\"foo\":\"str\",\"input\":[\"name\"],\"module\":\"builtins\",\"name\":\"lower\",\"output\":[\"name\"]}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "7d7e00b7ca75b7caa0c967a39c5d996027ab66a0be4ef97986d8b1389f62dcd5",
+            "id": "rule/S11/one-element-array",
+            "input": {
+                "ingestion_model": {
+                    "resources": [
+                        {
+                            "name": "rows",
+                            "pipeline": [
+                                {
+                                    "call": {
+                                        "input": "name",
+                                        "use": "lower"
+                                    },
+                                    "type": "transform"
+                                },
+                                {
+                                    "vertex": "person"
+                                }
+                            ]
+                        }
+                    ],
+                    "transforms": [
+                        {
+                            "foo": "str",
+                            "input": "name",
+                            "module": "builtins",
+                            "name": "lower"
+                        }
+                    ]
+                },
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F S11"
+        },
+        {
+            "canonical": "{\"bindings\":{\"connector_templates\":[{\"name\":\"api_base\",\"params\":{\"tenant\":\"acme\"},\"path\":\"/api/query\"}],\"connectors\":[{\"name\":\"people\",\"params\":{\"page_size\":50,\"tenant\":\"acme\"},\"path\":\"/api/query\"}],\"resource_connector\":[{\"connector\":\"people\",\"resource\":\"rows\"}]},\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"type\":\"vertex\",\"vertex\":\"person\"}]}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "7a32ba1566c5ae0ff1b4b2b1e0c65d76c470be0bbb75b0ac666fc4617393f7c0",
+            "id": "rule/S12/template",
+            "input": {
+                "bindings": {
+                    "connector_templates": [
+                        {
+                            "name": "api_base",
+                            "params": {
+                                "tenant": "acme"
+                            },
+                            "path": "/api/query"
+                        }
+                    ],
+                    "connectors": [
+                        {
+                            "base": "api_base",
+                            "name": "people",
+                            "params": {
+                                "page_size": 50
+                            }
+                        }
+                    ],
+                    "resource_connector": [
+                        {
+                            "connector": "people",
+                            "resource": "rows"
+                        }
+                    ]
+                },
+                "ingestion_model": {
+                    "resources": [
+                        {
+                            "name": "rows",
+                            "pipeline": [
+                                {
+                                    "vertex": "person"
+                                }
+                            ]
+                        }
+                    ]
+                },
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F S12"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"type\":\"vertex\",\"vertex\":\"person\"}]}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"filters\":[{\"deps\":[{\"cmp_operator\":\"==\",\"field\":\"role\",\"kind\":\"leaf\",\"value\":[\"staff\"]},{\"cmp_operator\":\"!=\",\"field\":\"name\",\"kind\":\"leaf\",\"value\":[\"anonymous\"]}],\"kind\":\"composite\",\"operator\":\"OR\"}],\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]},{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]}]}},\"db_profile\":{}}}",
+            "hash": "5a50d77aca4532179a9cae17e098fb2c39ba48af1fc948504ce1e3dfecb728c2",
+            "id": "rule/S13/filter-shorthand",
+            "input": {
+                "ingestion_model": {
+                    "resources": [
+                        {
+                            "name": "rows",
+                            "pipeline": [
+                                {
+                                    "vertex": "person"
+                                }
+                            ]
+                        }
+                    ]
+                },
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "filters": [
+                                        {
+                                            "OR": [
+                                                [
+                                                    "==",
+                                                    "staff",
+                                                    "role"
+                                                ],
+                                                {
+                                                    "cmp_operator": "!=",
+                                                    "field": "name",
+                                                    "value": [
+                                                        "anonymous"
+                                                    ]
+                                                }
+                                            ]
+                                        }
+                                    ],
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F S13"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":null,\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "4f4dc9379a89158cc20373b1eedc54568cf892141beef4643493ac8aba0fa69b",
+            "id": "rule/S14/empty-ingestion",
+            "input": {
+                "ingestion_model": {
+                    "resources": [],
+                    "transforms": []
+                },
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F S14"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":null,\"schema\":{\"core_schema\":{\"edge_config\":{},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "fa24c5f165ad72805c3db056b85fee4d2a8503231a838ce4dc7b9847b27d659f",
+            "id": "rule/S2/graph",
+            "input": {
+                "schema": {
+                    "graph": {
+                        "edge_config": {
+                            "edges": []
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F S2"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":null,\"schema\":{\"core_schema\":{\"edge_config\":{},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "d9ba1e0f674e3cca290ef19c832785279e5505f3728696dd3ca7cc011fd82027",
+            "id": "rule/S3/property-names",
+            "input": {
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": []
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        "id",
+                                        "name"
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F S3"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"key\":\"employer\",\"pipeline\":[{\"type\":\"vertex\",\"vertex\":\"company\"}],\"type\":\"descend\"}]}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "cd31d94f86cb2a37d0ffec5e6b6d4599ec7473e035e46529ef67898e20cec9c3",
+            "id": "rule/S4/descend-key",
+            "input": {
+                "ingestion_model": {
+                    "resources": [
+                        {
+                            "name": "rows",
+                            "pipeline": [
+                                {
+                                    "key": "employer",
+                                    "pipeline": [
+                                        {
+                                            "vertex": "company"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F S4"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"key\":\"employer\",\"pipeline\":[{\"type\":\"vertex\",\"vertex\":\"company\"}],\"type\":\"descend\"}]}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "cd31d94f86cb2a37d0ffec5e6b6d4599ec7473e035e46529ef67898e20cec9c3",
+            "id": "rule/S4/descend-wrapped",
+            "input": {
+                "ingestion_model": {
+                    "resources": [
+                        {
+                            "name": "rows",
+                            "pipeline": [
+                                {
+                                    "descend": {
+                                        "key": "employer",
+                                        "pipeline": [
+                                            {
+                                                "type": "vertex",
+                                                "vertex": "company"
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                },
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F S4"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"type\":\"vertex\",\"vertex\":\"person\"},{\"type\":\"vertex\",\"vertex\":\"company\"},{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\",\"type\":\"edge\"}]}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "1e0d74b784287eb470c9e5630c89f8a028389304b454206a7157390ed88ffcfe",
+            "id": "rule/S4/edge-endpoints",
+            "input": {
+                "ingestion_model": {
+                    "resources": [
+                        {
+                            "name": "rows",
+                            "pipeline": [
+                                {
+                                    "vertex": "person"
+                                },
+                                {
+                                    "vertex": "company"
+                                },
+                                {
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ]
+                        }
+                    ]
+                },
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F S4"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"type\":\"vertex\",\"vertex\":\"person\"},{\"type\":\"vertex\",\"vertex\":\"company\"},{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\",\"type\":\"edge\"}]}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "1e0d74b784287eb470c9e5630c89f8a028389304b454206a7157390ed88ffcfe",
+            "id": "rule/S4/edge-wrapped",
+            "input": {
+                "ingestion_model": {
+                    "resources": [
+                        {
+                            "name": "rows",
+                            "pipeline": [
+                                {
+                                    "vertex": "person"
+                                },
+                                {
+                                    "vertex": "company"
+                                },
+                                {
+                                    "edge": {
+                                        "relation": "works_at",
+                                        "source": "person",
+                                        "target": "company"
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                },
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F S4"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"rename\":{\"name\":\"full_name\"},\"type\":\"transform\"}]}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "f259c1a9a0dbf5c74e126c572f40c4251f2352858d9fc7d0f8a09f5832918f15",
+            "id": "rule/S4/transform-rename",
+            "input": {
+                "ingestion_model": {
+                    "resources": [
+                        {
+                            "name": "rows",
+                            "pipeline": [
+                                {
+                                    "rename": {
+                                        "name": "full_name"
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                },
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F S4"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"rename\":{\"name\":\"full_name\"},\"type\":\"transform\"}]}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "f259c1a9a0dbf5c74e126c572f40c4251f2352858d9fc7d0f8a09f5832918f15",
+            "id": "rule/S4/transform-wrapped",
+            "input": {
+                "ingestion_model": {
+                    "resources": [
+                        {
+                            "name": "rows",
+                            "pipeline": [
+                                {
+                                    "transform": {
+                                        "rename": {
+                                            "name": "full_name"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                },
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F S4"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"type\":\"vertex\",\"vertex\":\"person\"},{\"type\":\"vertex\",\"vertex\":\"company\"}]}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "e12882333e27ff0bcffbd851d05f2624885512edac5cd018cc044979ac1dbb22",
+            "id": "rule/S4/vertex",
+            "input": {
+                "ingestion_model": {
+                    "resources": [
+                        {
+                            "name": "rows",
+                            "pipeline": [
+                                {
+                                    "vertex": "person"
+                                },
+                                {
+                                    "vertex": "company"
+                                }
+                            ]
+                        }
+                    ]
+                },
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F S4"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"role\":\"kind\",\"type\":\"vertex_router\",\"type_field\":\"kind\"}]}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "5596e884e46a1a8198fb31e1a9bcf071477118b57f0b2de8eb62ff73dbd8b509",
+            "id": "rule/S4/vertex-router",
+            "input": {
+                "ingestion_model": {
+                    "resources": [
+                        {
+                            "name": "rows",
+                            "pipeline": [
+                                {
+                                    "type_field": "kind"
+                                }
+                            ]
+                        }
+                    ]
+                },
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F S4"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"key\":\"employer\",\"pipeline\":[{\"type\":\"vertex\",\"vertex\":\"company\"}],\"type\":\"descend\"}]}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "cd31d94f86cb2a37d0ffec5e6b6d4599ec7473e035e46529ef67898e20cec9c3",
+            "id": "rule/S5/apply",
+            "input": {
+                "ingestion_model": {
+                    "resources": [
+                        {
+                            "name": "rows",
+                            "pipeline": [
+                                {
+                                    "apply": [
+                                        {
+                                            "vertex": "company"
+                                        }
+                                    ],
+                                    "key": "employer"
+                                }
+                            ]
+                        }
+                    ]
+                },
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F S5"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"type\":\"vertex\",\"vertex\":\"person\"},{\"type\":\"vertex\",\"vertex\":\"company\"},{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\",\"type\":\"edge\"}]}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "1e0d74b784287eb470c9e5630c89f8a028389304b454206a7157390ed88ffcfe",
+            "id": "rule/S5/from-to",
+            "input": {
+                "ingestion_model": {
+                    "resources": [
+                        {
+                            "name": "rows",
+                            "pipeline": [
+                                {
+                                    "vertex": "person"
+                                },
+                                {
+                                    "vertex": "company"
+                                },
+                                {
+                                    "edge": {
+                                        "from": "person",
+                                        "relation": "works_at",
+                                        "to": "company"
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                },
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F S5"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"key\":\"employer\",\"pipeline\":[{\"type\":\"vertex\",\"vertex\":\"company\"}],\"type\":\"descend\"}]}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "cd31d94f86cb2a37d0ffec5e6b6d4599ec7473e035e46529ef67898e20cec9c3",
+            "id": "rule/S6/descend",
+            "input": {
+                "ingestion_model": {
+                    "resources": [
+                        {
+                            "name": "rows",
+                            "pipeline": [
+                                {
+                                    "key": "employer",
+                                    "pipeline": {
+                                        "vertex": "company"
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                },
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F S6"
+        },
+        {
+            "canonical": "{\"bindings\":null,\"ingestion_model\":{\"resources\":[{\"name\":\"rows\",\"pipeline\":[{\"type\":\"vertex\",\"vertex\":\"person\"}]}],\"transforms\":[{\"foo\":\"str\",\"keys\":{\"mode\":\"include\",\"names\":[\"name\"]},\"module\":\"builtins\",\"name\":\"lower_keys\",\"target\":\"keys\"}]},\"schema\":{\"core_schema\":{\"edge_config\":{\"edges\":[{\"relation\":\"works_at\",\"source\":\"person\",\"target\":\"company\"}]},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"company\",\"properties\":[{\"name\":\"id\"}]},{\"identity\":[\"id\"],\"name\":\"person\",\"properties\":[{\"name\":\"id\"},{\"name\":\"name\"}]}]}},\"db_profile\":{}}}",
+            "hash": "b5b4983c2cd90dbf0d0fcb2753f8bdb49e62ed4ef2f93588fb2d5e3326892101",
+            "id": "rule/S7/key-names",
+            "input": {
+                "ingestion_model": {
+                    "resources": [
+                        {
+                            "name": "rows",
+                            "pipeline": [
+                                {
+                                    "vertex": "person"
+                                }
+                            ]
+                        }
+                    ],
+                    "transforms": [
+                        {
+                            "foo": "str",
+                            "keys": {
+                                "mode": "include",
+                                "names": "name"
+                            },
+                            "module": "builtins",
+                            "name": "lower_keys",
+                            "target": "keys"
+                        }
+                    ]
+                },
+                "schema": {
+                    "core_schema": {
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "relation": "works_at",
+                                    "source": "person",
+                                    "target": "company"
+                                }
+                            ]
+                        },
+                        "vertex_config": {
+                            "vertices": [
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "person",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        },
+                                        {
+                                            "name": "name"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "identity": [
+                                        "id"
+                                    ],
+                                    "name": "company",
+                                    "properties": [
+                                        {
+                                            "name": "id"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "metadata": {
+                        "name": "v"
+                    }
+                }
+            },
+            "section": "F S7"
+        }
+    ]
+}

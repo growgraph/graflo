@@ -131,16 +131,26 @@ DUNDER_TO_CMP: MappingProxyType[str, ComparisonOperator] = MappingProxyType(
     }
 )
 
-#: Keys a leaf entry may carry. ``operator`` is the authored spelling of
-#: ``unary_op``.
+#: Keys a leaf entry may carry.
 _LEAF_KEYS: frozenset[str] = frozenset(
-    {"kind", "field", "value", "cmp_operator", "unary_op", "operator"}
+    {"kind", "field", "value", "cmp_operator", "unary_op"}
 )
 
 _FOO_REMOVED = (
-    "filter key `foo` was removed: spell the comparison `operator` "
-    "(for example `operator: __gt__`)"
+    "filter key `foo` was removed: name the comparison with `cmp_operator` "
+    "(for example `cmp_operator: GT`)"
 )
+
+
+def _leaf_operator_refused(operator: Any) -> ValueError:
+    """A leaf names its comparison with ``cmp_operator``; ``operator`` is logical."""
+    cmp = DUNDER_TO_CMP.get(operator) if isinstance(operator, str) else None
+    hint = f"`cmp_operator: '{cmp.value}'`" if cmp is not None else "`cmp_operator`"
+    return ValueError(
+        f"a filter leaf names its comparison with {hint}, not `operator: "
+        f"{operator}`; `operator` is the logical operator of a composite filter"
+    )
+
 
 #: Inverse of :data:`DUNDER_TO_CMP`, so expressions authored in list form
 #: (``["==", value, field]``) — which carry no ``unary_op`` — can still be
@@ -253,7 +263,7 @@ class FilterExpression(ConfigBaseModel):
     value: list[Any] = Field(default_factory=list)
     field: str | None = None
     unary_op: str | None = (
-        None  # optional operator before comparison (YAML key: "operator")
+        None  # the comparison as a Python method name (`__gt__`), for evaluation
     )
 
     # Composite fields (used when kind="composite")
@@ -272,8 +282,8 @@ class FilterExpression(ConfigBaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def leaf_operator_to_unary_op(cls, data: Any) -> Any:
-        """Map leaf 'operator' (YAML/kwargs) to unary_op; infer kind and cmp_operator."""
+    def infer_kind(cls, data: Any) -> Any:
+        """Fill a missing ``kind`` from the members; refuse ``operator`` on a leaf."""
         if not isinstance(data, dict):
             return data
         data = dict(data)
@@ -297,15 +307,8 @@ class FilterExpression(ConfigBaseModel):
 
         if "foo" in data:
             raise ValueError(_FOO_REMOVED)
-        raw_op = None
-        if "operator" in data and isinstance(data["operator"], str):
-            raw_op = data.pop("operator")
-        if raw_op is not None:
-            data["unary_op"] = raw_op
-            if data.get("cmp_operator") is None and raw_op in DUNDER_TO_CMP:
-                data["cmp_operator"] = DUNDER_TO_CMP[raw_op]
-            if data.get("kind") is None:
-                data["kind"] = "leaf"
+        if data.get("kind") == "leaf" and data.get("operator") is not None:
+            raise _leaf_operator_refused(data["operator"])
         return data
 
     @model_validator(mode="after")
@@ -316,7 +319,7 @@ class FilterExpression(ConfigBaseModel):
                 raise ValueError("leaf expression must not have operator or deps")
             if self.cmp_operator is None and self.unary_op is None:
                 raise ValueError(
-                    "leaf expression requires cmp_operator or operator"
+                    "leaf expression requires cmp_operator or unary_op"
                     + (f" (field {self.field!r})" if self.field else "")
                 )
             # IS_NULL / IS_NOT_NULL are unary; clear any spurious value list
@@ -396,6 +399,8 @@ class FilterExpression(ConfigBaseModel):
                 # sees these keys: an unknown one would be dropped silently.
                 if "foo" in data:
                     raise ValueError(_FOO_REMOVED)
+                if data.get("operator") is not None:
+                    raise _leaf_operator_refused(data["operator"])
                 unknown = sorted(str(key) for key in data if key not in _LEAF_KEYS)
                 if unknown:
                     raise ValueError(
@@ -403,16 +408,12 @@ class FilterExpression(ConfigBaseModel):
                         f"{sorted(_LEAF_KEYS - {'kind', 'unary_op'})}, a "
                         f"logical entry one of {sorted(_LOGICAL_OPERATOR_JSON_VALUES)}"
                     )
-                unary_op = data.get("operator")
-                cmp_operator = data.get("cmp_operator")
-                if cmp_operator is None and unary_op is not None:
-                    cmp_operator = DUNDER_TO_CMP.get(unary_op)
                 return cls(
                     kind="leaf",
-                    cmp_operator=cmp_operator,
+                    cmp_operator=data.get("cmp_operator"),
                     value=data.get("value", []),
                     field=data.get("field"),
-                    unary_op=unary_op,
+                    unary_op=data.get("unary_op"),
                 )
         raise ValueError(f"expected dict or list, got {type(data)}")
 

@@ -503,7 +503,7 @@ def vc_ticker_filtered():
             -   value
             filters:
             -   field: name
-                operator: __ne__
+                cmp_operator: "!="
                 value: Volume
     """
     )
@@ -529,34 +529,34 @@ def context_schema():
         Vertex(
             name="person",
             properties=[
-                Property(name="email", type="string"),
-                Property(name="name", type="string"),
-                Property(name="age", type="int"),
-                Property(name="bio", type="string"),
+                Property(name="email", type="STRING"),
+                Property(name="name", type="STRING"),
+                Property(name="age", type="INT"),
+                Property(name="bio", type="STRING"),
             ],
             identity=["email"],
         ),
         Vertex(
             name="company",
             properties=[
-                Property(name="tax_id", type="string"),
-                Property(name="title", type="string"),
+                Property(name="tax_id", type="STRING"),
+                Property(name="title", type="STRING"),
             ],
             identity=["tax_id"],
         ),
         Vertex(
             name="city",
-            properties=[Property(name="code", type="string")],
+            properties=[Property(name="code", type="STRING")],
             identity=["code"],
         ),
         Vertex(
             name="doc",
-            properties=[Property(name="body", type="string")],
+            properties=[Property(name="body", type="STRING")],
             blank=True,
         ),
         Vertex(
             name="orphan",
-            properties=[Property(name="tag", type="string")],
+            properties=[Property(name="tag", type="STRING")],
             identity=["tag"],
         ),
     ]
@@ -606,26 +606,26 @@ def extraction_schema():
                 iri="https://schema.org/Person", synonyms=["employee", "staff"]
             ),
             properties=[
-                Property(name="email", type="string"),
-                Property(name="phone", type="string"),
-                Property(name="name", type="string", description="Full name."),
-                Property(name="tags", type="list", item_type="string"),
+                Property(name="email", type="STRING"),
+                Property(name="phone", type="STRING"),
+                Property(name="name", type="STRING", description="Full name."),
+                Property(name="tags", type="LIST", item_type="STRING"),
             ],
             identity=["email"],
             secondary_identities=[SecondaryIdentity(properties=["phone"])],
         ),
         Vertex(
             name="Company",
-            properties=[Property(name="tax_id", type="string"), Property(name="title")],
+            properties=[Property(name="tax_id", type="STRING"), Property(name="title")],
             identity=["tax_id"],
         ),
         Vertex(
             name="Substation",
             properties=[
-                Property(name="code", type="string"),
+                Property(name="code", type="STRING"),
                 Property(
                     name="voltage",
-                    type="float",
+                    type="FLOAT",
                     semantics=PropertySemantics(unit="kV", synonyms=["rating"]),
                 ),
             ],
@@ -643,12 +643,12 @@ def extraction_schema():
         ),
         Vertex(
             name="WorkOrder",
-            properties=[Property(name="summary", type="string")],
+            properties=[Property(name="summary", type="STRING")],
             assigned=True,
         ),
         Vertex(
             name="Note",
-            properties=[Property(name="body", type="string")],
+            properties=[Property(name="body", type="STRING")],
             blank=True,
         ),
     ]
@@ -658,7 +658,7 @@ def extraction_schema():
             target="Company",
             relation="WORKS_AT",
             description="Employment.",
-            properties=[Property(name="since", type="datetime")],
+            properties=[Property(name="since", type="DATETIME")],
         ),
         Edge(
             source="Company", target="Substation", relation="OPERATES", directed=False

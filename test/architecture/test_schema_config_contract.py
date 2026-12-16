@@ -145,10 +145,10 @@ def test_schema_rejects_edges_with_undefined_vertices():
 
 
 def test_edge_actor_requires_source():
-    """EdgeActorConfig rejects a step with no source or source_type_field."""
+    """EdgeActorConfig rejects a step with no source or source_role."""
     with pytest.raises(
         ValueError,
-        match="edge step requires 'from' \\(source\\), source_role, or source_type_field",
+        match="edge step requires 'from' \\(source\\) or source_role",
     ):
         EdgeActorConfig.model_validate(
             {

@@ -68,7 +68,7 @@ def _overlay_manifest(*, resource: str = "r_feed", stem: str = "feed") -> GraphM
     m = GraphManifest.from_config(
         {
             "ingestion_model": {
-                "resources": [{"name": resource, "apply": []}],
+                "resources": [{"name": resource, "pipeline": []}],
                 "transforms": [],
             },
             "bindings": {

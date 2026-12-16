@@ -27,8 +27,8 @@ from graflo.architecture.evolution.merge_commit import (
     build_merge_commit,
     find_commit_by_tree,
     left_relabel_ops,
-    lift_recorded_merge_op,
 )
+from graflo.architecture.evolution.recorded import lift_recorded_merge_op
 
 
 def _manifest(vertex: str, *, bindings: bool = False) -> GraphManifest:
@@ -157,7 +157,7 @@ class TestTheCommit:
             }
         )
 
-        with pytest.raises(CommitError, match="no longer loads"):
+        with pytest.raises(CommitError, match="does not load.*graflo rehash"):
             build_merge_commit(
                 left,
                 _compose(left, right),
@@ -279,7 +279,7 @@ def _renamed(manifest: GraphManifest, schema_name: str) -> GraphManifest:
 def _replay(
     recipe_op: dict, left: GraphManifest, right: GraphManifest
 ) -> GraphManifest:
-    op = MergeManifestsOp.model_validate(lift_recorded_merge_op(recipe_op))
+    op = MergeManifestsOp.model_validate(recipe_op)
     return merge_manifests(left, right, op, bump_version=False)
 
 
@@ -370,11 +370,10 @@ class TestStampingDoesNotMoveTheContentAddress:
 
 
 class TestARecordedDeclarationStillLoads:
-    """History cannot be edited, so a recorded op in removed keys is translated."""
+    """A rehash translates a recorded declaration in removed keys."""
 
     def test_removed_keys_are_lifted(self) -> None:
         from graflo.architecture.evolution import MergeManifestsOp
-        from graflo.architecture.evolution.merge_commit import lift_recorded_merge_op
 
         recorded = {
             "op": "merge_manifests",
@@ -394,7 +393,6 @@ class TestARecordedDeclarationStillLoads:
 
     def test_an_inline_derivation_moves_to_derive_in_its_place(self) -> None:
         from graflo.architecture.evolution import MergeManifestsOp
-        from graflo.architecture.evolution.merge_commit import lift_recorded_merge_op
 
         parts = {"r_a": {"input": ["serial"]}}
         recorded = {
@@ -418,7 +416,6 @@ class TestARecordedDeclarationStillLoads:
 
     def test_every_acknowledgement_becomes_an_accept_entry(self) -> None:
         from graflo.architecture.evolution import MergeManifestsOp
-        from graflo.architecture.evolution.merge_commit import lift_recorded_merge_op
 
         recorded = {
             "op": "merge_manifests",
@@ -468,7 +465,6 @@ class TestARecordedDeclarationStillLoads:
                 MergeManifestsOp.model_validate({key: value})
 
     def test_a_declaration_recorded_before_origins_loads_without_them(self) -> None:
-        from graflo.architecture.evolution.merge_commit import lift_recorded_merge_op
 
         recorded = {
             "op": "merge_manifests",

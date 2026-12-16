@@ -204,7 +204,7 @@ class TestMixedModeDynamicEdge:
                                 {
                                     "edge": {
                                         "from": edge_cfg.get("static_source", "person"),
-                                        "target_type_field": "target_type",
+                                        "target_role": "target_type",
                                         "relation_field": "relation_type",
                                         "relation_map": {"OWNS": "owns"},
                                     }
@@ -220,7 +220,7 @@ class TestMixedModeDynamicEdge:
         return manifest
 
     def test_static_source_dynamic_target(self):
-        """source can be fixed while target comes from target_type_field."""
+        """source can be fixed while target comes from target_role."""
         manifest = self._build_manifest("rel", {"static_source": "person"})
         resource = manifest.require_ingestion_model().fetch_resource("rel")
         result = resource(
@@ -239,7 +239,7 @@ class TestMixedModeDynamicEdge:
         assert len(graph.edges[("person", "vehicle", "owns")]) == 1
 
     def test_dynamic_source_static_target(self):
-        """target can be fixed while source comes from source_type_field."""
+        """target can be fixed while source comes from source_role."""
         manifest = GraphManifest.from_config(
             {
                 "schema": {
@@ -281,7 +281,7 @@ class TestMixedModeDynamicEdge:
                                 # Mixed-mode edge: dynamic source slot + static target
                                 {
                                     "edge": {
-                                        "source_type_field": "source_type",
+                                        "source_role": "source_type",
                                         "to": "institution",
                                         "relation_field": "relation_type",
                                         "relation_map": {"EMPLOYED_BY": "employed_by"},

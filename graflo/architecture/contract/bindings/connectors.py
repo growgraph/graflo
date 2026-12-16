@@ -8,12 +8,12 @@ import pathlib
 import re
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self
 from urllib.parse import quote
 
 import suthing
 from pydantic import (
-    AliasChoices,
     ConfigDict,
     Field,
     ValidationError,
@@ -441,12 +441,12 @@ class TableConnector(ResourceConnector):
             base table (plus aliased columns from joins).
     """
 
-    table_name: str = Field(
-        default="", validation_alias=AliasChoices("table_name", "table")
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {"schema": "schema_name", "table": "table_name"}
     )
-    schema_name: str | None = Field(
-        default=None, validation_alias=AliasChoices("schema_name", "schema")
-    )
+
+    table_name: str = Field(default="")
+    schema_name: str | None = Field(default=None)
     database: str | None = None
     time_filter: ColumnTimeFilter | None = None
     filters: list[Any] = Field(
@@ -476,7 +476,7 @@ class TableConnector(ResourceConnector):
         from graflo.filter.onto import parse_filter_expression
 
         if v is None:
-            return []
+            raise ValueError("filters is an array: write [] or leave it out, not null")
         if not isinstance(v, list):
             raise ValueError("filters must be a list")
         result: list[Any] = []
@@ -1404,10 +1404,15 @@ class KafkaConnector(ResourceConnector):
     @field_validator("topics")
     @classmethod
     def _non_empty_topic_names(cls, v: list[str]) -> list[str]:
-        cleaned = [t.strip() for t in v if t and t.strip()]
-        if not cleaned:
-            raise ValueError("topics must contain at least one non-empty topic name")
-        return cleaned
+        if not v:
+            raise ValueError("topics must contain at least one topic name")
+        malformed = [t for t in v if not t or t != t.strip()]
+        if malformed:
+            raise ValueError(
+                f"a topic name is written non-empty, without surrounding white space: "
+                f"{malformed!r}"
+            )
+        return v
 
     def matches(self, resource_identifier: str) -> bool:
         """Match resource name, connector name, or a subscribed topic."""

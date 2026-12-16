@@ -77,7 +77,7 @@ def test_an_added_property_is_one_op(runner: CliRunner, tmp_path: pathlib.Path) 
     assert result.exit_code == 1, result.output
     ops = yaml.safe_load(result.stdout)
     assert [op["op"] for op in ops] == ["add_vertex_properties"]
-    assert ops[0]["additions"] == {"city": ["zip"]}
+    assert ops[0]["additions"] == {"city": [{"name": "zip"}]}
 
 
 def test_json_format(runner: CliRunner, tmp_path: pathlib.Path) -> None:

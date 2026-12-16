@@ -51,7 +51,7 @@ def _manifest(
         edges if edges is not None else [Edge(source="a", target="b", relation="ab")]
     )
     resources = resources or [
-        {"name": "r", "apply": [{"vertex": "a"}, {"vertex": "b"}]}
+        {"name": "r", "pipeline": [{"vertex": "a"}, {"vertex": "b"}]}
     ]
     schema = Schema(
         metadata=GraphMetadata(name="g", version="1.0.0"),
@@ -239,7 +239,7 @@ class TestReferencesThatUsedToBeLeftBehind:
         return [
             {
                 "name": "r",
-                "apply": [
+                "pipeline": [
                     {"vertex": "a"},
                     {"vertex": "b"},
                     {
@@ -343,7 +343,7 @@ class TestARenameKeepsRoutersRouting:
                 {
                     "descend": {
                         "key": "items",
-                        "apply": [{"vertex_router": {"type_field": "kind"}}],
+                        "pipeline": [{"vertex_router": {"type_field": "kind"}}],
                     }
                 },
             )

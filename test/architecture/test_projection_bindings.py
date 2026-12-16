@@ -326,5 +326,11 @@ def test_an_edge_removal_takes_its_step_and_only_its_step(spelling, by) -> None:
     assert resource.to_dict()["pipeline"] == [
         {"vertex": "employee"},
         {"vertex": "customer"},
-        {"edge": {"from": "employee", "to": "department", "relation": "member_of"}},
+        {
+            "edge": {
+                "source": "employee",
+                "target": "department",
+                "relation": "member_of",
+            }
+        },
     ]

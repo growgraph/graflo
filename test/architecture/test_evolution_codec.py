@@ -18,6 +18,7 @@ from graflo.architecture.evolution.codec import (
     RevisionOp,
     is_revision_op,
     op_from_dict,
+    op_to_dict,
     ops_from_dicts,
     ops_from_yaml,
     ops_to_dicts,
@@ -30,6 +31,7 @@ from graflo.architecture.evolution.ops import (
     MergeManifestsOp,
     MergeVerticesOp,
 )
+from graflo.architecture.evolution.recorded import lift_recorded_commit
 from graflo.architecture.graph_types import EdgeDirection
 
 #: One canonical payload per op, keyed by discriminator.
@@ -299,6 +301,9 @@ def _all_ops() -> list:
 LEGACY_FIELD_NAMES: list[tuple[str, str, str, Any]] = [
     ("rename_vertices", "vertices", "renames", {"a": "b"}),
     ("rename_relations", "relations", "renames", {"a": "b"}),
+]
+
+RETIRED_FIELD_NAMES: list[tuple[str, str, str, Any]] = [
     ("rename_resources", "resources", "renames", {"a": "b"}),
     (
         "replace_identity",
@@ -319,6 +324,13 @@ class TestLegacyFieldNames:
         assert legacy == current
         assert new in ops_to_dicts([legacy])[0]
         assert old not in ops_to_dicts([legacy])[0]
+
+    @pytest.mark.parametrize(("op", "old", "new", "value"), RETIRED_FIELD_NAMES)
+    def test_a_retired_key_is_refused_with_its_current_name(
+        self, op: str, old: str, new: str, value: Any
+    ) -> None:
+        with pytest.raises(ValueError, match=f"`{old}` is written `{new}`"):
+            op_from_dict({"op": op, old: value})
 
     def test_compose_equivalence_lists_name_their_new_names(self) -> None:
         with pytest.raises(ValueError, match="spell it `vertex_equivalences`"):
@@ -341,7 +353,7 @@ class TestParseTimeValidation:
             ("add_edge_properties", "additions"),
             ("rename_vertices", "vertices"),
             ("rename_relations", "relations"),
-            ("rename_resources", "resources"),
+            ("rename_resources", "renames"),
         ],
     )
     def test_an_empty_map_is_rejected(self, name: str, field: str) -> None:
@@ -621,7 +633,7 @@ class TestRoundTrip:
 
         restored = ops_from_yaml(ops_to_yaml_str([original]))[0]
 
-        assert restored == original
+        assert op_to_dict(restored) == op_to_dict(original)
         assert restored.replacements["party"].to.funnel.branch_ids == ["email", "phone"]
 
     def test_a_cleared_field_type_round_trips(self) -> None:
@@ -682,8 +694,8 @@ class TestMergeExclusion:
 class TestRemovedAcknowledgementFlags:
     """``allow_*`` flags became ``accept`` entries.
 
-    An authored op with a removed flag is refused, naming the entry to write; a
-    recorded one (a commit's ops) is history and is translated.
+    An op with a removed flag is refused, naming the entry to write, on a commit
+    too; a rehash translates a recorded one (:func:`lift_recorded_commit`).
     """
 
     @pytest.mark.parametrize(
@@ -709,36 +721,37 @@ class TestRemovedAcknowledgementFlags:
                 [{**(base if payload["op"] == "merge_vertices" else {}), **payload}]
             )
 
-    def test_a_recorded_op_is_lifted(self) -> None:
-        commit = Commit.model_validate(
-            {
-                "id": "c" * 12,
-                "parents": ["p" * 12],
-                "tree": "t" * 12,
-                "tree_before": "b" * 12,
-                "ops": [
-                    {
-                        "op": "merge_vertices",
-                        "sources": ["shop"],
-                        "into": "company",
-                        "allow_row_fusion": True,
-                        "allow_self_relations": False,
-                    },
-                    {
-                        "op": "canonicalize",
-                        "vertices": {"shop": "company", "company": "company"},
-                        "allow_merges": True,
-                    },
-                ],
-            }
-        )
+    def test_a_recorded_op_is_lifted_for_a_rehash(self) -> None:
+        recorded = {
+            "id": "c" * 12,
+            "parents": ["p" * 12],
+            "tree": "t" * 12,
+            "tree_before": "b" * 12,
+            "ops": [
+                {
+                    "op": "merge_vertices",
+                    "sources": ["shop"],
+                    "into": "company",
+                    "allow_row_fusion": True,
+                    "allow_self_relations": False,
+                },
+                {
+                    "op": "canonicalize",
+                    "vertices": {"shop": "company", "company": "company"},
+                    "allow_merges": True,
+                },
+            ],
+        }
+        with pytest.raises(ValueError, match=r"accept: \[observation-fusion\]"):
+            Commit.model_validate(recorded)
+        commit = Commit.model_validate(lift_recorded_commit(recorded))
         merge, relabel = commit.ops
         assert isinstance(merge, MergeVerticesOp)
         assert isinstance(relabel, CanonicalizeOp)
         assert [entry.kind for entry in merge.accept] == ["observation-fusion"]
         assert [entry.kind for entry in relabel.accept] == ["map-merge"]
         payload = ops_to_dicts([merge])[0]
-        assert payload["accept"] == ["observation-fusion"]
+        assert payload["accept"] == [{"kind": "observation-fusion"}]
 
     @pytest.mark.parametrize("key", ["allow_row_fusion", "allow_observation_fusion"])
     def test_merge_manifests_points_a_removed_flag_at_the_equivalence(

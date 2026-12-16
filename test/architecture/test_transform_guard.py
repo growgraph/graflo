@@ -78,21 +78,23 @@ def _cast(manifest: GraphManifest, rows: list[dict]) -> dict[str, list[dict]]:
 
 
 class TestGuardModel:
-    def test_yaml_spelling_and_python_spelling_agree(self) -> None:
-        from_yaml = TransformGuardConfig.model_validate(
-            {"field": "kind", "in": ["firm"]}
-        )
-        from_python = TransformGuardConfig(field="kind", values=["firm"])
+    def test_the_guard_reads_and_writes_in(self) -> None:
+        guard = TransformGuardConfig.model_validate({"field": "kind", "in": ["firm"]})
 
-        assert from_yaml == from_python
-        assert from_yaml.to_dict() == {"field": "kind", "in": ["firm"]}
+        assert guard.values == ["firm"]
+        assert guard.to_dict() == {"field": "kind", "in": ["firm"]}
+        assert TransformGuardConfig.model_validate(guard.model_dump()) == guard
+
+    def test_the_field_name_is_refused_with_the_written_one(self) -> None:
+        with pytest.raises(ValueError, match="`values` is written `in`"):
+            TransformGuardConfig.model_validate({"field": "kind", "values": ["firm"]})
 
     def test_the_guard_needs_at_least_one_value(self) -> None:
         with pytest.raises(ValueError):
-            TransformGuardConfig(field="kind", values=[])
+            TransformGuardConfig.model_validate({"field": "kind", "in": []})
 
     def test_exact_match_not_prefix(self) -> None:
-        guard = TransformGuardConfig(field="kind", values=["firm"])
+        guard = TransformGuardConfig.model_validate({"field": "kind", "in": ["firm"]})
 
         assert guard.passes({"kind": "firm"})
         assert not guard.passes({"kind": "firm_x"})

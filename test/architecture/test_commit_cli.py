@@ -405,6 +405,64 @@ def test_rehash_with_a_base_recomputes_trees_and_keeps_ids(workspace) -> None:
     assert verify.exit_code == 0, verify.output
 
 
+def test_rehash_translates_a_history_recorded_by_an_earlier_release(
+    workspace,
+) -> None:
+    """A plain read refuses a removed key; rehash translates and rewrites it."""
+    from graflo.architecture.evolution.history import FileCommitStore
+    from graflo.architecture.evolution.ops import CanonicalizeOp
+
+    _record(workspace, "age", "add age")
+    store = workspace["store"]
+    (path,) = store.glob("*.yaml")
+    payload = yaml.safe_load(path.read_text())
+    payload["ops"].append(
+        {"op": "canonicalize", "vertices": {"shop": "company"}, "allow_merges": True}
+    )
+    path.write_text(yaml.safe_dump(payload), encoding="utf-8")
+
+    refused = _run("log", "--store", store)
+    assert refused.exit_code != 0
+    assert "graflo rehash" in str(refused.exception) + refused.output
+
+    result = _run("rehash", "--store", store)
+    assert result.exit_code == 0, result.output
+    assert "1 commit(s) recorded by an earlier release translated" in result.output
+    (commit,) = FileCommitStore(store).load().commits
+    relabel = commit.ops[-1]
+    assert isinstance(relabel, CanonicalizeOp)
+    assert [entry.kind for entry in relabel.accept] == ["map-merge"]
+
+
+def test_rehash_refuses_roots_it_would_fold_into_one(workspace) -> None:
+    """Two roots of one tree are told apart by scope; without it, nothing is written."""
+    from graflo.architecture.contract.manifest import GraphManifest
+    from graflo.architecture.evolution import History, build_root_commit
+    from graflo.architecture.evolution.history import FileCommitStore
+
+    manifest = GraphManifest.from_dict(yaml.safe_load(workspace["v1"].read_text()))
+    store = workspace["store"]
+    FileCommitStore(store).save(
+        History(
+            commits=[
+                build_root_commit(manifest, scope="a"),
+                build_root_commit(manifest, scope="b"),
+            ]
+        )
+    )
+    for path in store.glob("*.yaml"):
+        payload = yaml.safe_load(path.read_text())
+        payload.pop("scope")
+        path.write_text(yaml.safe_dump(payload), encoding="utf-8")
+    before = {p.name: p.read_text() for p in store.glob("*.yaml")}
+
+    result = _run("rehash", "--store", store)
+
+    assert result.exit_code != 0
+    assert "would share one id" in result.output
+    assert {p.name: p.read_text() for p in store.glob("*.yaml")} == before
+
+
 def test_verify_can_assert_the_result_matches_a_manifest(workspace) -> None:
     _record(workspace, "age", "add age")
     result = _run(
@@ -730,7 +788,7 @@ def test_stamping_writes_the_content_address(workspace) -> None:
     stamped = yaml.safe_load(workspace["out"].read_text())
     provenance = stamped["metadata"]["provenance"]
     assert len(provenance["content_hash"]) == 64
-    assert provenance["canon"].startswith("graflo/canon@")
+    assert provenance["canon"].startswith("gstl/canon@")
     assert stamped["metadata"]["gstl"] == "1.0"
 
 

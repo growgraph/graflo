@@ -20,7 +20,7 @@ TARGETS = [
     {"vertex": "b", "from": {"id": "c_id"}, "role": "no"},
 ]
 OWN = {"vertex": "a", "role": "self"}
-NESTED = {"descend": {"key": "inner", "apply": [OWN]}}
+NESTED = {"descend": {"key": "inner", "pipeline": [OWN]}}
 
 STATIC = {"from": "a", "to": "b", "relation": "r", "match_source": "self"}
 ROLE = {"source_role": "self", "to": "b", "relation": "r"}

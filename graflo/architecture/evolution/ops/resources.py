@@ -2,23 +2,25 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from collections.abc import Mapping
+from types import MappingProxyType
+from typing import Any, ClassVar, Literal
 
+from pydantic import Field as PydanticField
 from pydantic import (
-    AliasChoices,
     SerializationInfo,
     field_serializer,
     field_validator,
     model_validator,
 )
-from pydantic import Field as PydanticField
 
-from graflo.architecture.base import ConfigBaseModel
+from graflo.architecture.base import ConfigBaseModel, dumps_normal_form
 from graflo.architecture.contract.ingestion.resource import ResourceConfig
 from graflo.architecture.contract.ingestion.steps import (
     TransformActorConfig,
     as_actor_step,
 )
+from graflo.architecture.contract.ingestion.steps.models import dump_step_normal
 from graflo.architecture.contract.ingestion.transform import ProtoTransform
 
 from .validation import validate_rename_map_is_injective, validate_rename_map_moves
@@ -27,13 +29,14 @@ from .validation import validate_rename_map_is_injective, validate_rename_map_mo
 class RenameResourcesOp(ConfigBaseModel):
     """Rename ingestion resource names and bindings references."""
 
+    RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType({"resources": "renames"})
+
     op: Literal["rename_resources"] = "rename_resources"
     renames: dict[str, str] = PydanticField(
         ...,
-        validation_alias=AliasChoices("renames", "resources"),
         description=(
             "Ingestion resource rename map: ``{old_resource: new_resource}``. Must "
-            "be injective. ``resources`` is accepted as a legacy alias."
+            "be injective."
         ),
         min_length=1,
     )
@@ -128,6 +131,11 @@ class AddResourceTransformsOp(ConfigBaseModel):
     def _dump_steps_as_shorthand(
         self, additions: dict[str, list[TransformActorConfig]], info: SerializationInfo
     ) -> dict[str, list[dict[str, Any]]]:
+        if dumps_normal_form(info):
+            return {
+                name: [dump_step_normal(step, info) for step in steps]
+                for name, steps in additions.items()
+            }
         return {
             name: [step.to_shorthand(info.mode) for step in steps]
             for name, steps in additions.items()

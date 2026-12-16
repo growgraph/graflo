@@ -77,7 +77,7 @@ def test_a_child_written_by_another_resource_is_refused() -> None:
         {
             "name": "notes",
             "infer_edges": False,
-            "apply": [{"vertex": "Assertion", "from": {"aid": "aid"}}],
+            "pipeline": [{"vertex": "Assertion", "from": {"aid": "aid"}}],
         }
     )
     _refused(
@@ -91,7 +91,7 @@ def test_a_child_type_that_is_another_blocks_record_type_is_refused() -> None:
         {
             "name": "assertions",
             "infer_edges": False,
-            "apply": [{"vertex": "Assertion", "from": {"aid": "aid"}}],
+            "pipeline": [{"vertex": "Assertion", "from": {"aid": "aid"}}],
             "sync": {"owns": "Assertion"},
         }
     )

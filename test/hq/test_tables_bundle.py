@@ -44,7 +44,7 @@ def _manifest() -> dict[str, Any]:
         "vertex_indexes": {"Person": [{"fields": ["name"]}]}
     }
     resource = config["ingestion_model"]["resources"][0]
-    resource["apply"][0]["from"].update(
+    resource["pipeline"][0]["from"].update(
         {"tags": "tags", "born": "born", "score": "score", "vip": "vip"}
     )
     return config

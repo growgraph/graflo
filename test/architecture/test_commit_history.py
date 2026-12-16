@@ -73,16 +73,16 @@ def linear() -> tuple[GraphManifest, History, Commit, Commit]:
 
 
 def test_the_commit_id_is_content_derived_and_stable() -> None:
-    left = compute_commit_id([_add("y")], ["p1"])
-    right = compute_commit_id([_add("y")], ["p1"])
+    left = compute_commit_id(tree="t", ops=[_add("y")], parents=["p1"])
+    right = compute_commit_id(tree="t", ops=[_add("y")], parents=["p1"])
     assert left == right, "the same change on the same parents must be the same commit"
 
 
 def test_parent_order_is_part_of_the_commit_id() -> None:
     """A merge materialized against A-then-B is not the one against B-then-A."""
-    assert compute_commit_id([_add("y")], ["a", "b"]) != compute_commit_id(
-        [_add("y")], ["b", "a"]
-    )
+    assert compute_commit_id(
+        tree="t", ops=[_add("y")], parents=["a", "b"]
+    ) != compute_commit_id(tree="t", ops=[_add("y")], parents=["b", "a"])
 
 
 def test_a_commit_records_the_trees_it_moves_between(linear) -> None:

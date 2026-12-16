@@ -35,10 +35,10 @@ PIPELINE = _steps(
     {
         "descend": {
             "key": "orders",
-            "apply": [
+            "pipeline": [
                 {"vertex": "order"},
                 {"transform": {"rename": {"t": "total"}}},
-                {"descend": {"key": "lines", "apply": [{"vertex": "line"}]}},
+                {"descend": {"key": "lines", "pipeline": [{"vertex": "line"}]}},
             ],
         }
     },
@@ -111,8 +111,8 @@ class TestFold:
 
     def test_drop_emptied_drops_only_a_descend_the_fold_emptied(self) -> None:
         pipeline = _steps(
-            {"descend": {"key": "a", "apply": [{"vertex": "x"}]}},
-            {"descend": {"key": "b", "apply": []}},
+            {"descend": {"key": "a", "pipeline": [{"vertex": "x"}]}},
+            {"descend": {"key": "b", "pipeline": []}},
         )
 
         def drop_vertices(step: ActorConfig, _scope: Scope) -> ActorConfig | None:
@@ -191,7 +191,7 @@ def test_removing_a_vertex_drops_a_nested_link_to_its_role() -> None:
         {
             "descend": {
                 "key": "items",
-                "apply": [
+                "pipeline": [
                     {"vertex": "d"},
                     {
                         "edge": {

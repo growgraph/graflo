@@ -30,7 +30,6 @@ from graflo.architecture.contract.ingestion.steps.models import (
 )
 from graflo.architecture.contract.ingestion.steps.parse import (
     as_actor_step,
-    canonical_actor_step,
 )
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import (
@@ -41,6 +40,7 @@ from graflo.architecture.evolution import (
     RenameVerticesOp,
     apply_evolution,
 )
+from graflo.architecture.evolution.canonicalize import canonical_payload
 from graflo.architecture.evolution.laws.resources import _widen_router_projection
 from graflo.architecture.evolution.ops.accept import accept_of
 from graflo.architecture.evolution.rewrite import (
@@ -54,6 +54,11 @@ from graflo.hq.ingestion_parameters import IngestionParams
 from test.hypothesis_budget import examples
 
 CLASSES = ("Machine", "Line", "Sensor")
+
+
+def _canonical_step(step):
+    return canonical_payload(as_actor_step(step))
+
 
 #: One column, two routers: the plant router takes machines and lines, the
 #: probe router sensors -- spelled ``S`` or by name.
@@ -199,8 +204,8 @@ class TestValidation:
         assert config.vertex_types == ["Line", "Machine"]
 
     def test_two_orders_canonicalize_alike(self) -> None:
-        forward = canonical_actor_step({**PLANT, "vertex_types": ["Machine", "Line"]})
-        backward = canonical_actor_step({**PLANT, "vertex_types": ["Line", "Machine"]})
+        forward = _canonical_step({**PLANT, "vertex_types": ["Machine", "Line"]})
+        backward = _canonical_step({**PLANT, "vertex_types": ["Line", "Machine"]})
         assert forward == backward
 
     def test_an_empty_list_is_refused(self) -> None:
@@ -648,7 +653,7 @@ class TestClosingKeepsPassThroughProjections:
         assert closed.vertex_from_map is None
 
     def test_a_router_under_descend_is_closed_the_same_way(self) -> None:
-        pipeline = [{"descend": {"key": "items", "apply": [dict(_SHARED_FROM)]}}]
+        pipeline = [{"descend": {"key": "items", "pipeline": [dict(_SHARED_FROM)]}}]
 
         closed = _close_one(pipeline, ["Press", "Hose"], declared_properties=_DECLARED)
 

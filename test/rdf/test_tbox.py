@@ -39,7 +39,7 @@ def _schema(base_iri: str | None = BASE) -> Schema:
                                 {"name": "tags", "type": "LIST", "item_type": "STRING"},
                             ],
                             "identity": ["id"],
-                            "secondary_identities": [["email"]],
+                            "secondary_identities": [{"properties": ["email"]}],
                             "semantics": {
                                 "synonyms": ["Employee"],
                                 "exact_match": ["https://schema.org/Person"],

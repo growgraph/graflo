@@ -73,7 +73,7 @@ class TestAddSecondaryIdentities:
             _manifest(),
             [
                 AddSecondaryIdentitiesOp.model_validate(
-                    {"additions": {"instrument": [["isin"]]}}
+                    {"additions": {"instrument": [{"properties": ["isin"]}]}}
                 )
             ],
         )
@@ -124,7 +124,7 @@ class TestAddSecondaryIdentities:
                 _manifest(),
                 [
                     AddSecondaryIdentitiesOp.model_validate(
-                        {"additions": {"instrument": [["cusip"]]}}
+                        {"additions": {"instrument": [{"properties": ["cusip"]}]}}
                     )
                 ],
             )
@@ -150,7 +150,7 @@ class TestAddSecondaryIdentities:
                 manifest,
                 [
                     AddSecondaryIdentitiesOp.model_validate(
-                        {"additions": {"instrument": [["isin"]]}}
+                        {"additions": {"instrument": [{"properties": ["isin"]}]}}
                     )
                 ],
             )
@@ -191,7 +191,7 @@ class TestAddSecondaryIdentities:
                 manifest,
                 [
                     AddSecondaryIdentitiesOp.model_validate(
-                        {"additions": {"note": [["text"]]}}
+                        {"additions": {"note": [{"properties": ["text"]}]}}
                     )
                 ],
             )
@@ -202,7 +202,7 @@ class TestAddSecondaryIdentities:
                 _manifest(),
                 [
                     AddSecondaryIdentitiesOp.model_validate(
-                        {"additions": {"nope": [["isin"]]}}
+                        {"additions": {"nope": [{"properties": ["isin"]}]}}
                     )
                 ],
             )

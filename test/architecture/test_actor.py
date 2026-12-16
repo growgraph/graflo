@@ -306,14 +306,14 @@ def test_find_descendants_vertex_by_from_doc(
     assert with_from[0].actor.from_doc == {"id": "name"}
 
 
-def test_explicit_format_pipeline_vertex_from_create_edge():
-    """Pipeline with vertex(from)+create_edge."""
+def test_explicit_format_pipeline_vertex_from_then_edge():
+    """Pipeline with vertex(from) + edge."""
 
     vc = VertexConfig.from_dict({"vertices": [{"name": "users", "properties": ["id"]}]})
     pipeline = [
         {"vertex": "users", "from": {"id": "follower_id"}},
         {"vertex": "users", "from": {"id": "followed_id"}},
-        {"create_edge": {"from": "users", "to": "users"}},
+        {"edge": {"from": "users", "to": "users"}},
     ]
     anw = ActorWrapper(pipeline=pipeline)
     anw.finish_init(
@@ -337,11 +337,11 @@ def test_explicit_format_pipeline_vertex_from_create_edge():
     assert config.from_doc == {"id": "x"}
 
 
-def test_normalize_actor_step_nested_descend_apply_create_edge_shape():
+def test_normalize_actor_step_nested_descend_apply_edge_shape():
     step = {
         "descend": {
             "key": "deps",
-            "apply": {"create_edge": {"from": "package", "to": "package"}},
+            "pipeline": {"edge": {"from": "package", "to": "package"}},
         }
     }
     normalized = normalize_actor_step(step)
@@ -353,6 +353,11 @@ def test_normalize_actor_step_nested_descend_apply_create_edge_shape():
     config = validate_actor_step(normalized)
     assert config.type == "descend"
     assert config.pipeline[0].type == "edge"  # type: ignore[arg-type]
+
+
+def test_create_edge_is_refused():
+    with pytest.raises(ValueError, match="`create_edge` is not a pipeline step"):
+        normalize_actor_step({"create_edge": {"from": "a", "to": "b"}})
 
 
 def test_validate_actor_step_reports_clear_error_for_invalid_shape():
