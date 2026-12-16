@@ -127,3 +127,26 @@ def test_a_segment_writer_drops_its_staging_however_it_ends(tmp_path: Path) -> N
     assert holder(store) is None
     assert second.parent == first.id
     assert _people(store, second.id) == ["Bob"]
+
+
+def test_a_store_opens_one_database_and_hands_out_its_own_connections(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import duckdb
+
+    opened: list[object] = []
+    connect = duckdb.connect
+
+    def counting() -> duckdb.DuckDBPyConnection:
+        db = connect()
+        opened.append(db)
+        return db
+
+    monkeypatch.setattr(duckdb, "connect", counting)
+    store = TablesStore(tmp_path / "store").open(create=True)
+    first, second = store.connect(), store.connect()
+    first.close()
+    assert second.execute("SELECT 42").fetchone() == (42,)
+    second.close()
+    assert store.connect().execute("SELECT 1").fetchone() == (1,)
+    assert len(opened) == 1

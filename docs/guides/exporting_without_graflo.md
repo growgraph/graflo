@@ -24,7 +24,8 @@ graflo json-schema --normal -o gstl.schema-normal.json
 ```
 
 Both schemas are JSON Schema draft 2020-12 and carry the same definitions, named
-as in the GSTL specification. The first (`$id`
+as in the [GSTL specification](https://github.com/growgraph/gstl), which also
+publishes them. The first (`$id`
 `https://w3id.org/gstl/1.0/schema.json`) accepts a manifest as
 people write it, short forms included (`{edge: {...}}`). The second (`$id`
 `https://w3id.org/gstl/1.0/schema-normal.json`) accepts only the

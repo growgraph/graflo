@@ -32,7 +32,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from graflo.hq.bulk import _deps
+from graflo.hq.bulk.database import RunDatabase
 from graflo.hq.bulk.stage import REJECTS, STAGE, RunType, staged_runs
 
 FOLDED = "folded"
@@ -83,38 +83,25 @@ def folded_cell(staging_dir: Path, slot: str, cell: tuple[int, int]) -> list[Pat
 
 def fold(
     staging_dir: Path,
+    database: RunDatabase,
     *,
     dense_ids: bool = False,
     edge_buckets: int | None = None,
-    memory_limit: str | None = None,
-    threads: int | None = None,
 ) -> FoldCounts:
     """Fold every staged run of *staging_dir*; write the folded runs and counts.
 
     Args:
         staging_dir: A directory a :class:`~graflo.hq.bulk.stage.Stager` wrote.
+        database: The run's database; the fold works in a session of it.
         dense_ids: Number every folded vertex ``0..n-1`` across types, in type
             then key order, and carry the numbers onto edge endpoints.
         edge_buckets: Split each edge run into cells by a hash of its source
             and target keys into this many buckets each.
-        memory_limit: DuckDB's memory limit (``"4GB"``); spills beyond it.
-        threads: DuckDB worker threads; its default when omitted.
-
-    Raises:
-        RuntimeError: The ``bulk`` extra is not installed.
     """
-    duckdb = _deps.duckdb()
     root = Path(staging_dir)
     (root / FOLDED).mkdir(parents=True, exist_ok=True)
     (root / REJECTS).mkdir(parents=True, exist_ok=True)
-    con = duckdb.connect()
-    try:
-        con.execute(f"SET temp_directory = {_lit(str(root / 'duckdb.tmp'))}")
-        con.execute("SET preserve_insertion_order = false")
-        if memory_limit:
-            con.execute(f"SET memory_limit = {_lit(memory_limit)}")
-        if threads:
-            con.execute(f"SET threads = {int(threads)}")
+    with database.session() as con:
         runs = list(staged_runs(root))
         vertex_runs = [(s, t) for s, t in runs if t.kind == "vertex"]
         edge_runs = [(s, t) for s, t in runs if t.kind == "edge"]
@@ -152,8 +139,6 @@ def fold(
                     edge_buckets,
                 )
             )
-    finally:
-        con.close()
     out = FoldCounts(runs=counts)
     (root / COUNTS).write_text(out.model_dump_json(indent=2))
     return out

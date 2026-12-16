@@ -11,11 +11,19 @@ from pathlib import Path
 
 from graflo.architecture.graph_types import GraphContainer
 from graflo.architecture.schema.document import Schema
+from graflo.hq.bulk.database import TEMP_DIR, RunDatabase
 from graflo.hq.bulk.encode import read_rows
 from graflo.hq.bulk.fold import FoldCounts, fold, folded_path
 from graflo.hq.bulk.stage import Stager
 from graflo.hq.write_prepare import WriteContext
 from graflo.onto import DBType
+
+
+def _fold(root: Path, *, dense_ids: bool = False) -> FoldCounts:
+    """Fold *root* in a database of its own, as a bulk run does."""
+    with RunDatabase(root / TEMP_DIR) as database:
+        return fold(root, database, dense_ids=dense_ids)
+
 
 EDGE = ("V", "V", "r")
 SCHEMA = Schema.model_validate(
@@ -60,7 +68,7 @@ def _edges(stager: Stager, pairs: list[tuple[str, str, str]], seq: int) -> None:
 
 
 def _folded(root: Path) -> tuple[FoldCounts, dict, set]:
-    counts = fold(root)
+    counts = _fold(root)
     vertex = counts.vertex("V")
     assert vertex is not None
     docs = {r["doc"]["id"]: r["doc"] for r in read_rows(folded_path(root, vertex.slot))}

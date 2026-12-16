@@ -10,6 +10,8 @@ apply or export, named by a digest of the database's identity.
 
 from __future__ import annotations
 
+import os
+import threading
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -60,6 +62,9 @@ class TablesStore:
         self.layout = TablesLayout(self.files.root)
         self.root: str = self.files.root
         self._catalog: CatalogEntry | None = None
+        self._db: Any = None
+        self._db_pid: int | None = None
+        self._db_lock = threading.Lock()
 
     @property
     def remote(self) -> bool:
@@ -71,10 +76,20 @@ class TablesStore:
         return self.files.url(relative)
 
     def connect(self) -> Any:
-        """A DuckDB connection that reads the store's files."""
-        from graflo.hq.bulk import _deps
+        """A DuckDB connection that reads the store's files; the caller closes it.
 
-        con = _deps.duckdb().connect()
+        Every connection is a cursor on one in-memory database the store keeps
+        (one per process), since opening a database costs far more than a
+        cursor. A caller must not create objects on it or change its settings:
+        the store's other connections share them.
+        """
+        with self._db_lock:
+            if self._db is None or self._db_pid != os.getpid():
+                from graflo.hq.bulk import _deps
+
+                self._db = _deps.duckdb().connect()
+                self._db_pid = os.getpid()
+            con = self._db.cursor()
         try:
             self.files.configure(con)
         except BaseException:

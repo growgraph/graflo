@@ -22,4 +22,4 @@ message: If you use this software, please cite it using the metadata from this f
 repository-code: https://github.com/growgraph/graflo
 title: GraFlo — Graph Schema & Transformation Language (GSTL)
 type: software
-version: 2.0.0
+version: 2.1.0

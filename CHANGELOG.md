@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Graph tables: a store keeps one DuckDB database for its reads, and a run one for its folds and
+  table writes, so a small commit or an ingest into an open run no longer opens several databases.
+
+## [2.1.0] - 2026-12-16
+
 ### Added
 
 - `graflo.lake`: payloads stored once in content-addressed zstd segments (`FileLake`, `MemoryLake`,

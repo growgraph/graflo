@@ -1006,6 +1006,7 @@ class Caster:
         Owned types carrying a field set by sync get their owners' hashes, so
         the first sync after the load skips every unchanged record.
         """
+        from graflo.hq.bulk.database import RunDatabase
         from graflo.hq.bulk.run import (
             dense_ids_for,
             edge_buckets_for,
@@ -1030,13 +1031,14 @@ class Caster:
                 allowed_resource_names,
             ),
         )
-        counts = fold_staged(
-            staging_dir,
-            ledger,
-            cfg,
-            dense_ids=dense_ids_for(conn_conf),
-            edge_buckets=edge_buckets_for(conn_conf, cfg),
-        )
+        with RunDatabase.for_staging(staging_dir, cfg) as database:
+            counts = fold_staged(
+                staging_dir,
+                ledger,
+                database,
+                dense_ids=dense_ids_for(conn_conf),
+                edge_buckets=edge_buckets_for(conn_conf, cfg),
+            )
         self._group(staging_dir, counts, ledger, allowed_resource_names)
         write_folded(
             self.schema, conn_conf, staging_dir, ledger, cfg, recreate=recreate_schema
@@ -1050,6 +1052,7 @@ class Caster:
         allowed_resource_names: set[str] | None,
     ) -> None:
         """Stage, fold and group as a bulk run does, then rewrite changed owners."""
+        from graflo.hq.bulk.database import RunDatabase
         from graflo.hq.bulk.run import fold_staged, open_staging
         from graflo.hq.sync.run import check_key_only, write_sync
 
@@ -1069,7 +1072,8 @@ class Caster:
                 allowed_resource_names,
             ),
         )
-        counts = fold_staged(staging_dir, ledger, cfg, dense_ids=False)
+        with RunDatabase.for_staging(staging_dir, cfg) as database:
+            counts = fold_staged(staging_dir, ledger, database, dense_ids=False)
         owner_runs = self._group(staging_dir, counts, ledger, allowed_resource_names)
         check_key_only(
             self.schema,

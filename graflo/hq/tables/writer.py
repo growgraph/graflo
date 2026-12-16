@@ -38,6 +38,7 @@ from graflo.architecture.tables.contract import NEUTRAL_FLAVOR
 from graflo.architecture.tables.manifest import RunScope, SnapshotManifest
 from graflo.architecture.tables.version import VersionSchema
 from graflo.connections.bulk import BulkConfig
+from graflo.hq.bulk.database import RunDatabase
 from graflo.hq.bulk.fold import FoldCounts, fold
 from graflo.hq.bulk.ledger import Phase
 from graflo.hq.bulk.run import fold_staged, open_staging
@@ -134,8 +135,18 @@ class VersionWriter:
         self._lock = threading.RLock()
         self._view: VersionView | None = None
         self.closed = False
-        self._open_segment(rebuild=rebuild)
-        self.lease = Lease(self.store, self.id, lease_seconds=lease_seconds)
+        # One database for every fold and table write of the run, segments too.
+        self.database = RunDatabase(
+            self._base / f"{uuid4().hex}.duckdb.tmp",
+            memory_limit=self.bulk.memory_limit,
+            threads=self.bulk.fold_threads,
+        )
+        try:
+            self._open_segment(rebuild=rebuild)
+            self.lease = Lease(self.store, self.id, lease_seconds=lease_seconds)
+        except BaseException:
+            self.database.close()
+            raise
         try:
             current = self.store.catalog()
             if moved_on(current, self.id, self.plan.planned_on):
@@ -287,13 +298,9 @@ class VersionWriter:
     def _fold_view(self) -> VersionView:
         touched, deleted = touched_keys(self.staging_dir)
         stage_parent(self.stager, self.store, self.plan, self.staging_dir, touched)
-        counts = fold(
-            self.staging_dir,
-            memory_limit=self.bulk.memory_limit,
-            threads=self.bulk.fold_threads,
-        )
+        counts = fold(self.staging_dir, self.database)
         _, typed = infer_types(self.schema, self.staging_dir, counts)
-        delta = write_delta(typed, self.staging_dir, counts, deleted)
+        delta = write_delta(self.store, typed, self.staging_dir, counts, deleted)
         return VersionView(self.store, self.plan.parent, typed, delta)
 
     # -- versions ---------------------------------------------------------------
@@ -309,7 +316,7 @@ class VersionWriter:
             if not self.ledger.has(Phase.FOLDED):
                 stage_parent(self.stager, self.store, self.plan, self.staging_dir)
             return fold_staged(
-                self.staging_dir, self.ledger, self.bulk, dense_ids=False
+                self.staging_dir, self.ledger, self.database, dense_ids=False
             )
 
     def _write_version(self, scope: RunScope | None) -> SnapshotManifest:
@@ -322,6 +329,7 @@ class VersionWriter:
             self.fold(),
             scope or self.scope or RunScope(),
             self.schema,
+            self.database,
             kind=self.kind,
         )
         logger.info(
@@ -389,6 +397,7 @@ class VersionWriter:
         """Release the lease, held under the run's id or *also*; drop a segment's staging."""
         self.closed = True
         self._view = None
+        self.database.close()
         self.lease.release(*([also] if also else []))
         if not self.resumable:
             shutil.rmtree(self.staging_dir, ignore_errors=True)
