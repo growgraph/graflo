@@ -76,7 +76,12 @@ from graflo.db.resolve import (
     index_matches_by_doc,
     present_documents,
 )
-from graflo.db.sync import SyncEdgeType, SyncOwnerChunk, SyncWritten
+from graflo.db.sync import (
+    SyncDeleteChunk,
+    SyncEdgeType,
+    SyncOwnerChunk,
+    SyncWritten,
+)
 from graflo.filter.onto import FilterExpression, conjoin, parse_filter_expression
 from graflo.onto import (
     DB_TYPE_TO_EXPRESSION_FLAVOR,
@@ -574,8 +579,11 @@ class Connection(abc.ABC):
 
     # -- record sync (graflo.db.sync) -------------------------------------------
 
-    def sync_begin(self, schema: Schema, edge_types: list[SyncEdgeType]) -> None:
+    def sync_begin(self, schema: Schema, edge_types: list[SyncEdgeType]) -> BulkPlan:
         """Index every vertex identity, and the owner property of *edge_types*.
+
+        The plan says how many chunks the target takes at once, and whether a
+        resumed run must write every chunk again.
 
         Raises:
             NotImplementedError: The backend has no sync writer.
@@ -588,6 +596,10 @@ class Connection(abc.ABC):
 
     def sync_write_owners(self, schema: Schema, chunk: SyncOwnerChunk) -> SyncWritten:
         """Rewrite the chunk's owners whose stored hash differs, as one unit."""
+        raise NotImplementedError(f"{type(self).__name__} has no sync writer")
+
+    def sync_delete_owners(self, schema: Schema, chunk: SyncDeleteChunk) -> None:
+        """Delete the chunk's owners and what they own, as one unit."""
         raise NotImplementedError(f"{type(self).__name__} has no sync writer")
 
     @property

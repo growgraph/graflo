@@ -26,6 +26,7 @@ from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.hq.db_writer import DBWriter
 from graflo.hq.graph_engine import GraphEngine
 from graflo.hq.ingestion_parameters import IngestionParams
+from graflo.hq.tables.api import TargetsNotApplied
 from graflo.hq.tables.diff import diff_versions
 from graflo.hq.tables.store import TablesStore, target_identity
 from test.bulk.contract import (
@@ -384,3 +385,95 @@ def test_an_apply_under_another_profile_than_the_load_is_refused(
 
     with pytest.raises(ValueError, match="another database profile"):
         GraphEngine().tables(store).apply(conf, b, schema=renamed)
+
+
+# -- several targets --------------------------------------------------------------
+
+
+def _held(store: Path, conf: GrafeoConfig) -> str | None:
+    mark = TablesStore(store).watermark(target_identity(conf))
+    return None if mark is None else mark.snapshot
+
+
+def test_apply_all_brings_each_target_from_its_own_version(tmp_path: Path) -> None:
+    store, a, b = _versions(tmp_path)
+    behind, current = _loaded(store, a, "behind"), _loaded(store, b, "current")
+    results = GraphEngine().tables(store).apply_all([behind, current])
+    assert [r.target for r in results] == [
+        target_identity(c).target_id() for c in (behind, current)
+    ]
+    assert all(r.error is None and r.diff is not None for r in results)
+    first, second = (r.diff for r in results)
+    assert first is not None and (first.a, first.b) == (a, b)
+    assert second is not None and (second.a, second.b) == (b, b)
+    assert _held(store, behind) == _held(store, current) == b
+    assert without_nulls(export(behind)) == without_nulls(export(current))
+
+
+def test_a_failing_target_keeps_its_version_and_the_others_go_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from graflo.hq.tables import apply as apply_module
+
+    store, a, b = _versions(tmp_path)
+    first, broken, last = (_loaded(store, a, n) for n in ("first", "broken", "last"))
+    unloaded = _grafeo("unloaded")
+    GraphEngine().define_schema(manifest(), unloaded)
+    real = apply_module.apply_diff
+
+    def apply_diff(schema, s, x, y, conn_conf, **kw):
+        if conn_conf.database == broken.database:
+            raise RuntimeError("connection lost")
+        return real(schema, s, x, y, conn_conf, **kw)
+
+    monkeypatch.setattr(apply_module, "apply_diff", apply_diff)
+    with pytest.raises(TargetsNotApplied) as raised:
+        GraphEngine().tables(store).apply_all([first, broken, unloaded, last])
+    group = raised.value
+    assert group.message.startswith("2 of 4 targets not applied")
+    assert [type(e) for e in group.exceptions] == [RuntimeError, ValueError]
+    assert group.exceptions[0].__notes__ == [
+        f"target: {target_identity(broken).target_id()}"
+    ]
+    results = group.results
+    assert [r.error is None for r in results] == [True, False, False, True]
+    assert results[1].error == "RuntimeError: connection lost"
+    assert results[2].error is not None and "records no version" in results[2].error
+    assert (_held(store, first), _held(store, last)) == (b, b)
+    assert (_held(store, broken), _held(store, unloaded)) == (a, None)
+
+    # A later call catches the failed target up.
+    monkeypatch.setattr(apply_module, "apply_diff", real)
+    again = GraphEngine().tables(store).apply_all([broken])
+    assert again[0].diff is not None and (again[0].diff.a, again[0].diff.b) == (a, b)
+    assert _held(store, broken) == b
+
+
+def test_the_cli_applies_to_several_targets_and_reports_a_failure(
+    tmp_path: Path,
+    versions: tuple[Path, str, str],
+) -> None:
+    store, a, b = versions
+    loaded = _loaded(store, a, "cli-loaded")
+    unloaded = _grafeo("cli-unloaded")
+    GraphEngine().define_schema(manifest(), unloaded)
+    paths = []
+    for conf in (loaded, unloaded):
+        path = tmp_path / f"{conf.database}.yaml"
+        path.write_text(
+            yaml.safe_dump({"db_type": "grafeo", "database": conf.database})
+        )
+        paths.append(path)
+    runner = CliRunner()
+    args = ["tables", "apply", str(store)]
+    for path in paths:
+        args += ["--target-path", str(path)]
+    result = runner.invoke(graflo_cli, args)
+    assert result.exit_code != 0
+    assert f"{paths[0]}: applied version {a} -> {b}" in result.output
+    assert f"{paths[1]}: not applied" in result.output
+    assert "1 of 2 targets not applied" in result.output
+    assert _held(store, loaded) == b
+
+    both = runner.invoke(graflo_cli, [*args, "--from", a])
+    assert both.exit_code == 2 and "one target" in both.output

@@ -334,6 +334,18 @@ def _coerce_doc(doc_raw: Any) -> dict[str, Any]:
 _MIN_DOCS_PER_CAST_CHUNK = 64
 
 
+def _merge_failures(
+    live_failures: list[DocCastFailure],
+    live: list[int],
+    others: list[DocCastFailure],
+) -> list[DocCastFailure]:
+    """Failures of the *live* records (indexed among them) and *others*, by index in the batch."""
+    moved = [
+        f.model_copy(update={"doc_index": live[f.doc_index]}) for f in live_failures
+    ]
+    return sorted([*moved, *others], key=lambda f: f.doc_index)
+
+
 def _cast_chunk(
     runtime: ResourceRuntime, docs: list[dict[str, Any]]
 ) -> list[ResourceCastResult | Exception]:
@@ -433,6 +445,23 @@ class DocumentCaster:
         )
 
         docs = [_coerce_doc(doc) for doc in data]
+        split = await self._split_tombstones(runtime, docs, params=params)
+        if split is not None:
+            live, deleted, failures = split
+            result = await self.cast_batch(
+                [docs[i] for i in live],
+                resource_name,
+                params=params,
+                allowed_vertex_names=allowed_vertex_names,
+                stager=stager,
+                batch_seq=batch_seq,
+            )
+            return result.model_copy(
+                update={
+                    "failures": _merge_failures(result.failures, live, failures),
+                    "deleted": deleted,
+                }
+            )
         mode = self._resolve_cast_mode(params, n_docs=len(docs))
         workers = max(1, params.n_cores)
 
@@ -505,27 +534,44 @@ class DocumentCaster:
         *,
         params: IngestionParams,
         allowed_vertex_names: set[str] | None = None,
-    ) -> tuple[list[tuple[Hashable, GraphContainer]], list[DocCastFailure]]:
+    ) -> tuple[
+        list[tuple[Hashable, GraphContainer]],
+        list[DocCastFailure],
+        list[dict[str, Any]],
+    ]:
         """Cast *data* into one container per distinct key of its records.
 
         ``keys[i]`` is the key of ``data[i]``. Each container holds only what
         records of its key cast to; containers come in the order their key is
-        first seen. Failures carry their record's index in *data*.
+        first seen. Failures carry their record's index in *data*. The third
+        item holds the owner identity of each tombstone, which no container
+        holds.
         """
+        runtime = self.ingestion_model.fetch_resource(resource_name)
+        docs = [_coerce_doc(doc) for doc in data]
+        split = await self._split_tombstones(runtime, docs, params=params)
+        if split is not None:
+            live, deleted, dead_failures = split
+            parts, failures, _ = await self.cast_batch_by_key(
+                [docs[i] for i in live],
+                [keys[i] for i in live],
+                resource_name,
+                params=params,
+                allowed_vertex_names=allowed_vertex_names,
+            )
+            return parts, _merge_failures(failures, live, dead_failures), deleted
         positions: dict[Hashable, list[int]] = {}
         for index, key in enumerate(keys):
             positions.setdefault(key, []).append(index)
         if len(positions) <= 1:
             result = await self.cast_batch(
-                data,
+                docs,
                 resource_name,
                 params=params,
                 allowed_vertex_names=allowed_vertex_names,
             )
-            return [(key, result.graph) for key in positions], result.failures
+            return [(key, result.graph) for key in positions], result.failures, []
 
-        runtime = self.ingestion_model.fetch_resource(resource_name)
-        docs = [_coerce_doc(doc) for doc in data]
         mode = self._resolve_cast_mode(params, n_docs=len(docs))
         if mode == "process" and self._cast_spec(runtime, params=params) is None:
             mode = "thread"
@@ -546,7 +592,7 @@ class DocumentCaster:
                     f.model_copy(update={"doc_index": indices[f.doc_index]})
                     for f in result.failures
                 )
-            return parts, failures
+            return parts, failures, []
 
         # In process, records cast once in source order (dynamic edges depend
         # on it), and the results are split by key afterwards.
@@ -592,7 +638,69 @@ class DocumentCaster:
                     ),
                 )
             )
-        return parts, failures
+        return parts, failures, []
+
+    async def _split_tombstones(
+        self,
+        runtime: ResourceRuntime,
+        docs: list[dict[str, Any]],
+        *,
+        params: IngestionParams,
+    ) -> tuple[list[int], list[dict[str, Any]], list[DocCastFailure]] | None:
+        """Cast the tombstones of *docs* to their owners; ``None`` when there are none.
+
+        A tombstone is a record whose resource's ``sync.deleted`` field is
+        ``true``. It is cast like any record; its owner is the vertex of the
+        owned type it yields, and everything else it yields is dropped. A
+        tombstone yielding no owner, or several, is a document failure.
+
+        Returns:
+            The positions of the other records, the identity of each
+            tombstone's owner, and the tombstones' failures.
+        """
+        sync = self.ingestion_model.fetch_resource_config(runtime.name).sync
+        if sync is None or sync.deleted is None:
+            return None
+        field = sync.deleted
+        dead = [i for i, doc in enumerate(docs) if doc.get(field) is True]
+        if not dead:
+            return None
+        identity = runtime.vertex_config.identity_properties(sync.owns)
+        raw = await self._cast_documents(runtime, [docs[i] for i in dead], n_cores=1)
+        deleted: list[dict[str, Any]] = []
+        failures: list[DocCastFailure] = []
+        for i, item in zip(dead, raw, strict=True):
+            if not isinstance(item, BaseException):
+                graph = self._assemble(
+                    runtime, [item], vertex_filter=None, params=params
+                )
+                owners = {
+                    tuple(doc.get(f) for f in identity): {
+                        f: doc.get(f) for f in identity
+                    }
+                    for doc in graph.vertices.get(sync.owns, [])
+                }
+                if len(owners) == 1:
+                    deleted.extend(owners.values())
+                    continue
+                item = ValueError(
+                    f"resource {runtime.name!r}: a tombstone ({field!r} true) yields "
+                    f"one {sync.owns!r} vertex, its owner; this one yields {len(owners)}"
+                )
+            if params.on_doc_error == "fail":
+                raise item
+            failures.append(
+                _doc_failure_from_exception(
+                    resource_name=runtime.name,
+                    doc_index=i,
+                    doc=docs[i],
+                    exc=item,
+                    doc_keys=params.doc_error_preview_keys,
+                    doc_preview_max_bytes=params.doc_error_preview_max_bytes,
+                )
+            )
+        live = [i for i in range(len(docs)) if docs[i].get(field) is not True]
+        return live, deleted, failures
 
     @staticmethod
     def _assemble(

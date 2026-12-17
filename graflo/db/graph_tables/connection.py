@@ -7,6 +7,11 @@ and finished with :meth:`end_run`; writes made outside one start a run of this
 connection that commits when it is closed. Reads see the latest version with
 the open run's writes over it (:class:`~graflo.hq.tables.view.VersionView`).
 
+Record sync rewrites a changed owner within the run, as the Cypher writers do
+in a transaction: what it owned is read from the run's view and tombstoned, and
+its new rows are staged; the run commits it with everything else as one
+version.
+
 Reads run in DuckDB, in process: a vertex or an edge endpoint is looked up by
 its address, and a filter runs in SQL when it renders faithfully, else in
 Python (:mod:`graflo.hq.tables.filters`). Defining a
@@ -41,6 +46,14 @@ from graflo.db.conn import (
     Connection,
     NamespaceNotFoundError,
     SchemaExistsError,
+)
+from graflo.db.cypher.sync import changed_owners
+from graflo.db.sync import (
+    SyncDeleteChunk,
+    SyncEdgeType,
+    SyncOwnerChunk,
+    SyncOwnerType,
+    SyncWritten,
 )
 from graflo.db.traversal import bfs_neighbors, edge_query_name
 from graflo.filter.onto import FilterExpression, conjoin
@@ -133,6 +146,7 @@ class GraphTablesConnection(Connection):
     supports_instance_delete = True
     supports_scoped_delete = True
     supports_query_timeout = False
+    supports_sync = True
 
     def __init__(self, config: GraphTablesConfig) -> None:
         from graflo.hq.tables.store import TablesStore
@@ -466,6 +480,137 @@ class GraphTablesConnection(Connection):
             },
             edges=edges,
         )
+
+    # -- record sync: rewrites staged in the run, committed with it -----------
+
+    def sync_begin(self, schema: Schema, edge_types: list[SyncEdgeType]) -> BulkPlan:
+        """Nothing to index. A run does not outlive its process, so a resumed sync
+        writes every chunk again; one chunk at a time, as each reads the run."""
+        return BulkPlan(max_parallel=1, restart=True)
+
+    def sync_ensure_vertices(self, schema: Schema, chunk: BulkVertexChunk) -> None:
+        run = self._run()
+        rows = {
+            address: row
+            for row in chunk.rows
+            if (address := _address(row, chunk.match_keys)) is not None
+        }
+        held = {
+            _address(doc, chunk.match_keys)
+            for doc in run.view().vertex_records(chunk.class_name, keys=rows)
+        }
+        new = [row for address, row in rows.items() if address not in held]
+        if new:
+            run.stage(GraphContainer(vertices={chunk.class_name: new}))
+
+    def sync_write_owners(self, schema: Schema, chunk: SyncOwnerChunk) -> SyncWritten:
+        run = self._run()
+        addresses = [_address(o.doc, chunk.match_keys) for o in chunk.owners]
+        held = {
+            _address(doc, chunk.match_keys): doc.get(chunk.hash_field)
+            for doc in run.view().vertex_records(
+                chunk.class_name, keys={a for a in addresses if a is not None}
+            )
+        }
+        changed = changed_owners(
+            chunk, {i: held.get(a) for i, a in enumerate(addresses)}
+        )
+        owners = [chunk.owners[i] for i in changed]
+        if owners:
+            self._delete_owned(run, chunk, [o.doc for o in owners])
+            gc = GraphContainer(
+                vertices={
+                    chunk.class_name: [
+                        _whole(run, chunk.class_name, o.doc) for o in owners
+                    ]
+                }
+            )
+            for c, child in enumerate(chunk.child_types):
+                gc.vertices[child.class_name] = [
+                    _whole(run, child.class_name, doc)
+                    for o in owners
+                    for doc in o.children[c]
+                ]
+            for t, edge in enumerate(chunk.edge_types):
+                rows = [tuple(row) for o in owners for row in o.edges[t]]
+                if rows:
+                    gc.edges[_edge_id(edge)] = rows
+            run.stage(gc, unioned={name: () for name in gc.vertices})
+        return SyncWritten(
+            written=len(changed), skipped=len(chunk.owners) - len(changed)
+        )
+
+    def sync_delete_owners(self, schema: Schema, chunk: SyncDeleteChunk) -> None:
+        if not chunk.owners:
+            return
+        run = self._run()
+        self._delete_owned(run, chunk, chunk.owners)
+        run.stage(
+            GraphContainer(
+                vertices={
+                    chunk.class_name: [
+                        _whole(run, chunk.class_name, o) for o in chunk.owners
+                    ]
+                }
+            ),
+            unioned={chunk.class_name: ()},
+        )
+        view = run.view()
+        addresses = {
+            a for o in chunk.owners if (a := _address(o, chunk.match_keys)) is not None
+        }
+        touched: set[str] = set()
+        for source, target, relation in view.edge_ids():
+            for end, wanted in ((0, source), (1, target)):
+                if wanted != chunk.class_name:
+                    continue
+                at = {"sources": addresses} if end == 0 else {"targets": addresses}
+                for record in view.edge_records((source, target, relation), **at):
+                    touched.add(_address(record[end], chunk.match_keys) or "")
+        untouched = [
+            {k: o[k] for k in chunk.match_keys}
+            for o in chunk.owners
+            if _address(o, chunk.match_keys) not in touched
+        ]
+        if untouched:
+            run.delete_vertices(chunk.class_name, untouched)
+
+    def _delete_owned(
+        self, run: Any, chunk: SyncOwnerType, owners: list[dict[str, Any]]
+    ) -> None:
+        """Tombstone the children and owned edges *owners* hold in the run's view.
+
+        A child goes with its edges, so edges owned through a child go with it.
+        """
+        keys = chunk.match_keys
+        addresses = {a for o in owners if (a := _address(o, keys)) is not None}
+        view = run.view()
+        for child in chunk.child_types:
+            via = chunk.edge_types[child.via]
+            owner_end = 0 if via.side == "source" else 1
+            at = {"sources" if owner_end == 0 else "targets": addresses}
+            kids = [
+                {k: record[1 - owner_end].get(k) for k in child.match_keys}
+                for record in view.edge_records(_edge_id(via), **at)
+            ]
+            if kids:
+                run.delete_vertices(child.class_name, kids)
+        values = {o.get(keys[0]) for o in owners}
+        for edge in chunk.edge_types:
+            if edge.with_children:
+                continue
+            if edge.side == "property":
+                assert edge.owner_property is not None
+                doomed = [
+                    r
+                    for r in view.edge_records(_edge_id(edge))
+                    if r[2].get(edge.owner_property) in values
+                ]
+            else:
+                at = {"sources" if edge.side == "source" else "targets": addresses}
+                doomed = list(view.edge_records(_edge_id(edge), **at))
+            if doomed:
+                run.delete_edge_rows(_edge_id(edge), doomed)
 
     # -- reads ------------------------------------------------------------------
 
@@ -880,6 +1025,20 @@ def _projected(
         {k: v for k, v in row.items() if (kept is None or k in kept) and k not in drop}
         for row in rows
     ]
+
+
+def _edge_id(edge: SyncEdgeType) -> EdgeId:
+    return (edge.source_class, edge.target_class, edge.relation_name or None)
+
+
+def _whole(run: Any, name: str, doc: dict[str, Any]) -> dict[str, Any]:
+    """*doc* with every property of vertex type *name* it lacks as null.
+
+    A staged null replaces what the version held, so the row replaces the
+    vertex's properties, as ``SET n = row`` does.
+    """
+    fields = run.schema.core_schema.vertex_config.properties(name)
+    return {**{f.name: None for f in fields}, **doc}
 
 
 def _runs() -> Any:

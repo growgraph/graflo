@@ -4,8 +4,9 @@ The input is staged, folded and grouped exactly as a bulk load's (see
 :mod:`graflo.hq.bulk.run` and :mod:`graflo.hq.sync.group`), so a sync of a
 release writes what a bulk load of it would. Vertices come first, key-only for
 the owned types, so an owned edge finds both endpoints whichever chunk writes
-it; child vertices are written only with their owner. Every chunk is recorded
-in the run ledger; a stopped run resumes.
+it; child vertices are written only with their owner. Owners a tombstone
+removed are deleted last, once every rewrite has written its edges. Every chunk
+is recorded in the run ledger; a stopped run resumes.
 """
 
 from __future__ import annotations
@@ -27,12 +28,19 @@ from graflo.connections.onto import DBConfig
 from graflo.db.bulk import BulkVertexChunk
 from graflo.db.conn import ConnectionCapability
 from graflo.db.manager import ConnectionManager
-from graflo.db.sync import SyncChildType, SyncEdgeType, SyncOwner, SyncOwnerChunk
+from graflo.db.sync import (
+    SyncChildType,
+    SyncDeleteChunk,
+    SyncEdgeType,
+    SyncOwner,
+    SyncOwnerChunk,
+)
 from graflo.hq.bulk.encode import read_rows
-from graflo.hq.bulk.fold import FoldCounts, RunCounts, folded_path
+from graflo.hq.bulk.fold import FoldCounts, RunCounts, folded_path, removed_path
 from graflo.hq.bulk.ledger import Phase, RunLedger
 from graflo.hq.bulk.run import _Chunk, _Connections, _slices, _write_chunks
 from graflo.hq.sync.group import OwnerRun, owners_path
+from graflo.hq.sync.hash import sync_hash
 from graflo.hq.write_prepare import WriteContext, project_edges, project_vertices
 
 logger = logging.getLogger(__name__)
@@ -43,6 +51,7 @@ class SyncReport(BaseModel):
 
     written: dict[str, int] = {}
     skipped: dict[str, int] = {}
+    deleted: dict[str, int] = {}
 
 
 class SyncKeyOnlyError(ValueError):
@@ -91,7 +100,7 @@ def write_sync(
     owner_runs: list[OwnerRun],
     owned: Mapping[EdgeId, OwnedEdge],
 ) -> SyncReport:
-    """Ensure the folded vertices, then rewrite every owner whose hash changed.
+    """Ensure the folded vertices, rewrite every owner whose hash changed, delete removed owners.
 
     Args:
         schema: The schema, logical names, initialized for the target flavor.
@@ -118,12 +127,17 @@ def write_sync(
         run.owner: _child_types(ctx, run, edge_types[run.owner], owned)
         for run in owner_runs
     }
+    resume = ledger.has(Phase.BEGUN)
     with ConnectionManager(connection_config=conn_conf) as db:
-        db.sync_begin(
+        plan = db.sync_begin(
             target_schema,
             [t for types in edge_types.values() for _, t in types],
         )
+    if resume and plan.restart:
+        logger.warning("The target lost the chunks written before; writing all again")
+        ledger.restart()
     ledger.mark(Phase.BEGUN)
+    parallel = min(cfg.parallelism, plan.max_parallel or cfg.parallelism)
     report = SyncReport()
     lock = threading.Lock()
 
@@ -132,6 +146,11 @@ def write_sync(
         with lock:
             report.written[owner] = report.written.get(owner, 0) + done.written
             report.skipped[owner] = report.skipped.get(owner, 0) + done.skipped
+
+    def deletes(chunk: SyncDeleteChunk, owner: str) -> None:
+        conns.get().sync_delete_owners(target_schema, chunk)
+        with lock:
+            report.deleted[owner] = report.deleted.get(owner, 0) + len(chunk.owners)
 
     with _Connections(lambda: ConnectionManager(connection_config=conn_conf)) as conns:
         _write_chunks(
@@ -143,7 +162,7 @@ def write_sync(
             ),
             lambda chunk: conns.get().sync_ensure_vertices(target_schema, chunk),
             ledger,
-            cfg.parallelism,
+            parallel,
         )
         _write_chunks(
             (
@@ -161,15 +180,33 @@ def write_sync(
             ),
             lambda chunk: owners(chunk, chunk.chunk_id.split(":")[1]),
             ledger,
-            cfg.parallelism,
+            parallel,
+        )
+        _write_chunks(
+            (
+                c
+                for run in owner_runs
+                for c in _delete_chunks(
+                    ctx,
+                    staging_dir,
+                    run,
+                    edge_types[run.owner],
+                    child_types[run.owner],
+                    cfg,
+                )
+            ),
+            lambda chunk: deletes(chunk, chunk.chunk_id.split(":")[1]),
+            ledger,
+            parallel,
         )
     ledger.mark(Phase.FINISHED)
-    for owner in sorted(report.written):
+    for owner in sorted(report.written.keys() | report.deleted.keys()):
         logger.info(
-            "Synced %s: %s owners rewritten, %s unchanged",
+            "Synced %s: %s owners rewritten, %s unchanged, %s deleted",
             owner,
-            report.written[owner],
+            report.written.get(owner, 0),
             report.skipped.get(owner, 0),
+            report.deleted.get(owner, 0),
         )
     return report
 
@@ -304,6 +341,42 @@ def _owner_chunks(
                     SyncOwner(doc=doc, edges=owned[i], children=children[i])
                     for i, doc in enumerate(stored.docs)
                 ],
+            )
+
+        yield chunk_id, build
+
+
+def _delete_chunks(
+    ctx: WriteContext,
+    staging_dir: Path,
+    run: OwnerRun,
+    edge_types: list[tuple[EdgeId, SyncEdgeType]],
+    child_types: list[SyncChildType],
+    cfg: BulkConfig,
+) -> Iterator[_Chunk]:
+    """Chunks of the owners of *run* a tombstone removed, ids ``deletes:<owner>:<slot>:<index>``."""
+    path = removed_path(staging_dir, run.slot)
+    if not path.exists():
+        return
+    for index, rows in enumerate(_slices([path], cfg.chunk_size)):
+        chunk_id = f"deletes:{run.owner}:{run.slot}:{index}"
+
+        def build(
+            _replay: bool, rows: list[dict[str, Any]] = rows, chunk_id: str = chunk_id
+        ):
+            # What a rebuild stores for a vertex of the type no record owns.
+            docs = [
+                {**row["doc"], run.hash_field: sync_hash(row["doc"], [])}
+                for row in rows
+            ]
+            stored = project_vertices(ctx, run.owner, docs)
+            return SyncDeleteChunk(
+                chunk_id=chunk_id,
+                class_name=stored.class_name,
+                match_keys=stored.match_keys,
+                edge_types=[t for _, t in edge_types],
+                child_types=child_types,
+                owners=stored.docs,
             )
 
         yield chunk_id, build

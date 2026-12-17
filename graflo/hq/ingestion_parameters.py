@@ -82,6 +82,8 @@ class CastBatchResult(BaseModel):
     failures: list[DocCastFailure] = Field(default_factory=list)
     staged: bool = False
     """The cast workers staged the batch themselves; ``graph`` is then empty."""
+    deleted: list[dict[str, Any]] = Field(default_factory=list)
+    """The owner identity of each tombstone in the batch (its resource's ``sync.deleted``)."""
 
 
 class IngestionParams(BaseModel):

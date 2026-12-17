@@ -376,7 +376,8 @@ class Stager:
         """Stage deleting the vertices of *vcol* that *key_docs* identify.
 
         Each vertex's edges staged before the delete go with it. A document
-        that lacks an identity property deletes nothing.
+        that lacks an identity property deletes nothing. The row keeps the
+        identity, which the fold reports for a key the delete removed.
         """
         identity = self.ctx.db_aware.vertex_config.identity_properties(vcol)
         typed = self._typed_identity(vcol)
@@ -388,7 +389,16 @@ class Stager:
                 key = typed_key(doc.get(field) for field in identity)
             except (ValueError, IdentityKeyError):
                 continue
-            rows.append(dumps({"seq": [*seq, position], "key": key, "deleted": "key"}))
+            rows.append(
+                dumps(
+                    {
+                        "seq": [*seq, position],
+                        "key": key,
+                        "doc": encode({field: doc.get(field) for field in identity}),
+                        "deleted": "key",
+                    }
+                )
+            )
         self._write(self.vertex_run(vcol), deletes_name(seq), rows, [])
 
     def stage_edge_deletes(

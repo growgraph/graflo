@@ -82,6 +82,7 @@ from graflo.db.cypher.delete import (
 from graflo.db.cypher.scan import relation_types_query
 from graflo.db.cypher.sync import (
     changed_owners,
+    delete_statements,
     ensure_nodes_query,
     hash_rows,
     owner_statements,
@@ -96,7 +97,12 @@ from graflo.db.graph_introspection import (
 )
 from graflo.db.neo4j.schema_rules import schema_rule_statements
 from graflo.db.property_type_support import assert_schema_supported
-from graflo.db.sync import SyncEdgeType, SyncOwnerChunk, SyncWritten
+from graflo.db.sync import (
+    SyncDeleteChunk,
+    SyncEdgeType,
+    SyncOwnerChunk,
+    SyncWritten,
+)
 from graflo.filter.onto import (
     BoundParams,
     FilterExpression,
@@ -797,7 +803,7 @@ class Neo4jConnection(Connection):
 
     # -- record sync ---------------------------------------------------------------
 
-    def sync_begin(self, schema: Schema, edge_types: list[SyncEdgeType]) -> None:
+    def sync_begin(self, schema: Schema, edge_types: list[SyncEdgeType]) -> BulkPlan:
         """Index every vertex identity, and each edge's owner property."""
         assert_schema_supported(self.flavor, schema)
         self.bulk_prepare_edges(schema)
@@ -809,6 +815,7 @@ class Neo4jConnection(Connection):
                     is_vertex_index=False,
                 )
         self._await_indexes()
+        return BulkPlan()
 
     def sync_ensure_vertices(self, schema: Schema, chunk: BulkVertexChunk) -> None:
         """``MERGE`` each vertex on its key; only a created one takes the row."""
@@ -822,17 +829,25 @@ class Neo4jConnection(Connection):
             for row in _rows(self.execute(read, rows=hash_rows(chunk)))
         }
         changed = changed_owners(chunk, stored)
-        statements = owner_statements(chunk, changed)
-        if statements:
-
-            def work(tx: Any) -> None:
-                for query, params in statements:
-                    tx.run(cast(LiteralString, query), **params).consume()
-
-            self.conn.execute_write(work)
+        self._write_statements(owner_statements(chunk, changed))
         return SyncWritten(
             written=len(changed), skipped=len(chunk.owners) - len(changed)
         )
+
+    def sync_delete_owners(self, schema: Schema, chunk: SyncDeleteChunk) -> None:
+        """Delete the owners and what they own in one write transaction."""
+        self._write_statements(delete_statements(chunk))
+
+    def _write_statements(self, statements: list[tuple[str, dict[str, Any]]]) -> None:
+        """Run *statements* in order, in one write transaction the driver retries."""
+        if not statements:
+            return
+
+        def work(tx: Any) -> None:
+            for query, params in statements:
+                tx.run(cast(LiteralString, query), **params).consume()
+
+        self.conn.execute_write(work)
 
     def _write(self, query: str, rows: list[Any]) -> None:
         """Run *query* over ``$rows`` in a write transaction the driver retries.

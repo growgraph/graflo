@@ -310,10 +310,13 @@ class Caster:
                 return
             # A batch the cast workers staged is on disk already.
             if not result.staged:
-                if gc.is_empty():
+                if gc.is_empty() and not result.deleted:
                     _log_nothing_cast(resource_name)
-                else:
+                elif not gc.is_empty():
                     await self._emit(gc, conn_conf, resource_name, batch_seq=batch_seq)
+            await self._emit_deletes(
+                result.deleted, resource_name, batch_seq=batch_seq, part=len(batch)
+            )
             await self._checkpoint()
 
     async def _checkpoint(self) -> None:
@@ -354,6 +357,36 @@ class Caster:
             guard=guard,
         )
 
+    async def _emit_deletes(
+        self,
+        deleted: list[dict[str, Any]],
+        resource_name: str | None,
+        *,
+        batch_seq: tuple[int, int, int] | None,
+        part: int,
+    ) -> None:
+        """Stage deleting the owners of a batch's tombstones, as part *part* of the batch.
+
+        *part* follows every part the batch's records stage (there are at most
+        as many as records), so within a batch a tombstone wins.
+        """
+        if not deleted:
+            return
+        name = self.ingestion_model.fetch_resource(resource_name).name
+        if self.ingestion_params.mode != "sync":
+            # A load writes what exists; a tombstone means the input is a change log.
+            raise ValueError(
+                f"{self.ingestion_params.mode} mode writes no tombstone, but "
+                f"{name!r} yields one: sync it"
+            )
+        if self._stager is None or batch_seq is None:
+            raise RuntimeError("a sync run stages the batches of its data sources only")
+        sync = self.ingestion_model.fetch_resource_config(name).sync
+        assert sync is not None
+        await asyncio.to_thread(
+            self._stager.stage_vertex_deletes, sync.owns, deleted, (*batch_seq, part)
+        )
+
     async def _process_batch_per_record(
         self,
         batch: list[Any],
@@ -387,7 +420,7 @@ class Caster:
             hooks.setdefault(key, (stamp, guard))
             keys.append(key)
 
-        parts, failures = await self._document_caster.cast_batch_by_key(
+        parts, failures, deleted = await self._document_caster.cast_batch_by_key(
             records,
             keys,
             resource_name,
@@ -400,6 +433,10 @@ class Caster:
             await self._write_parts(
                 parts, hooks, resource_name, conn_conf, batch_seq=batch_seq
             )
+            if conn_conf is not None or self._stager is not None:
+                await self._emit_deletes(
+                    deleted, resource_name, batch_seq=batch_seq, part=len(records)
+                )
             await self._checkpoint()
 
     async def _write_parts(
@@ -1276,6 +1313,7 @@ class Caster:
                 # Rebuilt, so every resource sees every discovered edge.
                 build_runtimes()
         self._document_caster = DocumentCaster(self.ingestion_model)
+        self._refuse_tombstones(ingestion_params.mode, allowed_resource_names)
         if ingestion_params.mode == "bulk" and _is_tables(target_db_config):
             self._validate_tables(allowed_resource_names)
         elif ingestion_params.mode == "bulk":
@@ -1283,6 +1321,32 @@ class Caster:
         elif ingestion_params.mode == "sync":
             self._validate_sync(target_db_config, allowed_resource_names)
         return allowed_resource_names
+
+    def _refuse_tombstones(
+        self, mode: str, allowed_resource_names: set[str] | None
+    ) -> None:
+        """Refuse an upsert of a resource that may yield tombstones.
+
+        Only a sync run deletes what a tombstone names. A bulk run may read
+        such a resource; it fails at the first tombstone, as a load writes
+        what exists.
+
+        Raises:
+            ValueError: Naming each resource whose sync block names ``deleted``.
+        """
+        if mode != "upsert":
+            return
+        named = [
+            r.name
+            for r in self._in_scope(allowed_resource_names)
+            if r.sync is not None and r.sync.deleted is not None
+        ]
+        if named:
+            raise ValueError(
+                f"{mode} mode cannot delete what a tombstone names; run "
+                f"{named} in sync mode, where their sync blocks' deleted field "
+                "is honoured"
+            )
 
     def _validate_tables(self, allowed_resource_names: set[str] | None) -> None:
         """Refuse a bulk run into graph tables that could not complete, before anything is read.

@@ -20,7 +20,9 @@ memory limit it is given.
 
 Output, in the staging directory: ``folded/<slot>.jsonl.zst`` sorted by key
 (an edge run split into cells is a directory instead, see
-:func:`folded_cell`), ``rejects/``, and ``counts.json``.
+:func:`folded_cell`), ``removed/<slot>.jsonl.zst`` with the keys of a vertex
+run that a delete removed and no later row staged again, ``rejects/``, and
+``counts.json``.
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ from graflo.hq.bulk.database import RunDatabase
 from graflo.hq.bulk.stage import REJECTS, STAGE, RunType, staged_runs
 
 FOLDED = "folded"
+REMOVED = "removed"
 COUNTS = "counts.json"
 
 
@@ -49,6 +52,8 @@ class RunCounts(BaseModel):
     rejected: int
     deleted: int = 0
     """Rows a staged delete dropped, the deletes themselves included."""
+    removed: int = 0
+    """Vertex keys a staged delete removed and no later row staged again."""
     dense: tuple[int, int] | None = None
     buckets: int | None = None
     """Buckets per endpoint of an edge run split into cells."""
@@ -72,6 +77,11 @@ class FoldCounts(BaseModel):
 
 def folded_path(staging_dir: Path, slot: str) -> Path:
     return Path(staging_dir) / FOLDED / f"{slot}.jsonl.zst"
+
+
+def removed_path(staging_dir: Path, slot: str) -> Path:
+    """The keys a vertex run's deletes removed, rows ``key``, ``doc`` (the identity), in key order."""
+    return Path(staging_dir) / REMOVED / f"{slot}.jsonl.zst"
 
 
 def folded_cell(staging_dir: Path, slot: str, cell: tuple[int, int]) -> list[Path]:
@@ -171,7 +181,8 @@ def _fold_vertices(
     )
     con.execute(
         f"CREATE OR REPLACE TABLE {deletes} AS "
-        "SELECT key, max(seq) AS t FROM r WHERE deleted = 'key' GROUP BY key"
+        "SELECT key, max(seq) AS t, arg_max(doc, seq) AS doc FROM r "
+        "WHERE deleted = 'key' GROUP BY key"
     )
     con.execute(
         f"""CREATE OR REPLACE TABLE r AS SELECT r.* EXCLUDE (deleted) FROM r
@@ -179,6 +190,16 @@ def _fold_vertices(
         WHERE r.deleted IS NULL AND (d.t IS NULL OR r.seq > d.t)"""
     )
     deleted = staged - _count(con, "r")
+    con.execute(
+        f"CREATE OR REPLACE TABLE removed AS SELECT d.key, d.doc FROM {deletes} d "
+        "ANTI JOIN r ON r.key = d.key"
+    )
+    removed = _count(con, "removed")
+    gone = removed_path(root, slot)
+    if removed:
+        _copy(con, "SELECT key, doc FROM removed ORDER BY key", gone)
+    else:
+        gone.unlink(missing_ok=True)
     _fold_table(con, ["doc"], run.union, extra=[])
     dense = (
         f", row_number() OVER (ORDER BY key) - 1 + {dense_offset} AS dense"
@@ -203,6 +224,7 @@ def _fold_vertices(
         folded=folded,
         rejected=_staged_rejects(con, root, slot),
         deleted=deleted,
+        removed=removed,
         dense=(dense_offset, dense_offset + folded)
         if dense_offset is not None
         else None,

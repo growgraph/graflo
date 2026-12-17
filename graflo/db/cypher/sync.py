@@ -6,7 +6,8 @@ unset), delete their children with every edge of theirs, delete the edges they
 own, create their children, create their edges, store their hashes.
 A backend runs them in one transaction, or, without one, in one batch with the
 hash last, so that an owner whose batch failed half-way keeps no hash and is
-rewritten by the next sync.
+rewritten by the next sync. :func:`delete_statements` does the same for owners
+a tombstone deleted.
 """
 
 from __future__ import annotations
@@ -16,7 +17,13 @@ from typing import Any
 
 from graflo.db.cypher.bulk import create_relationships_query
 from graflo.db.cypher.escape import cypher_map_key, cypher_name
-from graflo.db.sync import SyncChildType, SyncEdgeType, SyncOwnerChunk
+from graflo.db.sync import (
+    SyncChildType,
+    SyncDeleteChunk,
+    SyncEdgeType,
+    SyncOwnerChunk,
+    SyncOwnerType,
+)
 
 #: A statement and its parameters.
 Statement = tuple[str, dict[str, Any]]
@@ -60,6 +67,23 @@ def set_hash_query(label: str, match_keys: Sequence[str], hash_field: str) -> st
     return (
         f"UNWIND $rows AS row MATCH (n:{cypher_name(label)} "
         f"{_match(match_keys, 'row.key')}) SET n.{cypher_name(hash_field)} = row.h"
+    )
+
+
+def strip_nodes_query(label: str, match_keys: Sequence[str]) -> str:
+    """Replace every property of each row's node by the row; absent nodes stay absent."""
+    return (
+        f"UNWIND $rows AS row MATCH (n:{cypher_name(label)} {_match(match_keys, 'row')}) "
+        "SET n = row"
+    )
+
+
+def delete_untouched_query(label: str, match_keys: Sequence[str]) -> str:
+    """Delete each row's node unless an edge still touches it."""
+    return (
+        f"UNWIND $rows AS row MATCH (n:{cypher_name(label)} {_match(match_keys, 'row')}) "
+        "OPTIONAL MATCH (n)-[r]-() WITH n, count(r) AS touching "
+        "WHERE touching = 0 DELETE n"
     )
 
 
@@ -137,13 +161,7 @@ def owner_statements(chunk: SyncOwnerChunk, changed: Sequence[int]) -> list[Stat
         )
     ]
     key_rows = [{k: o.doc[k] for k in keys} for o in owners]
-    for child in chunk.child_types:
-        statements.append(
-            (
-                delete_children_query(child, chunk.edge_types[child.via], keys),
-                {"rows": key_rows},
-            )
-        )
+    statements += _delete_children(chunk, key_rows)
     for index, child in enumerate(chunk.child_types):
         docs = [doc for o in owners for doc in o.children[index]]
         if docs:
@@ -154,13 +172,7 @@ def owner_statements(chunk: SyncOwnerChunk, changed: Sequence[int]) -> list[Stat
                 )
             )
     for index, edge in enumerate(chunk.edge_types):
-        if not edge.with_children:
-            rows: list[Any] = (
-                [o.doc[keys[0]] for o in owners]
-                if edge.side == "property"
-                else key_rows
-            )
-            statements.append((delete_owned_query(edge, keys), {"rows": rows}))
+        statements += _delete_owned(chunk, edge, key_rows)
         created = [list(row) for o in owners for row in o.edges[index]]
         if created:
             statements.append(
@@ -187,3 +199,49 @@ def owner_statements(chunk: SyncOwnerChunk, changed: Sequence[int]) -> list[Stat
         )
     )
     return statements
+
+
+def delete_statements(chunk: SyncDeleteChunk) -> list[Statement]:
+    """The statements that delete the owners of *chunk* and what they own.
+
+    Children and owned edges go first; then each owner keeps only its key and
+    the hash of a key-only owner, and those no edge touches any more are
+    deleted.
+    """
+    if not chunk.owners:
+        return []
+    keys = chunk.match_keys
+    rows = [{k: owner[k] for k in keys} for owner in chunk.owners]
+    statements = _delete_children(chunk, rows)
+    for edge in chunk.edge_types:
+        statements += _delete_owned(chunk, edge, rows)
+    statements.append(
+        (strip_nodes_query(chunk.class_name, keys), {"rows": chunk.owners})
+    )
+    statements.append((delete_untouched_query(chunk.class_name, keys), {"rows": rows}))
+    return statements
+
+
+def _delete_children(
+    chunk: SyncOwnerType, key_rows: list[dict[str, Any]]
+) -> list[Statement]:
+    return [
+        (
+            delete_children_query(child, chunk.edge_types[child.via], chunk.match_keys),
+            {"rows": key_rows},
+        )
+        for child in chunk.child_types
+    ]
+
+
+def _delete_owned(
+    chunk: SyncOwnerType, edge: SyncEdgeType, key_rows: list[dict[str, Any]]
+) -> list[Statement]:
+    """Delete the *edge* relationships of the owners; edges through a child went with it."""
+    if edge.with_children:
+        return []
+    keys = chunk.match_keys
+    rows: list[Any] = (
+        [row[keys[0]] for row in key_rows] if edge.side == "property" else key_rows
+    )
+    return [(delete_owned_query(edge, keys), {"rows": rows})]

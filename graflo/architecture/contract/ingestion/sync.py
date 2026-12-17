@@ -3,7 +3,8 @@
 A resource that declares ``sync`` **owns** one vertex type, a set of edges and,
 optionally, child vertex types. In sync mode, re-ingesting one of its records
 replaces that record's vertex properties, deletes and recreates its children,
-and deletes and recreates the edges it owns. A child belongs to the owner its
+and deletes and recreates the edges it owns. A record whose ``deleted`` field is
+true is a tombstone: its vertex, children and owned edges are deleted. A child belongs to the owner its
 ``via`` edge links it to. Each owned edge belongs to one owner record, its
 **owner key**: the source endpoint when the resource owns the source type, else
 the target endpoint when it owns the target type, else the child endpoint (the
@@ -95,6 +96,14 @@ class ResourceSync(ConfigBaseModel):
             "children are deleted, with their edges, and created again."
         ),
     )
+    deleted: str | None = PydanticField(
+        default=None,
+        description=(
+            "Record field marking a tombstone: a record where it is true deletes "
+            "the owned vertex it yields, its children and its owned edges, and "
+            "writes nothing else."
+        ),
+    )
 
     @property
     def children(self) -> set[str]:
@@ -181,6 +190,18 @@ def sync_errors(
                 f"{name}: owns {sync.owns!r}, already owned by {owners[sync.owns]!r}"
             )
         owners.setdefault(sync.owns, name)
+        if sync.deleted is not None and sync.owns in vertices:
+            config = core_schema.vertex_config
+            if (
+                config.is_hash_identity(sync.owns)
+                or config.is_blank(sync.owns)
+                or config.is_assigned(sync.owns)
+            ):
+                # A tombstone carries no content to mint the identity from.
+                errors.append(
+                    f"{name}: deleted needs {sync.owns!r} keyed by properties a "
+                    "record carries; its identity is minted"
+                )
         for entry in sync.edges:
             edge_id = entry.edge_id
             if edge_id in edge_owners:

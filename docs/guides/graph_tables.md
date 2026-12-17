@@ -38,7 +38,8 @@ GraphEngine().define_and_ingest(
 ```
 
 Defining the schema writes an empty version; each ingestion after it writes
-one version on the head, the latest version. Both modes write the same version:
+one version on the head, the latest version. Upsert and bulk write the same
+version:
 
 - **Upsert** (the default) stages each batch as it is cast. Reads made during
   the run, such as lookups of stored vertices, see the head with the run's own
@@ -48,6 +49,9 @@ one version on the head, the latest version. Both modes write the same version:
 - **Bulk** (`--bulk --staging-dir DIR`, `mode="bulk"`) casts first and folds
   once, for a large input. Giving the same staging directory again resumes a
   stopped run, which writes the same version.
+- **Sync** (`--sync --staging-dir DIR`, `mode="sync"`) replaces, in one version,
+  what changed owner records wrote and deletes what tombstones name; see
+  [record sync](record_sync.md).
 
 The version is written when the run ends; a run that fails writes none. A run
 that does not end, such as one reading a Kafka topic, also writes a version
@@ -57,6 +61,22 @@ every N batches or T seconds: `--commit-every-batches N` and
 Deletes (`GraphEngine.delete_vertices`, `delete_edges`, `delete_scoped`) are
 runs too: the next version lacks what they removed, and a deleted vertex's
 edges go with it.
+
+To make several writes one version, hold a run around them. Every write inside
+the block joins it, from any connection to the store: container writes,
+statements, `resolve`, `reconcile`. Each read sees the writes made before it.
+The block commits one version, and an exception drops it:
+
+```python
+from graflo.db.manager import write_run
+
+with write_run(store, schema):
+    await write_container(schema, statements, store)
+    await reconcile(schema, store)
+```
+
+Define the schema before the run: defining it commits a version of its own,
+which an open run refuses.
 
 ## What is in a version?
 
@@ -207,6 +227,33 @@ GraphEngine().tables("/data/graph").apply(neo4j_config)
 
 To keep a database in step with a store, ingest into the store, then apply
 the new version.
+
+## How do I bring several databases up to the same version?
+
+```bash
+uv run graflo tables apply /data/graph --target-path neo4j.yaml --target-path falkordb.yaml
+```
+
+Each database is brought from the version the store records it holding to
+the one you name, resolved once, so all end at the same version. A database
+whose apply fails keeps the version it held and is reported; the others go on,
+and the command exits with an error. Running the command again catches it up.
+`--from` and `--assume-holds` name what one database holds, so they take one
+`--target-path`.
+
+From Python, `apply_all` returns one result per database, with its diff.
+If any failed, it raises `TargetsNotApplied` once every database was tried: an
+`ExceptionGroup` of the failures, each noted with its database, whose
+`results` hold every database's diff or error:
+
+```python
+from graflo.hq.tables.api import TargetsNotApplied
+
+try:
+    results = GraphEngine().tables("/data/graph").apply_all([neo4j_config, falkordb_config])
+except TargetsNotApplied as exc:
+    failed = [r.target for r in exc.results if r.error is not None]
+```
 
 ## How do I see what changed between two versions?
 

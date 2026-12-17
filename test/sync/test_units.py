@@ -277,3 +277,30 @@ def test_the_live_scenario_holds_on_the_in_memory_graph(
         return Neo4jConfig(uri="bolt://live:7687")
 
     assert_update_equals_rebuild(fresh, tmp_path, MemoryGraph, monkeypatch)
+
+
+@pytest.mark.parametrize(
+    "minted",
+    [
+        {"blank": True, "identity": []},
+        {"assigned": True, "identity": []},
+        {"hash_identity_properties": ["name"], "identity": []},
+    ],
+)
+def test_a_tombstone_field_on_a_type_with_a_minted_identity_is_refused(minted) -> None:
+    config = copy.deepcopy(MANIFEST)
+    author = config["schema"]["core_schema"]["vertex_config"]["vertices"][2]
+    author["properties"] = [
+        {"name": "aid", "type": "STRING"},
+        {"name": "name", "type": "STRING"},
+    ]
+    author.update(minted)
+    config["ingestion_model"]["resources"][1]["sync"]["deleted"] = "gone"
+    with pytest.raises(ValueError, match="deleted needs 'Author' keyed by properties"):
+        GraphManifest.from_config(config).finish_init()
+
+
+def test_a_tombstone_field_on_a_type_keyed_by_its_properties_is_accepted() -> None:
+    config = copy.deepcopy(MANIFEST)
+    config["ingestion_model"]["resources"][1]["sync"]["deleted"] = "gone"
+    assert _refusals(_manifest(config)) == []

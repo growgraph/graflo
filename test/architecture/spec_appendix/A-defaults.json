@@ -702,6 +702,7 @@
       "resource": "required"
     },
     "ResourceSync": {
+      "deleted": null,
       "edges": [],
       "owns": "required",
       "vertices": []

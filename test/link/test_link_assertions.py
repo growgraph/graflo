@@ -15,9 +15,10 @@ from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.schema.document import Schema
 from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.db.graph_tables.connection import GraphTablesConnection
-from graflo.db.manager import ConnectionManager
+from graflo.db.manager import ConnectionManager, write_run
 from graflo.filter.onto import ComparisonOperator, FilterExpression
-from graflo.hq.container_write import write_container
+from graflo.hq.container_write import define_schema, write_container
+from graflo.hq.tables.store import TablesStore
 from graflo.link import reconcile as reconcile_module
 from graflo.link.assertions import (
     graph_time,
@@ -26,7 +27,13 @@ from graflo.link.assertions import (
     statement_container,
 )
 from graflo.link.reconcile import reconcile
-from graflo.link.statements import Basis, Statement, entity_key
+from graflo.link.statements import (
+    Basis,
+    Statement,
+    entity_key,
+    resolve,
+    slot_rules,
+)
 
 UNIT = entity_key({"serial": "U-1"}, ["serial"])
 
@@ -526,3 +533,79 @@ def test_a_schema_without_statements_reads_and_reconciles_nothing(tmp_path) -> N
     with ConnectionManager(connection_config=conf) as conn:
         assert read_statements(conn, plain).statements == []
     assert asyncio.run(reconcile(plain, conf)).statements == 0
+
+
+def _define(conf: GraphTablesConfig, schema: Schema) -> None:
+    """The store as a source run finds it: its schema defined in a version of its own."""
+    define_schema(schema.model_copy(deep=True), conf, recreate=False)
+
+
+def _versions(conf: GraphTablesConfig) -> list[str]:
+    try:
+        return TablesStore(conf.root).open(create=False).versions()
+    except FileNotFoundError:
+        return []
+
+
+def _runs_targets(conn: Any) -> list[str]:
+    return sorted(
+        row[1]["rid"] for row in conn.fetch_all_edges("Unit", "Release", "runs")
+    )
+
+
+def test_statements_resolve_and_reconcile_in_one_run_commit_one_version(
+    tmp_path,
+) -> None:
+    conf = GraphTablesConfig(root=tmp_path)
+    schema = _schema()
+    _define(conf, schema)
+    defined = _versions(conf)
+    with write_run(conf, schema) as conn:
+        # The entities, the records, a stored runs edge to 3.1, and the statements.
+        _write(conf, schema, ["R-3.1"])
+        assert _runs_targets(conn) == ["R-3.1"]
+
+        # Resolve reads the run's own statements and records: 3.1 is withdrawn,
+        # 3.2 is still planned at the newest record's time, so 3.0 holds.
+        found = read_statements(conn, schema)
+        assert {s.id for s in found.statements} == {s.id for s in STATEMENTS}
+        when = graph_time(conn, schema)
+        result = resolve(
+            [s for s in found.statements if s.kind == "relation"],
+            slot_rules(schema),
+            as_of=when,
+        )
+        assert [f.value for f in result.current if f.slot == "runs"] == [
+            _release("R-3.0")
+        ]
+
+        report = asyncio.run(reconcile(schema, conf))
+        assert (report.removed, report.written) == ({"runs": 1}, {"runs": 1})
+        assert _runs_targets(conn) == ["R-3.0"]
+        assert _versions(conf) == defined
+
+    versions = _versions(conf)
+    assert versions[:-1] == defined and len(versions) == len(defined) + 1
+    with ConnectionManager(connection_config=conf) as conn:
+        assert _runs_targets(conn) == ["R-3.0"]
+        assert len(read_statements(conn, schema).statements) == len(STATEMENTS)
+    # Reconciling the committed version again changes nothing.
+    again = asyncio.run(reconcile(schema, conf))
+    assert (again.removed, again.written) == ({}, {})
+
+
+def test_a_run_that_fails_after_reconcile_leaves_no_version(tmp_path) -> None:
+    conf = GraphTablesConfig(root=tmp_path)
+    schema = _schema()
+    _define(conf, schema)
+    defined = _versions(conf)
+    with (
+        pytest.raises(RuntimeError, match="after reconcile"),
+        write_run(conf, schema),
+    ):
+        _write(conf, schema, ["R-3.1"])
+        asyncio.run(reconcile(schema, conf))
+        raise RuntimeError("after reconcile")
+    assert _versions(conf) == defined
+    with ConnectionManager(connection_config=conf) as conn:
+        assert _runs_targets(conn) == []

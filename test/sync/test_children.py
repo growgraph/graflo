@@ -13,11 +13,20 @@ from graflo.data_source.registry import DataSourceRegistry
 from graflo.db.cypher.sync import (
     delete_children_query,
     delete_owned_query,
+    delete_statements,
+    delete_untouched_query,
     owner_statements,
     replace_nodes_query,
+    strip_nodes_query,
 )
 from graflo.db.manager import ConnectionManager
-from graflo.db.sync import SyncChildType, SyncEdgeType, SyncOwner, SyncOwnerChunk
+from graflo.db.sync import (
+    SyncChildType,
+    SyncDeleteChunk,
+    SyncEdgeType,
+    SyncOwner,
+    SyncOwnerChunk,
+)
 from graflo.hq.graph_engine import GraphEngine
 from graflo.hq.ingestion_parameters import IngestionParams
 from graflo.hq.sync.group import SyncChildError
@@ -158,6 +167,39 @@ def test_a_rewrite_deletes_the_children_then_creates_them_and_their_edges() -> N
     for edge in chunk.edge_types:
         assert delete_owned_query(edge, ["rid"]) not in queries
     assert sum("CREATE (source)-[r:" in q for q in queries) == 2
+
+
+def test_a_delete_drops_the_children_then_keeps_or_deletes_the_owner() -> None:
+    chunk = _chunk()
+    owned = SyncEdgeType(
+        source_class="Record",
+        target_class="Entity",
+        relation_name="mentions",
+        match_keys_source=["rid"],
+        match_keys_target=["eid"],
+        side="source",
+    )
+    gone = SyncDeleteChunk(
+        chunk_id="deletes:Record:v:0",
+        class_name="Record",
+        match_keys=["rid"],
+        edge_types=[*chunk.edge_types, owned],
+        child_types=chunk.child_types,
+        owners=[{"rid": "r1", "h": "key-only"}],
+    )
+    statements = delete_statements(gone)
+
+    keys = {"rows": [{"rid": "r1"}]}
+    assert statements == [
+        (
+            delete_children_query(chunk.child_types[0], chunk.edge_types[0], ["rid"]),
+            keys,
+        ),
+        (delete_owned_query(owned, ["rid"]), keys),
+        (strip_nodes_query("Record", ["rid"]), {"rows": gone.owners}),
+        (delete_untouched_query("Record", ["rid"]), keys),
+    ]
+    assert delete_statements(gone.model_copy(update={"owners": []})) == []
 
 
 # -- the hash -------------------------------------------------------------------

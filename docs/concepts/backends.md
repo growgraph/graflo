@@ -149,7 +149,7 @@ cannot build. `no` means the target does not have the feature.
 | NebulaGraph | no | sampled | no | yes | no | no | no | yes | no |
 | PostgreSQL | yes | catalog | no | yes | no | yes | no | yes | no |
 | Grafeo | yes | sampled | no | yes | yes | yes | yes | yes | yes |
-| Graph tables | yes | catalog | no | yes | yes | yes | yes | yes | no |
+| Graph tables | yes | catalog | no | yes | yes | yes | yes | yes | yes |
 
 - **Read back whole:** the target can be the source of `export_graph` and
   `migrate_graph`. See
@@ -163,7 +163,8 @@ cannot build. `no` means the target does not have the feature.
 - **Read guard** and **Union merge:** see [aspects](schema/aspects.md).
 - **Bulk load:** loads an empty target without lookups. See
   [bulk load](../guides/bulk_load.md).
-- **Sync:** replaces what changed owner records wrote in a loaded target. See
+- **Sync:** replaces what changed owner records wrote in a loaded target, and
+  deletes what tombstoned ones wrote. See
   [record sync](../guides/record_sync.md).
 
 ## What the free editions allow

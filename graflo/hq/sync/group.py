@@ -4,7 +4,8 @@ Runs after the fold, on the staging directory. For each owned vertex type it
 writes ``owners/<slot>.jsonl.zst``: one row per folded owner vertex, in key
 order, with the owner's document, every edge it owns and every child vertex it
 owns. A child belongs to the owner its ``via`` edge links it to, and an edge
-owned through a child to that child's owner. The owner's sync hash is set on
+owned through a child to that child's owner. A child whose ``via`` edge a later
+delete of its owner dropped goes with that owner. The owner's sync hash is set on
 that document and on the folded vertex row, so a bulk load writes it and a sync
 run compares it.
 """
@@ -21,6 +22,7 @@ from pydantic import BaseModel
 from graflo.hq.bulk import _deps
 from graflo.hq.bulk.encode import dumps, encode, read_rows, write_rows
 from graflo.hq.bulk.fold import FOLDED, FoldCounts, RunCounts, folded_path
+from graflo.hq.bulk.stage import DELETES_SUFFIX, STAGE
 from graflo.hq.sync.hash import sync_hash
 
 OWNERS = "owners"
@@ -126,6 +128,7 @@ def _group(
     con = duckdb.connect()
     try:
         con.execute(f"SET temp_directory = {_lit(str(root / 'duckdb.tmp'))}")
+        _cut_off(con, root, vertex.slot, edges)
         _child_owners(con, root, counts, edges, children)
         parts = []
         for run in edges:
@@ -179,6 +182,45 @@ def _group(
         con.close()
 
 
+def _cut_off(con: Any, root: Path, owner_slot: str, edges: list[RunCounts]) -> None:
+    """Table ``cut`` (``type``, ``ckey``): children linked to an owner a later delete removed."""
+    deletes = sorted((root / STAGE / owner_slot).glob(f"*{DELETES_SUFFIX}"))
+    parts = []
+    if deletes:
+        con.execute(
+            f"""CREATE OR REPLACE TABLE gone AS SELECT key, max(seq) AS t
+                FROM read_json({_files(deletes)}, format = 'newline_delimited',
+                    compression = 'zstd',
+                    columns = {{'seq': 'BIGINT[]', 'key': 'VARCHAR'}})
+                GROUP BY key"""
+        )
+    for run in edges if deletes else []:
+        if run.type.via is None:
+            continue
+        staged = [
+            p
+            for p in sorted((root / STAGE / run.slot).glob("*.jsonl.zst"))
+            if not p.name.endswith(DELETES_SUFFIX)
+        ]
+        if not staged:
+            continue
+        source, target, _ = run.type.edge_id or (None, None, None)
+        child, column = (
+            (source, "skey") if run.type.via == "source" else (target, "tkey")
+        )
+        parts.append(
+            f"""SELECT DISTINCT {_lit(str(child))} AS type, e.{column} AS ckey
+                FROM read_json({_files(staged)}, format = 'newline_delimited',
+                    compression = 'zstd', columns = {{'seq': 'BIGINT[]',
+                    'okey': 'VARCHAR', '{column}': 'VARCHAR'}}) e
+                JOIN gone g ON g.key = e.okey AND e.seq < g.t"""
+        )
+    if parts:
+        con.execute("CREATE OR REPLACE TABLE cut AS " + " UNION ALL ".join(parts))
+    else:
+        con.execute("CREATE OR REPLACE TABLE cut (type VARCHAR, ckey VARCHAR)")
+
+
 def _child_owners(
     con: Any,
     root: Path,
@@ -230,6 +272,7 @@ def _child_owners(
             for (key,) in con.execute(
                 f"""SELECT v.key FROM {_vertices(folded_path(root, run.slot))} v
                     ANTI JOIN kids k ON k.type = {_lit(child)} AND k.ckey = v.key
+                    ANTI JOIN cut c ON c.type = {_lit(child)} AND c.ckey = v.key
                     ORDER BY v.key LIMIT 5"""
             ).fetchall()
         ]

@@ -85,6 +85,7 @@ from graflo.db.cypher.scan import (
 )
 from graflo.db.cypher.sync import (
     changed_owners,
+    delete_statements,
     ensure_nodes_query,
     hash_rows,
     owner_statements,
@@ -98,7 +99,12 @@ from graflo.db.graph_introspection import (
     strip_internal_properties,
 )
 from graflo.db.property_type_support import assert_schema_supported
-from graflo.db.sync import SyncEdgeType, SyncOwnerChunk, SyncWritten
+from graflo.db.sync import (
+    SyncDeleteChunk,
+    SyncEdgeType,
+    SyncOwnerChunk,
+    SyncWritten,
+)
 from graflo.db.util import serialize_value
 from graflo.filter.onto import (
     BoundParams,
@@ -947,7 +953,7 @@ class FalkordbConnection(Connection):
 
     # -- record sync ---------------------------------------------------------------
 
-    def sync_begin(self, schema: Schema, edge_types: list[SyncEdgeType]) -> None:
+    def sync_begin(self, schema: Schema, edge_types: list[SyncEdgeType]) -> BulkPlan:
         """Index every vertex identity, and each edge's owner property."""
         assert_schema_supported(self.flavor, schema)
         self._select_graph(self._resolve_graph_name(schema))
@@ -959,6 +965,7 @@ class FalkordbConnection(Connection):
                     Index(properties=[edge.owner_property]),
                     is_vertex_index=False,
                 )
+        return BulkPlan()
 
     def sync_ensure_vertices(self, schema: Schema, chunk: BulkVertexChunk) -> None:
         """``MERGE`` each vertex on its key; only a created one takes the row."""
@@ -990,6 +997,12 @@ class FalkordbConnection(Connection):
         return SyncWritten(
             written=len(changed), skipped=len(chunk.owners) - len(changed)
         )
+
+    def sync_delete_owners(self, schema: Schema, chunk: SyncDeleteChunk) -> None:
+        """Delete the owners and what they own in one ``MULTI``/``EXEC``."""
+        statements = delete_statements(chunk)
+        if statements:
+            self._run_atomically(statements)
 
     def _run_atomically(self, statements: list[tuple[str, dict[str, Any]]]) -> None:
         """Send *statements* in one ``MULTI``/``EXEC``; raise the first that failed."""

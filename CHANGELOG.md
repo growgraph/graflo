@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Record sync: a sync block's `deleted` names the field marking a tombstone; a tombstone deletes its
+  owner's children and owned edges, then the owner, unless another record's edge still touches it.
+- Record sync runs on graph tables: a sync run rewrites changed owners and commits one version.
+- `GraphTables.apply_all(targets)` and repeated `graflo tables apply --target-path`: bring several
+  databases to one version, each from its own; a failed one keeps its version, and `TargetsNotApplied`
+  (an `ExceptionGroup`) is raised after every database was tried.
+
+### Changed
+
+- Sync writer protocol: `sync_begin` returns a `BulkPlan`, and `sync_delete_owners` deletes tombstoned
+  owners after every rewrite. `DocumentCaster.cast_batch_by_key` also returns the tombstones' owners.
+
 ## [2.1.1] - 2026-12-16
 
 ### Fixed

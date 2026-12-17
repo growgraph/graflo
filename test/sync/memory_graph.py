@@ -3,8 +3,10 @@
 It applies the semantics the Cypher writers give their statements: a node is
 its label and key, ``SET n = row`` drops nulls, an edge is created between
 existing endpoints, and an owner chunk rewrites only the owners whose stored
-hash differs, deleting their children with every edge of theirs. Registered in place of a backend, it lets a whole bulk or sync
-run be checked without a database.
+hash differs, deleting their children with every edge of theirs; a deleted
+owner loses its children, owned edges and properties, and goes unless an edge
+still touches it. Registered in place of a backend, it lets a whole bulk or
+sync run be checked without a database.
 """
 
 from __future__ import annotations
@@ -15,7 +17,14 @@ from typing import Any, ClassVar
 from graflo.connections.bulk import BulkConfig
 from graflo.db.bulk import BulkCounts, BulkEdgeChunk, BulkPlan, BulkVertexChunk
 from graflo.db.cypher.sync import changed_owners
-from graflo.db.sync import SyncChildType, SyncEdgeType, SyncOwnerChunk, SyncWritten
+from graflo.db.sync import (
+    SyncChildType,
+    SyncDeleteChunk,
+    SyncEdgeType,
+    SyncOwnerChunk,
+    SyncOwnerType,
+    SyncWritten,
+)
 
 Node = tuple[str, tuple]
 
@@ -148,8 +157,8 @@ class MemoryGraph:
 
     # -- sync -----------------------------------------------------------------
 
-    def sync_begin(self, schema, edge_types: list[SyncEdgeType]) -> None:
-        pass
+    def sync_begin(self, schema, edge_types: list[SyncEdgeType]) -> BulkPlan:
+        return BulkPlan()
 
     def sync_ensure_vertices(self, schema, chunk: BulkVertexChunk) -> None:
         for row in chunk.rows:
@@ -195,6 +204,26 @@ class MemoryGraph:
             written=len(changed), skipped=len(chunk.owners) - len(changed)
         )
 
+    def sync_delete_owners(self, schema, chunk: SyncDeleteChunk) -> None:
+        nodes = self.state["nodes"]
+        for key in chunk.owners:
+            node = self._node(chunk.class_name, chunk.match_keys, key)
+            for child in chunk.child_types:
+                self._detach_delete(_children(self.state, chunk, child, node))
+            for edge in chunk.edge_types:
+                if not edge.with_children:
+                    self.state["edges"] = [
+                        e
+                        for e in self.state["edges"]
+                        if not _owned_by(e, edge, node, key, chunk)
+                    ]
+            if node not in nodes:
+                continue
+            if any(node in (e["s"], e["t"]) for e in self.state["edges"]):
+                nodes[node] = _props(key)
+            else:
+                del nodes[node]
+
     def _detach_delete(self, gone: set[Node]) -> None:
         for node in gone:
             self.state["nodes"].pop(node, None)
@@ -204,7 +233,7 @@ class MemoryGraph:
 
 
 def _children(
-    state: dict[str, Any], chunk: SyncOwnerChunk, child: SyncChildType, node: Node
+    state: dict[str, Any], chunk: SyncOwnerType, child: SyncChildType, node: Node
 ) -> set[Node]:
     """The *child* nodes linked to the owner *node* by the child type's via edge."""
     via = chunk.edge_types[child.via]
@@ -223,7 +252,7 @@ def _owned_by(
     edge: SyncEdgeType,
     node: Node,
     doc: dict[str, Any],
-    chunk: SyncOwnerChunk,
+    chunk: SyncOwnerType,
 ) -> bool:
     if e["rel"] != edge.relation_name or (e["s"][0], e["t"][0]) != (
         edge.source_class,
