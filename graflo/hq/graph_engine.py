@@ -589,6 +589,7 @@ class GraphEngine:
             schema=manifest.require_schema(),
             ingestion_model=manifest.require_ingestion_model(),
             ingestion_params=ingestion_params,
+            maintained=manifest.maintained,
         )
         caster.validate_run(
             target_db_config, manifest.bindings or Bindings(), ingestion_params

@@ -178,6 +178,10 @@ LIST_ORDER: dict[tuple[str, str], ListOrder] = {
     ("ResourceSync", "edges"): SORTED,
     # Owned child types: a set, each named by its type.
     ("ResourceSync", "vertices"): SORTED,
+    # Aggregate declarations: sets, each element named by its type or edge id.
+    ("ResourceAggregate", "defines"): SORTED,
+    ("ResourceAggregate", "edges"): SORTED,
+    ("AggregateRoot", "properties"): SORTED,
     # Vertex properties copied onto an edge under their own names: a set.
     ("Weight", "properties"): SORTED,
     # A transform's argument binding: these name the doc fields fed to a

@@ -182,3 +182,71 @@ def test_vertices_and_edges_are_read_by_address(tmp_path: Path) -> None:
         s["pid"] for s, _, _ in view.edge_records(EDGE, targets=[typed_key(["c2"])])
     )
     assert into_c2 == ["p1", "p3"]
+
+
+def test_edges_are_read_by_a_composite_or_timestamp_address(tmp_path: Path) -> None:
+    import datetime as dt
+
+    from graflo.architecture.schema.document import Schema
+
+    schema = Schema.model_validate(
+        {
+            "metadata": {"name": "visits", "version": "1.0.0"},
+            "core_schema": {
+                "vertex_config": {
+                    "vertices": [
+                        {
+                            "name": "Visit",
+                            "properties": [
+                                {"name": "site", "type": "STRING"},
+                                {"name": "at", "type": "DATETIME"},
+                            ],
+                            "identity": ["site", "at"],
+                        },
+                        {
+                            "name": "Room",
+                            "properties": [{"name": "rid", "type": "INT"}],
+                            "identity": ["rid"],
+                        },
+                    ]
+                },
+                "edge_config": {
+                    "edges": [{"source": "Visit", "target": "Room", "relation": "IN"}]
+                },
+            },
+        }
+    )
+    t1 = dt.datetime(2026, 12, 1, 9, tzinfo=dt.UTC)
+    t2 = dt.datetime(2026, 12, 1, 10, tzinfo=dt.UTC)
+    visits = [{"site": "a", "at": t1}, {"site": "a", "at": t2}, {"site": "b", "at": t1}]
+    edge = ("Visit", "Room", "IN")
+    store = TablesStore(tmp_path / "store")
+    with VersionWriter(store, schema, rebuild=True) as writer:
+        writer.stage(
+            GraphContainer(
+                vertices={"Visit": visits, "Room": [{"rid": 1}, {"rid": 2}]},
+                edges={
+                    edge: [
+                        ({"site": "a", "at": t1}, {"rid": 1}, {}),
+                        ({"site": "a", "at": t2}, {"rid": 2}, {}),
+                        ({"site": "b", "at": t1}, {"rid": 2}, {}),
+                    ]
+                },
+            )
+        )
+        version = writer.commit()
+    view = VersionView(store, version.id, store.version_schema(version.id).pinned())
+
+    def rooms(*sources: tuple[str, dt.datetime | None]) -> list[int]:
+        keys = [typed_key([site, at]) for site, at in sources]
+        return sorted(t["rid"] for _, t, _ in view.edge_records(edge, sources=keys))
+
+    assert rooms(("a", t1)) == [1]
+    assert rooms(("a", t2), ("b", t1)) == [2, 2]
+    assert rooms(("b", t2)) == []
+    # A key with an absent member is matched by the edge's key, and matches none here.
+    assert rooms(("a", None)) == []
+    into_2 = sorted(
+        s["site"] for s, _, _ in view.edge_records(edge, targets=[typed_key([2])])
+    )
+    assert into_2 == ["a", "b"]

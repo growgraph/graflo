@@ -179,3 +179,34 @@ def test_rows_the_write_does_not_carry_are_refused_not_dropped(tmp_path, part):
     with pytest.raises(ValueError, match=f"holds {part} rows"):
         asyncio.run(write_container(_schema(), container, conf))
     assert not any(tmp_path.iterdir())
+
+
+def test_a_container_written_inside_a_run_on_an_empty_store_defines_its_schema_there(
+    tmp_path,
+):
+    from graflo.db.manager import write_run
+    from graflo.hq.tables.store import TablesStore
+
+    conf = GraphTablesConfig(root=tmp_path)
+    with write_run(conf, _schema()):
+        report = asyncio.run(write_container(_schema(), _container(), conf))
+
+    assert report.schema_defined
+    store = TablesStore(tmp_path).open()
+    assert len(store.versions()) == 1
+    with ConnectionManager(connection_config=conf) as conn:
+        assert {d["serial"] for d in conn.fetch_all_docs("Machine")} == {"S-7", "S-9"}
+
+
+def test_recreating_the_schema_inside_a_run_on_a_version_is_refused(tmp_path):
+    from graflo.db.manager import write_run
+
+    conf = GraphTablesConfig(root=tmp_path)
+    asyncio.run(write_container(_schema(), _container(), conf))
+    with (
+        pytest.raises(ValueError, match="before begin_run or after end_run"),
+        write_run(conf, _schema()),
+    ):
+        asyncio.run(
+            write_container(_schema(), _container(), conf, recreate_schema=True)
+        )

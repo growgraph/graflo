@@ -45,7 +45,8 @@ from graflo.architecture.schema.database_features import (
     DatabaseProfile,
     EdgePhysicalSpec,
 )
-from graflo.architecture.schema.edge import Edge, EdgeRef, SuperProperty
+from graflo.architecture.schema.edge import Edge, SuperProperty
+from graflo.architecture.schema.edge_ref import EdgeRef
 from graflo.architecture.schema.vertex import Property, SuperClass, Vertex
 
 from .canonicalize import canonical_payload

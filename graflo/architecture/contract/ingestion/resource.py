@@ -17,6 +17,7 @@ from pydantic import (
 )
 
 from graflo.architecture.base import ConfigBaseModel, dumps_normal_form
+from graflo.architecture.contract.ingestion.aggregate import ResourceAggregate
 from graflo.architecture.contract.ingestion.steps.models import (
     ActorConfig,
     DescendActorConfig,
@@ -456,6 +457,14 @@ class ResourceConfig(ConfigBaseModel):
         description=(
             "Record sync ownership: the vertex type and the edges this resource's "
             "records replace when re-ingested in sync mode."
+        ),
+    )
+    aggregate: ResourceAggregate | None = PydanticField(
+        default=None,
+        description=(
+            "On a maintained manifest: the root types the resource's records "
+            "define, its property groups, member edges, tombstone field and "
+            "version field."
         ),
     )
 

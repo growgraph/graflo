@@ -165,13 +165,15 @@ class GraphTablesConnection(Connection):
         *,
         rebuild: bool = False,
         scope: RunScope | None = None,
+        resume_in: Path | None = None,
     ) -> None:
         _runs().begin(
             self.store,
             schema,
             rebuild=rebuild,
             scope=scope,
-            staging_dir=self.config.staging_dir,
+            staging_dir=resume_in or self.config.staging_dir,
+            resumable=resume_in is not None,
             bulk=self.config.bulk,
             lease_seconds=self.config.lease_seconds,
         )
@@ -292,7 +294,11 @@ class GraphTablesConnection(Connection):
         recreate: bool,
         create_namespace: bool = True,
     ) -> None:
-        """Commit an empty version under *schema*; refused over a version unless *recreate*."""
+        """Commit an empty version under *schema*; refused over a version unless *recreate*.
+
+        Inside an explicit run whose version has no parent (an empty store,
+        or a rebuild), the schema is the run's and joins its version.
+        """
         self.report_edge_direction_support(schema)
         if self._exists() and self.store.latest() is not None and not recreate:
             raise SchemaExistsError(
@@ -302,6 +308,8 @@ class GraphTablesConnection(Connection):
             raise NamespaceNotFoundError(
                 f"graph-tables store {self.store.root} does not exist"
             )
+        if _runs().define_in_run(self._key, schema):
+            return
         self._commit_empty(schema)
 
     def init_db(
@@ -484,12 +492,21 @@ class GraphTablesConnection(Connection):
     # -- record sync: rewrites staged in the run, committed with it -----------
 
     def sync_begin(self, schema: Schema, edge_types: list[SyncEdgeType]) -> BulkPlan:
-        """Nothing to index. A run does not outlive its process, so a resumed sync
-        writes every chunk again; one chunk at a time, as each reads the run."""
-        return BulkPlan(max_parallel=1, restart=True)
+        """Nothing to index; one chunk at a time, as each reads the run.
+
+        A run resumed from its staging directory still holds every chunk it
+        staged, so a resumed sync writes only the rest. Any other run starts
+        empty, and a resumed sync writes every chunk again.
+        """
+        run = self._run()
+        return BulkPlan(max_parallel=1, restart=not (run.resumable and run.resumed))
 
     def sync_ensure_vertices(self, schema: Schema, chunk: BulkVertexChunk) -> None:
         run = self._run()
+        with run.group():
+            self._ensure(run, chunk)
+
+    def _ensure(self, run: Any, chunk: BulkVertexChunk) -> None:
         rows = {
             address: row
             for row in chunk.rows
@@ -505,6 +522,10 @@ class GraphTablesConnection(Connection):
 
     def sync_write_owners(self, schema: Schema, chunk: SyncOwnerChunk) -> SyncWritten:
         run = self._run()
+        with run.group():
+            return self._write_owners(run, chunk)
+
+    def _write_owners(self, run: Any, chunk: SyncOwnerChunk) -> SyncWritten:
         addresses = [_address(o.doc, chunk.match_keys) for o in chunk.owners]
         held = {
             _address(doc, chunk.match_keys): doc.get(chunk.hash_field)
@@ -544,6 +565,10 @@ class GraphTablesConnection(Connection):
         if not chunk.owners:
             return
         run = self._run()
+        with run.group():
+            self._delete_owners(run, chunk)
+
+    def _delete_owners(self, run: Any, chunk: SyncDeleteChunk) -> None:
         self._delete_owned(run, chunk, chunk.owners)
         run.stage(
             GraphContainer(
@@ -582,6 +607,8 @@ class GraphTablesConnection(Connection):
 
         A child goes with its edges, so edges owned through a child go with it.
         """
+        from graflo.hq.tables.read import sql_ident
+
         keys = chunk.match_keys
         addresses = {a for o in owners if (a := _address(o, keys)) is not None}
         view = run.view()
@@ -601,11 +628,20 @@ class GraphTablesConnection(Connection):
                 continue
             if edge.side == "property":
                 assert edge.owner_property is not None
-                doomed = [
-                    r
-                    for r in view.edge_records(_edge_id(edge))
-                    if r[2].get(edge.owner_property) in values
-                ]
+                wanted = sorted(v for v in values if v is not None)
+                doomed = (
+                    list(
+                        view.edge_records(
+                            _edge_id(edge),
+                            where=(
+                                f"{sql_ident(edge.owner_property)} IN (SELECT unnest(?))",
+                                [wanted],
+                            ),
+                        )
+                    )
+                    if wanted
+                    else []
+                )
             else:
                 at = {"sources" if edge.side == "source" else "targets": addresses}
                 doomed = list(view.edge_records(_edge_id(edge), **at))

@@ -15,8 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `GraphTables.apply_all(targets)` and repeated `graflo tables apply --target-path`: bring several
   databases to one version, each from its own; a failed one keeps its version, and `TargetsNotApplied`
   (an `ExceptionGroup`) is raised after every database was tried.
+- Graph tables: a sync run keeps its version under its staging directory, so a stopped sync resumes
+  with the chunks it wrote instead of writing every chunk again.
+- Graph tables: a schema defined inside an open run on an empty store joins the run's version.
 
 ### Changed
+
+- Graph-tables stores are written in format `graflo-tables/2`, which adds aggregate tables; format 1
+  is still read, and a store is marked format 2 by its first change.
+- Graph tables: a stopped run resumed in another process waits for its own lease to expire, or for
+  `graflo tables unlock`.
+- Graph tables: edges are looked up by an endpoint through its typed key columns rather than the
+  JSON of `_key`, so a lookup by source reads only the row groups that hold it.
 
 - Sync writer protocol: `sync_begin` returns a `BulkPlan`, and `sync_delete_owners` deletes tombstoned
   owners after every rewrite. `DocumentCaster.cast_batch_by_key` also returns the tombstones' owners.

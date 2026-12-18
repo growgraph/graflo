@@ -75,8 +75,10 @@ with write_run(store, schema):
     await reconcile(schema, store)
 ```
 
-Define the schema before the run: defining it commits a version of its own,
-which an open run refuses.
+On an empty store, a schema defined inside the run (as `write_container`
+does) is the run's: it joins the run's version. On a store that holds a
+version, define, clear or recreate the schema before the run: a schema change
+in its middle is refused.
 
 ## What is in a version?
 
@@ -99,6 +101,7 @@ them, such as an index, does not.
     schema.yaml          # the schema the tables were written under, as authored
     vertices/Person/part-00000.parquet
     edges/Person__lives_in__City/part-00000.parquet
+    aggregates/Work/part-00000.parquet   # a maintained manifest's parts of each Work
 ```
 
 A version exists once a catalog entry lists it. Every change to the store's
@@ -114,9 +117,17 @@ tables' `key`, and its `key` adds the edge's own identity properties. Its column
 types are the version's only record of types: a field `schema.yaml` leaves
 untyped has its inferred type there.
 
+A maintained manifest's store also keeps an aggregate table per root type:
+for each writer of each root, the hash, version and zones of what it wrote,
+and its members and member edges. It is the store's own bookkeeping, outside
+the graph: diff, apply, load and export do not read it, so a database never
+receives it.
+
 A GraFlo reads a store whose files carry fields it does not know, as a later
-GraFlo of the same format (`graflo-tables/1`) may add, and refuses another
-format, naming it.
+GraFlo of the same format may add, and refuses another format, naming it. This
+GraFlo writes `graflo-tables/2` and reads `graflo-tables/1` as well; a store
+written in format 1 is marked format 2 by the first change made to it, after
+which a GraFlo that reads only format 1 refuses it.
 
 ## Can two runs write at once?
 
@@ -125,6 +136,8 @@ another run into the same store is refused, naming the run, host and process
 that hold it and when the lease ends. The run renews its lease every third of
 its term (`lease_seconds` of the connection, five minutes by default), so the
 lease of a process that died ends by itself and the next run takes the store.
+A stopped run resumed in another process waits for its own lease to end too,
+since a stalled process cannot be told from one that died.
 
 A run commits by adding a catalog entry, which is refused if the head is no
 longer the version the run was planned on: run it again to write on the new

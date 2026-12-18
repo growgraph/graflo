@@ -53,6 +53,7 @@ from graflo.architecture.tables.layout import (
     vertex_table_name,
 )
 from graflo.architecture.tables.manifest import (
+    AggregateTable,
     EdgeTable,
     RunCounts,
     RunInfo,
@@ -74,6 +75,12 @@ from graflo.hq.bulk.fold import RunCounts as FoldRun
 from graflo.hq.bulk.ledger import ChunkState, Phase, RunLedger
 from graflo.hq.bulk.stage import Stager, has_deletes, staged_runs
 from graflo.hq.tables import catalog
+from graflo.hq.tables.aggregates import (
+    AggregateStaging,
+    aggregate_entry,
+    aggregate_part,
+    write_aggregate_table,
+)
 from graflo.hq.tables.read import (
     read_table,
     row_fields,
@@ -464,6 +471,36 @@ def write_tables(
             ledger.committed(chunk)
 
 
+def write_aggregates(
+    staging_dir: Path,
+    ledger: RunLedger,
+    store: TablesStore,
+    plan: EmitPlan,
+    database: RunDatabase,
+) -> None:
+    """Write the aggregate table of every root type the run staged parts of.
+
+    Each is its parent's table with the staged parts over it. Skipped, like
+    :func:`write_tables`, when *ledger* records it and the store holds it.
+    """
+    staged = AggregateStaging(staging_dir).roots()
+    if not staged:
+        return
+    parent = store.snapshot(plan.parent) if plan.parent else None
+    with database.session() as con:
+        for root, files in staged.items():
+            chunk = f"aggregate:{root}"
+            part = aggregate_part(plan.snapshot_id, root)
+            if ledger.chunk(chunk) is ChunkState.COMMITTED and store.files.exists(part):
+                continue
+            ledger.started(chunk)
+            local = store.staged_path(part, staging_dir)
+            held = None if parent is None else parent.aggregates.get(root)
+            write_aggregate_table(con, store, held, files, local)
+            store.publish(local, part)
+            ledger.committed(chunk)
+
+
 def _shared(run: FoldRun, plan: EmitPlan) -> bool:
     """Whether *run* folded a vertex table the version keeps from its parent."""
     return run.type.kind == "vertex" and str(run.type.name) in plan.shared
@@ -668,8 +705,14 @@ def commit_version(
     parent = store.snapshot(plan.parent) if plan.parent else None
     vertices: dict[str, VertexTable] = dict(parent.vertices) if parent else {}
     edges: dict[str, EdgeTable] = dict(parent.edges) if parent else {}
+    aggregates: dict[str, AggregateTable] = dict(parent.aggregates) if parent else {}
     con = store.connect()
     try:
+        for root in AggregateStaging(staging_dir).roots():
+            part = aggregate_part(plan.snapshot_id, root)
+            aggregates[root] = aggregate_entry(
+                con, store.staged_path(part, staging_dir), part
+            )
         for run in counts.runs:
             if _shared(run, plan):
                 continue
@@ -722,6 +765,7 @@ def commit_version(
         run=RunInfo(kind=kind, scope=scope),
         vertices=vertices,
         edges=edges,
+        aggregates=dict(sorted(aggregates.items())),
         counts=RunCounts(
             staged=sum(r.staged for r in counts.runs) - (plan.parent_rows or 0),
             folded=sum(r.folded for r in counts.runs),
@@ -817,6 +861,7 @@ def emit_version(
         pinned = pin_types(schema, plan.inferred.vertices, plan.inferred.edge_map())
         pinned.finish_init()
     write_tables(pinned, staging_dir, ledger, store, plan, counts, database)
+    write_aggregates(staging_dir, ledger, store, plan, database)
     manifest = commit_version(
         base,
         pinned,
@@ -842,6 +887,7 @@ __all__ = [
     "plan_emit",
     "run_schema",
     "stage_parent",
+    "write_aggregates",
     "write_run_table",
     "write_tables",
 ]

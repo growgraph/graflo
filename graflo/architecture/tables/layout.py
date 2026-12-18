@@ -13,6 +13,7 @@ to the root: a version may reference its parent's files.
     <root>/snapshots/<id>/schema.yaml
     <root>/snapshots/<id>/vertices/<Vertex>/part-00000.parquet
     <root>/snapshots/<id>/edges/<source>__<relation>__<target>/part-00000.parquet
+    <root>/snapshots/<id>/aggregates/<Root>/part-00000.parquet   a maintained manifest's parts
     <root>/targets/<target-id>.yaml
 """
 
@@ -34,6 +35,7 @@ SNAPSHOTS_DIR = "snapshots"
 TARGETS_DIR = "targets"
 VERTICES_DIR = "vertices"
 EDGES_DIR = "edges"
+AGGREGATES_DIR = "aggregates"
 PART_SUFFIX = ".parquet"
 
 _EDGE_DELIM = "__"
@@ -151,6 +153,13 @@ class TablesLayout:
     @classmethod
     def edge_part(cls, snapshot_id: str, edge_id: EdgeId, part: int) -> str:
         return f"{cls.edge_dir(snapshot_id, edge_id)}/{part_name(part)}"
+
+    @classmethod
+    def aggregate_part(cls, snapshot_id: str, root: str, part: int) -> str:
+        return (
+            f"{cls.snapshot_dir(snapshot_id)}/{AGGREGATES_DIR}/"
+            f"{vertex_stem(root)}/{part_name(part)}"
+        )
 
     @staticmethod
     def catalog_file(seq: int) -> str:

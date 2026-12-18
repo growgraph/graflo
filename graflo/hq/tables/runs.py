@@ -7,6 +7,10 @@ the outermost end finishes it. Writes made outside one open an *implicit*
 run owned by the connection that made the first; it commits when that
 connection closes, and is dropped instead after a block that raised
 (:meth:`RunRegistry.abandon`).
+
+An explicit run begun in a staging directory of its own is resumable: begun
+again on it after a stop, it goes on from what it staged, unless the store
+moved on since, in which case it starts over there.
 """
 
 from __future__ import annotations
@@ -21,7 +25,7 @@ from graflo.architecture.tables.manifest import RunScope
 from graflo.connections.bulk import BulkConfig
 from graflo.hq.tables.lock import LEASE_SECONDS
 from graflo.hq.tables.store import TablesStore
-from graflo.hq.tables.writer import VersionWriter
+from graflo.hq.tables.writer import VersionWriter, discard_moved_on
 
 
 @dataclass
@@ -60,9 +64,13 @@ class RunRegistry:
         staging_dir: Path | None = None,
         bulk: BulkConfig | None = None,
         bulk_load: bool = False,
+        resumable: bool = False,
         lease_seconds: float = LEASE_SECONDS,
     ) -> None:
         """Begin an explicit run on *store*, or join the one open.
+
+        With *resumable*, the run stages in *staging_dir* and keeps it, so a
+        run begun again on it after a stop resumes there.
 
         Raises:
             ValueError: The open run cannot be joined (:func:`_check_joins`).
@@ -73,11 +81,15 @@ class RunRegistry:
                 _check_joins(active.writer, schema, rebuild=rebuild, scope=scope)
                 active.depth += 1
                 return
+            if resumable:
+                assert staging_dir is not None
+                discard_moved_on(store, staging_dir)
             writer = VersionWriter(
                 store,
                 schema,
                 rebuild=rebuild,
                 staging_dir=staging_dir,
+                resumable=resumable,
                 scope=scope,
                 bulk=bulk,
                 lease_seconds=lease_seconds,
@@ -182,6 +194,32 @@ class RunRegistry:
                 )
             del self._runs[root]
         _finish(active)
+
+    def define_in_run(self, root: str, schema: Schema) -> bool:
+        """Whether *schema* is defined by the explicit run open on *root*, by joining it.
+
+        A run whose version has no parent (on an empty store, or a rebuild)
+        writes its schema with it, so defining that schema in its middle
+        changes nothing. An implicit run, or none, leaves the definition to a
+        version of its own.
+
+        Raises:
+            ValueError: The open run's version has a parent, so a schema
+                change in its middle would leave it inconsistent; or *schema*
+                gives other tables than the run's.
+        """
+        with self._lock:
+            active = self._runs.get(root)
+            if active is None or active.owner is not None:
+                return False
+            if active.writer.plan.parent is not None:
+                raise ValueError(
+                    f"a run is open on graph-tables store {root}, on version "
+                    f"{active.writer.plan.parent}; define, clear or recreate the "
+                    "schema before begin_run or after end_run"
+                )
+            _check_joins(active.writer, schema, rebuild=False, scope=None)
+            return True
 
     def drop_stopped_load(self, root: str) -> None:
         """Drop the run a stopped bulk load left open on *root*, before a load begins.

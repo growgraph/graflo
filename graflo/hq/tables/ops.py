@@ -18,8 +18,14 @@ from pydantic import BaseModel
 from suthing import yaml_loader
 
 from graflo.architecture.schema.document import Schema
+from graflo.architecture.tables.aggregates import AGGREGATE_COLUMNS
 from graflo.architecture.tables.layout import SNAPSHOTS_DIR, TablesLayout
-from graflo.architecture.tables.manifest import CatalogEntry, SnapshotManifest
+from graflo.architecture.tables.manifest import (
+    AggregateTable,
+    CatalogEntry,
+    SnapshotManifest,
+    TableEntry,
+)
 from graflo.architecture.tables.types import duckdb_type
 from graflo.hq.tables import catalog
 from graflo.hq.tables.lock import LEASE_SECONDS, Lease
@@ -241,22 +247,31 @@ def _check_tables(
     digests: bool,
 ) -> list[Finding]:
     findings: list[Finding] = []
-    tables = [
-        (f"{snapshot.id} vertex table {name}", table)
+    tables: list[tuple[str, TableEntry | AggregateTable, dict[str, str]]] = [
+        (
+            f"{snapshot.id} vertex table {name}",
+            table,
+            {c: duckdb_type(t) for c, t in table.columns.items()},
+        )
         for name, table in snapshot.vertices.items()
     ] + [
-        (f"{snapshot.id} edge table {name}", table)
+        (
+            f"{snapshot.id} edge table {name}",
+            table,
+            {c: duckdb_type(t) for c, t in table.columns.items()},
+        )
         for name, table in snapshot.edges.items()
     ]
-    for where, table in tables:
+    tables += [
+        (f"{snapshot.id} aggregate table {name}", table, AGGREGATE_COLUMNS)
+        for name, table in snapshot.aggregates.items()
+    ]
+    for where, table, columns in tables:
         if sum(f.rows for f in table.files) != table.rows:
             findings.append(
                 Finding(where=where, problem="rows differ from the sum of its parts")
             )
-        expected = {
-            name: _normal_type(con, duckdb_type(text))
-            for name, text in table.columns.items()
-        }
+        expected = {name: _normal_type(con, text) for name, text in columns.items()}
         for part in table.files:
             if part.path in checked:
                 continue

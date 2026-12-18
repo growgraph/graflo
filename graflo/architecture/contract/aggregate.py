@@ -1,0 +1,309 @@
+"""The aggregate contract of a manifest, checked at load.
+
+A manifest is *maintained* when ``maintained`` is true: every resource then
+carries an ``aggregate`` block, each element has one origin, and a record
+replaces what it wrote. A plain manifest carries none of the declarations.
+:func:`aggregate_errors` lists every way a manifest breaks this; what can only
+be seen in the records (a property outside a group, a tombstone without a
+root) is refused when they are written.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING
+
+from graflo.architecture.schema.aggregate import (
+    container_root_types,
+    derived_vertex_types,
+    has_aggregate_marks,
+    member_types,
+)
+
+if TYPE_CHECKING:
+    from graflo.architecture.contract.ingestion.aggregate import (
+        AggregateEdge,
+        ResourceAggregate,
+    )
+    from graflo.architecture.contract.ingestion.resource import ResourceConfig
+    from graflo.architecture.graph_types import EdgeId
+    from graflo.architecture.schema import CoreSchema
+
+
+def aggregate_errors(
+    *,
+    maintained: bool,
+    core_schema: CoreSchema | None,
+    resources: Sequence[ResourceConfig],
+    produced: Mapping[str, set[str]],
+) -> list[str]:
+    """Why the manifest's aggregate declarations cannot be honoured; empty when they can.
+
+    Args:
+        maintained: The manifest's ``maintained`` field.
+        core_schema: The manifest's schema, if any.
+        resources: Every resource of the ingestion model.
+        produced: The vertex types each resource can produce, by resource name.
+    """
+    if not maintained:
+        return _plain_errors(core_schema, resources)
+    errors = [
+        f"{r.name}: a maintained manifest records what a resource writes in its "
+        "aggregate block, not a sync block"
+        for r in resources
+        if r.sync is not None
+    ]
+    errors += [
+        f"{r.name}: a maintained manifest needs an aggregate block on every resource"
+        for r in resources
+        if r.aggregate is None
+    ]
+    if core_schema is None or errors:
+        return errors
+    return _maintained_errors(core_schema, resources, produced)
+
+
+def _plain_errors(
+    core_schema: CoreSchema | None, resources: Sequence[ResourceConfig]
+) -> list[str]:
+    errors = [
+        f"{r.name}: an aggregate block needs a maintained manifest (maintained: true)"
+        for r in resources
+        if r.aggregate is not None
+    ]
+    if core_schema is not None and has_aggregate_marks(
+        core_schema.vertex_config, core_schema.edge_config
+    ):
+        errors.append(
+            "member_of, derived and writer need a maintained manifest (maintained: true)"
+        )
+    return errors
+
+
+def _maintained_errors(
+    core_schema: CoreSchema,
+    resources: Sequence[ResourceConfig],
+    produced: Mapping[str, set[str]],
+) -> list[str]:
+    from graflo.architecture.contract.ingestion.emits import may_emit, step_may_write
+    from graflo.architecture.contract.ingestion.steps.ref import iter_edge_steps
+
+    vertex_config = core_schema.vertex_config
+    vertices = vertex_config.vertex_set
+    declared = dict(core_schema.edge_config.items())
+    members = member_types(vertex_config)
+    derived = derived_vertex_types(vertex_config)
+    containers = container_root_types(vertex_config)
+    via_edges = {
+        v.name: v.member_of.via.edge_id
+        for v in vertex_config.vertices
+        if v.member_of is not None
+    }
+
+    errors: list[str] = []
+    group_writers: dict[tuple[str, str], str] = {}
+    edge_writers: dict[EdgeId, str] = {}
+    member_writers: dict[str, str] = {}
+    for resource in resources:
+        block = resource.aggregate
+        assert block is not None  # aggregate_errors refused a resource without one
+        name = resource.name
+        made = produced[name]
+        defined = set(block.root_types)
+        own_edges = {entry.edge_id for entry in block.edges}
+
+        for part in block.defines:
+            root = part.type
+            if root not in vertices:
+                errors.append(
+                    f"{name}: defines {root!r}, which the schema does not declare"
+                )
+                continue
+            if root in members:
+                errors.append(
+                    f"{name}: defines {root!r}, a member of {members[root]!r}; a "
+                    "member is written with its root"
+                )
+            elif root in derived:
+                errors.append(
+                    f"{name}: defines {root!r}, which is derived; reconcile writes it"
+                )
+            elif root in containers:
+                errors.append(
+                    f"{name}: defines {root!r}, which a container writer defines "
+                    "(writer: container)"
+                )
+            elif (mode := vertex_config[root].identity_mode) != "natural":
+                errors.append(
+                    f"{name}: defines {root!r}, whose identity is {mode}; a root's "
+                    "key is one its records carry"
+                )
+            if root not in made:
+                errors.append(f"{name}: defines {root!r}, which it does not produce")
+            known = set(vertex_config.property_names(root))
+            identity = set(vertex_config.identity_properties(root))
+            for prop in part.properties:
+                if prop not in known:
+                    errors.append(
+                        f"{name}: property group of {root!r} names {prop!r}, which "
+                        "the type does not declare"
+                    )
+                elif prop in identity:
+                    errors.append(
+                        f"{name}: property group of {root!r} names {prop!r}, an "
+                        "identity property, which belongs to every group"
+                    )
+                elif (root, prop) in group_writers:
+                    errors.append(
+                        f"{name}: property {root}.{prop} is already in the group of "
+                        f"{group_writers[root, prop]!r}"
+                    )
+                else:
+                    group_writers[root, prop] = name
+
+        for entry in block.edges:
+            edge_id = entry.edge_id
+            if edge_id in edge_writers:
+                errors.append(
+                    f"{name}: states edge {edge_id}, already stated by "
+                    f"{edge_writers[edge_id]!r}"
+                )
+                continue
+            edge_writers[edge_id] = name
+            edge = declared.get(edge_id)
+            if edge is None:
+                errors.append(
+                    f"{name}: states edge {edge_id}, which the schema does not declare"
+                )
+                continue
+            if edge.derived:
+                errors.append(
+                    f"{name}: states edge {edge_id}, which is derived; reconcile "
+                    "writes it"
+                )
+            for end in sorted({entry.source, entry.target} & derived):
+                errors.append(
+                    f"{name}: states edge {edge_id}, whose end {end!r} is derived; "
+                    "such an edge is derived too"
+                )
+            if not may_emit(resource, edge_id, made):
+                errors.append(f"{name}: states edge {edge_id}, which it does not write")
+            if any(
+                view.relation_is_data_driven and step_may_write(view, edge_id)
+                for view in iter_edge_steps(resource.pipeline)
+            ):
+                # Its edges are deleted by type, which must be known here.
+                errors.append(
+                    f"{name}: states edge {edge_id}, whose relation a step reads "
+                    "from the data"
+                )
+            if reason := _owner_error(name, entry, block, members, core_schema):
+                errors.append(reason)
+
+        for member, root in sorted(members.items()):
+            if via_edges[member] not in own_edges:
+                continue
+            if root not in defined:
+                errors.append(
+                    f"{name}: states the via edge of {member!r} without defining "
+                    f"its root {root!r}"
+                )
+            member_writers[member] = name
+
+        for vertex in sorted(made):
+            if vertex in defined or vertex in derived:
+                continue
+            if vertex in members:
+                if member_writers.get(vertex) != name:
+                    errors.append(
+                        f"{name}: writes {vertex!r}, a member of {members[vertex]!r} "
+                        "whose via edge it does not state"
+                    )
+                continue
+            # A reference: key only, and it exists while an edge touches it.
+            if not any(vertex in (e.source, e.target) for e in block.edges):
+                errors.append(
+                    f"{name}: writes {vertex!r} as a reference, which none of its "
+                    "edges touches"
+                )
+
+        for edge_id in sorted(declared, key=str):
+            if edge_id in own_edges or declared[edge_id].derived:
+                continue
+            if may_emit(resource, edge_id, made):
+                errors.append(
+                    f"{name}: writes edge {edge_id}, which is neither among its "
+                    "edges nor derived"
+                )
+
+    for member, root in sorted(members.items()):
+        if root in containers or member in member_writers:
+            continue
+        errors.append(
+            f"member {member!r} of {root!r}: no resource states its via edge "
+            f"{via_edges[member]}"
+        )
+    for edge_id, edge in sorted(declared.items(), key=lambda item: str(item[0])):
+        writer = edge_writers.get(edge_id)
+        for end in (edge.source, edge.target):
+            if end not in members or edge_id == via_edges[end]:
+                continue
+            if writer is not None and member_writers.get(end) != writer:
+                errors.append(
+                    f"edge {edge_id} touches {end!r}, a member of {members[end]!r}, "
+                    f"from outside its aggregate ({writer!r} states it)"
+                )
+                break
+    return errors
+
+
+def _owner_error(
+    name: str,
+    entry: AggregateEdge,
+    block: ResourceAggregate,
+    members: Mapping[str, str],
+    core_schema: CoreSchema,
+) -> str | None:
+    """Why the root an edge belongs to cannot be read; None when it can."""
+    edge_id = entry.edge_id
+    owner = block.owner_side(entry, dict(members))
+    if owner is not None:
+        if entry.owner_property is not None:
+            return (
+                f"{name}: edge {edge_id} belongs to the {owner[0]!r} at its "
+                f"{owner[1]}; it takes no owner_property"
+            )
+        return None
+    if entry.owner_property is None:
+        return (
+            f"{name}: edge {edge_id} touches no root it defines; name the identity "
+            "property that holds its root's key as owner_property"
+        )
+    if len(block.defines) != 1:
+        return (
+            f"{name}: edge {edge_id} names its root by owner_property, which needs "
+            f"the resource to define one root, not {sorted(block.root_types)}"
+        )
+    edge = dict(core_schema.edge_config.items()).get(edge_id)
+    identity = edge.identities[0] if edge is not None and edge.identities else []
+    if entry.owner_property in ("source", "target", "relation") or (
+        entry.owner_property not in identity
+    ):
+        return (
+            f"{name}: owner_property {entry.owner_property!r} of edge {edge_id} is "
+            f"not an identity property of the edge ({identity})"
+        )
+    root = block.defines[0].type
+    if (
+        root in core_schema.vertex_config.vertex_set
+        and len(core_schema.vertex_config.identity_properties(root)) != 1
+    ):
+        # The field holds one value, so it names a root by one field.
+        return (
+            f"{name}: edge {edge_id} names its root by owner_property, which needs "
+            f"{root!r} to have a single identity property"
+        )
+    return None
+
+
+__all__ = ["aggregate_errors"]

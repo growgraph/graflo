@@ -277,7 +277,7 @@ def test_snapshot_manifest_round_trips_through_yaml() -> None:
     manifest = SnapshotManifest.model_validate(_snapshot())
     text = manifest.dumps()
     assert SnapshotManifest.loads(text) == manifest
-    assert yaml.safe_load(text)["format"] == "graflo-tables/1"
+    assert yaml.safe_load(text)["format"] == "graflo-tables/2"
     assert len(manifest.files()) == 2
 
 
@@ -289,7 +289,7 @@ def test_a_rebuild_has_no_parent() -> None:
 def test_store_manifest_holds_the_format_only() -> None:
     assert load_store_manifest(StoreManifest().to_yaml_str()) == StoreManifest()
     with pytest.raises(ValueError):
-        load_store_manifest("format: graflo-tables/2\n")
+        load_store_manifest("format: graflo-tables/3\n")
 
 
 @pytest.mark.parametrize(
@@ -673,5 +673,11 @@ def test_a_field_a_later_graflo_adds_is_ignored_on_reading() -> None:
 
 
 def test_a_newer_format_is_refused_naming_it() -> None:
-    with pytest.raises(ValueError, match="graflo-tables/2, which this GraFlo does not"):
-        SnapshotManifest.model_validate(_snapshot(format="graflo-tables/2"))
+    with pytest.raises(ValueError, match="graflo-tables/3, which this GraFlo does not"):
+        SnapshotManifest.model_validate(_snapshot(format="graflo-tables/3"))
+
+
+def test_a_format_1_snapshot_is_read() -> None:
+    manifest = SnapshotManifest.model_validate(_snapshot(format="graflo-tables/1"))
+    assert manifest.format == "graflo-tables/1"
+    assert manifest.aggregates == {}

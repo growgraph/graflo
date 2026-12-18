@@ -39,6 +39,7 @@ from pydantic import (
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.refusal import Refusal, RefusalKind
+from graflo.architecture.schema.edge_ref import EdgeRef
 from graflo.architecture.schema.identity_funnel import IdentityFunnel
 from graflo.architecture.schema.semantics import (
     PropertySemantics,
@@ -627,6 +628,24 @@ class SuperClass(ConfigBaseModel):
         return self
 
 
+class MemberOf(ConfigBaseModel):
+    """The root type a member type belongs to, and the edge that links them.
+
+    A member is a weak entity (Chen 1976): it exists only inside one vertex of
+    its root type, is written and deleted with it, and is reached from it
+    through the via edge. Read only on a maintained manifest.
+    """
+
+    type: str = PydanticField(..., description="The root vertex type.")
+    via: EdgeRef = PydanticField(
+        ...,
+        description=(
+            "The edge between the root type and this member type; a member "
+            "belongs to the root it links."
+        ),
+    )
+
+
 class PropertyMergeConflict(Refusal):
     """One property that two declarations describe incompatibly.
 
@@ -1020,6 +1039,28 @@ class Vertex(ConfigBaseModel):
             "identity; upserts always use identity. Soft uniqueness."
         ),
     )
+    member_of: MemberOf | None = PydanticField(
+        default=None,
+        description=(
+            "On a maintained manifest: the root type this type is a member of, "
+            "with the edge that links them. Its vertices are written and deleted "
+            "with their root, and keyed under it."
+        ),
+    )
+    derived: bool = PydanticField(
+        default=False,
+        description=(
+            "On a maintained manifest: vertices of this type are written by "
+            "reconcile only, from supports."
+        ),
+    )
+    writer: Literal["container"] | None = PydanticField(
+        default=None,
+        description=(
+            "On a maintained manifest: ``container`` when a container writer "
+            "(``write_container``), not a resource, defines this root type."
+        ),
+    )
 
     @field_validator("properties", mode="before")
     @classmethod
@@ -1092,6 +1133,24 @@ class Vertex(ConfigBaseModel):
             )
             raise ValueError(f"Vertex '{name}': {moves}")
         return data
+
+    @model_validator(mode="after")
+    def _one_aggregate_role(self) -> Vertex:
+        roles = [
+            name
+            for name, held in (
+                ("member_of", self.member_of is not None),
+                ("derived", self.derived),
+                ("writer", self.writer is not None),
+            )
+            if held
+        ]
+        if len(roles) > 1:
+            raise ValueError(
+                f"Vertex '{self.name}': {' and '.join(roles)} are mutually "
+                "exclusive — a type is a member, derived, or defined by one writer"
+            )
+        return self
 
     @model_validator(mode="after")
     def set_identity(self) -> Vertex:

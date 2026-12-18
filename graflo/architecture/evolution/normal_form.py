@@ -222,6 +222,7 @@ SITES: dict[Site, tuple[str, ...] | str] = {
     ("TransformActorConfig", "validate_mode"): REFUSES,
     ("TransformCallConfig", "normalize_io"): ("S11",),
     ("TransformCallConfig", "validate_target"): REFUSES,
+    ("Vertex", "_one_aggregate_role"): REFUSES,
     ("Vertex", "_reject_relocated_keys"): REFUSES,
     ("Vertex", "convert_hash_identity_properties"): REFUSES,
     ("Vertex", "convert_identity"): REFUSES,

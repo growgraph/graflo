@@ -14,7 +14,7 @@ from pydantic import model_validator
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.graph_types import EdgeId, EdgePhysicalKey, Index
-from graflo.architecture.schema.edge import EdgeRef
+from graflo.architecture.schema.edge_ref import EdgeRef
 from graflo.architecture.schema.inverse_realization import (
     native_inverse_violations,
 )

@@ -4,6 +4,7 @@
     "DatabaseProfile.vertex_indexes"
   ],
   "list_order": {
+    "AggregateRoot.properties": "sorted",
     "ApiConnector.retry_status_forcelist": "sorted",
     "Bindings.connector_connection": "sorted",
     "Bindings.connector_templates": "sorted",
@@ -51,6 +52,8 @@
     "Resource.infer_edge_only": "sorted",
     "Resource.merge_collections": "sorted",
     "Resource.pipeline": "preserved",
+    "ResourceAggregate.defines": "sorted",
+    "ResourceAggregate.edges": "sorted",
     "ResourceSync.edges": "sorted",
     "ResourceSync.vertices": "sorted",
     "SecondaryIdentity.properties": "preserved",

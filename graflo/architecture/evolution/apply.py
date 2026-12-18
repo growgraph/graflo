@@ -7,6 +7,7 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import Any, Literal
 
 from graflo.architecture.contract.ingestion import IngestionModel
+from graflo.architecture.contract.ingestion.aggregate import ResourceAggregate
 from graflo.architecture.contract.ingestion.steps import (
     ActorConfig,
     DescendActorConfig,
@@ -415,7 +416,8 @@ def _rebuild_ingestion_with_pipeline_rewrite(
 
     When *vertex_property_renames* is non-empty, ``Resource.extra_weights`` vertex
     weight rules are updated to reference renamed vertex properties (``fields``, and
-    ``map`` / ``filter`` keys that address vertex observation columns).
+    ``map`` / ``filter`` keys that address vertex observation columns), and so are
+    the property groups of the resource's aggregate block.
     """
     if manifest.ingestion_model is None:
         return
@@ -430,12 +432,34 @@ def _rebuild_ingestion_with_pipeline_rewrite(
             extra_weights=rewrite_extra_weights_vertex_property_names(
                 resource.extra_weights, renames_ctx
             ),
+            aggregate=_rename_aggregate_properties(resource.aggregate, renames_ctx),
         )
         for resource in manifest.ingestion_model.resources
     ]
     manifest.ingestion_model.resources = new_resources
     manifest.ingestion_model = IngestionModel.model_validate(
         manifest.ingestion_model.to_dict(skip_defaults=False)
+    )
+
+
+def _rename_aggregate_properties(
+    aggregate: ResourceAggregate | None, renames: dict[str, dict[str, str]]
+) -> ResourceAggregate | None:
+    """*aggregate* with each root's property group following *renames* (vertex → old → new)."""
+    if aggregate is None or not renames:
+        return aggregate
+    return revised(
+        aggregate,
+        defines=[
+            revised(
+                root,
+                properties=[
+                    renames.get(root.type, {}).get(name, name)
+                    for name in root.properties
+                ],
+            )
+            for root in aggregate.defines
+        ],
     )
 
 

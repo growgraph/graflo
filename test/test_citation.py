@@ -1,9 +1,10 @@
-"""``CITATION.cff`` cites the newest release recorded in ``CHANGELOG.md``."""
+"""``CITATION.cff`` and ``pyproject.toml`` carry the newest release in ``CHANGELOG.md``."""
 
 from __future__ import annotations
 
 import datetime
 import re
+import tomllib
 from pathlib import Path
 
 import yaml
@@ -33,6 +34,12 @@ def test_citation_cites_the_newest_release() -> None:
     if isinstance(released, datetime.date):
         released = released.isoformat()
     assert released == date
+
+
+def test_pyproject_version_is_the_newest_release() -> None:
+    version, _ = _newest_release()
+    with (ROOT / "pyproject.toml").open("rb") as f:
+        assert tomllib.load(f)["project"]["version"] == version
 
 
 def test_citation_doi_is_the_one_identifier() -> None:

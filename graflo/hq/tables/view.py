@@ -10,13 +10,16 @@ the version holds.
 
 Every row is read through one decoder (:func:`~graflo.hq.tables.read.query_rows`)
 and addressed by its ``_key``, the typed key of its identity
-(:func:`~graflo.util.typed_values.typed_key`). An edge's ``_key`` holds its
-endpoints' keys as its first two members, so an edge is found by an endpoint's
-address in SQL.
+(:func:`~graflo.util.typed_values.typed_key`). An edge is found by an
+endpoint's address through the endpoint's typed key columns (``_src_*``,
+``_dst_*``): an edge table is sorted by its source's, so a lookup by source
+reads only the row groups that hold it.
 """
 
 from __future__ import annotations
 
+import datetime as dt
+import json
 import shutil
 from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, field
@@ -28,6 +31,8 @@ from graflo.architecture.graph_types import EdgeId
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.tables.contract import (
     KEY,
+    SOURCE_PREFIX,
+    TARGET_PREFIX,
     TablesContract,
     is_reserved,
     tables_contract,
@@ -365,13 +370,16 @@ class VersionView:
         if table is None:
             return
         conditions, params = _conditions(where)
-        for position, wanted in ((0, sources), (1, targets)):
+        for position, prefix, wanted in (
+            (0, SOURCE_PREFIX, sources),
+            (1, TARGET_PREFIX, targets),
+        ):
             if wanted is not None:
-                conditions.append(
-                    f"json_extract({sql_ident(KEY)}, '$[{position}]') IN "
-                    "(SELECT json(k) FROM (SELECT unnest(?::VARCHAR[]) AS k))"
+                condition, values = _endpoint_condition(
+                    table.columns, prefix, position, wanted
                 )
-                params.append(sorted(wanted))
+                conditions.append(condition)
+                params.extend(values)
         for row in self._rows(table, conditions, params, limit):
             source, target = endpoints(row)
             yield [source, target, row_fields(row)]
@@ -393,6 +401,51 @@ class VersionView:
             yield from query_rows(con, sql, table.columns, params=params)
         finally:
             con.close()
+
+
+def _endpoint_condition(
+    columns: Mapping[str, str], prefix: str, position: int, addresses: Collection[str]
+) -> Condition:
+    """Edges whose endpoint at *position* has one of *addresses*, by its key columns.
+
+    The typed columns *prefix* names are compared, never the JSON of ``_key``,
+    so the scan can skip row groups. An address with an absent member (a
+    composite key upserted in part) is matched by ``_key`` instead, as a typed
+    comparison never equals null.
+    """
+    names = [c for c in columns if c.startswith(prefix)]
+    decoded = [json.loads(a) for a in sorted(addresses)]
+    if not decoded:
+        return "false", []
+    if not names or any(
+        len(members) != len(names) or any(m is None for m in members)
+        for members in decoded
+    ):
+        by_key = (
+            f"json_extract({sql_ident(KEY)}, '$[{position}]') IN "
+            "(SELECT json(k) FROM (SELECT unnest(?::VARCHAR[]) AS k))"
+        )
+        return by_key, [sorted(addresses)]
+    lists = [f"unnest(?::{duckdb_type(columns[name])}[])" for name in names]
+    params = [
+        [_member_value(members[i]) for members in decoded] for i in range(len(names))
+    ]
+    if len(names) == 1:
+        return f"{sql_ident(names[0])} IN (SELECT {lists[0]})", params
+    tuple_ = ", ".join(sql_ident(n) for n in names)
+    return f"({tuple_}) IN (SELECT {', '.join(lists)})", params
+
+
+def _member_value(member: list[Any]) -> Any:
+    """The value a :func:`~graflo.util.typed_values.key_member` keys."""
+    kind, value = member
+    if kind == "t":
+        return dt.datetime.fromisoformat(value)
+    if kind == "d":
+        return dt.date.fromisoformat(value)
+    if kind == "h":
+        return dt.time.fromisoformat(value)
+    return value
 
 
 def _conditions(where: Condition | None) -> tuple[list[str], list[Any]]:

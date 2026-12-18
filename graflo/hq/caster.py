@@ -61,6 +61,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+#: Where a sync into a graph-tables store collects its version, under the sync's staging directory.
+VERSION_STAGING = "version"
+
 
 def _log_nothing_cast(resource_name: str | None) -> None:
     logger.debug(
@@ -82,12 +85,33 @@ def _hook_key(
     )
 
 
+def check_maintained_target(maintained: bool, conn_conf: DBConfig) -> None:
+    """Refuse a maintained manifest's write to anything but a graph-tables store.
+
+    A database receives a maintained graph only from the store, by loading a
+    version and applying later ones.
+
+    Raises:
+        ValueError: *maintained* and *conn_conf* is a database.
+    """
+    if maintained and not _is_tables(conn_conf):
+        raise ValueError(
+            "a maintained manifest (maintained: true) writes only to a "
+            f"graph-tables store, not to {conn_conf.connection_type}; write the "
+            "store, then load or apply its version into the database"
+        )
+
+
 def _check_target(
-    target_db_config: DBConfig | None, ingestion_params: IngestionParams
+    target_db_config: DBConfig | None,
+    ingestion_params: IngestionParams,
+    *,
+    maintained: bool = False,
 ) -> None:
-    """Refuse a run with nowhere to write, or a rebuild into a database."""
+    """Refuse a run with nowhere to write, a maintained one into a database, or a rebuild into one."""
     if target_db_config is None:
         raise ValueError("ingestion needs a target")
+    check_maintained_target(maintained, target_db_config)
     if ingestion_params.rebuild and not _is_tables(target_db_config):
         raise ValueError(
             "rebuild is for a graph-tables target, whose run then writes a "
@@ -178,10 +202,14 @@ class Caster:
         schema: Schema,
         ingestion_model: IngestionModel,
         ingestion_params: IngestionParams | None = None,
+        *,
+        maintained: bool = False,
     ):
         if ingestion_params is None:
             ingestion_params = IngestionParams()
         self.ingestion_params = ingestion_params
+        # A maintained manifest's run writes only to a graph-tables store.
+        self.maintained = maintained
         self.schema = schema
         # The schema as authored, for a graph-tables version's schema.yaml.
         self._authored_schema = schema.model_copy(deep=True)
@@ -989,7 +1017,9 @@ class Caster:
         if ingestion_params.mode == "sync":
             if recreate_schema:
                 raise ValueError("recreate_schema is for a bulk run")
-            with self._target_run(target_db_config, ingestion_params, scope):
+            with self._target_run(
+                target_db_config, ingestion_params, scope, resumable=True
+            ):
                 self._ingest_sync(
                     registry, target_db_config, ingestion_params, allowed_resource_names
                 )
@@ -1008,20 +1038,36 @@ class Caster:
 
     @contextmanager
     def _target_run(
-        self, conn_conf: DBConfig, ingestion_params: IngestionParams, scope: RunScope
+        self,
+        conn_conf: DBConfig,
+        ingestion_params: IngestionParams,
+        scope: RunScope,
+        *,
+        resumable: bool = False,
     ) -> Generator[None]:
         """Hold a run of writes on *conn_conf* for the ingest (graph tables need one).
 
         The run commits when the ingest succeeds and is dropped when it fails;
-        on a database, which writes as it goes, it does nothing.
+        on a database, which writes as it goes, it does nothing. A *resumable*
+        run (a sync, which keeps a staging directory) collects its version
+        under that directory, so a stopped sync resumes with it.
         """
         from graflo.db.manager import write_run
 
+        resume_in = None
+        if resumable and _is_tables(conn_conf):
+            from graflo.hq.bulk.run import open_staging
+
+            staging_dir = cast(Path, ingestion_params.staging_dir)
+            # The sync's own ledger first: its directory then holds a run.
+            open_staging(staging_dir, ingestion_params.mode)
+            resume_in = staging_dir / VERSION_STAGING
         with write_run(
             conn_conf,
             self._authored_schema,
             rebuild=ingestion_params.rebuild,
             scope=scope,
+            resume_in=resume_in,
         ) as db:
             self._checkpoints = _Checkpoints(db, ingestion_params)
             try:
@@ -1267,7 +1313,7 @@ class Caster:
         Raises on a reference ``ingestion_params.strict_references`` refuses.
         Touches no database, so callers run it before anything that does.
         """
-        _check_target(target_db_config, ingestion_params)
+        _check_target(target_db_config, ingestion_params, maintained=self.maintained)
         assert target_db_config is not None
         db_flavor = target_db_config.connection_type
         # A run works on its own copies of the schema and the ingestion model:

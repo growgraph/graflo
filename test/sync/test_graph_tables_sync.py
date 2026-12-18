@@ -69,3 +69,54 @@ def test_a_sync_run_commits_one_version_on_its_parent(fresh, tmp_path) -> None:
     versions = store.versions()
     assert versions[: len(loaded)] == loaded and len(versions) == len(loaded) + 1
     assert store.snapshot(versions[-1]).parent == loaded[-1]
+
+
+def test_a_stopped_sync_resumes_to_the_version_an_uninterrupted_one_commits(
+    fresh, tmp_path, monkeypatch
+) -> None:
+    from test.sync.live import export
+    from test.sync.test_update_equals_rebuild import (
+        RELEASE_A,
+        _manifest,
+        derive_release_b,
+    )
+
+    manifest = _manifest()
+    b = derive_release_b(RELEASE_A)
+    whole, stopped = fresh("whole"), fresh("stopped")
+    for conf, label in ((whole, "whole"), (stopped, "stopped")):
+        load = IngestionParams(mode="bulk", staging_dir=tmp_path / f"load-{label}")
+        ingest(conf, RELEASE_A, load, manifest)
+    ingest(
+        whole,
+        b,
+        IngestionParams(mode="sync", staging_dir=tmp_path / "sync-whole", batch_size=1),
+        manifest,
+    )
+
+    real = GraphTablesConnection._write_owners
+    calls: list[str] = []
+
+    def stop_at_the_second_chunk(self, run, chunk):
+        calls.append(chunk.chunk_id)
+        written = real(self, run, chunk)
+        if len(calls) == 2:
+            raise RuntimeError("stopped")
+        return written
+
+    sync = IngestionParams(mode="sync", staging_dir=tmp_path / "sync", batch_size=1)
+    monkeypatch.setattr(
+        GraphTablesConnection, "_write_owners", stop_at_the_second_chunk
+    )
+    with pytest.raises(RuntimeError, match="stopped"):
+        ingest(stopped, b, sync, manifest)
+    first = len(calls)
+    store = TablesStore(stopped.root).open()
+    before = store.versions()
+    ingest(stopped, b, sync, manifest)
+
+    # The chunk the stop cut short is written again; the one before it is kept.
+    assert calls[first:] == [calls[1]]
+    assert export(stopped, manifest) == export(whole, manifest)
+    versions = store.versions()
+    assert versions[: len(before)] == before and len(versions) == len(before) + 1

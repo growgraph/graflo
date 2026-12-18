@@ -6,6 +6,7 @@ from pydantic import Field as PydanticField
 from pydantic import model_validator
 
 from graflo.architecture.base import ConfigBaseModel
+from graflo.architecture.schema.aggregate import aggregate_mark_errors
 from graflo.architecture.schema.edge import EdgeConfig
 from graflo.architecture.schema.hierarchy import Hierarchy, check_hierarchy
 from graflo.architecture.schema.vertex import VertexConfig
@@ -48,6 +49,8 @@ class CoreSchema(ConfigBaseModel):
         self._validate_edge_vertices_defined()
         self.edge_config.validate()
         check_hierarchy(self.vertex_config, self.edge_config)
+        if errors := aggregate_mark_errors(self.vertex_config, self.edge_config):
+            raise ValueError("aggregate marks: " + "; ".join(errors))
 
     def _validate_edge_vertices_defined(self) -> None:
         """Ensure all edge endpoints reference defined vertex names."""

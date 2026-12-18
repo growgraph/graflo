@@ -91,6 +91,8 @@ from graflo.onto import (
 )
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from graflo.architecture.graph_types import EdgeId
     from graflo.architecture.tables.manifest import RunScope
     from graflo.db.edge_direction_support import EdgeDirectionDiagnostic
@@ -513,6 +515,7 @@ class Connection(abc.ABC):
         *,
         rebuild: bool = False,
         scope: "RunScope | None" = None,
+        resume_in: "Path | None" = None,
     ) -> None:
         """Start a run of writes that :meth:`end_run` finishes.
 
@@ -525,6 +528,8 @@ class Connection(abc.ABC):
             schema: The schema the run writes under, as authored.
             rebuild: The run writes the whole graph, on no earlier version.
             scope: What the run covers, which a version records.
+            resume_in: A directory the run keeps what it collects in, so that
+                a run begun again on it after a stop goes on from there.
         """
 
     def checkpoint_run(self) -> str | None:

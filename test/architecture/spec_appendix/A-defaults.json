@@ -50,6 +50,16 @@
       "op": "add_vertices",
       "vertices": "required"
     },
+    "AggregateEdge": {
+      "owner_property": null,
+      "relation": null,
+      "source": "required",
+      "target": "required"
+    },
+    "AggregateRoot": {
+      "properties": [],
+      "type": "required"
+    },
     "ApiConnector": {
       "body": null,
       "hash": "",
@@ -168,6 +178,7 @@
     },
     "Edge": {
       "by": null,
+      "derived": false,
       "description": null,
       "directed": true,
       "exclusive": false,
@@ -447,6 +458,10 @@
       "name": null,
       "provenance": null
     },
+    "MemberOf": {
+      "type": "required",
+      "via": "required"
+    },
     "MergeEdges": {
       "into": "required",
       "op": "merge_edges",
@@ -683,6 +698,7 @@
       "transforms": []
     },
     "Resource": {
+      "aggregate": null,
       "drop_trivial_input_fields": false,
       "encoding": "utf-8",
       "extra_weights": [],
@@ -696,6 +712,12 @@
       "sync": null,
       "tolerate_transform_errors": true,
       "types": {}
+    },
+    "ResourceAggregate": {
+      "defines": [],
+      "deleted": null,
+      "edges": [],
+      "version": null
     },
     "ResourceConnectorBinding": {
       "connector": "required",
@@ -885,16 +907,19 @@
     "Vertex": {
       "assigned": false,
       "blank": false,
+      "derived": false,
       "description": null,
       "filters": [],
       "hash_identity_properties": [],
       "identity": [],
       "identity_funnel": null,
+      "member_of": null,
       "name": "required",
       "properties": [],
       "secondary_identities": [],
       "semantics": null,
-      "subclass_of": []
+      "subclass_of": [],
+      "writer": null
     },
     "VertexConfig": {
       "force_types": {},
@@ -956,6 +981,7 @@
     "manifest": {
       "bindings": null,
       "ingestion_model": null,
+      "maintained": false,
       "metadata": null,
       "schema": null
     }

@@ -1,5 +1,7 @@
 {
   "manifest": [
+    "AggregateEdge",
+    "AggregateRoot",
     "ApiConnector",
     "Bindings",
     "ColumnTimeFilter",
@@ -37,6 +39,7 @@
     "KeySelection",
     "LogicalOperator",
     "ManifestMetadata",
+    "MemberOf",
     "NameCase",
     "NamingConvention",
     "Pagination",
@@ -52,6 +55,7 @@
     "Provenance",
     "PushConnector",
     "Resource",
+    "ResourceAggregate",
     "ResourceConnectorBinding",
     "ResourceSync",
     "Schema",

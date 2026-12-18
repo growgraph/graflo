@@ -55,7 +55,12 @@ class MemoryGraph:
 
     # A database writes as it goes: a run of writes needs nothing.
     def begin_run(
-        self, schema: Any, *, rebuild: bool = False, scope: Any = None
+        self,
+        schema: Any,
+        *,
+        rebuild: bool = False,
+        scope: Any = None,
+        resume_in: Any = None,
     ) -> None:
         pass
 

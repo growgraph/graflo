@@ -49,6 +49,7 @@ from graflo.architecture.graph_types import (
     EdgeId,
     EdgeType,
 )
+from graflo.architecture.schema.edge_ref import EdgeRef
 from graflo.architecture.schema.semantics import Semantics, check_iri
 from graflo.architecture.schema.vertex import (
     Property,
@@ -85,25 +86,6 @@ def _normalize_direct_item(item: str | Property | dict[str, Any]) -> Property:
             raise ValueError(f"Property dict must have 'name' key: {item}")
         return Property.model_validate(item)
     raise TypeError(f"Property must be str, Property, or dict, got {type(item)}")
-
-
-class EdgeRef(ConfigBaseModel):
-    """An edge of the same schema, by its ``(source, target, relation)`` id."""
-
-    source: VertexName = PydanticField(..., description="Source vertex type name.")
-    target: VertexName = PydanticField(..., description="Target vertex type name.")
-    relation: str | None = PydanticField(
-        default=None, description="Relation name; None for a relation-less edge."
-    )
-
-    @property
-    def edge_id(self) -> EdgeId:
-        return self.source, self.target, self.relation
-
-    @classmethod
-    def of(cls, edge_id: EdgeId) -> EdgeRef:
-        source, target, relation = edge_id
-        return cls(source=source, target=target, relation=relation)
 
 
 class SuperProperty(ConfigBaseModel):
@@ -173,6 +155,13 @@ class Edge(ConfigBaseModel):
     semantics: Semantics | None = PydanticField(
         default=None,
         description="Optional external-vocabulary anchors for this edge type.",
+    )
+    derived: bool = PydanticField(
+        default=False,
+        description=(
+            "On a maintained manifest: edges of this type are written by "
+            "reconcile only, from supports."
+        ),
     )
     subproperty_of: list[SuperProperty] = PydanticField(
         default_factory=list,

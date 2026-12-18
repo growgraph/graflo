@@ -672,6 +672,11 @@ def _renamed_router(router: Any, renames: Renames, ctx: Context) -> Any:
 
 
 def _declare_pipeline() -> None:
+    from graflo.architecture.contract.ingestion.aggregate import (
+        AggregateEdge,
+        AggregateRoot,
+        ResourceAggregate,
+    )
     from graflo.architecture.contract.ingestion.model import IngestionModel
     from graflo.architecture.contract.ingestion.resource import (
         EdgeInferSpec,
@@ -713,6 +718,7 @@ def _declare_pipeline() -> None:
                 Models("infer_edge_except"),
                 Models("extra_weights"),
                 Models("sync"),
+                Models("aggregate"),
             ),
         ),
     )
@@ -806,6 +812,30 @@ def _declare_pipeline() -> None:
         Entry(places=(One("type", Kind.VERTEX),), models=(Models("via"),)),
     )
     declare(
+        ResourceAggregate,
+        Entry(models=(Models("defines"), Models("edges"))),
+    )
+    declare(
+        AggregateRoot,
+        Entry(
+            places=(
+                One("type", Kind.VERTEX),
+                Many("properties", Kind.PROPERTY, owner="member:type"),
+            )
+        ),
+    )
+    declare(
+        AggregateEdge,
+        Entry(
+            places=(
+                One("source", Kind.VERTEX),
+                One("target", Kind.VERTEX),
+                One("relation", Kind.RELATION),
+                One("owner_property", Kind.PROPERTY, owner="context"),
+            )
+        ),
+    )
+    declare(
         SyncEdge,
         Entry(
             places=(
@@ -893,14 +923,15 @@ def _declare_schema() -> None:
         Edge,
         EdgeConfig,
         EdgeInverse,
-        EdgeRef,
         SuperProperty,
     )
+    from graflo.architecture.schema.edge_ref import EdgeRef
     from graflo.architecture.schema.identity_funnel import (
         IdentityBranch,
         IdentityFunnel,
     )
     from graflo.architecture.schema.vertex import (
+        MemberOf,
         Property,
         PropertyDerived,
         SecondaryIdentity,
@@ -944,6 +975,7 @@ def _declare_schema() -> None:
                 Models("subclass_of"),
                 Models("identity_funnel", owner="member:name"),
                 Models("secondary_identities", owner="member:name"),
+                Models("member_of"),
             ),
         ),
     )
@@ -959,6 +991,12 @@ def _declare_schema() -> None:
         ),
     )
     declare(SuperClass, Entry(places=(One("vertex", Kind.VERTEX, reads=(NAME,)),)))
+    declare(
+        MemberOf,
+        Entry(
+            places=(One("type", Kind.VERTEX, reads=(NAME,)),), models=(Models("via"),)
+        ),
+    )
     declare(IdentityFunnel, Entry(models=(Models("branches", owner="context"),)))
     declare(
         IdentityBranch,

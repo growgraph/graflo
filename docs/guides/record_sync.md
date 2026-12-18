@@ -124,8 +124,10 @@ On Neo4j and Grafeo a chunk of owners is one transaction. On FalkorDB it is one
 `MULTI`/`EXEC`, with the hashes stored only after it succeeded. An owner whose
 write failed keeps no current hash, so the next sync rewrites it. On graph
 tables the whole run commits one version, or none. Running the same command
-again with the same staging directory resumes a stopped run; on graph tables it
-writes every chunk again, as a run does not outlive its process.
+again with the same staging directory resumes a stopped run. On graph tables
+the run keeps its version under that directory, so a resumed sync writes only
+the chunks the stop left unwritten; if the store moved on meanwhile, the run
+starts over.
 
 A bulk load writes the hashes too, so the first sync after it skips every
 unchanged record. An upsert sets them to null, so the next sync rewrites the

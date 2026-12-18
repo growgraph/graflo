@@ -36,6 +36,15 @@ class GraphManifest(ConfigBaseModel):
         default=None,
         description="Bindings mapping resources to concrete data sources.",
     )
+    maintained: bool = PydanticField(
+        default=False,
+        description=(
+            "True when the graph is kept up to date from its sources: each record "
+            "replaces what it wrote, in a graph-tables store. Every resource then "
+            "carries an ``aggregate`` block; set by ``graflo lift --aspect "
+            "aggregate``."
+        ),
+    )
     metadata: ManifestMetadata | None = PydanticField(
         default=None,
         description=(
@@ -108,14 +117,17 @@ class GraphManifest(ConfigBaseModel):
         """
         self._validate_bound_resources()
         if self.graph_schema is None:
+            self._validate_aggregates({})
             return
         self.graph_schema.validate()
+        produced: dict[str, set[str]] = {}
         if self.ingestion_model is not None:
-            self.ingestion_model.validate(
+            produced = self.ingestion_model.validate(
                 self.graph_schema.core_schema,
                 strict_references=strict_references,
                 target_db_flavor=self.graph_schema.db_profile.db_flavor,
             )
+        self._validate_aggregates(produced)
 
     def finish_init(
         self,
@@ -130,9 +142,11 @@ class GraphManifest(ConfigBaseModel):
         """
         self._validate_bound_resources()
         if self.graph_schema is None:
+            self._validate_aggregates({})
             return
         self.graph_schema.normalize()
         self.graph_schema.validate()
+        produced: dict[str, set[str]] = {}
         if self.ingestion_model is not None:
             # Normalizes, then builds the runtimes once, which validates them.
             self.ingestion_model.finish_init(
@@ -140,6 +154,8 @@ class GraphManifest(ConfigBaseModel):
                 strict_references=strict_references,
                 target_db_flavor=self.graph_schema.db_profile.db_flavor,
             )
+            produced = self.ingestion_model.produced_vertex_names()
+        self._validate_aggregates(produced)
 
     def undeclared_pipeline_edges(self) -> list[Edge]:
         """The edges the pipelines emit that the schema does not declare.
@@ -162,6 +178,29 @@ class GraphManifest(ConfigBaseModel):
             return []
         declared = {resource.name for resource in self.ingestion_model.resources}
         return sorted(self.bindings.bound_resource_names() - declared)
+
+    def _validate_aggregates(self, produced: dict[str, set[str]]) -> None:
+        """Refuse aggregate declarations the manifest cannot honour (``maintained``).
+
+        Args:
+            produced: The vertex types each resource can produce, by name.
+        """
+        from .aggregate import aggregate_errors
+
+        errors = aggregate_errors(
+            maintained=self.maintained,
+            core_schema=(
+                self.graph_schema.core_schema if self.graph_schema is not None else None
+            ),
+            resources=(
+                self.ingestion_model.resources
+                if self.ingestion_model is not None
+                else []
+            ),
+            produced=produced,
+        )
+        if errors:
+            raise ValueError("aggregate: " + "; ".join(errors))
 
     def _validate_bound_resources(self) -> None:
         if dangling := self.dangling_bound_resources():

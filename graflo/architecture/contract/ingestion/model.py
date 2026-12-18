@@ -130,19 +130,22 @@ class IngestionModel(ConfigBaseModel):
         strict_references: bool | None = None,
         allowed_vertex_names: set[str] | None = None,
         target_db_flavor: DBType | None = None,
-    ) -> None:
+    ) -> dict[str, set[str]]:
         """Check every resource against *core_schema*, as :meth:`finish_init` does.
 
         Builds each resource's runtime, which runs the checks that live in actor
         construction, and discards it. Pure: neither this model nor
         *core_schema* changes.
 
+        Returns:
+            The vertex types each resource can produce, by resource name.
+
         Raises:
             ValueError: The first resource, transform or sync ownership refused.
         """
         transforms = self._checked_transform_map()
         self._checked_resource_map()
-        self._build_runtimes(
+        runtimes = self._build_runtimes(
             core_schema,
             transforms,
             strict_references=strict_references,
@@ -150,6 +153,17 @@ class IngestionModel(ConfigBaseModel):
             target_db_flavor=target_db_flavor,
             mint_assigned=True,
         )
+        return {name: rt.collect_vertex_names() for name, rt in runtimes.items()}
+
+    def produced_vertex_names(self) -> dict[str, set[str]]:
+        """The vertex types each resource can produce, read from the runtimes.
+
+        Raises:
+            ValueError: :meth:`finish_init` has not built the runtimes.
+        """
+        if self.resources and not self._runtimes:
+            raise ValueError("finish_init has not built the resources' runtimes")
+        return {name: rt.collect_vertex_names() for name, rt in self._runtimes.items()}
 
     def finish_init(
         self,
