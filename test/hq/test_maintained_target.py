@@ -1,22 +1,26 @@
 """A maintained manifest writes a graph-tables store only; a database gets its versions.
 
 A write to a database is refused before anything is touched; the database is
-fed from the store, loaded from one version, then applied to the next.
+fed from the store, loaded from one version, then applied to the next. A
+maintained run reads a finite input: a stream to the data present at its start.
 """
 
 from __future__ import annotations
 
 import copy
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import pytest
+from pydantic import PrivateAttr
 
 from graflo.architecture.contract.bindings import Bindings
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.connections.grafeo import GrafeoConfig
 from graflo.connections.graph_tables import GraphTablesConfig
+from graflo.data_source.base import AbstractDataSource, DataSourceType
 from graflo.data_source.factory import DataSourceFactory
 from graflo.data_source.registry import DataSourceRegistry
 from graflo.db.manager import ConnectionManager
@@ -158,3 +162,88 @@ def test_a_database_gets_a_maintained_graph_by_load_then_apply(tmp_path: Path) -
     )
     engine.tables(store.root).apply(target)
     assert _names(target) == ["Ann", "Bo", "Cy"]
+
+
+class _Stream(AbstractDataSource):
+    """A source that ends only when bound to the data present at its start."""
+
+    source_type: DataSourceType = DataSourceType.IN_MEMORY
+    rows: list[dict[str, Any]]
+    can_bound: bool = True
+    _bound: bool = PrivateAttr(default=False)
+
+    @property
+    def bounded(self) -> bool:
+        return self._bound
+
+    def bound_to_present(self) -> None:
+        self._bound = self.can_bound
+
+    def iter_batches(
+        self, batch_size: int = 1000, limit: int | None = None
+    ) -> Iterator[list[dict]]:
+        assert self._bound, "an unbounded read would never end"
+        yield copy.deepcopy(self.rows)
+
+
+def _stream_registry(source: _Stream) -> DataSourceRegistry:
+    registry = DataSourceRegistry()
+    registry.register(source, resource_name="people")
+    return registry
+
+
+def test_a_maintained_run_reads_a_stream_to_the_data_present_at_its_start(
+    tmp_path: Path,
+) -> None:
+    store = GraphTablesConfig(root=tmp_path / "store")
+    engine = GraphEngine()
+    engine.define_schema(_manifest(), store)
+
+    engine.ingest(
+        _manifest(),
+        store,
+        IngestionParams(),
+        data_source_registry=_stream_registry(
+            _Stream(rows=[{"pid": 1, "name": "Ann"}])
+        ),
+    )
+
+    target = _grafeo()
+    engine.define_schema(_manifest(), target)
+    engine.tables(store.root).load(target)
+    assert _names(target) == ["Ann"]
+
+
+def test_a_maintained_run_refuses_a_source_that_never_ends(tmp_path: Path) -> None:
+    store = GraphTablesConfig(root=tmp_path / "store")
+    engine = GraphEngine()
+    engine.define_schema(_manifest(), store)
+    source = _Stream(rows=[{"pid": 1, "name": "Ann"}], can_bound=False)
+
+    with pytest.raises(ValueError, match="reads a finite input, but the _Stream"):
+        engine.ingest(
+            _manifest(),
+            store,
+            IngestionParams(),
+            data_source_registry=_stream_registry(source),
+        )
+
+
+def test_a_maintained_run_does_not_write_tombstones_yet(tmp_path: Path) -> None:
+    config = copy.deepcopy(CONFIG)
+    config["ingestion_model"]["resources"][0]["aggregate"]["deleted"] = "gone"
+    manifest = GraphManifest.from_config(config)
+    manifest.finish_init()
+    store = GraphTablesConfig(root=tmp_path / "store")
+    engine = GraphEngine()
+    engine.define_schema(manifest, store)
+
+    with pytest.raises(NotImplementedError, match="yields 1 tombstones"):
+        engine.ingest(
+            manifest,
+            store,
+            IngestionParams(),
+            data_source_registry=_registry(
+                [{"pid": 1, "name": "Ann"}, {"pid": 2, "gone": True}]
+            ),
+        )

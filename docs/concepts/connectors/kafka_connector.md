@@ -113,6 +113,8 @@ A run ends at the first of these events:
 
 The idle clock starts only with the first message, so that a run does not end while the broker is assigning partitions to the consumer group. As a consequence, a run on a topic with no new messages never ends on its own. Set `max_wait_ms` whenever the topic may be empty, and whenever you set `idle_ms: 0`.
 
+A run of a maintained manifest (`maintained: true`) instead reads each partition to the end offset it had when the partition was assigned, with the idle stop off. It ends at once on a topic with nothing new. `max_wait_ms` and `max_items` still end it sooner, and the next run reads the rest. To follow a topic, start a run on a schedule.
+
 ## What a message becomes
 
 Each message value must be a JSON object encoded in UTF-8. A message whose value is an array, a single value, invalid JSON or empty is skipped with a warning in the log.

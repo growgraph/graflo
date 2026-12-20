@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An aggregate block may define an edge type as its root (`defines: [{edge: …}]`), for a resource
   whose records are edges.
 - Evolution ops `set_maintained`, `set_resource_aggregates` and `set_vertex_member_of`.
+- A maintained manifest reads `aggregate.deleted` after the resource's top-level transforms and casts
+  a tombstone through its roots' steps alone, so a payload with only the identity is enough.
+- `AbstractDataSource.bounded` and `bound_to_present()`: a maintained run reads a Kafka topic to the
+  offsets present when its partitions were assigned, and refuses a source that never ends.
 
 ### Changed
 
@@ -35,9 +39,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   JSON of `_key`, so a lookup by source reads only the row groups that hold it.
 - A maintained manifest is refused at load when its roots, property groups, member edges, edge
   roots or member marks differ from what its ingestion model writes.
+- A member's key digests its root's key with its own identity fields (rule `gstl/member@1`), so two
+  roots never share a member; a member with a natural identity is refused, and a record that casts a
+  member must cast exactly one vertex of its root type.
 
 - Sync writer protocol: `sync_begin` returns a `BulkPlan`, and `sync_delete_owners` deletes tombstoned
-  owners after every rewrite. `DocumentCaster.cast_batch_by_key` also returns the tombstones' owners.
+  owners after every rewrite. `DocumentCaster.cast_batch_by_key` also returns the tombstones' owners,
+  and the roots of a maintained resource's tombstones.
 
 ## [2.1.1] - 2026-12-16
 

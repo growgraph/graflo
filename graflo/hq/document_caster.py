@@ -23,6 +23,10 @@ from graflo.architecture.pipeline.runtime.resource import (
     ResourceRuntime,
     resolve_effective_vertex_names,
 )
+from graflo.architecture.pipeline.runtime.tombstone import (
+    Tombstone,
+    TombstoneCast,
+)
 from graflo.architecture.schema.derive import derive_properties
 from graflo.architecture.schema.vertex import VertexConfig
 from graflo.hq.cast_pool import (
@@ -334,6 +338,15 @@ def _coerce_doc(doc_raw: Any) -> dict[str, Any]:
 _MIN_DOCS_PER_CAST_CHUNK = 64
 
 
+def _reads_as_tombstone(cast: TombstoneCast, doc: dict[str, Any]) -> bool:
+    """Whether *doc* is a tombstone; a record whose ``deleted`` field cannot be
+    read stays live, so that its own cast reports the same failure."""
+    try:
+        return cast.is_tombstone(doc)
+    except Exception:
+        return False
+
+
 def _merge_failures(
     live_failures: list[DocCastFailure],
     live: list[int],
@@ -447,7 +460,7 @@ class DocumentCaster:
         docs = [_coerce_doc(doc) for doc in data]
         split = await self._split_tombstones(runtime, docs, params=params)
         if split is not None:
-            live, deleted, failures = split
+            live, deleted, tombstones, failures = split
             result = await self.cast_batch(
                 [docs[i] for i in live],
                 resource_name,
@@ -460,6 +473,7 @@ class DocumentCaster:
                 update={
                     "failures": _merge_failures(result.failures, live, failures),
                     "deleted": deleted,
+                    "tombstones": tombstones,
                 }
             )
         mode = self._resolve_cast_mode(params, n_docs=len(docs))
@@ -538,28 +552,35 @@ class DocumentCaster:
         list[tuple[Hashable, GraphContainer]],
         list[DocCastFailure],
         list[dict[str, Any]],
+        list[Tombstone],
     ]:
         """Cast *data* into one container per distinct key of its records.
 
         ``keys[i]`` is the key of ``data[i]``. Each container holds only what
         records of its key cast to; containers come in the order their key is
         first seen. Failures carry their record's index in *data*. The third
-        item holds the owner identity of each tombstone, which no container
-        holds.
+        item holds the owner identity of each tombstone of a sync block, the
+        fourth the roots each tombstone of a maintained resource removes;
+        no container holds either.
         """
         runtime = self.ingestion_model.fetch_resource(resource_name)
         docs = [_coerce_doc(doc) for doc in data]
         split = await self._split_tombstones(runtime, docs, params=params)
         if split is not None:
-            live, deleted, dead_failures = split
-            parts, failures, _ = await self.cast_batch_by_key(
+            live, deleted, tombstones, dead_failures = split
+            parts, failures, _, _ = await self.cast_batch_by_key(
                 [docs[i] for i in live],
                 [keys[i] for i in live],
                 resource_name,
                 params=params,
                 allowed_vertex_names=allowed_vertex_names,
             )
-            return parts, _merge_failures(failures, live, dead_failures), deleted
+            return (
+                parts,
+                _merge_failures(failures, live, dead_failures),
+                deleted,
+                tombstones,
+            )
         positions: dict[Hashable, list[int]] = {}
         for index, key in enumerate(keys):
             positions.setdefault(key, []).append(index)
@@ -570,7 +591,7 @@ class DocumentCaster:
                 params=params,
                 allowed_vertex_names=allowed_vertex_names,
             )
-            return [(key, result.graph) for key in positions], result.failures, []
+            return [(key, result.graph) for key in positions], result.failures, [], []
 
         mode = self._resolve_cast_mode(params, n_docs=len(docs))
         if mode == "process" and self._cast_spec(runtime, params=params) is None:
@@ -592,7 +613,7 @@ class DocumentCaster:
                     f.model_copy(update={"doc_index": indices[f.doc_index]})
                     for f in result.failures
                 )
-            return parts, failures, []
+            return parts, failures, [], []
 
         # In process, records cast once in source order (dynamic edges depend
         # on it), and the results are split by key afterwards.
@@ -638,7 +659,7 @@ class DocumentCaster:
                     ),
                 )
             )
-        return parts, failures, []
+        return parts, failures, [], []
 
     async def _split_tombstones(
         self,
@@ -646,61 +667,90 @@ class DocumentCaster:
         docs: list[dict[str, Any]],
         *,
         params: IngestionParams,
-    ) -> tuple[list[int], list[dict[str, Any]], list[DocCastFailure]] | None:
-        """Cast the tombstones of *docs* to their owners; ``None`` when there are none.
+    ) -> (
+        tuple[list[int], list[dict[str, Any]], list[Tombstone], list[DocCastFailure]]
+        | None
+    ):
+        """Cast the tombstones of *docs*; ``None`` when there are none.
 
-        A tombstone is a record whose resource's ``sync.deleted`` field is
-        ``true``. It is cast like any record; its owner is the vertex of the
-        owned type it yields, and everything else it yields is dropped. A
-        tombstone yielding no owner, or several, is a document failure.
+        A tombstone of a sync block is a record whose ``sync.deleted`` field is
+        ``true``; it is cast like any record, and its owner is the one vertex
+        of the owned type it yields. A tombstone of a maintained resource is a
+        record whose ``aggregate.deleted`` field is ``true`` after the top-level
+        transforms; it is cast through its roots' steps alone
+        (:class:`~graflo.architecture.pipeline.runtime.tombstone.TombstoneCast`).
+        A tombstone that yields none of what it removes is a document failure.
 
         Returns:
-            The positions of the other records, the identity of each
-            tombstone's owner, and the tombstones' failures.
+            The positions of the other records, the owner identity of each
+            sync tombstone, the roots of each maintained one, and the
+            tombstones' failures.
         """
-        sync = self.ingestion_model.fetch_resource_config(runtime.name).sync
-        if sync is None or sync.deleted is None:
+        config = self.ingestion_model.fetch_resource_config(runtime.name)
+        sync = config.sync
+        cast = runtime.tombstones
+        if cast is not None:
+            dead = [i for i, doc in enumerate(docs) if _reads_as_tombstone(cast, doc)]
+        elif sync is not None and sync.deleted is not None:
+            field = sync.deleted
+            dead = [i for i, doc in enumerate(docs) if doc.get(field) is True]
+        else:
             return None
-        field = sync.deleted
-        dead = [i for i, doc in enumerate(docs) if doc.get(field) is True]
         if not dead:
             return None
-        identity = runtime.vertex_config.identity_properties(sync.owns)
-        raw = await self._cast_documents(runtime, [docs[i] for i in dead], n_cores=1)
         deleted: list[dict[str, Any]] = []
+        tombstones: list[Tombstone] = []
         failures: list[DocCastFailure] = []
-        for i, item in zip(dead, raw, strict=True):
-            if not isinstance(item, BaseException):
-                graph = self._assemble(
-                    runtime, [item], vertex_filter=None, params=params
-                )
-                owners = {
-                    tuple(doc.get(f) for f in identity): {
-                        f: doc.get(f) for f in identity
-                    }
-                    for doc in graph.vertices.get(sync.owns, [])
-                }
-                if len(owners) == 1:
-                    deleted.extend(owners.values())
-                    continue
-                item = ValueError(
-                    f"resource {runtime.name!r}: a tombstone ({field!r} true) yields "
-                    f"one {sync.owns!r} vertex, its owner; this one yields {len(owners)}"
-                )
+
+        def fail(i: int, exc: BaseException) -> None:
             if params.on_doc_error == "fail":
-                raise item
+                raise exc
             failures.append(
                 _doc_failure_from_exception(
                     resource_name=runtime.name,
                     doc_index=i,
                     doc=docs[i],
-                    exc=item,
+                    exc=exc,
                     doc_keys=params.doc_error_preview_keys,
                     doc_preview_max_bytes=params.doc_error_preview_max_bytes,
                 )
             )
-        live = [i for i in range(len(docs)) if docs[i].get(field) is not True]
-        return live, deleted, failures
+
+        if cast is not None:
+            for i in dead:
+                try:
+                    tombstones.append(cast.cast(docs[i]))
+                except Exception as exc:
+                    fail(i, exc)
+        else:
+            assert sync is not None
+            identity = runtime.vertex_config.identity_properties(sync.owns)
+            raw = await self._cast_documents(
+                runtime, [docs[i] for i in dead], n_cores=1
+            )
+            for i, item in zip(dead, raw, strict=True):
+                if not isinstance(item, BaseException):
+                    graph = self._assemble(
+                        runtime, [item], vertex_filter=None, params=params
+                    )
+                    owners = {
+                        tuple(doc.get(f) for f in identity): {
+                            f: doc.get(f) for f in identity
+                        }
+                        for doc in graph.vertices.get(sync.owns, [])
+                    }
+                    if len(owners) == 1:
+                        deleted.extend(owners.values())
+                        continue
+                    item = ValueError(
+                        f"resource {runtime.name!r}: a tombstone ({sync.deleted!r} "
+                        f"true) yields one {sync.owns!r} vertex, its owner; this "
+                        f"one yields {len(owners)}"
+                    )
+                fail(i, item)
+        dead_set = set(dead)
+        live = [i for i in range(len(docs)) if i not in dead_set]
+        return live, deleted, tombstones, failures
 
     @staticmethod
     def _assemble(

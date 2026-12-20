@@ -397,6 +397,19 @@ with every block and member mark. What the model cannot show, `deleted`,
 `version` and an edge's `owner_property`, comes from the spec's `aggregate`
 section, and a value a block already holds is kept.
 
+On a maintained manifest:
+
+- A member's key is a digest of its root's key and its own identity fields, so
+  two roots never share a member. A member's identity is `hash` or `blank`; a
+  natural one is refused. A record that casts a member casts exactly one vertex
+  of its root type.
+- `deleted` names a field of the record after the resource's top-level
+  transforms. A record where it is `true` is a tombstone: it is cast through
+  its roots' vertex steps and the transforms they read, so a payload with only
+  the identity is enough.
+- A run reads a finite input: a Kafka topic is read to the offsets present when
+  the run starts ([Kafka connector](../connectors/kafka_connector.md)).
+
 ## The lift spec
 
 A lift can see structure, not meaning: nothing in a schema says that `temp_c`

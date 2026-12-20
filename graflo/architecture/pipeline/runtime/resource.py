@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections import defaultdict
 from collections.abc import Callable, Sequence
+from functools import cached_property
 from typing import Any
 
 from pydantic import ValidationError
@@ -17,10 +18,18 @@ from graflo.architecture.contract.ingestion.resource import (
     role_reach,
 )
 from graflo.architecture.contract.ingestion.steps import ActorConfig
+from graflo.architecture.contract.ingestion.tombstone import (
+    deleted_resource,
+    tombstone_resource,
+)
 from graflo.architecture.contract.ingestion.transform import ProtoTransform
 from graflo.architecture.graph_types.context import ResourceCastResult
 from graflo.architecture.graph_types.edge_derivation import EdgeDerivationRegistry
 from graflo.architecture.graph_types.identifiers import EdgeId, GraphEntity
+from graflo.architecture.graph_types.location import LocationIndex
+from graflo.architecture.graph_types.transform import (
+    merge_observation_with_transform_buffer,
+)
 from graflo.architecture.pipeline.runtime.actor import (
     ActorInitContext,
     ActorWrapper,
@@ -28,6 +37,7 @@ from graflo.architecture.pipeline.runtime.actor import (
 )
 from graflo.architecture.pipeline.runtime.actor.base import check_reference
 from graflo.architecture.pipeline.runtime.executor import ActorExecutor
+from graflo.architecture.pipeline.runtime.tombstone import TombstoneCast
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.vertex import VertexConfig
 from graflo.onto import DBType
@@ -122,6 +132,11 @@ class ResourceRuntime:
         mint_assigned: bool = True,
     ) -> None:
         self.config = config
+        # Retained to build the runtimes its tombstones are read and cast with.
+        self._transforms = transforms
+        self._schema_configs = (vertex_config, edge_config)
+        self._strict_references = strict_references
+        self._allowed_vertex_names = allowed_vertex_names
         # Retained so the runtime can describe itself: rebuilding it elsewhere (a cast
         # worker process) has to reproduce the same flavor-dependent behaviour.
         self._target_db_flavor = target_db_flavor
@@ -425,8 +440,9 @@ class ResourceRuntime:
             if reg is not None and entry.vertex_weights:
                 reg.merge_vertex_weights(entry.edge.edge_id, entry.vertex_weights)
 
-    def cast_document(self, doc: dict) -> ResourceCastResult:
-        """Process a document and return entities plus any tolerated transform failures."""
+    def prepared_document(self, doc: dict) -> dict[str, Any]:
+        """A copy of *doc* as the pipeline receives it: trivial fields dropped
+        when the resource asks, field types cast."""
         work_doc: dict[str, Any] = (
             strip_trivial_top_level_fields(doc)
             if self.config.drop_trivial_input_fields
@@ -434,6 +450,52 @@ class ResourceRuntime:
         )
         if self._type_casters:
             apply_type_casters(work_doc, self._type_casters)
+        return work_doc
+
+    def record_after_transforms(self, doc: dict) -> dict[str, Any]:
+        """*doc* as its top-level transforms leave it: their outputs override
+        its fields, and a renamed field is gone."""
+        work_doc = self.prepared_document(doc)
+        extraction_ctx = self._executor.extract(work_doc)
+        return merge_observation_with_transform_buffer(
+            work_doc, extraction_ctx.transform_buffer.get(LocationIndex(), [])
+        )
+
+    @cached_property
+    def tombstones(self) -> TombstoneCast | None:
+        """How this resource's tombstones are read and cast; ``None`` when its
+        ``aggregate`` block names no ``deleted`` field."""
+        block = self.config.aggregate
+        if block is None or block.deleted is None:
+            return None
+        vertex_config, edge_config = self._schema_configs
+        probe_config = deleted_resource(self.config, self._transforms)
+
+        def build(config: ResourceConfig) -> ResourceRuntime:
+            return ResourceRuntime(
+                config,
+                vertex_config,
+                edge_config,
+                self._transforms,
+                strict_references=self._strict_references,
+                allowed_vertex_names=self._allowed_vertex_names,
+                target_db_flavor=self._target_db_flavor,
+                mint_assigned=self._mint_assigned,
+            )
+
+        return TombstoneCast(
+            block.deleted,
+            probe=None if probe_config is None else build(probe_config),
+            cast=build(
+                tombstone_resource(self.config, vertex_config, self._transforms)
+            ),
+            roots=block.root_types,
+            edge_roots=[root.edge_id for root in block.edge_roots],
+        )
+
+    def cast_document(self, doc: dict) -> ResourceCastResult:
+        """Process a document and return entities plus any tolerated transform failures."""
+        work_doc = self.prepared_document(doc)
         extraction_ctx = self._executor.extract(work_doc)
         result = self._executor.assemble_result(extraction_ctx)
         return ResourceCastResult(

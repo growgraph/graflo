@@ -93,7 +93,7 @@ def _key_field(vertex: Vertex) -> str:
     return vertex.identity[0] if vertex.identity else SYNTHETIC_ID_FIELD
 
 
-def _neighbour_value(value: Any, prop: Property | None) -> Any:
+def identity_value_text(value: Any, prop: Property | None) -> Any:
     """A typed identity value as its text, an untyped one as its JSON value."""
     if prop is not None and prop.type is not None:
         return value_text(value, prop)
@@ -106,7 +106,7 @@ def _neighbour_value(value: Any, prop: Property | None) -> Any:
     return value
 
 
-def _no_value(value: Any) -> bool:
+def has_no_value(value: Any) -> bool:
     """Whether an identity value is missing; a NaN (an empty cell of a table) is."""
     return (
         value is None
@@ -121,7 +121,7 @@ def record_neighbours(
 ) -> list[list[Any]]:
     """``[type, [identity values]]`` of every keyed vertex in one record's cast.
 
-    Each value is rendered by :func:`_neighbour_value`; the entries are unique
+    Each value is rendered by :func:`identity_value_text`; the entries are unique
     and sorted by their RFC 8785 bytes. Blank vertices, vertices found by a
     secondary identity, and vertices whose key is incomplete (an assigned one
     the cast has not minted yet, or one holding NaN) are left out.
@@ -143,11 +143,14 @@ def record_neighbours(
                 if rep.find is not None:
                     continue
                 values = [rep.vertex.get(f) for f in fields]
-                if any(_no_value(v) for v in values):
+                if any(has_no_value(v) for v in values):
                     continue
                 entry = [
                     name,
-                    [_neighbour_value(v, props.get(f)) for f, v in zip(fields, values)],
+                    [
+                        identity_value_text(v, props.get(f))
+                        for f, v in zip(fields, values)
+                    ],
                 ]
                 found.setdefault(rfc8785.dumps(entry), entry)
     return [found[key] for key in sorted(found)]

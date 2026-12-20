@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from graflo.architecture.graph_types import GraphContainer
+from graflo.architecture.pipeline.runtime.tombstone import Tombstone
 from graflo.filter.onto import FilterExpression
 
 StampFor = Callable[[str, dict[str, Any]], Mapping[str, Any] | None]
@@ -84,6 +85,8 @@ class CastBatchResult(BaseModel):
     """The cast workers staged the batch themselves; ``graph`` is then empty."""
     deleted: list[dict[str, Any]] = Field(default_factory=list)
     """The owner identity of each tombstone in the batch (its resource's ``sync.deleted``)."""
+    tombstones: list[Tombstone] = Field(default_factory=list)
+    """The roots each tombstone of a maintained resource removes, in batch order."""
 
 
 class IngestionParams(BaseModel):

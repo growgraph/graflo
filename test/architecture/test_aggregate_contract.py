@@ -288,6 +288,12 @@ def _derived_edge_to_member(config: dict[str, Any]) -> None:
             id="assigned-member",
         ),
         pytest.param(
+            _mark("Location", hash_identity_properties=[], identity=["url"]),
+            "'Location' is a member, keyed by a digest of its root's key and its "
+            "own identity fields; declare its identity as hash over ['url']",
+            id="natural-member",
+        ),
+        pytest.param(
             _mark(
                 "SourceRecord",
                 identity=[],

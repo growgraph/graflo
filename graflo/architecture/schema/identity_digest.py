@@ -39,6 +39,11 @@ from graflo.architecture.schema.vertex import (
     VertexConfig,
 )
 
+#: Names the member key rule (GSTL §6.8): the digest of a member's own
+#: identity payload together with its root's type and key. Every stored member
+#: key depends on it: change the rule only with a new name.
+MEMBER_RULE = "gstl/member@1"
+
 
 def _is_empty(value: Any) -> bool:
     return value is None or value == ""
@@ -211,24 +216,49 @@ class DigestPlan:
             payload["normalizers"] = self._normalizers
         return payload
 
-    def identity(self, doc: Mapping[str, Any]) -> str | None:
-        """See :func:`compute_vertex_identity`."""
-        payload = self.payload(doc)
-        return None if payload is None else _digest(payload)
+    def identity(
+        self, doc: Mapping[str, Any], *, root: Mapping[str, Any] | None = None
+    ) -> str | None:
+        """See :func:`compute_vertex_identity`.
 
-    def ensure(self, doc: dict[str, Any], field: str) -> None:
+        Args:
+            root: For a member, its root's type and key
+                (:func:`~graflo.architecture.schema.identity_member.record_root`).
+        """
+        payload = self.payload(doc)
+        if payload is None:
+            return None
+        if root is not None:
+            payload = {
+                "rule": MEMBER_RULE,
+                "type": self.vertex.name,
+                "root": dict(root),
+                "key": payload,
+            }
+        return _digest(payload)
+
+    def ensure(
+        self,
+        doc: dict[str, Any],
+        field: str,
+        *,
+        root: Mapping[str, Any] | None = None,
+    ) -> None:
         """Fill an empty *field* on *doc* with its digest identity, in place.
 
         Idempotent: a document that already carries a value is left untouched, so
         the writer-side safety net cannot overwrite an assemble-time key. Derived
         fields are set first (:func:`~graflo.architecture.schema.derive.derive_properties`),
         so identity is known before edges are built.
+
+        Args:
+            root: For a member, its root's type and key; see :meth:`identity`.
         """
         if self._derives:
             derive_properties(self.vertex, doc)
         if not _is_empty(doc.get(field)):
             return
-        generated = self.identity(doc)
+        generated = self.identity(doc, root=root)
         if generated is not None:
             doc[field] = generated
 
@@ -290,7 +320,9 @@ def ensure_digest_identities_in_acc_vertex(
         if not by_loc:
             continue
         plan = plans.plan(vname)
-        if plan is None:
+        if plan is None or plan.vertex.member_of is not None:
+            # A member is keyed with its root's key, once the record's roots
+            # are known (identity_member).
             continue
         identity = plan.vertex.identity
         preferred = identity[0] if identity else "id"
@@ -311,7 +343,19 @@ def ensure_digest_identities_on_docs(
     *,
     preferred_field: str,
 ) -> None:
-    """Idempotent digest-identity ensure for a flat doc list (writer safety net)."""
+    """Idempotent digest-identity ensure for a flat doc list (writer safety net).
+
+    Raises:
+        ValueError: A member document without its key; only the cast that
+            reads its root can form one.
+    """
+    if vertex.member_of is not None:
+        if any(_is_empty(doc.get(preferred_field)) for doc in data):
+            raise ValueError(
+                f"{vertex.name!r} is a member of {vertex.member_of.type!r}: its "
+                "key digests its root's key, so write its documents with their key"
+            )
+        return
     plan = DigestPlan(vertex)
     for doc in data:
         plan.ensure(doc, preferred_field)

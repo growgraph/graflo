@@ -51,6 +51,7 @@ class _FakeResource:
 
     name = "fake_resource"
     keeps_linear = False
+    tombstones = None
 
     @property
     def vertex_config(self) -> VertexConfig:

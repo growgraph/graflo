@@ -75,11 +75,17 @@ def aggregate_mark_errors(
                 f"{name!r} is a member of {root!r}, which is derived; reconcile "
                 "writes no aggregate"
             )
+        # A member's key digests its own identity fields with its root's key.
         if vertex.identity_mode == "assigned":
-            # A member's key digests its own identity fields with its root's key.
             errors.append(
                 f"{name!r} is a member, keyed by its root's key and its own "
                 "identity fields; an assigned identity has none"
+            )
+        elif vertex.identity_mode == "natural":
+            errors.append(
+                f"{name!r} is a member, keyed by a digest of its root's key and "
+                "its own identity fields; declare its identity as hash over "
+                f"{list(vertex.identity)}"
             )
         via = member_of.via
         if {via.source, via.target} != {name, root}:

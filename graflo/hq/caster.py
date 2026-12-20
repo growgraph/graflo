@@ -27,6 +27,7 @@ from graflo.architecture.contract.ingestion.sync import (
     owned_types,
 )
 from graflo.architecture.graph_types import EncodingType, GraphContainer
+from graflo.architecture.pipeline.runtime.tombstone import Tombstone
 from graflo.architecture.schema import Schema
 from graflo.connections.bulk import BulkConfig
 from graflo.connections.onto import DBConfig
@@ -83,6 +84,21 @@ def _hook_key(
             None if guard is None else guard.model_dump(), sort_keys=True, default=repr
         ),
     )
+
+
+def _refuse_aggregate_tombstones(
+    tombstones: list[Tombstone], resource_name: str | None
+) -> None:
+    """Refuse to write a batch holding tombstones of a maintained resource.
+
+    Raises:
+        NotImplementedError: Removing a writer's part of a root is not written yet.
+    """
+    if tombstones:
+        raise NotImplementedError(
+            f"resource {resource_name!r} yields {len(tombstones)} tombstones; "
+            "removing a part of an aggregate is not implemented yet"
+        )
 
 
 def check_maintained_target(maintained: bool, conn_conf: DBConfig) -> None:
@@ -337,6 +353,7 @@ class Caster:
             if conn_conf is None and self._stager is None:
                 return
             # A batch the cast workers staged is on disk already.
+            _refuse_aggregate_tombstones(result.tombstones, resource_name)
             if not result.staged:
                 if gc.is_empty() and not result.deleted:
                     _log_nothing_cast(resource_name)
@@ -448,7 +465,12 @@ class Caster:
             hooks.setdefault(key, (stamp, guard))
             keys.append(key)
 
-        parts, failures, deleted = await self._document_caster.cast_batch_by_key(
+        (
+            parts,
+            failures,
+            deleted,
+            tombstones,
+        ) = await self._document_caster.cast_batch_by_key(
             records,
             keys,
             resource_name,
@@ -458,6 +480,8 @@ class Caster:
         await self._persist_doc_failures(failures)
         self._warn_failures(failures)
         async with turn or nullcontext():
+            if conn_conf is not None or self._stager is not None:
+                _refuse_aggregate_tombstones(tombstones, resource_name)
             await self._write_parts(
                 parts, hooks, resource_name, conn_conf, batch_seq=batch_seq
             )
@@ -537,7 +561,19 @@ class Caster:
         resource_name: str | None,
         conn_conf: DBConfig | None,
     ) -> None:
-        """Cast and write every batch of *data_source*, acknowledging each once written."""
+        """Cast and write every batch of *data_source*, acknowledging each once written.
+
+        A maintained run reads only the data present when it starts, and
+        refuses a source that does not end.
+        """
+        if self.maintained:
+            data_source.bound_to_present()
+            if not data_source.bounded:
+                raise ValueError(
+                    f"a maintained manifest reads a finite input, but the "
+                    f"{type(data_source).__name__} of resource {resource_name!r} "
+                    "never ends; read a stream in bounded runs"
+                )
         in_flight = self._effective_in_flight(resource_name)
 
         limit = self.ingestion_params.max_items
