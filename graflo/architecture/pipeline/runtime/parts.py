@@ -24,7 +24,7 @@ from graflo.architecture.graph_types.part import EdgeRow, PartWrite
 from graflo.architecture.schema.edge import EdgeConfig
 from graflo.architecture.schema.record_root import RecordRootError, record_root
 from graflo.architecture.schema.vertex import VertexConfig
-from graflo.util.typed_values import IdentityKeyError, typed_key
+from graflo.util.typed_values import IdentityKeyError, key_text, typed_key
 
 
 class PartError(ValueError):
@@ -41,8 +41,10 @@ class PartSplit:
         "groups",
         "identity",
         "member_edges",
+        "member_of",
         "member_root",
         "owned_by_property",
+        "vias",
     )
 
     def __init__(
@@ -60,10 +62,20 @@ class PartSplit:
             edge.edge_id for edge in aggregate.edges if edge.owner_property is not None
         }
         self.member_root: dict[str, str] = {}
+        self.member_of: dict[str, str] = {}
+        self.vias: dict[str, tuple[EdgeId, int]] = {}
         for vertex in vertex_config.vertices:
             mark = vertex.member_of
-            if mark is not None and mark.via.edge_id in self.member_edges:
+            if mark is None:
+                continue
+            self.member_of[vertex.name] = mark.type
+            if mark.via.edge_id in self.member_edges:
                 self.member_root[vertex.name] = mark.type
+                # Which end of the via edge is the root.
+                self.vias[vertex.name] = (
+                    mark.via.edge_id,
+                    0 if mark.via.source == mark.type else 1,
+                )
         self.identity: dict[str, tuple[str, ...]] = {
             vertex.name: tuple(vertex_config.identity_properties(vertex.name))
             for vertex in vertex_config.vertices
@@ -174,6 +186,162 @@ class PartSplit:
             for vertex, by_key in held.get(id(part), {}).items():
                 part.references[vertex] = list(by_key.values())
         return out
+
+    def split_container(
+        self,
+        vertices: Mapping[str, list[dict[str, Any]]],
+        edges: Mapping[EdgeId, list[EdgeRow]],
+    ) -> list[PartWrite]:
+        """The parts of a container that defines every root it holds, one per root.
+
+        Each vertex of a root type is a root. A member belongs to the root its
+        via edge comes from, and an edge joins the part of the root (or the
+        member's root) at one of its ends. A vertex of any other type is a
+        reference: an edge of a part names it, by its key only.
+
+        Raises:
+            PartError: A root or member without its key, a root twice, a member
+                reached from no root or from two, an edge touching no root, a
+                reference with properties or reached by no edge, a member of a
+                root type the container does not define.
+            NotImplementedError: The container holds a derived type.
+        """
+        vertices = {k: v for k, v in vertices.items() if v}
+        edges = {k: v for k, v in edges.items() if v}
+        derived = sorted(set(vertices) & self.derived_vertices) + sorted(
+            str(e) for e in set(edges) & self.derived_edges
+        )
+        if derived:
+            raise NotImplementedError(
+                f"the container holds derived types {derived}; staging them as "
+                "supports is not implemented yet"
+            )
+        parts: dict[tuple[str, str], PartWrite] = {}
+        for root, group in self.groups.items():
+            for doc in vertices.get(root, []):
+                key = self._required_key(root, doc)
+                if (root, key) in parts:
+                    raise PartError(f"the container holds {root} {key_text(key)} twice")
+                parts[root, key] = PartWrite(
+                    root, self._root_doc(root, doc, group), record=len(parts)
+                )
+
+        members: dict[tuple[str, str], dict[str, Any]] = {}
+        for name, docs in vertices.items():
+            if name in self.groups:
+                continue
+            if name in self.member_root:
+                for doc in docs:
+                    members[name, self._required_key(name, doc)] = doc
+            elif name in self.member_of:
+                raise PartError(
+                    f"the container holds {name!r}, a member of "
+                    f"{self.member_of[name]!r}, which it does not define"
+                )
+        owner_of: dict[tuple[str, str], tuple[str, str]] = {}
+        for name, (via, root_end) in self.vias.items():
+            for row in edges.get(via, []):
+                root, member = self._via_ends(name, row, root_end)
+                if root not in parts:
+                    raise PartError(
+                        f"the container holds edge {via} from {root[0]} {key_text(root[1])}, "
+                        "which it does not define"
+                    )
+                if member not in members:
+                    raise PartError(
+                        f"the container holds edge {via} to {name} {key_text(member[1])}, "
+                        "which it does not carry"
+                    )
+                held = owner_of.setdefault(member, root)
+                if held != root:
+                    raise PartError(
+                        f"{name} {key_text(member[1])} is reached from {held[0]} {key_text(held[1])} "
+                        f"and from {root[0]} {key_text(root[1])}; a member has one root"
+                    )
+        for member, doc in members.items():
+            if member not in owner_of:
+                raise PartError(
+                    f"{member[0]} {key_text(member[1])} is reached from no "
+                    f"{self.member_root[member[0]]!r} by its via edge"
+                )
+            parts[owner_of[member]].members.setdefault(member[0], []).append(doc)
+
+        named: set[tuple[str, str]] = set()
+        refs: dict[int, dict[str, dict[str, dict[str, Any]]]] = {}
+        for edge_id, rows in edges.items():
+            for row in rows:
+                ends = ((row[0], edge_id[0]), (row[1], edge_id[1]))
+                keys = [self._required_key(vertex, end) for end, vertex in ends]
+                owner = next(
+                    (
+                        address
+                        for (_, vertex), key in zip(ends, keys, strict=True)
+                        if (address := owner_of.get((vertex, key), (vertex, key)))
+                        in parts
+                    ),
+                    None,
+                )
+                if owner is None:
+                    raise PartError(
+                        f"the container holds edge {edge_id} between "
+                        f"{edge_id[0]} {key_text(keys[0])} and {edge_id[1]} {key_text(keys[1])}, and "
+                        "neither end is a root it defines or one of their members"
+                    )
+                part = parts[owner]
+                part.edges.setdefault(edge_id, []).append(row)
+                for (end, vertex), key in zip(ends, keys, strict=True):
+                    if (vertex, key) in parts or (vertex, key) in members:
+                        continue
+                    if vertex in self.member_of:
+                        raise PartError(
+                            f"the container holds edge {edge_id} to {vertex} "
+                            f"{key_text(key)}, a member it does not carry"
+                        )
+                    named.add((vertex, key))
+                    refs.setdefault(id(part), {}).setdefault(vertex, {}).setdefault(
+                        key, self._key_doc(vertex, end)
+                    )
+        for name, docs in vertices.items():
+            if name in self.groups or name in self.member_root:
+                continue
+            for doc in docs:
+                key = self._required_key(name, doc)
+                self._check_reference(name, key, doc)
+                if (name, key) not in named:
+                    raise PartError(
+                        f"the container holds {name} {key_text(key)}, which no edge of a "
+                        "root it defines reaches"
+                    )
+        out = list(parts.values())
+        for part in out:
+            for vertex, by_key in refs.get(id(part), {}).items():
+                part.references[vertex] = list(by_key.values())
+        return out
+
+    def _via_ends(
+        self, member: str, row: EdgeRow, root_end: int
+    ) -> tuple[tuple[str, str], tuple[str, str]]:
+        """The root and member addresses (type, key) of *member*'s via edge *row*."""
+        root = self.member_root[member]
+        return (
+            (root, self._required_key(root, row[root_end])),
+            (member, self._required_key(member, row[1 - root_end])),
+        )
+
+    def _required_key(self, vertex: str, doc: Mapping[str, Any]) -> str:
+        """The key of *doc*, a *vertex* document.
+
+        Raises:
+            PartError: *doc* carries no key; a member's is a digest of its
+                root's key, which only a cast forms.
+        """
+        key = self.key(vertex, doc)
+        if key is None:
+            raise PartError(
+                f"a {vertex!r} document carries no key "
+                f"{list(self.identity.get(vertex, ()))}: {dict(doc)}"
+            )
+        return key
 
     def _root_doc(
         self, root: str, doc: Mapping[str, Any], group: tuple[str, ...]

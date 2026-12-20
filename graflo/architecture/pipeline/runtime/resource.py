@@ -504,7 +504,13 @@ class ResourceRuntime:
             cast=build(
                 tombstone_resource(self.config, vertex_config, self._transforms)
             ),
-            groups={root.type: tuple(root.properties) for root in block.vertex_roots},
+            # A record that is one edge removes its edge; a vertex root beside
+            # it goes once none of the resource's edges touches it.
+            groups=(
+                {}
+                if block.edge_roots
+                else {root.type: tuple(root.properties) for root in block.vertex_roots}
+            ),
             edge_roots=[root.edge_id for root in block.edge_roots],
         )
 

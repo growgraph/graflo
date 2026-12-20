@@ -133,12 +133,6 @@ def _maintained_errors(
         defined = set(block.root_types)
         own_edges = {entry.edge_id for entry in block.edges}
         edge_roots = {root.edge_id for root in block.edge_roots}
-        if edge_roots and defined:
-            errors.append(
-                f"{name}: defines edge roots {sorted(edge_roots, key=str)} beside "
-                f"vertex roots {sorted(defined)}; a record that defines a vertex "
-                "writes its edges through that root"
-            )
         for edge_id in sorted(edge_roots & own_edges, key=str):
             errors.append(
                 f"{name}: edge {edge_id} is both an edge root and a member edge"

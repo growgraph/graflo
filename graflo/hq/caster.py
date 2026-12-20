@@ -29,7 +29,6 @@ from graflo.architecture.contract.ingestion.sync import (
 )
 from graflo.architecture.evolution.aspects.access.plan import ACCESS_ZONES
 from graflo.architecture.graph_types import EncodingType, GraphContainer
-from graflo.architecture.graph_types.part import PartWrite
 from graflo.architecture.pipeline.runtime.resource import ResourceRuntime
 from graflo.architecture.schema import Schema
 from graflo.connections.bulk import BulkConfig
@@ -45,7 +44,6 @@ from graflo.filter.onto import FilterExpression
 from graflo.hq.concurrency_gate import SerialReason, WriteTurns, effective_in_flight
 from graflo.hq.db_writer import (
     DBWriter,
-    apply_stamp,
     check_stamp,
     require_read_guard,
 )
@@ -59,12 +57,13 @@ from graflo.hq.ingestion_parameters import (
     IngestionParams,
 )
 from graflo.hq.registry_builder import RegistryBuilder
-from graflo.hq.tables.parts import PartsReport
+from graflo.hq.tables.parts import PartsReport, stamp_part
 from graflo.hq.write_prepare import WriteContext
 from graflo.onto import DBType
 from graflo.util.data_normalize import normalize_rows
 
 if TYPE_CHECKING:
+    from graflo.architecture.contract.ingestion.aggregate import ResourceAggregate
     from graflo.architecture.tables.manifest import RunScope
     from graflo.connections.graph_tables import GraphTablesConfig
     from graflo.hq.bulk.stage import Stager
@@ -156,6 +155,25 @@ class _Checkpoints:
         self.db.checkpoint_run()
         self.batches = 0
         self.since = time.monotonic()
+
+
+def _head(store: Any) -> str | None:
+    """The head of graph-tables *store* when it holds a row or a part.
+
+    ``None`` when the root holds no store yet, or its head holds only a schema
+    (a definition before the first load).
+    """
+    try:
+        head = store.open().latest()
+    except FileNotFoundError:
+        return None
+    if head is None:
+        return None
+    snapshot = store.snapshot(head)
+    tables = [*snapshot.vertices.values(), *snapshot.edges.values()]
+    if any(t.rows for t in [*tables, *snapshot.aggregates.values()]):
+        return head
+    return None
 
 
 def _is_tables(conn_conf: DBConfig | None) -> bool:
@@ -335,7 +353,9 @@ class Caster:
         params = self.ingestion_params
         runtime = self.ingestion_model.fetch_resource(resource_name)
         if runtime.part_split is not None:
-            await self._process_parts(batch, runtime, conn_conf, turn=turn)
+            await self._process_parts(
+                batch, runtime, conn_conf, batch_seq=batch_seq, turn=turn
+            )
             return
         if params.stamp_for is not None or params.guard_for is not None:
             await self._process_batch_per_record(
@@ -369,12 +389,16 @@ class Caster:
         runtime: ResourceRuntime,
         conn_conf: DBConfig | None,
         *,
+        batch_seq: tuple[int, int, int] | None = None,
         turn: AbstractAsyncContextManager[None] | None = None,
     ) -> None:
         """Cast *batch* of a maintained resource and replace the parts its records write.
 
         Each record's parts are stamped with ``stamp_for`` of that record, or
-        with no stamp. The write runs inside *turn*, as :meth:`process_batch`'s.
+        with no stamp. In a sync or bulk run they are staged as batch
+        *batch_seq*, to be folded once every batch is; in upsert they replace
+        the stored parts at once. The write runs inside *turn*, as
+        :meth:`process_batch`'s.
         """
         params = self.ingestion_params
         records = list(batch)
@@ -387,55 +411,42 @@ class Caster:
         self._warn_failures(result.failures)
         parts = result.parts or []
         for part in parts:
-            self._stamp_part(part, None if stamps is None else stamps[part.record])
+            stamp_part(
+                part,
+                self.schema,
+                None if stamps is None else stamps[part.record],
+                defined=self._defined_types,
+            )
         async with turn or nullcontext():
+            if self._stager is not None:
+                from graflo.hq.tables.part_stage import stage_parts
+
+                assert batch_seq is not None
+                await asyncio.to_thread(
+                    stage_parts,
+                    self._stager,
+                    batch_seq,
+                    runtime.name,
+                    parts,
+                    result.tombstones,
+                )
+                return
             if conn_conf is None:
                 return
             if not parts and not result.tombstones:
                 _log_nothing_cast(runtime.name)
             else:
-                groups = (
-                    {
-                        root.type: list(root.properties)
-                        for root in runtime.config.aggregate.vertex_roots
-                    }
-                    if runtime.config.aggregate is not None
-                    else {}
-                )
+                aggregate = runtime.config.aggregate
+                assert aggregate is not None  # a part split reads the block
 
                 def write() -> PartsReport:
                     with ConnectionManager(connection_config=conn_conf) as db:
                         return db.write_parts(
-                            runtime.name, groups, parts, result.tombstones
+                            runtime.name, aggregate, parts, result.tombstones
                         )
 
                 self.parts_report.add(await asyncio.to_thread(write))
             await self._checkpoint()
-
-    def _stamp_part(self, part: PartWrite, stamp: Mapping[str, Any] | None) -> None:
-        """Stamp *part*'s root, members, member edges and pure references, in place.
-
-        A reference of a type some writer defines is left unstamped: its zones
-        are its writers'.
-        """
-        gc = GraphContainer()
-        if part.is_edge:
-            assert isinstance(part.root, tuple) and isinstance(part.doc, tuple)
-            gc.edges[part.root] = [part.doc]
-        else:
-            assert isinstance(part.root, str) and isinstance(part.doc, dict)
-            gc.vertices[part.root] = [part.doc]
-            gc.vertices.update(part.members)
-            gc.edges.update(part.edges)
-        defined = self._defined_types
-        for name, docs in part.references.items():
-            if name not in defined and name not in gc.vertices:
-                gc.vertices[name] = docs
-        check_stamp(gc, self.schema, stamp)
-        apply_stamp(gc, self.schema, stamp)
-        if part.is_edge:
-            assert isinstance(part.root, tuple)
-            part.doc = gc.edges[part.root][0]
 
     @cached_property
     def _defined_types(self) -> frozenset[str]:
@@ -1273,6 +1284,11 @@ class Caster:
                 allowed_resource_names,
             ),
         )
+        if self.maintained:
+            self._sync_parts(
+                conn_conf, staging_dir, ledger, cfg, allowed_resource_names
+            )
+            return
         with RunDatabase.for_staging(staging_dir, cfg) as database:
             counts = fold_staged(staging_dir, ledger, database, dense_ids=False)
         owner_runs = self._group(staging_dir, counts, ledger, allowed_resource_names)
@@ -1293,6 +1309,61 @@ class Caster:
             owned_edges(self._in_scope(allowed_resource_names)),
         )
 
+    def _aggregates(
+        self, allowed_resource_names: set[str] | None
+    ) -> dict[str, ResourceAggregate]:
+        """The aggregate block of each maintained resource in scope."""
+        return {
+            r.name: r.aggregate
+            for r in self._in_scope(allowed_resource_names)
+            if r.aggregate is not None
+        }
+
+    def _sync_parts(
+        self,
+        conn_conf: DBConfig,
+        staging_dir: Path,
+        ledger: Any,
+        cfg: BulkConfig,
+        allowed_resource_names: set[str] | None,
+    ) -> None:
+        """Fold the run's staged parts and apply the winners to the store's run.
+
+        Each chunk is applied in one group of the run and recorded in *ledger*,
+        so a resumed sync applies only the chunks it had not; a chunk applied
+        again changes nothing, its parts' hashes being stored.
+        """
+        from graflo.hq.bulk.database import RunDatabase
+        from graflo.hq.bulk.ledger import ChunkState, Phase
+        from graflo.hq.tables.part_stage import fold_parts, parts_chunks
+
+        aggregates = self._aggregates(allowed_resource_names)
+        with ConnectionManager(connection_config=conn_conf) as db:
+            resumed = db.run_resumed
+        if ledger.has(Phase.BEGUN) and not resumed:
+            logger.warning("The run lost the chunks written before; writing all again")
+            ledger.restart()
+        ledger.mark(Phase.BEGUN)
+        with (
+            RunDatabase.for_staging(staging_dir, cfg) as database,
+            database.session() as con,
+        ):
+            if fold_parts(con, staging_dir):
+                for chunk_id, writer, writes, tombstones in parts_chunks(
+                    con, cfg.chunk_size
+                ):
+                    if ledger.chunk(chunk_id) is ChunkState.COMMITTED:
+                        continue
+                    ledger.started(chunk_id)
+                    with ConnectionManager(connection_config=conn_conf) as db:
+                        self.parts_report.add(
+                            db.write_parts(
+                                writer, aggregates[writer], writes, tombstones
+                            )
+                        )
+                    ledger.committed(chunk_id)
+        ledger.mark(Phase.FINISHED)
+
     def _in_scope(self, allowed_resource_names: set[str] | None) -> list[Any]:
         return [
             r
@@ -1309,13 +1380,30 @@ class Caster:
         *,
         rebuild: bool,
     ) -> str:
-        """Stage, fold with the parent version, group, then write a new version; its id."""
+        """Stage, fold with the parent version, group, then write a new version; its id.
+
+        A maintained run stages its parts, then expands the latest of each into
+        the version, whose parent holds nothing but a schema, if anything.
+
+        Raises:
+            ValueError: A maintained run into a store that holds rows or
+                parts, without *rebuild*.
+        """
+        from graflo.hq.bulk.ledger import Phase
+        from graflo.hq.tables.part_stage import expand_parts
         from graflo.hq.tables.store import TablesStore
         from graflo.hq.tables.writer import VersionWriter
 
+        store = TablesStore(cast("GraphTablesConfig", conn_conf).root)
+        if self.maintained and not rebuild and (head := _head(store)) is not None:
+            raise ValueError(
+                f"a maintained bulk run writes an empty store or rebuilds; "
+                f"{store.root} holds a graph (version {head}): write it in sync "
+                "mode, or give rebuild"
+            )
         in_scope = self._in_scope(allowed_resource_names)
         with VersionWriter(
-            TablesStore(cast("GraphTablesConfig", conn_conf).root),
+            store,
             self.schema,
             authored=self._authored_schema,
             staging_dir=cast(Path, ingestion_params.staging_dir),
@@ -1330,6 +1418,16 @@ class Caster:
             writer.fill(
                 _CastSource(self, registry, ingestion_params, allowed_resource_names)
             )
+            if self.maintained and not writer.ledger.has(Phase.EXPANDED):
+                cfg = conn_conf.bulk or BulkConfig()
+                self.parts_report.add(
+                    expand_parts(
+                        writer,
+                        self._aggregates(allowed_resource_names),
+                        chunk_size=cfg.chunk_size,
+                    )
+                )
+                writer.ledger.mark(Phase.EXPANDED)
             self._group(
                 writer.staging_dir, writer.fold(), writer.ledger, allowed_resource_names
             )
@@ -1501,16 +1599,10 @@ class Caster:
         dynamic edges and a vertex filter, which would cut parts short.
 
         Raises:
-            NotImplementedError: Bulk or sync mode.
             ValueError: Naming each refused resource, step or field.
         """
         from graflo.hq.bulk.refusals import bulk_refusals, union_properties
 
-        if ingestion_params.mode != "upsert":
-            raise NotImplementedError(
-                f"{ingestion_params.mode} mode on a maintained manifest is not "
-                "implemented yet; write it in upsert mode"
-            )
         scope = (
             None if allowed_resource_names is None else sorted(allowed_resource_names)
         )

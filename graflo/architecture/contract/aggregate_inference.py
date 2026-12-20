@@ -10,10 +10,12 @@ manifest's load check compares its declarations with them. Per resource:
 - a ``hash`` or ``blank`` type it writes is a member of the one root it defines
   that an edge it writes joins to it, that edge being the via edge;
 - a resource that defines a vertex root states each edge it writes as a member
-  edge; one that defines none defines each edge it writes as an edge root.
+  edge, except the edges its author names as edge roots; one that defines none
+  defines each edge it writes as an edge root.
 
-``deleted``, ``version`` and the ``owner_property`` of an edge touching none of
-its resource's roots cannot be read from the model; they are the author's
+``deleted``, ``version``, the ``owner_property`` of an edge touching none of
+its resource's roots and the edge roots beside a vertex root cannot be read
+from the model; they are the author's
 :class:`~graflo.architecture.contract.ingestion.aggregate.AggregateChoices`.
 """
 
@@ -101,6 +103,11 @@ def infer_aggregates(
         member: root
         for member, root in member_types(vertex_config).items()
         if vertex_config[member].identity_mode not in MINTED
+    }
+    given_vias = {
+        mark.via.edge_id
+        for member in given_members
+        if (mark := vertex_config[member].member_of) is not None
     }
     problems: list[str] = []
     member_of: dict[str, MemberOf] = {}
@@ -195,6 +202,7 @@ def infer_aggregates(
             problems.append(f"edge {edge_id} is written by {writers}")
 
     members = given_members | {v: mark.type for v, mark in member_of.items()}
+    vias = given_vias | {mark.via.edge_id for mark in member_of.values()}
     blocks: dict[str, ResourceAggregate] = {}
     for resource, roots, emitted in plans:
         name = resource.name
@@ -210,8 +218,21 @@ def infer_aggregates(
         if not roots:
             defines += [AggregateEdgeRoot(edge=EdgeRef.of(e)) for e in emitted]
         else:
+            rows = {ref.edge_id for ref in chosen.edge_roots}
+            for edge_id in sorted(rows - set(emitted), key=str):
+                problems.append(
+                    f"{name}: names {edge_id} an edge root, but writes no such edge"
+                )
+            for edge_id in sorted(rows & vias, key=str):
+                problems.append(
+                    f"{name}: names {edge_id} an edge root, but it is a via edge; "
+                    "a member is reached through its root's part"
+                )
+            defines += [
+                AggregateEdgeRoot(edge=EdgeRef.of(e)) for e in emitted if e in rows
+            ]
             probe = ResourceAggregate(defines=defines)
-            for source, target, relation in emitted:
+            for source, target, relation in (e for e in emitted if e not in rows):
                 entry = AggregateEdge(source=source, target=target, relation=relation)
                 if probe.owner_side(entry, members) is None:
                     owner = owners.get(entry.edge_id)
@@ -267,6 +288,7 @@ def declared_choices(
             deleted=block.deleted,
             version=block.version,
             owner_properties=[e for e in block.edges if e.owner_property is not None],
+            edge_roots=[r.edge for r in block.edge_roots] if block.vertex_roots else [],
         )
     return out
 

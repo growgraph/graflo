@@ -513,6 +513,7 @@ class DocumentCaster:
                         vertex_filter=vertex_filter,
                         params=params,
                         stage_seq=batch_seq if staging else None,
+                        maintained=runtime.part_split is not None,
                     )
                 except WorkerCastError:
                     # on_doc_error="fail": a document failed, not the pool.
@@ -877,11 +878,7 @@ class DocumentCaster:
         So does a resource with a step that names its edges per document: each
         worker would register them on its own copy of the runtime.
         """
-        if (
-            params.dynamic_edges
-            or runtime.has_dynamic_edge_steps
-            or runtime.part_split is not None
-        ):
+        if params.dynamic_edges or runtime.has_dynamic_edge_steps:
             return None
         with self._cache_lock:
             if runtime.name in self._spec_cache:
@@ -940,6 +937,7 @@ class DocumentCaster:
         vertex_filter: set[str] | None,
         params: IngestionParams,
         stage_seq: tuple[int, int, int] | None = None,
+        maintained: bool = False,
     ) -> CastBatchResult:
         """Cast *docs* across worker processes, preserving document order.
 
@@ -948,6 +946,7 @@ class DocumentCaster:
         identical graph to a serial fold over the whole batch. With
         *stage_seq*, each worker stages its chunk *k* as part *k* of that
         batch instead, which keeps document order, and nothing is concatenated.
+        A *maintained* resource's workers return its records' parts instead.
         """
         n_workers = default_worker_count(workers)
         size = -(-len(docs) // n_workers)
@@ -986,6 +985,7 @@ class DocumentCaster:
         linear: list[Any] = []
         attached: dict[str, list] = {}
         failures: list[DocCastFailure] = []
+        record_parts: list[PartWrite] = []
         for offset, part in zip(offsets, parts):
             (
                 part_vertices,
@@ -994,7 +994,12 @@ class DocumentCaster:
                 transform_failures,
                 errors,
                 part_attached,
+                cast_parts,
             ) = part
+            for local_idx, writes in cast_parts:
+                for write in writes:
+                    write.record = offset + local_idx
+                    record_parts.append(write)
             for k, v in part_vertices.items():
                 vertices.setdefault(k, []).extend(v)
             for k, v in part_attached.items():
@@ -1040,7 +1045,10 @@ class DocumentCaster:
             attached_by=dict(attached_by),
         )
         return CastBatchResult(
-            graph=graph, failures=failures, staged=stage_seq is not None
+            graph=graph,
+            failures=failures,
+            staged=stage_seq is not None,
+            parts=record_parts if maintained else None,
         )
 
     async def _cast_documents(

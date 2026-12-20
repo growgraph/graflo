@@ -50,7 +50,7 @@ from graflo.onto import DBType
 
 logger = logging.getLogger(__name__)
 
-_OWN = (STAGE, REJECTS, FOLDED, COUNTS, "owners", "duckdb.tmp")
+_OWN = (STAGE, REJECTS, FOLDED, COUNTS, "owners", "parts", "duckdb.tmp")
 
 
 class BulkVerifyError(RuntimeError):

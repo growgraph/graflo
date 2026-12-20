@@ -9,8 +9,9 @@ their groups and zones apart.
 from __future__ import annotations
 
 import copy
+import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from suthing import FileHandle
@@ -21,6 +22,7 @@ from graflo.architecture.evolution import apply_evolution
 from graflo.architecture.evolution.aspects import LiftSpec, plan_lift
 from graflo.architecture.tables.aggregates import AGGREGATE_COLUMNS, Part, VersionError
 from graflo.architecture.tables.layout import edge_table_name
+from graflo.connections.bulk import BulkConfig
 from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.data_source.factory import DataSourceFactory
 from graflo.data_source.registry import DataSourceRegistry
@@ -30,6 +32,7 @@ from graflo.hq.tables.parts import MixedZonesError
 from graflo.hq.tables.read import iter_version, parquet_source, sql_ident
 from graflo.hq.tables.store import TablesStore
 from test.architecture.test_aggregate_lift import _config as _library_config
+from test.architecture.test_aggregate_lift import _linked
 
 LOCATED_AT = ("Work", "Location", "LOCATED_AT")
 
@@ -131,20 +134,42 @@ def _manifest(config: dict[str, Any] | None = None) -> GraphManifest:
 
 
 def _stamp(resource: str, record: dict[str, Any]) -> dict[str, Any]:
-    return {"access_zones": record.get("zones", ZONES[resource])}
+    return {"access_zones": record.get("zones", ZONES.get(resource))}
 
 
 class _Store:
     """A graph-tables store and the manifest written into it."""
 
-    def __init__(self, tmp_path: Path, manifest: GraphManifest | None = None) -> None:
+    def __init__(
+        self,
+        tmp_path: Path,
+        manifest: GraphManifest | None = None,
+        *,
+        name: str = "store",
+        define: bool = True,
+        chunk_size: int | None = None,
+    ) -> None:
         self.manifest = manifest or _manifest()
-        self.conf = GraphTablesConfig(root=tmp_path / "store")
+        self.root = tmp_path / name
+        self.conf = GraphTablesConfig(
+            root=self.root,
+            bulk=None if chunk_size is None else BulkConfig(chunk_size=chunk_size),
+        )
         self.engine = GraphEngine()
-        self.engine.define_schema(self.manifest, self.conf)
-        self.store = TablesStore(tmp_path / "store")
+        if define:
+            self.engine.define_schema(self.manifest, self.conf)
+        self.store = TablesStore(self.root)
+        self._runs = 0
 
-    def write(self, **rows: list[dict[str, Any]]) -> None:
+    def write(
+        self,
+        mode: Literal["upsert", "bulk", "sync"] = "upsert",
+        *,
+        rebuild: bool = False,
+        staging: str | None = None,
+        executor: Literal["auto", "inline", "thread", "process"] = "auto",
+        **rows: list[dict[str, Any]],
+    ) -> None:
         registry = DataSourceRegistry()
         for resource, records in rows.items():
             registry.register(
@@ -153,11 +178,62 @@ class _Store:
                 ),
                 resource_name=resource,
             )
+        self._runs += 1
+        staged = mode != "upsert"
         self.engine.ingest(
             self.manifest,
             self.conf,
-            IngestionParams(stamp_for=_stamp if self._zoned else None),
+            IngestionParams(
+                stamp_for=_stamp if self._zoned else None,
+                mode=mode,
+                staging_dir=self.root.with_name(
+                    staging or f"{self.root.name}-run{self._runs}"
+                )
+                if staged
+                else None,
+                rebuild=rebuild,
+                batch_size=2,
+                cast_executor=executor,
+                n_cores=2 if executor == "process" else 1,
+            ),
             data_source_registry=registry,
+        )
+
+    def state(self) -> tuple[Any, ...]:
+        """Every vertex, edge and part of the latest version, comparable across stores."""
+        head = self.store.latest()
+        assert head is not None
+        vertices: dict[str, list[str]] = {}
+        edges: dict[str, list[str]] = {}
+        for gc in iter_version(self.store, head, 100):
+            for name, docs in gc.vertices.items():
+                vertices.setdefault(name, []).extend(
+                    json.dumps(d, sort_keys=True, default=str) for d in docs
+                )
+            for edge_id, rows in gc.edges.items():
+                edges.setdefault(str(edge_id), []).extend(
+                    json.dumps(list(r), sort_keys=True, default=str) for r in rows
+                )
+        snapshot = self.store.snapshot(head)
+        parts = {
+            root: sorted(
+                (
+                    p.key,
+                    p.writer,
+                    p.hash,
+                    p.version,
+                    list(p.zones),
+                    p.members,
+                    p.member_edges,
+                )
+                for p in self.parts(root).values()
+            )
+            for root in snapshot.aggregates
+        }
+        return (
+            {k: sorted(v) for k, v in vertices.items() if v},
+            {k: sorted(v) for k, v in edges.items() if v},
+            {k: v for k, v in parts.items() if v},
         )
 
     @property
@@ -449,13 +525,6 @@ class TestRefusals:
         with pytest.raises(ValueError, match="dynamic_edges"):
             self._ingest(_manifest(), tmp_path, dynamic_edges=True)
 
-    def test_bulk_and_sync_are_not_implemented_yet(self, tmp_path: Path) -> None:
-        for mode in ("bulk", "sync"):
-            with pytest.raises(NotImplementedError, match=f"{mode} mode"):
-                self._ingest(
-                    _manifest(), tmp_path / mode, mode=mode, staging_dir=tmp_path / "s"
-                )
-
 
 def _cites() -> GraphManifest:
     """Example 02 (works citing works), made maintained by the lift."""
@@ -540,6 +609,8 @@ class TestReferences:
 
         [(source, target)] = store.edges(("work", "work", "cites"))
         assert (source["id"], target["id"]) == ("W1", "W3")
+        # W2 holds no part and no edge touches it any more.
+        assert set(store.vertices("work")) == {("W1",), ("W3",)}
 
 
 def _library() -> GraphManifest:
@@ -590,6 +661,8 @@ class TestEdgeRoots:
         assert store.edges(CITES) == []
         assert store.parts(edge_table_name(CITES)) == {}
         assert store.work("w1")["title"] == "One"
+        # w2 was named by the citation only.
+        assert set(store.vertices("Work")) == {("w1",)}
 
 
 class TestOwnedEdges:
@@ -603,3 +676,229 @@ class TestOwnedEdges:
         assert (source["aid"], target["id"]) == ("a1", "w2")
         [part] = store.parts("Author").values()
         assert len(part.member_edges) == 1
+
+
+class TestLinkTables:
+    """Authorship rows, one per author and work: AUTHORED is a root beside Author."""
+
+    def test_each_row_keeps_its_own_edge(self, tmp_path: Path) -> None:
+        store = _Store(tmp_path, _linked())
+        store.write(authorship=[{"aid": "a1", "name": "Ann", "work_id": "w1"}])
+
+        store.write(authorship=[{"aid": "a1", "name": "Ann", "work_id": "w2"}])
+
+        works = sorted(target["id"] for _, target in store.edges(AUTHORED))
+        assert works == ["w1", "w2"]
+        assert [k for k, _ in store.parts("Author")] == ['[["s","a1"]]']
+        assert len(store.parts(edge_table_name(AUTHORED))) == 2
+
+    def test_a_row_s_tombstone_removes_its_edge_and_keeps_the_author(
+        self, tmp_path: Path
+    ) -> None:
+        store = _Store(tmp_path, _linked())
+        store.write(
+            authorship=[
+                {"aid": "a1", "name": "Ann", "work_id": "w1"},
+                {"aid": "a1", "name": "Ann", "work_id": "w2"},
+            ]
+        )
+
+        store.write(authorship=[{"aid": "a1", "work_id": "w1", "unlinked": True}])
+
+        [(_, target)] = store.edges(AUTHORED)
+        assert target["id"] == "w2"
+        assert store.vertices("Author")[("a1",)]["name"] == "Ann"
+
+    def test_the_author_goes_with_the_last_of_its_rows(self, tmp_path: Path) -> None:
+        store = _Store(tmp_path, _linked())
+        store.write(authorship=[{"aid": "a1", "name": "Ann", "work_id": "w1"}])
+
+        store.write(authorship=[{"aid": "a1", "work_id": "w1", "unlinked": True}])
+
+        assert store.edges(AUTHORED) == []
+        assert store.parts("Author") == {}
+        assert ("a1",) not in store.vertices("Author")
+        # w1 holds no part, and no edge touches it any more.
+        assert store.vertices("Work") == {}
+
+    def test_a_row_and_its_tombstone_in_one_batch_leave_no_author(
+        self, tmp_path: Path
+    ) -> None:
+        store = _Store(tmp_path, _linked())
+        store.write(authorship=[{"aid": "a1", "name": "Ann", "work_id": "w1"}])
+
+        store.write(
+            authorship=[
+                {"aid": "a2", "name": "Bob", "work_id": "w1"},
+                {"aid": "a2", "work_id": "w1", "unlinked": True},
+            ]
+        )
+
+        assert set(store.vertices("Author")) == {("a1",)}
+        assert {k for k, _ in store.parts("Author")} == {'[["s","a1"]]'}
+
+
+STREAM: dict[str, Any] = {
+    "works": [
+        _work("w1", 1, "a", "b"),
+        _work("w2", 1, "x"),
+        _work("w3", 2, "p"),
+        _work("w1", 2, "b", "c"),
+        {"id": "w2", "withdrawn": True, "updated": 3},
+        _work("w3", 1, "q"),
+    ],
+    "metrics": [{"id": "w1", "cited_by": 3}, {"id": "w3", "cited_by": 1}],
+}
+
+
+class TestModes:
+    """Bulk of the stream, and sync from an earlier state, reach upsert's version."""
+
+    def _upserted(self, tmp_path: Path) -> _Store:
+        store = _Store(tmp_path, name="upsert")
+        store.write(**STREAM)
+        return store
+
+    @pytest.mark.parametrize("define", [False, True], ids=["new", "defined"])
+    def test_bulk_of_the_stream_equals_its_upsert(
+        self, tmp_path: Path, define: bool
+    ) -> None:
+        bulk = _Store(tmp_path, name="bulk", define=define)
+        bulk.write("bulk", **STREAM)
+
+        assert bulk.state() == self._upserted(tmp_path).state()
+
+    def test_sync_from_an_earlier_state_equals_the_upsert(self, tmp_path: Path) -> None:
+        synced = _Store(tmp_path, name="sync")
+        synced.write(works=STREAM["works"][:3])
+
+        synced.write("sync", **STREAM)
+
+        assert synced.state() == self._upserted(tmp_path).state()
+
+    @pytest.mark.parametrize("mode", ["upsert", "bulk"])
+    def test_parts_cast_in_worker_processes_write_the_same_version(
+        self,
+        tmp_path: Path,
+        mode: Literal["upsert", "bulk"],
+        caplog: pytest.LogCaptureFixture,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from graflo.hq.document_caster import DocumentCaster
+
+        pools: list[str] = []
+        real = DocumentCaster._get_pool
+
+        def spy(self: Any, spec: Any, n: int, *, resource_name: str) -> Any:
+            pools.append(resource_name)
+            return real(self, spec, n, resource_name=resource_name)
+
+        monkeypatch.setattr(DocumentCaster, "_get_pool", spy)
+        pooled = _Store(tmp_path, name="pooled", define=mode == "upsert")
+        pooled.write(mode, executor="process", **STREAM)
+
+        assert set(pools) == {"works", "metrics"}
+        assert "Process-pool casting unavailable" not in caplog.text
+        assert pooled.state() == self._upserted(tmp_path).state()
+
+    def test_a_maintained_bulk_run_refuses_a_store_that_holds_a_version(
+        self, tmp_path: Path
+    ) -> None:
+        store = _Store(tmp_path)
+        store.write(works=[_work("w1", 1, "a")])
+
+        with pytest.raises(ValueError, match="write it in sync mode, or give rebuild"):
+            store.write("bulk", works=[_work("w2", 1, "b")])
+        store.write("bulk", rebuild=True, works=[_work("w2", 1, "b")])
+
+        assert set(store.vertices("Work")) == {("w2",)}
+
+
+LIBRARY_STREAM: dict[str, Any] = {
+    "works": [{"id": "w1", "title": "One", "updated_at": 1, "files": [{"url": "a"}]}],
+    "authorship": [
+        {"aid": "a1", "name": "Ann", "work_id": "w1"},
+        {"aid": "a1", "name": "Ann", "work_id": "w2"},
+        {"aid": "a2", "name": "Bob", "work_id": "w1"},
+        {"aid": "a1", "work_id": "w1", "unlinked": True},
+        {"aid": "a2", "work_id": "w1", "unlinked": True},
+    ],
+    "citations": [
+        {"citing": "w1", "cited": "w2", "context": "x"},
+        {"citing": "w1", "cited": "w2", "context": "y"},
+    ],
+}
+
+
+class TestModesOnEdgeRoots:
+    def _upserted(self, tmp_path: Path) -> _Store:
+        store = _Store(tmp_path, _linked(), name="upsert")
+        store.write(**LIBRARY_STREAM)
+        return store
+
+    def test_bulk_of_link_rows_equals_their_upsert(self, tmp_path: Path) -> None:
+        bulk = _Store(tmp_path, _linked(), name="bulk", define=False)
+        bulk.write("bulk", **LIBRARY_STREAM)
+
+        state = bulk.state()
+        assert state == self._upserted(tmp_path).state()
+        assert [json.loads(d)["aid"] for d in state[0]["Author"]] == ["a1"]
+
+    def test_sync_of_link_rows_equals_their_upsert(self, tmp_path: Path) -> None:
+        synced = _Store(tmp_path, _linked(), name="sync")
+        synced.write(authorship=LIBRARY_STREAM["authorship"][:3])
+
+        synced.write("sync", **LIBRARY_STREAM)
+
+        assert synced.state() == self._upserted(tmp_path).state()
+
+
+class _Stop(RuntimeError):
+    pass
+
+
+def _stop_at(monkeypatch: pytest.MonkeyPatch, owner: Any, name: str, call: int) -> None:
+    """Make *owner*.*name* raise on its *call*-th call, as a stopped run would."""
+    real = getattr(owner, name)
+    calls = {"n": 0}
+
+    def stopping(*args: Any, **kwargs: Any) -> Any:
+        calls["n"] += 1
+        if calls["n"] == call:
+            raise _Stop(name)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(owner, name, stopping)
+
+
+class TestResume:
+    def test_a_stopped_sync_resumes_to_the_uninterrupted_version(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from graflo.db.graph_tables.connection import GraphTablesConnection
+
+        store = _Store(tmp_path, name="sync", chunk_size=1)
+        store.write(works=STREAM["works"][:3])
+        with monkeypatch.context() as patch:
+            _stop_at(patch, GraphTablesConnection, "write_parts", 3)
+            with pytest.raises(_Stop):
+                store.write("sync", staging="sync-stage", **STREAM)
+
+        store.write("sync", staging="sync-stage", **STREAM)
+
+        assert store.state() == TestModes()._upserted(tmp_path).state()
+
+    def test_a_bulk_run_stopped_while_expanding_resumes(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from graflo.hq.tables import part_stage
+
+        store = _Store(tmp_path, name="bulk", define=False, chunk_size=1)
+        with monkeypatch.context() as patch:
+            _stop_at(patch, part_stage, "_stage_chunk", 2)
+            with pytest.raises(_Stop):
+                store.write("bulk", staging="bulk-stage", **STREAM)
+
+        store.write("bulk", staging="bulk-stage", **STREAM)
+
+        assert store.state() == TestModes()._upserted(tmp_path).state()

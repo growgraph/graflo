@@ -170,10 +170,12 @@ def _merged_choices(
         want = given.get(name) or AggregateChoices()
         owners = {e.edge_id: e for e in want.owner_properties}
         owners.update({e.edge_id: e for e in have.owner_properties})
+        rows = {e.edge_id: e for e in [*want.edge_roots, *have.edge_roots]}
         out[name] = AggregateChoices(
             deleted=have.deleted or want.deleted,
             version=have.version or want.version,
             owner_properties=[owners[k] for k in sorted(owners, key=str)],
+            edge_roots=[rows[k] for k in sorted(rows, key=str)],
         )
     return out
 

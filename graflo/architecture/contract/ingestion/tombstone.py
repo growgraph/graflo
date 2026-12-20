@@ -118,17 +118,17 @@ def tombstone_resource(
 
     Vertex roots keep their vertex steps and no edge; edge roots keep the
     vertex steps of their endpoints, the edge steps and the resource's edge
-    inference.
+    inference. A resource with edge roots names them alone in its tombstones,
+    beside vertex roots too.
     """
     block = resource.aggregate
     assert block is not None
-    roots = block.root_types
-    if roots:
-        vertices: set[str] = set(roots)
-        keep_edges = False
-    else:
+    if block.edge_roots:
         vertices = {end for root in block.edge_roots for end in root.edge_id[:2] if end}
         keep_edges = True
+    else:
+        vertices = set(block.root_types)
+        keep_edges = False
     pipeline = _prune(
         resource.pipeline, vertices, vertex_config, transforms, keep_edges=keep_edges
     )

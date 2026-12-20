@@ -7,7 +7,11 @@ identity and the writer's group, the new members, member edges and the key-only
 vertices they reach are staged, with the part's row. A tombstone deletes the
 members and member edges (an edge root's, the edge), clears the group, and
 drops the part row; a root left with no part is deleted once no edge touches
-it, and keeps its key otherwise.
+it, and keeps its key otherwise. So is every other vertex at an end of an edge
+a write or tombstone deletes: one that holds no part and that no edge touches
+goes, so a vertex a record no longer names is not left behind. Where the writer's records are edges beside a
+vertex root (a link table), a tombstone removes the edge, and the writer's part
+of a root goes once none of the writer's edge roots touches it.
 
 Within a batch the later record of a root wins, or the higher version where
 the resource names one. A write older than the stored part is skipped, and so
@@ -19,7 +23,7 @@ one root under different zones in one run are refused.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Container, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
@@ -35,10 +39,13 @@ from graflo.architecture.pipeline.runtime.tombstone import Tombstone
 from graflo.architecture.tables.aggregates import Part, version_older
 from graflo.architecture.tables.layout import edge_table_name
 from graflo.hq.bulk.stage import key_values
+from graflo.hq.db_writer import apply_stamp, check_stamp
 from graflo.hq.sync.hash import sync_hash
-from graflo.util.typed_values import IdentityKeyError
+from graflo.util.typed_values import IdentityKeyError, edge_ends
 
 if TYPE_CHECKING:
+    from graflo.architecture.contract.ingestion.aggregate import ResourceAggregate
+    from graflo.architecture.schema import Schema
     from graflo.hq.tables.writer import VersionWriter
 
 logger = logging.getLogger(__name__)
@@ -65,6 +72,40 @@ class PartsReport(BaseModel):
             for root, n in getattr(other, what).items():
                 held: dict[str, int] = getattr(self, what)
                 held[root] = held.get(root, 0) + n
+
+
+def stamp_part(
+    part: PartWrite,
+    schema: Schema,
+    stamp: Mapping[str, Any] | None,
+    *,
+    defined: Container[str],
+) -> None:
+    """Stamp *part*'s root, members, member edges and pure references, in place.
+
+    A reference of a type in *defined* (some writer defines it) is left
+    unstamped: its zones are its writers'.
+
+    Raises:
+        ValueError: The stamp does not set a reserved property the part needs.
+    """
+    gc = GraphContainer()
+    if part.is_edge:
+        assert isinstance(part.root, tuple) and isinstance(part.doc, tuple)
+        gc.edges[part.root] = [part.doc]
+    else:
+        assert isinstance(part.root, str) and isinstance(part.doc, dict)
+        gc.vertices[part.root] = [part.doc]
+        gc.vertices.update(part.members)
+        gc.edges.update(part.edges)
+    for name, docs in part.references.items():
+        if name not in defined and name not in gc.vertices:
+            gc.vertices[name] = docs
+    check_stamp(gc, schema, stamp)
+    apply_stamp(gc, schema, stamp)
+    if part.is_edge:
+        assert isinstance(part.root, tuple)
+        part.doc = gc.edges[part.root][0]
 
 
 def part_hash(part: PartWrite) -> str:
@@ -100,7 +141,16 @@ def part_zones(part: PartWrite) -> tuple[str, ...]:
 class _Item:
     """One write or removal of one part, in batch order."""
 
-    __slots__ = ("key", "part", "record", "root", "table", "tombstone", "version")
+    __slots__ = (
+        "edge",
+        "key",
+        "part",
+        "record",
+        "root",
+        "table",
+        "tombstone",
+        "version",
+    )
 
     def __init__(
         self,
@@ -111,6 +161,7 @@ class _Item:
         *,
         part: PartWrite | None = None,
         tombstone: bool = False,
+        edge: Sequence[Any] | None = None,
     ) -> None:
         self.root = root
         self.table = root if isinstance(root, str) else edge_table_name(root)
@@ -119,12 +170,13 @@ class _Item:
         self.version = version
         self.part = part
         self.tombstone = tombstone
+        self.edge = edge
 
 
 def apply_parts(
     run: VersionWriter,
     writer: str,
-    groups: Mapping[str, Sequence[str]],
+    aggregate: ResourceAggregate,
     writes: Sequence[PartWrite],
     tombstones: Sequence[Tombstone] = (),
 ) -> PartsReport:
@@ -133,7 +185,8 @@ def apply_parts(
     Args:
         run: An open run of a graph-tables store.
         writer: The resource (or container writer) the parts belong to.
-        groups: The writer's property group of each vertex root type it defines.
+        aggregate: The writer's aggregate block: its roots, property groups and
+            edge roots.
         writes: The parts of a batch's records, stamped.
         tombstones: The batch's tombstones.
 
@@ -141,6 +194,7 @@ def apply_parts(
         MixedZonesError: One root's records carry different zones in the run.
         VersionError: Two versions of one root are of different kinds.
     """
+    groups = {root.type: tuple(root.properties) for root in aggregate.vertex_roots}
     report = PartsReport()
     with run.group():
         items = _items(run, writes, tombstones)
@@ -149,11 +203,19 @@ def apply_parts(
         for item in winners:
             by_table.setdefault(item.table, []).append(item)
         orphans: dict[str, set[str]] = {}
+        released: dict[str, set[str]] = {}
+        loose: dict[str, set[str]] = {}
         for table, held in by_table.items():
             stored = run.parts(table, {item.key for item in held})
             staged = run.staged_parts(table)
             for item in held:
-                _apply(run, writer, groups, item, stored, staged, report, orphans)
+                if _apply(
+                    run, writer, groups, item, stored, staged, report, orphans, loose
+                ):
+                    _ends(run, groups, item, released)
+        if released:
+            _release(run, writer, groups, aggregate, released, report, orphans, loose)
+        _add_partless(run, loose, orphans)
         _collect_orphans(run, orphans)
     return report
 
@@ -185,6 +247,7 @@ def _items(
                         tombstone.record,
                         tombstone.version,
                         tombstone=True,
+                        edge=edge,
                     )
                 )
     items.sort(key=lambda item: item.record)
@@ -238,7 +301,14 @@ def _apply(
     staged: Mapping[tuple[str, str], Part | None],
     report: PartsReport,
     orphans: dict[str, set[str]],
-) -> None:
+    loose: dict[str, set[str]],
+) -> bool:
+    """Write, skip or remove *item*'s part; whether it is a tombstone not older than the part.
+
+    Such a tombstone releases its edge's ends even when no part was held: the
+    edge it removes may have been written earlier in the batch. The ends of
+    the edges it deletes are added to *loose*.
+    """
     held = stored.get((item.key, writer))
     if (
         held is not None
@@ -247,23 +317,24 @@ def _apply(
         and version_older(item.version, held.version, what=_what(item))
     ):
         report.count("older", item.table)
-        return
+        return False
     others = [
         part for (key, w), part in stored.items() if key == item.key and w != writer
     ]
     if item.tombstone:
         if held is None:
-            return
-        _unwrite(run, held)
-        if not isinstance(item.root, str):
-            run.delete_edge_keys(item.root, [item.key])
+            return True
+        if isinstance(item.root, str):
+            _remove(
+                run, writer, groups, item.root, item.key, held, others, orphans, loose
+            )
         else:
-            _stage_cleared(run, item.root, item.key, groups.get(item.root, ()), others)
-            if not others:
-                orphans.setdefault(item.root, set()).add(item.key)
-        run.delete_parts(item.table, [(item.key, writer)])
+            _unwrite(run, held, loose)
+            run.delete_edge_keys(item.root, [item.key])
+            _add_ends(loose, item.root, item.key)
+            run.delete_parts(item.table, [(item.key, writer)])
         report.count("removed", item.table)
-        return
+        return True
     part = item.part
     assert part is not None
     zones = part_zones(part)
@@ -288,9 +359,9 @@ def _apply(
                 ],
             )
         report.count("unchanged", item.table)
-        return
+        return False
     if held is not None:
-        _unwrite(run, held)
+        _unwrite(run, held, loose)
     members, member_edges = _write(run, part, others)
     run.stage_parts(
         item.table,
@@ -307,10 +378,97 @@ def _apply(
         ],
     )
     report.count("written", item.table)
+    return False
 
 
-def _unwrite(run: VersionWriter, held: Part) -> None:
-    """Delete the members and member edges a stored part names."""
+def _remove(
+    run: VersionWriter,
+    writer: str,
+    groups: Mapping[str, Sequence[str]],
+    root: str,
+    key: str,
+    held: Part,
+    others: Sequence[Part],
+    orphans: dict[str, set[str]],
+    loose: dict[str, set[str]],
+) -> None:
+    """Remove *writer*'s part *held* of the vertex *root* at *key*."""
+    _unwrite(run, held, loose)
+    _stage_cleared(run, root, key, groups.get(root, ()), others)
+    if not others:
+        orphans.setdefault(root, set()).add(key)
+    run.delete_parts(root, [(key, writer)])
+
+
+def _ends(
+    run: VersionWriter,
+    groups: Mapping[str, Sequence[str]],
+    item: _Item,
+    released: dict[str, set[str]],
+) -> None:
+    """Note the ends of a removed edge root that are vertex roots of its writer."""
+    if item.edge is None or isinstance(item.root, str):
+        return
+    for end, vertex in ((item.edge[0], item.root[0]), (item.edge[1], item.root[1])):
+        if vertex in groups and (key := _key_or_none(run.vertex_key, vertex, end)):
+            released.setdefault(vertex, set()).add(key)
+
+
+def _release(
+    run: VersionWriter,
+    writer: str,
+    groups: Mapping[str, Sequence[str]],
+    aggregate: ResourceAggregate,
+    released: Mapping[str, set[str]],
+    report: PartsReport,
+    orphans: dict[str, set[str]],
+    loose: dict[str, set[str]],
+) -> None:
+    """Remove *writer*'s part of each root in *released* that none of its edge roots touches."""
+    edge_roots = [root.edge_id for root in aggregate.edge_roots]
+    view = run.view()
+    for root, keys in released.items():
+        touched = _touched(run, view, root, keys, edge_roots)
+        untouched = keys - touched
+        if not untouched:
+            continue
+        stored = run.parts(root, untouched)
+        for key in sorted(untouched):
+            held = stored.get((key, writer))
+            if held is None:
+                continue
+            others = [p for (k, w), p in stored.items() if k == key and w != writer]
+            _remove(run, writer, groups, root, key, held, others, orphans, loose)
+            report.count("removed", root)
+
+
+def _touched(
+    run: VersionWriter,
+    view: Any,
+    root: str,
+    keys: set[str],
+    edge_ids: Iterable[EdgeId],
+) -> set[str]:
+    """The keys of *keys* (vertices of *root*) that an edge of *edge_ids* touches."""
+    touched: set[str] = set()
+    for edge_id in edge_ids:
+        for end in (0, 1):
+            if edge_id[end] != root:
+                continue
+            records = (
+                view.edge_records(edge_id, sources=keys)
+                if end == 0
+                else view.edge_records(edge_id, targets=keys)
+            )
+            for record in records:
+                key = _key_or_none(run.vertex_key, root, record[end])
+                if key is not None:
+                    touched.add(key)
+    return touched
+
+
+def _unwrite(run: VersionWriter, held: Part, loose: dict[str, set[str]]) -> None:
+    """Delete the members and member edges a stored part names; their ends join *loose*."""
     by_type: dict[str, list[str]] = {}
     for name, key in held.members:
         by_type.setdefault(name, []).append(key)
@@ -320,7 +478,33 @@ def _unwrite(run: VersionWriter, held: Part) -> None:
     for edge, key in held.member_edges:
         by_edge.setdefault(edge, []).append(key)
     for edge, keys in by_edge.items():
-        run.delete_edge_keys(_edge_id(edge), keys)
+        edge_id = _edge_id(edge)
+        run.delete_edge_keys(edge_id, keys)
+        for key in keys:
+            _add_ends(loose, edge_id, key)
+
+
+def _add_ends(loose: dict[str, set[str]], edge_id: EdgeId, key: str) -> None:
+    """Add the ends of the edge of *edge_id* at *key* to *loose*."""
+    for vertex, end in zip(edge_id[:2], edge_ends(key), strict=True):
+        loose.setdefault(vertex, set()).add(end)
+
+
+def _add_partless(
+    run: VersionWriter, loose: Mapping[str, set[str]], orphans: dict[str, set[str]]
+) -> None:
+    """Add to *orphans* each vertex of *loose* that holds no part.
+
+    A member goes with its root's part, and a derived vertex is reconcile's,
+    so neither is collected here.
+    """
+    vc = run.schema.core_schema.vertex_config
+    for vertex, keys in loose.items():
+        if vertex not in vc.vertex_set or vc[vertex].member_of or vc[vertex].derived:
+            continue
+        held = {key for key, _ in run.parts(vertex, keys)}
+        if partless := keys - held:
+            orphans.setdefault(vertex, set()).update(partless)
 
 
 def _write(
@@ -401,20 +585,7 @@ def _collect_orphans(run: VersionWriter, orphans: Mapping[str, set[str]]) -> Non
         return
     view = run.view()
     for root, keys in orphans.items():
-        touched: set[str] = set()
-        for edge_id in view.edge_ids():
-            for end, wanted in ((0, edge_id[0]), (1, edge_id[1])):
-                if wanted != root:
-                    continue
-                records = (
-                    view.edge_records(edge_id, sources=keys)
-                    if end == 0
-                    else view.edge_records(edge_id, targets=keys)
-                )
-                for record in records:
-                    key = _key_or_none(run.vertex_key, root, record[end])
-                    if key is not None:
-                        touched.add(key)
+        touched = _touched(run, view, root, keys, view.edge_ids())
         run.delete_vertex_keys(root, sorted(keys - touched))
 
 

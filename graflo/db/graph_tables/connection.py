@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import logging
 import shutil
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -61,6 +61,7 @@ from graflo.onto import AggregationType, DBType
 from graflo.util.typed_values import IdentityKeyError, typed_key
 
 if TYPE_CHECKING:
+    from graflo.architecture.contract.ingestion.aggregate import ResourceAggregate
     from graflo.architecture.graph_types.part import PartWrite
     from graflo.architecture.pipeline.runtime.tombstone import Tombstone
     from graflo.architecture.tables.manifest import RunScope
@@ -432,10 +433,16 @@ class GraphTablesConnection(Connection):
 
     # -- parts of a maintained manifest -----------------------------------------
 
+    @property
+    def run_resumed(self) -> bool:
+        """Whether the store's open run was resumed from its staging directory."""
+        run = self._run()
+        return bool(run.resumable and run.resumed)
+
     def write_parts(
         self,
         writer: str,
-        groups: Mapping[str, Sequence[str]],
+        aggregate: ResourceAggregate,
         writes: Sequence[PartWrite],
         tombstones: Sequence[Tombstone] = (),
     ) -> PartsReport:
@@ -445,7 +452,7 @@ class GraphTablesConnection(Connection):
         """
         from graflo.hq.tables.parts import apply_parts
 
-        return apply_parts(self._run(), writer, groups, writes, tombstones)
+        return apply_parts(self._run(), writer, aggregate, writes, tombstones)
 
     # -- bulk load: staged in a run, committed by bulk_finish -----------------
 

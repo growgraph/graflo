@@ -4,7 +4,9 @@ On a maintained manifest every resource carries one. A record defines its part
 of each root it yields: the root's properties in the resource's property group,
 the members reached through its via edges, and its member edges. A new version
 of the record replaces that part; a tombstone removes it. A record that is one
-edge, and defines no vertex, defines that edge as its root instead.
+edge defines that edge as its root: on a resource that defines no vertex, each
+edge it writes; beside a vertex root, the edges its author names (a link table,
+one row per edge).
 """
 
 from __future__ import annotations
@@ -55,7 +57,9 @@ class AggregateEdgeRoot(ConfigBaseModel):
     """An edge type whose every record is one edge: the part is keyed by the edge's key.
 
     A record replaces the edge's properties, all of which are its writer's; a
-    tombstone deletes the edge. Its endpoints are references.
+    tombstone deletes the edge. Its endpoints are references, or roots the same
+    resource defines: such a root's part goes when no edge of the resource's
+    edge roots touches it.
     """
 
     edge: EdgeRef = PydanticField(..., description="The edge type.")
@@ -72,9 +76,10 @@ class ResourceAggregate(ConfigBaseModel):
         default_factory=list,
         description=(
             "The root types whose part the resource's records define, each with "
-            "its property group; a record is about one vertex of each. A "
-            "resource that defines no vertex type lists the edge types its "
-            "records are instead."
+            "its property group; a record is about one vertex of each. The edge "
+            "types a record is one edge of are listed as edge roots: every edge "
+            "of a resource that defines no vertex type, or the edges its author "
+            "names beside a vertex root."
         ),
     )
     edges: list[AggregateEdge] = PydanticField(
@@ -153,6 +158,13 @@ class AggregateChoices(ConfigBaseModel):
         description=(
             "Edges touching none of the resource's roots, each with the "
             "``owner_property`` that names its root."
+        ),
+    )
+    edge_roots: list[EdgeRef] = PydanticField(
+        default_factory=list,
+        description=(
+            "Edges of a resource that defines a vertex root whose records are one "
+            "edge each (a link table): each is an edge root, not a member edge."
         ),
     )
 

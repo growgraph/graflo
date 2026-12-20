@@ -387,15 +387,17 @@ graflo lift manifest.yaml --aspect aggregate -o lifted.yaml
 - A `hash` or `blank` type joined by one edge to a root of the same resource is
   a member of that root, via that edge.
 - A resource that defines no vertex root defines each edge it emits as an edge
-  root (`defines: [{edge: {...}}]`).
+  root (`defines: [{edge: {...}}]`). A resource that defines a vertex root
+  defines as edge roots the edges the spec's `edge_roots` names: a link table,
+  one row per edge, whose rows would otherwise each replace the root's edges.
 - Where two resources write one type, a step whose `from` maps the type's key
   and which copies the record's same-named fields gets
   `extraction_scope: mapped_only`, so it writes only what `from` lists.
 
 The plan is a `replace_resources` for those steps, then one `set_maintained`
 with every block and member mark. What the model cannot show, `deleted`,
-`version` and an edge's `owner_property`, comes from the spec's `aggregate`
-section, and a value a block already holds is kept.
+`version`, an edge's `owner_property` and the edge roots of a link table, comes
+from the spec's `aggregate` section, and a value a block already holds is kept.
 
 On a maintained manifest:
 
@@ -413,8 +415,12 @@ On a maintained manifest:
 - `deleted` names a field of the record after the resource's top-level
   transforms. A record where it is `true` is a tombstone: it is cast through
   its roots' vertex steps and the transforms they read, so a payload with only
-  the identity is enough. It removes the resource's part; a root left with no
-  part is deleted once no edge touches it.
+  the identity is enough. It removes the resource's part. A link table's
+  tombstone removes its edge, and the resource's part of a root goes once none
+  of its edges touches the root.
+- A vertex that holds no part goes once no edge touches it: a root whose last
+  part was removed, or a vertex a record named by key and no longer names. While
+  an edge touches it, it keeps its key.
 - `version` names a field whose value orders a root's records: numbers by
   value, dates and timezone-aware datetimes by time, strings by text. A record
   older than the stored part is skipped, and so is one that writes what the
@@ -423,10 +429,24 @@ On a maintained manifest:
   another kind than the stored one.
 - A root's zones are the union of the zones its parts were written with. One
   resource's records of one root under different zones in one run are refused.
-- A run writes in `upsert` mode to graph tables. Lookups, `extra_weights`,
-  `dynamic_edges`, attached records, a vertex filter and `merge: union` (except
-  on the access zones) are refused, since a maintained write reads nothing
-  stored and merges nothing.
+- A run writes to graph tables. `upsert` replaces parts batch by batch. `sync`
+  stages every part, keeps the latest of each root per resource, and applies
+  them; a stopped sync resumes. `bulk` writes the latest parts into a new
+  version, so it needs a store that holds no graph, or `rebuild`. The three
+  reach the same version from the same records, except that a removed part
+  keeps no version: a record older than the tombstone that removed it is
+  written again by a later run.
+- A root type marked `writer: container` is written by
+  `write_container(schema, container, store, defines=<type>)`: each root of the
+  type in the container replaces the container writer's part (every property
+  of the type but its identity and reserved ones, the members its via edges
+  reach, the edges at the root or a member), and `removed=[{key}]` removes
+  roots' parts. Any other vertex is named by its key only and is not stamped.
+  A member carries its key, since only a cast forms it. On a maintained schema
+  the call needs `defines`.
+- Lookups, `extra_weights`, `dynamic_edges`, attached records, a vertex filter
+  and `merge: union` (except on the access zones) are refused, since a
+  maintained write reads nothing stored and merges nothing.
 - A run reads a finite input: a Kafka topic is read to the offsets present when
   the run starts ([Kafka connector](../connectors/kafka_connector.md)).
 
@@ -451,7 +471,7 @@ The spec declares that. The `state` and `access` aspects require one;
 | `provenance` | provenance | `false` leaves the aspect out, like not naming it |
 | `access_for` | access | vertex types whose zones merge by `union` rather than `replace`: `{Alias: union}` |
 | `access_edges` | access | edge relations whose zones merge by `union` rather than `replace`: `{aliasOf: union}` |
-| `aggregate` | aggregate | per resource, `deleted`, `version` and `owner_properties` (edges with the `owner_property` naming their root) |
+| `aggregate` | aggregate | per resource, `deleted`, `version`, `owner_properties` (edges with the `owner_property` naming their root) and `edge_roots` (a link table's edges) |
 
 ## Which parts a lift added
 

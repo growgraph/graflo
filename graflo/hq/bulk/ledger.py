@@ -23,6 +23,7 @@ class Phase(StrEnum):
 
     OPENED = "opened"
     STAGED = "staged"
+    EXPANDED = "expanded"
     FOLDED = "folded"
     GROUPED = "grouped"
     TABLED = "tabled"

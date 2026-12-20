@@ -22,7 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `aggregate` block and the member marks from what the ingestion model writes, with `deleted`,
   `version` and `owner_property` from the lift spec's `aggregate` section.
 - An aggregate block may define an edge type as its root (`defines: [{edge: …}]`), for a resource
-  whose records are edges.
+  whose records are edges, or beside a vertex root for a link table named in the lift spec's
+  `edge_roots`: a row's tombstone removes its edge, and the root's part goes with its last edge.
 - Evolution ops `set_maintained`, `set_resource_aggregates` and `set_vertex_member_of`.
 - A maintained manifest reads `aggregate.deleted` after the resource's top-level transforms and casts
   a tombstone through its roots' steps alone, so a payload with only the identity is enough.
@@ -31,6 +32,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A maintained manifest written in `upsert` mode replaces each resource's part of a root (its
   property group, members and member edges) per record, applies tombstones, and skips records whose
   `version` is older or whose content is unchanged; a root's zones are the union of its parts' zones.
+- A maintained manifest runs in `sync` and `bulk` modes on graph tables: each run stages its parts,
+  keeps the latest of each root per resource, and applies them (sync, resumable) or writes them into
+  a new version (bulk, which needs a store holding no graph, or `rebuild`). Its casts run in worker
+  processes.
+- `write_container(..., defines=X, removed=[...])` writes the container writer's parts of a root type
+  marked `writer: container` into graph tables; a maintained schema refuses the call without `defines`.
+- On a maintained manifest a vertex that holds no part is deleted once no edge touches it, including
+  a vertex a record named by key and no longer names.
 
 ### Changed
 
@@ -46,8 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   roots never share a member; a member with a natural identity is refused.
 - A maintained record's root is the vertex of the root type carrying a property of its resource's
   group; a record with two such vertices is a document failure.
-- A maintained run refuses `bulk` and `sync` modes (not yet implemented), lookups, `extra_weights`,
-  `dynamic_edges`, attached records, a vertex filter and `merge: union` outside the access zones.
+- A maintained run refuses lookups, `extra_weights`, `dynamic_edges`, attached records, a vertex
+  filter and `merge: union` outside the access zones.
 
 - Sync writer protocol: `sync_begin` returns a `BulkPlan`, and `sync_delete_owners` deletes tombstoned
   owners after every rewrite. `DocumentCaster.cast_batch_by_key` also returns the tombstones' owners;

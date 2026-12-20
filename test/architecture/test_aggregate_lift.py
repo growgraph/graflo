@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import pathlib
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -41,6 +42,7 @@ from graflo.architecture.evolution.ops import (
     SetVertexMemberOfOp,
 )
 from graflo.architecture.refusal import OpRefusal
+from graflo.architecture.schema.edge_ref import EdgeRef
 
 EXAMPLES_DIR = pathlib.Path(__file__).resolve().parents[2] / "examples"
 
@@ -363,7 +365,7 @@ def _dropped_member(config: dict[str, Any]) -> None:
     next(v for v in vertices if v["name"] == "Location").pop("member_of")
 
 
-def _edge_root_beside_vertex_root(config: dict[str, Any]) -> None:
+def _edge_root_not_written(config: dict[str, Any]) -> None:
     _resource(config, "works")["aggregate"]["defines"].append({"edge": dict(CITES)})
 
 
@@ -387,10 +389,9 @@ def _edge_root_and_member_edge(config: dict[str, Any]) -> None:
             id="member-mark",
         ),
         pytest.param(
-            _edge_root_beside_vertex_root,
-            "works: defines edge roots [('Work', 'Work', 'CITES')] beside vertex roots "
-            "['Work']",
-            id="edge-root-beside-vertex-root",
+            _edge_root_not_written,
+            "works: states edge ('Work', 'Work', 'CITES'), which it does not write",
+            id="edge-root-not-written",
         ),
         pytest.param(
             _edge_root_and_member_edge,
@@ -522,3 +523,63 @@ def test_making_the_manifest_plain_names_a_derived_edge_it_cannot_restore() -> N
             _manifest(config), [SetMaintainedOp(maintained=False)], bump_version=False
         )
     assert raised.value.subjects == ("('Author', 'Author', 'COAUTHOR')",)
+
+
+# ── link tables: edge roots beside a vertex root ───────────────────────────
+
+AUTHORED_ID = ("Author", "Work", "AUTHORED")
+
+LINKS = LiftSpec(
+    aggregate={
+        "works": AggregateChoices(deleted="withdrawn", version="updated_at"),
+        "authorship": AggregateChoices(
+            deleted="unlinked", edge_roots=[EdgeRef.of(AUTHORED_ID)]
+        ),
+    }
+)
+
+
+def _linked() -> GraphManifest:
+    manifest = _manifest()
+    lifted = apply_evolution(
+        manifest, plan_lift(manifest, LINKS, aspects=["aggregate"])
+    )
+    lifted.finish_init()
+    return lifted
+
+
+def test_a_link_table_s_edge_is_a_root_beside_its_vertex_root() -> None:
+    block = _block(_linked(), "authorship")
+    assert block.root_types == ["Author"]
+    assert [root.edge_id for root in block.edge_roots] == [AUTHORED_ID]
+    assert block.edges == []
+
+
+def test_a_relift_keeps_the_link_table_s_edge_roots() -> None:
+    lifted = _linked()
+    assert plan_lift(lifted, SPEC, aspects=["aggregate"]) == []
+
+
+@pytest.mark.parametrize(
+    ("edge", "expected"),
+    [
+        pytest.param(
+            CITES,
+            "names ('Work', 'Work', 'CITES') an edge root, but writes no such edge",
+            id="not-written",
+        ),
+        pytest.param(
+            LOCATED_AT,
+            "names ('Work', 'Location', 'LOCATED_AT') an edge root, but it is a via edge",
+            id="via-edge",
+        ),
+    ],
+)
+def test_an_edge_root_the_lift_cannot_place_is_named(
+    edge: dict[str, Any], expected: str
+) -> None:
+    spec = LiftSpec(
+        aggregate={"works": AggregateChoices(edge_roots=[EdgeRef.model_validate(edge)])}
+    )
+    with pytest.raises(LiftError, match=re.escape(expected)):
+        plan_lift(_manifest(), spec, aspects=["aggregate"])

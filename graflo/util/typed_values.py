@@ -78,6 +78,13 @@ def typed_key(values: Iterable[Any]) -> str:
     return json.dumps(members, separators=(",", ":"), ensure_ascii=False)
 
 
+def key_text(key: str) -> str:
+    """The identity values of :func:`typed_key` text *key*, for a message."""
+    return ", ".join(
+        "null" if member is None else str(member[1]) for member in json.loads(key)
+    )
+
+
 def edge_key(source_key: str, target_key: str, identity_values: Iterable[Any]) -> str:
     """The canonical text of an edge's key: its endpoints' keys and identity values.
 
@@ -92,6 +99,15 @@ def edge_key(source_key: str, target_key: str, identity_values: Iterable[Any]) -
         ],
         separators=(",", ":"),
         ensure_ascii=False,
+    )
+
+
+def edge_ends(key: str) -> tuple[str, str]:
+    """The :func:`typed_key` texts of the endpoints of :func:`edge_key` text *key*."""
+    source, target, _ = json.loads(key)
+    return (
+        json.dumps(source, separators=(",", ":"), ensure_ascii=False),
+        json.dumps(target, separators=(",", ":"), ensure_ascii=False),
     )
 
 
