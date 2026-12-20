@@ -49,6 +49,8 @@ from graflo.architecture.contract.ingestion.steps.ref import iter_edge_steps
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import footprint
 from graflo.architecture.evolution.apply import apply_evolution
+from graflo.architecture.evolution.aspects import LiftError
+from graflo.architecture.evolution.aspects.aggregate import plan_aggregate
 from graflo.architecture.evolution.autogenerate import (
     RenameHints,
     diff_manifests,
@@ -97,7 +99,11 @@ from graflo.architecture.evolution.merge3 import (
     take_left,
     take_right,
 )
-from graflo.architecture.evolution.ops import ManifestOp, MergeManifestsOp
+from graflo.architecture.evolution.ops import (
+    ManifestOp,
+    MergeManifestsOp,
+    SetMaintainedOp,
+)
 from graflo.architecture.evolution.slot_projection import (
     changes_outside,
     slot_contents,
@@ -221,6 +227,10 @@ KINDS = [
     "set_bindings",
     "set_db_profile",
     "sanitize",
+    # aggregates
+    "set_maintained",
+    "set_vertex_member_of",
+    "set_resource_aggregates",
     # whole structure
     "canonicalize",
     "canonicalize:merge",
@@ -459,7 +469,7 @@ def _emitting(edges: list[Triple], pairs: dict[str, str]) -> set[str]:
 #: What a manifest must carry for an op kind to apply: ``native``, a declared
 #: pair with no stored inverse edges on a TigerGraph profile; ``emission``, a
 #: materialized pair and an ingestion block.
-Need = Literal["native", "emission"]
+Need = Literal["native", "emission", "maintained"]
 
 #: The kinds whose laws draw their manifest with a :data:`Need`. Left to chance,
 #: their preconditions meet in so few manifests that a per-kind law spends its
@@ -467,6 +477,9 @@ Need = Literal["native", "emission"]
 NEEDS: dict[str, Need] = {
     "set_native_inverses": "native",
     "set_inverse_emission": "emission",
+    # Both edit a maintained manifest and refuse on a plain one.
+    "set_vertex_member_of": "maintained",
+    "set_resource_aggregates": "maintained",
 }
 
 
@@ -615,7 +628,7 @@ def _manifests(
             )
         )
     payload: dict[str, Any] = {"schema": schema}
-    if need == "emission" or (blocks and draw(st.booleans())):
+    if need in ("emission", "maintained") or (blocks and draw(st.booleans())):
         resources = draw(
             st.lists(
                 st.sampled_from(RESOURCE_POOL), unique=True, min_size=1, max_size=2
@@ -657,7 +670,29 @@ def _manifests(
         wired = draw(_subset(resources))
         if wired:
             payload["bindings"] = _bindings(wired)
-    return GraphManifest.from_dict(payload)
+    manifest = GraphManifest.from_dict(payload)
+    if need == "maintained":
+        # A manifest the lift refuses stays plain, and the op refuses it.
+        manifest = _lifted(manifest) or manifest
+    return manifest
+
+
+def _lift_ops(manifest: GraphManifest) -> list[ManifestOp] | None:
+    """The aggregate lift's ops for *manifest*, or ``None`` when it refuses."""
+    ready = manifest.model_copy(deep=True)
+    try:
+        ready.finish_init()
+        return plan_aggregate(ready)
+    except (LiftError, ValueError):
+        return None
+
+
+def _lifted(manifest: GraphManifest) -> GraphManifest | None:
+    """*manifest* made maintained by the aggregate lift, or ``None`` when it refuses."""
+    ops = _lift_ops(manifest)
+    if not ops:
+        return None
+    return apply_evolution(manifest, ops, bump_version=False)
 
 
 def manifests(
@@ -752,6 +787,19 @@ def _element_payloads(manifest: GraphManifest) -> Payloads:
     out["set_vertex_subclass_of"] = st.tuples(vertex, parent).map(
         lambda t: {"op": "set_vertex_subclass_of", "subclass_of": {t[0]: t[1]}}
     )
+    # Plain again, or the declarations the lift reads, or those already held.
+    declared = [{"op": "set_maintained", "maintained": False}]
+    if manifest.maintained:
+        held = invert_op(SetMaintainedOp(maintained=False), manifest=manifest)
+        assert held is not None
+        declared.append(op_to_dict(held))
+    else:
+        lift = _lift_ops(manifest) or []
+        declared += [op_to_dict(op) for op in lift if isinstance(op, SetMaintainedOp)]
+    out["set_maintained"] = st.sampled_from(declared)
+    out["set_vertex_member_of"] = vertex.map(
+        lambda v: {"op": "set_vertex_member_of", "member_of": {v: None}}
+    )
     out["add_edges"] = st.tuples(vertex, vertex, st.sampled_from(RELATION_POOL)).map(
         lambda t: {
             "op": "add_edges",
@@ -768,6 +816,15 @@ def _element_payloads(manifest: GraphManifest) -> Payloads:
     edge = st.sampled_from(edges)
     relation = st.sampled_from(relations)
     edge_field = st.sampled_from(EDGE_FIELD_POOL)
+    # A member of the edge's source via the edge, or no member.
+    out["set_vertex_member_of"] = st.tuples(edge, st.booleans()).map(
+        lambda t: {
+            "op": "set_vertex_member_of",
+            "member_of": {
+                t[0][1]: {"type": t[0][0], "via": _selector(t[0])} if t[1] else None
+            },
+        }
+    )
     out["remove_edges:relation"] = relation.map(
         lambda r: {"op": "remove_edges", "relations": [r]}
     )
@@ -936,6 +993,11 @@ class _View:
             {r.name: r for r in ingestion.resources} if ingestion is not None else {}
         )
         self.unused_resources = [n for n in RESOURCE_POOL if n not in self.resources]
+        self.aggregates = {
+            name: r.aggregate
+            for name, r in self.resources.items()
+            if r.aggregate is not None
+        }
         #: Each resource's pipeline levels: the root, and each nested level.
         self.levels: dict[str, list[list[int]]] = {
             name: [[]]
@@ -987,6 +1049,23 @@ def _ingestion_payloads(view: _View) -> Payloads:
     )
     out["remove_resources"] = named.map(
         lambda n: {"op": "remove_resources", "names": [n]}
+    )
+    # A resource's own block, restated, or a bare root that rarely matches it.
+    held = {
+        name: block.model_dump(mode="json", by_alias=True, exclude_defaults=True)
+        for name, block in view.aggregates.items()
+    }
+    out["set_resource_aggregates"] = st.tuples(
+        named, st.sampled_from(view.present), st.booleans()
+    ).map(
+        lambda t: {
+            "op": "set_resource_aggregates",
+            "aggregates": {
+                t[0]: held[t[0]]
+                if t[2] and t[0] in held
+                else {"defines": [{"type": t[1]}]}
+            },
+        }
     )
     if len(view.resources) > 1:
         out["reorder_resources"] = st.permutations(sorted(view.resources)).map(

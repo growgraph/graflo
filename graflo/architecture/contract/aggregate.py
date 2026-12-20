@@ -3,9 +3,10 @@
 A manifest is *maintained* when ``maintained`` is true: every resource then
 carries an ``aggregate`` block, each element has one origin, and a record
 replaces what it wrote. A plain manifest carries none of the declarations.
-:func:`aggregate_errors` lists every way a manifest breaks this; what can only
-be seen in the records (a property outside a group, a tombstone without a
-root) is refused when they are written.
+:func:`aggregate_errors` lists every way a manifest breaks this, including
+declarations that differ from what its ingestion model writes
+(:mod:`.aggregate_inference`); what can only be seen in the records (a
+tombstone without a root) is refused when they are written.
 """
 
 from __future__ import annotations
@@ -13,6 +14,10 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
+from graflo.architecture.contract.ingestion.aggregate import (
+    AggregateEdge,
+    ResourceAggregate,
+)
 from graflo.architecture.schema.aggregate import (
     container_root_types,
     derived_vertex_types,
@@ -21,13 +26,12 @@ from graflo.architecture.schema.aggregate import (
 )
 
 if TYPE_CHECKING:
-    from graflo.architecture.contract.ingestion.aggregate import (
-        AggregateEdge,
-        ResourceAggregate,
-    )
+    from graflo.architecture.contract.aggregate_inference import AggregateInference
     from graflo.architecture.contract.ingestion.resource import ResourceConfig
+    from graflo.architecture.contract.ingestion.transform import ProtoTransform
     from graflo.architecture.graph_types import EdgeId
     from graflo.architecture.schema import CoreSchema
+    from graflo.architecture.schema.vertex import MemberOf
 
 
 def aggregate_errors(
@@ -36,6 +40,7 @@ def aggregate_errors(
     core_schema: CoreSchema | None,
     resources: Sequence[ResourceConfig],
     produced: Mapping[str, set[str]],
+    transforms: Mapping[str, ProtoTransform] | None = None,
 ) -> list[str]:
     """Why the manifest's aggregate declarations cannot be honoured; empty when they can.
 
@@ -44,6 +49,7 @@ def aggregate_errors(
         core_schema: The manifest's schema, if any.
         resources: Every resource of the ingestion model.
         produced: The vertex types each resource can produce, by resource name.
+        transforms: The named transforms a ``call.use`` step references.
     """
     if not maintained:
         return _plain_errors(core_schema, resources)
@@ -60,7 +66,22 @@ def aggregate_errors(
     ]
     if core_schema is None or errors:
         return errors
-    return _maintained_errors(core_schema, resources, produced)
+    errors = _maintained_errors(core_schema, resources, produced)
+    if errors:
+        return errors
+    from graflo.architecture.contract.aggregate_inference import (
+        declared_choices,
+        infer_aggregates,
+    )
+
+    inferred = infer_aggregates(
+        core_schema,
+        resources,
+        produced=produced,
+        transforms=transforms or {},
+        choices=declared_choices(resources),
+    )
+    return _drift_errors(core_schema, resources, inferred)
 
 
 def _plain_errors(
@@ -111,8 +132,19 @@ def _maintained_errors(
         made = produced[name]
         defined = set(block.root_types)
         own_edges = {entry.edge_id for entry in block.edges}
+        edge_roots = {root.edge_id for root in block.edge_roots}
+        if edge_roots and defined:
+            errors.append(
+                f"{name}: defines edge roots {sorted(edge_roots, key=str)} beside "
+                f"vertex roots {sorted(defined)}; a record that defines a vertex "
+                "writes its edges through that root"
+            )
+        for edge_id in sorted(edge_roots & own_edges, key=str):
+            errors.append(
+                f"{name}: edge {edge_id} is both an edge root and a member edge"
+            )
 
-        for part in block.defines:
+        for part in block.vertex_roots:
             root = part.type
             if root not in vertices:
                 errors.append(
@@ -161,7 +193,7 @@ def _maintained_errors(
                 else:
                     group_writers[root, prop] = name
 
-        for entry in block.edges:
+        for entry in [*block.edges, *block.edge_roots]:
             edge_id = entry.edge_id
             if edge_id in edge_writers:
                 errors.append(
@@ -181,7 +213,7 @@ def _maintained_errors(
                     f"{name}: states edge {edge_id}, which is derived; reconcile "
                     "writes it"
                 )
-            for end in sorted({entry.source, entry.target} & derived):
+            for end in sorted({edge_id[0], edge_id[1]} & derived):
                 errors.append(
                     f"{name}: states edge {edge_id}, whose end {end!r} is derived; "
                     "such an edge is derived too"
@@ -197,7 +229,9 @@ def _maintained_errors(
                     f"{name}: states edge {edge_id}, whose relation a step reads "
                     "from the data"
                 )
-            if reason := _owner_error(name, entry, block, members, core_schema):
+            if isinstance(entry, AggregateEdge) and (
+                reason := _owner_error(name, entry, block, members, core_schema)
+            ):
                 errors.append(reason)
 
         for member, root in sorted(members.items()):
@@ -221,14 +255,14 @@ def _maintained_errors(
                     )
                 continue
             # A reference: key only, and it exists while an edge touches it.
-            if not any(vertex in (e.source, e.target) for e in block.edges):
+            if not any(vertex in e[:2] for e in own_edges | edge_roots):
                 errors.append(
                     f"{name}: writes {vertex!r} as a reference, which none of its "
                     "edges touches"
                 )
 
         for edge_id in sorted(declared, key=str):
-            if edge_id in own_edges or declared[edge_id].derived:
+            if edge_id in own_edges | edge_roots or declared[edge_id].derived:
                 continue
             if may_emit(resource, edge_id, made):
                 errors.append(
@@ -279,7 +313,7 @@ def _owner_error(
             f"{name}: edge {edge_id} touches no root it defines; name the identity "
             "property that holds its root's key as owner_property"
         )
-    if len(block.defines) != 1:
+    if len(block.vertex_roots) != 1:
         return (
             f"{name}: edge {edge_id} names its root by owner_property, which needs "
             f"the resource to define one root, not {sorted(block.root_types)}"
@@ -293,7 +327,7 @@ def _owner_error(
             f"{name}: owner_property {entry.owner_property!r} of edge {edge_id} is "
             f"not an identity property of the edge ({identity})"
         )
-    root = block.defines[0].type
+    root = block.vertex_roots[0].type
     if (
         root in core_schema.vertex_config.vertex_set
         and len(core_schema.vertex_config.identity_properties(root)) != 1
@@ -304,6 +338,63 @@ def _owner_error(
             f"{root!r} to have a single identity property"
         )
     return None
+
+
+def _drift_errors(
+    core_schema: CoreSchema,
+    resources: Sequence[ResourceConfig],
+    inferred: AggregateInference,
+) -> list[str]:
+    """Where the declarations differ from what the ingestion model writes (G1).
+
+    Compared: each resource's roots with their property groups, its edge roots
+    and its member edges, and the member mark of each minted type. The rest of
+    a block is the author's.
+    """
+    from graflo.architecture.contract.aggregate_inference import member_mark_drift
+
+    errors = list(inferred.problems)
+    for resource in resources:
+        block = resource.aggregate
+        implied = inferred.blocks.get(resource.name)
+        if block is None or implied is None:
+            continue
+        name = resource.name
+        for label, have, want in (
+            (
+                "property groups",
+                {r.type: sorted(r.properties) for r in block.vertex_roots},
+                {r.type: sorted(r.properties) for r in implied.vertex_roots},
+            ),
+            (
+                "edge roots",
+                sorted(str(r.edge_id) for r in block.edge_roots),
+                sorted(str(r.edge_id) for r in implied.edge_roots),
+            ),
+            (
+                "member edges",
+                sorted(str(e.edge_id) for e in block.edges),
+                sorted(str(e.edge_id) for e in implied.edges),
+            ),
+        ):
+            if have != want:
+                errors.append(
+                    f"{name}: declares {label} {have}, but its ingestion model "
+                    f"writes {want}"
+                )
+    drift = member_mark_drift(core_schema.vertex_config, inferred.member_of)
+    for vertex, (have, want) in sorted(drift.items()):
+        errors.append(
+            f"{vertex!r} is declared {_placement(have)}, but its ingestion model "
+            f"makes it {_placement(want)}"
+        )
+    return errors
+
+
+def _placement(member_of: MemberOf | None) -> str:
+    if member_of is None:
+        return "no member"
+    return f"a member of {member_of.type!r} via {member_of.via.edge_id}"
 
 
 __all__ = ["aggregate_errors"]

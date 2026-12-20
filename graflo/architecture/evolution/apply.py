@@ -7,7 +7,10 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import Any, Literal
 
 from graflo.architecture.contract.ingestion import IngestionModel
-from graflo.architecture.contract.ingestion.aggregate import ResourceAggregate
+from graflo.architecture.contract.ingestion.aggregate import (
+    AggregateRoot,
+    ResourceAggregate,
+)
 from graflo.architecture.contract.ingestion.steps import (
     ActorConfig,
     DescendActorConfig,
@@ -458,6 +461,8 @@ def _rename_aggregate_properties(
                     for name in root.properties
                 ],
             )
+            if isinstance(root, AggregateRoot)
+            else root
             for root in aggregate.defines
         ],
     )

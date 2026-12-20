@@ -486,9 +486,15 @@ def _edge_selector_reads(
 # ── reads: edges, addressed by relation name ────────────────────────────────
 
 
-#: The name spaces of a schema: every vertex, relation and relation-less edge.
-#: A read of one depends on every name beneath it (:func:`depends_on`).
-NAMESPACES: tuple[Slot, ...] = (("vertex",), ("relation",), ("edge",))
+#: The name spaces of a manifest: every vertex, relation, relation-less edge
+#: and resource name. A read of one depends on every name beneath it
+#: (:func:`depends_on`).
+NAMESPACES: tuple[Slot, ...] = (
+    ("vertex",),
+    ("relation",),
+    ("edge",),
+    ("resource-name",),
+)
 
 
 # ── independence ────────────────────────────────────────────────────────────

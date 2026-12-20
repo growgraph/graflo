@@ -139,6 +139,19 @@ A declared inverse is a second name for reading a relation backwards, such as
 | `ensure_extracted_properties` | Makes a vertex router keep named properties that its `keep_properties` or `extraction_scope` would drop. | no |
 | `set_bindings` | Replaces the whole bindings block; `null` removes it. Refuses bindings that name a resource the ingestion model does not declare. | yes |
 
+### Aggregates
+
+A plain manifest refuses aggregate declarations and a maintained one needs
+them, so `set_maintained` switches between the two carrying every declaration.
+`graflo lift --aspect aggregate` writes it. Each op refuses a result that does
+not load.
+
+| Op | What it does | Undo |
+|---|---|---|
+| `set_maintained` | With `maintained: true`, sets the `aggregate` block of every resource (`aggregates`) and the member marks (`member_of`); with `false`, removes them. Refuses to make plain a manifest with `derived` or `writer` marks. | yes |
+| `set_vertex_member_of` | On a maintained manifest, declares, replaces or clears the root a vertex type is a member of; `null` clears. | yes |
+| `set_resource_aggregates` | On a maintained manifest, replaces the `aggregate` block of resources. | yes |
+
 ### Grounding and descriptions
 
 These ops change what a type means to a reader. Nothing reads them when records

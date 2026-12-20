@@ -11,7 +11,7 @@ do not copy it into your schema; you **lift** your manifest with it, and the
 lift writes the change as [ops](manifest_evolution.md) you review before
 anything is applied.
 
-Four aspects ship with GraFlo:
+Five aspects ship with GraFlo:
 
 | Aspect | Adds | Answers | Standard | Needs a spec |
 |---|---|---|---|---|
@@ -19,9 +19,10 @@ Four aspects ship with GraFlo:
 | `state` | `<Type>State`, `<Type>Observation`, `specializationOf`, `hasFeatureOfInterest` | how a fact changed over time, and what was measured in which unit | PROV-O, SOSA, QUDT | yes |
 | `access` | a reserved `access_zones` label on every type and edge | which readers may see each element | — | yes |
 | `sync` | a reserved `sync_hash` on the types a resource's `sync` block owns | whether a record changed since it was last written | — | no |
+| `aggregate` | an `aggregate` block on every resource, member marks, `maintained: true` | which resource writes each type, property and edge, and what a record replaces | — | no |
 
-They are independent. `provenance` and `state` are lifted by default; `access`
-and `sync` only when you name them.
+They are independent. `provenance` and `state` are lifted by default; `access`,
+`sync` and `aggregate` only when you name them.
 
 ## Lifting a manifest
 
@@ -52,8 +53,8 @@ and last the removal of properties that moved onto a state type. `ASPECTS`
 lists the aspects by name, each with a `version` that moves when its
 vocabulary or what it plans changes.
 
-A lift changes the **schema only**. Nothing fills the new types until a
-resource does; see [Filling the provenance types](#filling-the-provenance-types).
+A lift changes the **schema only**, except `aggregate`, which writes the
+resources' blocks. Nothing fills the new types until a resource does; see [Filling the provenance types](#filling-the-provenance-types).
 
 ### What if the manifest already has some of the vocabulary?
 
@@ -371,6 +372,31 @@ rewrites that record.
 graflo lift manifest.yaml --aspect sync -o lifted.yaml
 ```
 
+## The aggregate aspect
+
+The lift reads what each resource writes and records it in the resource's
+`aggregate` block, then makes the manifest maintained. It adds no field.
+
+```bash
+graflo lift manifest.yaml --aspect aggregate -o lifted.yaml
+```
+
+- A type a resource writes with properties is a root of that resource, with
+  those properties. A type it writes only by key, beside an edge, is a
+  reference.
+- A `hash` or `blank` type joined by one edge to a root of the same resource is
+  a member of that root, via that edge.
+- A resource that defines no vertex root defines each edge it emits as an edge
+  root (`defines: [{edge: {...}}]`).
+- Where two resources write one type, a step whose `from` maps the type's key
+  and which copies the record's same-named fields gets
+  `extraction_scope: mapped_only`, so it writes only what `from` lists.
+
+The plan is a `replace_resources` for those steps, then one `set_maintained`
+with every block and member mark. What the model cannot show, `deleted`,
+`version` and an edge's `owner_property`, comes from the spec's `aggregate`
+section, and a value a block already holds is kept.
+
 ## The lift spec
 
 A lift can see structure, not meaning: nothing in a schema says that `temp_c`
@@ -392,6 +418,7 @@ The spec declares that. The `state` and `access` aspects require one;
 | `provenance` | provenance | `false` leaves the aspect out, like not naming it |
 | `access_for` | access | vertex types whose zones merge by `union` rather than `replace`: `{Alias: union}` |
 | `access_edges` | access | edge relations whose zones merge by `union` rather than `replace`: `{aliasOf: union}` |
+| `aggregate` | aggregate | per resource, `deleted`, `version` and `owner_properties` (edges with the `owner_property` naming their root) |
 
 ## Which parts a lift added
 
@@ -427,7 +454,11 @@ when:
 - a `stateful` or `observed` type has no key to point back to, or a `stateful`
   property is part of the key;
 - a type relies on the identity fallback and the spec gives it no `identity`;
-- `access_for` or `access_edges` names a type or relation the manifest lacks.
+- `access_for` or `access_edges` names a type or relation the manifest lacks;
+- for `aggregate`: a resource has a `sync` block, the spec names a resource the
+  manifest lacks, two resources write one property or edge, a `hash` or `blank`
+  type is joined to no root, or the lifted manifest does not load (an edge
+  whose relation a step reads from the data, for one).
 
 ## See also
 

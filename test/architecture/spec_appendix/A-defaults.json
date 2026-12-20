@@ -56,6 +56,9 @@
       "source": "required",
       "target": "required"
     },
+    "AggregateEdgeRoot": {
+      "edge": "required"
+    },
     "AggregateRoot": {
       "properties": [],
       "type": "required"
@@ -790,6 +793,12 @@
       "op": "set_inverse_emission",
       "steps": "required"
     },
+    "SetMaintained": {
+      "aggregates": {},
+      "maintained": "required",
+      "member_of": {},
+      "op": "set_maintained"
+    },
     "SetNativeInverses": {
       "enabled": true,
       "op": "set_native_inverses",
@@ -803,9 +812,17 @@
       "op": "set_property_semantics",
       "targets": "required"
     },
+    "SetResourceAggregates": {
+      "aggregates": "required",
+      "op": "set_resource_aggregates"
+    },
     "SetVertexDescriptions": {
       "descriptions": "required",
       "op": "set_vertex_descriptions"
+    },
+    "SetVertexMemberOf": {
+      "member_of": "required",
+      "op": "set_vertex_member_of"
     },
     "SetVertexSemantics": {
       "op": "set_vertex_semantics",

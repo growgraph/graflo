@@ -73,7 +73,8 @@ class _LiftSetupError(click.ClickException):
     help=(
         "Which aspects to lift; repeatable. `provenance` adds SourceRecord and "
         "Agent with the PROV-O edges and needs no spec; `state` adds <Type>State "
-        "and <Type>Observation and needs --spec."
+        "and <Type>Observation and needs --spec; `aggregate` makes the manifest "
+        "maintained, reading each resource's aggregate block from its pipeline."
     ),
 )
 @click.option(

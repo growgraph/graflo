@@ -1,14 +1,24 @@
 """Which edges a resource can write, read from its authored steps.
 
 The answer is an over-approximation: a step whose endpoints or relation are
-taken from the data may write any edge they could name.
+taken from the data may write any edge they could name. Inference pairs two
+vertices of one record, so it writes an edge only where a record can hold both
+ends: from two steps, or from one step under a ``descend``, which may yield
+several vertices. A record whose identity field holds a list also yields
+several; inference between those is not counted.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterator, Sequence
 
 from graflo.architecture.contract.ingestion.resource import ResourceConfig
+from graflo.architecture.contract.ingestion.steps.models import (
+    ActorConfig,
+    DescendActorConfig,
+    VertexActorConfig,
+    VertexRouterActorConfig,
+)
 from graflo.architecture.contract.ingestion.steps.ref import (
     EdgeStepView,
     iter_edge_steps,
@@ -60,6 +70,35 @@ def step_may_write(view: EdgeStepView, edge_id: EdgeId) -> bool:
     )
 
 
+def _vertex_slots(
+    pipeline: Sequence[ActorConfig], produced: Collection[str], many: bool = False
+) -> Iterator[tuple[frozenset[str], bool]]:
+    """Each step that puts vertices in a record: what it can hold, and whether several."""
+    for step in pipeline:
+        if isinstance(step, DescendActorConfig):
+            yield from _vertex_slots(step.pipeline, produced, True)
+        elif isinstance(step, VertexActorConfig):
+            yield frozenset({step.vertex}), many
+        elif isinstance(step, VertexRouterActorConfig):
+            yield frozenset(step.reach(produced) or produced), many
+
+
+def holds_both_ends(
+    resource: ResourceConfig, edge_id: EdgeId, produced: Collection[str]
+) -> bool:
+    """Whether one record of *resource* can hold a vertex at each end of ``edge_id``."""
+    source, target, _relation = edge_id
+    slots = list(_vertex_slots(resource.pipeline, produced))
+    for i, (reach, many) in enumerate(slots):
+        if source not in reach:
+            continue
+        if many and target in reach:
+            return True
+        if any(target in other for j, (other, _) in enumerate(slots) if j != i):
+            return True
+    return False
+
+
 def may_emit(
     resource: ResourceConfig, edge_id: EdgeId, produced: Collection[str]
 ) -> bool:
@@ -70,5 +109,8 @@ def may_emit(
         return True
     source, target, _relation = edge_id
     return (
-        source in produced and target in produced and inference_feeds(resource, edge_id)
+        source in produced
+        and target in produced
+        and inference_feeds(resource, edge_id)
+        and holds_both_ends(resource, edge_id, produced)
     )

@@ -774,7 +774,11 @@ def _compose_kits(left: GraphManifest, right: GraphManifest) -> GraphManifest:
     return merge_manifests(left, right, UNION, bump_version=False)
 
 
-ASPECTS_UNDER_LAW = ["state", "access", "sync"]
+ASPECTS_UNDER_LAW = ["state", "access", "sync", "aggregate"]
+
+#: Both kits write Machine, which a maintained manifest gives one writer, so
+#: the aggregate aspect's composition refuses on either path.
+COMPOSING_ASPECTS = [a for a in ASPECTS_UNDER_LAW if a != "aggregate"]
 
 #: The type each of two kits' resources owns: the sync aspect needs an owner,
 #: and a composed manifest refuses two owners of one type.
@@ -782,6 +786,7 @@ OWNERS: dict[str, tuple[str | None, str | None]] = {
     "state": (None, None),
     "access": (None, None),
     "sync": ("Machine", "Line"),
+    "aggregate": (None, None),
 }
 
 
@@ -798,7 +803,7 @@ def test_lifting_an_aspect_twice_is_lifting_it_once(aspect, data, observed) -> N
     )
 
 
-@pytest.mark.parametrize("aspect", ASPECTS_UNDER_LAW)
+@pytest.mark.parametrize("aspect", COMPOSING_ASPECTS)
 @LAWS
 @given(data=st.data(), observed=st.booleans())
 def test_composing_then_lifting_an_aspect_is_lifting_then_composing(

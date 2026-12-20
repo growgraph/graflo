@@ -21,6 +21,7 @@ from pydantic import Field as PydanticField
 from pydantic import model_validator
 
 from graflo.architecture.base import ConfigBaseModel
+from graflo.architecture.contract.ingestion.aggregate import AggregateChoices
 from graflo.architecture.schema.vertex import PropertyMerge
 
 
@@ -133,6 +134,15 @@ class LiftSpec(ConfigBaseModel):
             "names the merge mode of a relation's zones on upsert where it is "
             "not ``replace``: ``union``. An edge with no relation takes "
             "``replace``."
+        ),
+    )
+    aggregate: dict[str, AggregateChoices] = PydanticField(
+        default_factory=dict,
+        description=(
+            "Per resource, what the ``aggregate`` aspect cannot read from its "
+            "pipeline: the tombstone field, the version field, and the "
+            "``owner_property`` of each edge touching none of its roots. A "
+            "re-lift of a maintained manifest keeps what its blocks hold."
         ),
     )
     retire: Literal["move", "keep"] = PydanticField(

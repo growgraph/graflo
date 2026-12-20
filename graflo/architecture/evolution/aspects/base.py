@@ -11,6 +11,7 @@ PROVENANCE = "provenance"
 STATE = "state"
 ACCESS = "access"
 SYNC = "sync"
+AGGREGATE = "aggregate"
 
 
 class LiftError(ValueError):

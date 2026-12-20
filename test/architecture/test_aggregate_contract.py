@@ -30,7 +30,11 @@ def _vertex(name: str, *props: str, **extra: Any) -> dict[str, Any]:
 
 def _works_pipeline() -> list[dict[str, Any]]:
     return [
-        {"vertex": "Work", "from": {"id": "id", "title": "title", "year": "year"}},
+        {
+            "vertex": "Work",
+            "from": {"id": "id", "title": "title", "year": "year"},
+            "extraction_scope": "mapped_only",
+        },
         {
             "descend": {
                 "key": "files",
@@ -110,6 +114,7 @@ def _config() -> dict[str, Any]:
                         {
                             "vertex": "Work",
                             "from": {"id": "id", "cited_by_count": "cited_by_count"},
+                            "extraction_scope": "mapped_only",
                         }
                     ],
                     "aggregate": {
@@ -150,7 +155,7 @@ def test_a_maintained_manifest_with_two_writers_of_one_root_loads() -> None:
     assert manifest.maintained
     works = manifest.require_ingestion_model().resources[0].aggregate
     assert works is not None and works.root_types == ["Work"]
-    assert works.defines[0].properties == ["title", "year"]
+    assert works.vertex_roots[0].properties == ["title", "year"]
 
 
 def test_maintained_enters_the_canonical_form_only_when_true() -> None:
@@ -518,6 +523,9 @@ def test_renames_reach_the_aggregate_declarations() -> None:
             RenameVertexPropertiesOp(renames={"Work": {"title": "name"}}),
             RenameVerticesOp(renames={"Work": "Paper", "Location": "File"}),
         ],
+        # The property rename maps `name` in every step of Work, so the
+        # result no longer loads; this checks only what the renames reach.
+        finish_init=False,
     )
     works = renamed.require_ingestion_model().resources[0].aggregate
     assert works is not None

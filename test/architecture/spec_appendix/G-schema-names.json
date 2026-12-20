@@ -1,6 +1,7 @@
 {
   "manifest": [
     "AggregateEdge",
+    "AggregateEdgeRoot",
     "AggregateRoot",
     "ApiConnector",
     "Bindings",
@@ -124,10 +125,13 @@
     "SetEdgeSemantics",
     "SetEdgeSubpropertyOf",
     "SetInverseEmission",
+    "SetMaintained",
     "SetNativeInverses",
     "SetPropertyDescriptions",
     "SetPropertySemantics",
+    "SetResourceAggregates",
     "SetVertexDescriptions",
+    "SetVertexMemberOf",
     "SetVertexSemantics",
     "SetVertexSubclassOf"
   ],

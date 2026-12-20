@@ -203,6 +203,7 @@ SITES: dict[Site, tuple[str, ...] | str] = {
     ("SetEdgeSemanticsOp", "_validate_unique_selectors"): REFUSES,
     ("SetEdgeSubpropertyOfOp", "_validate_unique_selectors"): REFUSES,
     ("SetInverseEmissionOp", "_validate_steps"): REFUSES,
+    ("SetMaintainedOp", "_declarations_only_when_maintained"): REFUSES,
     ("SetNativeInversesOp", "_validate_unique"): REFUSES,
     ("SetPropertyDescriptionsOp", "_validate_unique_targets"): REFUSES,
     ("SetPropertySemanticsOp", "_validate_unique_targets"): REFUSES,

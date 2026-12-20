@@ -3,15 +3,18 @@
 On a maintained manifest every resource carries one. A record defines its part
 of each root it yields: the root's properties in the resource's property group,
 the members reached through its via edges, and its member edges. A new version
-of the record replaces that part; a tombstone removes it.
+of the record replaces that part; a tombstone removes it. A record that is one
+edge, and defines no vertex, defines that edge as its root instead.
 """
 
 from __future__ import annotations
 
 from pydantic import Field as PydanticField
+from pydantic import model_validator
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.graph_types import EdgeId
+from graflo.architecture.schema.edge_ref import EdgeRef
 
 
 class AggregateEdge(ConfigBaseModel):
@@ -48,14 +51,30 @@ class AggregateRoot(ConfigBaseModel):
     )
 
 
+class AggregateEdgeRoot(ConfigBaseModel):
+    """An edge type whose every record is one edge: the part is keyed by the edge's key.
+
+    A record replaces the edge's properties, all of which are its writer's; a
+    tombstone deletes the edge. Its endpoints are references.
+    """
+
+    edge: EdgeRef = PydanticField(..., description="The edge type.")
+
+    @property
+    def edge_id(self) -> EdgeId:
+        return self.edge.edge_id
+
+
 class ResourceAggregate(ConfigBaseModel):
     """What a resource's records define on a maintained manifest."""
 
-    defines: list[AggregateRoot] = PydanticField(
+    defines: list[AggregateRoot | AggregateEdgeRoot] = PydanticField(
         default_factory=list,
         description=(
             "The root types whose part the resource's records define, each with "
-            "its property group; a record is about one vertex of each."
+            "its property group; a record is about one vertex of each. A "
+            "resource that defines no vertex type lists the edge types its "
+            "records are instead."
         ),
     )
     edges: list[AggregateEdge] = PydanticField(
@@ -81,9 +100,19 @@ class ResourceAggregate(ConfigBaseModel):
     )
 
     @property
+    def vertex_roots(self) -> list[AggregateRoot]:
+        """The vertex roots :attr:`defines` lists, in order."""
+        return [root for root in self.defines if isinstance(root, AggregateRoot)]
+
+    @property
+    def edge_roots(self) -> list[AggregateEdgeRoot]:
+        """The edge roots :attr:`defines` lists, in order."""
+        return [root for root in self.defines if isinstance(root, AggregateEdgeRoot)]
+
+    @property
     def root_types(self) -> list[str]:
-        """The root types :attr:`defines` names, in order."""
-        return [root.type for root in self.defines]
+        """The vertex root types :attr:`defines` names, in order."""
+        return [root.type for root in self.vertex_roots]
 
     def owner_side(
         self, edge: AggregateEdge, members: dict[str, str]
@@ -107,4 +136,40 @@ class ResourceAggregate(ConfigBaseModel):
         return None
 
 
-__all__ = ["AggregateEdge", "AggregateRoot", "ResourceAggregate"]
+class AggregateChoices(ConfigBaseModel):
+    """The part of a resource's aggregate block its ingestion model cannot show.
+
+    The lift reads it from its spec, or from a block already written.
+    """
+
+    deleted: str | None = PydanticField(
+        default=None, description="The block's ``deleted`` field."
+    )
+    version: str | None = PydanticField(
+        default=None, description="The block's ``version`` field."
+    )
+    owner_properties: list[AggregateEdge] = PydanticField(
+        default_factory=list,
+        description=(
+            "Edges touching none of the resource's roots, each with the "
+            "``owner_property`` that names its root."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _each_names_its_owner(self) -> AggregateChoices:
+        unnamed = [e.edge_id for e in self.owner_properties if e.owner_property is None]
+        if unnamed:
+            raise ValueError(
+                f"owner_properties entries without owner_property: {unnamed}"
+            )
+        return self
+
+
+__all__ = [
+    "AggregateChoices",
+    "AggregateEdge",
+    "AggregateEdgeRoot",
+    "AggregateRoot",
+    "ResourceAggregate",
+]

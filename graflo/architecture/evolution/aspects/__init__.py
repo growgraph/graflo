@@ -5,7 +5,7 @@ where a fact came from, how a fact changes over time -- grounded in a standard
 vocabulary, as a reviewable op list over the manifest. Each aspect plans on
 its own; :func:`plan_lift` composes the ones a caller names.
 
-Four ship today:
+Five ship today:
 
 - ``provenance``: ``SourceRecord`` and ``Agent`` with ``wasDerivedFrom`` and
   ``wasAttributedTo`` (PROV-O). Needs no spec.
@@ -17,6 +17,9 @@ Four ship today:
   with a merge mode. Needs a spec; not lifted by default.
 - ``sync``: a reserved ``sync_hash`` on every type a resource's ``sync`` block
   owns, written by bulk and sync runs. Needs no spec; not lifted by default.
+- ``aggregate``: makes the manifest maintained, with every resource's
+  ``aggregate`` block and the ``member_of`` marks read from its pipelines. Its
+  spec section is optional; not lifted by default.
 
 The output is an op list, so the conversion is replayable, invertible and
 reviewable through the machinery every other manifest change already uses.
@@ -33,7 +36,8 @@ from graflo.architecture.contract.manifest import GraphManifest
 
 from ..ops import ManifestOp
 from .access.plan import plan_access
-from .base import ACCESS, PROVENANCE, STATE, SYNC, Aspect, LiftError
+from .aggregate.plan import plan_aggregate
+from .base import ACCESS, AGGREGATE, PROVENANCE, STATE, SYNC, Aspect, LiftError
 from .members import AspectEdge, AspectMembers, aspect_members
 from .provenance.plan import plan_provenance
 from .recipe import (
@@ -85,6 +89,16 @@ ASPECTS: dict[str, Aspect] = {
         needs_spec=False,
         version=1,
     ),
+    AGGREGATE: Aspect(
+        name=AGGREGATE,
+        description=(
+            "maintained: true, with each resource's aggregate block and the "
+            "member marks read from its pipeline: each record replaces what "
+            "it wrote."
+        ),
+        needs_spec=False,
+        version=1,
+    ),
 }
 
 #: What ``graflo lift`` lifts when no aspect is named.
@@ -118,7 +132,8 @@ def plan_lift(
         spec: the semantic declarations a planner cannot infer. Required by the
             ``state`` and ``access`` aspects; the ``provenance`` aspect reads
             only ``provenance_for``, ``mentions_for`` and ``provenance`` from it,
-            the ``access`` aspect only ``access_for`` and ``access_edges``.
+            the ``access`` aspect only ``access_for`` and ``access_edges``, the
+            ``aggregate`` aspect only ``aggregate``.
         aspects: which aspects to lift, by name. The ``state`` aspect's
             scaffolds are attached to ``SourceRecord`` when both are named.
         authored: the manifest as written, when available; see
@@ -127,7 +142,8 @@ def plan_lift(
     Returns:
         Ops in application order: the additive ops of every aspect, then the
         removals, so a reviewer sees everything that is added before anything
-        that is taken away.
+        that is taken away. The ``aggregate`` aspect's ops come last: its
+        blocks record what the other aspects left.
 
     Raises:
         LiftError: an unknown aspect, a missing declaration, or a name the lift
@@ -185,6 +201,9 @@ def plan_lift(
     if SYNC in chosen:
         _then(plan_sync(lifted))
 
+    if AGGREGATE in chosen:
+        _then(plan_aggregate(lifted, spec.aggregate))
+
     if state is not None:
         ops += state.retire
     return ops
@@ -192,6 +211,7 @@ def plan_lift(
 
 __all__ = [
     "ACCESS",
+    "AGGREGATE",
     "ASPECTS",
     "DEFAULT_ASPECTS",
     "PROVENANCE",
@@ -209,6 +229,7 @@ __all__ = [
     "aspect_members",
     "build_lift_recipe",
     "plan_access",
+    "plan_aggregate",
     "plan_lift",
     "plan_provenance",
     "plan_relift",

@@ -260,6 +260,7 @@ def _check_total() -> None:
 
 # The families register on import; the order is irrelevant.
 from . import (  # noqa: F401 - imported for their registrations
+    aggregates,
     canonical,
     edges,
     identities,

@@ -18,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Graph tables: a sync run keeps its version under its staging directory, so a stopped sync resumes
   with the chunks it wrote instead of writing every chunk again.
 - Graph tables: a schema defined inside an open run on an empty store joins the run's version.
+- `graflo lift --aspect aggregate` makes a manifest maintained: it writes each resource's
+  `aggregate` block and the member marks from what the ingestion model writes, with `deleted`,
+  `version` and `owner_property` from the lift spec's `aggregate` section.
+- An aggregate block may define an edge type as its root (`defines: [{edge: …}]`), for a resource
+  whose records are edges.
+- Evolution ops `set_maintained`, `set_resource_aggregates` and `set_vertex_member_of`.
 
 ### Changed
 
@@ -27,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `graflo tables unlock`.
 - Graph tables: edges are looked up by an endpoint through its typed key columns rather than the
   JSON of `_key`, so a lookup by source reads only the row groups that hold it.
+- A maintained manifest is refused at load when its roots, property groups, member edges, edge
+  roots or member marks differ from what its ingestion model writes.
 
 - Sync writer protocol: `sync_begin` returns a `BulkPlan`, and `sync_delete_owners` deletes tombstoned
   owners after every rewrite. `DocumentCaster.cast_batch_by_key` also returns the tombstones' owners.

@@ -198,6 +198,11 @@ class GraphManifest(ConfigBaseModel):
                 else []
             ),
             produced=produced,
+            transforms=(
+                {t.name: t for t in self.ingestion_model.transforms if t.name}
+                if self.ingestion_model is not None
+                else {}
+            ),
         )
         if errors:
             raise ValueError("aggregate: " + "; ".join(errors))

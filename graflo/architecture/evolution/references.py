@@ -674,6 +674,7 @@ def _renamed_router(router: Any, renames: Renames, ctx: Context) -> Any:
 def _declare_pipeline() -> None:
     from graflo.architecture.contract.ingestion.aggregate import (
         AggregateEdge,
+        AggregateEdgeRoot,
         AggregateRoot,
         ResourceAggregate,
     )
@@ -824,6 +825,7 @@ def _declare_pipeline() -> None:
             )
         ),
     )
+    declare(AggregateEdgeRoot, Entry(models=(Models("edge"),)))
     declare(
         AggregateEdge,
         Entry(
