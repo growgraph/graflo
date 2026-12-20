@@ -22,99 +22,22 @@ from uuid import uuid4
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from graflo.architecture.contract.ingestion.aggregate import AggregateChoices
 from graflo.architecture.contract.manifest import GraphManifest
-from graflo.architecture.evolution import apply_evolution
-from graflo.architecture.evolution.aspects import LiftSpec, plan_lift
 from graflo.architecture.graph_types.container import GraphContainer
-from graflo.architecture.schema.edge_ref import EdgeRef
 from graflo.connections.grafeo import GrafeoConfig
 from graflo.hq.container_write import write_container
 from graflo.hq.graph_engine import GraphEngine
 from graflo.hq.tables.store import TablesStore
-from test.architecture.test_aggregate_lift import _config as _library_config
 from test.bulk.contract import export, without_nulls
-from test.hq.test_aggregate_parts import _Store
+from test.hq.test_aggregate_parts import (
+    ABOUT,
+    DERIVED_FROM,
+    _Store,
+    every_writer_config,
+)
 from test.hypothesis_budget import examples
 
-DERIVED_FROM = ("Assertion", "SourceRecord", "wasDerivedFrom")
-ABOUT = ("SourceRecord", "Work", "about")
-ZONED = {
-    "name": "access_zones",
-    "type": "LIST",
-    "item_type": "STRING",
-    "reserved": True,
-}
-
-
-def _law_config() -> dict[str, Any]:
-    """The library lifted with four resources, then a container root added."""
-    config = _library_config()
-    vertices = config["schema"]["graph"]["vertex_config"]["vertices"]
-    vertices[0]["properties"] = ["id", "title", "year", "cited_by", ZONED]
-    resources = config["ingestion_model"]["resources"]
-    resources[0]["pipeline"][0] = {
-        "vertex": "Work",
-        "from": {"id": "id", "title": "title", "year": "year"},
-        "extraction_scope": "mapped_only",
-    }
-    resources.append(
-        {
-            "name": "metrics",
-            "pipeline": [
-                {
-                    "vertex": "Work",
-                    "from": {"id": "id", "cited_by": "cited_by"},
-                    "extraction_scope": "mapped_only",
-                }
-            ],
-        }
-    )
-    plain = GraphManifest.from_config(config)
-    plain.finish_init()
-    spec = LiftSpec(
-        aggregate={
-            "works": AggregateChoices(deleted="withdrawn", version="updated_at"),
-            "authorship": AggregateChoices(
-                deleted="unlinked",
-                edge_roots=[EdgeRef.of(("Author", "Work", "AUTHORED"))],
-            ),
-            "citations": AggregateChoices(deleted="retracted"),
-            "metrics": AggregateChoices(deleted="gone"),
-        }
-    )
-    lifted = apply_evolution(plain, plan_lift(plain, spec, aspects=["aggregate"]))
-    out = lifted.to_dict()
-    core = out["schema"]["core_schema"]
-    core["vertex_config"]["vertices"] += [
-        {
-            "name": "SourceRecord",
-            "properties": [
-                {"name": "uid", "type": "STRING"},
-                {"name": "text", "type": "STRING"},
-                ZONED,
-            ],
-            "identity": ["uid"],
-            "writer": "container",
-        },
-        {
-            "name": "Assertion",
-            "properties": [{"name": "claim", "type": "STRING"}],
-            "hash_identity_properties": ["claim"],
-            "member_of": {
-                "type": "SourceRecord",
-                "via": dict(zip(("source", "target", "relation"), DERIVED_FROM)),
-            },
-        },
-    ]
-    core["edge_config"]["edges"] += [
-        dict(zip(("source", "target", "relation"), DERIVED_FROM)),
-        dict(zip(("source", "target", "relation"), ABOUT)),
-    ]
-    return out
-
-
-LAW = _law_config()
+LAW = every_writer_config()
 
 
 def _manifest() -> GraphManifest:

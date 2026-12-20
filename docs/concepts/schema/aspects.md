@@ -429,6 +429,10 @@ On a maintained manifest:
   another kind than the stored one.
 - A root's zones are the union of the zones its parts were written with. One
   resource's records of one root under different zones in one run are refused.
+  A vertex that holds no part (a reference, or a root whose last part went)
+  takes the union of the zones of the edges touching it, recomputed whenever
+  one of them is written or removed. A record never stamps a vertex it names
+  by key.
 - A run writes to graph tables. `upsert` replaces parts batch by batch. `sync`
   stages every part, keeps the latest of each root per resource, and applies
   them; a stopped sync resumes. `bulk` writes the latest parts into a new
@@ -441,7 +445,7 @@ On a maintained manifest:
   type in the container replaces the container writer's part (every property
   of the type but its identity and reserved ones, the members its via edges
   reach, the edges at the root or a member), and `removed=[{key}]` removes
-  roots' parts. Any other vertex is named by its key only and is not stamped.
+  roots' parts. Any other vertex is named by its key only.
   A member carries its key, since only a cast forms it. On a maintained schema
   the call needs `defines`.
 - Lookups, `extra_weights`, `dynamic_edges`, attached records, a vertex filter

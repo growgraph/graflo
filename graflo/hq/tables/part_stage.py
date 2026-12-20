@@ -36,6 +36,7 @@ from graflo.hq.tables.parts import (
     PartsReport,
     part_hash,
     part_zones,
+    zone_labels,
 )
 from graflo.util.typed_values import IdentityKeyError
 
@@ -340,15 +341,30 @@ def expand_parts(
             WHERE NOT w.tombstone ORDER BY w.tbl, w.key, w.writer"""
         )
         index = 0
+        named: dict[str, set[str]] = {}
         while rows := cursor.fetchmany(chunk_size):
-            _stage_chunk(writer, rows, index, report)
+            _stage_chunk(writer, rows, index, report, named)
             index += 1
+    # Each reference takes its zones from the edges the winners wrote.
+    labels = zone_labels(writer, named)
+    if labels.vertices:
+        replace: dict[str | EdgeId, list[str]] = {
+            name: _union(writer, name) for name in labels.vertices
+        }
+        writer.stager.stage(
+            labels, (0, 0, index, 0), copy_reserved=True, replace=replace
+        )
     return report
 
 
 def _stage_chunk(
-    writer: VersionWriter, rows: list[tuple[Any, ...]], index: int, report: PartsReport
+    writer: VersionWriter,
+    rows: list[tuple[Any, ...]],
+    index: int,
+    report: PartsReport,
+    named: dict[str, set[str]],
 ) -> None:
+    """Stage one chunk of winners; the keys of their references join *named*."""
     gc = GraphContainer()
     references = GraphContainer()
     replace: dict[str | EdgeId, list[str]] = {}
@@ -357,6 +373,9 @@ def _stage_chunk(
         part = _part(json.loads(payload), version)
         for vertex, docs in part.references.items():
             references.vertices.setdefault(vertex, []).extend(docs)
+            named.setdefault(vertex, set()).update(
+                writer.vertex_key(vertex, doc) for doc in docs
+            )
         if part.is_edge:
             root = part.root
             assert isinstance(root, tuple)

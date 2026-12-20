@@ -39,7 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `write_container(..., defines=X, removed=[...])` writes the container writer's parts of a root type
   marked `writer: container` into graph tables; a maintained schema refuses the call without `defines`.
 - On a maintained manifest a vertex that holds no part is deleted once no edge touches it, including
-  a vertex a record named by key and no longer names.
+  a vertex a record named by key and no longer names; while edges touch it, its zones are the union
+  of theirs, recomputed at each write, and no record stamps it.
 
 ### Changed
 

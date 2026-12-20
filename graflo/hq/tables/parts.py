@@ -17,13 +17,16 @@ Within a batch the later record of a root wins, or the higher version where
 the resource names one. A write older than the stored part is skipped, and so
 is one whose hash equals the stored part's (only a newer version is recorded).
 The root's zones are the union of its writers' zones. One writer's records of
-one root under different zones in one run are refused.
+one root under different zones in one run are refused. A vertex that holds no
+part takes the union of the zones of the edges touching it, recomputed after
+each batch for the ends of the edges it wrote or deleted; a reference is never
+stamped.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Container, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
@@ -75,16 +78,12 @@ class PartsReport(BaseModel):
 
 
 def stamp_part(
-    part: PartWrite,
-    schema: Schema,
-    stamp: Mapping[str, Any] | None,
-    *,
-    defined: Container[str],
+    part: PartWrite, schema: Schema, stamp: Mapping[str, Any] | None
 ) -> None:
-    """Stamp *part*'s root, members, member edges and pure references, in place.
+    """Stamp *part*'s root, members and edges, in place.
 
-    A reference of a type in *defined* (some writer defines it) is left
-    unstamped: its zones are its writers'.
+    Its references are left unstamped: a vertex that holds no part takes its
+    zones from the edges touching it (:func:`zone_labels`).
 
     Raises:
         ValueError: The stamp does not set a reserved property the part needs.
@@ -98,9 +97,6 @@ def stamp_part(
         gc.vertices[part.root] = [part.doc]
         gc.vertices.update(part.members)
         gc.edges.update(part.edges)
-    for name, docs in part.references.items():
-        if name not in defined and name not in gc.vertices:
-            gc.vertices[name] = docs
     check_stamp(gc, schema, stamp)
     apply_stamp(gc, schema, stamp)
     if part.is_edge:
@@ -205,18 +201,31 @@ def apply_parts(
         orphans: dict[str, set[str]] = {}
         released: dict[str, set[str]] = {}
         loose: dict[str, set[str]] = {}
+        written: dict[str, set[str]] = {}
         for table, held in by_table.items():
             stored = run.parts(table, {item.key for item in held})
             staged = run.staged_parts(table)
             for item in held:
                 if _apply(
-                    run, writer, groups, item, stored, staged, report, orphans, loose
+                    run,
+                    writer,
+                    groups,
+                    item,
+                    stored,
+                    staged,
+                    report,
+                    orphans,
+                    loose,
+                    written,
                 ):
                     _ends(run, groups, item, released)
         if released:
             _release(run, writer, groups, aggregate, released, report, orphans, loose)
         _add_partless(run, loose, orphans)
         _collect_orphans(run, orphans)
+        labels = zone_labels(run, _merged(loose, written, orphans))
+        if labels.vertices:
+            run.stage(labels, unioned={name: () for name in labels.vertices})
     return report
 
 
@@ -302,12 +311,14 @@ def _apply(
     report: PartsReport,
     orphans: dict[str, set[str]],
     loose: dict[str, set[str]],
+    written: dict[str, set[str]],
 ) -> bool:
     """Write, skip or remove *item*'s part; whether it is a tombstone not older than the part.
 
     Such a tombstone releases its edge's ends even when no part was held: the
     edge it removes may have been written earlier in the batch. The ends of
-    the edges it deletes are added to *loose*.
+    the edges it deletes are added to *loose*, those of the edges it writes to
+    *written*.
     """
     held = stored.get((item.key, writer))
     if (
@@ -362,7 +373,7 @@ def _apply(
         return False
     if held is not None:
         _unwrite(run, held, loose)
-    members, member_edges = _write(run, part, others)
+    members, member_edges = _write(run, part, others, written)
     run.stage_parts(
         item.table,
         [
@@ -507,16 +518,91 @@ def _add_partless(
             orphans.setdefault(vertex, set()).update(partless)
 
 
+def zone_labels(run: VersionWriter, vertices: Mapping[str, set[str]]) -> GraphContainer:
+    """The zones of each vertex of *vertices* (type -> keys) that holds no part.
+
+    Each is the union of the zones of the edges touching it, null when none
+    carries one; a vertex no edge touches is left out, and so are members
+    (their root's part stamps them), derived vertices, and types without
+    zones. Returned as documents of the identity and the zones, to stage.
+    """
+    vc = run.schema.core_schema.vertex_config
+    out = GraphContainer()
+    view = None
+    for vertex, keys in vertices.items():
+        if (
+            not keys
+            or vertex not in vc.vertex_set
+            or vc[vertex].member_of
+            or vc[vertex].derived
+            or not _has_zones(run, vertex)
+        ):
+            continue
+        held = {key for key, _ in run.parts(vertex, keys)}
+        partless = keys - held
+        if not partless:
+            continue
+        view = view or run.view()
+        zones = _edge_zones(run, view, vertex, partless)
+        identity = vc.identity_properties(vertex)
+        out.vertices[vertex] = [
+            {
+                **dict(zip(identity, key_values(key), strict=True)),
+                ACCESS_ZONES: sorted(label) or None,
+            }
+            for key, label in sorted(zones.items())
+        ]
+    return out
+
+
+def _edge_zones(
+    run: VersionWriter, view: Any, vertex: str, keys: set[str]
+) -> dict[str, set[str]]:
+    """The zones of the edges touching each of *keys* (vertices of *vertex*), by key."""
+    zones: dict[str, set[str]] = {}
+    for edge_id in view.edge_ids():
+        for end in (0, 1):
+            if edge_id[end] != vertex:
+                continue
+            records = (
+                view.edge_records(edge_id, sources=keys)
+                if end == 0
+                else view.edge_records(edge_id, targets=keys)
+            )
+            for record in records:
+                key = _key_or_none(run.vertex_key, vertex, record[end])
+                if key is not None:
+                    label = zones.setdefault(key, set())
+                    label.update(record[2].get(ACCESS_ZONES) or ())
+    return zones
+
+
+def _merged(*sets: Mapping[str, set[str]]) -> dict[str, set[str]]:
+    out: dict[str, set[str]] = {}
+    for by_type in sets:
+        for vertex, keys in by_type.items():
+            out.setdefault(vertex, set()).update(keys)
+    return out
+
+
 def _write(
-    run: VersionWriter, part: PartWrite, others: Sequence[Part]
+    run: VersionWriter,
+    part: PartWrite,
+    others: Sequence[Part],
+    written: dict[str, set[str]],
 ) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
-    """Stage *part*; the keys of the members and member edges it wrote."""
+    """Stage *part*; the keys of the members and member edges it wrote.
+
+    The ends of the edges it writes are added to *written*.
+    """
     if part.is_edge:
         root = part.root
         assert isinstance(root, tuple)
         row = part.doc
         assert isinstance(row, tuple)
-        run.delete_edge_keys(root, [run.edge_key(root, row)])
+        key = run.edge_key(root, row)
+        run.delete_edge_keys(root, [key])
+        _add_ends(written, root, key)
         run.stage(GraphContainer(edges={root: [row]}), unioned={root: ()})
         _stage_references(run, part.references)
         return [], []
@@ -549,6 +635,8 @@ def _write(
             if (key := _key_or_none(run.edge_key, edge_id, r)) is not None
         }
     )
+    for edge, key in member_edges:
+        _add_ends(written, _edge_id(edge), key)
     return members, member_edges
 
 

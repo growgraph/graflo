@@ -13,7 +13,6 @@ import sys
 import time
 from collections.abc import Callable, Coroutine, Generator, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager, contextmanager, nullcontext
-from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self, cast
 
@@ -412,10 +411,7 @@ class Caster:
         parts = result.parts or []
         for part in parts:
             stamp_part(
-                part,
-                self.schema,
-                None if stamps is None else stamps[part.record],
-                defined=self._defined_types,
+                part, self.schema, None if stamps is None else stamps[part.record]
             )
         async with turn or nullcontext():
             if self._stager is not None:
@@ -447,22 +443,6 @@ class Caster:
 
                 self.parts_report.add(await asyncio.to_thread(write))
             await self._checkpoint()
-
-    @cached_property
-    def _defined_types(self) -> frozenset[str]:
-        """The vertex types a writer defines: every resource's roots and container roots."""
-        roots = {
-            root.type
-            for config in self.ingestion_model.resources
-            if config.aggregate is not None
-            for root in config.aggregate.vertex_roots
-        }
-        roots |= {
-            v.name
-            for v in self.schema.core_schema.vertex_config.vertices
-            if v.writer == "container"
-        }
-        return frozenset(roots)
 
     async def _checkpoint(self) -> None:
         """Commit the run's writes so far when its cadence says so (graph tables)."""

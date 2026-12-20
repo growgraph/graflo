@@ -229,7 +229,8 @@ async def write_container(
             type's every property but its identity and reserved ones, the
             members its via edges reach, and the edges at the root or a member.
             Any other vertex is a reference, carrying its key only. Stamps
-            the root, its members and edges; a reference keeps its writers'.
+            the root, its members and edges; a reference that holds no part
+            takes its zones from its edges.
         removed: Key documents of roots of *defines* whose container part
             goes, as a tombstone removes a resource's part.
 
@@ -415,10 +416,8 @@ async def _write_parts(
     aggregate = container_aggregate(schema, root)
     split = PartSplit(aggregate, core.vertex_config, core.edge_config)
     parts = split.split_container(container.vertices, container.edges)
-    # A reference keeps the zones of whoever defines its type.
-    every = core.vertex_config.vertex_set
     for part in parts:
-        stamp_part(part, schema, stamp, defined=every)
+        stamp_part(part, schema, stamp)
     written = {split.key(root, p.doc) for p in parts if isinstance(p.doc, dict)}
     tombstones = []
     identity = set(core.vertex_config.identity_properties(root))

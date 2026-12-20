@@ -20,6 +20,7 @@ from graflo.architecture.contract.ingestion.aggregate import AggregateChoices
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import apply_evolution
 from graflo.architecture.evolution.aspects import LiftSpec, plan_lift
+from graflo.architecture.schema.edge_ref import EdgeRef
 from graflo.architecture.tables.aggregates import AGGREGATE_COLUMNS, Part, VersionError
 from graflo.architecture.tables.layout import edge_table_name
 from graflo.connections.bulk import BulkConfig
@@ -124,7 +125,7 @@ CONFIG: dict[str, Any] = {
     },
 }
 
-ZONES = {"works": ["eu"], "metrics": ["us"]}
+ZONES = {"works": ["eu"], "metrics": ["us"], "authorship": ["ap"], "citations": ["us"]}
 
 
 def _manifest(config: dict[str, Any] | None = None) -> GraphManifest:
@@ -851,6 +852,166 @@ class TestModesOnEdgeRoots:
         synced.write("sync", **LIBRARY_STREAM)
 
         assert synced.state() == self._upserted(tmp_path).state()
+
+
+DERIVED_FROM = ("Assertion", "SourceRecord", "wasDerivedFrom")
+ABOUT = ("SourceRecord", "Work", "about")
+ZONED = {
+    "name": "access_zones",
+    "type": "LIST",
+    "item_type": "STRING",
+    "reserved": True,
+}
+
+
+def every_writer_config() -> dict[str, Any]:
+    """The library lifted with four resources, a container root added; every edge zoned."""
+    config = _library_config()
+    vertices = config["schema"]["graph"]["vertex_config"]["vertices"]
+    vertices[0]["properties"] = ["id", "title", "year", "cited_by", ZONED]
+    for edge in config["schema"]["graph"]["edge_config"]["edges"]:
+        edge["properties"] = [*edge.get("properties", []), ZONED]
+    resources = config["ingestion_model"]["resources"]
+    resources[0]["pipeline"][0] = {
+        "vertex": "Work",
+        "from": {"id": "id", "title": "title", "year": "year"},
+        "extraction_scope": "mapped_only",
+    }
+    resources.append(
+        {
+            "name": "metrics",
+            "pipeline": [
+                {
+                    "vertex": "Work",
+                    "from": {"id": "id", "cited_by": "cited_by"},
+                    "extraction_scope": "mapped_only",
+                }
+            ],
+        }
+    )
+    plain = GraphManifest.from_config(config)
+    plain.finish_init()
+    spec = LiftSpec(
+        aggregate={
+            "works": AggregateChoices(deleted="withdrawn", version="updated_at"),
+            "authorship": AggregateChoices(
+                deleted="unlinked",
+                edge_roots=[EdgeRef.of(("Author", "Work", "AUTHORED"))],
+            ),
+            "citations": AggregateChoices(deleted="retracted"),
+            "metrics": AggregateChoices(deleted="gone"),
+        }
+    )
+    lifted = apply_evolution(plain, plan_lift(plain, spec, aspects=["aggregate"]))
+    out = lifted.to_dict()
+    core = out["schema"]["core_schema"]
+    core["vertex_config"]["vertices"] += [
+        {
+            "name": "SourceRecord",
+            "properties": [
+                {"name": "uid", "type": "STRING"},
+                {"name": "text", "type": "STRING"},
+                ZONED,
+            ],
+            "identity": ["uid"],
+            "writer": "container",
+        },
+        {
+            "name": "Assertion",
+            "properties": [{"name": "claim", "type": "STRING"}],
+            "hash_identity_properties": ["claim"],
+            "member_of": {
+                "type": "SourceRecord",
+                "via": dict(zip(("source", "target", "relation"), DERIVED_FROM)),
+            },
+        },
+    ]
+    core["edge_config"]["edges"] += [
+        {**dict(zip(("source", "target", "relation"), edge_id)), "properties": [ZONED]}
+        for edge_id in (DERIVED_FROM, ABOUT)
+    ]
+    return out
+
+
+def _every_writer(tmp_path: Path, **kwargs: Any) -> _Store:
+    manifest = GraphManifest.from_config(every_writer_config())
+    manifest.finish_init()
+    return _Store(tmp_path, manifest, **kwargs)
+
+
+class TestZones:
+    """A vertex that holds no part takes the union of its edges' zones."""
+
+    def _zones(self, store: _Store, wid: str) -> Any:
+        return store.work(wid).get("access_zones")
+
+    def test_a_reference_takes_the_union_of_its_edges_zones(
+        self, tmp_path: Path
+    ) -> None:
+        store = _every_writer(tmp_path)
+        store.write(
+            citations=[{"citing": "w1", "cited": "w2", "context": "x"}],
+            authorship=[{"aid": "a1", "name": "Ann", "work_id": "w2"}],
+        )
+
+        assert self._zones(store, "w2") == ["ap", "us"]
+        assert self._zones(store, "w1") == ["us"]
+
+    def test_a_reference_loses_the_zone_of_its_last_edge_of_that_zone(
+        self, tmp_path: Path
+    ) -> None:
+        store = _every_writer(tmp_path)
+        store.write(
+            citations=[{"citing": "w1", "cited": "w2", "context": "x"}],
+            authorship=[{"aid": "a1", "name": "Ann", "work_id": "w2"}],
+        )
+
+        store.write(citations=[{"citing": "w1", "cited": "w2", "retracted": True}])
+
+        assert self._zones(store, "w2") == ["ap"]
+        assert ("w1",) not in store.vertices("Work")
+
+    def test_a_root_left_by_its_last_part_takes_its_edges_zones(
+        self, tmp_path: Path
+    ) -> None:
+        store = _every_writer(tmp_path)
+        store.write(
+            works=[{"id": "w2", "title": "Two", "updated_at": 1}],
+            citations=[{"citing": "w1", "cited": "w2", "context": "x"}],
+        )
+        assert self._zones(store, "w2") == ["eu"]
+
+        store.write(works=[{"id": "w2", "withdrawn": True, "updated_at": 2}])
+
+        assert self._zones(store, "w2") == ["us"]
+        assert store.work("w2").get("title") is None
+
+    def test_a_reference_is_not_stamped_by_the_record_naming_it(
+        self, tmp_path: Path
+    ) -> None:
+        store = _every_writer(tmp_path)
+        store.write(works=[{"id": "w1", "title": "One", "updated_at": 1}])
+
+        store.write(authorship=[{"aid": "a1", "name": "Ann", "work_id": "w1"}])
+
+        assert self._zones(store, "w1") == ["eu"]
+
+    def test_bulk_labels_references_as_upsert_does(self, tmp_path: Path) -> None:
+        rows: dict[str, Any] = {
+            "works": [{"id": "w2", "title": "Two", "updated_at": 1}],
+            "citations": [
+                {"citing": "w1", "cited": "w2", "context": "x"},
+                {"citing": "w3", "cited": "w1", "context": "y"},
+            ],
+            "authorship": [{"aid": "a1", "name": "Ann", "work_id": "w3"}],
+        }
+        upserted = _every_writer(tmp_path, name="upsert")
+        upserted.write(**rows)
+        bulk = _every_writer(tmp_path, name="bulk")
+        bulk.write("bulk", **rows)
+
+        assert bulk.state() == upserted.state()
+        assert self._zones(bulk, "w3") == ["ap", "us"]
 
 
 class _Stop(RuntimeError):
