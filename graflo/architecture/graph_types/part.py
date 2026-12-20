@@ -4,7 +4,8 @@ A part is one writer's share of one root: the root vertex's identity and the
 writer's property group (a group property the record leaves out is null), the
 members and member edges the record holds for that root, and the vertices it
 names by key only. A record whose resource defines an edge root instead writes
-that edge whole. A new version of the record replaces the part; a tombstone
+that edge whole. The elements of derived types the record casts ride with one
+of its parts as supports, which reconcile reads. A new version of the record replaces the part; a tombstone
 removes it.
 """
 
@@ -29,12 +30,23 @@ class PartWrite:
         edges: Member edge rows, by edge id.
         references: Key-only documents of the vertices the part names but
             does not define, by type.
+        supports: The record's documents and edge rows of derived types, by
+            vertex type or edge id; staged as supports, never as facts.
         version: The record's version (:func:`~graflo.architecture.tables.aggregates.version_text`),
             ``None`` when the resource states none.
         record: The record's position in its batch.
     """
 
-    __slots__ = ("doc", "edges", "members", "record", "references", "root", "version")
+    __slots__ = (
+        "doc",
+        "edges",
+        "members",
+        "record",
+        "references",
+        "root",
+        "supports",
+        "version",
+    )
 
     def __init__(
         self,
@@ -44,6 +56,7 @@ class PartWrite:
         members: dict[str, list[dict[str, Any]]] | None = None,
         edges: dict[EdgeId, list[EdgeRow]] | None = None,
         references: dict[str, list[dict[str, Any]]] | None = None,
+        supports: dict[str | EdgeId, list[Any]] | None = None,
         version: str | None = None,
         record: int = 0,
     ) -> None:
@@ -52,6 +65,7 @@ class PartWrite:
         self.members = members if members is not None else {}
         self.edges = edges if edges is not None else {}
         self.references = references if references is not None else {}
+        self.supports = supports if supports is not None else {}
         self.version = version
         self.record = record
 

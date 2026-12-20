@@ -447,7 +447,20 @@ On a maintained manifest:
   reach, the edges at the root or a member), and `removed=[{key}]` removes
   roots' parts. Any other vertex is named by its key only.
   A member carries its key, since only a cast forms it. On a maintained schema
-  the call needs `defines`.
+  the call needs `defines`, and a container holding a derived type is refused.
+- A type or edge marked `derived` is written by reconcile only, through
+  `write_derived(schema, container, store, removed=..., stamp=...)`, which
+  refuses any other type by name. It writes each element whole by its key, names
+  an edge's ends by key, and removes the vertices and `(source, target)` edges
+  `removed` holds; a removed vertex keeps its key while an edge touches it. On a
+  maintained schema `reconcile` writes and deletes its stated edges this way, so
+  they must be marked `derived`.
+- A record's vertices and edges of derived types are staged as **supports**,
+  never as facts: they ride with the record's first vertex root in `defines`
+  order (or its edge root), so its next version replaces them and its tombstone
+  removes them. A record with derived output and no root is a document failure.
+  `GraphTablesConnection.supports(type)` reads them, each with its writer, its
+  root, its zones, basis `recorded` and the element.
 - Lookups, `extra_weights`, `dynamic_edges`, attached records, a vertex filter
   and `merge: union` (except on the access zones) are refused, since a
   maintained write reads nothing stored and merges nothing.

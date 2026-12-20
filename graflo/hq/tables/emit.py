@@ -76,9 +76,11 @@ from graflo.hq.bulk.ledger import ChunkState, Phase, RunLedger
 from graflo.hq.bulk.stage import Stager, has_deletes, staged_runs
 from graflo.hq.tables import catalog
 from graflo.hq.tables.aggregates import (
+    BOOKS,
+    PARTS,
+    SUPPORTS,
     AggregateStaging,
     aggregate_entry,
-    aggregate_part,
     write_aggregate_table,
 )
 from graflo.hq.tables.read import (
@@ -478,27 +480,37 @@ def write_aggregates(
     plan: EmitPlan,
     database: RunDatabase,
 ) -> None:
-    """Write the aggregate table of every root type the run staged parts of.
+    """Write every table of the store's own the run staged rows of: parts and supports.
 
-    Each is its parent's table with the staged parts over it. Skipped, like
+    Each is its parent's table with the staged rows over it. Skipped, like
     :func:`write_tables`, when *ledger* records it and the store holds it.
     """
-    staged = AggregateStaging(staging_dir).roots()
-    if not staged:
-        return
     parent = store.snapshot(plan.parent) if plan.parent else None
-    with database.session() as con:
-        for root, files in staged.items():
-            chunk = f"aggregate:{root}"
-            part = aggregate_part(plan.snapshot_id, root)
-            if ledger.chunk(chunk) is ChunkState.COMMITTED and store.files.exists(part):
-                continue
-            ledger.started(chunk)
-            local = store.staged_path(part, staging_dir)
-            held = None if parent is None else parent.aggregates.get(root)
-            write_aggregate_table(con, store, held, files, local)
-            store.publish(local, part)
-            ledger.committed(chunk)
+    for book in BOOKS:
+        staged = AggregateStaging(staging_dir, book).roots()
+        if not staged:
+            continue
+        held_tables = (
+            {}
+            if parent is None
+            else parent.aggregates
+            if book is PARTS
+            else parent.supports
+        )
+        with database.session() as con:
+            for root, files in staged.items():
+                chunk = f"{book.directory}:{root}"
+                part = book.part(plan.snapshot_id, root)
+                if ledger.chunk(chunk) is ChunkState.COMMITTED and store.files.exists(
+                    part
+                ):
+                    continue
+                ledger.started(chunk)
+                local = store.staged_path(part, staging_dir)
+                held = held_tables.get(root)
+                write_aggregate_table(con, store, held, files, local, book)
+                store.publish(local, part)
+                ledger.committed(chunk)
 
 
 def _shared(run: FoldRun, plan: EmitPlan) -> bool:
@@ -706,13 +718,15 @@ def commit_version(
     vertices: dict[str, VertexTable] = dict(parent.vertices) if parent else {}
     edges: dict[str, EdgeTable] = dict(parent.edges) if parent else {}
     aggregates: dict[str, AggregateTable] = dict(parent.aggregates) if parent else {}
+    supports: dict[str, AggregateTable] = dict(parent.supports) if parent else {}
     con = store.connect()
     try:
-        for root in AggregateStaging(staging_dir).roots():
-            part = aggregate_part(plan.snapshot_id, root)
-            aggregates[root] = aggregate_entry(
-                con, store.staged_path(part, staging_dir), part
-            )
+        for book, entries in ((PARTS, aggregates), (SUPPORTS, supports)):
+            for root in AggregateStaging(staging_dir, book).roots():
+                part = book.part(plan.snapshot_id, root)
+                entries[root] = aggregate_entry(
+                    con, store.staged_path(part, staging_dir), part
+                )
         for run in counts.runs:
             if _shared(run, plan):
                 continue
@@ -766,6 +780,7 @@ def commit_version(
         vertices=vertices,
         edges=edges,
         aggregates=dict(sorted(aggregates.items())),
+        supports=dict(sorted(supports.items())),
         counts=RunCounts(
             staged=sum(r.staged for r in counts.runs) - (plan.parent_rows or 0),
             folded=sum(r.folded for r in counts.runs),

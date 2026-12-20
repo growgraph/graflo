@@ -24,6 +24,10 @@ writer; the stored target stays and the refusal is reported, not raised.
 A written edge carries the reserved properties its statements' assertions carry (a
 list property takes the union), so it is visible where they are; a value whose
 assertions do not all carry them is left unwritten and counted.
+
+On a maintained schema the stated edges are derived types: reconcile writes and
+deletes them through :func:`~graflo.hq.derived_write.write_derived`, which
+refuses an edge not marked ``derived``.
 """
 
 from __future__ import annotations
@@ -40,6 +44,7 @@ from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.contract.ingestion import IngestionModel
 from graflo.architecture.evolution.aspects.provenance.vocabulary import ASSERTION
 from graflo.architecture.graph_types.container import GraphContainer
+from graflo.architecture.schema.aggregate import has_aggregate_marks
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.vertex import PropertyType
@@ -48,6 +53,7 @@ from graflo.db.conn import ConnectionCapability
 from graflo.db.manager import ConnectionManager
 from graflo.hq.container_write import edge_label, write_container
 from graflo.hq.db_writer import DBWriter
+from graflo.hq.derived_write import write_derived
 from graflo.link.assertions import (
     Evidence,
     graph_time,
@@ -234,6 +240,24 @@ async def reconcile(
             )
             _count(report.written, relation, 1)
 
+    core = schema.core_schema
+    if has_aggregate_marks(core.vertex_config, core.edge_config):
+        if deletes:
+            removed = GraphContainer(
+                edges={
+                    edge.edge_id: [(json.loads(s), json.loads(t)) for s, t in stale]
+                    for edge, stale in deletes
+                }
+            )
+            await write_derived(schema, GraphContainer(), conn_conf, removed=removed)
+        for label, rows in sorted(to_write.items()):
+            await write_derived(
+                schema,
+                GraphContainer(edges=dict(rows)),
+                conn_conf,
+                stamp=stamps[label],
+            )
+        return report
     if deletes:
         await asyncio.to_thread(_delete, schema, conn_conf, deletes)
     for label, rows in sorted(to_write.items()):

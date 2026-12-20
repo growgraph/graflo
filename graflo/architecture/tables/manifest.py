@@ -226,11 +226,11 @@ class EdgeTable(TableEntry):
 
 
 class AggregateTable(StoredModel):
-    """A root type's aggregate table: one row per part, the store's own bookkeeping.
+    """One of the store's own tables: a root type's parts, or a derived type's supports.
 
-    Its columns are fixed (:data:`~graflo.architecture.tables.aggregates.AGGREGATE_COLUMNS`);
-    it sits outside the tables contract, so diff, apply, load and export never
-    read it.
+    Its columns are fixed (:data:`~graflo.architecture.tables.aggregates.AGGREGATE_COLUMNS`,
+    :data:`~graflo.architecture.tables.aggregates.SUPPORT_COLUMNS`); it sits
+    outside the tables contract, so diff, apply, load and export never read it.
     """
 
     files: list[TableFile] = PydanticField(default_factory=list)
@@ -290,6 +290,10 @@ class SnapshotManifest(StoredModel):
         default_factory=dict,
         description="Per root type, its aggregate table.",
     )
+    supports: dict[str, AggregateTable] = PydanticField(
+        default_factory=dict,
+        description="Per derived type (vertex type or edge table), its support table.",
+    )
     counts: RunCounts | None = None
 
     @field_validator("id")
@@ -337,6 +341,7 @@ class SnapshotManifest(StoredModel):
             *self.vertices.values(),
             *self.edges.values(),
             *self.aggregates.values(),
+            *self.supports.values(),
         ]
         return [file for table in tables for file in table.files]
 

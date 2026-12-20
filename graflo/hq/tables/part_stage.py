@@ -27,7 +27,7 @@ from graflo.architecture.graph_types import EdgeId, GraphContainer
 from graflo.architecture.graph_types.identifiers import serialize_edge_key
 from graflo.architecture.graph_types.part import PartWrite
 from graflo.architecture.pipeline.runtime.tombstone import Tombstone
-from graflo.architecture.tables.aggregates import Part, VersionError
+from graflo.architecture.tables.aggregates import Part, Support, VersionError
 from graflo.architecture.tables.layout import edge_table_name
 from graflo.hq.bulk.encode import decode, dumps, encode, write_rows
 from graflo.hq.bulk.stage import batch_name
@@ -35,6 +35,7 @@ from graflo.hq.tables.parts import (
     MixedZonesError,
     PartsReport,
     part_hash,
+    part_supports,
     part_zones,
     zone_labels,
 )
@@ -176,6 +177,9 @@ def _payload(part: PartWrite) -> dict[str, Any]:
         "members": encode(part.members),
         "edges": [[list(e), encode(rows)] for e, rows in part.edges.items()],
         "references": encode(part.references),
+        "supports": [
+            [_root_text(n), encode(items)] for n, items in part.supports.items()
+        ],
         "record": part.record,
     }
 
@@ -196,6 +200,12 @@ def _part(payload: Mapping[str, Any], version: str | None) -> PartWrite:
             for e, rows in payload["edges"]
         },
         references=decode(payload["references"]),
+        supports={
+            _root(n): [
+                _edge_row(i) if isinstance(n, list) else i for i in decode(items)
+            ]
+            for n, items in payload["supports"]
+        },
         version=version,
         record=payload["record"],
     )
@@ -369,8 +379,12 @@ def _stage_chunk(
     references = GraphContainer()
     replace: dict[str | EdgeId, list[str]] = {}
     held: dict[str, list[Part]] = {}
+    supports: dict[str, list[Support]] = {}
     for table, key, name, version, payload, label in rows:
         part = _part(json.loads(payload), version)
+        held_supports = part_supports(writer, name, table, key, part)
+        for support_table, found in held_supports.items():
+            supports.setdefault(support_table, []).extend(found)
         for vertex, docs in part.references.items():
             references.vertices.setdefault(vertex, []).extend(docs)
             named.setdefault(vertex, set()).update(
@@ -420,6 +434,11 @@ def _stage_chunk(
                 zones=part_zones(part),
                 members=members,
                 member_edges=member_edges,
+                supports=[
+                    (support_table, s.key)
+                    for support_table, found in held_supports.items()
+                    for s in found
+                ],
             )
         )
         report.count("written", table)
@@ -428,6 +447,8 @@ def _stage_chunk(
     writer.stager.stage(gc, (0, 0, index, 1), copy_reserved=True, replace=replace)
     for table, parts in held.items():
         writer.aggregates.stage(table, parts, (0, 0, index, 0))
+    for table, found in supports.items():
+        writer.supports.stage(table, found, (0, 0, index, 0))
 
 
 def _union(writer: VersionWriter, name: str | EdgeId) -> list[str]:

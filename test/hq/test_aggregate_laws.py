@@ -1,12 +1,13 @@
 """Laws of a maintained manifest over drawn streams of records.
 
-One fixed manifest has every kind of writer: works with versioned members, a
-second writer of Work, a link table (authorship), an edge root (citations)
-and a container writer of source records. Each stream mixes edits,
+One fixed manifest has every kind of writer: works with versioned members and
+derived output (staged as supports), a second writer of Work, a link table
+(authorship), an edge root (citations) and a container writer of source
+records. Each stream mixes edits,
 tombstones, out-of-order versions and repeats.
 
 1. Upsert of the stream, bulk of it and sync from a prefix of it reach one
-   version: the same graph and the same parts.
+   version: the same graph, the same parts and the same supports.
 2. A database brought to the last version by a load then applies along any
    chain of the stream's versions holds what a load of that version gives.
 """
@@ -19,7 +20,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from graflo.architecture.contract.manifest import GraphManifest
@@ -69,6 +70,11 @@ _works = _event(
                     st.fixed_dictionaries({"url": st.sampled_from("abc")}),
                     max_size=2,
                     unique_by=lambda f: f["url"],
+                ),
+                "topics": st.lists(
+                    st.fixed_dictionaries({"name": st.sampled_from(["t1", "t2"])}),
+                    max_size=2,
+                    unique_by=lambda t: t["name"],
                 ),
             }
         ),
@@ -225,8 +231,23 @@ _SETTINGS = settings(
 )
 
 
+def _work(wid: str, version: int, *topics: str) -> tuple[str, dict[str, Any]]:
+    return (
+        "works",
+        {
+            "id": wid,
+            "title": "A",
+            "updated_at": version,
+            "files": [],
+            "topics": [{"name": t} for t in topics],
+        },
+    )
+
+
 @_SETTINGS
 @given(events=streams, cut=st.integers(0, 10))
+# A batch holds two records: the third replaces w1's part, and its supports.
+@example(events=[_work("w1", 1, "t1"), _work("w2", 1), _work("w1", 2, "t2")], cut=0)
 def test_upsert_bulk_and_sync_of_a_stream_reach_one_version(
     tmp_path_factory: Any, events: list[tuple[str, Any]], cut: int
 ) -> None:

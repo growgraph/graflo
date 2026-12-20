@@ -1,19 +1,29 @@
-"""The aggregate table of a graph-tables store: one row per part.
+"""The store's own tables of a maintained manifest: parts and supports.
 
-A part is one writer's share of a root of a maintained manifest: its property
-group, members and member edges. The store keeps each part's bookkeeping in a
-table per root type, beside the graph and outside the tables contract, so a
-database never receives it. A row is keyed by the root's ``_key`` (as its
-vertex table holds it) and the writer; the table is sorted by both, so a
-lookup by root key reads only the row groups that hold it.
+A part is one writer's share of a root: its property group, members and member
+edges. The store keeps each part's bookkeeping in a table per root type, keyed
+by the root's ``_key`` (as its vertex table holds it) and the writer, sorted by
+both, so a lookup by root key reads only the row groups that hold it.
+
+A support is an element of a derived type that a record cast: it is never
+written as a fact, and reconcile reads it. The part of the record's root holds
+it, so the record's next version replaces it and its tombstone removes it. The
+store keeps supports in a table per derived type, keyed by the element's
+``_key``, the writer and the holding part.
+
+Both families sit beside the graph and outside the tables contract, so a
+database never receives them.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import json
 from collections.abc import Iterable, Mapping
 from decimal import Decimal
 from typing import Any
+
+from graflo.util.typed_values import decode, encode
 
 KEY = "_key"
 WRITER = "writer"
@@ -27,6 +37,23 @@ AGGREGATE_COLUMNS: dict[str, str] = {
     "zones": "VARCHAR[]",
     "members": "STRUCT(type VARCHAR, key VARCHAR)[]",
     "member_edges": "STRUCT(edge VARCHAR, key VARCHAR)[]",
+    "supports": "STRUCT(type VARCHAR, key VARCHAR)[]",
+}
+
+ROOT = "root"
+ROOT_KEY = "root_key"
+#: The basis of a support a record states: a system of record states it.
+RECORDED = "recorded"
+
+#: The columns of a support table, in order, with their DuckDB types.
+SUPPORT_COLUMNS: dict[str, str] = {
+    KEY: "VARCHAR",
+    WRITER: "VARCHAR",
+    ROOT: "VARCHAR",
+    ROOT_KEY: "VARCHAR",
+    "zones": "VARCHAR[]",
+    "basis": "VARCHAR",
+    "doc": "VARCHAR",
 }
 
 
@@ -44,9 +71,19 @@ class Part:
         member_edges: ``(edge id, _key)`` of each member edge it wrote, the
             edge id as :func:`~graflo.architecture.graph_types.identifiers.serialize_edge_key`
             writes it.
+        supports: ``(support table, _key)`` of each support it holds.
     """
 
-    __slots__ = ("hash", "key", "member_edges", "members", "version", "writer", "zones")
+    __slots__ = (
+        "hash",
+        "key",
+        "member_edges",
+        "members",
+        "supports",
+        "version",
+        "writer",
+        "zones",
+    )
 
     def __init__(
         self,
@@ -58,6 +95,7 @@ class Part:
         zones: Iterable[str] = (),
         members: Iterable[tuple[str, str]] = (),
         member_edges: Iterable[tuple[str, str]] = (),
+        supports: Iterable[tuple[str, str]] = (),
     ) -> None:
         self.key = key
         self.writer = writer
@@ -66,6 +104,7 @@ class Part:
         self.zones = tuple(sorted(set(zones)))
         self.members = tuple(sorted(set(members)))
         self.member_edges = tuple(sorted(set(member_edges)))
+        self.supports = tuple(sorted(set(supports)))
 
     @property
     def address(self) -> tuple[str, str]:
@@ -82,6 +121,7 @@ class Part:
             "zones": list(self.zones),
             "members": [{"type": t, "key": k} for t, k in self.members],
             "member_edges": [{"edge": e, "key": k} for e, k in self.member_edges],
+            "supports": [{"type": t, "key": k} for t, k in self.supports],
         }
 
     @classmethod
@@ -95,6 +135,7 @@ class Part:
             zones=row.get("zones") or (),
             members=((m["type"], m["key"]) for m in row.get("members") or ()),
             member_edges=((m["edge"], m["key"]) for m in row.get("member_edges") or ()),
+            supports=((m["type"], m["key"]) for m in row.get("supports") or ()),
         )
 
     def __eq__(self, other: object) -> bool:
@@ -105,6 +146,93 @@ class Part:
 
     def __repr__(self) -> str:
         return f"Part({self.key!r}, {self.writer!r}, {self.hash!r})"
+
+
+class Support:
+    """An element of a derived type that a record cast, as its support table row holds it.
+
+    Attributes:
+        key: The element's ``_key``.
+        writer: The resource that cast it.
+        root: The table of the part that holds it: a root type, or an edge
+            root's table.
+        root_key: That part's root key.
+        zones: The zones the record was stamped with.
+        doc: The element, as lossless JSON: a vertex document, or an edge's
+            ``[source, target, properties]``.
+        basis: How it was obtained (:data:`RECORDED`).
+    """
+
+    __slots__ = ("basis", "doc", "key", "root", "root_key", "writer", "zones")
+
+    def __init__(
+        self,
+        key: str,
+        writer: str,
+        root: str,
+        root_key: str,
+        doc: str,
+        *,
+        zones: Iterable[str] = (),
+        basis: str = RECORDED,
+    ) -> None:
+        self.key = key
+        self.writer = writer
+        self.root = root
+        self.root_key = root_key
+        self.doc = doc
+        self.zones = tuple(sorted(set(zones)))
+        self.basis = basis
+
+    @property
+    def address(self) -> tuple[str, str, str, str]:
+        """``(key, writer, root, root key)``: what identifies the support."""
+        return (self.key, self.writer, self.root, self.root_key)
+
+    def row(self) -> dict[str, Any]:
+        """The support as a support table row."""
+        return {
+            KEY: self.key,
+            WRITER: self.writer,
+            ROOT: self.root,
+            ROOT_KEY: self.root_key,
+            "zones": list(self.zones),
+            "basis": self.basis,
+            "doc": self.doc,
+        }
+
+    @classmethod
+    def from_row(cls, row: Mapping[str, Any]) -> Support:
+        """The support a support table *row* holds."""
+        return cls(
+            row[KEY],
+            row[WRITER],
+            row[ROOT],
+            row[ROOT_KEY],
+            row["doc"],
+            zones=row.get("zones") or (),
+            basis=row.get("basis") or RECORDED,
+        )
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Support) and self.row() == other.row()
+
+    def __hash__(self) -> int:
+        return hash(self.address)
+
+    def value(self) -> Any:
+        """The element :attr:`doc` holds: a vertex document, or ``[source, target, properties]``."""
+        return decode(json.loads(self.doc))
+
+    def __repr__(self) -> str:
+        return f"Support({self.key!r}, {self.writer!r}, {self.root!r})"
+
+
+def support_doc(value: Any) -> str:
+    """*value*, a vertex document or ``[source, target, properties]``, as :attr:`Support.doc`."""
+    return json.dumps(
+        encode(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
 
 
 class VersionError(ValueError):
@@ -184,9 +312,15 @@ def _number_text(value: float | Decimal) -> str:
 __all__ = [
     "AGGREGATE_COLUMNS",
     "KEY",
+    "RECORDED",
+    "ROOT",
+    "ROOT_KEY",
+    "SUPPORT_COLUMNS",
     "WRITER",
     "Part",
+    "Support",
     "VersionError",
+    "support_doc",
     "version_kind",
     "version_older",
     "version_text",

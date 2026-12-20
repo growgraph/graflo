@@ -6,11 +6,14 @@ Its part takes the root's identity and group (a group property the record
 leaves out is null), the members of the type and the member edges that touch
 the root or one of those members. Every other vertex the record casts is a
 reference and carries its key only. A resource that defines edge roots makes
-each edge it casts a part of its own.
+each edge it casts a part of its own. The record's vertices and edges of
+derived types join, as supports, the part of its first vertex root in
+``defines`` order, or else its first edge root; they never name an endpoint.
 
 Anything no part can hold is refused, naming it: properties of a vertex the
 record does not define, an edge that is not a member edge, a member edge that
-touches no root of the record, a member without its root.
+touches no root of the record, a member without its root, derived output with
+no part to hold it.
 """
 
 from __future__ import annotations
@@ -100,18 +103,19 @@ class PartSplit:
         Raises:
             PartError: The cast holds what no part can hold.
             RecordRootError: The record defines two vertices of one root type.
-            NotImplementedError: The record casts a derived type.
         """
-        vertices = {k: v for k, v in entities.items() if isinstance(k, str) and v}
-        edge_rows = {k: v for k, v in entities.items() if isinstance(k, tuple) and v}
-        derived = sorted(set(vertices) & self.derived_vertices) + sorted(
-            str(e) for e in set(edge_rows) & self.derived_edges
-        )
-        if derived:
-            raise NotImplementedError(
-                f"the record casts derived types {derived}; staging them as "
-                "supports is not implemented yet"
-            )
+        supports: dict[str | EdgeId, list[Any]] = {}
+        vertices: dict[str, list[Any]] = {}
+        edge_rows: dict[EdgeId, list[Any]] = {}
+        for k, v in entities.items():
+            if not v:
+                continue
+            if k in self.derived_vertices or k in self.derived_edges:
+                supports[k] = list(v)
+            elif isinstance(k, str):
+                vertices[k] = v
+            elif isinstance(k, tuple):
+                edge_rows[k] = v
 
         parts: dict[str, PartWrite] = {}
         root_keys: dict[str, str] = {}
@@ -185,6 +189,13 @@ class PartSplit:
         for part in out:
             for vertex, by_key in held.get(id(part), {}).items():
                 part.references[vertex] = list(by_key.values())
+        if supports:
+            if not out:
+                raise PartError(
+                    f"the record casts derived types {_names(supports)} and "
+                    "defines no root to hold them as supports"
+                )
+            out[0].supports = supports
         return out
 
     def split_container(
@@ -204,7 +215,7 @@ class PartSplit:
                 reached from no root or from two, an edge touching no root, a
                 reference with properties or reached by no edge, a member of a
                 root type the container does not define.
-            NotImplementedError: The container holds a derived type.
+                Or a derived type: reconcile writes it.
         """
         vertices = {k: v for k, v in vertices.items() if v}
         edges = {k: v for k, v in edges.items() if v}
@@ -212,9 +223,9 @@ class PartSplit:
             str(e) for e in set(edges) & self.derived_edges
         )
         if derived:
-            raise NotImplementedError(
-                f"the container holds derived types {derived}; staging them as "
-                "supports is not implemented yet"
+            raise PartError(
+                f"the container holds derived types {derived}; reconcile writes "
+                "them (write_derived)"
             )
         parts: dict[tuple[str, str], PartWrite] = {}
         for root, group in self.groups.items():
@@ -412,6 +423,10 @@ class PartSplit:
 
     def _shown(self, vertex: str, doc: Mapping[str, Any]) -> Hashable:
         return f"{vertex} {self.key(vertex, doc)}"
+
+
+def _names(by_type: Mapping[Any, Any]) -> list[str]:
+    return sorted(str(name) for name in by_type)
 
 
 __all__ = ["PartError", "PartSplit"]

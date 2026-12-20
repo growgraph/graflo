@@ -38,7 +38,7 @@ from uuid import uuid4
 from graflo.architecture.contract.ingestion.sync import OwnedEdge
 from graflo.architecture.graph_types import EdgeId, GraphContainer
 from graflo.architecture.schema.document import Schema
-from graflo.architecture.tables.aggregates import Part
+from graflo.architecture.tables.aggregates import Part, Support
 from graflo.architecture.tables.contract import NEUTRAL_FLAVOR
 from graflo.architecture.tables.manifest import RunScope, SnapshotManifest
 from graflo.architecture.tables.version import VersionSchema
@@ -48,7 +48,14 @@ from graflo.hq.bulk.fold import FoldCounts, fold
 from graflo.hq.bulk.ledger import Phase
 from graflo.hq.bulk.run import fold_staged, open_staging
 from graflo.hq.bulk.stage import REJECTS, STAGE, Stager
-from graflo.hq.tables.aggregates import AGGREGATES_STAGE, AggregateStaging, read_parts
+from graflo.hq.tables.aggregates import (
+    AGGREGATES_STAGE,
+    SUPPORTS,
+    SUPPORTS_STAGE,
+    AggregateStaging,
+    read_parts,
+    read_supports,
+)
 from graflo.hq.tables.catalog import moved_on
 from graflo.hq.tables.emit import (
     PLAN_FILE,
@@ -193,9 +200,11 @@ class VersionWriter:
         )
         if not by_call and not self.ledger.has(Phase.STAGED):
             shutil.rmtree(self.staging_dir / AGGREGATES_STAGE, ignore_errors=True)
+            shutil.rmtree(self.staging_dir / SUPPORTS_STAGE, ignore_errors=True)
         self.plan = plan_emit(self.staging_dir, self.store, rebuild=rebuild)
         self.id = self.plan.snapshot_id
         self.aggregates = AggregateStaging(self.staging_dir)
+        self.supports = AggregateStaging(self.staging_dir, SUPPORTS)
         finished = _finished_batches(self.staging_dir)
         if finished is not None:
             _drop_batches(self.staging_dir, finished)
@@ -274,6 +283,7 @@ class VersionWriter:
                     _drop_batches(self.staging_dir, first)
                     self._next_batch = first
                     self.aggregates.forget()
+                    self.supports.forget()
                     self._view = None
                 raise
             self._group_depth -= 1
@@ -374,7 +384,7 @@ class VersionWriter:
         """The run's last word on each part of *root* it staged: the part, or ``None`` if deleted."""
         with self._lock:
             self._check_open()
-            return dict(self.aggregates.overlay(root))
+            return self._staged_parts(root)
 
     def stage_parts(self, root: str, parts: Iterable[Part]) -> None:
         """Stage *parts* of the root type *root*, each replacing the part it addresses."""
@@ -389,6 +399,48 @@ class VersionWriter:
             self._check_open()
             self.aggregates.delete(root, addresses, self._seq())
             self._settle()
+
+    def stage_supports(self, table: str, supports: Iterable[Support]) -> None:
+        """Stage *supports* of the support table *table*, each replacing the one it addresses."""
+        with self._lock:
+            self._check_open()
+            self.supports.stage(table, supports, self._seq())
+            self._settle()
+
+    def delete_supports(
+        self, table: str, addresses: Iterable[tuple[str, str, str, str]]
+    ) -> None:
+        """Stage deleting the supports of *table* at *addresses* (key, writer, root, root key)."""
+        with self._lock:
+            self._check_open()
+            self.supports.delete(table, addresses, self._seq())
+            self._settle()
+
+    def read_supports(self, table: str) -> list[Support]:
+        """Every support of *table*: the parent's, with the run's over them."""
+        with self._lock:
+            self._check_open()
+            found: dict[tuple[str, ...], Support] = {}
+            if self.plan.parent is not None:
+                held = self.store.snapshot(self.plan.parent).supports.get(table)
+                con = self.store.connect()
+                try:
+                    for support in read_supports(con, self.store, held):
+                        found[support.address] = support
+                finally:
+                    con.close()
+            for address, support in self.supports.overlay(table).items():
+                if support is None:
+                    found.pop(address, None)
+                else:
+                    found[address] = support
+            return list(found.values())
+
+    def _staged_parts(self, root: str) -> dict[tuple[str, str], Part | None]:
+        return {
+            (key, writer): p
+            for (key, writer), p in self.aggregates.overlay(root).items()
+        }
 
     def parts(self, root: str, keys: Collection[str]) -> dict[tuple[str, str], Part]:
         """The parts of *root* for the root keys *keys*: the parent's, with the run's over them.
@@ -408,7 +460,7 @@ class VersionWriter:
                         found[part.address] = part
                 finally:
                     con.close()
-            for address, part in self.aggregates.overlay(root).items():
+            for address, part in self._staged_parts(root).items():
                 if address[0] not in wanted:
                     continue
                 if part is None:
@@ -598,7 +650,12 @@ def _write_finished(staging_dir: Path, finished: int) -> None:
 def _drop_batches(staging_dir: Path, first: int) -> None:
     """Delete the files of every batch staged by call from *first* on."""
     root = Path(staging_dir)
-    for base in (root / STAGE, root / REJECTS / STAGE, root / AGGREGATES_STAGE):
+    for base in (
+        root / STAGE,
+        root / REJECTS / STAGE,
+        root / AGGREGATES_STAGE,
+        root / SUPPORTS_STAGE,
+    ):
         if not base.is_dir():
             continue
         for path in base.glob("*/*.jsonl.zst"):

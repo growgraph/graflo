@@ -15,6 +15,8 @@ _EXPORTS: dict[str, str] = {
     "CastBatchResult": "graflo.hq.caster",
     "ContainerWriteReport": "graflo.hq.container_write",
     "write_container": "graflo.hq.container_write",
+    "DerivedWriteReport": "graflo.hq.derived_write",
+    "write_derived": "graflo.hq.derived_write",
     "Caster": "graflo.hq.caster",
     "DocCastFailure": "graflo.hq.caster",
     "DocErrorBudgetExceeded": "graflo.hq.caster",
@@ -38,6 +40,7 @@ __all__ = [
     "Caster",
     "ContainerWriteReport",
     "DBWriter",
+    "DerivedWriteReport",
     "DiscoveredResource",
     "Discovery",
     "DocCastFailure",
@@ -53,6 +56,7 @@ __all__ = [
     "discover",
     "failure_sinks_from_ingestion_params",
     "write_container",
+    "write_derived",
 ]
 
 

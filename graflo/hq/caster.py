@@ -170,7 +170,8 @@ def _head(store: Any) -> str | None:
         return None
     snapshot = store.snapshot(head)
     tables = [*snapshot.vertices.values(), *snapshot.edges.values()]
-    if any(t.rows for t in [*tables, *snapshot.aggregates.values()]):
+    books = [*snapshot.aggregates.values(), *snapshot.supports.values()]
+    if any(t.rows for t in [*tables, *books]):
         return head
     return None
 

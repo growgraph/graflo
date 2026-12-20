@@ -21,6 +21,11 @@ one root under different zones in one run are refused. A vertex that holds no
 part takes the union of the zones of the edges touching it, recomputed after
 each batch for the ends of the edges it wrote or deleted; a reference is never
 stamped.
+
+The elements of derived types a record cast ride with its part as supports, in
+a support table per derived type: written with the part, deleted when the part
+is replaced or removed, and read by reconcile, the only writer of derived facts
+(:func:`apply_derived`).
 """
 
 from __future__ import annotations
@@ -39,7 +44,12 @@ from graflo.architecture.graph_types.identifiers import (
 )
 from graflo.architecture.graph_types.part import PartWrite
 from graflo.architecture.pipeline.runtime.tombstone import Tombstone
-from graflo.architecture.tables.aggregates import Part, version_older
+from graflo.architecture.tables.aggregates import (
+    Part,
+    Support,
+    support_doc,
+    version_older,
+)
 from graflo.architecture.tables.layout import edge_table_name
 from graflo.hq.bulk.stage import key_values
 from graflo.hq.db_writer import apply_stamp, check_stamp
@@ -105,14 +115,24 @@ def stamp_part(
 
 
 def part_hash(part: PartWrite) -> str:
-    """The digest of what *part* writes: its root's group, members and member edges."""
+    """The digest of what *part* writes: its root's group, members, member edges and supports."""
+    supports = [
+        {
+            "support": [*name] if isinstance(name, tuple) else name,
+            "doc": _value(name, d),
+        }
+        for name, items in part.supports.items()
+        for d in items
+    ]
     if part.is_edge:
         root = part.root
         assert isinstance(root, tuple)
         row = part.doc
         assert isinstance(row, tuple)
         return sync_hash(
-            _props(row), [{"edge": list(root), "source": row[0], "target": row[1]}]
+            _props(row),
+            [{"edge": list(root), "source": row[0], "target": row[1]}],
+            children=supports,
         )
     assert isinstance(part.doc, dict)
     edges = [
@@ -125,7 +145,43 @@ def part_hash(part: PartWrite) -> str:
         for name, docs in part.members.items()
         for doc in docs
     ]
-    return sync_hash(part.doc, edges, children=members)
+    return sync_hash(part.doc, edges, children=[*members, *supports])
+
+
+def part_supports(
+    run: VersionWriter, writer: str, table: str, root_key: str, part: PartWrite
+) -> dict[str, list[Support]]:
+    """The supports *part* (of *writer*, at *root_key* of *table*) holds, by support table.
+
+    One per element key: a vertex's documents merge, an edge's later row wins.
+    An element without a key is skipped, as a member is.
+    """
+    zones = part_zones(part)
+    found: dict[str, dict[str, Any]] = {}
+    for name, items in part.supports.items():
+        if isinstance(name, tuple):
+            held = found.setdefault(edge_table_name(name), {})
+            for row in items:
+                if (key := _key_or_none(run.edge_key, name, row)) is not None:
+                    held[key] = _value(name, row)
+        else:
+            held = found.setdefault(name, {})
+            for doc in items:
+                if (key := _key_or_none(run.vertex_key, name, doc)) is not None:
+                    held[key] = {**held.get(key, {}), **doc}
+    return {
+        support_table: [
+            Support(key, writer, table, root_key, support_doc(value), zones=zones)
+            for key, value in sorted(by_key.items())
+        ]
+        for support_table, by_key in sorted(found.items())
+        if by_key
+    }
+
+
+def _value(name: str | EdgeId, item: Any) -> Any:
+    """A support's element: a vertex document, or an edge's ``[source, target, properties]``."""
+    return [item[0], item[1], _props(item)] if isinstance(name, tuple) else item
 
 
 def part_zones(part: PartWrite) -> tuple[str, ...]:
@@ -340,7 +396,7 @@ def _apply(
                 run, writer, groups, item.root, item.key, held, others, orphans, loose
             )
         else:
-            _unwrite(run, held, loose)
+            _unwrite(run, item.table, held, loose)
             run.delete_edge_keys(item.root, [item.key])
             _add_ends(loose, item.root, item.key)
             run.delete_parts(item.table, [(item.key, writer)])
@@ -366,14 +422,18 @@ def _apply(
                         zones=zones,
                         members=held.members,
                         member_edges=held.member_edges,
+                        supports=held.supports,
                     )
                 ],
             )
         report.count("unchanged", item.table)
         return False
     if held is not None:
-        _unwrite(run, held, loose)
+        _unwrite(run, item.table, held, loose)
     members, member_edges = _write(run, part, others, written)
+    supports = part_supports(run, writer, item.table, item.key, part)
+    for support_table, rows in supports.items():
+        run.stage_supports(support_table, rows)
     run.stage_parts(
         item.table,
         [
@@ -385,6 +445,11 @@ def _apply(
                 zones=zones,
                 members=members,
                 member_edges=member_edges,
+                supports=[
+                    (support_table, s.key)
+                    for support_table, rows in supports.items()
+                    for s in rows
+                ],
             )
         ],
     )
@@ -404,7 +469,7 @@ def _remove(
     loose: dict[str, set[str]],
 ) -> None:
     """Remove *writer*'s part *held* of the vertex *root* at *key*."""
-    _unwrite(run, held, loose)
+    _unwrite(run, root, held, loose)
     _stage_cleared(run, root, key, groups.get(root, ()), others)
     if not others:
         orphans.setdefault(root, set()).add(key)
@@ -478,8 +543,20 @@ def _touched(
     return touched
 
 
-def _unwrite(run: VersionWriter, held: Part, loose: dict[str, set[str]]) -> None:
-    """Delete the members and member edges a stored part names; their ends join *loose*."""
+def _unwrite(
+    run: VersionWriter, table: str, held: Part, loose: dict[str, set[str]]
+) -> None:
+    """Delete the members, member edges and supports a stored part of *table* names.
+
+    The ends of the member edges join *loose*; a support names no endpoint.
+    """
+    supports: dict[str, list[tuple[str, str, str, str]]] = {}
+    for support_table, key in held.supports:
+        supports.setdefault(support_table, []).append(
+            (key, held.writer, table, held.key)
+        )
+    for support_table, addresses in supports.items():
+        run.delete_supports(support_table, addresses)
     by_type: dict[str, list[str]] = {}
     for name, key in held.members:
         by_type.setdefault(name, []).append(key)
@@ -640,6 +717,142 @@ def _write(
     return members, member_edges
 
 
+class DerivedWriteError(ValueError):
+    """A derived write names a type that is not derived, or writes and removes one vertex."""
+
+
+def check_derived(
+    schema: Schema, container: GraphContainer, removed: GraphContainer
+) -> None:
+    """Refuse a derived write that names a type not marked ``derived``.
+
+    Raises:
+        DerivedWriteError: Naming each such type.
+    """
+    core = schema.core_schema
+    vc = core.vertex_config
+    names: list[str | EdgeId] = [
+        *container.vertices,
+        *container.edges,
+        *removed.vertices,
+        *removed.edges,
+    ]
+    others = set()
+    for name in names:
+        if isinstance(name, tuple):
+            edge = core.edge_config.declared(name)
+            if edge is None or not edge.derived:
+                others.add(str(name))
+        elif name not in vc.vertex_set or not vc[name].derived:
+            others.add(name)
+    if others:
+        raise DerivedWriteError(
+            f"a derived write writes derived types only; {sorted(others)} are not "
+            "derived"
+        )
+
+
+def apply_derived(
+    run: VersionWriter, container: GraphContainer, removed: GraphContainer
+) -> None:
+    """Write *container*'s derived elements and remove *removed*'s, as one group of the run.
+
+    A vertex is written whole: each property it leaves out but its identity,
+    reserved and derived ones is cleared. An edge replaces the edge at its key
+    and names its ends by key only, as a reference. A removed edge (``(source, target)`` key documents) takes every edge of its
+    id between them; a removed vertex (a key document) keeps only its key while
+    an edge touches it, with the zones of those edges, and goes otherwise. The
+    ends of the edges written or removed are then collected and their zones
+    recomputed, as a part's are (:func:`apply_parts`); a derived vertex is
+    removed only when named.
+
+    Raises:
+        DerivedWriteError: A type not marked ``derived``, or one vertex
+            written and removed. An edge removed and written is written.
+    """
+    check_derived(run.schema, container, removed)
+    vc = run.schema.core_schema.vertex_config
+    loose: dict[str, set[str]] = {}
+    written: dict[str, set[str]] = {}
+    with run.group():
+        for edge_id, pairs in removed.edges.items():
+            run.delete_edges(edge_id, [(row[0], row[1]) for row in pairs])
+            for row in pairs:
+                for end, vertex in ((row[0], edge_id[0]), (row[1], edge_id[1])):
+                    if (key := _key_or_none(run.vertex_key, vertex, end)) is not None:
+                        loose.setdefault(vertex, set()).add(key)
+        for vertex, docs in removed.vertices.items():
+            keys = {run.vertex_key(vertex, doc) for doc in docs}
+            kept = {
+                run.vertex_key(vertex, doc)
+                for doc in container.vertices.get(vertex, [])
+            }
+            if both := keys & kept:
+                raise DerivedWriteError(
+                    f"the write writes and removes {vertex} {sorted(both)}"
+                )
+            _retire(run, vertex, keys)
+        for vertex, docs in container.vertices.items():
+            cleared = {
+                p.name: None
+                for p in vc.properties(vertex)
+                if not p.reserved and p.derived is None
+            }
+            run.stage(
+                GraphContainer(vertices={vertex: [{**cleared, **doc} for doc in docs]}),
+                unioned={vertex: ()},
+            )
+        ends: dict[str, list[dict[str, Any]]] = {}
+        for edge_id, rows in container.edges.items():
+            for row in rows:
+                for end, vertex in ((row[0], edge_id[0]), (row[1], edge_id[1])):
+                    identity = vc.identity_properties(vertex)
+                    ends.setdefault(vertex, []).append(
+                        {f: end.get(f) for f in identity}
+                    )
+        _stage_references(run, ends)
+        for edge_id, rows in container.edges.items():
+            keys = [run.edge_key(edge_id, row) for row in rows]
+            run.delete_edge_keys(edge_id, keys)
+            for key in keys:
+                _add_ends(written, edge_id, key)
+            run.stage(
+                GraphContainer(edges={edge_id: list(rows)}), unioned={edge_id: ()}
+            )
+        orphans: dict[str, set[str]] = {}
+        _add_partless(run, loose, orphans)
+        _collect_orphans(run, orphans)
+        labels = zone_labels(run, _merged(loose, written, orphans))
+        if labels.vertices:
+            run.stage(labels, unioned={name: () for name in labels.vertices})
+
+
+def _retire(run: VersionWriter, vertex: str, keys: set[str]) -> None:
+    """Remove the derived vertices of *vertex* at *keys*: key-only while an edge touches one."""
+    view = run.view()
+    touched = _touched(run, view, vertex, keys, view.edge_ids())
+    run.delete_vertex_keys(vertex, sorted(keys - touched))
+    if not touched:
+        return
+    vc = run.schema.core_schema.vertex_config
+    identity = vc.identity_properties(vertex)
+    zones = _edge_zones(run, view, vertex, touched) if _has_zones(run, vertex) else {}
+    docs = []
+    for key in sorted(touched):
+        doc: dict[str, Any] = dict(zip(identity, key_values(key), strict=True))
+        doc.update(
+            {
+                p.name: None
+                for p in vc.properties(vertex)
+                if p.name not in identity and p.derived is None
+            }
+        )
+        if _has_zones(run, vertex):
+            doc[ACCESS_ZONES] = sorted(zones.get(key, ())) or None
+        docs.append(doc)
+    run.stage(GraphContainer(vertices={vertex: docs}), unioned={vertex: ()})
+
+
 def _stage_cleared(
     run: VersionWriter,
     root: str,
@@ -715,9 +928,12 @@ def _mixed(writer: str, table: str, key: str) -> MixedZonesError:
 
 
 __all__ = [
+    "DerivedWriteError",
     "MixedZonesError",
     "PartsReport",
+    "apply_derived",
     "apply_parts",
+    "check_derived",
     "part_hash",
     "part_zones",
 ]

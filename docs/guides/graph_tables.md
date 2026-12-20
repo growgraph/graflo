@@ -102,6 +102,7 @@ them, such as an index, does not.
     vertices/Person/part-00000.parquet
     edges/Person__lives_in__City/part-00000.parquet
     aggregates/Work/part-00000.parquet   # a maintained manifest's parts of each Work
+    supports/Topic/part-00000.parquet    # the supports of a derived type
 ```
 
 A version exists once a catalog entry lists it. Every change to the store's
@@ -119,9 +120,10 @@ untyped has its inferred type there.
 
 A maintained manifest's store also keeps an aggregate table per root type:
 for each writer of each root, the hash, version and zones of what it wrote,
-and its members and member edges. It is the store's own bookkeeping, outside
-the graph: diff, apply, load and export do not read it, so a database never
-receives it.
+its members, member edges and supports. A support table per derived type holds
+the elements of that type the records cast, each with the part that holds it.
+Both are the store's own bookkeeping, outside the graph: diff, apply, load and
+export do not read them, so a database never receives them.
 
 A GraFlo reads a store whose files carry fields it does not know, as a later
 GraFlo of the same format may add, and refuses another format, naming it. This

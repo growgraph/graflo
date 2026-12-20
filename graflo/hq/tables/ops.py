@@ -18,7 +18,7 @@ from pydantic import BaseModel
 from suthing import yaml_loader
 
 from graflo.architecture.schema.document import Schema
-from graflo.architecture.tables.aggregates import AGGREGATE_COLUMNS
+from graflo.architecture.tables.aggregates import AGGREGATE_COLUMNS, SUPPORT_COLUMNS
 from graflo.architecture.tables.layout import SNAPSHOTS_DIR, TablesLayout
 from graflo.architecture.tables.manifest import (
     AggregateTable,
@@ -265,6 +265,10 @@ def _check_tables(
     tables += [
         (f"{snapshot.id} aggregate table {name}", table, AGGREGATE_COLUMNS)
         for name, table in snapshot.aggregates.items()
+    ]
+    tables += [
+        (f"{snapshot.id} support table {name}", table, SUPPORT_COLUMNS)
+        for name, table in snapshot.supports.items()
     ]
     for where, table, columns in tables:
         if sum(f.rows for f in table.files) != table.rows:

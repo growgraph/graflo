@@ -14,6 +14,7 @@ to the root: a version may reference its parent's files.
     <root>/snapshots/<id>/vertices/<Vertex>/part-00000.parquet
     <root>/snapshots/<id>/edges/<source>__<relation>__<target>/part-00000.parquet
     <root>/snapshots/<id>/aggregates/<Root>/part-00000.parquet   a maintained manifest's parts
+    <root>/snapshots/<id>/supports/<Type>/part-00000.parquet     and its supports, per derived type
     <root>/targets/<target-id>.yaml
 """
 
@@ -36,6 +37,7 @@ TARGETS_DIR = "targets"
 VERTICES_DIR = "vertices"
 EDGES_DIR = "edges"
 AGGREGATES_DIR = "aggregates"
+SUPPORTS_DIR = "supports"
 PART_SUFFIX = ".parquet"
 
 _EDGE_DELIM = "__"
@@ -156,9 +158,14 @@ class TablesLayout:
 
     @classmethod
     def aggregate_part(cls, snapshot_id: str, root: str, part: int) -> str:
+        return cls.book_part(snapshot_id, AGGREGATES_DIR, root, part)
+
+    @classmethod
+    def book_part(cls, snapshot_id: str, directory: str, name: str, part: int) -> str:
+        """A file of the store's own table *name* (a part or a support table)."""
         return (
-            f"{cls.snapshot_dir(snapshot_id)}/{AGGREGATES_DIR}/"
-            f"{vertex_stem(root)}/{part_name(part)}"
+            f"{cls.snapshot_dir(snapshot_id)}/{directory}/"
+            f"{vertex_stem(name)}/{part_name(part)}"
         )
 
     @staticmethod

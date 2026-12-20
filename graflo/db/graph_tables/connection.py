@@ -64,6 +64,7 @@ if TYPE_CHECKING:
     from graflo.architecture.contract.ingestion.aggregate import ResourceAggregate
     from graflo.architecture.graph_types.part import PartWrite
     from graflo.architecture.pipeline.runtime.tombstone import Tombstone
+    from graflo.architecture.tables.aggregates import Support
     from graflo.architecture.tables.manifest import RunScope
     from graflo.hq.tables.parts import PartsReport
 
@@ -453,6 +454,34 @@ class GraphTablesConnection(Connection):
         from graflo.hq.tables.parts import apply_parts
 
         return apply_parts(self._run(), writer, aggregate, writes, tombstones)
+
+    def write_derived(self, container: GraphContainer, removed: GraphContainer) -> None:
+        """Write and remove elements of derived types, in the run.
+
+        See :func:`graflo.hq.tables.parts.apply_derived`.
+        """
+        from graflo.hq.tables.parts import apply_derived
+
+        apply_derived(self._run(), container, removed)
+
+    def supports(self, name: str | EdgeId) -> list[Support]:
+        """The supports of the derived vertex type or edge *name*: the open run's, else the latest version's."""
+        from graflo.architecture.tables.layout import edge_table_name
+        from graflo.hq.tables.aggregates import read_supports
+
+        table = name if isinstance(name, str) else edge_table_name(name)
+        writer = _runs().current(self._key)
+        if writer is not None:
+            return writer.read_supports(table)
+        latest = self.store.latest() if self._exists() else None
+        if latest is None:
+            return []
+        con = self.store.connect()
+        try:
+            held = self.store.snapshot(latest).supports.get(table)
+            return list(read_supports(con, self.store, held))
+        finally:
+            con.close()
 
     # -- bulk load: staged in a run, committed by bulk_finish -----------------
 

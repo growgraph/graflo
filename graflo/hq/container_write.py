@@ -89,9 +89,24 @@ def edge_label(edge_id: EdgeId) -> str:
     return f"{edge_id[0]}-{edge_id[2] or ''}-{edge_id[1]}"
 
 
-def _copy_row(row: Any) -> Any:
-    """An edge row whose dicts are copies, so stamping it leaves *row* as it was."""
-    return tuple(dict(part) if isinstance(part, dict) else part for part in row)
+def copy_container(container: GraphContainer) -> GraphContainer:
+    """*container*'s vertices and edges, with every document and row dict copied.
+
+    So storing and stamping the copy leaves *container* as it was.
+    """
+    return GraphContainer(
+        vertices={
+            name: [dict(doc) for doc in docs]
+            for name, docs in container.vertices.items()
+        },
+        edges={
+            edge_id: [
+                tuple(dict(p) if isinstance(p, dict) else p for p in row)
+                for row in rows
+            ]
+            for edge_id, rows in container.edges.items()
+        },
+    )
 
 
 def define_schema(schema: Schema, conn_conf: DBConfig, recreate: bool) -> bool:
@@ -267,16 +282,7 @@ async def write_container(
         )
     _check_defines(schema, conn_conf, defines, pending, removed)
     schema = schema.model_copy(deep=True)
-    to_write = GraphContainer(
-        vertices={
-            name: [dict(doc) for doc in docs]
-            for name, docs in container.vertices.items()
-        },
-        edges={
-            edge_id: [_copy_row(row) for row in triples]
-            for edge_id, triples in container.edges.items()
-        },
-    )
+    to_write = copy_container(container)
     StoredForms(
         schema.core_schema.vertex_config, schema.core_schema.edge_config
     ).store_entities({**to_write.vertices, **to_write.edges})
