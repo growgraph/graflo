@@ -12,6 +12,7 @@ from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.graph_types.edge_derivation import EdgeDerivation
 from graflo.architecture.graph_types.identifiers import GraphEntity
 from graflo.architecture.graph_types.location import LocationIndex
+from graflo.architecture.graph_types.part import PartWrite
 from graflo.architecture.graph_types.transform import TransformPayload
 
 
@@ -181,6 +182,8 @@ class ResourceCastResult(ConfigBaseModel):
     transform_failures: list[TransformCastFailure] = Field(default_factory=list)
     attached: dict[str, list[dict]] = Field(default_factory=dict)
     """Documents to write onto vertices found by a secondary identity, by class."""
+    parts: list[PartWrite] | None = None
+    """The record's parts, on a maintained manifest."""
 
 
 class ActionContext(ExtractionContext):

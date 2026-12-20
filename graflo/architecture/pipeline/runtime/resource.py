@@ -19,7 +19,7 @@ from graflo.architecture.contract.ingestion.resource import (
 )
 from graflo.architecture.contract.ingestion.steps import ActorConfig
 from graflo.architecture.contract.ingestion.tombstone import (
-    deleted_resource,
+    record_fields_resource,
     tombstone_resource,
 )
 from graflo.architecture.contract.ingestion.transform import ProtoTransform
@@ -37,9 +37,11 @@ from graflo.architecture.pipeline.runtime.actor import (
 )
 from graflo.architecture.pipeline.runtime.actor.base import check_reference
 from graflo.architecture.pipeline.runtime.executor import ActorExecutor
+from graflo.architecture.pipeline.runtime.parts import PartError, PartSplit
 from graflo.architecture.pipeline.runtime.tombstone import TombstoneCast
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.vertex import VertexConfig
+from graflo.architecture.tables.aggregates import version_text
 from graflo.onto import DBType
 from graflo.util.casting import apply_type_casters, resolve_type_casters
 
@@ -421,6 +423,14 @@ class ResourceRuntime:
             target_db_flavor=target_db_flavor,
             mint_assigned=mint_assigned,
             role_reach=role_reach(self.config.pipeline),
+            root_groups=(
+                {
+                    root.type: frozenset(root.properties)
+                    for root in self.config.aggregate.vertex_roots
+                }
+                if self.config.aggregate is not None
+                else {}
+            ),
         )
 
     def undeclared_edges(self, edge_config: EdgeConfig) -> list[Edge]:
@@ -469,7 +479,11 @@ class ResourceRuntime:
         if block is None or block.deleted is None:
             return None
         vertex_config, edge_config = self._schema_configs
-        probe_config = deleted_resource(self.config, self._transforms)
+        probe_config = record_fields_resource(
+            self.config,
+            self._transforms,
+            [f for f in (block.deleted, block.version) if f is not None],
+        )
 
         def build(config: ResourceConfig) -> ResourceRuntime:
             return ResourceRuntime(
@@ -485,24 +499,67 @@ class ResourceRuntime:
 
         return TombstoneCast(
             block.deleted,
+            version=block.version,
             probe=None if probe_config is None else build(probe_config),
             cast=build(
                 tombstone_resource(self.config, vertex_config, self._transforms)
             ),
-            roots=block.root_types,
+            groups={root.type: tuple(root.properties) for root in block.vertex_roots},
             edge_roots=[root.edge_id for root in block.edge_roots],
         )
 
+    @cached_property
+    def part_split(self) -> PartSplit | None:
+        """How this resource's records split into parts; ``None`` on a plain manifest."""
+        if self.config.aggregate is None:
+            return None
+        vertex_config, edge_config = self._schema_configs
+        return PartSplit(self.config.aggregate, vertex_config, edge_config)
+
     def cast_document(self, doc: dict) -> ResourceCastResult:
-        """Process a document and return entities plus any tolerated transform failures."""
+        """Process a document and return entities plus any tolerated transform failures.
+
+        On a maintained manifest the result also holds the record's parts.
+
+        Raises:
+            PartError: The record's cast holds what no part can hold, or the
+                record carries no version where its resource names one.
+        """
         work_doc = self.prepared_document(doc)
         extraction_ctx = self._executor.extract(work_doc)
         result = self._executor.assemble_result(extraction_ctx)
+        parts = None
+        split = self.part_split
+        if split is not None:
+            parts = split.split(
+                result.entities, self._version(work_doc, extraction_ctx)
+            )
         return ResourceCastResult(
             entities=result.entities,
             transform_failures=list(extraction_ctx.transform_failures),
             attached=result.attached,
+            parts=parts,
         )
+
+    def _version(self, work_doc: dict[str, Any], extraction_ctx: Any) -> str | None:
+        """The record's version as the part table orders it; ``None`` when none is named.
+
+        Raises:
+            PartError: The record carries no value for it.
+        """
+        block = self.config.aggregate
+        if block is None or block.version is None:
+            return None
+        record = merge_observation_with_transform_buffer(
+            work_doc, extraction_ctx.transform_buffer.get(LocationIndex(), [])
+        )
+        value = record.get(block.version)
+        if value is None:
+            raise PartError(
+                f"the record carries no version: its field {block.version!r} is "
+                "absent or null"
+            )
+        return version_text(value)
 
     def __call__(self, doc: dict) -> defaultdict[GraphEntity, list]:
         return self.cast_document(doc).entities

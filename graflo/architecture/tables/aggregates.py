@@ -10,7 +10,9 @@ lookup by root key reads only the row groups that hold it.
 
 from __future__ import annotations
 
+import datetime as dt
 from collections.abc import Iterable, Mapping
+from decimal import Decimal
 from typing import Any
 
 KEY = "_key"
@@ -35,11 +37,13 @@ class Part:
         key: The root's ``_key``.
         writer: The resource, or container writer, that wrote the part.
         hash: The digest of what the writer last wrote for the root.
-        version: The record's version, encoded by the writer; ``None`` when
-            the resource states no version.
+        version: The record's version as :func:`version_text` encodes it;
+            ``None`` when the resource states no version.
         zones: The zones the writer stamped on the root.
         members: ``(member type, _key)`` of each member the part wrote.
-        member_edges: ``(edge table name, _key)`` of each member edge it wrote.
+        member_edges: ``(edge id, _key)`` of each member edge it wrote, the
+            edge id as :func:`~graflo.architecture.graph_types.identifiers.serialize_edge_key`
+            writes it.
     """
 
     __slots__ = ("hash", "key", "member_edges", "members", "version", "writer", "zones")
@@ -103,4 +107,87 @@ class Part:
         return f"Part({self.key!r}, {self.writer!r}, {self.hash!r})"
 
 
-__all__ = ["AGGREGATE_COLUMNS", "KEY", "WRITER", "Part"]
+class VersionError(ValueError):
+    """A version value that cannot be ordered, or two versions of different kinds."""
+
+
+#: Exponent offset of a number's text: adjusted exponents in (-50000, 50000).
+_EXP = 50_000
+
+
+def version_text(value: Any) -> str:
+    """*value* as text whose order is the order of the values, tagged by kind.
+
+    Numbers (``n``), dates (``d``), timezone-aware datetimes (``t``, in UTC)
+    and strings (``s``) are versions; two versions compare only within one
+    kind (:func:`version_kind`).
+
+    Raises:
+        VersionError: A boolean, a naive datetime, a number that is not
+            finite, or a value of another type.
+    """
+    if isinstance(value, bool):
+        raise VersionError(f"a boolean ({value!r}) cannot order versions")
+    if isinstance(value, int | float | Decimal):
+        return "n" + _number_text(value)
+    if isinstance(value, dt.datetime):
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise VersionError(
+                f"a version datetime needs a time zone, but {value.isoformat()} has none"
+            )
+        utc = value.astimezone(dt.UTC)
+        return "t" + utc.strftime("%Y-%m-%dT%H:%M:%S.%f")
+    if isinstance(value, dt.date):
+        return "d" + value.isoformat()
+    if isinstance(value, str):
+        return "s" + value
+    raise VersionError(f"a {type(value).__name__} cannot order versions")
+
+
+def version_kind(text: str) -> str:
+    """The kind of a :func:`version_text`: ``n``, ``d``, ``t`` or ``s``."""
+    return text[:1]
+
+
+def version_older(new: str, stored: str, *, what: str) -> bool:
+    """Whether version *new* is older than *stored*.
+
+    Raises:
+        VersionError: The two are of different kinds, naming *what*.
+    """
+    if version_kind(new) != version_kind(stored):
+        raise VersionError(
+            f"{what}: version {new[1:]!r} and the stored {stored[1:]!r} are of "
+            "different kinds and cannot be ordered"
+        )
+    return new < stored
+
+
+def _number_text(value: float | Decimal) -> str:
+    """Sign, exponent and digits, so that text order is numeric order."""
+    number = Decimal(value) if isinstance(value, int) else Decimal(str(value))
+    if not number.is_finite():
+        raise VersionError(f"a version number must be finite, not {value!r}")
+    if number == 0:
+        return "1"
+    sign, digits, _ = number.normalize().as_tuple()
+    exponent = number.adjusted() + _EXP
+    mantissa = "".join(str(d) for d in digits)
+    if not sign:
+        return f"2{exponent:06d}{mantissa}"
+    # Negative: a larger exponent or digit is a smaller number; "~" sorts after
+    # every digit, so a longer mantissa (further from zero) sorts first.
+    flipped = "".join(str(9 - int(d)) for d in mantissa)
+    return f"0{2 * _EXP - exponent:06d}{flipped}~"
+
+
+__all__ = [
+    "AGGREGATE_COLUMNS",
+    "KEY",
+    "WRITER",
+    "Part",
+    "VersionError",
+    "version_kind",
+    "version_older",
+    "version_text",
+]

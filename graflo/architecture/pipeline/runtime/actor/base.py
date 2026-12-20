@@ -71,6 +71,9 @@ class ActorInitContext:
     mint_assigned: bool = True
     #: What each accumulator role of the resource can hold; ``None`` for any class.
     role_reach: dict[str, frozenset[VertexName] | None] = field(default_factory=dict)
+    #: The resource's property group of each root type it defines (maintained
+    #: manifests): a record's root of a type is its vertex carrying the group.
+    root_groups: dict[VertexName, frozenset[str]] = field(default_factory=dict)
 
 
 class Actor(ABC):

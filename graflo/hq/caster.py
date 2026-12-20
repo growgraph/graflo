@@ -11,8 +11,9 @@ import json
 import logging
 import sys
 import time
-from collections.abc import Callable, Coroutine, Generator, Mapping
+from collections.abc import Callable, Coroutine, Generator, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager, contextmanager, nullcontext
+from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self, cast
 
@@ -26,8 +27,10 @@ from graflo.architecture.contract.ingestion.sync import (
     owned_edges,
     owned_types,
 )
+from graflo.architecture.evolution.aspects.access.plan import ACCESS_ZONES
 from graflo.architecture.graph_types import EncodingType, GraphContainer
-from graflo.architecture.pipeline.runtime.tombstone import Tombstone
+from graflo.architecture.graph_types.part import PartWrite
+from graflo.architecture.pipeline.runtime.resource import ResourceRuntime
 from graflo.architecture.schema import Schema
 from graflo.connections.bulk import BulkConfig
 from graflo.connections.onto import DBConfig
@@ -40,7 +43,12 @@ from graflo.db.conn import ConnectionCapability
 from graflo.db.manager import ConnectionManager
 from graflo.filter.onto import FilterExpression
 from graflo.hq.concurrency_gate import SerialReason, WriteTurns, effective_in_flight
-from graflo.hq.db_writer import DBWriter, check_stamp, require_read_guard
+from graflo.hq.db_writer import (
+    DBWriter,
+    apply_stamp,
+    check_stamp,
+    require_read_guard,
+)
 from graflo.hq.doc_error_sink import failure_sinks_from_ingestion_params
 from graflo.hq.document_caster import DocumentCaster
 from graflo.hq.endpoint_resolve import WriteStats
@@ -51,6 +59,7 @@ from graflo.hq.ingestion_parameters import (
     IngestionParams,
 )
 from graflo.hq.registry_builder import RegistryBuilder
+from graflo.hq.tables.parts import PartsReport
 from graflo.hq.write_prepare import WriteContext
 from graflo.onto import DBType
 from graflo.util.data_normalize import normalize_rows
@@ -84,21 +93,6 @@ def _hook_key(
             None if guard is None else guard.model_dump(), sort_keys=True, default=repr
         ),
     )
-
-
-def _refuse_aggregate_tombstones(
-    tombstones: list[Tombstone], resource_name: str | None
-) -> None:
-    """Refuse to write a batch holding tombstones of a maintained resource.
-
-    Raises:
-        NotImplementedError: Removing a writer's part of a root is not written yet.
-    """
-    if tombstones:
-        raise NotImplementedError(
-            f"resource {resource_name!r} yields {len(tombstones)} tombstones; "
-            "removing a part of an aggregate is not implemented yet"
-        )
 
 
 def check_maintained_target(maintained: bool, conn_conf: DBConfig) -> None:
@@ -244,6 +238,8 @@ class Caster:
         # Set for the staging phase of a bulk run: batches are staged, not written.
         self._stager: Stager | None = None
         self._checkpoints: _Checkpoints | None = None
+        # What the run's writes of parts did, on a maintained manifest.
+        self.parts_report = PartsReport()
         # (resource ordinal, source position) of each data source of the run.
         self._source_seq: dict[int, tuple[int, int]] = {}
 
@@ -337,6 +333,10 @@ class Caster:
         still write in order.
         """
         params = self.ingestion_params
+        runtime = self.ingestion_model.fetch_resource(resource_name)
+        if runtime.part_split is not None:
+            await self._process_parts(batch, runtime, conn_conf, turn=turn)
+            return
         if params.stamp_for is not None or params.guard_for is not None:
             await self._process_batch_per_record(
                 batch, resource_name, conn_conf, batch_seq=batch_seq, turn=turn
@@ -353,7 +353,6 @@ class Caster:
             if conn_conf is None and self._stager is None:
                 return
             # A batch the cast workers staged is on disk already.
-            _refuse_aggregate_tombstones(result.tombstones, resource_name)
             if not result.staged:
                 if gc.is_empty() and not result.deleted:
                     _log_nothing_cast(resource_name)
@@ -363,6 +362,96 @@ class Caster:
                 result.deleted, resource_name, batch_seq=batch_seq, part=len(batch)
             )
             await self._checkpoint()
+
+    async def _process_parts(
+        self,
+        batch: Iterable[Any],
+        runtime: ResourceRuntime,
+        conn_conf: DBConfig | None,
+        *,
+        turn: AbstractAsyncContextManager[None] | None = None,
+    ) -> None:
+        """Cast *batch* of a maintained resource and replace the parts its records write.
+
+        Each record's parts are stamped with ``stamp_for`` of that record, or
+        with no stamp. The write runs inside *turn*, as :meth:`process_batch`'s.
+        """
+        params = self.ingestion_params
+        records = list(batch)
+        stamps = (
+            [params.stamp_for(runtime.name, record) for record in records]
+            if params.stamp_for is not None
+            else None
+        )
+        result = await self.cast_normal_resource(records, resource_name=runtime.name)
+        self._warn_failures(result.failures)
+        parts = result.parts or []
+        for part in parts:
+            self._stamp_part(part, None if stamps is None else stamps[part.record])
+        async with turn or nullcontext():
+            if conn_conf is None:
+                return
+            if not parts and not result.tombstones:
+                _log_nothing_cast(runtime.name)
+            else:
+                groups = (
+                    {
+                        root.type: list(root.properties)
+                        for root in runtime.config.aggregate.vertex_roots
+                    }
+                    if runtime.config.aggregate is not None
+                    else {}
+                )
+
+                def write() -> PartsReport:
+                    with ConnectionManager(connection_config=conn_conf) as db:
+                        return db.write_parts(
+                            runtime.name, groups, parts, result.tombstones
+                        )
+
+                self.parts_report.add(await asyncio.to_thread(write))
+            await self._checkpoint()
+
+    def _stamp_part(self, part: PartWrite, stamp: Mapping[str, Any] | None) -> None:
+        """Stamp *part*'s root, members, member edges and pure references, in place.
+
+        A reference of a type some writer defines is left unstamped: its zones
+        are its writers'.
+        """
+        gc = GraphContainer()
+        if part.is_edge:
+            assert isinstance(part.root, tuple) and isinstance(part.doc, tuple)
+            gc.edges[part.root] = [part.doc]
+        else:
+            assert isinstance(part.root, str) and isinstance(part.doc, dict)
+            gc.vertices[part.root] = [part.doc]
+            gc.vertices.update(part.members)
+            gc.edges.update(part.edges)
+        defined = self._defined_types
+        for name, docs in part.references.items():
+            if name not in defined and name not in gc.vertices:
+                gc.vertices[name] = docs
+        check_stamp(gc, self.schema, stamp)
+        apply_stamp(gc, self.schema, stamp)
+        if part.is_edge:
+            assert isinstance(part.root, tuple)
+            part.doc = gc.edges[part.root][0]
+
+    @cached_property
+    def _defined_types(self) -> frozenset[str]:
+        """The vertex types a writer defines: every resource's roots and container roots."""
+        roots = {
+            root.type
+            for config in self.ingestion_model.resources
+            if config.aggregate is not None
+            for root in config.aggregate.vertex_roots
+        }
+        roots |= {
+            v.name
+            for v in self.schema.core_schema.vertex_config.vertices
+            if v.writer == "container"
+        }
+        return frozenset(roots)
 
     async def _checkpoint(self) -> None:
         """Commit the run's writes so far when its cadence says so (graph tables)."""
@@ -465,12 +554,7 @@ class Caster:
             hooks.setdefault(key, (stamp, guard))
             keys.append(key)
 
-        (
-            parts,
-            failures,
-            deleted,
-            tombstones,
-        ) = await self._document_caster.cast_batch_by_key(
+        parts, failures, deleted = await self._document_caster.cast_batch_by_key(
             records,
             keys,
             resource_name,
@@ -480,8 +564,6 @@ class Caster:
         await self._persist_doc_failures(failures)
         self._warn_failures(failures)
         async with turn or nullcontext():
-            if conn_conf is not None or self._stager is not None:
-                _refuse_aggregate_tombstones(tombstones, resource_name)
             await self._write_parts(
                 parts, hooks, resource_name, conn_conf, batch_seq=batch_seq
             )
@@ -1395,6 +1477,9 @@ class Caster:
                 # Rebuilt, so every resource sees every discovered edge.
                 build_runtimes()
         self._document_caster = DocumentCaster(self.ingestion_model)
+        if self.maintained:
+            self._validate_maintained(ingestion_params, allowed_resource_names)
+            return allowed_resource_names
         self._refuse_tombstones(ingestion_params.mode, allowed_resource_names)
         if ingestion_params.mode == "bulk" and _is_tables(target_db_config):
             self._validate_tables(allowed_resource_names)
@@ -1403,6 +1488,52 @@ class Caster:
         elif ingestion_params.mode == "sync":
             self._validate_sync(target_db_config, allowed_resource_names)
         return allowed_resource_names
+
+    def _validate_maintained(
+        self, ingestion_params: IngestionParams, allowed_resource_names: set[str] | None
+    ) -> None:
+        """Refuse a maintained run whose result would depend on the store it writes.
+
+        Bulk, sync and upsert of one source reach one graph only if no step
+        reads the store mid-run and every write replaces: lookups, extra
+        weights, attached records, endpoints matched by a secondary identity,
+        ``merge: union`` fields (the zone field aside, which the parts compute),
+        dynamic edges and a vertex filter, which would cut parts short.
+
+        Raises:
+            NotImplementedError: Bulk or sync mode.
+            ValueError: Naming each refused resource, step or field.
+        """
+        from graflo.hq.bulk.refusals import bulk_refusals, union_properties
+
+        if ingestion_params.mode != "upsert":
+            raise NotImplementedError(
+                f"{ingestion_params.mode} mode on a maintained manifest is not "
+                "implemented yet; write it in upsert mode"
+            )
+        scope = (
+            None if allowed_resource_names is None else sorted(allowed_resource_names)
+        )
+        reasons = bulk_refusals(self.schema, self.ingestion_model, scope)
+        for config in self._in_scope(allowed_resource_names):
+            if self.ingestion_model.fetch_resource(config.name).attached_selectors:
+                reasons.append(
+                    f"{config.name}: writes onto vertices found by a secondary identity"
+                )
+        reasons += [
+            f"{field} merges by union"
+            for field in union_properties(self.schema)
+            if field.rpartition(".")[2] != ACCESS_ZONES
+        ]
+        if ingestion_params.dynamic_edges:
+            reasons.append("dynamic_edges declares edges no aggregate holds")
+        if self._allowed_vertex_names is not None:
+            reasons.append("a vertex filter would write parts without their members")
+        if reasons:
+            raise ValueError(
+                "a maintained manifest replaces what each record wrote, so its "
+                "runs read nothing stored and merge nothing: " + "; ".join(reasons)
+            )
 
     def _refuse_tombstones(
         self, mode: str, allowed_resource_names: set[str] | None

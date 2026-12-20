@@ -219,7 +219,7 @@ class TestCastByKey:
         keys = [i % 3 for i in range(len(docs))]
         caster = DocumentCaster(manifest.require_ingestion_model())
         try:
-            parts, failures, _, _ = asyncio.run(
+            parts, failures, _ = asyncio.run(
                 caster.cast_batch_by_key(
                     docs, keys, "r", params=IngestionParams(**params)
                 )
@@ -236,7 +236,7 @@ class TestCastByKey:
 
     def test_one_key_is_one_plain_batch(self, manifest) -> None:
         caster = DocumentCaster(manifest.require_ingestion_model())
-        parts, failures, _, _ = asyncio.run(
+        parts, failures, _ = asyncio.run(
             caster.cast_batch_by_key(
                 _docs(10), ["k"] * 10, "r", params=IngestionParams()
             )

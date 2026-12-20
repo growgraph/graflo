@@ -29,7 +29,7 @@ import re
 import shutil
 import tempfile
 import threading
-from collections.abc import Collection, Generator, Iterable, Mapping
+from collections.abc import Collection, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Literal, Protocol, Self
@@ -339,6 +339,42 @@ class VersionWriter:
             self.stager.stage_edge_key_deletes(edge, edge_id, triples, self._seq())
             self._view = None
             self._settle()
+
+    def delete_vertex_keys(self, name: str, keys: Collection[str]) -> None:
+        """Stage deleting the vertices of *name* at the typed *keys*, with their edges."""
+        if not keys:
+            return
+        with self._lock:
+            self._check_open()
+            self.stager.stage_vertex_key_deletes(name, keys, self._seq())
+            self._view = None
+            self._settle()
+
+    def delete_edge_keys(self, edge_id: EdgeId, keys: Collection[str]) -> None:
+        """Stage deleting the edges of *edge_id* at the *keys* :meth:`edge_key` gives."""
+        if not keys:
+            return
+        with self._lock:
+            self._check_open()
+            self.stager.stage_edge_keys_deletes(
+                self._edge(edge_id), edge_id, keys, self._seq()
+            )
+            self._view = None
+            self._settle()
+
+    def vertex_key(self, name: str, doc: Mapping[str, Any]) -> str:
+        """The ``_key`` a vertex of *name* staged from *doc* takes."""
+        return self.stager.vertex_key(name, doc)
+
+    def edge_key(self, edge_id: EdgeId, row: Sequence[Any]) -> str:
+        """The ``_key`` an edge of *edge_id* staged from *row* takes."""
+        return self.stager.edge_key(self._edge(edge_id), row)
+
+    def staged_parts(self, root: str) -> Mapping[tuple[str, str], Part | None]:
+        """The run's last word on each part of *root* it staged: the part, or ``None`` if deleted."""
+        with self._lock:
+            self._check_open()
+            return dict(self.aggregates.overlay(root))
 
     def stage_parts(self, root: str, parts: Iterable[Part]) -> None:
         """Stage *parts* of the root type *root*, each replacing the part it addresses."""

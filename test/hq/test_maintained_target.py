@@ -227,23 +227,3 @@ def test_a_maintained_run_refuses_a_source_that_never_ends(tmp_path: Path) -> No
             IngestionParams(),
             data_source_registry=_stream_registry(source),
         )
-
-
-def test_a_maintained_run_does_not_write_tombstones_yet(tmp_path: Path) -> None:
-    config = copy.deepcopy(CONFIG)
-    config["ingestion_model"]["resources"][0]["aggregate"]["deleted"] = "gone"
-    manifest = GraphManifest.from_config(config)
-    manifest.finish_init()
-    store = GraphTablesConfig(root=tmp_path / "store")
-    engine = GraphEngine()
-    engine.define_schema(manifest, store)
-
-    with pytest.raises(NotImplementedError, match="yields 1 tombstones"):
-        engine.ingest(
-            manifest,
-            store,
-            IngestionParams(),
-            data_source_registry=_registry(
-                [{"pid": 1, "name": "Ann"}, {"pid": 2, "gone": True}]
-            ),
-        )

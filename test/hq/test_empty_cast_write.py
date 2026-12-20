@@ -171,7 +171,9 @@ class TestTheWriter:
 
 def _caster(**params: Any) -> Caster:
     model = MagicMock()
-    model.fetch_resource = MagicMock(return_value=SimpleNamespace(name="items"))
+    model.fetch_resource = MagicMock(
+        return_value=SimpleNamespace(name="items", part_split=None)
+    )
     return Caster(_schema(), model, ingestion_params=IngestionParams(**params))
 
 
@@ -218,7 +220,7 @@ class TestTheCaster:
         kept = GraphContainer(vertices={"machine": [{"id": 1}]})
 
         async def _cast_by_key(records, keys, resource_name, **kwargs):
-            return [(keys[0], GraphContainer()), (keys[1], kept)], [], [], []
+            return [(keys[0], GraphContainer()), (keys[1], kept)], [], []
 
         monkeypatch.setattr(caster._document_caster, "cast_batch_by_key", _cast_by_key)
 
@@ -233,7 +235,7 @@ class TestTheCaster:
         seen = _spy_on_writes(caster, monkeypatch)
 
         async def _cast_by_key(records, keys, resource_name, **kwargs):
-            return [(key, GraphContainer()) for key in dict.fromkeys(keys)], [], [], []
+            return [(key, GraphContainer()) for key in dict.fromkeys(keys)], [], []
 
         monkeypatch.setattr(caster._document_caster, "cast_batch_by_key", _cast_by_key)
 

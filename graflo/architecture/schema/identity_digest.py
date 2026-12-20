@@ -223,7 +223,7 @@ class DigestPlan:
 
         Args:
             root: For a member, its root's type and key
-                (:func:`~graflo.architecture.schema.identity_member.record_root`).
+                (:func:`~graflo.architecture.schema.identity_member.member_root`).
         """
         payload = self.payload(doc)
         if payload is None:

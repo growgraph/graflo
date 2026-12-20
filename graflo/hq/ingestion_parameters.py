@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from graflo.architecture.graph_types import GraphContainer
+from graflo.architecture.graph_types.part import PartWrite
 from graflo.architecture.pipeline.runtime.tombstone import Tombstone
 from graflo.filter.onto import FilterExpression
 
@@ -87,6 +88,9 @@ class CastBatchResult(BaseModel):
     """The owner identity of each tombstone in the batch (its resource's ``sync.deleted``)."""
     tombstones: list[Tombstone] = Field(default_factory=list)
     """The roots each tombstone of a maintained resource removes, in batch order."""
+    parts: list[PartWrite] | None = None
+    """The parts the batch's records write, in batch order, on a maintained
+    manifest; ``graph`` is then empty."""
 
 
 class IngestionParams(BaseModel):

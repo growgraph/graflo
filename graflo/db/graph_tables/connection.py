@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import logging
 import shutil
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -61,7 +61,10 @@ from graflo.onto import AggregationType, DBType
 from graflo.util.typed_values import IdentityKeyError, typed_key
 
 if TYPE_CHECKING:
+    from graflo.architecture.graph_types.part import PartWrite
+    from graflo.architecture.pipeline.runtime.tombstone import Tombstone
     from graflo.architecture.tables.manifest import RunScope
+    from graflo.hq.tables.parts import PartsReport
 
 logger = logging.getLogger(__name__)
 
@@ -426,6 +429,23 @@ class GraphTablesConnection(Connection):
         ]
         if doomed:
             run.delete_edge_rows(edge_id, doomed)
+
+    # -- parts of a maintained manifest -----------------------------------------
+
+    def write_parts(
+        self,
+        writer: str,
+        groups: Mapping[str, Sequence[str]],
+        writes: Sequence[PartWrite],
+        tombstones: Sequence[Tombstone] = (),
+    ) -> PartsReport:
+        """Replace the parts *writes* hold and remove those *tombstones* name, in the run.
+
+        See :func:`graflo.hq.tables.parts.apply_parts`.
+        """
+        from graflo.hq.tables.parts import apply_parts
+
+        return apply_parts(self._run(), writer, groups, writes, tombstones)
 
     # -- bulk load: staged in a run, committed by bulk_finish -----------------
 

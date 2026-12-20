@@ -132,35 +132,38 @@ def tombstone_resource(
     pipeline = _prune(
         resource.pipeline, vertices, vertex_config, transforms, keep_edges=keep_edges
     )
-    update: dict[str, object] = {"pipeline": pipeline}
+    # A cut-down resource only casts: it forms no parts and reads no tombstones.
+    update: dict[str, object] = {"pipeline": pipeline, "aggregate": None}
     if not keep_edges:
         update.update(infer_edges=False, infer_edge_only=[], infer_edge_except=[])
     return resource.model_copy(update=update)
 
 
-def deleted_resource(
-    resource: ResourceConfig, transforms: Mapping[str, ProtoTransform]
+def record_fields_resource(
+    resource: ResourceConfig,
+    transforms: Mapping[str, ProtoTransform],
+    fields: Collection[str],
 ) -> ResourceConfig | None:
-    """*resource* cut down to the top-level transforms its ``deleted`` field is read after.
+    """*resource* cut down to the top-level transforms its *fields* are read after.
 
-    ``None`` when no top-level transform writes the field: it is read from the
-    record as it arrives.
+    The aggregate block's ``deleted`` and ``version`` fields are read this way.
+    ``None`` when no top-level transform writes one of them: they are read from
+    the record as it arrives.
     """
-    block = resource.aggregate
-    assert block is not None and block.deleted is not None
-    field = block.deleted
+    needed = set(fields)
     writers = [
         step
         for step in resource.pipeline
         if isinstance(step, TransformActorConfig)
-        and ((written := step.fields_written(transforms)) is None or field in written)
+        and ((written := step.fields_written(transforms)) is None or written & needed)
     ]
     if not writers:
         return None
-    pipeline = _with_feeding_transforms(resource.pipeline, writers, {field}, transforms)
+    pipeline = _with_feeding_transforms(resource.pipeline, writers, needed, transforms)
     return resource.model_copy(
         update={
             "pipeline": pipeline,
+            "aggregate": None,
             "infer_edges": False,
             "infer_edge_only": [],
             "infer_edge_except": [],
@@ -168,4 +171,4 @@ def deleted_resource(
     )
 
 
-__all__ = ["deleted_resource", "tombstone_resource"]
+__all__ = ["record_fields_resource", "tombstone_resource"]

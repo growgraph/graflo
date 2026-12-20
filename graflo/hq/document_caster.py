@@ -19,6 +19,7 @@ from graflo.architecture.graph_types import (
     ResourceCastResult,
     TransformCastFailure,
 )
+from graflo.architecture.graph_types.part import PartWrite
 from graflo.architecture.pipeline.runtime.resource import (
     ResourceRuntime,
     resolve_effective_vertex_names,
@@ -347,6 +348,17 @@ def _reads_as_tombstone(cast: TombstoneCast, doc: dict[str, Any]) -> bool:
         return False
 
 
+def _record_parts(raw: list[ResourceCastResult | Exception]) -> list[PartWrite]:
+    """The parts of each cast record, marked with its position in the batch."""
+    out: list[PartWrite] = []
+    for i, item in enumerate(raw):
+        if isinstance(item, ResourceCastResult) and item.parts:
+            for part in item.parts:
+                part.record = i
+                out.append(part)
+    return out
+
+
 def _merge_failures(
     live_failures: list[DocCastFailure],
     live: list[int],
@@ -469,6 +481,9 @@ class DocumentCaster:
                 stager=stager,
                 batch_seq=batch_seq,
             )
+            if result.parts is not None:
+                for part in result.parts:
+                    part.record = live[part.record]
             return result.model_copy(
                 update={
                     "failures": _merge_failures(result.failures, live, failures),
@@ -534,6 +549,10 @@ class DocumentCaster:
             params=params,
         )
 
+        if runtime.part_split is not None:
+            return CastBatchResult(
+                graph=GraphContainer(), failures=failures, parts=_record_parts(raw)
+            )
         done = [r for r in cast_results if isinstance(r, ResourceCastResult)]
         graph = self._assemble(
             runtime, done, vertex_filter=vertex_filter, params=params
@@ -552,23 +571,21 @@ class DocumentCaster:
         list[tuple[Hashable, GraphContainer]],
         list[DocCastFailure],
         list[dict[str, Any]],
-        list[Tombstone],
     ]:
         """Cast *data* into one container per distinct key of its records.
 
         ``keys[i]`` is the key of ``data[i]``. Each container holds only what
         records of its key cast to; containers come in the order their key is
         first seen. Failures carry their record's index in *data*. The third
-        item holds the owner identity of each tombstone of a sync block, the
-        fourth the roots each tombstone of a maintained resource removes;
-        no container holds either.
+        item holds the owner identity of each tombstone of a sync block, which
+        no container holds. A maintained resource is cast by :meth:`cast_batch`.
         """
         runtime = self.ingestion_model.fetch_resource(resource_name)
         docs = [_coerce_doc(doc) for doc in data]
         split = await self._split_tombstones(runtime, docs, params=params)
         if split is not None:
-            live, deleted, tombstones, dead_failures = split
-            parts, failures, _, _ = await self.cast_batch_by_key(
+            live, deleted, _, dead_failures = split
+            parts, failures, _ = await self.cast_batch_by_key(
                 [docs[i] for i in live],
                 [keys[i] for i in live],
                 resource_name,
@@ -579,7 +596,6 @@ class DocumentCaster:
                 parts,
                 _merge_failures(failures, live, dead_failures),
                 deleted,
-                tombstones,
             )
         positions: dict[Hashable, list[int]] = {}
         for index, key in enumerate(keys):
@@ -591,7 +607,7 @@ class DocumentCaster:
                 params=params,
                 allowed_vertex_names=allowed_vertex_names,
             )
-            return [(key, result.graph) for key in positions], result.failures, [], []
+            return [(key, result.graph) for key in positions], result.failures, []
 
         mode = self._resolve_cast_mode(params, n_docs=len(docs))
         if mode == "process" and self._cast_spec(runtime, params=params) is None:
@@ -613,7 +629,7 @@ class DocumentCaster:
                     f.model_copy(update={"doc_index": indices[f.doc_index]})
                     for f in result.failures
                 )
-            return parts, failures, [], []
+            return parts, failures, []
 
         # In process, records cast once in source order (dynamic edges depend
         # on it), and the results are split by key afterwards.
@@ -659,7 +675,7 @@ class DocumentCaster:
                     ),
                 )
             )
-        return parts, failures, [], []
+        return parts, failures, []
 
     async def _split_tombstones(
         self,
@@ -719,9 +735,12 @@ class DocumentCaster:
         if cast is not None:
             for i in dead:
                 try:
-                    tombstones.append(cast.cast(docs[i]))
+                    tombstone = cast.cast(docs[i])
                 except Exception as exc:
                     fail(i, exc)
+                    continue
+                tombstone.record = i
+                tombstones.append(tombstone)
         else:
             assert sync is not None
             identity = runtime.vertex_config.identity_properties(sync.owns)
@@ -858,7 +877,11 @@ class DocumentCaster:
         So does a resource with a step that names its edges per document: each
         worker would register them on its own copy of the runtime.
         """
-        if params.dynamic_edges or runtime.has_dynamic_edge_steps:
+        if (
+            params.dynamic_edges
+            or runtime.has_dynamic_edge_steps
+            or runtime.part_split is not None
+        ):
             return None
         with self._cache_lock:
             if runtime.name in self._spec_cache:

@@ -399,14 +399,34 @@ section, and a value a block already holds is kept.
 
 On a maintained manifest:
 
+- A record writes its resource's **part** of each root it casts: the root's
+  property group, its members and its member edges. Writing the part replaces
+  what the resource last wrote for that root; a property the record leaves out
+  is cleared. Another resource's part of the same root is untouched.
+- A record's root is the vertex of the root type that carries a property of the
+  resource's group; vertices of that type cast by key only are references. Two
+  such vertices in one record are a document failure: cast the ones the record
+  only refers to with `extraction_scope: mapped_only`.
 - A member's key is a digest of its root's key and its own identity fields, so
   two roots never share a member. A member's identity is `hash` or `blank`; a
-  natural one is refused. A record that casts a member casts exactly one vertex
-  of its root type.
+  natural one is refused.
 - `deleted` names a field of the record after the resource's top-level
   transforms. A record where it is `true` is a tombstone: it is cast through
   its roots' vertex steps and the transforms they read, so a payload with only
-  the identity is enough.
+  the identity is enough. It removes the resource's part; a root left with no
+  part is deleted once no edge touches it.
+- `version` names a field whose value orders a root's records: numbers by
+  value, dates and timezone-aware datetimes by time, strings by text. A record
+  older than the stored part is skipped, and so is one that writes what the
+  part already holds. Within a batch the later record wins, unless it is older.
+  A record without its version is a document failure, and so is a version of
+  another kind than the stored one.
+- A root's zones are the union of the zones its parts were written with. One
+  resource's records of one root under different zones in one run are refused.
+- A run writes in `upsert` mode to graph tables. Lookups, `extra_weights`,
+  `dynamic_edges`, attached records, a vertex filter and `merge: union` (except
+  on the access zones) are refused, since a maintained write reads nothing
+  stored and merges nothing.
 - A run reads a finite input: a Kafka topic is read to the offsets present when
   the run starts ([Kafka connector](../connectors/kafka_connector.md)).
 

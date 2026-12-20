@@ -21,6 +21,7 @@ does (:func:`~graflo.architecture.tables.contract.edge_identity_properties`).
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import json
 import logging
@@ -445,6 +446,87 @@ class Stager:
         """Stage deleting the edges *triples* (``source, target, properties``) are."""
         self._stage_edges(edge, edge_id, triples, seq, deletes_name(seq), deleted=True)
 
+    def stage_vertex_key_deletes(
+        self, vcol: str, keys: Iterable[str], seq: Sequence[int]
+    ) -> None:
+        """Stage deleting the vertices of *vcol* at the typed *keys*, with their edges."""
+        identity = self.ctx.db_aware.vertex_config.identity_properties(vcol)
+        rows = [
+            dumps(
+                {
+                    "seq": [*seq, position],
+                    "key": key,
+                    "doc": encode(dict(zip(identity, key_values(key), strict=True))),
+                    "deleted": "key",
+                }
+            )
+            for position, key in enumerate(keys)
+        ]
+        self._write(self.vertex_run(vcol), deletes_name(seq), rows, [])
+
+    def stage_edge_keys_deletes(
+        self, edge: Edge, edge_id: EdgeId, keys: Iterable[str], seq: Sequence[int]
+    ) -> None:
+        """Stage deleting the edges of *edge_id* at the *keys* :meth:`edge_key` gives."""
+        rows = []
+        for position, key in enumerate(keys):
+            source, target, _ = json.loads(key)
+            rows.append(
+                dumps(
+                    {
+                        "seq": [*seq, position],
+                        "key": key,
+                        "skey": _key_text(source),
+                        "tkey": _key_text(target),
+                        "deleted": "key",
+                    }
+                )
+            )
+        self._write(self.edge_run(edge, edge_id), deletes_name(seq), rows, [])
+
+    # -- keys -------------------------------------------------------------
+
+    def vertex_key(self, vcol: str, doc: Mapping[str, Any]) -> str:
+        """The key a vertex row of *vcol* staged from *doc* takes.
+
+        Raises:
+            ValueError: An identity value does not fit its column.
+            IdentityKeyError: *doc* has no identity value.
+        """
+        identity = self.ctx.db_aware.vertex_config.identity_properties(vcol)
+        values = {f: doc.get(f) for f in identity}
+        _coerce(values, self._typed_identity(vcol))
+        return typed_key(values[f] for f in identity)
+
+    def edge_key(self, edge: Edge, row: Sequence[Any]) -> str:
+        """The key an edge row of *edge* (``source, target[, properties]``) takes.
+
+        Raises:
+            ValueError: A value does not fit its column.
+            IdentityKeyError: An endpoint has no identity value.
+        """
+        vc = self.ctx.db_aware.vertex_config
+        source_fields = vc.identity_properties(edge.source)
+        target_fields = vc.identity_properties(edge.target)
+        source = {f: row[0].get(f) for f in source_fields}
+        target = {f: row[1].get(f) for f in target_fields}
+        props = dict(row[2]) if len(row) > 2 and row[2] else {}
+        _coerce(source, self._typed_identity(edge.source))
+        _coerce(target, self._typed_identity(edge.target))
+        _coerce(props, self._typed(edge.properties))
+        skey = typed_key(source[f] for f in source_fields)
+        tkey = typed_key(target[f] for f in target_fields)
+        if unordered_endpoints(edge) and tkey < skey:
+            skey, tkey = tkey, skey
+        key_properties = (
+            edge_identity_properties(edge)
+            if self.version
+            else list(
+                self.ctx.db_aware.edge_config.relationship_merge_property_names(edge)
+            )
+        )
+        return edge_key(skey, tkey, (props.get(f) for f in key_properties))
+
     # -- runs -------------------------------------------------------------
 
     def vertex_run(self, vcol: str) -> RunType:
@@ -535,6 +617,29 @@ def staged_runs(staging_dir: Path) -> Iterator[tuple[str, RunType]]:
             slot_dir.name,
             RunType.model_validate_json((slot_dir / TYPE_FILE).read_text()),
         )
+
+
+def _key_text(members: Any) -> str:
+    """A typed key's text from its JSON members, as :func:`typed_key` writes it."""
+    return json.dumps(members, separators=(",", ":"), ensure_ascii=False)
+
+
+def key_values(key: str) -> list[Any]:
+    """The identity values a :func:`typed_key` text holds."""
+    out: list[Any] = []
+    for member in json.loads(key):
+        if member is None:
+            out.append(None)
+            continue
+        kind, value = member
+        if kind == "t":
+            value = dt.datetime.fromisoformat(value)
+        elif kind == "d":
+            value = dt.date.fromisoformat(value)
+        elif kind == "h":
+            value = dt.time.fromisoformat(value)
+        out.append(value)
+    return out
 
 
 def _owner_key(owned: OwnedEdge, skey: str, tkey: str, props: Mapping[str, Any]) -> str:
