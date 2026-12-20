@@ -267,7 +267,8 @@ merge mode, how an upsert combines its zones: `replace` (the element takes the
 zones of its latest write), the default, or `union` (it keeps every zone it was
 written with). The spec's `access_for` and `access_edges` name the types and
 relations that take `union`. A union is written by FalkorDB, Neo4j and the file
-backend; another backend refuses the write.
+backend; another backend refuses the write. A maintained manifest takes
+`replace` only (see the aggregate aspect), so the lift refuses `union` there.
 
 ```bash
 graflo lift manifest.yaml --aspect access -o lifted.yaml
@@ -461,9 +462,16 @@ On a maintained manifest:
   removes them. A record with derived output and no root is a document failure.
   `GraphTablesConnection.supports(type)` reads them, each with its writer, its
   root, its zones, basis `recorded` and the element.
-- Lookups, `extra_weights`, `dynamic_edges`, attached records, a vertex filter
-  and `merge: union` (except on the access zones) are refused, since a
-  maintained write reads nothing stored and merges nothing.
+- Lookups, `extra_weights`, `dynamic_edges`, attached records and a vertex
+  filter are refused by the run, since a maintained write reads nothing stored
+  and merges nothing. A `merge: union` property, the access zones included, is
+  refused when the manifest loads, and by the aggregate lift.
+- `origins(manifest)` (`graflo.architecture.contract.origins`) reads who writes
+  each type from the declarations: a vertex type is a root (with each writer's
+  property group), a member (with its root and writer), derived or a reference;
+  an edge type is a member edge or an edge root of one writer, or derived.
+  `connector_owned_types` is the roots and members that connector-fed resources
+  define, so a type a connector names only by key is not owned.
 - A run reads a finite input: a Kafka topic is read to the offsets present when
   the run starts ([Kafka connector](../connectors/kafka_connector.md)).
 
@@ -486,8 +494,8 @@ The spec declares that. The `state` and `access` aspects require one;
 | `provenance_for` | provenance | the types that gain `wasDerivedFrom` |
 | `mentions_for` | provenance | the types `SourceRecord` gains `mentions` to |
 | `provenance` | provenance | `false` leaves the aspect out, like not naming it |
-| `access_for` | access | vertex types whose zones merge by `union` rather than `replace`: `{Alias: union}` |
-| `access_edges` | access | edge relations whose zones merge by `union` rather than `replace`: `{aliasOf: union}` |
+| `access_for` | access | vertex types whose zones merge by `union` rather than `replace`: `{Alias: union}`; plain manifests only |
+| `access_edges` | access | edge relations whose zones merge by `union` rather than `replace`: `{aliasOf: union}`; plain manifests only |
 | `aggregate` | aggregate | per resource, `deleted`, `version`, `owner_properties` (edges with the `owner_property` naming their root) and `edge_roots` (a link table's edges) |
 
 ## Which parts a lift added

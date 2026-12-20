@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
 
+from graflo.architecture.contract.aggregate import union_fields
 from graflo.architecture.contract.aggregate_inference import (
     declared_choices,
     infer_aggregates,
@@ -55,8 +56,8 @@ def plan_aggregate(
 
     Raises:
         LiftError: no schema, a resource with a ``sync`` block, a choice for
-            no resource, or an element the lift cannot place; and any refusal
-            of the lifted manifest at load.
+            no resource, a ``merge: union`` property, or an element the lift
+            cannot place; and any refusal of the lifted manifest at load.
     """
     from ...apply import apply_evolution
 
@@ -73,6 +74,12 @@ def plan_aggregate(
     unknown = sorted(set(choices or ()) - {r.name for r in resources})
     if unknown:
         raise LiftError(f"the spec's aggregate section names no resource: {unknown}")
+    if union := union_fields(schema.core_schema):
+        raise LiftError(
+            f"fields {union} merge by union; a maintained manifest replaces every "
+            "write, so lift access without union in access_for or access_edges, "
+            "or set merge: replace"
+        )
 
     vertex_config = schema.core_schema.vertex_config
     transforms = {t.name: t for t in model.transforms if t.name} if model else {}

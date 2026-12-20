@@ -26,12 +26,8 @@ from pydantic import Field
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.contract.ingestion import IngestionModel
-from graflo.architecture.contract.ingestion.aggregate import (
-    AggregateEdge,
-    AggregateRoot,
-    ResourceAggregate,
-)
 from graflo.architecture.contract.manifest import GraphManifest
+from graflo.architecture.contract.origins import CONTAINER, container_aggregate
 from graflo.architecture.evolution.sanitize import with_physical_names
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.graph_types.identifiers import EdgeId
@@ -361,7 +357,7 @@ def _check_defines(
             )
         return
     vertex = core.vertex_config.vertex_set
-    if defines not in vertex or core.vertex_config[defines].writer != "container":
+    if defines not in vertex or core.vertex_config[defines].writer != CONTAINER:
         raise ValueError(
             f"defines names {defines!r}, which the schema does not mark "
             "writer: container"
@@ -378,36 +374,6 @@ def _check_defines(
         )
 
 
-def container_aggregate(schema: Schema, root: str) -> ResourceAggregate:
-    """The aggregate block of the container writer of *root*.
-
-    Its group is every property of *root* but its identity, reserved and
-    derived ones; its edges, every declared edge at *root* or one of its
-    member types that is not derived.
-    """
-    core = schema.core_schema
-    vc = core.vertex_config
-    identity = set(vc.identity_properties(root))
-    group = [
-        p.name
-        for p in vc.properties(root)
-        if p.name not in identity and not p.reserved and p.derived is None
-    ]
-    owned = {root} | {
-        v.name
-        for v in vc.vertices
-        if v.member_of is not None and v.member_of.type == root
-    }
-    edges = [
-        AggregateEdge(source=e.source, target=e.target, relation=e.relation)
-        for _, e in core.edge_config.items()
-        if not e.derived and {e.source, e.target} & owned
-    ]
-    return ResourceAggregate(
-        defines=[AggregateRoot(type=root, properties=group)], edges=edges
-    )
-
-
 async def _write_parts(
     schema: Schema,
     container: GraphContainer,
@@ -419,7 +385,7 @@ async def _write_parts(
 ) -> ContainerWriteReport:
     """Replace the container writer's parts of *root* that *container* holds."""
     core = schema.core_schema
-    aggregate = container_aggregate(schema, root)
+    aggregate = container_aggregate(core, root)
     split = PartSplit(aggregate, core.vertex_config, core.edge_config)
     parts = split.split_container(container.vertices, container.edges)
     for part in parts:
@@ -443,7 +409,7 @@ async def _write_parts(
 
     def write() -> PartsReport:
         with write_run(conn_conf, schema) as db:
-            return db.write_parts("container", aggregate, parts, tombstones)
+            return db.write_parts(CONTAINER, aggregate, parts, tombstones)
 
     report = await asyncio.to_thread(write)
     return ContainerWriteReport(

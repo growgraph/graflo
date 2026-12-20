@@ -26,7 +26,6 @@ from graflo.architecture.contract.ingestion.sync import (
     owned_edges,
     owned_types,
 )
-from graflo.architecture.evolution.aspects.access.plan import ACCESS_ZONES
 from graflo.architecture.graph_types import EncodingType, GraphContainer
 from graflo.architecture.pipeline.runtime.resource import ResourceRuntime
 from graflo.architecture.schema import Schema
@@ -1576,13 +1575,13 @@ class Caster:
         Bulk, sync and upsert of one source reach one graph only if no step
         reads the store mid-run and every write replaces: lookups, extra
         weights, attached records, endpoints matched by a secondary identity,
-        ``merge: union`` fields (the zone field aside, which the parts compute),
-        dynamic edges and a vertex filter, which would cut parts short.
+        dynamic edges and a vertex filter, which would cut parts short. A
+        ``merge: union`` field is refused when the manifest loads.
 
         Raises:
             ValueError: Naming each refused resource, step or field.
         """
-        from graflo.hq.bulk.refusals import bulk_refusals, union_properties
+        from graflo.hq.bulk.refusals import bulk_refusals
 
         scope = (
             None if allowed_resource_names is None else sorted(allowed_resource_names)
@@ -1593,11 +1592,6 @@ class Caster:
                 reasons.append(
                     f"{config.name}: writes onto vertices found by a secondary identity"
                 )
-        reasons += [
-            f"{field} merges by union"
-            for field in union_properties(self.schema)
-            if field.rpartition(".")[2] != ACCESS_ZONES
-        ]
         if ingestion_params.dynamic_edges:
             reasons.append("dynamic_edges declares edges no aggregate holds")
         if self._allowed_vertex_names is not None:

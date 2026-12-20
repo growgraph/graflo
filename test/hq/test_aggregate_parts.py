@@ -543,16 +543,6 @@ class TestRefusals:
             data_source_registry=DataSourceRegistry(),
         )
 
-    def test_a_merge_by_union_is_refused(self, tmp_path: Path) -> None:
-        config = copy.deepcopy(CONFIG)
-        work = config["schema"]["core_schema"]["vertex_config"]["vertices"][0]
-        work["properties"].append(
-            {"name": "tags", "type": "LIST", "item_type": "STRING", "merge": "union"}
-        )
-
-        with pytest.raises(ValueError, match=r"Work\.tags merges by union"):
-            self._ingest(_manifest(config), tmp_path)
-
     def test_dynamic_edges_are_refused(self, tmp_path: Path) -> None:
         with pytest.raises(ValueError, match="dynamic_edges"):
             self._ingest(_manifest(), tmp_path, dynamic_edges=True)

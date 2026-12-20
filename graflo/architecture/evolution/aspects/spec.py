@@ -124,7 +124,7 @@ class LiftSpec(ConfigBaseModel):
         description=(
             "The access aspect labels every vertex type with ``access_zones``; "
             "this names the merge mode of a type's zones on upsert where it is "
-            "not ``replace``: ``union``."
+            "not ``replace``: ``union``. Plain manifests only."
         ),
     )
     access_edges: dict[str, PropertyMerge] = PydanticField(
@@ -133,7 +133,7 @@ class LiftSpec(ConfigBaseModel):
             "The access aspect labels every edge with ``access_zones``; this "
             "names the merge mode of a relation's zones on upsert where it is "
             "not ``replace``: ``union``. An edge with no relation takes "
-            "``replace``."
+            "``replace``. Plain manifests only."
         ),
     )
     aggregate: dict[str, AggregateChoices] = PydanticField(

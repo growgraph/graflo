@@ -44,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On a maintained manifest a record's derived output is staged as supports held by its part, read by
   `GraphTablesConnection.supports(type)`; `write_derived` writes derived types, and `reconcile`
   writes its stated edges through it.
+- `origins(manifest)` reads each type's origin (root, member, derived or reference, with its writers)
+  from a maintained manifest's declarations; there `connector_owned_types` is the roots and members
+  that connector-fed resources define.
 
 ### Changed
 
@@ -59,8 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   roots never share a member; a member with a natural identity is refused.
 - A maintained record's root is the vertex of the root type carrying a property of its resource's
   group; a record with two such vertices is a document failure.
-- A maintained run refuses lookups, `extra_weights`, `dynamic_edges`, attached records, a vertex
-  filter and `merge: union` outside the access zones.
+- A maintained run refuses lookups, `extra_weights`, `dynamic_edges`, attached records and a vertex
+  filter. A maintained manifest refuses every `merge: union` property at load, the access zones
+  included, and the access and aggregate lifts refuse `union` there.
 
 - Sync writer protocol: `sync_begin` returns a `BulkPlan`, and `sync_delete_owners` deletes tombstoned
   owners after every rewrite. `DocumentCaster.cast_batch_by_key` also returns the tombstones' owners;

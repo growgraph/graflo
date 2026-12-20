@@ -67,6 +67,7 @@ def aggregate_errors(
     if core_schema is None or errors:
         return errors
     errors = _maintained_errors(core_schema, resources, produced)
+    errors += _union_errors(core_schema)
     if errors:
         return errors
     from graflo.architecture.contract.aggregate_inference import (
@@ -283,6 +284,36 @@ def _maintained_errors(
                 )
                 break
     return errors
+
+
+def union_fields(core_schema: CoreSchema) -> list[str]:
+    """Every ``merge: union`` property, as ``type.field`` or ``edge id.field``, sorted.
+
+    A maintained manifest holds none: every write replaces, and a root's zones
+    are the union of its writers' parts.
+    """
+    return sorted(
+        [
+            f"{vertex.name}.{p.name}"
+            for vertex in core_schema.vertex_config.vertices
+            for p in vertex.properties
+            if p.merge == "union"
+        ]
+        + [
+            f"{edge_id}.{p.name}"
+            for edge_id, edge in core_schema.edge_config.items()
+            for p in edge.properties
+            if p.merge == "union"
+        ]
+    )
+
+
+def _union_errors(core_schema: CoreSchema) -> list[str]:
+    return [
+        f"{field} merges by union; on a maintained manifest every write replaces, "
+        "and a root's zones are the union of its writers' (set merge: replace)"
+        for field in union_fields(core_schema)
+    ]
 
 
 def _owner_error(
