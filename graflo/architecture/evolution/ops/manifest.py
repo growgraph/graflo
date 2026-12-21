@@ -192,6 +192,6 @@ class SanitizeOp(ConfigBaseModel):
         default=None,
         description=(
             "Optional override for the flavor's reserved words. "
-            "When unset, ``graflo.db.util.load_reserved_words(db_flavor)`` is used."
+            "When unset, the flavor's own reserved words apply."
         ),
     )

@@ -131,8 +131,8 @@ class SetVertexMemberOfOp(ConfigBaseModel):
     member_of: dict[str, MemberOf | None] = PydanticField(
         ...,
         description=(
-            "Per-vertex member mark: ``{vertex_name: MemberOf}``. ``None`` "
-            "clears it, which is what makes the op invertible."
+            "Per-vertex member mark: ``{vertex_name: MemberOf}``. ``null`` "
+            "clears it, which makes the op invertible."
         ),
         min_length=1,
     )

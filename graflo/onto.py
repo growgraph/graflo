@@ -136,7 +136,7 @@ class AggregationType(BaseEnum):
 
 
 class DBType(StrEnum, metaclass=MetaEnum):
-    """Enum representing different types of databases.
+    """The target database.
 
     Includes both graph databases and source databases (SQL, NoSQL, etc.).
     """

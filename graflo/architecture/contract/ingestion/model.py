@@ -42,7 +42,7 @@ if TYPE_CHECKING:
 
 
 class IngestionModel(ConfigBaseModel):
-    """Ingestion model (C): resources and transform registry."""
+    """The ingestion model: resources and named transforms."""
 
     endpoints_on_ambiguous: EndpointAmbiguityPolicy = PydanticField(
         default=DEFAULT_ENDPOINT_AMBIGUITY,

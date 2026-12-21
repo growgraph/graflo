@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -416,7 +417,46 @@ def _spec_names(schema: JsonNode) -> JsonNode:
     schema["$defs"] = {
         names.get(old, old): _renamed(body, names) for old, body in defs.items()
     }
-    return schema
+    return _described(schema, names)
+
+
+#: A Sphinx cross-reference: ``:class:`~graflo.x.Vertex``` or ``:attr:`Vertex.name```.
+_SPHINX_ROLE = re.compile(r":[a-z]+:`~?([^`]+)`")
+#: An inline literal in reST: two backticks either side.
+_RST_LITERAL = re.compile(r"``([^`]+)``")
+
+
+def _language_text(text: str, names: dict[str, str]) -> str:
+    """*text* as a schema description: its first paragraph, on one line, with
+    code in Markdown spans and model names in the specification's names.
+
+    A class docstring continues with implementation detail (attributes, examples),
+    so only its summary paragraph describes the language.
+    """
+    summary = " ".join(text.strip().split("\n\n", 1)[0].split())
+
+    def reference(match: re.Match[str]) -> str:
+        target = match.group(1).rsplit(".", 1)[-1]
+        return f"`{names.get(target, target)}`"
+
+    summary = _SPHINX_ROLE.sub(reference, summary)
+    summary = _RST_LITERAL.sub(r"`\1`", summary)
+    for python_name, spec in names.items():
+        if python_name != spec:
+            summary = re.sub(rf"\b{re.escape(python_name)}\b", spec, summary)
+    return summary
+
+
+def _described(node: Any, names: dict[str, str]) -> Any:
+    """*node* with every ``description`` in language terms (:func:`_language_text`)."""
+    if isinstance(node, dict):
+        out = {key: _described(value, names) for key, value in node.items()}
+        if isinstance(node.get("description"), str):
+            out["description"] = _language_text(node["description"], names)
+        return out
+    if isinstance(node, list):
+        return [_described(item, names) for item in node]
+    return node
 
 
 def _base_schema() -> JsonNode:

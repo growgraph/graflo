@@ -40,7 +40,7 @@ def _refuse_physical_collisions(
 
 
 class EdgePhysicalSpec(EdgeRef):
-    """Unified edge physical spec keyed by edge identity + purpose."""
+    """The physical settings of one edge type in the database profile."""
 
     purpose: str | None = PydanticField(
         default=None,
@@ -88,7 +88,7 @@ class EdgePropertyDefaults(EdgeRef):
 
 
 class DefaultPropertyValues(ConfigBaseModel):
-    """TigerGraph-style attribute defaults for physical schema DDL (covariant profile).
+    """Attribute defaults for a TigerGraph physical schema.
 
     Maps to GSQL ``attribute_name type [DEFAULT default_value]`` on vertices and edges;
     see TigerGraph `Defining a Graph Schema`_.
@@ -144,7 +144,7 @@ def append_index(indexes: list[Index], index: Index, *, owner: str) -> None:
 
 
 class DatabaseProfile(ConfigBaseModel):
-    """Container for DB-only physical features such as secondary indexes."""
+    """What only the target database needs: physical names, secondary indexes and database-specific settings."""
 
     db_flavor: DBType = PydanticField(
         default=DBType.ARANGO,

@@ -247,9 +247,9 @@ class PropertyMatch(ConfigBaseModel):
         default=None,
         exclude_if=lambda value: value is None,
         description=(
-            "A registered scalar normalizer (``graflo.util.transform.NORMALIZERS``), "
-            "applied to the whole value and to each part. Without one, values "
-            "compare after ``coerce_value`` alone."
+            "A registered scalar normalizer, by name, applied to the whole value and "
+            "to each part. Without one, values compare after conversion to the "
+            "property's type alone."
         ),
     )
     parts: PropertyParts | None = PydanticField(
@@ -278,7 +278,7 @@ class PropertyMatch(ConfigBaseModel):
 
 
 class PropertyDerived(ConfigBaseModel):
-    """A property core computes from another property of the same vertex.
+    """A property computed from another property of the same vertex.
 
     Stored, never supplied: core overwrites a stated value, and a type sheet
     never shows the field.
@@ -305,7 +305,7 @@ RELOCATED_VERTEX_KEYS: dict[str, str] = {
 
 
 class Property(ConfigBaseModel):
-    """Represents a typed property in a vertex.
+    """A declared property, with an optional type.
 
     Property objects behave like strings for backward compatibility. They can be used
     in sets, as dictionary keys, and in string comparisons. The type information
@@ -392,8 +392,8 @@ class Property(ConfigBaseModel):
         default=None,
         exclude_if=lambda value: value is None,
         description=(
-            "Computed by core from another property of the vertex, before every write "
-            "and digest; never supplied by a document."
+            "Computed from another property of the vertex, before every write and "
+            "digest; never supplied by a record."
         ),
     )
 
@@ -928,7 +928,7 @@ def _blank_key_properties(
 
 
 class Vertex(ConfigBaseModel):
-    """Represents a vertex in the graph database.
+    """A vertex type: its properties, identity and filters.
 
     A vertex is a fundamental unit in the graph that can have properties, identity,
     and filters. Properties can be specified as strings, Property objects, or dicts.
@@ -972,7 +972,7 @@ class Vertex(ConfigBaseModel):
     )
     properties: list[Property] = PydanticField(
         default_factory=list,
-        description="List of properties (names, Property objects, or dicts). Normalized to Property objects.",
+        description="The properties of the vertex type: each a name or a `Property`.",
     )
     identity: list[str] = PydanticField(
         default_factory=list,
@@ -1010,7 +1010,7 @@ class Vertex(ConfigBaseModel):
         default=False,
         description=(
             "True when this vertex uses an intentional UUID primary key: empty identity "
-            "is filled with uuid4 at assemble time; not a blank-node placeholder."
+            "is filled with a random (version 4) UUID when the vertex is built; not a blank key."
         ),
     )
     hash_identity_properties: list[str] = PydanticField(
@@ -1050,15 +1050,15 @@ class Vertex(ConfigBaseModel):
     derived: bool = PydanticField(
         default=False,
         description=(
-            "On a maintained manifest: vertices of this type are written by "
-            "reconcile only, from supports."
+            "On a maintained manifest: no resource writes vertices of this type; "
+            "they are computed from what the records state."
         ),
     )
     writer: Literal["container"] | None = PydanticField(
         default=None,
         description=(
-            "On a maintained manifest: ``container`` when a container writer "
-            "(``write_container``), not a resource, defines this root type."
+            "On a maintained manifest: ``container`` when a writer other than a "
+            "resource defines this type's vertices."
         ),
     )
 
@@ -1481,7 +1481,7 @@ class Vertex(ConfigBaseModel):
 
 
 class VertexConfig(ConfigBaseModel):
-    """Configuration for managing vertices.
+    """The vertex types of a schema.
 
     This class manages vertices, providing methods for accessing
     and manipulating vertex configurations.

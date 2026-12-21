@@ -372,7 +372,7 @@ class ResourceExtraWeightEntry(ConfigBaseModel):
 
 
 class ResourceConfig(ConfigBaseModel):
-    """Declarative resource definition (serializable contract)."""
+    """A named pipeline that turns each record into vertices and edges."""
 
     RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType({"apply": "pipeline"})
 
@@ -384,7 +384,7 @@ class ResourceConfig(ConfigBaseModel):
     )
     pipeline: list[ActorConfig] = PydanticField(
         ...,
-        description="Pipeline of actor steps to apply in sequence (vertex, edge, transform, "
+        description="The steps to apply in sequence (vertex, edge, transform, "
         "descend, vertex_router). Input accepts every step spelling, e.g. "
         '{"vertex": "user"} or {"edge": {"from": "a", "to": "b"}}; a step that is not '
         "valid on its own is refused. Dumped in that compact shorthand.",

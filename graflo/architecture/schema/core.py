@@ -13,7 +13,7 @@ from graflo.architecture.schema.vertex import VertexConfig
 
 
 class CoreSchema(ConfigBaseModel):
-    """Logical graph model (A): vertices and edges."""
+    """The logical graph model: vertex and edge types."""
 
     vertex_config: VertexConfig = PydanticField(
         ...,

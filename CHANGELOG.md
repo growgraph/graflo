@@ -70,6 +70,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `graflo json-schema`: each description is written for the language: a class's summary
+  paragraph only, Markdown code spans, GSTL names, and no module paths or implementation detail.
 - Graph-tables stores are written in format `graflo-tables/2`, which adds aggregate tables; format 1
   is still read, and a store is marked format 2 by its first change.
 - Graph tables: a stopped run resumed in another process waits for its own lease to expire, or for

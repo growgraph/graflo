@@ -14,7 +14,7 @@ class EdgeRef(ConfigBaseModel):
     source: str = PydanticField(..., description="Source vertex type name.")
     target: str = PydanticField(..., description="Target vertex type name.")
     relation: str | None = PydanticField(
-        default=None, description="Relation name; None for a relation-less edge."
+        default=None, description="Relation name; null for an edge without one."
     )
 
     @property

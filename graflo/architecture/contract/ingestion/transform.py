@@ -154,7 +154,7 @@ class KeySelectionConfig(ConfigBaseModel):
 
 
 class ProtoTransform(ConfigBaseModel):
-    """Base class for transform definitions.
+    """A named transform: the function it runs, its inputs and its outputs.
 
     This class provides the foundation for data transformations, supporting both
     functional transformations and declarative mappings.

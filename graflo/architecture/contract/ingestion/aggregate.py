@@ -100,7 +100,7 @@ class ResourceAggregate(ConfigBaseModel):
         default=None,
         description=(
             "Field of the record after the resource's transforms that orders the "
-            "versions of one record; an older version is skipped."
+            "records of one root; a record older than the stored one is skipped."
         ),
     )
 

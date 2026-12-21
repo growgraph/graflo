@@ -14,6 +14,7 @@ import yaml
 from jsonschema.protocols import Validator
 
 from graflo.architecture.contract.json_schema import (
+    DEF_NAMES,
     GSTL_NORMAL_SCHEMA_ID,
     GSTL_SCHEMA_ID,
     SUGAR,
@@ -230,6 +231,40 @@ def test_every_definition_has_a_language_level_name(build) -> None:
 def test_the_definitions_are_the_specification_names(build) -> None:
     pinned = sorted(name for names in SCHEMA_NAMES.values() for name in names)
     assert sorted(build()["$defs"]) == pinned
+
+
+#: What marks a description as written for graflo's Python API rather than the language.
+IMPLEMENTATION_TEXT = re.compile(
+    r":[a-z]+:`"  # a Sphinx role
+    r"|``"  # a reST literal
+    r"|>>>"  # a doctest
+    r"|\b(?:Args|Attributes|Returns|Examples?):"  # a docstring section
+    r"|graflo"
+    r"|\n"
+)
+
+
+def _descriptions(node: object) -> list[str]:
+    if isinstance(node, dict):
+        own = [node["description"]] if isinstance(node.get("description"), str) else []
+        return own + [text for value in node.values() for text in _descriptions(value)]
+    if isinstance(node, list):
+        return [text for item in node for text in _descriptions(item)]
+    return []
+
+
+@pytest.mark.parametrize("build", [manifest_json_schema, normal_json_schema])
+def test_every_description_is_written_for_the_language(build) -> None:
+    schema = build()
+    python_names = {name for name in DEF_NAMES if DEF_NAMES[name] != name}
+    for text in _descriptions(schema):
+        assert not IMPLEMENTATION_TEXT.search(text), text
+        assert not python_names & set(re.findall(r"\w+", text)), text
+
+
+def test_a_class_description_is_its_summary_paragraph() -> None:
+    vertex = manifest_json_schema()["$defs"]["Vertex"]["description"]
+    assert vertex == "A vertex type: its properties, identity and filters."
 
 
 def test_the_operation_definitions_are_named_by_kind() -> None:

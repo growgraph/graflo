@@ -72,7 +72,7 @@ class Weight(ConfigBaseModel):
 
 
 class Index(ConfigBaseModel):
-    """Configuration for database indexes.
+    """A secondary index over properties.
 
     Attributes:
         name: Optional name of the index

@@ -118,7 +118,7 @@ class SuperProperty(ConfigBaseModel):
 
 
 class Edge(ConfigBaseModel):
-    """Abstract graph edge kind (schema / ``edge_config`` only).
+    """An edge type: a relation between a source and a target vertex type.
 
     Ingestion-only behavior (location filters, relation column, relation from
     key, etc.) belongs on :class:`~graflo.architecture.graph_types.edge_derivation.EdgeDerivation`
@@ -146,7 +146,7 @@ class Edge(ConfigBaseModel):
     relation: str | None = PydanticField(
         default=None,
         frozen=True,
-        description="Relation/edge type name (e.g. Neo4j relationship type). For ArangoDB used as weight.",
+        description="The relation name of the edge type.",
     )
     description: str | None = PydanticField(
         default=None,
@@ -159,8 +159,8 @@ class Edge(ConfigBaseModel):
     derived: bool = PydanticField(
         default=False,
         description=(
-            "On a maintained manifest: edges of this type are written by "
-            "reconcile only, from supports."
+            "On a maintained manifest: no resource writes edges of this type; "
+            "they are computed from what the records state."
         ),
     )
     subproperty_of: list[SuperProperty] = PydanticField(
@@ -179,8 +179,7 @@ class Edge(ConfigBaseModel):
             "relationship, so inverse-edge ops must not duplicate it and traversal "
             "may follow it either way. This asserts something about the model, not "
             "about storage — only TigerGraph has an undirected edge type, and every "
-            "other backend honours it to the extent it can (see "
-            "``graflo.db.edge_direction_support``). An undirected edge has no "
+            "other backend honours it to the extent it can. An undirected edge has no "
             "declared inverse, and so no native inverse either."
         ),
     )
@@ -595,7 +594,7 @@ def union_inverses(
 
 
 class EdgeConfig(ConfigBaseModel):
-    """Configuration for managing collections of edges.
+    """The edge types of a schema, with their inverse pairs and symmetric relations.
 
     This class manages a collection of edges, providing methods for accessing
     and manipulating edge configurations.

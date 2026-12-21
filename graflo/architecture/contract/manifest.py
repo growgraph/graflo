@@ -18,7 +18,7 @@ from .provenance import ManifestMetadata
 
 
 class GraphManifest(ConfigBaseModel):
-    """Canonical config contract for graph schema, ingestion, and bindings."""
+    """A GSTL manifest: the graph schema, the ingestion model and the bindings."""
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -40,9 +40,9 @@ class GraphManifest(ConfigBaseModel):
         default=False,
         description=(
             "True when the graph is kept up to date from its sources: each record "
-            "replaces what it wrote, in a graph-tables store. Every resource then "
-            "carries an ``aggregate`` block; set by ``graflo lift --aspect "
-            "aggregate``."
+            "replaces what it wrote before. Every resource then carries an "
+            "``aggregate`` block, and types may carry marks; lifting the "
+            "aggregate aspect sets it."
         ),
     )
     metadata: ManifestMetadata | None = PydanticField(
