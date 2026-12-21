@@ -26,7 +26,7 @@ from graflo.architecture.contract.bindings.connectors import (
 )
 
 GF_ONTOLOGY_IRI = "https://ontology.growgraph.dev/graflo"
-GF_VERSION = "2.0.0"
+GF_VERSION = "2.1.0"
 GF_VERSION_IRI = f"{GF_ONTOLOGY_IRI}/{GF_VERSION}"
 GF_BASE = "https://ontology.growgraph.dev/graflo/"
 GF = Namespace(GF_BASE)
@@ -103,6 +103,8 @@ hasBranchCondition = GF.hasBranchCondition
 funnelDigest = GF.funnelDigest
 funnelIncludeBranchId = GF.funnelIncludeBranchId
 branchId = GF.branchId
+# Super-property of the links that point at a node held elsewhere, not contained.
+refersTo = GF.refersTo
 edgeSource = GF.edgeSource
 edgeTarget = GF.edgeTarget
 hasResource = GF.hasResource
@@ -229,6 +231,18 @@ symmetricRelation = GF.symmetricRelation
 elementName = GF.elementName
 edgeExtension = GF.edgeExtension
 nativeInverseRelation = GF.nativeInverseRelation
+
+# Maintained manifests: the flag and the type marks round-trip; the aggregate
+# links are an index derived from each resource's aggregate block, never read.
+maintained = GF.maintained
+memberOf = GF.memberOf
+memberVia = GF.memberVia
+vertexDerived = GF.vertexDerived
+edgeDerived = GF.edgeDerived
+vertexWriter = GF.vertexWriter
+aggregateRoot = GF.aggregateRoot
+aggregateProperty = GF.aggregateProperty
+aggregateEdge = GF.aggregateEdge
 
 # Actor step type mapping
 ACTOR_STEP_CLASSES: dict[str, object] = {

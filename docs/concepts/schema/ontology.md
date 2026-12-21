@@ -35,15 +35,15 @@ flowchart TB
 | Role | IRI |
 |------|-----|
 | Ontology document | `https://ontology.growgraph.dev/graflo` |
-| Version IRI | `https://ontology.growgraph.dev/graflo/2.0.0` |
-| Version info | `2.0.0` |
+| Version IRI | `https://ontology.growgraph.dev/graflo/2.1.0` |
+| Version info | `2.1.0` |
 | Vocabulary prefix `gf:` | `https://ontology.growgraph.dev/graflo/` |
 
 The Turtle source lives in the package at `graflo/rdf/ontology/graflo.ttl`. Constants are also exposed in Python as `graflo.rdf.namespace` (`GF_ONTOLOGY_IRI`, `GF_VERSION`, `GF_VERSION_IRI`, `GF_BASE`).
 
 ## Interactive visualization
 
-The explorer below is a **class graph** from `graflo.ttl`. Classes are grouped into the blocks a manifest is made of; the bands are derived from what `gf:GraphManifest` points at, not hand-assigned. Within a band, columns run **left to right from general to specific**: a class sits one column right of whatever contains it (`gf:Schema` → `gf:CoreSchema` → `gf:VertexConfig` → `gf:Vertex` → `gf:Property`) or generalises it (`gf:Actor` → `gf:VertexProducingActor` → `gf:VertexActor`), and specialization always wins, so a subclass is never level with its superclass. Classes at the same distance stay in the same column — `gf:Vertex` and `gf:Edge` are peers. The layout is deterministic: the same ontology always draws the same picture.
+The explorer below is a **class graph** from `graflo.ttl`. Classes are grouped into the blocks a manifest is made of; the bands are derived from what `gf:GraphManifest` points at, not hand-assigned. A band holds what its block contains: a link declared a sub-property of `gf:refersTo` (an edge's endpoints, what a step targets) is drawn but never moves a class into another band. Within a band, columns run **left to right from general to specific**: a class sits one column right of whatever contains it (`gf:Schema` → `gf:CoreSchema` → `gf:VertexConfig` → `gf:Vertex` → `gf:Property`) or generalises it (`gf:Actor` → `gf:VertexProducingActor` → `gf:VertexActor`), and specialization always wins, so a subclass is never level with its superclass. Classes at the same distance stay in the same column — `gf:Vertex` and `gf:Edge` are peers. The layout is deterministic: the same ontology always draws the same picture.
 
 Only the taxonomy is drawn by default; **select a class** to reveal its properties, or switch the filter to *Display all*. `gf:GrafloArtifact` is the superclass of nearly every class, so its links are hidden by default — tick **Show GrafloArtifact** to bring them back. Drag, scroll to zoom, click to focus. Regenerate with `uv run python docs/_build/scripts/build_ontology_viz.py` after ontology edits.
 
@@ -199,6 +199,22 @@ came from. `gf:edgeExtension` carries, as JSON, the edge properties OWL has no
 construct for: properties, identities, `directed`, `type` and `by`. See
 [Exporting without GraFlo](../../guides/exporting_without_graflo.md).
 
+**Maintained manifests**
+
+A maintained manifest (`maintained: true`) carries `gf:maintained true` on its `gf:GraphManifest` node. The type marks are triples on the type nodes:
+
+| Manifest | RDF |
+|----------|-----|
+| `member_of: {type, via}` on a vertex | `gf:memberOf` → the root's `gf:Vertex` node, `gf:memberVia` → the via `gf:Edge` node |
+| `derived: true` on a vertex / an edge | `gf:vertexDerived true` / `gf:edgeDerived true` |
+| `writer: container` on a vertex | `gf:vertexWriter "container"` |
+
+A resource's `aggregate` block travels in `gf:resourcePayload` with the rest of the resource. For queries, the serializer also links the resource to what the block names: `gf:aggregateRoot` to each root type (a vertex or an edge type), `gf:aggregateProperty` to each property of its property groups, and `gf:aggregateEdge` to each member edge type. These links are derived from the block and never read back.
+
+**References**
+
+`gf:refersTo` is the super-property of the links that point at a node held elsewhere rather than contained: `gf:edgeSource`, `gf:edgeTarget`, `gf:targetsVertex`, `gf:targetsEdge`, `gf:executesTransform`, `gf:subclassOf`, `gf:subpropertyOf`, `gf:memberOf`, `gf:memberVia` and the three aggregate links. `?x gf:refersTo ?y` lists every cross-reference of a manifest.
+
 **Enumerations** (named individuals): `gf:DBType` (ArangoDB, Neo4j, …), `gf:TransformTarget`, `gf:TransformStrategy`, `gf:KeySelectionMode`, edge duplicate policy, `gf:BoundSourceKind`.
 
 **PROV-O hooks**: `gf:GraphManifest` ⊑ `prov:Entity`, `gf:ProtoTransform` ⊑ `prov:Activity` (subclasses such as `gf:Transform` inherit this; for lineage tooling).
@@ -280,6 +296,7 @@ OWL and SHACL, use `graflo schema-to-owl` and `graflo schema-to-shacl`; see
 | YAML aliases (`schema` / `graph`, `pipeline` / `apply`) | Canonical names only in restored YAML |
 | Runtime `PrivateAttr` state | Not serialized; call `finish_init()` after load |
 | Vertex `filters` | Serialized in `gf:vertexPayload` JSON; not decomposed into filter AST |
+| Resource `aggregate` | Full via `gf:resourcePayload` JSON; the `gf:aggregate*` links are an index, not read |
 
 The guaranteed invariant matches the rest of GraFlo config: **semantic canonical round-trip** (`parse → RDF → parse` equals minimal canonical dict), not byte-identical YAML.
 

@@ -2,7 +2,9 @@
 
 Everything the viewer needs to draw a hierarchy is *derived* from the graph here:
 the universal root, the manifest entry class, the conceptual group seeds and group
-membership. Nothing about a specific class is hardcoded, so the pipeline
+membership. Group membership follows containment: an object property declared a
+sub-property of ``gf:refersTo`` is drawn but never places a class. Nothing about a
+specific class is hardcoded, so the pipeline
 ``GraFlo model -> graflo.ttl -> viz`` stays automatic. Each derivation returns a
 unique answer or falls back to a neutral one (no root, no grouping); tests in
 ``test/docs/test_build_ontology_viz.py`` assert uniqueness so a shape change in the
@@ -22,6 +24,7 @@ from graflo.rdf.namespace import GF_BASE, GF_ONTOLOGY_IRI, GF_VERSION
 from graflo.rdf.utils import load_ontology_graph
 
 PROV = URIRef("http://www.w3.org/ns/prov#")
+REFERS_TO = URIRef(f"{GF_BASE}refersTo")
 EXTERNAL_PREFIXES = (
     "http://www.w3.org/ns/prov#",
     "http://www.w3.org/2002/07/owl#",
@@ -140,6 +143,15 @@ def _object_property_links(
             continue
         links.append((str(domain), str(range_), prop))
     return sorted(links, key=lambda item: (item[0], item[1], str(item[2])))
+
+
+def _references(graph: Graph) -> set[URIRef]:
+    """The object properties that point at a node held elsewhere (``gf:refersTo``)."""
+    return {
+        prop
+        for prop in graph.transitive_subjects(RDFS.subPropertyOf, REFERS_TO)
+        if isinstance(prop, URIRef)
+    }
 
 
 def find_entry_class(
@@ -301,9 +313,15 @@ def extract_ontology_graph(graph: Graph | None = None) -> dict[str, Any]:
 
     parents = _gf_parents(g, class_uris)
     links = _object_property_links(g, class_uris)
+    references = _references(g)
+    # A class sits in the block that holds it; a reference reaching it from
+    # another block, however short, does not move it.
+    containment = [link for link in links if link[2] not in references]
     universal_root = find_universal_root(parents)
-    entry_class = find_entry_class(links, parents, universal_root)
-    groups, declared_groups = _assign_groups(g, class_uris, links, parents, entry_class)
+    entry_class = find_entry_class(containment, parents, universal_root)
+    groups, declared_groups = _assign_groups(
+        g, class_uris, containment, parents, entry_class
+    )
     datatype_by_domain, shared_properties = _datatype_properties(g, class_uris)
 
     nodes: dict[str, dict[str, Any]] = {}

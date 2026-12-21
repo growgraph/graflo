@@ -41,6 +41,10 @@ class ManifestRdfDeserializer:
         if bindings_uri is not None:
             payload["bindings"] = self._parse_bindings(graph, bindings_uri)
 
+        maintained = self._literal(graph, manifest_ref, ns.maintained)
+        if maintained is not None:
+            payload["maintained"] = maintained.lower() == "true"
+
         return GraphManifest.from_dict(payload)
 
     def _parse_schema(self, graph: Graph, schema_uri: URIRef | BNode) -> dict[str, Any]:
@@ -186,6 +190,24 @@ class ManifestRdfDeserializer:
         assigned_value = self._literal(graph, vertex_uri, ns.assigned)
         if assigned_value is not None:
             vertex["assigned"] = assigned_value.lower() == "true"
+        derived = self._literal(graph, vertex_uri, ns.vertexDerived)
+        if derived is not None:
+            vertex["derived"] = derived.lower() == "true"
+        writer = self._literal(graph, vertex_uri, ns.vertexWriter)
+        if writer is not None:
+            vertex["writer"] = writer
+        root_uri = self._object(graph, vertex_uri, ns.memberOf)
+        via_uri = self._object(graph, vertex_uri, ns.memberVia)
+        # One half without the other is left for the model to refuse.
+        if root_uri is not None or via_uri is not None:
+            vertex["member_of"] = {
+                "type": self._literal(graph, root_uri, ns.name) if root_uri else None,
+                "via": (
+                    self._edge_ref(graph, via_uri)
+                    if isinstance(via_uri, URIRef)
+                    else None
+                ),
+            }
 
         hash_identity = self._identity_names(graph, vertex_uri, ns.hasHashIdentity)
         if hash_identity:
@@ -480,6 +502,9 @@ class ManifestRdfDeserializer:
         edge_by = self._literal(graph, edge_uri, ns.edgeBy)
         if edge_by is not None:
             edge["by"] = edge_by
+        derived = self._literal(graph, edge_uri, ns.edgeDerived)
+        if derived is not None:
+            edge["derived"] = derived.lower() == "true"
 
         properties = self._ordered_nodes(
             graph,

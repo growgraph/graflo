@@ -55,6 +55,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `origins(manifest)` reads each type's origin (root, member, derived or reference, with its writers)
   from a maintained manifest's declarations; there `connector_owned_types` is the roots and members
   that connector-fed resources define.
+- Ontology 2.1.0: a maintained manifest round-trips through RDF (`gf:maintained`, and the type marks
+  `gf:memberOf`, `gf:memberVia`, `gf:vertexDerived`, `gf:edgeDerived`, `gf:vertexWriter`); a resource
+  links to what its aggregate block names (`gf:aggregateRoot`, `gf:aggregateProperty`,
+  `gf:aggregateEdge`), links that are not read back.
+- Ontology: `gf:refersTo`, the super-property of links to a node held elsewhere (edge endpoints, step
+  targets, superclasses, member roots, aggregate links).
 
 ### Changed
 
@@ -77,6 +83,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sync writer protocol: `sync_begin` returns a `BulkPlan`, and `sync_delete_owners` deletes tombstoned
   owners after every rewrite. `DocumentCaster.cast_batch_by_key` also returns the tombstones' owners;
   a maintained resource is cast by `cast_batch`, whose result carries its parts.
+
+### Fixed
+
+- The JSON-LD context maps `Property`, `hasProperty`, `propertyType` and `indexProperty`, the terms
+  ontology 2.0.0 renamed, in place of the `Field` terms it removed.
 
 ## [2.1.1] - 2026-12-16
 

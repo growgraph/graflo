@@ -7,8 +7,8 @@
 @prefix prov: <http://www.w3.org/ns/prov#> .
 
 <https://ontology.growgraph.dev/graflo> a owl:Ontology ;
-    owl:versionIRI <https://ontology.growgraph.dev/graflo/2.0.0> ;
-    owl:versionInfo "2.0.0" ;
+    owl:versionIRI <https://ontology.growgraph.dev/graflo/2.1.0> ;
+    owl:versionInfo "2.1.0" ;
     rdfs:label "GraFlo Ontology"@en ;
     skos:prefLabel "GraFlo Ontology"@en ;
     rdfs:comment "OWL vocabulary describing GraFlo GraphManifest contracts: schema, ingestion, bindings, transforms, and pipeline actors."@en .
@@ -381,11 +381,20 @@ gf:branchId a owl:DatatypeProperty ;
     rdfs:range xsd:string ;
     rdfs:comment "Branch name, unique within its funnel."@en .
 
+# Containment versus reference. Most object properties say what a part of the
+# manifest holds (gf:hasVertex, gf:hasProperty, gf:hasActor). The sub-properties
+# of gf:refersTo point at a node held elsewhere instead, so a reader (the
+# documentation viz among them) can tell the two apart.
+gf:refersTo a owl:ObjectProperty ;
+    rdfs:comment "A link to a node held elsewhere, by another part of the manifest or outside it; not containment. An edge type's endpoints, what a step targets, a superclass, a member's root, what an aggregate block names."@en .
+
 gf:edgeSource a owl:ObjectProperty ;
+    rdfs:subPropertyOf gf:refersTo ;
     rdfs:domain gf:Edge ;
     rdfs:range gf:Vertex .
 
 gf:edgeTarget a owl:ObjectProperty ;
+    rdfs:subPropertyOf gf:refersTo ;
     rdfs:domain gf:Edge ;
     rdfs:range gf:Vertex .
 
@@ -402,16 +411,19 @@ gf:hasActor a owl:ObjectProperty ;
     rdfs:range gf:Actor .
 
 gf:targetsVertex a owl:ObjectProperty ;
+    rdfs:subPropertyOf gf:refersTo ;
     rdfs:domain gf:VertexProducingActor ;
     rdfs:range gf:Vertex ;
     rdfs:comment "Vertex type(s) this actor produces observations for."@en .
 
 gf:targetsEdge a owl:ObjectProperty ;
+    rdfs:subPropertyOf gf:refersTo ;
     rdfs:domain gf:EdgeActor ;
     rdfs:range gf:Edge ;
     rdfs:comment "Edge type(s) this actor may produce."@en .
 
 gf:executesTransform a owl:ObjectProperty ;
+    rdfs:subPropertyOf gf:refersTo ;
     rdfs:domain gf:TransformActor ;
     rdfs:range gf:ProtoTransform ;
     rdfs:comment "Connects a transform actor step to the declared transform definition it executes."@en .
@@ -500,12 +512,14 @@ gf:unit a owl:DatatypeProperty ;
 # gf:Edge node describes a type, it is not the class or the property. An export
 # to OWL maps them onto rdfs:subClassOf and rdfs:subPropertyOf.
 gf:subclassOf a owl:ObjectProperty ;
+    rdfs:subPropertyOf gf:refersTo ;
     rdfs:domain gf:Vertex ;
     rdfs:label "subclass of"@en ;
     skos:prefLabel "subclass of"@en ;
     rdfs:comment "A superclass of this vertex type: a vertex of the same schema, or an external class by IRI. A logical assertion; nothing is inherited."@en .
 
 gf:subpropertyOf a owl:ObjectProperty ;
+    rdfs:subPropertyOf gf:refersTo ;
     rdfs:domain gf:Edge ;
     rdfs:label "subproperty of"@en ;
     skos:prefLabel "subproperty of"@en ;
@@ -905,6 +919,64 @@ gf:edgeSpecs a owl:DatatypeProperty ;
     rdfs:domain gf:DatabaseProfile ;
     rdfs:range xsd:string ;
     rdfs:comment "Legacy JSON-encoded database profile edge specs (superseded by gf:hasEdgeSpec)." .
+
+#################################################################
+# Maintained manifests
+#################################################################
+
+# The flag and the type marks round-trip. A resource's aggregate block is
+# read from gf:resourcePayload; gf:aggregateRoot, gf:aggregateProperty and
+# gf:aggregateEdge are an index derived from it, written and never read.
+
+gf:maintained a owl:DatatypeProperty ;
+    rdfs:domain gf:GraphManifest ;
+    rdfs:range xsd:boolean ;
+    rdfs:comment "Whether the graph is kept up to date from its sources: each record replaces what it wrote. Every resource then carries an aggregate block. Absent means false."@en .
+
+gf:memberOf a owl:ObjectProperty ;
+    rdfs:subPropertyOf gf:refersTo ;
+    rdfs:domain gf:Vertex ;
+    rdfs:range gf:Vertex ;
+    rdfs:comment "The root type a member vertex type belongs to: its vertices are written and deleted with their root, and keyed under it. Stated with gf:memberVia."@en .
+
+gf:memberVia a owl:ObjectProperty ;
+    rdfs:subPropertyOf gf:refersTo ;
+    rdfs:domain gf:Vertex ;
+    rdfs:range gf:Edge ;
+    rdfs:comment "The edge type between a member vertex type and its root (gf:memberOf); a member belongs to the root it links."@en .
+
+gf:vertexDerived a owl:DatatypeProperty ;
+    rdfs:domain gf:Vertex ;
+    rdfs:range xsd:boolean ;
+    rdfs:comment "Whether vertices of this type are written by reconcile only, from supports. Absent means false."@en .
+
+gf:edgeDerived a owl:DatatypeProperty ;
+    rdfs:domain gf:Edge ;
+    rdfs:range xsd:boolean ;
+    rdfs:comment "Whether edges of this type are written by reconcile only, from supports. Absent means false."@en .
+
+gf:vertexWriter a owl:DatatypeProperty ;
+    rdfs:domain gf:Vertex ;
+    rdfs:range xsd:string ;
+    rdfs:comment "Who defines a root vertex type other than a resource: `container`, a container writer. Absent: a resource defines it."@en .
+
+gf:aggregateRoot a owl:ObjectProperty ;
+    rdfs:subPropertyOf gf:refersTo ;
+    rdfs:domain gf:Resource ;
+    rdfs:range [ a owl:Class ; owl:unionOf ( gf:Vertex gf:Edge ) ] ;
+    rdfs:comment "A root type whose part the resource's records define: a vertex type, or an edge type whose every record is one edge. Derived from the aggregate block in gf:resourcePayload; not read."@en .
+
+gf:aggregateProperty a owl:ObjectProperty ;
+    rdfs:subPropertyOf gf:refersTo ;
+    rdfs:domain gf:Resource ;
+    rdfs:range gf:Property ;
+    rdfs:comment "A property of a root vertex type in the resource's property group: its records set it, and no other writer does. Derived from the aggregate block in gf:resourcePayload; not read."@en .
+
+gf:aggregateEdge a owl:ObjectProperty ;
+    rdfs:subPropertyOf gf:refersTo ;
+    rdfs:domain gf:Resource ;
+    rdfs:range gf:Edge ;
+    rdfs:comment "A member edge type the resource's records state, inside the aggregate of one root. Derived from the aggregate block in gf:resourcePayload; not read."@en .
 
 #################################################################
 # Annotation properties on exported domain terms

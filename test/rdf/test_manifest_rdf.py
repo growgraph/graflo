@@ -25,6 +25,8 @@ from graflo.rdf import namespace as ns
 from graflo.rdf.deserializer import ManifestRdfDeserializer
 from graflo.rdf.serializer import ManifestRdfSerializer
 from graflo.rdf.utils import load_ontology_graph, ontology_path
+from test.architecture.test_aggregate_lift import _config as _library_config
+from test.hq.test_aggregate_parts import every_writer_config
 
 EXAMPLES_DIR = pathlib.Path(__file__).resolve().parents[2] / "examples"
 BASE_URI = "https://growgraph.dev/manifests/test/"
@@ -1046,3 +1048,132 @@ def test_round_trip_keeps_a_strict_list() -> None:
     assert _canonical(_round_trip(manifest)) == _canonical(manifest)
     work = _round_trip(manifest).require_schema().core_schema.vertex_config["Work"]
     assert work.properties[1].strict
+
+
+# ── maintained manifests ───────────────────────────────────────────────────
+
+MAINTAINED_TERMS = (
+    ns.maintained,
+    ns.memberOf,
+    ns.memberVia,
+    ns.vertexDerived,
+    ns.edgeDerived,
+    ns.vertexWriter,
+    ns.aggregateRoot,
+    ns.aggregateProperty,
+    ns.aggregateEdge,
+)
+AGGREGATE_LINKS = (ns.aggregateRoot, ns.aggregateProperty, ns.aggregateEdge)
+
+
+def _maintained() -> GraphManifest:
+    """Every mark (member, derived vertex and edge, container root) and every
+    kind of block entry (vertex root, edge root, member edge)."""
+    manifest = GraphManifest.from_config(every_writer_config())
+    manifest.finish_init()
+    return manifest
+
+
+def _relative(graph: Graph, predicate: URIRef) -> set[tuple[str, str]]:
+    return {
+        (str(s).removeprefix(BASE_URI), str(o).removeprefix(BASE_URI))
+        for s, o in graph.subject_objects(predicate)
+    }
+
+
+def test_round_trip_keeps_a_maintained_manifest() -> None:
+    manifest = _maintained()
+    back = _round_trip(manifest)
+    back.finish_init()
+    assert back.maintained
+    assert _canonical(back) == _canonical(manifest)
+
+
+def test_the_marks_are_triples_on_the_type_nodes() -> None:
+    graph = ManifestRdfSerializer(include_ontology=False).to_graph(
+        _maintained(), BASE_URI
+    )
+    vertex, edge = "schema/core/vertex/", "schema/core/edge/"
+    assert _relative(graph, ns.memberOf) == {
+        (f"{vertex}Location", f"{vertex}Work"),
+        (f"{vertex}Assertion", f"{vertex}SourceRecord"),
+    }
+    assert (f"{vertex}Location", f"{edge}Work_LOCATED_AT_Location") in _relative(
+        graph, ns.memberVia
+    )
+    assert _relative(graph, ns.vertexDerived) == {(f"{vertex}Topic", "true")}
+    assert _relative(graph, ns.edgeDerived) == {(f"{edge}Work_HAS_TOPIC_Topic", "true")}
+    assert _relative(graph, ns.vertexWriter) == {(f"{vertex}SourceRecord", "container")}
+
+
+def test_the_aggregate_links_index_what_each_block_names() -> None:
+    graph = ManifestRdfSerializer(include_ontology=False).to_graph(
+        _maintained(), BASE_URI
+    )
+    works, authorship = "ingestion/resource/works", "ingestion/resource/authorship"
+    work = "schema/core/vertex/Work"
+    roots = _relative(graph, ns.aggregateRoot)
+    assert {
+        (works, work),
+        (authorship, "schema/core/edge/Author_AUTHORED_Work"),
+    } <= roots
+    assert {o for s, o in _relative(graph, ns.aggregateProperty) if s == works} == {
+        f"{work}/property/title",
+        f"{work}/property/year",
+    }
+    assert _relative(graph, ns.aggregateEdge) == {
+        (works, "schema/core/edge/Work_LOCATED_AT_Location")
+    }
+    # Every link reaches a type or property node of the same graph.
+    for predicate in AGGREGATE_LINKS:
+        for target in graph.objects(None, predicate):
+            assert next(graph.objects(target, RDF.type)) in (
+                ns.Vertex,
+                ns.Edge,
+                ns.Property,
+            ), target
+
+
+def test_the_aggregate_links_are_not_read_back() -> None:
+    manifest = _maintained()
+    graph = ManifestRdfSerializer(include_ontology=False).to_graph(manifest, BASE_URI)
+    for predicate in AGGREGATE_LINKS:
+        graph.remove((None, predicate, None))
+    back = ManifestRdfDeserializer().from_graph(graph, BASE_URI)
+    assert _canonical(back) == _canonical(manifest)
+
+
+def test_a_member_mark_without_its_via_edge_is_refused() -> None:
+    graph = ManifestRdfSerializer(include_ontology=False).to_graph(
+        _maintained(), BASE_URI
+    )
+    graph.remove((URIRef(f"{BASE_URI}schema/core/vertex/Location"), ns.memberVia, None))
+    with pytest.raises(ValueError, match="via"):
+        ManifestRdfDeserializer().from_graph(graph, BASE_URI)
+
+
+def test_a_plain_manifest_emits_no_maintained_triples() -> None:
+    graph = ManifestRdfSerializer(include_ontology=False).to_graph(
+        GraphManifest.from_config(_library_config()), BASE_URI
+    )
+    for predicate in MAINTAINED_TERMS:
+        assert (None, predicate, None) not in graph, predicate
+
+
+def test_ontology_and_context_declare_the_maintained_terms() -> None:
+    ontology = load_ontology_graph()
+    context_path = pathlib.Path(ontology_path()).parent / "graflo-context.jsonld"
+    context = json.loads(context_path.read_text(encoding="utf-8"))["@context"]
+    for term in MAINTAINED_TERMS:
+        assert (term, RDF.type, None) in ontology, term
+        assert term.removeprefix(ns.GF_BASE) in context, term
+
+
+def test_every_context_term_is_declared_in_the_ontology() -> None:
+    ontology = load_ontology_graph()
+    context_path = pathlib.Path(ontology_path()).parent / "graflo-context.jsonld"
+    context = json.loads(context_path.read_text(encoding="utf-8"))["@context"]
+    for key, value in context.items():
+        iri = value if isinstance(value, str) else value.get("@id", "")
+        if isinstance(iri, str) and iri.startswith("gf:"):
+            assert (ns.GF[iri[3:]], RDF.type, None) in ontology, key

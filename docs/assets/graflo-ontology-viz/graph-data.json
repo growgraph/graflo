@@ -568,6 +568,13 @@
             "target": "https://ontology.growgraph.dev/graflo/Actor"
         },
         {
+            "id": "prop:https://ontology.growgraph.dev/graflo/aggregateEdge",
+            "kind": "objectProperty",
+            "label": "aggregateEdge",
+            "source": "https://ontology.growgraph.dev/graflo/Resource",
+            "target": "https://ontology.growgraph.dev/graflo/Edge"
+        },
+        {
             "id": "prop:https://ontology.growgraph.dev/graflo/hasEdgeInferExcept",
             "kind": "objectProperty",
             "label": "hasEdgeInferExcept",
@@ -580,6 +587,13 @@
             "label": "hasEdgeInferOnly",
             "source": "https://ontology.growgraph.dev/graflo/Resource",
             "target": "https://ontology.growgraph.dev/graflo/EdgeInferSpec"
+        },
+        {
+            "id": "prop:https://ontology.growgraph.dev/graflo/aggregateProperty",
+            "kind": "objectProperty",
+            "label": "aggregateProperty",
+            "source": "https://ontology.growgraph.dev/graflo/Resource",
+            "target": "https://ontology.growgraph.dev/graflo/Property"
         },
         {
             "id": "prop:https://ontology.growgraph.dev/graflo/hasCoreSchema",
@@ -617,6 +631,13 @@
             "target": "https://ontology.growgraph.dev/graflo/ProtoTransform"
         },
         {
+            "id": "prop:https://ontology.growgraph.dev/graflo/memberVia",
+            "kind": "objectProperty",
+            "label": "memberVia",
+            "source": "https://ontology.growgraph.dev/graflo/Vertex",
+            "target": "https://ontology.growgraph.dev/graflo/Edge"
+        },
+        {
             "id": "prop:https://ontology.growgraph.dev/graflo/hasHashIdentity",
             "kind": "objectProperty",
             "label": "hasHashIdentity",
@@ -650,6 +671,13 @@
             "label": "hasSecondaryIdentity",
             "source": "https://ontology.growgraph.dev/graflo/Vertex",
             "target": "https://ontology.growgraph.dev/graflo/SecondaryIdentity"
+        },
+        {
+            "id": "prop:https://ontology.growgraph.dev/graflo/memberOf",
+            "kind": "objectProperty",
+            "label": "memberOf",
+            "source": "https://ontology.growgraph.dev/graflo/Vertex",
+            "target": "https://ontology.growgraph.dev/graflo/Vertex"
         },
         {
             "id": "prop:https://ontology.growgraph.dev/graflo/hasVertex",
@@ -933,6 +961,10 @@
                     "range": "string"
                 },
                 {
+                    "label": "edgeDerived",
+                    "range": "boolean"
+                },
+                {
                     "label": "edgeDirected",
                     "range": "boolean"
                 },
@@ -1063,7 +1095,12 @@
         },
         {
             "comment": null,
-            "datatypeProperties": [],
+            "datatypeProperties": [
+                {
+                    "label": "maintained",
+                    "range": "boolean"
+                }
+            ],
             "group": "core",
             "id": "https://ontology.growgraph.dev/graflo/GraphManifest",
             "kind": "gf",
@@ -1571,7 +1608,15 @@
                     "range": "boolean"
                 },
                 {
+                    "label": "vertexDerived",
+                    "range": "boolean"
+                },
+                {
                     "label": "vertexPayload",
+                    "range": "string"
+                },
+                {
+                    "label": "vertexWriter",
                     "range": "string"
                 }
             ],
@@ -1675,5 +1720,5 @@
         }
     ],
     "universalRoot": "https://ontology.growgraph.dev/graflo/GrafloArtifact",
-    "version": "2.0.0"
+    "version": "2.1.0"
 }
