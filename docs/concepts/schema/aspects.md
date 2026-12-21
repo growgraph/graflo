@@ -377,6 +377,8 @@ graflo lift manifest.yaml --aspect sync -o lifted.yaml
 
 The lift reads what each resource writes and records it in the resource's
 `aggregate` block, then makes the manifest maintained. It adds no field.
+[Keeping a graph up to date](../../guides/maintained_graph.md) walks through
+it; this section holds every rule.
 
 ```bash
 graflo lift manifest.yaml --aspect aggregate -o lifted.yaml
@@ -545,6 +547,8 @@ when:
 
 - [Track state and measurements (example 23)](../../examples/lift-aspects/index.md):
   a manifest lifted with both aspects, before and after.
+- [Records that change, disappear and arrive late (example 24)](../../examples/maintained-graph/index.md):
+  a manifest lifted with the aggregate aspect, then written four times.
 - [Conformance profiles](world_model_profile.md): the checks a lifted manifest
   passes.
 - [Manifest evolution](manifest_evolution.md): applying, recording and undoing

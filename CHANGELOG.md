@@ -61,6 +61,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `gf:aggregateEdge`), links that are not read back.
 - Ontology: `gf:refersTo`, the super-property of links to a node held elsewhere (edge endpoints, step
   targets, superclasses, member roots, aggregate links).
+- `compute_vertex_identity` and `digest_payload` take `root`, the root vertex of a member, and return
+  the member key.
+- Guide "Keeping a graph up to date" and example 24: a manifest lifted with the aggregate aspect,
+  written with revised, withdrawn and late records.
+- `run-tests.sh --offline` runs every test that needs no running service on all cores and prints the
+  summary and failures, with the full output in a log; `--quick` also skips tests marked `heavy`.
 
 ### Changed
 
@@ -79,6 +85,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A maintained run refuses lookups, `extra_weights`, `dynamic_edges`, attached records and a vertex
   filter. A maintained manifest refuses every `merge: union` property at load, the access zones
   included, and the access and aggregate lifts refuse `union` there.
+- A maintained manifest's hash covers `maintained: true`; a plain manifest's hash is unchanged.
 
 - Sync writer protocol: `sync_begin` returns a `BulkPlan`, and `sync_delete_owners` deletes tombstoned
   owners after every rewrite. `DocumentCaster.cast_batch_by_key` also returns the tombstones' owners;

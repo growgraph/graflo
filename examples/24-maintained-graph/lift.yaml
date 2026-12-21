@@ -1,0 +1,6 @@
+# What the lift cannot read from the pipeline: which field marks a record as
+# deleted, and which field orders two records of one article.
+aggregate:
+    articles:
+        deleted: withdrawn
+        version: updated

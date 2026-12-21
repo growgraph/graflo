@@ -123,7 +123,8 @@ for each writer of each root, the hash, version and zones of what it wrote,
 its members, member edges and supports. A support table per derived type holds
 the elements of that type the records cast, each with the part that holds it.
 Both are the store's own bookkeeping, outside the graph: diff, apply, load and
-export do not read them, so a database never receives them.
+export do not read them, so a database never receives them. How a
+maintained manifest writes them: [keeping a graph up to date](maintained_graph.md).
 
 A GraFlo reads a store whose files carry fields it does not know, as a later
 GraFlo of the same format may add, and refuses another format, naming it. This

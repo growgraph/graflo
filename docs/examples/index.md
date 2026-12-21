@@ -81,6 +81,7 @@ union behind examples 20 and 21.
 | No. | Question | Needs to run |
 |---|---|---|
 | 23 | [How do I turn a plain schema into one that tracks state and measurements over time?](lift-aspects/index.md) | Nothing |
+| 24 | [How do I keep a graph in step with records that change, disappear and arrive late?](maintained-graph/index.md) | The `bulk` extra; the graph is written as graph tables |
 
 ## What to read next
 

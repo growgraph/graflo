@@ -200,8 +200,21 @@ class DigestPlan:
         self._normalizers = _derived_normalizers(vertex)
         self._derives = bool(vertex.derived_properties)
 
-    def payload(self, doc: Mapping[str, Any]) -> dict[str, Any] | None:
+    def payload(
+        self, doc: Mapping[str, Any], *, root: Mapping[str, Any] | None = None
+    ) -> dict[str, Any] | None:
         """See :func:`digest_payload`."""
+        own = self._own_payload(doc)
+        if own is None or root is None:
+            return own
+        return {
+            "rule": MEMBER_RULE,
+            "type": self.vertex.name,
+            "root": dict(root),
+            "key": own,
+        }
+
+    def _own_payload(self, doc: Mapping[str, Any]) -> dict[str, Any] | None:
         vertex = self.vertex
         if vertex.identity_funnel is not None:
             return _funnel_payload(doc, vertex.identity_funnel, self._properties)
@@ -225,16 +238,9 @@ class DigestPlan:
             root: For a member, its root's type and key
                 (:func:`~graflo.architecture.schema.identity_member.member_root`).
         """
-        payload = self.payload(doc)
+        payload = self.payload(doc, root=root)
         if payload is None:
             return None
-        if root is not None:
-            payload = {
-                "rule": MEMBER_RULE,
-                "type": self.vertex.name,
-                "root": dict(root),
-                "key": payload,
-            }
         return _digest(payload)
 
     def ensure(
@@ -263,29 +269,47 @@ class DigestPlan:
             doc[field] = generated
 
 
-def compute_vertex_identity(doc: Mapping[str, Any], vertex: Vertex) -> str | None:
+def compute_vertex_identity(
+    doc: Mapping[str, Any],
+    vertex: Vertex,
+    *,
+    root: Mapping[str, Any] | None = None,
+) -> str | None:
     """Synthetic identity for *doc* under *vertex*'s digest policy.
 
     Returns ``None`` when :func:`digest_payload` does. To key many documents of
     one vertex, hold a :class:`DigestPlan`.
 
+    Args:
+        root: For a member, its root's ``{"type", "key"}`` (:func:`digest_payload`).
+
     Raises:
         CoercionError: a digested value does not fit its declared type.
     """
-    return DigestPlan(vertex).identity(doc)
+    return DigestPlan(vertex).identity(doc, root=root)
 
 
-def digest_payload(doc: Mapping[str, Any], vertex: Vertex) -> dict[str, Any] | None:
+def digest_payload(
+    doc: Mapping[str, Any],
+    vertex: Vertex,
+    *,
+    root: Mapping[str, Any] | None = None,
+) -> dict[str, Any] | None:
     """The object *doc*'s digest identity hashes under *vertex* (GSTL §6.8).
 
     ``None`` when the vertex has no digest policy, when no funnel branch fires,
     or when every flat source field is empty: the last would otherwise digest
     ``{field: None}`` and fold every empty document onto one key.
 
+    Args:
+        root: For a member, its root's ``{"type", "key"}``: the payload is then
+            the member envelope (rule :data:`MEMBER_RULE`) around the member's
+            own payload.
+
     Raises:
         CoercionError: a digested value does not fit its declared type.
     """
-    return DigestPlan(vertex).payload(doc)
+    return DigestPlan(vertex).payload(doc, root=root)
 
 
 class DigestPlans:

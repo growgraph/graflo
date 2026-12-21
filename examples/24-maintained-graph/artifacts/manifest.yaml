@@ -1,0 +1,63 @@
+schema:
+    metadata:
+        name: articles
+        version: 1.1.0
+    core_schema:
+        vertex_config:
+            vertices:
+            -   name: Article
+                properties:
+                -   name: article_id
+                    type: STRING
+                -   name: title
+                    type: STRING
+                identity:
+                -   article_id
+            -   name: Attachment
+                properties:
+                -   name: id
+                -   name: url
+                    type: STRING
+                identity:
+                -   id
+                hash_identity_properties:
+                -   url
+                member_of:
+                    type: Article
+                    via:
+                        source: Article
+                        target: Attachment
+                        relation: has_attachment
+        edge_config:
+            edges:
+            -   source: Article
+                target: Attachment
+                relation: has_attachment
+                directed: true
+ingestion_model:
+    resources:
+    -   name: articles
+        pipeline:
+        -   from:
+                article_id: article_id
+                title: title
+            vertex: Article
+            extraction_scope: mapped_only
+        -   descend:
+                key: attachments
+                pipeline:
+                -   vertex: Attachment
+        aggregate:
+            defines:
+            -   type: Article
+                properties:
+                -   title
+            edges:
+            -   source: Article
+                target: Attachment
+                relation: has_attachment
+            deleted: withdrawn
+            version: updated
+maintained: true
+metadata:
+    gstl: '1.0'

@@ -1,6 +1,6 @@
 {
   "canon": "gstl/canon@1",
-  "generated_by": "GraFlo 2.0.0",
+  "generated_by": "GraFlo 2.1.1",
   "subject": "identity",
   "vectors": [
     {
@@ -1605,6 +1605,168 @@
         }
       },
       "payload": "{\"k\":\"7\"}",
+      "section": "6.8"
+    },
+    {
+      "id": "id/member/composite-root-key",
+      "identity": "2a6369b9c4d62f695db9c116a4c2ff28c5db6f681d996f38829207326a832126",
+      "input": {
+        "record": {
+          "url": "https://a.org/f"
+        },
+        "root": {
+          "key": [
+            "b",
+            "7"
+          ],
+          "type": "Shelf"
+        },
+        "vertex": {
+          "hash_identity_properties": [
+            "url"
+          ],
+          "name": "Location",
+          "properties": [
+            {
+              "name": "url",
+              "type": "STRING"
+            }
+          ]
+        }
+      },
+      "payload": "{\"key\":{\"url\":\"https://a.org/f\"},\"root\":{\"key\":[\"b\",\"7\"],\"type\":\"Shelf\"},\"rule\":\"gstl/member@1\",\"type\":\"Location\"}",
+      "section": "6.8"
+    },
+    {
+      "id": "id/member/flat",
+      "identity": "f4312cafe0b1f26d4b4323cb1f93d16e0a6eb650456b57257a49554bde72c090",
+      "input": {
+        "record": {
+          "url": "https://a.org/f"
+        },
+        "root": {
+          "key": [
+            "w1"
+          ],
+          "type": "Work"
+        },
+        "vertex": {
+          "hash_identity_properties": [
+            "url"
+          ],
+          "name": "Location",
+          "properties": [
+            {
+              "name": "url",
+              "type": "STRING"
+            }
+          ]
+        }
+      },
+      "payload": "{\"key\":{\"url\":\"https://a.org/f\"},\"root\":{\"key\":[\"w1\"],\"type\":\"Work\"},\"rule\":\"gstl/member@1\",\"type\":\"Location\"}",
+      "section": "6.8"
+    },
+    {
+      "id": "id/member/funnel",
+      "identity": "092e898792da50e37351c48288584b558dc9da6405ff1085536cf6ea4534bae9",
+      "input": {
+        "record": {
+          "pos": "3"
+        },
+        "root": {
+          "key": [
+            "o9"
+          ],
+          "type": "Order"
+        },
+        "vertex": {
+          "identity_funnel": {
+            "branches": [
+              {
+                "id": "by_sku",
+                "properties": [
+                  "sku"
+                ]
+              },
+              {
+                "id": "by_pos",
+                "properties": [
+                  "pos"
+                ]
+              }
+            ]
+          },
+          "name": "Line",
+          "properties": [
+            {
+              "name": "sku",
+              "type": "STRING"
+            },
+            {
+              "name": "pos",
+              "type": "INT"
+            }
+          ]
+        }
+      },
+      "payload": "{\"key\":{\"_branch\":\"by_pos\",\"pos\":\"3\"},\"root\":{\"key\":[\"o9\"],\"type\":\"Order\"},\"rule\":\"gstl/member@1\",\"type\":\"Line\"}",
+      "section": "6.8"
+    },
+    {
+      "id": "id/member/no-own-value",
+      "identity": null,
+      "input": {
+        "record": {
+          "url": null
+        },
+        "root": {
+          "key": [
+            "w1"
+          ],
+          "type": "Work"
+        },
+        "vertex": {
+          "hash_identity_properties": [
+            "url"
+          ],
+          "name": "Location",
+          "properties": [
+            {
+              "name": "url",
+              "type": "STRING"
+            }
+          ]
+        }
+      },
+      "section": "6.8"
+    },
+    {
+      "id": "id/member/other-root",
+      "identity": "48114fd7108ff9f3e8c130e9f8523e0eaeea19fd9306f38d24631c466e6d34d9",
+      "input": {
+        "record": {
+          "url": "https://a.org/f"
+        },
+        "root": {
+          "key": [
+            "w2"
+          ],
+          "type": "Work"
+        },
+        "vertex": {
+          "hash_identity_properties": [
+            "url"
+          ],
+          "name": "Location",
+          "properties": [
+            {
+              "name": "url",
+              "type": "STRING"
+            }
+          ]
+        }
+      },
+      "payload": "{\"key\":{\"url\":\"https://a.org/f\"},\"root\":{\"key\":[\"w2\"],\"type\":\"Work\"},\"rule\":\"gstl/member@1\",\"type\":\"Location\"}",
       "section": "6.8"
     },
     {

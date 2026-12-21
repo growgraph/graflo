@@ -1,6 +1,6 @@
 {
   "canon": "gstl/canon@1",
-  "generated_by": "GraFlo 2.0.0",
+  "generated_by": "GraFlo 2.1.1",
   "subject": "manifest",
   "vectors": [
     {
@@ -214,6 +214,76 @@
         }
       },
       "section": "3.1"
+    },
+    {
+      "canonical": "{\"bindings\":null,\"ingestion_model\":null,\"maintained\":true,\"schema\":{\"core_schema\":{\"edge_config\":{},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"V\",\"properties\":[{\"name\":\"id\",\"type\":\"STRING\"}]}]}},\"db_profile\":{}}}",
+      "hash": "89d35797cbcf33b6f65175f411cb90003ce4e53a00f6978a55da8e1fe59bb58e",
+      "id": "manifest/maintained",
+      "input": {
+        "maintained": true,
+        "schema": {
+          "graph": {
+            "edge_config": {
+              "edges": []
+            },
+            "vertex_config": {
+              "vertices": [
+                {
+                  "identity": [
+                    "id"
+                  ],
+                  "name": "V",
+                  "properties": [
+                    {
+                      "name": "id",
+                      "type": "STRING"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "metadata": {
+            "name": "s"
+          }
+        }
+      },
+      "section": "6.6"
+    },
+    {
+      "canonical": "{\"bindings\":null,\"ingestion_model\":null,\"schema\":{\"core_schema\":{\"edge_config\":{},\"vertex_config\":{\"vertices\":[{\"identity\":[\"id\"],\"name\":\"V\",\"properties\":[{\"name\":\"id\",\"type\":\"STRING\"}]}]}},\"db_profile\":{}}}",
+      "hash": "4d9fe1fb0bf7ebdbc38cc0c3879c89dd201dc082e879ed72855615386982ae88",
+      "id": "manifest/maintained-false",
+      "input": {
+        "maintained": false,
+        "schema": {
+          "graph": {
+            "edge_config": {
+              "edges": []
+            },
+            "vertex_config": {
+              "vertices": [
+                {
+                  "identity": [
+                    "id"
+                  ],
+                  "name": "V",
+                  "properties": [
+                    {
+                      "name": "id",
+                      "type": "STRING"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "metadata": {
+            "name": "s"
+          }
+        }
+      },
+      "section": "6.6"
     },
     {
       "canonical": "{\"bindings\":null,\"ingestion_model\":null,\"schema\":{\"core_schema\":{\"edge_config\":{},\"vertex_config\":{\"vertices\":[{\"identity\":[\"last\",\"first\"],\"name\":\"person\",\"properties\":[{\"name\":\"first\"},{\"name\":\"last\"}]}]}},\"db_profile\":{}}}",

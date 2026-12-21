@@ -88,8 +88,13 @@ def _schema_payload(schema: Any) -> dict[str, Any] | None:
 
 
 def manifest_hash_payload(manifest: Any) -> dict[str, Any]:
-    """The payload a manifest hash digests (spec §6.6): its three blocks, ``null`` when absent."""
-    return {
+    """The payload a manifest hash digests (spec §6.6): its three blocks, ``null`` when absent.
+
+    A maintained manifest adds ``"maintained": true``: the flag changes how the
+    manifest loads and writes, so it is part of its identity. A plain manifest
+    has no such member, so its hash is unchanged by the flag's existence.
+    """
+    payload: dict[str, Any] = {
         "schema": _schema_payload(manifest.graph_schema),
         "ingestion_model": (
             canonical_payload(manifest.ingestion_model)
@@ -102,10 +107,13 @@ def manifest_hash_payload(manifest: Any) -> dict[str, Any]:
             else None
         ),
     }
+    if manifest.maintained:
+        payload["maintained"] = True
+    return payload
 
 
 def manifest_hash(manifest: Any) -> str:
-    """Stable hash over all three manifest blocks.
+    """Stable hash over the manifest's three blocks and, when set, ``maintained``.
 
     This is the identity a revision chain verifies against: replaying a chain
     from its base must reproduce the recorded hash at every step.

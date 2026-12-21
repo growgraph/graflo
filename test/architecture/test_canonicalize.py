@@ -34,7 +34,11 @@ from graflo.architecture.evolution.canonicalize import (
     UnclassifiedListField,
     canonical_payload,
 )
-from graflo.architecture.evolution.hashing import manifest_hash, schema_hash
+from graflo.architecture.evolution.hashing import (
+    manifest_hash,
+    manifest_hash_payload,
+    schema_hash,
+)
 
 EXAMPLES = sorted(
     glob.glob(
@@ -350,6 +354,18 @@ def test_metadata_is_not_part_of_the_content_hash() -> None:
 
     assert manifest_hash(relabelled) == before
     assert schema_hash(_schema(relabelled)) == schema_before
+
+
+def test_the_maintained_flag_is_part_of_the_manifest_hash() -> None:
+    """A maintained manifest loads and writes differently, so it is another
+    manifest; a plain one hashes as it did before the flag existed."""
+    manifest = _minimal_manifest()
+    plain = manifest_hash(manifest)
+    maintained = manifest.model_copy(update={"maintained": True})
+
+    assert manifest_hash(maintained) != plain
+    assert "maintained" not in manifest_hash_payload(manifest)
+    assert manifest_hash_payload(maintained)["maintained"] is True
 
 
 def test_the_canon_version_is_part_of_the_hashed_bytes() -> None:
