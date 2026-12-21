@@ -676,6 +676,10 @@ def apply_rename_vertex_properties(
             subject_owner=vertex.name,
         )
 
+    # What a step read by name is judged against the schema before the rename.
+    before = schema.core_schema.vertex_config.model_copy(deep=True)
+    model = manifest.ingestion_model
+    transforms = {t.name: t for t in model.transforms if t.name} if model else {}
     _rename_properties_in_schema(schema, op.renames)
     apply_property_rename_to_db_profile(schema.db_profile, op.renames)
     schema.db_profile = _revalidate_db_profile(schema.db_profile)
@@ -686,6 +690,8 @@ def apply_rename_vertex_properties(
         lambda pipeline: rewrite_vertex_property_names_in_pipeline(
             pipeline,
             op.renames,
+            vertex_config=before,
+            transforms=transforms,
             declared=schema.core_schema.vertex_config.vertex_set,
         ),
         vertex_property_renames=op.renames,

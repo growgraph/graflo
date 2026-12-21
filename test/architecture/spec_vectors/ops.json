@@ -1136,6 +1136,32 @@
       "section": "8.1"
     },
     {
+      "canonical": "{\"edges\":[{\"derived\":true,\"relation\":\"ABOUT\",\"source\":\"Work\",\"target\":\"Topic\"}],\"op\":\"set_type_marks\",\"vertices\":{\"Note\":{},\"SourceRecord\":{\"writer\":\"container\"},\"Topic\":{\"derived\":true}}}",
+      "hash": "c17eea9ef26284b66dbd95a913e8517ac0fc599abc3d9ca4d9b6dd5548522bd3",
+      "id": "op/set_type_marks",
+      "input": {
+        "edges": [
+          {
+            "derived": true,
+            "relation": "ABOUT",
+            "source": "Work",
+            "target": "Topic"
+          }
+        ],
+        "op": "set_type_marks",
+        "vertices": {
+          "Note": {},
+          "SourceRecord": {
+            "writer": "container"
+          },
+          "Topic": {
+            "derived": true
+          }
+        }
+      },
+      "section": "8.1"
+    },
+    {
       "canonical": "{\"descriptions\":{\"person\":\"a\"},\"op\":\"set_vertex_descriptions\"}",
       "hash": "d5b0501d9e0c02f2d1c25de298e705425c47f85197ba1ad7e5d669bf60f21879",
       "id": "op/set_vertex_descriptions",

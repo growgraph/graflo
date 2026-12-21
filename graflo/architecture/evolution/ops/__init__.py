@@ -21,7 +21,15 @@ from pydantic import Field as PydanticField
 from graflo.architecture.base import lifts_renamed
 from graflo.architecture.i_json import require_i_json
 
-from .aggregates import SetMaintainedOp, SetResourceAggregatesOp, SetVertexMemberOfOp
+from .aggregates import (
+    EdgeMarks,
+    SetMaintainedOp,
+    SetResourceAggregatesOp,
+    SetTypeMarksOp,
+    SetVertexMemberOfOp,
+    TypeMarks,
+    VertexMarks,
+)
 from .branches import (
     DerivationSpec,
     DerivedKey,
@@ -153,6 +161,7 @@ __all__ = [
     "EdgeDescriptionTarget",
     "EdgeIdentitiesEntry",
     "EdgeIndexEntry",
+    "EdgeMarks",
     "EdgePropertyAdditions",
     "EdgePropertyDescriptionTarget",
     "EdgePropertyRemovals",
@@ -215,12 +224,15 @@ __all__ = [
     "SetPropertyDescriptionsOp",
     "SetPropertySemanticsOp",
     "SetResourceAggregatesOp",
+    "SetTypeMarksOp",
     "SetVertexDescriptionsOp",
     "SetVertexMemberOfOp",
     "SetVertexSemanticsOp",
     "SetVertexSubclassOfOp",
     "SideRenames",
+    "TypeMarks",
     "VertexEquivalence",
+    "VertexMarks",
     "branch_fields",
     "branch_id",
     "check_identity_branches",
@@ -313,6 +325,7 @@ ManifestOp = Annotated[
     | SanitizeOp
     | MergeManifestsOp
     | SetMaintainedOp
+    | SetTypeMarksOp
     | SetVertexMemberOfOp
     | SetResourceAggregatesOp,
     PydanticField(discriminator="op"),

@@ -52,6 +52,12 @@ OP_PAYLOADS: dict[str, dict] = {
             }
         },
     },
+    "set_type_marks": {
+        "vertices": {"line": {"derived": True}, "order": {"writer": "container"}},
+        "edges": [
+            {"source": "order", "target": "line", "relation": "has", "derived": True}
+        ],
+    },
     "set_vertex_member_of": {
         "member_of": {
             "line": {
@@ -259,27 +265,8 @@ SCHEMA_ONLY_FIXTURE: dict = {
     },
 }
 
-#: The fixture made maintained, for the ops that edit a maintained manifest.
-SCHEMA_ONLY_MAINTAINED: dict = {
-    **SCHEMA_ONLY_FIXTURE,
-    "maintained": True,
-    "ingestion_model": {
-        "resources": [
-            {
-                **SCHEMA_ONLY_FIXTURE["ingestion_model"]["resources"][0],
-                "aggregate": {
-                    "defines": [{"type": "party", "properties": ["amount", "email"]}],
-                    "edges": [_PURCHASES],
-                },
-            }
-        ]
-    },
-}
-MAINTAINED_ONLY = {"set_vertex_member_of"}
-
 #: One applicable payload per op that ``INGESTION_REWRITING_OPS`` leaves out.
 SCHEMA_ONLY_PAYLOADS: dict[str, dict] = {
-    "set_vertex_member_of": {"member_of": {"invoice": None}},
     "add_edge_indexes": {
         "edges": [{**_PURCHASES, "indexes": [{"properties": ["note"]}]}]
     },
@@ -707,7 +694,6 @@ class TestUnionCoverage:
             "set_edge_subproperty_of",
             "set_bindings",
             "set_db_profile",
-            "set_vertex_member_of",
         }
         unclassified = sorted(
             declared - ops_module.INGESTION_REWRITING_OPS - schema_only
@@ -723,11 +709,9 @@ class TestUnionCoverage:
         from graflo.architecture.evolution import apply_evolution
         from graflo.architecture.evolution.hashing import ingestion_hash
 
-        plain = GraphManifest.model_validate(SCHEMA_ONLY_FIXTURE)
-        maintained = GraphManifest.model_validate(SCHEMA_ONLY_MAINTAINED)
+        manifest = GraphManifest.model_validate(SCHEMA_ONLY_FIXTURE)
         for name, payload in SCHEMA_ONLY_PAYLOADS.items():
             assert name not in ops_module.INGESTION_REWRITING_OPS
-            manifest = maintained if name in MAINTAINED_ONLY else plain
             before = ingestion_hash(manifest.ingestion_model)
             out = apply_evolution(
                 manifest,
@@ -755,8 +739,8 @@ class TestUnionCoverage:
             if name.endswith("Op")
             and hasattr(getattr(ops_module, name), "model_fields")
         }
-        assert len(exported) == 54
-        assert len(_union_members()) == 53  # 54 minus the binary merge op
+        assert len(exported) == 55
+        assert len(_union_members()) == 54  # 55 minus the binary merge op
 
     def test_every_op_is_reversible_or_says_why_not(self) -> None:
         """The split quoted wherever the vocabulary is described; update both."""
@@ -768,7 +752,7 @@ class TestUnionCoverage:
         }
         assert set(INVERTERS) | set(IRREVERSIBLE) == names
         assert not set(INVERTERS) & set(IRREVERSIBLE)
-        assert (len(INVERTERS), len(IRREVERSIBLE)) == (46, 8)
+        assert (len(INVERTERS), len(IRREVERSIBLE)) == (47, 8)
 
 
 class TestRoundTrip:

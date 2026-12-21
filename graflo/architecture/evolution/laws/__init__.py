@@ -68,6 +68,9 @@ class OpLaws:
             op's validity is a property of several slots together.
         rewrites_ingestion: Whether the op's effect extends past ``schema``
             into ``ingestion_model``.
+        states_declarations: Whether the op states aggregate declarations
+            whole, so a maintained manifest's declarations are not re-read
+            from its ingestion model after it.
         renames: Whether the op moves a thing to a new name, so what was
             applied to the old name travels with it.
         summary: One line naming what the op acts on, for a plan's text;
@@ -84,6 +87,7 @@ class OpLaws:
     split: SplitShape | None = None
     joined: Joined | None = None
     rewrites_ingestion: bool = False
+    states_declarations: bool = False
     renames: bool = False
     summary: Callable[[Any], str] | None = None
 
@@ -124,6 +128,7 @@ def register(
     split: SplitShape | None = None,
     joined: Joined | None = None,
     rewrites_ingestion: bool = False,
+    states_declarations: bool = False,
     renames: bool = False,
     summary: Callable[[Any], str] | None = None,
 ) -> None:
@@ -145,6 +150,7 @@ def register(
         split=split,
         joined=joined,
         rewrites_ingestion=rewrites_ingestion,
+        states_declarations=states_declarations,
         renames=renames,
         summary=summary,
     )
@@ -197,6 +203,11 @@ def checking_footprints() -> Generator[None]:
 def apply_op(target: GraphManifest, op: Any) -> None:
     """Apply *op* to *target* in place, by its laws.
 
+    On a maintained manifest the aggregate declarations then follow what the
+    resources write (:func:`.aggregates.reinfer_declarations`), unless the op
+    states them whole. They are a function of the rest of the manifest and the
+    author's choices, so that step lies outside every footprint.
+
     Under :func:`checking_footprints`, the op's cascade must keep to its
     footprint (:func:`..footprint.op_slots`, taken on *target* before the
     op): every resource, resource name and the bindings it does not cover come
@@ -206,11 +217,22 @@ def apply_op(target: GraphManifest, op: Any) -> None:
     Raises:
         TypeError: for an object that is not an op of the vocabulary.
         FootprintError: under checking, for a change the footprint misses.
+        OpRefusal: ``invalid-result`` when a maintained manifest's ingestion
+            model no longer places its declarations, or the result does not load.
     """
+    laws = laws_for(op)
+    _apply_checked(target, op, laws)
+    if not laws.states_declarations:
+        from .aggregates import reinfer_declarations
+
+        reinfer_declarations(target, laws.kind)
+
+
+def _apply_checked(target: GraphManifest, op: Any, laws: OpLaws) -> None:
+    """Apply *op* by *laws*; under checking, against its footprint."""
     from ..footprint import covers, describe_slot, op_slots
     from ..pipeline_fold import checking_steps
 
-    laws = laws_for(op)
     if not _CHECKING.get():
         laws.apply(target, op)
         return

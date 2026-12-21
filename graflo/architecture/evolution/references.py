@@ -833,8 +833,8 @@ def _declare_pipeline() -> None:
                 One("source", Kind.VERTEX),
                 One("target", Kind.VERTEX),
                 One("relation", Kind.RELATION),
-                One("owner_property", Kind.PROPERTY, owner="context"),
-            )
+            ),
+            reads=_aggregate_edge_reads,
         ),
     )
     declare(
@@ -870,6 +870,15 @@ def _edge_identity_reads(edge: Any, ctx: Context) -> set[Slot]:
 def _edge_ref_reads(ref: Any, ctx: Context) -> set[Slot]:
     """A model naming one edge by its triple reads that edge."""
     return {edge_slot(ref.source, ref.target, ref.relation)}
+
+
+def _aggregate_edge_reads(entry: Any, ctx: Context) -> set[Slot]:
+    """A block's edge reads its edge, and the edge property naming its owner."""
+    reads = _edge_ref_reads(entry, ctx)
+    if entry.owner_property is not None:
+        fields = edge_property_slot(entry.source, entry.target, entry.relation)
+        reads.add((*fields, entry.owner_property))
+    return reads
 
 
 def _edge_spec_reads(spec: Any, ctx: Context) -> set[Slot]:

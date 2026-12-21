@@ -449,16 +449,41 @@ def test_a_maintained_manifest_needs_a_block_per_resource() -> None:
         apply_evolution(_manifest(), [op], bump_version=False)
 
 
-def test_making_the_manifest_plain_refuses_marks_it_cannot_restore() -> None:
+def _marked_config() -> dict[str, Any]:
     config = _lifted_config()
     config["schema"]["core_schema"]["vertex_config"]["vertices"].append(
         {"name": "Topic", "properties": ["tid"], "identity": ["tid"], "derived": True}
     )
-    with pytest.raises(OpRefusal, match="clear the derived and writer marks") as raised:
-        apply_evolution(
-            _manifest(config), [SetMaintainedOp(maintained=False)], bump_version=False
-        )
-    assert raised.value.subjects == ("Topic",)
+    config["schema"]["core_schema"]["edge_config"]["edges"].append(
+        {
+            "source": "Author",
+            "target": "Author",
+            "relation": "COAUTHOR",
+            "derived": True,
+        }
+    )
+    return config
+
+
+def test_making_the_manifest_plain_clears_the_marks_and_its_inverse_restores_them() -> (
+    None
+):
+    marked = _manifest(_marked_config())
+    op = SetMaintainedOp(maintained=False)
+    plain = apply_evolution(marked, [op], bump_version=False)
+    core = plain.require_schema().core_schema
+    assert not core.vertex_config["Topic"].derived
+    assert not any(edge.derived for _, edge in core.edge_config.items())
+
+    undo, blockers = invert_ops([op], manifest=marked)
+    assert not blockers
+    assert isinstance(undo[0], SetMaintainedOp)
+    assert set(undo[0].marks.vertices) == {"Topic"}
+    assert [e.edge_id for e in undo[0].marks.edges] == [
+        ("Author", "Author", "COAUTHOR")
+    ]
+    restored = apply_evolution(plain, undo, bump_version=False)
+    assert canonical_payload(restored) == canonical_payload(marked)
 
 
 def test_set_maintained_carries_no_declarations_when_turning_off() -> None:
@@ -506,23 +531,6 @@ def test_an_edit_that_keeps_the_declarations_right_applies_and_inverts() -> None
     assert not blockers
     restored = apply_evolution(edited, undo, bump_version=False)
     assert canonical_payload(restored) == canonical_payload(lifted)
-
-
-def test_making_the_manifest_plain_names_a_derived_edge_it_cannot_restore() -> None:
-    config = _lifted_config()
-    config["schema"]["core_schema"]["edge_config"]["edges"].append(
-        {
-            "source": "Author",
-            "target": "Author",
-            "relation": "COAUTHOR",
-            "derived": True,
-        }
-    )
-    with pytest.raises(OpRefusal, match="clear the derived and writer marks") as raised:
-        apply_evolution(
-            _manifest(config), [SetMaintainedOp(maintained=False)], bump_version=False
-        )
-    assert raised.value.subjects == ("('Author', 'Author', 'COAUTHOR')",)
 
 
 # ── link tables: edge roots beside a vertex root ───────────────────────────

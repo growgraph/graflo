@@ -130,6 +130,7 @@
     "SetPropertyDescriptions",
     "SetPropertySemantics",
     "SetResourceAggregates",
+    "SetTypeMarks",
     "SetVertexDescriptions",
     "SetVertexMemberOf",
     "SetVertexSemantics",
@@ -145,6 +146,7 @@
     "EdgeDirection",
     "EdgeIdentitiesEntry",
     "EdgeIndexEntry",
+    "EdgeMarks",
     "EdgePropertyAdditions",
     "EdgePropertyDescriptionTarget",
     "EdgePropertyRemovals",
@@ -167,7 +169,9 @@
     "PropertyTypeSpec",
     "RelationEquivalence",
     "SideRenames",
-    "VertexEquivalence"
+    "TypeMarks",
+    "VertexEquivalence",
+    "VertexMarks"
   ],
   "union": [
     "Connector",

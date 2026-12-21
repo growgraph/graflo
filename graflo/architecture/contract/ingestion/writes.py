@@ -20,6 +20,7 @@ from graflo.architecture.contract.ingestion.steps.models import (
     VertexRouterActorConfig,
 )
 from graflo.architecture.contract.ingestion.steps.scope import (
+    entity_fields,
     names_entity,
     scope_in_level,
 )
@@ -70,6 +71,72 @@ def iter_vertex_steps(
             yield step, pipeline
 
 
+def _by_name(
+    step: VertexStep,
+    level: Sequence[ActorConfig],
+    vertex_config: VertexConfig,
+    vertex: str,
+    from_doc: Mapping[str, str] | None,
+    outputs: frozenset[str] | None,
+) -> set[str]:
+    """The declared properties of *vertex* *step* fills from same-named record fields.
+
+    A transform output of the level fills a property ``from`` does not map; under
+    the ``full`` scope, so does every declared property, or each one
+    ``keep_properties`` names.
+    """
+    declared = set(vertex_config.property_names(vertex))
+    props = set(declared if outputs is None else outputs & declared)
+    if scope_in_level(step, level, vertex_config, vertex) == "full":
+        keep = step.keep_properties
+        props |= declared if keep is None else set(keep) & declared
+    return props - set(from_doc or ())
+
+
+def _looked_up(step: VertexStep, vertex_config: VertexConfig, vertex: str) -> bool:
+    """Whether *step* only looks *vertex* up."""
+    if isinstance(step, VertexActorConfig):
+        return step.lookup_only and step.vertex == vertex
+    if step.lookup_only is True:
+        reach = step.reach(vertex_config.vertex_set)
+        return reach is None or vertex in reach
+    return isinstance(step.lookup_only, list) and vertex in step.lookup_only
+
+
+def reads_by_name(
+    step: VertexStep,
+    level: Sequence[ActorConfig],
+    vertex_config: VertexConfig,
+    vertex: str,
+    transforms: Mapping[str, ProtoTransform],
+) -> frozenset[str]:
+    """The properties of *vertex*, identity included, that *step* (one of *level*)
+    reads from the record's same-named fields rather than through ``from``.
+
+    A step that writes the type reads what it fills by name; a lookup reads the
+    fields it finds the vertex by: its identity, its lookup keys and the
+    properties ``find`` matches on.
+    """
+    targets = dict(_targets(step, vertex_config))
+    if vertex in targets:
+        outputs = _level_outputs(level, transforms)
+        return frozenset(
+            _by_name(step, level, vertex_config, vertex, targets[vertex], outputs)
+        )
+    if not vertex_config.has_vertex(vertex) or not _looked_up(
+        step, vertex_config, vertex
+    ):
+        return frozenset()
+    keys = entity_fields(vertex_config, vertex)
+    if isinstance(step, VertexActorConfig):
+        from_doc = step.from_doc
+        if step.find is not None:
+            keys |= set(vertex_config.match_properties(vertex, step.find))
+    else:
+        from_doc = (step.vertex_from_map or {}).get(vertex, step.from_doc)
+    return frozenset(keys - set(from_doc or ()))
+
+
 def vertex_writes(
     resource: ResourceConfig,
     vertex_config: VertexConfig,
@@ -88,13 +155,8 @@ def vertex_writes(
         outputs = outputs_by_level[id(level)]
         for vertex, from_doc in _targets(step, vertex_config):
             declared = set(vertex_config.property_names(vertex))
-            mapped = set(from_doc or ())
-            props = mapped & declared
-            # A transform output fills a property `from` does not map.
-            props |= (declared if outputs is None else outputs & declared) - mapped
-            if scope_in_level(step, level, vertex_config, vertex) == "full":
-                keep = step.keep_properties
-                props |= declared if keep is None else set(keep) & declared
+            props = set(from_doc or ()) & declared
+            props |= _by_name(step, level, vertex_config, vertex, from_doc, outputs)
             keyed = set(vertex_config.identity_properties(vertex))
             if isinstance(step, VertexActorConfig) and step.find is not None:
                 keyed |= set(vertex_config.match_properties(vertex, step.find))
@@ -129,4 +191,9 @@ def foreign_key_steps(
     return found
 
 
-__all__ = ["foreign_key_steps", "iter_vertex_steps", "vertex_writes"]
+__all__ = [
+    "foreign_key_steps",
+    "iter_vertex_steps",
+    "reads_by_name",
+    "vertex_writes",
+]

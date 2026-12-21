@@ -529,9 +529,6 @@ def test_renames_reach_the_aggregate_declarations() -> None:
             RenameVertexPropertiesOp(renames={"Work": {"title": "name"}}),
             RenameVerticesOp(renames={"Work": "Paper", "Location": "File"}),
         ],
-        # The property rename maps `name` in every step of Work, so the
-        # result no longer loads; this checks only what the renames reach.
-        finish_init=False,
     )
     works = renamed.require_ingestion_model().resources[0].aggregate
     assert works is not None

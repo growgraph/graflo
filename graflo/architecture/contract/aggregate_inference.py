@@ -253,6 +253,19 @@ def infer_aggregates(
     return AggregateInference(blocks=blocks, member_of=member_of, problems=problems)
 
 
+def compared_parts(block: ResourceAggregate) -> dict[str, object]:
+    """The parts of *block* the ingestion model fixes, order aside (U3).
+
+    Property groups, edge roots and member edges; ``deleted``, ``version`` and
+    ``owner_property`` are the author's.
+    """
+    return {
+        "property groups": {r.type: sorted(r.properties) for r in block.vertex_roots},
+        "edge roots": sorted(str(r.edge_id) for r in block.edge_roots),
+        "member edges": sorted(str(e.edge_id) for e in block.edges),
+    }
+
+
 def member_mark_drift(
     vertex_config: VertexConfig, inferred: Mapping[str, MemberOf]
 ) -> dict[str, tuple[MemberOf | None, MemberOf | None]]:
@@ -296,6 +309,7 @@ def declared_choices(
 __all__ = [
     "MINTED",
     "AggregateInference",
+    "compared_parts",
     "declared_choices",
     "infer_aggregates",
     "member_mark_drift",

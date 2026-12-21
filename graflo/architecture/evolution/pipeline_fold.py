@@ -91,6 +91,11 @@ class Scope:
         self.declared = declared
 
     @property
+    def level(self) -> Sequence[ActorConfig]:
+        """The steps of the level, as the fold found them."""
+        return self._level
+
+    @property
     def vertices(self) -> frozenset[str]:
         """The classes produced at this level or an enclosing one."""
         if self._vertices is None:

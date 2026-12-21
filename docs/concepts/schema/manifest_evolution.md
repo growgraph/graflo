@@ -146,10 +146,20 @@ them, so `set_maintained` switches between the two carrying every declaration.
 `graflo lift --aspect aggregate` writes it. Each op refuses a result that does
 not load.
 
+After any other op on a maintained manifest, what each block places (its
+property groups, member edges and edge roots) and the member marks of `hash`
+and `blank` types are read again from what the resources write. The author's
+choices stay: `deleted`, `version`, `owner_property`, the edge roots beside a
+vertex root, the member marks of other types, and the `derived` and `writer`
+marks. So `replace_resources` moves a property from one resource to another,
+and an op that leaves one property or edge with two writers is refused.
+`diff_manifests` emits the ops below for what that leaves different.
+
 | Op | What it does | Undo |
 |---|---|---|
-| `set_maintained` | With `maintained: true`, sets the `aggregate` block of every resource (`aggregates`) and the member marks (`member_of`); with `false`, removes them. Refuses to make plain a manifest with `derived` or `writer` marks. | yes |
-| `set_vertex_member_of` | On a maintained manifest, declares, replaces or clears the root a vertex type is a member of; `null` clears. | yes |
+| `set_maintained` | With `maintained: true`, sets the `aggregate` block of every resource (`aggregates`), the member marks (`member_of`) and the `derived` and `writer` marks (`marks`); with `false`, removes them. | yes |
+| `set_type_marks` | On a maintained manifest, sets the `derived` and `writer` marks of the named vertex types (`vertices`) and the `derived` mark of the named edge types (`edges`), whole. | yes |
+| `set_vertex_member_of` | On a maintained manifest, declares, replaces or clears the root a vertex type is a member of; `null` clears. Refuses a `hash` or `blank` type, whose mark is read from the resources. | yes |
 | `set_resource_aggregates` | On a maintained manifest, replaces the `aggregate` block of resources. | yes |
 
 ### Grounding and descriptions
@@ -333,14 +343,18 @@ removal already does.
 The ops come in phases, and each phase is derived from the manifest that the
 phases before it produce, so every op meets the state it runs on:
 
-1. renames;
+1. renames, then `set_maintained` when the target is plain and the base is not;
 2. withdrawals and removals: resources, inverse declarations and flags, edge
    parents and lookup keys the target drops, then edges;
 3. changes and additions: vertex types, edge properties, edges, vertex
    properties and keys, property removals, groundings, inverse declarations;
-4. resources: appended transforms, added and replaced resources;
+4. resources: appended transforms, added and replaced resources; an edit to
+   the `aggregate` block alone is left to phase 6;
 5. vertex type removals;
-6. indexes (or the whole database profile) and the bindings, as the cascades
+6. aggregate declarations: `set_type_marks`, `set_vertex_member_of` and
+   `set_resource_aggregates` for what the ops above left different, or one
+   `set_maintained` when the target is maintained and the base is not;
+7. indexes (or the whole database profile) and the bindings, as the cascades
    above left them.
 
 Edges are removed before edges are added, and edge property changes come before

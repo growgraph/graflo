@@ -238,6 +238,12 @@
       "target_match": null,
       "target_role": null
     },
+    "EdgeMarks": {
+      "derived": false,
+      "relation": null,
+      "source": "required",
+      "target": "required"
+    },
     "EdgePattern": {
       "relation": null,
       "source": "required",
@@ -796,6 +802,7 @@
     "SetMaintained": {
       "aggregates": {},
       "maintained": "required",
+      "marks": {},
       "member_of": {},
       "op": "set_maintained"
     },
@@ -815,6 +822,11 @@
     "SetResourceAggregates": {
       "aggregates": "required",
       "op": "set_resource_aggregates"
+    },
+    "SetTypeMarks": {
+      "edges": [],
+      "op": "set_type_marks",
+      "vertices": {}
     },
     "SetVertexDescriptions": {
       "descriptions": "required",
@@ -921,6 +933,10 @@
       "type": "transform",
       "when": null
     },
+    "TypeMarks": {
+      "edges": [],
+      "vertices": {}
+    },
     "Vertex": {
       "assigned": false,
       "blank": false,
@@ -956,6 +972,10 @@
       "properties": [],
       "retire": "demote",
       "right": "required"
+    },
+    "VertexMarks": {
+      "derived": false,
+      "writer": null
     },
     "VertexRouterStep": {
       "extraction_scope": null,

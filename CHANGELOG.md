@@ -28,6 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `merge_manifests` merges two maintained manifests into a maintained one, carrying member, derived
   and writer marks; it refuses a plain side beside a maintained one, disagreeing marks, and an
   element written by a resource on each side.
+- On a maintained manifest every evolution op keeps the aggregate declarations in step with what the
+  resources write, keeping the author's choices, and refuses an element with two writers.
+- Evolution op `set_type_marks`; `set_maintained` carries the `derived` and `writer` marks (`marks`).
+- `diff_manifests` emits `set_maintained`, `set_type_marks`, `set_vertex_member_of` and
+  `set_resource_aggregates`, and no longer replaces a resource whose aggregate block alone changed.
 - A maintained manifest reads `aggregate.deleted` after the resource's top-level transforms and casts
   a tombstone through its roots' steps alone, so a payload with only the identity is enough.
 - `AbstractDataSource.bounded` and `bound_to_present()`: a maintained run reads a Kafka topic to the
@@ -79,6 +84,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Graph tables: a store keeps one DuckDB database for its reads, and a run one for its folds and
   table writes, so a small commit or an ingest into an open run no longer opens several databases.
+- `rename_vertex_properties` adds the old name to `from` only in steps that read the property by
+  name, so a step that read it only through `from` no longer starts writing it.
+- `rename_edge_properties` renames an aggregate block's `owner_property` with the edge property.
 
 ## [2.1.0] - 2026-12-16
 

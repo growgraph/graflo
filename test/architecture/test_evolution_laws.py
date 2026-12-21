@@ -43,9 +43,11 @@ from hypothesis.stateful import (
     rule,
 )
 
+from graflo.architecture.contract.aggregate_inference import declared_choices
 from graflo.architecture.contract.bindings import FileConnector
 from graflo.architecture.contract.ingestion.steps.models import DescendActorConfig
 from graflo.architecture.contract.ingestion.steps.ref import iter_edge_steps
+from graflo.architecture.contract.ingestion.writes import vertex_writes
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import footprint
 from graflo.architecture.evolution.apply import apply_evolution
@@ -102,6 +104,7 @@ from graflo.architecture.evolution.merge3 import (
 from graflo.architecture.evolution.ops import (
     ManifestOp,
     MergeManifestsOp,
+    RenameVertexPropertiesOp,
     SetMaintainedOp,
 )
 from graflo.architecture.evolution.slot_projection import (
@@ -229,6 +232,7 @@ KINDS = [
     "sanitize",
     # aggregates
     "set_maintained",
+    "set_type_marks",
     "set_vertex_member_of",
     "set_resource_aggregates",
     # whole structure
@@ -477,7 +481,8 @@ Need = Literal["native", "emission", "maintained"]
 NEEDS: dict[str, Need] = {
     "set_native_inverses": "native",
     "set_inverse_emission": "emission",
-    # Both edit a maintained manifest and refuse on a plain one.
+    # They edit a maintained manifest and refuse on a plain one.
+    "set_type_marks": "maintained",
     "set_vertex_member_of": "maintained",
     "set_resource_aggregates": "maintained",
 }
@@ -800,6 +805,15 @@ def _element_payloads(manifest: GraphManifest) -> Payloads:
     out["set_vertex_member_of"] = vertex.map(
         lambda v: {"op": "set_vertex_member_of", "member_of": {v: None}}
     )
+    vertex_marks = st.tuples(vertex, st.booleans(), st.booleans()).map(
+        lambda t: {
+            "op": "set_type_marks",
+            "vertices": {
+                t[0]: {"derived": t[1], "writer": "container" if t[2] else None}
+            },
+        }
+    )
+    out["set_type_marks"] = vertex_marks
     out["add_edges"] = st.tuples(vertex, vertex, st.sampled_from(RELATION_POOL)).map(
         lambda t: {
             "op": "add_edges",
@@ -824,6 +838,15 @@ def _element_payloads(manifest: GraphManifest) -> Payloads:
                 t[0][1]: {"type": t[0][0], "via": _selector(t[0])} if t[1] else None
             },
         }
+    )
+    out["set_type_marks"] = st.one_of(
+        vertex_marks,
+        st.tuples(edge, st.booleans()).map(
+            lambda t: {
+                "op": "set_type_marks",
+                "edges": [{**_selector(t[0]), "derived": t[1]}],
+            }
+        ),
     )
     out["remove_edges:relation"] = relation.map(
         lambda r: {"op": "remove_edges", "relations": [r]}
@@ -1822,7 +1845,16 @@ def _rewritten(before: GraphManifest, after: GraphManifest) -> set[Any]:
         ingestion = manifest.ingestion_model
         if ingestion is None:
             return {}
-        return {r.name: r.to_dict(skip_defaults=False) for r in ingestion.resources}
+        out: dict[str, Any] = {}
+        for r in ingestion.resources:
+            payload = r.to_dict(skip_defaults=False)
+            # What a block places is read from the ingestion model after every
+            # op, outside every footprint; only its choices are the author's.
+            if r.aggregate is not None:
+                choices = declared_choices([r])[r.name]
+                payload["aggregate"] = choices.to_dict(skip_defaults=False)
+            out[r.name] = payload
+        return out
 
     def bindings(manifest: GraphManifest) -> Any:
         block = manifest.bindings
@@ -2051,6 +2083,68 @@ def test_what_an_op_rewrites_in_ingestion_is_in_its_writes(kind, data) -> None:
     manifest, op = data.draw(manifest_and_op(kind))
     assume(manifest.ingestion_model is not None)
     _cascade_is_written(manifest, op)
+
+
+def _writers(manifest: GraphManifest, renames: dict[str, dict[str, str]]) -> set:
+    """``(resource, vertex, property)`` for each property a resource writes, renamed."""
+    model = manifest.ingestion_model
+    if model is None:
+        return set()
+    vertex_config = manifest.require_schema().core_schema.vertex_config
+    transforms = {t.name: t for t in model.transforms if t.name}
+    return {
+        (resource.name, vertex, renames.get(vertex, {}).get(prop, prop))
+        for resource in model.resources
+        for vertex, props in vertex_writes(resource, vertex_config, transforms).items()
+        for prop in props
+    }
+
+
+#: Each way a step can read a property: by name as the level's subject, only
+#: through ``from`` (a later step naming the key), by name though ``from``
+#: names the key (stated ``full``), through ``keep_properties`` left out, and
+#: as a lookup that writes nothing.
+_RENAME_READERS = {
+    "subject": [{"vertex": "company"}],
+    "through-from": [
+        {"vertex": "person"},
+        {"vertex": "company", "from": {"id": "cid"}},
+    ],
+    "stated-full": [
+        {"vertex": "person"},
+        {"vertex": "company", "from": {"id": "cid"}, "extraction_scope": "full"},
+    ],
+    "kept-out": [{"vertex": "company", "keep_properties": ["id"]}],
+    "lookup": [
+        {"vertex": "person"},
+        {"vertex": "company", "from": {"id": "cid"}, "lookup_only": True},
+    ],
+    "router": [
+        {"vertex": "person"},
+        {
+            "vertex_router": {
+                "type_field": "kind",
+                "vertex_types": ["company"],
+                "from": {"id": "cid"},
+            }
+        },
+    ],
+}
+
+
+@pytest.mark.parametrize("pipeline", _RENAME_READERS.values(), ids=_RENAME_READERS)
+def test_a_property_rename_keeps_who_writes_each_property(pipeline) -> None:
+    """A step that read the old property only through ``from`` gains no field."""
+    manifest = GraphManifest.from_config(
+        _doc(
+            _ingesting(("intake", pipeline)),
+            vertices=[_type("person"), _type("company", "name")],
+        )
+    )
+    op = RenameVertexPropertiesOp(renames={"company": {"name": "label"}})
+    after = _apply(manifest, [op])
+    assert after is not None
+    assert _writers(after, {}) == _writers(manifest, op.renames)
 
 
 # ── inversion ───────────────────────────────────────────────────────────────

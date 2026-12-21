@@ -376,7 +376,10 @@ def _drift_errors(
     and its member edges, and the member mark of each minted type. The rest of
     a block is the author's.
     """
-    from graflo.architecture.contract.aggregate_inference import member_mark_drift
+    from graflo.architecture.contract.aggregate_inference import (
+        compared_parts,
+        member_mark_drift,
+    )
 
     errors = list(inferred.problems)
     for resource in resources:
@@ -385,23 +388,9 @@ def _drift_errors(
         if block is None or implied is None:
             continue
         name = resource.name
-        for label, have, want in (
-            (
-                "property groups",
-                {r.type: sorted(r.properties) for r in block.vertex_roots},
-                {r.type: sorted(r.properties) for r in implied.vertex_roots},
-            ),
-            (
-                "edge roots",
-                sorted(str(r.edge_id) for r in block.edge_roots),
-                sorted(str(r.edge_id) for r in implied.edge_roots),
-            ),
-            (
-                "member edges",
-                sorted(str(e.edge_id) for e in block.edges),
-                sorted(str(e.edge_id) for e in implied.edges),
-            ),
-        ):
+        wanted = compared_parts(implied)
+        for label, have in compared_parts(block).items():
+            want = wanted[label]
             if have != want:
                 errors.append(
                     f"{name}: declares {label} {have}, but its ingestion model "
