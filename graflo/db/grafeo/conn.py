@@ -71,14 +71,6 @@ from graflo.db.cypher.scan import (
     relation_types_query,
     relationships_page_query,
 )
-from graflo.db.cypher.sync import (
-    changed_owners,
-    delete_statements,
-    ensure_nodes_query,
-    hash_rows,
-    owner_statements,
-    stored_hashes_query,
-)
 from graflo.db.cypher.targets import relationship_targets
 from graflo.db.cypher.traversal import cypher_graph_neighbors
 from graflo.db.cypher.union import union_upsert_query, union_upsert_rows
@@ -88,12 +80,6 @@ from graflo.db.graph_introspection import (
     strip_internal_properties,
 )
 from graflo.db.property_type_support import assert_schema_supported
-from graflo.db.sync import (
-    SyncDeleteChunk,
-    SyncEdgeType,
-    SyncOwnerChunk,
-    SyncWritten,
-)
 from graflo.filter.onto import (
     BoundParams,
     FilterExpression,
@@ -169,7 +155,6 @@ class GrafeoConnection(Connection):
     supports_union_replace = True
     supports_membership_read = True
     supports_bulk_load = True
-    supports_sync = True
     # Only GQL queries take a time limit; reads here are Cypher, so a
     # ``timeout_s`` on a read is accepted and ignored.
     supports_query_timeout = False
@@ -488,51 +473,6 @@ class GrafeoConnection(Connection):
         """Build the remaining indexes; count what the graph holds."""
         self.define_indexes(schema)
         return bulk_counts(lambda query: self._rows(query))
-
-    # -- record sync -------------------------------------------------------------
-
-    def sync_begin(self, schema: Schema, edge_types: list[SyncEdgeType]) -> BulkPlan:
-        """Index every vertex identity.
-
-        An edge's owner property is not indexed: Grafeo indexes no
-        relationship property.
-        """
-        assert_schema_supported(self.flavor, schema)
-        self.bulk_prepare_edges(schema)
-        return BulkPlan()
-
-    def sync_ensure_vertices(self, schema: Schema, chunk: BulkVertexChunk) -> None:
-        """``MERGE`` each vertex on its key; only a created one takes the row."""
-        self._write(ensure_nodes_query(chunk.class_name, chunk.match_keys), chunk.rows)
-
-    def sync_write_owners(self, schema: Schema, chunk: SyncOwnerChunk) -> SyncWritten:
-        """Rewrite the changed owners in one transaction."""
-        read = stored_hashes_query(chunk.class_name, chunk.match_keys, chunk.hash_field)
-        stored = {
-            row["i"]: row["h"] for row in self._rows(read, {"rows": hash_rows(chunk)})
-        }
-        changed = changed_owners(chunk, stored)
-        self._run_in_transaction(owner_statements(chunk, changed))
-        return SyncWritten(
-            written=len(changed), skipped=len(chunk.owners) - len(changed)
-        )
-
-    def sync_delete_owners(self, schema: Schema, chunk: SyncDeleteChunk) -> None:
-        """Delete the owners and what they own in one transaction."""
-        self._run_in_transaction(delete_statements(chunk))
-
-    def _run_in_transaction(self, statements: list[tuple[str, dict[str, Any]]]) -> None:
-        if not statements:
-            return
-        with self._store.lock:
-            tx = self._graph().begin_transaction()
-            try:
-                for query, params in statements:
-                    tx.execute_cypher(query, _to_grafeo(params))
-            except BaseException:
-                tx.rollback()
-                raise
-            tx.commit()
 
     # -- writes ------------------------------------------------------------------
 

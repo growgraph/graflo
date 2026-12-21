@@ -39,7 +39,6 @@ CAPABILITY_METHODS = {
         "bulk_write_edges",
         "bulk_finish",
     ),
-    "supports_sync": ("sync_begin", "sync_ensure_vertices", "sync_write_owners"),
     "supports_instance_delete": ("delete_vertices", "delete_edges"),
     "supports_edge_target_read": ("fetch_edge_targets",),
     "supports_scoped_delete": ("delete_scoped_vertices", "delete_scoped_edges"),

@@ -55,9 +55,9 @@ def plan_aggregate(
             a block already holds is kept.
 
     Raises:
-        LiftError: no schema, a resource with a ``sync`` block, a choice for
-            no resource, a ``merge: union`` property, or an element the lift
-            cannot place; and any refusal of the lifted manifest at load.
+        LiftError: no schema, a choice for no resource, a ``merge: union``
+            property, or an element the lift cannot place; and any refusal of
+            the lifted manifest at load.
     """
     from ...apply import apply_evolution
 
@@ -66,11 +66,6 @@ def plan_aggregate(
         raise LiftError("cannot lift a manifest with no schema block")
     model = manifest.ingestion_model
     resources = list(model.resources) if model is not None else []
-    if synced := [r.name for r in resources if r.sync is not None]:
-        raise LiftError(
-            f"resources {synced} declare a sync block; the aggregate block "
-            "replaces it, so remove it before the lift"
-        )
     unknown = sorted(set(choices or ()) - {r.name for r in resources})
     if unknown:
         raise LiftError(f"the spec's aggregate section names no resource: {unknown}")

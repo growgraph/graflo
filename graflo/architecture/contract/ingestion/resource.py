@@ -27,7 +27,6 @@ from graflo.architecture.contract.ingestion.steps.models import (
     dump_step_normal,
 )
 from graflo.architecture.contract.ingestion.steps.parse import as_actor_step
-from graflo.architecture.contract.ingestion.sync import ResourceSync
 from graflo.architecture.graph_types.enums import EncodingType
 from graflo.architecture.graph_types.identifiers import EdgeId
 from graflo.architecture.graph_types.index_config import Weight
@@ -450,13 +449,6 @@ class ResourceConfig(ConfigBaseModel):
         description=(
             "If True, a failing transform step sets its declared output fields to None, "
             "records the error, and continues the pipeline."
-        ),
-    )
-    sync: ResourceSync | None = PydanticField(
-        default=None,
-        description=(
-            "Record sync ownership: the vertex type and the edges this resource's "
-            "records replace when re-ingested in sync mode."
         ),
     )
     aggregate: ResourceAggregate | None = PydanticField(

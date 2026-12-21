@@ -1342,10 +1342,6 @@
                     "range": "boolean"
                 },
                 {
-                    "label": "propertySetBy",
-                    "range": "string"
-                },
-                {
                     "label": "propertyStrict",
                     "range": "boolean"
                 }
@@ -1720,5 +1716,5 @@
         }
     ],
     "universalRoot": "https://ontology.growgraph.dev/graflo/GrafloArtifact",
-    "version": "2.1.0"
+    "version": "3.0.0"
 }

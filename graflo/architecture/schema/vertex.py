@@ -63,8 +63,6 @@ PropertiesInputType = list[str] | list["Property"] | list[dict[str, Any]]
 VertexName: TypeAlias = str
 IdentityMode: TypeAlias = Literal["natural", "hash", "blank", "assigned"]
 PropertyMerge: TypeAlias = Literal["replace", "union"]
-#: Who writes a reserved property: the caller's stamp, or record sync.
-PropertySetBy: TypeAlias = Literal["stamp", "sync"]
 PartsOrder: TypeAlias = Literal["general_first", "specific_first", "unordered"]
 DerivedForm: TypeAlias = Literal["normal", "keys"]
 
@@ -356,15 +354,6 @@ class Property(ConfigBaseModel):
             "query that names it in a projection, filter or aggregate is refused."
         ),
     )
-    set_by: PropertySetBy = PydanticField(
-        default="stamp",
-        exclude_if=lambda value: value == "stamp",
-        description=(
-            "Who writes a reserved property: ``stamp``, the writer from the caller's "
-            "stamp; or ``sync``, the bulk and sync writers from the record's sync "
-            "hash, which an upsert sets to null."
-        ),
-    )
     merge: PropertyMerge = PydanticField(
         default="replace",
         exclude_if=lambda value: value == "replace",
@@ -438,11 +427,6 @@ class Property(ConfigBaseModel):
             raise ValueError(
                 f"Property '{self.name}': merge 'union' needs type LIST, got "
                 f"{type_val or 'untyped'}"
-            )
-        if self.set_by == "sync" and (not self.reserved or self.merge == "union"):
-            raise ValueError(
-                f"Property '{self.name}': set_by 'sync' needs a reserved property that "
-                "merges by replace"
             )
         if self.derived is not None:
             self._check_derived(self.derived, type_val, item_val)
@@ -747,7 +731,6 @@ _UNION_MEMBERS = frozenset(
         "item_type",
         "reserved",
         "merge",
-        "set_by",
         "match",
         "derived",
         "description",
@@ -793,13 +776,12 @@ def merge_properties(
     else:
         base, other = a, b
 
-    if (a.reserved, a.merge, a.set_by) != (b.reserved, b.merge, b.set_by):
+    if (a.reserved, a.merge) != (b.reserved, b.merge):
         # A writer-only field must not turn into a readable one by a merge.
         raise PropertyMergeConflict(
             owner,
-            f"property {a.name!r}: reserved={a.reserved}, merge={a.merge!r}, "
-            f"set_by={a.set_by!r} vs reserved={b.reserved}, merge={b.merge!r}, "
-            f"set_by={b.set_by!r}",
+            f"property {a.name!r}: reserved={a.reserved}, merge={a.merge!r} vs "
+            f"reserved={b.reserved}, merge={b.merge!r}",
             "Declare the property the same way on both sides before merging.",
             field=a.name,
         )

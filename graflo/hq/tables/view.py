@@ -118,10 +118,6 @@ def touched_keys(staging_dir: Path) -> tuple[TouchedKeys, Tombstones]:
                 continue
             touched.vertices.setdefault(source, set()).add(row["skey"])
             touched.vertices.setdefault(target, set()).add(row["tkey"])
-            if run.owner is not None and row.get("okey") is not None:
-                # Owned through a child, the edge's owner key is the child's.
-                owner = run.child or run.owner
-                touched.vertices.setdefault(owner, set()).add(row["okey"])
     return touched, deleted
 
 

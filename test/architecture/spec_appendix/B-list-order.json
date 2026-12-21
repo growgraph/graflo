@@ -54,8 +54,6 @@
     "Resource.pipeline": "preserved",
     "ResourceAggregate.defines": "sorted",
     "ResourceAggregate.edges": "sorted",
-    "ResourceSync.edges": "sorted",
-    "ResourceSync.vertices": "sorted",
     "SecondaryIdentity.properties": "preserved",
     "Semantics.broader": "sorted",
     "Semantics.close_match": "sorted",

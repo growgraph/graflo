@@ -8,8 +8,8 @@ vocabulary builds it (``SourceRecord``, ``Agent``) or names it after a type it
 specialises (``<Type>State``, ``<Type>Observation``). The IRI alone is not
 enough: a domain type or relation may be grounded in a PROV term too.
 
-Only aspects that add types and relations have members. ``access`` and ``sync``
-add reserved properties, which a caller reads from the fields themselves.
+Only aspects that add types and relations have members. ``access`` adds a
+reserved property, which a caller reads from the fields themselves.
 """
 
 from __future__ import annotations

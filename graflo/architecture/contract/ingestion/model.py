@@ -28,7 +28,6 @@ from .steps.models import (
     VertexActorConfig,
     VertexRouterActorConfig,
 )
-from .sync import sync_errors
 from .transform import ProtoTransform
 from .weights import declare_weight_properties
 
@@ -141,7 +140,7 @@ class IngestionModel(ConfigBaseModel):
             The vertex types each resource can produce, by resource name.
 
         Raises:
-            ValueError: The first resource, transform or sync ownership refused.
+            ValueError: The first resource or transform refused.
         """
         transforms = self._checked_transform_map()
         self._checked_resource_map()
@@ -203,7 +202,7 @@ class IngestionModel(ConfigBaseModel):
         target_db_flavor: DBType | None,
         mint_assigned: bool,
     ) -> dict[str, ResourceRuntime]:
-        """One runtime per resource, then the sync ownership check across them."""
+        """One runtime per resource."""
         # Deferred: the single seam where the declarative model builds runtime state.
         from graflo.architecture.pipeline.runtime.resource import ResourceRuntime
 
@@ -219,14 +218,6 @@ class IngestionModel(ConfigBaseModel):
                 target_db_flavor=target_db_flavor,
                 mint_assigned=mint_assigned,
             )
-        if any(config.sync is not None for config in self.resources):
-            errors = sync_errors(
-                self.resources,
-                {name: rt.collect_vertex_names() for name, rt in runtimes.items()},
-                core_schema,
-            )
-            if errors:
-                raise ValueError("sync ownership: " + "; ".join(errors))
         return runtimes
 
     @property

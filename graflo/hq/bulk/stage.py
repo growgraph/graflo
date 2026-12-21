@@ -9,7 +9,6 @@ lands as one file per type it holds. Every row carries:
   one batch casts to, one per stamp);
 - ``key``: the typed identity (:func:`~graflo.hq.bulk.encode.typed_key`); for
   an edge, its endpoints' keys and the values of its identity properties;
-- for an edge a ``sync`` block owns, ``okey``: the key of its owner vertex;
 - the documents, logical names, values encoded losslessly.
 
 A row whose identity is incomplete cannot be folded or written and goes to the
@@ -33,7 +32,6 @@ from uuid import uuid4
 
 from pydantic import BaseModel
 
-from graflo.architecture.contract.ingestion.sync import OwnedEdge
 from graflo.architecture.graph_types import EdgeId, GraphContainer
 from graflo.architecture.graph_types.merge import union_members
 from graflo.architecture.schema import Schema
@@ -74,15 +72,6 @@ class RunType(BaseModel):
     name: str | None = None
     edge_id: tuple[str, str, str | None] | None = None
     union: list[str] = []
-    owner: str | None = None
-    """For an owned edge: the vertex type that owns it."""
-    owner_side: str | None = None
-    """For an owned edge: where its owner key is read (``source``, ``target``, ``field``)."""
-    child: str | None = None
-    """For an edge owned through a child: the child type whose key ``okey`` holds."""
-    via: str | None = None
-    """For the edge a child is owned through: the child endpoint, whose key the
-    folded rows carry as ``ckey``."""
 
     @property
     def label(self) -> str:
@@ -132,13 +121,10 @@ class Stager:
         schema: Schema,
         ctx: WriteContext,
         staging_dir: Path,
-        owners: Mapping[EdgeId, OwnedEdge] | None = None,
         *,
         version: bool = False,
     ) -> None:
-        """*owners*: how each owned edge is owned, by declared edge id.
-
-        *version*: stage the rows of a graph-tables version: every typed property
+        """*version*: stage the rows of a graph-tables version: every typed property
         in the form its column stores
         (:func:`~graflo.architecture.tables.types.stored_value`) before keying,
         rejecting a row whose value does not fit, and each edge keyed as its
@@ -147,7 +133,6 @@ class Stager:
         self.schema = schema
         self.ctx = ctx
         self.root = Path(staging_dir)
-        self.owners = dict(owners or {})
         self.version = version
         self._known: set[str] = set()
 
@@ -157,9 +142,6 @@ class Stager:
             "schema": self.schema.to_dict(skip_defaults=False),
             "flavor": self.ctx.flavor.value,
             "staging_dir": str(self.root),
-            "owners": [
-                [list(edge_id), list(owned)] for edge_id, owned in self.owners.items()
-            ],
             "version": self.version,
         }
 
@@ -174,7 +156,6 @@ class Stager:
             schema,
             WriteContext.for_flavor(schema, DBType(spec["flavor"])),
             Path(spec["staging_dir"]),
-            {tuple(edge_id): OwnedEdge(*owned) for edge_id, owned in spec["owners"]},
             version=spec["version"],
         )
 
@@ -286,7 +267,6 @@ class Stager:
             else list(ec.relationship_merge_property_names(edge))
         )
         run = self.edge_run(edge, edge_id)
-        owned = self.owners.get(edge.edge_id)
         typed = self._typed(edge.properties)
         typed_source = self._typed_identity(edge.source)
         typed_target = self._typed_identity(edge.target)
@@ -325,22 +305,8 @@ class Stager:
                     )
                 )
                 continue
-            okey: str | None = None
-            if owned is not None:
-                try:
-                    okey = _owner_key(owned, skey, tkey, props)
-                except IdentityKeyError as exc:
-                    rejects.append(
-                        _reject(
-                            row_seq,
-                            f"owner {owned.owner_property!r}: {exc}",
-                            {"source": source, "target": target, "doc": props},
-                        )
-                    )
-                    continue
             if unordered and tkey < skey:
-                # The rule of canonical_endpoint_order, on the coerced keys;
-                # the owner, read above, is the end that listed the edge.
+                # The rule of canonical_endpoint_order, on the coerced keys.
                 source, target, skey, tkey = target, source, tkey, skey
             key = edge_key(skey, tkey, (props.get(f) for f in key_properties))
             if deleted:
@@ -361,7 +327,6 @@ class Stager:
                 "key": key,
                 "skey": skey,
                 "tkey": tkey,
-                "okey": okey,
                 "source": encode(source),
                 "target": encode(target),
                 "doc": encode(props),
@@ -537,28 +502,12 @@ class Stager:
 
     def edge_run(self, edge: Edge, edge_id: EdgeId) -> RunType:
         """The run that holds the concrete edge *edge_id*, which *edge* declares."""
-        owned = self.owners.get(edge.edge_id)
         source_type, target_type, relation = edge_id
         return RunType(
             kind="edge",
             edge_id=(source_type, target_type, relation),
             union=edge_union_properties(edge),
-            owner=owned.owner if owned else None,
-            owner_side=owned.side if owned else None,
-            child=owned.child if owned else None,
-            via=owned.via if owned else None,
         )
-
-    def owner_key(
-        self, edge: Edge, skey: str, tkey: str, props: Mapping[str, Any]
-    ) -> str | None:
-        """The key of the vertex that owns an edge of *edge*, if a sync block owns it.
-
-        Raises:
-            IdentityKeyError: The owner field holds no key.
-        """
-        owned = self.owners.get(edge.edge_id)
-        return None if owned is None else _owner_key(owned, skey, tkey, props)
 
     def write_run(self, run: RunType, name: str, rows: Iterable[bytes]) -> int:
         """Write staged *rows* of *run* to the file *name* of its slot; return the count."""
@@ -640,16 +589,6 @@ def key_values(key: str) -> list[Any]:
             value = dt.time.fromisoformat(value)
         out.append(value)
     return out
-
-
-def _owner_key(owned: OwnedEdge, skey: str, tkey: str, props: Mapping[str, Any]) -> str:
-    """The key of the vertex that owns an edge, as its own key is written."""
-    if owned.side == "source":
-        return skey
-    if owned.side == "target":
-        return tkey
-    assert owned.owner_property is not None
-    return typed_key([props.get(owned.owner_property)])
 
 
 def _coerce(

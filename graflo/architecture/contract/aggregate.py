@@ -54,12 +54,6 @@ def aggregate_errors(
     if not maintained:
         return _plain_errors(core_schema, resources)
     errors = [
-        f"{r.name}: a maintained manifest records what a resource writes in its "
-        "aggregate block, not a sync block"
-        for r in resources
-        if r.sync is not None
-    ]
-    errors += [
         f"{r.name}: a maintained manifest needs an aggregate block on every resource"
         for r in resources
         if r.aggregate is None

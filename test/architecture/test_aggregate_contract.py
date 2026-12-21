@@ -187,10 +187,6 @@ def _drop_block(config: dict[str, Any]) -> None:
     del _resource(config, "metrics")["aggregate"]
 
 
-def _add_sync(config: dict[str, Any]) -> None:
-    _resource(config, "metrics")["sync"] = {"owns": "Work"}
-
-
 @pytest.mark.parametrize(
     ("edit", "expected"),
     [
@@ -208,12 +204,6 @@ def _add_sync(config: dict[str, Any]) -> None:
             _drop_block,
             "metrics: a maintained manifest needs an aggregate block",
             id="maintained-without-block",
-        ),
-        pytest.param(
-            _add_sync,
-            "metrics: a maintained manifest records what a resource writes in its "
-            "aggregate block, not a sync block",
-            id="maintained-with-sync",
         ),
     ],
 )

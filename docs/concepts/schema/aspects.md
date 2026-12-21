@@ -11,18 +11,17 @@ do not copy it into your schema; you **lift** your manifest with it, and the
 lift writes the change as [ops](manifest_evolution.md) you review before
 anything is applied.
 
-Five aspects ship with GraFlo:
+Four aspects ship with GraFlo:
 
 | Aspect | Adds | Answers | Standard | Needs a spec |
 |---|---|---|---|---|
 | `provenance` | `SourceRecord`, `Agent`, `Activity`, `wasDerivedFrom`, `wasAttributedTo`, `wasGeneratedBy` | where a fact was read from, who produced that record, and in which run | PROV-O | no |
 | `state` | `<Type>State`, `<Type>Observation`, `specializationOf`, `hasFeatureOfInterest` | how a fact changed over time, and what was measured in which unit | PROV-O, SOSA, QUDT | yes |
 | `access` | a reserved `access_zones` label on every type and edge | which readers may see each element | — | yes |
-| `sync` | a reserved `sync_hash` on the types a resource's `sync` block owns | whether a record changed since it was last written | — | no |
 | `aggregate` | an `aggregate` block on every resource, member marks, `maintained: true` | which resource writes each type, property and edge, and what a record replaces | — | no |
 
-They are independent. `provenance` and `state` are lifted by default; `access`,
-`sync` and `aggregate` only when you name them.
+They are independent. `provenance` and `state` are lifted by default; `access`
+and `aggregate` only when you name them.
 
 ## Lifting a manifest
 
@@ -360,19 +359,6 @@ backends apply a guard and write a `union` label is in the
 names the field as stored, so do not rename `access_zones` in `db_profile`. A
 reserved property cannot be part of an identity.
 
-## The sync aspect
-
-The lift adds `sync_hash: STRING` to each vertex type a resource's `sync` block
-owns (`owns:`). The field is reserved and `set_by: sync`: no document and no
-stamp sets it. A bulk load and a sync run write a digest of what the owner
-record wrote, its vertex properties and its owned edges, and a sync run skips a
-record whose digest is unchanged. An upsert writes null, so the next sync
-rewrites that record.
-
-```bash
-graflo lift manifest.yaml --aspect sync -o lifted.yaml
-```
-
 ## The aggregate aspect
 
 The lift reads what each resource writes and records it in the resource's
@@ -520,8 +506,8 @@ for edge in members.edges:
 
 A relation counts only with the exact shape the aspect builds: its name, its
 two ends and its grounding IRI. A domain type or relation grounded in a PROV
-term is not an aspect's. `access` and `sync` add reserved properties, not types or
-relations, so they have no members here.
+term is not an aspect's. `access` adds a reserved property, not types or
+relations, so it has no members here.
 
 ## When a lift refuses
 
@@ -538,8 +524,7 @@ when:
   property is part of the key;
 - a type relies on the identity fallback and the spec gives it no `identity`;
 - `access_for` or `access_edges` names a type or relation the manifest lacks;
-- for `aggregate`: a resource has a `sync` block, the spec names a resource the
-  manifest lacks, two resources write one property or edge, a `hash` or `blank`
+- for `aggregate`: the spec names a resource the manifest lacks, two resources write one property or edge, a `hash` or `blank`
   type is joined to no root, or the lifted manifest does not load (an edge
   whose relation a step reads from the data, for one).
 

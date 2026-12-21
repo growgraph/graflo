@@ -15,8 +15,6 @@ Five ship today:
   planner can see structure but not meaning.
 - ``access``: a reserved ``access_zones`` label on the types a spec names, each
   with a merge mode. Needs a spec; not lifted by default.
-- ``sync``: a reserved ``sync_hash`` on every type a resource's ``sync`` block
-  owns, written by bulk and sync runs. Needs no spec; not lifted by default.
 - ``aggregate``: makes the manifest maintained, with every resource's
   ``aggregate`` block and the ``member_of`` marks read from its pipelines. Its
   spec section is optional; not lifted by default.
@@ -37,7 +35,7 @@ from graflo.architecture.contract.manifest import GraphManifest
 from ..ops import ManifestOp
 from .access.plan import plan_access
 from .aggregate.plan import plan_aggregate
-from .base import ACCESS, AGGREGATE, PROVENANCE, STATE, SYNC, Aspect, LiftError
+from .base import ACCESS, AGGREGATE, PROVENANCE, STATE, Aspect, LiftError
 from .members import AspectEdge, AspectMembers, aspect_members
 from .provenance.plan import plan_provenance
 from .recipe import (
@@ -49,7 +47,6 @@ from .recipe import (
 )
 from .spec import EdgeGrounding, Grounding, LiftSpec
 from .state.plan import StatePlan, plan_state
-from .sync.plan import plan_sync
 
 ASPECTS: dict[str, Aspect] = {
     PROVENANCE: Aspect(
@@ -78,15 +75,6 @@ ASPECTS: dict[str, Aspect] = {
             "writer stamps and a read guard checks."
         ),
         needs_spec=True,
-        version=1,
-    ),
-    SYNC: Aspect(
-        name=SYNC,
-        description=(
-            "A reserved sync_hash on the types a resource's sync block owns: "
-            "what lets a sync run skip an unchanged record."
-        ),
-        needs_spec=False,
         version=1,
     ),
     AGGREGATE: Aspect(
@@ -198,9 +186,6 @@ def plan_lift(
     if ACCESS in chosen:
         _then(plan_access(lifted, vertices=spec.access_for, edges=spec.access_edges))
 
-    if SYNC in chosen:
-        _then(plan_sync(lifted))
-
     if AGGREGATE in chosen:
         _then(plan_aggregate(lifted, spec.aggregate))
 
@@ -216,7 +201,6 @@ __all__ = [
     "DEFAULT_ASPECTS",
     "PROVENANCE",
     "STATE",
-    "SYNC",
     "Aspect",
     "AspectEdge",
     "AspectMembers",
@@ -234,7 +218,6 @@ __all__ = [
     "plan_provenance",
     "plan_relift",
     "plan_state",
-    "plan_sync",
     "recipe_drift",
     "recorded_spec",
     "resolve_aspects",

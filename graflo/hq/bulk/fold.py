@@ -249,7 +249,6 @@ def _fold_edges(
         "key": "VARCHAR",
         "skey": "VARCHAR",
         "tkey": "VARCHAR",
-        "okey": "VARCHAR",
         "source": "JSON",
         "target": "JSON",
         "doc": "JSON",
@@ -259,60 +258,37 @@ def _fold_edges(
     staged = _load(con, root, slot, columns)
     assert run.edge_id is not None
     deleted = staged - _drop_deleted_edges(con, run.edge_id, delete_tables)
-    _fold_table(
-        con, ["source", "target", "doc"], run.union, extra=["skey", "tkey", "okey"]
-    )
+    _fold_table(con, ["source", "target", "doc"], run.union, extra=["skey", "tkey"])
     source_type, target_type, _ = run.edge_id
     src = key_tables.get(source_type)
     tgt = key_tables.get(target_type)
-    own = (
-        key_tables.get(run.owner)
-        if run.owner_side == "property" and run.owner
-        else None
-    )
     src_join = f"LEFT JOIN {src} s ON s.key = f.skey" if src else ""
     tgt_join = f"LEFT JOIN {tgt} t ON t.key = f.tkey" if tgt else ""
-    own_join = f"LEFT JOIN {own} o ON o.key = f.okey" if own else ""
     src_found = "s.key IS NOT NULL" if src else "false"
     tgt_found = "t.key IS NOT NULL" if tgt else "false"
-    own_found = (
-        "o.key IS NOT NULL"
-        if own
-        else "false"
-        if run.owner_side == "property"
-        else "true"
-    )
     dense = (
         ", s.dense AS sdense, t.dense AS tdense" if dense_ids and src and tgt else ""
     )
     con.execute(
         f"""CREATE OR REPLACE TABLE checked AS
-        SELECT f.*, {src_found} AS has_source, {tgt_found} AS has_target,
-               {own_found} AS has_owner{dense}
-        FROM folded f {src_join} {tgt_join} {own_join}"""
+        SELECT f.*, {src_found} AS has_source, {tgt_found} AS has_target{dense}
+        FROM folded f {src_join} {tgt_join}"""
     )
     _copy(
         con,
         """SELECT
             CASE WHEN NOT has_source AND NOT has_target THEN 'missing source and target'
                  WHEN NOT has_source THEN 'missing source'
-                 WHEN NOT has_target THEN 'missing target'
-                 ELSE 'missing owner' END AS reason,
+                 ELSE 'missing target' END AS reason,
             key, source, target, doc
-        FROM checked WHERE NOT (has_source AND has_target AND has_owner)
+        FROM checked WHERE NOT (has_source AND has_target)
         ORDER BY key""",
         root / REJECTS / f"{slot}.endpoints.jsonl.zst",
     )
-    # A child's via edge carries the child's key, for grouping children by owner.
-    ckey = {"source": ", skey AS ckey", "target": ", tkey AS ckey"}.get(
-        run.via or "", ""
-    )
-    kept = f"key, okey, source, target, doc{ckey}" + (
-        ", sdense, tdense" if dense else ""
-    )
+    kept = "key, source, target, doc" + (", sdense, tdense" if dense else "")
     con.execute(
         f"CREATE OR REPLACE TABLE kept AS SELECT {kept}, skey, tkey FROM checked "
-        "WHERE has_source AND has_target AND has_owner"
+        "WHERE has_source AND has_target"
     )
     folded = _count(con, "kept")
     if edge_buckets:

@@ -133,7 +133,6 @@ nav:
     -   Graph tables: guides/graph_tables.md
     -   Keeping a graph up to date: guides/maintained_graph.md
     -   Keeping payloads in a lake: guides/lake.md
-    -   Record sync: guides/record_sync.md
     -   API env wiring: guides/api_env_wiring.md
     -   Finding a key for your data: guides/identity_inference.md
     -   Joining classes by identity:

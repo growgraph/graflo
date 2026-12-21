@@ -84,8 +84,6 @@ class CastBatchResult(BaseModel):
     failures: list[DocCastFailure] = Field(default_factory=list)
     staged: bool = False
     """The cast workers staged the batch themselves; ``graph`` is then empty."""
-    deleted: list[dict[str, Any]] = Field(default_factory=list)
-    """The owner identity of each tombstone in the batch (its resource's ``sync.deleted``)."""
     tombstones: list[Tombstone] = Field(default_factory=list)
     """The roots each tombstone of a maintained resource removes, in batch order."""
     parts: list[PartWrite] | None = None
@@ -113,9 +111,9 @@ class IngestionParams(BaseModel):
         description=(
             "``upsert`` merges each batch into the target. ``bulk`` loads an empty "
             "target: the whole input is staged in ``staging_dir``, folded by "
-            "identity, then written once (needs the ``bulk`` extra). ``sync`` "
-            "stages and folds the same way, then replaces what changed owner "
-            "records wrote in a loaded target (Neo4j, FalkorDB)."
+            "identity, then written once (needs the ``bulk`` extra). ``sync``, "
+            "on a maintained manifest into a graph-tables store, stages every "
+            "record's parts and applies the latest of each root per resource."
         ),
     )
     staging_dir: Path | None = Field(

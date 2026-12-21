@@ -46,9 +46,7 @@ The target must hold no schema yet; `--fresh-start` (or
    a field a later row lacks keeps its value, and `merge: union` lists keep
    every member once. An edge whose endpoint is not among the folded vertices
    is rejected.
-3. **Write.** The backend writes the folded rows in chunks, vertices first. A
-   type a resource owns for [record sync](record_sync.md) is written with each
-   record's `sync_hash`, when the manifest has the `sync` aspect.
+3. **Write.** The backend writes the folded rows in chunks, vertices first.
 4. **Verify.** The run fails unless the target holds exactly as many elements
    of each type as the fold produced.
 

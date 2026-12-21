@@ -9,9 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Record sync: a sync block's `deleted` names the field marking a tombstone; a tombstone deletes its
-  owner's children and owned edges, then the owner, unless another record's edge still touches it.
-- Record sync runs on graph tables: a sync run rewrites changed owners and commits one version.
 - `GraphTables.apply_all(targets)` and repeated `graflo tables apply --target-path`: bring several
   databases to one version, each from its own; a failed one keeps its version, and `TargetsNotApplied`
   (an `ExceptionGroup`) is raised after every database was tried.
@@ -55,7 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `origins(manifest)` reads each type's origin (root, member, derived or reference, with its writers)
   from a maintained manifest's declarations; there `connector_owned_types` is the roots and members
   that connector-fed resources define.
-- Ontology 2.1.0: a maintained manifest round-trips through RDF (`gf:maintained`, and the type marks
+- Ontology 3.0.0: a maintained manifest round-trips through RDF (`gf:maintained`, and the type marks
   `gf:memberOf`, `gf:memberVia`, `gf:vertexDerived`, `gf:edgeDerived`, `gf:vertexWriter`); a resource
   links to what its aggregate block names (`gf:aggregateRoot`, `gf:aggregateProperty`,
   `gf:aggregateEdge`), links that are not read back.
@@ -88,10 +85,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   filter. A maintained manifest refuses every `merge: union` property at load, the access zones
   included, and the access and aggregate lifts refuse `union` there.
 - A maintained manifest's hash covers `maintained: true`; a plain manifest's hash is unchanged.
+- A maintained resource is cast by `DocumentCaster.cast_batch`, whose result carries its parts.
 
-- Sync writer protocol: `sync_begin` returns a `BulkPlan`, and `sync_delete_owners` deletes tombstoned
-  owners after every rewrite. `DocumentCaster.cast_batch_by_key` also returns the tombstones' owners;
-  a maintained resource is cast by `cast_batch`, whose result carries its parts.
+### Removed
+
+- **Breaking:** record sync. A resource's `sync` block (`ResourceSync`, `SyncVertex`, `SyncEdge`) is
+  refused at load, and the `sync` aspect, the backends' `sync_*` methods and
+  `ConnectionCapability.SYNC` are gone. Lift the manifest with the aggregate aspect instead; sync mode
+  runs a maintained manifest only.
+- **Breaking:** `Property.set_by` and the ontology term `gf:propertySetBy`: the stamp sets every
+  reserved property.
 
 ### Fixed
 

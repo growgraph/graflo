@@ -316,7 +316,6 @@ class ManifestRdfDeserializer:
         reserved = self._literal(graph, prop_uri, ns.propertyReserved)
         merge_mode = self._literal(graph, prop_uri, ns.propertyMergeMode)
         strict = self._literal(graph, prop_uri, ns.propertyStrict)
-        set_by = self._literal(graph, prop_uri, ns.propertySetBy)
         match = self._read_match(graph, prop_uri)
         derived_source = self._literal(graph, prop_uri, ns.derivedSource)
         derived_form = self._literal(graph, prop_uri, ns.derivedForm)
@@ -331,7 +330,6 @@ class ManifestRdfDeserializer:
             and reserved is None
             and merge_mode is None
             and strict is None
-            and set_by is None
             and match is None
             and derived_source is None
         ):
@@ -357,8 +355,6 @@ class ManifestRdfDeserializer:
             prop["merge"] = merge_mode
         if strict is not None:
             prop["strict"] = strict.lower() == "true"
-        if set_by is not None:
-            prop["set_by"] = set_by
         if match is not None:
             prop["match"] = match
         if derived_source is not None:

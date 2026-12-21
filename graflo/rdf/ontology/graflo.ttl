@@ -7,8 +7,8 @@
 @prefix prov: <http://www.w3.org/ns/prov#> .
 
 <https://ontology.growgraph.dev/graflo> a owl:Ontology ;
-    owl:versionIRI <https://ontology.growgraph.dev/graflo/2.1.0> ;
-    owl:versionInfo "2.1.0" ;
+    owl:versionIRI <https://ontology.growgraph.dev/graflo/3.0.0> ;
+    owl:versionInfo "3.0.0" ;
     rdfs:label "GraFlo Ontology"@en ;
     skos:prefLabel "GraFlo Ontology"@en ;
     rdfs:comment "OWL vocabulary describing GraFlo GraphManifest contracts: schema, ingestion, bindings, transforms, and pipeline actors."@en .
@@ -621,11 +621,6 @@ gf:propertyStrict a owl:DatatypeProperty ;
     rdfs:domain gf:Property ;
     rdfs:range xsd:boolean ;
     rdfs:comment "Whether a LIST property refuses a list with a null or blank member; otherwise such members are dropped. Absent means false."@en .
-
-gf:propertySetBy a owl:DatatypeProperty ;
-    rdfs:domain gf:Property ;
-    rdfs:range xsd:string ;
-    rdfs:comment "Who writes a reserved property: `stamp`, the writer from the caller's stamp, or `sync`, the bulk and sync writers from the record's sync hash. Absent means `stamp`."@en .
 
 gf:PropertyMatch a owl:Class ;
     rdfs:label "Property match"@en ;

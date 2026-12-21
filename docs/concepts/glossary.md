@@ -368,7 +368,7 @@ The conformance profile named `world-model`, version 0.1, with six assertions: `
 
 ### aspect
 
-A vocabulary that every domain needs and none owns, added to a manifest by a lift: `provenance`, `state`, `access` and `sync`. `graflo lift --aspect NAME` picks one; by default `provenance` and `state` are lifted, and `access` and `sync` only when named. See [Aspects](schema/aspects.md).
+A vocabulary that every domain needs and none owns, added to a manifest by a lift: `provenance`, `state`, `access` and `aggregate`. `graflo lift --aspect NAME` picks one; by default `provenance` and `state` are lifted, and `access` and `aggregate` only when named. See [Aspects](schema/aspects.md).
 
 ### provenance aspect
 

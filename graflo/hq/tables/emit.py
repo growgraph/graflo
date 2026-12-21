@@ -264,11 +264,8 @@ def stage_parent(
         }
         vertices = {str(run.name) for run in runs if run.kind == "vertex"}
         endpoints = {v for s, t, _ in edge_ids for v in (s, t)}
-        # An owner's folded rows are reworked after the fold (its sync hash),
-        # so its table is written, never shared.
-        owners = {str(run.owner) for run in runs if run.kind == "edge" and run.owner}
-        plan.shared = sorted(endpoints - vertices - owners)
-        vertices |= endpoints | owners
+        plan.shared = sorted(endpoints - vertices)
+        vertices |= endpoints
     con = store.connect()
     count = 0
     try:
@@ -348,7 +345,6 @@ def _parent_edge_rows(
                 "key": row[KEY],
                 "skey": skey,
                 "tkey": tkey,
-                "okey": stager.owner_key(edge, skey, tkey, doc),
                 "source": encode(source),
                 "target": encode(target),
                 "doc": encode(doc),

@@ -35,7 +35,6 @@ from pathlib import Path
 from typing import Any, Literal, Protocol, Self
 from uuid import uuid4
 
-from graflo.architecture.contract.ingestion.sync import OwnedEdge
 from graflo.architecture.graph_types import EdgeId, GraphContainer
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.tables.aggregates import Part, Support
@@ -109,7 +108,6 @@ class VersionWriter:
         types_from: The version whose column types the run stages under,
             when it is not the parent (an export of a database that a version
             was loaded into); its tables must be the ones *schema* gives.
-        owners: How each owned edge is owned, for the stager.
         lease_seconds: The term of the run's lease on the store, renewed
             every third of it while the run is open.
 
@@ -133,7 +131,6 @@ class VersionWriter:
         scope: RunScope | None = None,
         bulk: BulkConfig | None = None,
         types_from: str | None = None,
-        owners: Mapping[EdgeId, OwnedEdge] | None = None,
         lease_seconds: float = LEASE_SECONDS,
     ) -> None:
         if resumable and staging_dir is None:
@@ -146,7 +143,6 @@ class VersionWriter:
         self.scope = scope
         self.bulk = bulk or BulkConfig()
         self._types_from = types_from
-        self._owners = dict(owners or {})
         if resumable:
             assert staging_dir is not None
             self._base = Path(staging_dir)
@@ -218,7 +214,6 @@ class VersionWriter:
             self.schema,
             WriteContext.for_flavor(self.schema, NEUTRAL_FLAVOR),
             self.staging_dir,
-            self._owners,
             version=True,
         )
 
@@ -507,8 +502,7 @@ class VersionWriter:
     def fold(self) -> FoldCounts:
         """Stage the parent's rows of the touched tables, then fold; kept by the ledger.
 
-        A caller may rework the folded rows (a bulk ingestion groups owners)
-        before :meth:`commit`, which folds no more.
+        :meth:`commit` folds no more.
         """
         with self._lock:
             self._check_open()

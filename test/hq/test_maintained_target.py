@@ -122,6 +122,17 @@ def test_a_caster_of_a_maintained_manifest_refuses_a_database() -> None:
         caster.validate_run(_grafeo(), Bindings(), IngestionParams())
 
 
+def test_a_plain_manifest_refuses_sync_mode(tmp_path: Path) -> None:
+    manifest = _manifest(maintained=False)
+    caster = Caster(manifest.require_schema(), manifest.require_ingestion_model())
+    with pytest.raises(ValueError, match="sync mode .* maintained manifest"):
+        caster.validate_run(
+            GraphTablesConfig(root=tmp_path / "store"),
+            Bindings(),
+            IngestionParams(mode="sync", staging_dir=tmp_path / "stage"),
+        )
+
+
 def test_a_plain_manifest_still_upserts_into_a_database() -> None:
     conf = _grafeo()
     engine = GraphEngine()

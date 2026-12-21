@@ -421,8 +421,6 @@ class ManifestRdfSerializer:
             add_literal(graph, prop_uri, ns.propertyMergeMode, prop_obj.merge)
         if prop_obj.strict:
             add_literal(graph, prop_uri, ns.propertyStrict, True)
-        if prop_obj.set_by != "stamp":
-            add_literal(graph, prop_uri, ns.propertySetBy, prop_obj.set_by)
         self._emit_match(graph, prop_uri, prop_obj)
         if prop_obj.derived is not None:
             add_literal(graph, prop_uri, ns.derivedSource, prop_obj.derived.source)

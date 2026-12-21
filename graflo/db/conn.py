@@ -76,12 +76,6 @@ from graflo.db.resolve import (
     index_matches_by_doc,
     present_documents,
 )
-from graflo.db.sync import (
-    SyncDeleteChunk,
-    SyncEdgeType,
-    SyncOwnerChunk,
-    SyncWritten,
-)
 from graflo.filter.onto import FilterExpression, conjoin, parse_filter_expression
 from graflo.onto import (
     DB_TYPE_TO_EXPRESSION_FLAVOR,
@@ -170,7 +164,6 @@ class ConnectionCapability(Enum):
     SCOPED_DELETE = "supports_scoped_delete"
     MEMBERSHIP_READ = "supports_membership_read"
     BULK_LOAD = "supports_bulk_load"
-    SYNC = "supports_sync"
     QUERY_TIMEOUT = "supports_query_timeout"
     EDGE_TARGET_READ = "supports_edge_target_read"
     UNION_REPLACE = "supports_union_replace"
@@ -189,7 +182,6 @@ class ConnectionCapability(Enum):
             ConnectionCapability.SCOPED_DELETE: "deleting the elements of a scope",
             ConnectionCapability.MEMBERSHIP_READ: "reading a list property by ANY_IN",
             ConnectionCapability.BULK_LOAD: "bulk loading an empty target",
-            ConnectionCapability.SYNC: "record sync into a loaded target",
             ConnectionCapability.QUERY_TIMEOUT: (
                 "a time limit on each read, enforced by the database"
             ),
@@ -342,8 +334,6 @@ class Connection(abc.ABC):
     #: written at once must share no endpoint: each edge type is then written in
     #: rounds of chunks split by a hash of their endpoints' keys.
     bulk_partition_edges: ClassVar[bool] = False
-    #: Implements :mod:`graflo.db.sync`: replacing what changed owner records wrote.
-    supports_sync: ClassVar[bool] = False
     #: The bounded reads (:meth:`fetch_docs`, :meth:`fetch_edges`,
     #: :meth:`fetch_all_docs`, :meth:`aggregate`, :meth:`resolve_vertices`,
     #: :meth:`graph_neighbors`, :meth:`traverse`) hand their ``timeout_s`` to the
@@ -581,31 +571,6 @@ class Connection(abc.ABC):
     def bulk_finish(self, schema: Schema) -> BulkCounts:
         """Build what the load deferred; return the elements the target holds."""
         raise NotImplementedError(f"{type(self).__name__} has no bulk writer")
-
-    # -- record sync (graflo.db.sync) -------------------------------------------
-
-    def sync_begin(self, schema: Schema, edge_types: list[SyncEdgeType]) -> BulkPlan:
-        """Index every vertex identity, and the owner property of *edge_types*.
-
-        The plan says how many chunks the target takes at once, and whether a
-        resumed run must write every chunk again.
-
-        Raises:
-            NotImplementedError: The backend has no sync writer.
-        """
-        raise NotImplementedError(f"{type(self).__name__} has no sync writer")
-
-    def sync_ensure_vertices(self, schema: Schema, chunk: BulkVertexChunk) -> None:
-        """Create each vertex whose key is absent, from its row; leave the others."""
-        raise NotImplementedError(f"{type(self).__name__} has no sync writer")
-
-    def sync_write_owners(self, schema: Schema, chunk: SyncOwnerChunk) -> SyncWritten:
-        """Rewrite the chunk's owners whose stored hash differs, as one unit."""
-        raise NotImplementedError(f"{type(self).__name__} has no sync writer")
-
-    def sync_delete_owners(self, schema: Schema, chunk: SyncDeleteChunk) -> None:
-        """Delete the chunk's owners and what they own, as one unit."""
-        raise NotImplementedError(f"{type(self).__name__} has no sync writer")
 
     @property
     def _reported_edge_directions(self) -> set["EdgeId"]:

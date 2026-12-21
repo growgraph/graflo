@@ -30,10 +30,12 @@ is replaced or removed, and read by reconcile, the only writer of derived facts
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
+import suthing
 from pydantic import BaseModel
 
 from graflo.architecture.evolution.aspects.access.plan import ACCESS_ZONES
@@ -53,8 +55,7 @@ from graflo.architecture.tables.aggregates import (
 from graflo.architecture.tables.layout import edge_table_name
 from graflo.hq.bulk.stage import key_values
 from graflo.hq.db_writer import apply_stamp, check_stamp
-from graflo.hq.sync.hash import sync_hash
-from graflo.util.typed_values import IdentityKeyError, edge_ends
+from graflo.util.typed_values import IdentityKeyError, edge_ends, encode
 
 if TYPE_CHECKING:
     from graflo.architecture.contract.ingestion.aggregate import ResourceAggregate
@@ -129,7 +130,7 @@ def part_hash(part: PartWrite) -> str:
         assert isinstance(root, tuple)
         row = part.doc
         assert isinstance(row, tuple)
-        return sync_hash(
+        return _digest(
             _props(row),
             [{"edge": list(root), "source": row[0], "target": row[1]}],
             children=supports,
@@ -145,7 +146,29 @@ def part_hash(part: PartWrite) -> str:
         for name, docs in part.members.items()
         for doc in docs
     ]
-    return sync_hash(part.doc, edges, children=[*members, *supports])
+    return _digest(part.doc, edges, children=[*members, *supports])
+
+
+def _digest(
+    doc: Mapping[str, Any],
+    edges: Iterable[Mapping[str, Any]],
+    children: Iterable[Mapping[str, Any]] = (),
+) -> str:
+    """The digest of a root's document, its *edges* and its *children*, in any order.
+
+    Stores keep it, so its bytes never change: a part without children hashes
+    as ``[vertex, edges]``.
+    """
+    vertex = encode(dict(doc))
+    entries = sorted(
+        json.dumps(encode(dict(e)), sort_keys=True, separators=(",", ":"))
+        for e in edges
+    )
+    kids = sorted(
+        json.dumps(encode(dict(c)), sort_keys=True, separators=(",", ":"))
+        for c in children
+    )
+    return suthing.stable_hash([vertex, entries, kids] if kids else [vertex, entries])
 
 
 def part_supports(

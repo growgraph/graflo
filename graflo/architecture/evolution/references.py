@@ -692,11 +692,6 @@ def _declare_pipeline() -> None:
         VertexActorConfig,
         VertexRouterActorConfig,
     )
-    from graflo.architecture.contract.ingestion.sync import (
-        ResourceSync,
-        SyncEdge,
-        SyncVertex,
-    )
     from graflo.architecture.graph_types import Weight
 
     endpoint = (NAME, PROPERTY_NAMES, IDENTITY)
@@ -718,7 +713,6 @@ def _declare_pipeline() -> None:
                 Models("infer_edge_only"),
                 Models("infer_edge_except"),
                 Models("extra_weights"),
-                Models("sync"),
                 Models("aggregate"),
             ),
         ),
@@ -799,20 +793,6 @@ def _declare_pipeline() -> None:
         ),
     )
     declare(
-        ResourceSync,
-        Entry(
-            places=(One("owns", Kind.VERTEX),),
-            models=(
-                Models("edges", owner="member:owns"),
-                Models("vertices", owner="member:owns"),
-            ),
-        ),
-    )
-    declare(
-        SyncVertex,
-        Entry(places=(One("type", Kind.VERTEX),), models=(Models("via"),)),
-    )
-    declare(
         ResourceAggregate,
         Entry(models=(Models("defines"), Models("edges"))),
     )
@@ -835,17 +815,6 @@ def _declare_pipeline() -> None:
                 One("relation", Kind.RELATION),
             ),
             reads=_aggregate_edge_reads,
-        ),
-    )
-    declare(
-        SyncEdge,
-        Entry(
-            places=(
-                One("source", Kind.VERTEX),
-                One("target", Kind.VERTEX),
-                One("relation", Kind.RELATION),
-                One("owner_property", Kind.PROPERTY, owner="context"),
-            )
         ),
     )
 

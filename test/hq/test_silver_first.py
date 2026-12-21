@@ -6,17 +6,18 @@ One source flow is run twice:
 - **silver first:** into a graph-tables store, each run then applied to
   another Grafeo database.
 
-The flow is: release A by record sync (owners with child vertices, zoned per
-record), then statements and reconcile in one run, then release B and a second
-round of statements and reconcile. The two databases must hold the same graph,
-sync hashes and zones included, and the applied one must export to a version
-whose diff against the store's head is empty.
+The flow is: release A upserted (releases with their notes, zoned per record),
+then statements and reconcile in one run, then release B and a second round of
+statements and reconcile. The two databases must hold the same graph, zones
+included, and the applied one must export to a version whose diff against the
+store's head is empty.
 """
 
 from __future__ import annotations
 
 import asyncio
 import copy
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -36,15 +37,15 @@ from graflo.hq.graph_engine import GraphEngine
 from graflo.hq.ingestion_parameters import IngestionParams
 from graflo.hq.tables.diff import diff_versions
 from graflo.hq.tables.store import TablesStore
+from graflo.hq.write_prepare import WriteContext, project_edges
 from graflo.link.assertions import statement_container
 from graflo.link.reconcile import reconcile
 from graflo.link.statements import Statement, entity_key
-from test.sync.live import export
 
 HAS_NOTE = {"source": "Release", "target": "Note", "relation": "hasNote"}
 RUNS = {"source": "Unit", "target": "Release", "relation": "runs", "merge": "replace"}
 
-#: Releases are connector rows: record sync owns each release and its notes.
+#: Releases are connector rows, each with its notes.
 CONFIG: dict[str, Any] = {
     "schema": {
         "metadata": {"name": "fleet", "version": "1.0.0"},
@@ -97,11 +98,6 @@ CONFIG: dict[str, Any] = {
                     },
                     {"edge": {"from": "Release", "to": "Note", "relation": "hasNote"}},
                 ],
-                "sync": {
-                    "owns": "Release",
-                    "edges": [dict(HAS_NOTE)],
-                    "vertices": [{"type": "Note", "via": dict(HAS_NOTE)}],
-                },
             }
         ],
         "transforms": [],
@@ -113,12 +109,11 @@ ZONED_EDGES = ("runs", "hasNote", "subject", "object", "wasDerivedFrom")
 
 
 def _manifest() -> GraphManifest:
-    """The fleet manifest with provenance, sync and access lifted."""
+    """The fleet manifest with provenance and access lifted."""
     manifest = GraphManifest.from_config(copy.deepcopy(CONFIG))
     manifest.finish_init()
     for spec, aspect in (
         (LiftSpec(mentions_for=["Unit", "Release"]), "provenance"),
-        (None, "sync"),
         (
             LiftSpec(
                 access_for=dict.fromkeys(ZONED_VERTICES, "replace"),
@@ -127,12 +122,9 @@ def _manifest() -> GraphManifest:
             "access",
         ),
     ):
-        plan = (
-            plan_lift(manifest, spec, aspects=[aspect])
-            if spec is not None
-            else plan_lift(manifest, aspects=[aspect])
+        manifest = apply_evolution(
+            manifest, plan_lift(manifest, spec, aspects=[aspect])
         )
-        manifest = apply_evolution(manifest, plan)
         manifest.finish_init()
     return manifest
 
@@ -149,7 +141,7 @@ RELEASES_A = [
     _release("R-1", 1, [("n1", "first"), ("n2", "second")]),
     _release("R-2", 2, [("n3", "third")]),
 ]
-#: R-1 rebuilt with one note replacing its two; R-2 unchanged; R-3 new.
+#: R-1 rebuilt with a new note; R-2 unchanged; R-3 new.
 RELEASES_B = [
     _release("R-1", 11, [("n4", "rebuilt")]),
     _release("R-2", 2, [("n3", "third")]),
@@ -191,8 +183,8 @@ CONNECTOR_ZONE = {"access_zones": [1]}
 MESSAGE_ZONE = {"access_zones": [2]}
 
 
-def _sync(
-    manifest: GraphManifest, conf: DBConfig, rows: list[dict[str, Any]], staging: Path
+def _upsert(
+    manifest: GraphManifest, conf: DBConfig, rows: list[dict[str, Any]]
 ) -> None:
     registry = DataSourceRegistry()
     registry.register(
@@ -200,10 +192,7 @@ def _sync(
         resource_name="releases",
     )
     params = IngestionParams(
-        mode="sync",
-        staging_dir=staging,
-        batch_size=2,
-        stamp_for=lambda resource, record: CONNECTOR_ZONE,
+        batch_size=2, stamp_for=lambda resource, record: CONNECTOR_ZONE
     )
     GraphEngine(target_db_flavor=conf.connection_type).ingest(
         manifest, conf, params, data_source_registry=registry
@@ -234,17 +223,53 @@ def _statements(
         asyncio.run(reconcile(schema, conf, as_of=datetime(2026, 10, 20, tzinfo=UTC)))
 
 
-def _flow(manifest: GraphManifest, conf: DBConfig, work: Path, after_run) -> None:
+def _flow(manifest: GraphManifest, conf: DBConfig, after_run) -> None:
     """Release A, a round of statements, release B, a second round; *after_run* after each."""
     steps = [
-        lambda: _sync(manifest, conf, RELEASES_A, work / "sync-a"),
+        lambda: _upsert(manifest, conf, RELEASES_A),
         lambda: _statements(manifest, conf, *ROUNDS[0]),
-        lambda: _sync(manifest, conf, RELEASES_B, work / "sync-b"),
+        lambda: _upsert(manifest, conf, RELEASES_B),
         lambda: _statements(manifest, conf, *ROUNDS[1]),
     ]
     for step in steps:
         step()
         after_run()
+
+
+def export(conf: DBConfig, manifest: GraphManifest) -> dict[str, list[str]]:
+    """Every vertex and edge *conf* holds, as sorted canonical JSON."""
+    schema = manifest.require_schema()
+    ctx = WriteContext.for_flavor(schema, conf.connection_type)
+    vc = ctx.db_aware.vertex_config
+    out: dict[str, list[str]] = {}
+    with ConnectionManager(connection_config=conf) as db:
+        for vertex in sorted(schema.core_schema.vertex_config.vertex_set):
+            docs = db.fetch_all_docs(vc.vertex_dbname(vertex))
+            out[vertex] = sorted(
+                json.dumps(d, sort_keys=True, default=str) for d in docs
+            )
+        for edge in schema.core_schema.edge_config.values():
+            stored = project_edges(ctx, edge, edge.relation, [])
+            rows = db.fetch_all_edges(
+                stored.source_class,
+                stored.target_class,
+                stored.relation_name,
+                match_keys_source=stored.match_keys_source,
+                match_keys_target=stored.match_keys_target,
+            )
+            out[str(edge.edge_id)] = sorted(
+                json.dumps(
+                    [
+                        [row[0].get(k) for k in stored.match_keys_source],
+                        [row[1].get(k) for k in stored.match_keys_target],
+                        row[2],
+                    ],
+                    sort_keys=True,
+                    default=str,
+                )
+                for row in rows
+            )
+    return out
 
 
 def _grafeo(label: str) -> GrafeoConfig:
@@ -257,7 +282,7 @@ def test_silver_first_gives_the_graph_a_direct_write_gives(tmp_path: Path) -> No
 
     direct = _grafeo("direct")
     engine.define_schema(manifest, direct)
-    _flow(manifest, direct, tmp_path / "direct", lambda: None)
+    _flow(manifest, direct, lambda: None)
 
     store = GraphTablesConfig(root=tmp_path / "silver")
     gold = _grafeo("gold")
@@ -270,7 +295,7 @@ def test_silver_first_gives_the_graph_a_direct_write_gives(tmp_path: Path) -> No
         (applied,) = tables.apply_all([gold])
         assert applied.error is None, applied.error
 
-    _flow(manifest, store, tmp_path / "silver-work", apply)
+    _flow(manifest, store, apply)
 
     held = export(gold, manifest)
     assert held == export(direct, manifest)
@@ -280,6 +305,8 @@ def test_silver_first_gives_the_graph_a_direct_write_gives(tmp_path: Path) -> No
         notes = conn.fetch_all_edges("Release", "Note", "hasNote")
     assert [(r[1]["rid"], r[2].get("access_zones")) for r in runs] == [("R-3", [2])]
     assert sorted((r[0]["rid"], r[1]["nid"]) for r in notes) == [
+        ("R-1", "n1"),
+        ("R-1", "n2"),
         ("R-1", "n4"),
         ("R-2", "n3"),
     ]

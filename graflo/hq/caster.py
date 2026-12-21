@@ -21,11 +21,6 @@ from suthing import Timer
 
 from graflo.architecture.contract.bindings import Bindings
 from graflo.architecture.contract.ingestion import IngestionModel
-from graflo.architecture.contract.ingestion.sync import (
-    owned_children,
-    owned_edges,
-    owned_types,
-)
 from graflo.architecture.graph_types import EncodingType, GraphContainer
 from graflo.architecture.pipeline.runtime.resource import ResourceRuntime
 from graflo.architecture.schema import Schema
@@ -115,10 +110,16 @@ def _check_target(
     *,
     maintained: bool = False,
 ) -> None:
-    """Refuse a run with nowhere to write, a maintained one into a database, or a rebuild into one."""
+    """Refuse a run with nowhere to write, a maintained one into a database, a
+    plain one in sync mode, or a rebuild into a database."""
     if target_db_config is None:
         raise ValueError("ingestion needs a target")
     check_maintained_target(maintained, target_db_config)
+    if ingestion_params.mode == "sync" and not maintained:
+        raise ValueError(
+            "sync mode replaces what each record wrote before, which only a "
+            "maintained manifest declares; lift it with the aggregate aspect"
+        )
     if ingestion_params.rebuild and not _is_tables(target_db_config):
         raise ValueError(
             "rebuild is for a graph-tables target, whose run then writes a "
@@ -373,13 +374,10 @@ class Caster:
                 return
             # A batch the cast workers staged is on disk already.
             if not result.staged:
-                if gc.is_empty() and not result.deleted:
+                if gc.is_empty():
                     _log_nothing_cast(resource_name)
-                elif not gc.is_empty():
+                else:
                     await self._emit(gc, conn_conf, resource_name, batch_seq=batch_seq)
-            await self._emit_deletes(
-                result.deleted, resource_name, batch_seq=batch_seq, part=len(batch)
-            )
             await self._checkpoint()
 
     async def _process_parts(
@@ -482,36 +480,6 @@ class Caster:
             guard=guard,
         )
 
-    async def _emit_deletes(
-        self,
-        deleted: list[dict[str, Any]],
-        resource_name: str | None,
-        *,
-        batch_seq: tuple[int, int, int] | None,
-        part: int,
-    ) -> None:
-        """Stage deleting the owners of a batch's tombstones, as part *part* of the batch.
-
-        *part* follows every part the batch's records stage (there are at most
-        as many as records), so within a batch a tombstone wins.
-        """
-        if not deleted:
-            return
-        name = self.ingestion_model.fetch_resource(resource_name).name
-        if self.ingestion_params.mode != "sync":
-            # A load writes what exists; a tombstone means the input is a change log.
-            raise ValueError(
-                f"{self.ingestion_params.mode} mode writes no tombstone, but "
-                f"{name!r} yields one: sync it"
-            )
-        if self._stager is None or batch_seq is None:
-            raise RuntimeError("a sync run stages the batches of its data sources only")
-        sync = self.ingestion_model.fetch_resource_config(name).sync
-        assert sync is not None
-        await asyncio.to_thread(
-            self._stager.stage_vertex_deletes, sync.owns, deleted, (*batch_seq, part)
-        )
-
     async def _process_batch_per_record(
         self,
         batch: list[Any],
@@ -545,7 +513,7 @@ class Caster:
             hooks.setdefault(key, (stamp, guard))
             keys.append(key)
 
-        parts, failures, deleted = await self._document_caster.cast_batch_by_key(
+        parts, failures = await self._document_caster.cast_batch_by_key(
             records,
             keys,
             resource_name,
@@ -558,10 +526,6 @@ class Caster:
             await self._write_parts(
                 parts, hooks, resource_name, conn_conf, batch_seq=batch_seq
             )
-            if conn_conf is not None or self._stager is not None:
-                await self._emit_deletes(
-                    deleted, resource_name, batch_seq=batch_seq, part=len(records)
-                )
             await self._checkpoint()
 
     async def _write_parts(
@@ -1087,8 +1051,6 @@ class Caster:
         """
         bindings = bindings or Bindings()
         ingestion_params = ingestion_params or IngestionParams()
-        _check_target(target_db_config, ingestion_params)
-
         allowed_resource_names = self.validate_run(
             target_db_config, bindings, ingestion_params
         )
@@ -1193,11 +1155,7 @@ class Caster:
         *,
         recreate_schema: bool,
     ) -> None:
-        """Stage every batch, fold, then write once; resume a stopped run.
-
-        Owned types carrying a field set by sync get their owners' hashes, so
-        the first sync after the load skips every unchanged record.
-        """
+        """Stage every batch, fold, then write once; resume a stopped run."""
         from graflo.hq.bulk.database import RunDatabase
         from graflo.hq.bulk.run import (
             dense_ids_for,
@@ -1224,14 +1182,13 @@ class Caster:
             ),
         )
         with RunDatabase.for_staging(staging_dir, cfg) as database:
-            counts = fold_staged(
+            fold_staged(
                 staging_dir,
                 ledger,
                 database,
                 dense_ids=dense_ids_for(conn_conf),
                 edge_buckets=edge_buckets_for(conn_conf, cfg),
             )
-        self._group(staging_dir, counts, ledger, allowed_resource_names)
         write_folded(
             self.schema, conn_conf, staging_dir, ledger, cfg, recreate=recreate_schema
         )
@@ -1243,10 +1200,8 @@ class Caster:
         ingestion_params: IngestionParams,
         allowed_resource_names: set[str] | None,
     ) -> None:
-        """Stage, fold and group as a bulk run does, then rewrite changed owners."""
-        from graflo.hq.bulk.database import RunDatabase
-        from graflo.hq.bulk.run import fold_staged, open_staging
-        from graflo.hq.sync.run import check_key_only, write_sync
+        """Stage the run's parts, then apply the latest of each root per writer."""
+        from graflo.hq.bulk.run import open_staging
 
         staging_dir = cast(Path, ingestion_params.staging_dir)
         cfg = conn_conf.bulk or BulkConfig()
@@ -1264,30 +1219,7 @@ class Caster:
                 allowed_resource_names,
             ),
         )
-        if self.maintained:
-            self._sync_parts(
-                conn_conf, staging_dir, ledger, cfg, allowed_resource_names
-            )
-            return
-        with RunDatabase.for_staging(staging_dir, cfg) as database:
-            counts = fold_staged(staging_dir, ledger, database, dense_ids=False)
-        owner_runs = self._group(staging_dir, counts, ledger, allowed_resource_names)
-        check_key_only(
-            self.schema,
-            staging_dir,
-            counts,
-            {run.owner for run in owner_runs}
-            | {child for run in owner_runs for child in run.children},
-        )
-        write_sync(
-            self.schema,
-            conn_conf,
-            staging_dir,
-            ledger,
-            cfg,
-            owner_runs,
-            owned_edges(self._in_scope(allowed_resource_names)),
-        )
+        self._sync_parts(conn_conf, staging_dir, ledger, cfg, allowed_resource_names)
 
     def _aggregates(
         self, allowed_resource_names: set[str] | None
@@ -1392,7 +1324,6 @@ class Caster:
             kind="bulk",
             scope=_run_scope(registry, in_scope),
             bulk=conn_conf.bulk,
-            owners=owned_edges(in_scope),
             lease_seconds=cast("GraphTablesConfig", conn_conf).lease_seconds,
         ) as writer:
             writer.fill(
@@ -1408,9 +1339,7 @@ class Caster:
                     )
                 )
                 writer.ledger.mark(Phase.EXPANDED)
-            self._group(
-                writer.staging_dir, writer.fold(), writer.ledger, allowed_resource_names
-            )
+            writer.fold()
             return writer.commit().id
 
     def _stager_for(
@@ -1428,7 +1357,6 @@ class Caster:
             schema,
             WriteContext.for_flavor(schema, flavor),
             staging_dir,
-            owned_edges(self._in_scope(allowed_resource_names)),
             version=version,
         )
 
@@ -1472,30 +1400,6 @@ class Caster:
             )
         finally:
             self._stager = None
-
-    def _group(
-        self,
-        staging_dir: Path,
-        counts: Any,
-        ledger: Any,
-        allowed_resource_names: set[str] | None,
-    ) -> list[Any]:
-        """Group the owned types that carry a hash field; set their owners' hashes."""
-        from graflo.hq.bulk.ledger import Phase
-        from graflo.hq.sync.group import group_owners, grouped_owners
-        from graflo.hq.sync.refusals import hash_fields
-
-        if ledger.has(Phase.GROUPED):
-            return grouped_owners(staging_dir)
-        in_scope = self._in_scope(allowed_resource_names)
-        fields = hash_fields(self.schema, owned_types(in_scope))
-        children = {
-            owner: [v.type for v in vertices]
-            for owner, vertices in owned_children(in_scope).items()
-        }
-        runs = group_owners(staging_dir, counts, fields, children)
-        ledger.mark(Phase.GROUPED)
-        return runs
 
     def validate_run(
         self,
@@ -1558,13 +1462,10 @@ class Caster:
         if self.maintained:
             self._validate_maintained(ingestion_params, allowed_resource_names)
             return allowed_resource_names
-        self._refuse_tombstones(ingestion_params.mode, allowed_resource_names)
         if ingestion_params.mode == "bulk" and _is_tables(target_db_config):
             self._validate_tables(allowed_resource_names)
         elif ingestion_params.mode == "bulk":
             self._validate_bulk(target_db_config, allowed_resource_names)
-        elif ingestion_params.mode == "sync":
-            self._validate_sync(target_db_config, allowed_resource_names)
         return allowed_resource_names
 
     def _validate_maintained(
@@ -1602,32 +1503,6 @@ class Caster:
                 "runs read nothing stored and merge nothing: " + "; ".join(reasons)
             )
 
-    def _refuse_tombstones(
-        self, mode: str, allowed_resource_names: set[str] | None
-    ) -> None:
-        """Refuse an upsert of a resource that may yield tombstones.
-
-        Only a sync run deletes what a tombstone names. A bulk run may read
-        such a resource; it fails at the first tombstone, as a load writes
-        what exists.
-
-        Raises:
-            ValueError: Naming each resource whose sync block names ``deleted``.
-        """
-        if mode != "upsert":
-            return
-        named = [
-            r.name
-            for r in self._in_scope(allowed_resource_names)
-            if r.sync is not None and r.sync.deleted is not None
-        ]
-        if named:
-            raise ValueError(
-                f"{mode} mode cannot delete what a tombstone names; run "
-                f"{named} in sync mode, where their sync blocks' deleted field "
-                "is honoured"
-            )
-
     def _validate_tables(self, allowed_resource_names: set[str] | None) -> None:
         """Refuse a bulk run into graph tables that could not complete, before anything is read.
 
@@ -1654,35 +1529,6 @@ class Caster:
                 "a graph-tables version cannot hold what reads a target while "
                 "ingesting: " + "; ".join(reasons)
             )
-
-    def _validate_sync(
-        self, target_db_config: DBConfig, allowed_resource_names: set[str] | None
-    ) -> None:
-        """Refuse a sync run that could not complete, before anything is read.
-
-        Raises:
-            MissingExtraError: The ``bulk`` extra is not installed.
-            ValueError: The target has no sync writer, a resource in scope reads
-                the target while ingesting, or writes what no sync block owns.
-        """
-        from graflo.hq.bulk import _deps
-        from graflo.hq.bulk.refusals import bulk_refusals
-        from graflo.hq.sync.refusals import sync_refusals
-
-        _deps.require()
-        ConnectionManager.require(target_db_config, ConnectionCapability.SYNC)
-        scope = (
-            None if allowed_resource_names is None else sorted(allowed_resource_names)
-        )
-        reasons = bulk_refusals(self.schema, self.ingestion_model, scope)
-        if reasons:
-            raise ValueError(
-                "sync mode cannot run what reads the target while ingesting: "
-                + "; ".join(reasons)
-            )
-        reasons = sync_refusals(self.schema, self.ingestion_model, scope)
-        if reasons:
-            raise ValueError("sync mode: " + "; ".join(reasons))
 
     def _validate_bulk(
         self, target_db_config: DBConfig, allowed_resource_names: set[str] | None

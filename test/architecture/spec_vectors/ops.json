@@ -195,7 +195,6 @@
                 "vertex": "person"
               }
             ],
-            "sync": null,
             "tolerate_transform_errors": true,
             "types": {}
           }
@@ -808,7 +807,6 @@
                 "vertex": "person"
               }
             ],
-            "sync": null,
             "tolerate_transform_errors": true,
             "types": {}
           }

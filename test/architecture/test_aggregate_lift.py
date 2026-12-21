@@ -256,10 +256,6 @@ def test_the_lift_is_undone_by_its_inverse() -> None:
     assert canonical_payload(restored) == canonical_payload(manifest)
 
 
-def _sync_block(config: dict[str, Any]) -> None:
-    _resource(config, "works")["sync"] = {"owns": "Work"}
-
-
 def _second_title_writer(config: dict[str, Any]) -> None:
     config["ingestion_model"]["resources"].append(
         {
@@ -284,9 +280,6 @@ def _orphan_member(config: dict[str, Any]) -> None:
 @pytest.mark.parametrize(
     ("edit", "spec", "expected"),
     [
-        pytest.param(
-            _sync_block, SPEC, "resources ['works'] declare a sync block", id="sync"
-        ),
         pytest.param(
             lambda config: None,
             LiftSpec(aggregate={"ghost": AggregateChoices()}),

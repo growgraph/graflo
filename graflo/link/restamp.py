@@ -74,7 +74,7 @@ class RestampReport(ConfigBaseModel):
 
 
 def _stamped(fields: Iterable[SchemaProperty]) -> list[SchemaProperty]:
-    return [f for f in fields if f.reserved and f.set_by == "stamp"]
+    return [f for f in fields if f.reserved]
 
 
 def _normal(field: SchemaProperty, value: Any) -> Any:

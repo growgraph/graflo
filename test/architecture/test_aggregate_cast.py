@@ -311,7 +311,6 @@ class TestTombstonesInABatch:
         assert [(t.vertices, t.record) for t in result.tombstones] == [
             ({"Work": {"id": "w2"}}, 1)
         ]
-        assert result.deleted == []
 
     def test_a_tombstone_without_a_root_is_a_document_failure(self) -> None:
         result = self._cast([{"id": "w1"}, {"withdrawn": True}], on_doc_error="skip")

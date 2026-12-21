@@ -568,7 +568,6 @@
       "name": "required",
       "reserved": false,
       "semantics": null,
-      "set_by": "stamp",
       "strict": false,
       "type": null
     },
@@ -718,7 +717,6 @@
       "merge_collections": [],
       "name": "required",
       "pipeline": "required",
-      "sync": null,
       "tolerate_transform_errors": true,
       "types": {}
     },
@@ -731,12 +729,6 @@
     "ResourceConnectorBinding": {
       "connector": "required",
       "resource": "required"
-    },
-    "ResourceSync": {
-      "deleted": null,
-      "edges": [],
-      "owns": "required",
-      "vertices": []
     },
     "RetargetEdges": {
       "edges": "required",
@@ -872,16 +864,6 @@
     "SuperProperty": {
       "edge": null,
       "iri": null
-    },
-    "SyncEdge": {
-      "owner_property": null,
-      "relation": null,
-      "source": "required",
-      "target": "required"
-    },
-    "SyncVertex": {
-      "type": "required",
-      "via": "required"
     },
     "TableConnector": {
       "base_alias": "base",

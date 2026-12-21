@@ -49,9 +49,10 @@ version:
 - **Bulk** (`--bulk --staging-dir DIR`, `mode="bulk"`) casts first and folds
   once, for a large input. Giving the same staging directory again resumes a
   stopped run, which writes the same version.
-- **Sync** (`--sync --staging-dir DIR`, `mode="sync"`) replaces, in one version,
-  what changed owner records wrote and deletes what tombstones name; see
-  [record sync](record_sync.md).
+- **Sync** (`--sync --staging-dir DIR`, `mode="sync"`), for a maintained
+  manifest, applies in one version the latest record of each root per resource
+  and deletes what tombstones name; see
+  [keeping a graph up to date](maintained_graph.md).
 
 The version is written when the run ends; a run that fails writes none. A run
 that does not end, such as one reading a Kafka topic, also writes a version

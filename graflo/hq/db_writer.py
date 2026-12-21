@@ -930,7 +930,7 @@ class DBWriter:
         labels = [
             field.name
             for field in self.schema.core_schema.vertex_config.properties(vcol)
-            if field.reserved and field.set_by == "stamp" and field.merge == "replace"
+            if field.reserved and field.merge == "replace"
         ]
         label_keys = tuple(keys.vertex_properties(vcol, labels))
         refused: list[str] = []
@@ -1693,9 +1693,7 @@ def apply_stamp(
     """Set every reserved property of the elements of *gc* from *stamp*, in place.
 
     A value a document carries is overwritten: only the caller's stamp may set
-    a reserved property. A field ``set_by: sync`` is set to null: only a bulk or
-    sync write knows the record's hash, and a null one makes the next sync
-    rewrite the record. Edge property dicts are updated in place, so every
+    a reserved property. Edge property dicts are updated in place, so every
     reference to them (extra weights, linear rows) sees the stamp.
 
     Raises:
@@ -1711,12 +1709,7 @@ def apply_stamp(
                 fields = [f for f in vc.properties(vcol) if f.reserved]
                 if not fields:
                     continue
-                values = _stamp_values(
-                    [f for f in fields if f.set_by == "stamp"],
-                    stamp,
-                    f"vertex {vcol!r}",
-                )
-                values.update({f.name: None for f in fields if f.set_by == "sync"})
+                values = _stamp_values(fields, stamp, f"vertex {vcol!r}")
                 for doc in docs:
                     target = doc.vertex if isinstance(doc, VertexRep) else doc
                     target.update(copy.deepcopy(values))
@@ -1788,9 +1781,7 @@ def _reserved_by_owner(
     for docs_by_type in (gc.vertices, gc.attached):
         for vcol, docs in docs_by_type.items():
             if vcol in vc.vertex_set and docs:
-                fields = [
-                    f for f in vc.properties(vcol) if f.reserved and f.set_by == "stamp"
-                ]
+                fields = [f for f in vc.properties(vcol) if f.reserved]
                 if fields:
                     yield f"vertex {vcol!r}", fields
     for edge_id, rows in gc.edges.items():
