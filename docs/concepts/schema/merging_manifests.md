@@ -1150,6 +1150,23 @@ change what the recorded union produces. The merged manifest is stamped with its
 parents before it is written, so the file carries its own lineage. See
 [Version control](versioning.md#a-union-is-recorded-too).
 
+## Merging maintained manifests
+
+Two maintained manifests (see the
+[aggregate aspect](aspects.md#the-aggregate-aspect)) merge into a maintained
+one, and two plain ones into a plain one. The union refuses:
+
+- one maintained side and one plain side (`maintained-disagreement`): lift the
+  aggregate aspect on the plain one first;
+- a merged type or edge whose sources disagree on `member_of`, `derived` or
+  `writer` (`mark-disagreement`);
+- a property group entry, member edge or edge root written by a resource on
+  each side (`two-writers`): one element has one writer, so drop it from one
+  side's resource.
+
+Resources of the two sides may each write their own properties of one root
+type; the merged type then has one property group per resource.
+
 ## Rules and limits
 
 - **Nothing is inferred.** A type is the same type on both sides only by a

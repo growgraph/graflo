@@ -93,6 +93,9 @@ RefusalKind = Literal[
     "property-type-conflict",
     "property-units-conflict",
     "property-type-declaration",
+    "maintained-disagreement",
+    "mark-disagreement",
+    "two-writers",
     # ── query ────────────────────────────────────────────────────────────────
     "reserved-property",
     # ── write ────────────────────────────────────────────────────────────────
@@ -425,6 +428,21 @@ REFUSAL_KINDS: dict[RefusalKind, RefusalRule] = {
         "schema-union",
         ("fix",),
         "a property type declaration names a property that does not exist",
+    ),
+    "maintained-disagreement": RefusalRule(
+        "schema-union",
+        ("fix",),
+        "one merged manifest is maintained and the other is plain",
+    ),
+    "mark-disagreement": RefusalRule(
+        "schema-union",
+        ("fix",),
+        "merged types disagree on member_of, derived or writer",
+    ),
+    "two-writers": RefusalRule(
+        "schema-union",
+        ("fix",),
+        "a resource on each side writes one property group entry, member edge or edge root",
     ),
     "reserved-property": RefusalRule(
         "query", ("fix",), "a reserved property name is used"

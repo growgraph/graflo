@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   whose records are edges, or beside a vertex root for a link table named in the lift spec's
   `edge_roots`: a row's tombstone removes its edge, and the root's part goes with its last edge.
 - Evolution ops `set_maintained`, `set_resource_aggregates` and `set_vertex_member_of`.
+- `merge_manifests` merges two maintained manifests into a maintained one, carrying member, derived
+  and writer marks; it refuses a plain side beside a maintained one, disagreeing marks, and an
+  element written by a resource on each side.
 - A maintained manifest reads `aggregate.deleted` after the resource's top-level transforms and casts
   a tombstone through its roots' steps alone, so a payload with only the identity is enough.
 - `AbstractDataSource.bounded` and `bound_to_present()`: a maintained run reads a Kafka topic to the

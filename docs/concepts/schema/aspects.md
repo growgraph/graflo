@@ -472,6 +472,9 @@ On a maintained manifest:
   an edge type is a member edge or an edge root of one writer, or derived.
   `connector_owned_types` is the roots and members that connector-fed resources
   define, so a type a connector names only by key is not owned.
+- Two maintained manifests merge into a maintained one, as long as no element
+  gets a writer on each side
+  ([Merging manifests](merging_manifests.md#merging-maintained-manifests)).
 - A run reads a finite input: a Kafka topic is read to the offsets present when
   the run starts ([Kafka connector](../connectors/kafka_connector.md)).
 
