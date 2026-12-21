@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.2.0] - 2026-12-21
 
 ### Added
 
@@ -52,7 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `origins(manifest)` reads each type's origin (root, member, derived or reference, with its writers)
   from a maintained manifest's declarations; there `connector_owned_types` is the roots and members
   that connector-fed resources define.
-- Ontology 3.0.0: a maintained manifest round-trips through RDF (`gf:maintained`, and the type marks
+- Ontology 2.2.0: a maintained manifest round-trips through RDF (`gf:maintained`, and the type marks
   `gf:memberOf`, `gf:memberVia`, `gf:vertexDerived`, `gf:edgeDerived`, `gf:vertexWriter`); a resource
   links to what its aggregate block names (`gf:aggregateRoot`, `gf:aggregateProperty`,
   `gf:aggregateEdge`), links that are not read back.
