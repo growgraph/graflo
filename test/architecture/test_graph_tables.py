@@ -33,7 +33,12 @@ from graflo.architecture.tables import (
 from graflo.architecture.tables.contract import NEUTRAL_FLAVOR
 from graflo.architecture.tables.layout import check_snapshot_id, edge_table_name
 from graflo.architecture.tables.manifest import load_store_manifest
-from graflo.architecture.tables.types import duckdb_type, property_type, stored_value
+from graflo.architecture.tables.types import (
+    ColumnInference,
+    duckdb_type,
+    property_type,
+    stored_value,
+)
 from graflo.hq.bulk.encode import read_rows
 from graflo.hq.bulk.stage import STAGE, Stager
 from graflo.hq.write_prepare import WriteContext
@@ -158,6 +163,45 @@ def test_a_field_with_no_value_has_no_type_yet() -> None:
 def test_values_that_share_no_type_are_refused_naming_the_field(values: list) -> None:
     with pytest.raises(ColumnTypeConflict, match="'year'"):
         infer_column_type("year", values)
+
+
+_MIXED_SCALAR = st.one_of(
+    st.none(),
+    st.booleans(),
+    st.integers(min_value=-(2**64), max_value=2**65),
+    st.sampled_from([-1, 0, 7, 2**53 + 1, 2**63, 2**64 + 1]),
+    st.floats(allow_nan=False, allow_infinity=False),
+    st.sampled_from(["a", "b"]),
+)
+_MIXED = st.one_of(_MIXED_SCALAR, st.lists(_MIXED_SCALAR, max_size=3))
+
+
+def _outcome(inference: ColumnInference) -> str | None:
+    try:
+        return inference.result()
+    except ColumnTypeConflict:
+        return "conflict"
+
+
+@settings(max_examples=examples(200))
+@given(kept=st.lists(_MIXED, max_size=6), taken_back=st.lists(_MIXED, max_size=6))
+def test_values_taken_back_leave_the_inference_of_the_values_kept(
+    kept: list, taken_back: list
+) -> None:
+    def nested(value: Any) -> bool:
+        return isinstance(value, list) and any(isinstance(m, list) for m in value)
+
+    if any(nested(v) for v in kept + taken_back):
+        return
+    followed = ColumnInference("f")
+    for value in taken_back + kept:
+        followed.add(value)
+    for value in taken_back:
+        followed.remove(value)
+    fresh = ColumnInference("f")
+    for value in kept:
+        fresh.add(value)
+    assert _outcome(followed) == _outcome(fresh)
 
 
 # -- layout --------------------------------------------------------------------

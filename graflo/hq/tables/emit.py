@@ -317,13 +317,14 @@ def _parent_vertex_rows(
     keys: set[str] | None,
 ) -> Iterator[bytes]:
     for position, row in enumerate(read_table(con, store, files, columns, keys)):
-        yield dumps(
-            {
-                "seq": [*PARENT_SEQ, position],
-                "key": row[KEY],
-                "doc": encode(row_fields(row)),
-            }
-        )
+        yield vertex_base_line(row, row_fields(row), position)
+
+
+def vertex_base_line(
+    row: Mapping[str, Any], doc: Mapping[str, Any], position: int
+) -> bytes:
+    """A stored vertex *row*, with fields *doc*, staged as an earliest row: a base the fold starts from."""
+    return dumps({"seq": [*PARENT_SEQ, position], "key": row[KEY], "doc": encode(doc)})
 
 
 def _parent_edge_rows(
@@ -337,22 +338,29 @@ def _parent_edge_rows(
     keys: set[str] | None,
 ) -> Iterator[bytes]:
     for position, row in enumerate(read_table(con, store, files, columns, keys)):
-        source = {f: row[SOURCE_PREFIX + f] for f in table.source_identity}
-        target = {f: row[TARGET_PREFIX + f] for f in table.target_identity}
-        doc = row_fields(row)
-        skey = typed_key(source[f] for f in table.source_identity)
-        tkey = typed_key(target[f] for f in table.target_identity)
-        yield dumps(
-            {
-                "seq": [*PARENT_SEQ, position],
-                "key": row[KEY],
-                "skey": skey,
-                "tkey": tkey,
-                "source": encode(source),
-                "target": encode(target),
-                "doc": encode(doc),
-            }
-        )
+        yield edge_base_line(row, row_fields(row), table, position)
+
+
+def edge_base_line(
+    row: Mapping[str, Any],
+    doc: Mapping[str, Any],
+    table: EdgeTableContract,
+    position: int,
+) -> bytes:
+    """A stored edge *row*, with fields *doc*, staged as an earliest row: a base the fold starts from."""
+    source = {f: row[SOURCE_PREFIX + f] for f in table.source_identity}
+    target = {f: row[TARGET_PREFIX + f] for f in table.target_identity}
+    return dumps(
+        {
+            "seq": [*PARENT_SEQ, position],
+            "key": row[KEY],
+            "skey": typed_key(source[f] for f in table.source_identity),
+            "tkey": typed_key(target[f] for f in table.target_identity),
+            "source": encode(source),
+            "target": encode(target),
+            "doc": encode(doc),
+        }
+    )
 
 
 # -- inference ------------------------------------------------------------------
@@ -369,43 +377,116 @@ def infer_types(
     Raises:
         ColumnTypeConflict: A field's values agree on no type, naming it.
     """
-    contract = tables_contract(schema)
-    ec = schema.core_schema.edge_config
-    vertex_acc: dict[str, dict[str, ColumnInference]] = {}
-    edge_acc: dict[EdgeId, dict[str, ColumnInference]] = {}
-    for run in counts.runs:
-        if run.type.kind == "vertex":
-            name = str(run.type.name)
-            untyped = _untyped(contract.vertices[vertex_table_name(name)].columns)
-            acc = vertex_acc.setdefault(name, {})
+    inference = TypeInference(schema)
+    inference.add_folded(staging_dir, counts)
+    return inference.pinned(schema)
+
+
+class TypeInference:
+    """The inferred types of a schema's untyped fields, following rows added and taken back.
+
+    One :class:`~graflo.architecture.tables.types.ColumnInference` per untyped
+    field of each vertex type and declared edge, so a run's view can type the
+    rows it holds after each write without reading the rows it did not change.
+    """
+
+    def __init__(self, schema: Schema) -> None:
+        self.contract = tables_contract(schema)
+        self._edges = schema.core_schema.edge_config
+        self.vertices: dict[str, dict[str, ColumnInference]] = {}
+        self.edges: dict[EdgeId, dict[str, ColumnInference]] = {}
+
+    def untyped_vertex(self, name: str) -> list[str]:
+        """The untyped fields of vertex type *name*."""
+        return _untyped(self.contract.vertices[vertex_table_name(name)].columns)
+
+    def untyped_edge(self, edge_id: EdgeId) -> list[str]:
+        """The untyped fields of the concrete edge *edge_id*."""
+        return _untyped(self.contract.edge(edge_id).columns)
+
+    def _accumulators(self, kind: str, name: Any) -> dict[str, ColumnInference]:
+        if kind == "vertex":
+            untyped = self.untyped_vertex(str(name))
+            acc = self.vertices.setdefault(str(name), {})
         else:
-            assert run.type.edge_id is not None
-            edge_id: EdgeId = run.type.edge_id
-            declared = ec.declared(edge_id)
-            assert declared is not None, edge_id
-            untyped = _untyped(contract.edge(edge_id).columns)
-            acc = edge_acc.setdefault(declared.edge_id, {})
-        if not untyped:
-            continue
+            declared = self._edges.declared(name)
+            assert declared is not None, name
+            untyped = self.untyped_edge(name)
+            acc = self.edges.setdefault(declared.edge_id, {})
         for field in untyped:
             acc.setdefault(field, ColumnInference(field))
-        for row in _folded(staging_dir, run.slot):
-            doc = row["doc"]
-            for field in untyped:
-                acc[field].add(doc.get(field))
-    pins = Pins(
-        vertices={
-            name: types for name, acc in vertex_acc.items() if (types := _results(acc))
-        },
-        edges=[
-            (edge_id, types)
-            for edge_id, acc in edge_acc.items()
-            if (types := _results(acc))
-        ],
+        return acc
+
+    def add(self, kind: str, name: Any, doc: Mapping[str, Any]) -> None:
+        """Take the untyped fields of *doc*, a row of vertex type or edge *name*."""
+        for field, inference in self._accumulators(kind, name).items():
+            inference.add(doc.get(field))
+
+    def remove(self, kind: str, name: Any, doc: Mapping[str, Any]) -> None:
+        """Take back what :meth:`add` took of *doc*."""
+        for field, inference in self._accumulators(kind, name).items():
+            inference.remove(doc.get(field))
+
+    def add_folded(self, staging_dir: Path, counts: FoldCounts) -> None:
+        """Take every folded row of *counts*' runs."""
+        for run in counts.runs:
+            kind = run.type.kind
+            name = run.type.name if kind == "vertex" else run.type.edge_id
+            if not self._accumulators(kind, name):
+                continue
+            for row in _folded(staging_dir, run.slot):
+                self.add(kind, name, row["doc"])
+
+    def keys_hold_timestamps(self) -> bool:
+        """Whether an untyped identity field holds timestamps.
+
+        A timestamp is stored in UTC, so the key of its stored row may differ
+        from the key it was staged under; every other inferred type keys alike.
+        """
+        for table in self.contract.vertices.values():
+            acc = self.vertices.get(table.vertex, {})
+            if _infers_timestamp(table.columns, acc):
+                return True
+        for table in self.contract.edges.values():
+            declared = self._edges.declared(table.edge_id)
+            acc = self.edges.get(declared.edge_id, {}) if declared else {}
+            if _infers_timestamp(table.columns, acc):
+                return True
+        return False
+
+    def pinned(self, schema: Schema) -> tuple[Pins, Schema]:
+        """The types inferred, and *schema* with them pinned.
+
+        Raises:
+            ColumnTypeConflict: A field's values agree on no type, naming it.
+        """
+        pins = Pins(
+            vertices={
+                name: types
+                for name, acc in self.vertices.items()
+                if (types := _results(acc))
+            },
+            edges=[
+                (edge_id, types)
+                for edge_id, acc in self.edges.items()
+                if (types := _results(acc))
+            ],
+        )
+        pinned = pin_types(schema, pins.vertices, pins.edge_map())
+        pinned.finish_init()
+        return pins, pinned
+
+
+def _infers_timestamp(
+    columns: list[Column], acc: Mapping[str, ColumnInference]
+) -> bool:
+    return any(
+        c.type is None
+        and c.role == "identity"
+        and c.name in acc
+        and acc[c.name].result() == "timestamp"
+        for c in columns
     )
-    pinned = pin_types(schema, pins.vertices, pins.edge_map())
-    pinned.finish_init()
-    return pins, pinned
 
 
 def _untyped(columns: list[Column]) -> list[str]:
