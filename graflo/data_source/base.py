@@ -100,6 +100,20 @@ class AbstractDataSource(ConfigBaseModel, abc.ABC):
         """
         return None
 
+    @property
+    def bounded(self) -> bool:
+        """Whether an iteration ends on its own, at the end of the data present
+        when it starts. A stream source is bounded once :meth:`bound_to_present`
+        is called."""
+        return True
+
+    def bound_to_present(self) -> None:
+        """Make every later iteration end at the data present when it starts.
+
+        A maintained run reads a finite input and commits it as one version,
+        so it calls this before reading. A source that ends already ignores it.
+        """
+
     @abc.abstractmethod
     def iter_batches(
         self, batch_size: int = 1000, limit: int | None = None

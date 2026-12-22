@@ -196,7 +196,8 @@ def test_an_edge_the_pipeline_emits_reaches_the_schema_only_by_an_op() -> None:
         pipeline=[{"vertex": "a"}, {"vertex": "b"}, {"edge": {"from": "b", "to": "a"}}]
     )
     loaded = _state(manifest)
-    manifest.finish_init()
+    # The emitted edge is deliberately undeclared: it reaches the schema by an op.
+    manifest.finish_init(strict_references=False)
     assert _state(manifest) == loaded
 
     emitted = manifest.undeclared_pipeline_edges()
@@ -333,7 +334,7 @@ def test_secondary_identities_need_a_primary_one() -> None:
         _config(**vertex)
 
 
-# ── strict references: unset warns where 2.0 will refuse ────────────────────
+# ── strict references: refused by default, accepted when asked ─────────────
 
 
 def _loose() -> GraphManifest:
@@ -343,24 +344,20 @@ def _loose() -> GraphManifest:
     )
 
 
-def test_an_unset_strict_references_warns_for_a_loose_reference() -> None:
-    with pytest.warns(FutureWarning, match=r"graflo 2\.0 refuses it"):
+def test_a_loose_reference_is_refused_by_default() -> None:
+    with pytest.raises(ValueError, match="does not declare"):
         _loose().finish_init()
+    with pytest.raises(ValueError, match="does not declare"):
+        _loose().validate()
 
 
-def test_an_explicit_strict_references_decides_without_a_warning() -> None:
+def test_a_loose_manifest_loads_when_asked() -> None:
     import warnings
 
     with warnings.catch_warnings():
-        warnings.simplefilter("error", FutureWarning)
+        warnings.simplefilter("error")
         _loose().finish_init(strict_references=False)
-    with pytest.raises(ValueError):
-        _loose().finish_init(strict_references=True)
 
 
-def test_a_manifest_without_loose_references_does_not_warn() -> None:
-    import warnings
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", FutureWarning)
-        _manifest(pipeline=[{"vertex": "a"}, {"vertex": "b"}]).finish_init()
+def test_a_manifest_without_loose_references_loads_by_default() -> None:
+    _manifest(pipeline=[{"vertex": "a"}, {"vertex": "b"}]).finish_init()

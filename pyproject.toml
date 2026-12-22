@@ -31,7 +31,7 @@ license-files = ["LICENSE", "NOTICE"]
 name = "graflo"
 readme = "README.md"
 requires-python = ">=3.12"
-version = "2.1.1"
+version = "2.2.0"
 
 [project.optional-dependencies]
 all = [
@@ -168,4 +168,4 @@ ignore = [
 [tool.uv]
 # One uv line for every contributor and for CI: a different minor rewrites uv.lock
 # wholesale with identical content. Bump this together with the workflow pins.
-required-version = ">=0.12.21,<0.14"
+required-version = ">=0.12.21,<0.15"

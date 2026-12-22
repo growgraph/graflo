@@ -28,7 +28,8 @@ from typing import TYPE_CHECKING, TypeVar
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.graph_types import EdgeId
-from graflo.architecture.schema.edge import Edge, EdgeConfig, EdgeRef, SuperProperty
+from graflo.architecture.schema.edge import Edge, EdgeConfig, SuperProperty
+from graflo.architecture.schema.edge_ref import EdgeRef
 from graflo.architecture.schema.semantics import Semantics, iri_scheme
 from graflo.architecture.schema.vertex import SuperClass, Vertex, VertexConfig
 

@@ -96,18 +96,17 @@ class VertexExtractionOptionsConfig(ConfigBaseModel):
     role: str | None = PydanticField(
         default=None,
         description=(
-            "Optional accumulator slot segment used for storage/addressing. "
-            "Vertex-like actors store observations at lindex.extend((role, 0)) when set. "
-            "When omitted, actor-specific defaults may apply."
+            "A name for this step's output within its level of the record, so two steps "
+            "of one vertex type at one level stay separate observations."
         ),
     )
 
 
 class VertexActorConfig(VertexExtractionOptionsConfig):
-    """Configuration for a VertexActor."""
+    """A pipeline step that emits a vertex of one type from the record."""
 
     type: Literal["vertex"] = PydanticField(
-        default="vertex", description="Actor type discriminator"
+        default="vertex", description="The step kind."
     )
     vertex: VertexName = PydanticField(
         ..., description="Name of the vertex type to create"
@@ -192,10 +191,10 @@ class TransformGuardConfig(ConfigBaseModel):
 
 
 class TransformActorConfig(ConfigBaseModel):
-    """Configuration for a TransformActor."""
+    """A pipeline step that runs a transform on the record."""
 
     type: Literal["transform"] = PydanticField(
-        default="transform", description="Actor type discriminator"
+        default="transform", description="The step kind."
     )
     when: TransformGuardConfig | None = PydanticField(
         default=None,
@@ -206,11 +205,11 @@ class TransformActorConfig(ConfigBaseModel):
     )
     rename: dict[str, str] | None = PydanticField(
         default=None,
-        description="Rename mapping in explicit DSL form: transform.rename.",
+        description="Fields to rename: old name to new name.",
     )
     call: TransformCallConfig | None = PydanticField(
         default=None,
-        description="Function-call configuration in explicit DSL form: transform.call.",
+        description="The function this step calls, with its inputs and outputs.",
     )
 
     @model_validator(mode="before")
@@ -346,7 +345,7 @@ class TransformActorConfig(ConfigBaseModel):
 
 
 class TransformCallConfig(ConfigBaseModel):
-    """Explicit function call transform DSL payload."""
+    """An inline call of a function in a transform step."""
 
     use: str | None = PydanticField(
         default=None,
@@ -765,7 +764,7 @@ class EdgeLinkConfig(EdgeEndpointMatchOptionsConfig):
 
 
 class EdgeActorConfig(EdgeEndpointMatchOptionsConfig):
-    """Configuration for an EdgeActor (logical edge + ingestion derivation; flat YAML).
+    """A pipeline step that emits edges of one edge type from the record.
 
     **Single-intent mode** (default): declare source/target via ``from``/``to`` (static
     vertex type names) or ``source_role``/``target_role`` (slot-based dynamic
@@ -782,9 +781,7 @@ class EdgeActorConfig(EdgeEndpointMatchOptionsConfig):
         {"source_type_field": "source_role", "target_type_field": "target_role"}
     )
 
-    type: Literal["edge"] = PydanticField(
-        default="edge", description="Actor type discriminator"
-    )
+    type: Literal["edge"] = PydanticField(default="edge", description="The step kind.")
     source: str | None = PydanticField(
         default=None,
         alias="from",
@@ -860,7 +857,7 @@ class EdgeActorConfig(EdgeEndpointMatchOptionsConfig):
     )
     relation_from_key: bool = PydanticField(
         default=False,
-        description="Ingestion: derive per-document relation label from the location key during assembly.",
+        description="Take the relation name from the key under which the step's part of the record sits.",
     )
     description: str | None = PydanticField(
         default=None,
@@ -988,10 +985,10 @@ class EdgeActorConfig(EdgeEndpointMatchOptionsConfig):
 
 
 class DescendActorConfig(ConfigBaseModel):
-    """Configuration for a DescendActor."""
+    """A pipeline step that runs its own steps on a nested part of the record."""
 
     type: Literal["descend"] = PydanticField(
-        default="descend", description="Actor type discriminator"
+        default="descend", description="The step kind."
     )
     key: str | None = PydanticField(default=None, description="Key to descend into")
     any_key: bool = PydanticField(default=False, description="Process all keys")
@@ -1022,7 +1019,7 @@ class DescendActorConfig(ConfigBaseModel):
 
 
 class VertexRouterActorConfig(VertexExtractionOptionsConfig):
-    """Configuration for a VertexRouterActor.
+    """A pipeline step that takes the vertex type from a field of the record.
 
     Field handling matches :class:`VertexActorConfig`: optional router-level ``from`` /
     ``from_doc`` (and per-type ``vertex_from_map``), optional ``keep_properties``, and the
@@ -1031,15 +1028,13 @@ class VertexRouterActorConfig(VertexExtractionOptionsConfig):
     """
 
     type: Literal["vertex_router"] = PydanticField(
-        default="vertex_router", description="Actor type discriminator"
+        default="vertex_router", description="The step kind."
     )
     type_field: str = PydanticField(
         ...,
         description=(
-            "Key on the merged observation (document + same-location transform buffer) "
-            "whose value determines the target vertex type (after type_map). "
-            "This is a discriminator field, not the internal slot key. Use the "
-            "actual column name (e.g. ``s__class_name`` or ``p_kind``)."
+            "The field of the record, after the transforms at its level, whose value "
+            "names the vertex type (through `type_map` when set), e.g. `p_kind`."
         ),
     )
     type_map: dict[str, str] | None = PydanticField(

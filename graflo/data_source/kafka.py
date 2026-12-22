@@ -78,6 +78,61 @@ def _import_confluent_kafka():
 #: Next offset to read on each ``(topic, partition)``.
 Positions = dict[tuple[str, int], int]
 
+#: Seconds to wait for a partition's committed offset or end from the broker.
+_BROKER_TIMEOUT_S = 10.0
+
+
+class _PresentEnd:
+    """Where each assigned partition ended when it was assigned, and where it starts.
+
+    A bounded read stops once every partition it holds has been read to that
+    end, or has reported its end of partition: the end offset counts records
+    never delivered (transaction markers, aborted records), so the position may
+    stop short of it. The end is taken once per partition, at its first
+    assignment, so a message produced later is left to the next read.
+    """
+
+    def __init__(self, earliest: bool) -> None:
+        self._earliest = earliest
+        self.ends: Positions = {}
+        self.starts: Positions = {}
+        self.at_eof: set[tuple[str, int]] = set()
+        self.assigned: set[tuple[str, int]] | None = None
+
+    def on_assign(self, consumer: Any, partitions: list[Any]) -> None:
+        committed = consumer.committed(partitions, timeout=_BROKER_TIMEOUT_S)
+        for tp, done in zip(partitions, committed, strict=True):
+            key = (tp.topic, tp.partition)
+            low, high = consumer.get_watermark_offsets(
+                tp, timeout=_BROKER_TIMEOUT_S, cached=False
+            )
+            self.ends.setdefault(key, high)
+            start = done.offset if done.offset >= 0 else low if self._earliest else high
+            self.starts.setdefault(key, start)
+        self.assigned = (self.assigned or set()) | {
+            (tp.topic, tp.partition) for tp in partitions
+        }
+
+    def on_revoke(self, consumer: Any, partitions: list[Any]) -> None:
+        del consumer
+        if self.assigned is not None:
+            self.assigned -= {(tp.topic, tp.partition) for tp in partitions}
+
+    def reached(self, consumer: Any, topic_partition: Any) -> bool:
+        """Whether every partition held is read to its end; False before the first assignment."""
+        if self.assigned is None:
+            return False
+        held = sorted(self.assigned)
+        if not held:
+            return True
+        positions = consumer.position([topic_partition(t, p) for t, p in held])
+        return all(
+            (tp.topic, tp.partition) in self.at_eof
+            or max(self.starts[(tp.topic, tp.partition)], tp.offset)
+            >= self.ends[(tp.topic, tp.partition)]
+            for tp in positions
+        )
+
 
 class _OffsetLedger:
     """Which offsets may be committed, given the batches acknowledged so far.
@@ -209,8 +264,27 @@ class KafkaDataSource(AbstractDataSource):
 
     _consumer: Any = PrivateAttr(default=None)
     _ledger: _OffsetLedger = PrivateAttr(default_factory=_OffsetLedger)
+    _bounded: bool = PrivateAttr(default=False)
     # Held around every use of the consumer, so `close` never meets a poll.
     _consumer_lock: Any = PrivateAttr(default_factory=threading.Lock)
+
+    @property
+    def bounded(self) -> bool:
+        """Whether a read ends at the offsets present when it starts.
+
+        An unbounded read ends only by ``limit``, ``max_wait_ms`` or
+        ``idle_ms``, and the idle stop waits for a first message.
+        """
+        return self._bounded
+
+    def bound_to_present(self) -> None:
+        """Read each partition only to the end it had when it was assigned.
+
+        The idle stop is then off: the read ends when every partition is read
+        to that end, at once for a topic with nothing new. ``limit`` and
+        ``max_wait_ms`` still end it sooner, leaving the rest to the next read.
+        """
+        self._bounded = True
 
     def acknowledge(self, batch_index: int) -> None:
         """Mark a batch as written. Its offsets are committed with the next poll,
@@ -248,7 +322,9 @@ class KafkaDataSource(AbstractDataSource):
     def iter_batches(
         self, batch_size: int = 1000, limit: int | None = None
     ) -> Iterator[list[dict]]:
-        """Poll Kafka until limit, idle timeout, or max wait is reached.
+        """Poll Kafka until limit, idle timeout, or max wait is reached; once
+        :meth:`bound_to_present` is called, until the offsets present at the
+        start are read.
 
         Offsets are committed only for acknowledged batches
         (:meth:`acknowledge`); reading alone commits nothing. Call
@@ -258,10 +334,22 @@ class KafkaDataSource(AbstractDataSource):
         if batch_size < 1:
             raise ValueError("batch_size must be >= 1")
 
-        Consumer, KafkaError, KafkaException, _ = _import_confluent_kafka()
+        Consumer, KafkaError, KafkaException, TopicPartition = _import_confluent_kafka()
         self.close()
-        consumer = Consumer(self.config.to_consumer_config())
-        consumer.subscribe(list(self.config.topics))
+        consumer_config = self.config.to_consumer_config()
+        if self._bounded:
+            consumer_config["enable.partition.eof"] = "true"
+        consumer = Consumer(consumer_config)
+        present: _PresentEnd | None = None
+        if self._bounded:
+            present = _PresentEnd(earliest=self.config.auto_offset_reset == "earliest")
+            consumer.subscribe(
+                list(self.config.topics),
+                on_assign=present.on_assign,
+                on_revoke=present.on_revoke,
+            )
+        else:
+            consumer.subscribe(list(self.config.topics))
         ledger = _OffsetLedger()
         self._ledger = ledger
         self._consumer = consumer
@@ -272,7 +360,11 @@ class KafkaDataSource(AbstractDataSource):
         started = time.monotonic()
         last_message_at: float | None = None
         poll_timeout_s = self.config.poll_timeout_ms / 1000.0
-        idle_s = self.config.idle_ms / 1000.0 if self.config.idle_ms > 0 else None
+        idle_s = (
+            self.config.idle_ms / 1000.0
+            if self.config.idle_ms > 0 and present is None
+            else None
+        )
         max_wait_s = (
             self.config.max_wait_ms / 1000.0
             if self.config.max_wait_ms is not None
@@ -299,6 +391,10 @@ class KafkaDataSource(AbstractDataSource):
                     if self._consumer is not consumer:
                         # Closed from outside: nothing more to read or commit.
                         return
+                    if present is not None and present.reached(
+                        consumer, TopicPartition
+                    ):
+                        break
                     self._commit_acknowledged(consumer)
                     try:
                         msg = consumer.poll(poll_timeout_s)
@@ -312,6 +408,8 @@ class KafkaDataSource(AbstractDataSource):
                 err = msg.error()
                 if err is not None:
                     if err.code() == KafkaError._PARTITION_EOF:
+                        if present is not None:
+                            present.at_eof.add((msg.topic(), msg.partition()))
                         continue
                     raise KafkaException(err)
 

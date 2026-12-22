@@ -39,7 +39,7 @@ from ..ops import (
 )
 from ..pipeline_fold import replace_at, revised
 from ..references import Kind
-from ..refusal_subjects import names
+from ..refusal_subjects import names, prop_subject
 from . import register
 from ._shared import (
     _apply_renames,
@@ -284,7 +284,8 @@ def apply_add_resources(manifest: GraphManifest, op: AddResourcesOp) -> None:
     A name already present raises: two definitions under one name would
     shadow each other in the name-keyed lookup, and ``rename_resources`` or
     ``remove_resources`` exist to make room explicitly. Creating the block
-    refuses bindings that would then name a resource it does not declare.
+    refuses bindings that would then name a resource it does not declare. A
+    step's ``call.use`` must name a transform the manifest or the op registers.
     """
     im = manifest.ingestion_model
     existing = {resource.name for resource in im.resources} if im is not None else set()
@@ -300,10 +301,13 @@ def apply_add_resources(manifest: GraphManifest, op: AddResourcesOp) -> None:
         *payload.get("resources", []),
         *(resource.to_dict(skip_defaults=False) for resource in op.resources),
     ]
+    registry = _union_transforms(
+        list(im.transforms) if im is not None else [], list(op.transforms)
+    )
+    _refuse_unknown_transforms(
+        "add_resources", [resource.pipeline for resource in op.resources], registry
+    )
     if op.transforms:
-        registry = _union_transforms(
-            list(im.transforms) if im is not None else [], list(op.transforms)
-        )
         payload["transforms"] = [t.to_dict(skip_defaults=False) for t in registry]
     ingestion = IngestionModel.model_validate(payload)
     candidate = manifest.model_copy(update={"ingestion_model": ingestion})
@@ -395,7 +399,8 @@ def apply_replace_resources(manifest: GraphManifest, op: ReplaceResourcesOp) -> 
     """Swap resource definitions in place, keeping their positions and bindings.
 
     Raises when a named resource does not exist: replacing is not adding, and
-    a replace that quietly added would hide a rename on the other side.
+    a replace that quietly added would hide a rename on the other side. A
+    step's ``call.use`` must name a transform the manifest or the op registers.
     """
     im = manifest.ingestion_model
     if im is None:
@@ -421,8 +426,11 @@ def apply_replace_resources(manifest: GraphManifest, op: ReplaceResourcesOp) -> 
         by_name.get(resource.get("name"), resource)
         for resource in payload.get("resources", [])
     ]
+    registry = _union_transforms(list(im.transforms), list(op.transforms))
+    _refuse_unknown_transforms(
+        "replace_resources", [resource.pipeline for resource in op.resources], registry
+    )
     if op.transforms:
-        registry = _union_transforms(list(im.transforms), list(op.transforms))
         payload["transforms"] = [t.to_dict(skip_defaults=False) for t in registry]
     manifest.ingestion_model = IngestionModel.model_validate(payload)
 
@@ -463,6 +471,34 @@ def _step_use_name(step: TransformActorConfig) -> str | None:
     return step.call.use if step.call is not None else None
 
 
+def _refuse_unknown_transforms(
+    kind: str,
+    pipelines: Sequence[Sequence[ActorConfig]],
+    registry: Sequence[ProtoTransform],
+) -> None:
+    """Refuse a step, at any depth of *pipelines*, whose ``call.use`` *registry* lacks."""
+    from graflo.architecture.contract.ingestion.resource import iter_steps
+
+    known = {transform.name for transform in registry if transform.name}
+    unknown = sorted(
+        {
+            use
+            for pipeline in pipelines
+            for step in iter_steps(pipeline)
+            if isinstance(step, TransformActorConfig)
+            and (use := _step_use_name(step)) is not None
+            and use not in known
+        }
+    )
+    if unknown:
+        raise OpRefusal(
+            f"{kind}: steps reference unknown transforms {unknown}; "
+            f"registered: {sorted(known)}",
+            check="unknown-transform",
+            subjects=names(unknown),
+        )
+
+
 def apply_add_resource_transforms(
     manifest: GraphManifest, op: AddResourceTransformsOp
 ) -> None:
@@ -497,18 +533,9 @@ def apply_add_resource_transforms(
         )
 
     registry = _union_transforms(list(im.transforms), list(op.transforms))
-    registry_names = {t.name for t in registry if t.name}
-    for resource_name, steps in op.additions.items():
-        for step in steps:
-            use = _step_use_name(step)
-            if use is not None and use not in registry_names:
-                raise OpRefusal(
-                    f"add_resource_transforms: step for resource "
-                    f"{resource_name!r} references unknown transform {use!r}; "
-                    f"registered: {sorted(registry_names)}",
-                    check="unknown-transform",
-                    subjects=(use,),
-                )
+    _refuse_unknown_transforms(
+        "add_resource_transforms", list(op.additions.values()), registry
+    )
 
     from graflo.architecture.contract.ingestion.resource import Resource
 
@@ -587,13 +614,20 @@ def _widen_router_projection(
     return revised(step, **changes)
 
 
+def _declared_properties(vertex_config: VertexConfig, vertex: str) -> set[str]:
+    if not vertex_config.has_vertex(vertex):
+        return set()
+    return {field.name for field in vertex_config.properties(vertex)}
+
+
 def apply_ensure_extracted_properties(
     manifest: GraphManifest, op: EnsureExtractedPropertiesOp
 ) -> None:
     """Widen producing steps' projections so named fields survive, in place.
 
     Raises when the manifest carries no ``ingestion_model``, when a named
-    resource does not exist, or when an entry's ``at`` path does not resolve.
+    resource does not exist, when an entry names a property its vertex does
+    not declare, or when an entry's ``at`` path does not resolve.
     An entry naming a level that produces the vertex through a plain ``vertex``
     step, or through an unrestricted router, applies cleanly and changes
     nothing — the fields already survive there.
@@ -621,6 +655,25 @@ def apply_ensure_extracted_properties(
 
     schema = manifest.graph_schema
     vertex_config = schema.core_schema.vertex_config if schema is not None else None
+    if vertex_config is not None:
+        # A widened projection maps each name onto the vertex: one it does not
+        # declare would be a loose reference, not a survival guarantee.
+        unknown = sorted(
+            {
+                (entry.vertex, field)
+                for entries in op.additions.values()
+                for entry in entries
+                for field in entry.properties
+                if field not in _declared_properties(vertex_config, entry.vertex)
+            }
+        )
+        if unknown:
+            raise OpRefusal(
+                "ensure_extracted_properties: properties the vertex does not "
+                f"declare: {[prop_subject(v, f) for v, f in unknown]}",
+                check="unknown-property",
+                subjects=tuple(prop_subject(v, f) for v, f in unknown),
+            )
     resources: list[Resource] = []
     for resource in im.resources:
         entries = op.additions.get(resource.name)

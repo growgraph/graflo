@@ -10,13 +10,18 @@ the version holds.
 
 Every row is read through one decoder (:func:`~graflo.hq.tables.read.query_rows`)
 and addressed by its ``_key``, the typed key of its identity
-(:func:`~graflo.util.typed_values.typed_key`). An edge's ``_key`` holds its
-endpoints' keys as its first two members, so an edge is found by an endpoint's
-address in SQL.
+(:func:`~graflo.util.typed_values.typed_key`). An edge is found by an
+endpoint's address through the endpoint's typed key columns (``_src_*``,
+``_dst_*``): an edge table is sorted by its source's, so a lookup by source
+reads only the row groups that hold it, and its index by target
+(``EdgeTable.by_target``: ``_key``, ``_dst_*`` and the edge's zones, sorted by
+``_dst_*``) serves a lookup by target in the same way (:meth:`VersionView.edge_ends`).
 """
 
 from __future__ import annotations
 
+import datetime as dt
+import json
 import shutil
 from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, field
@@ -24,16 +29,19 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any
 
+from graflo.architecture.evolution.aspects.access.plan import ACCESS_ZONES
 from graflo.architecture.graph_types import EdgeId
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.tables.contract import (
     KEY,
+    SOURCE_PREFIX,
+    TARGET_PREFIX,
     TablesContract,
     is_reserved,
     tables_contract,
 )
 from graflo.architecture.tables.layout import edge_table_name, vertex_table_name
-from graflo.architecture.tables.manifest import TableEntry
+from graflo.architecture.tables.manifest import EdgeTable, TableEntry
 from graflo.architecture.tables.types import duckdb_type
 from graflo.hq.bulk.encode import read_rows
 from graflo.hq.bulk.fold import FoldCounts
@@ -49,6 +57,7 @@ from graflo.hq.tables.read import (
     typed_select,
 )
 from graflo.hq.tables.store import TablesStore
+from graflo.util.typed_values import edge_ends
 
 VIEW_DIR = "view"
 
@@ -58,11 +67,16 @@ Condition = tuple[str, list[Any]]
 
 @dataclass
 class Tombstones:
-    """What a run deleted: vertex keys per type, edge keys and endpoint pairs per edge."""
+    """What a run deleted: vertex keys per type, edge keys and endpoint pairs per edge.
+
+    Per ``merge: replace`` edge, also the sources it wrote: their parent rows
+    to other targets went with the write.
+    """
 
     vertices: dict[str, set[str]] = field(default_factory=dict)
     edge_keys: dict[EdgeId, set[str]] = field(default_factory=dict)
     pairs: dict[EdgeId, set[tuple[str, str]]] = field(default_factory=dict)
+    replaced: dict[EdgeId, set[str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -70,7 +84,8 @@ class Delta:
     """A run's writes, as files under its staging directory's ``view/``.
 
     Per table, the folded rows of the keys the run touched and their columns;
-    per vertex type and edge, the keys (and endpoint pairs) it deleted.
+    per vertex type and edge, the keys (and endpoint pairs) it deleted; per
+    ``merge: replace`` edge, the sources whose parent rows it replaced.
     """
 
     vertices: dict[str, tuple[Path, dict[str, str]]] = field(default_factory=dict)
@@ -78,6 +93,7 @@ class Delta:
     deleted: dict[str, Path] = field(default_factory=dict)
     deleted_edges: dict[EdgeId, Path] = field(default_factory=dict)
     deleted_pairs: dict[EdgeId, Path] = field(default_factory=dict)
+    replaced_sources: dict[EdgeId, Path] = field(default_factory=dict)
 
 
 def touched_keys(staging_dir: Path) -> tuple[TouchedKeys, Tombstones]:
@@ -111,12 +127,10 @@ def touched_keys(staging_dir: Path) -> tuple[TouchedKeys, Tombstones]:
             if kind == "key":
                 deleted.edge_keys.setdefault(edge_id, set()).add(row["key"])
                 continue
+            if run.single_valued:
+                deleted.replaced.setdefault(edge_id, set()).add(row["skey"])
             touched.vertices.setdefault(source, set()).add(row["skey"])
             touched.vertices.setdefault(target, set()).add(row["tkey"])
-            if run.owner is not None and row.get("okey") is not None:
-                # Owned through a child, the edge's owner key is the child's.
-                owner = run.child or run.owner
-                touched.vertices.setdefault(owner, set()).add(row["okey"])
     return touched, deleted
 
 
@@ -164,6 +178,10 @@ def write_delta(
         for position, (edge_id, keys) in enumerate(deleted.edge_keys.items()):
             delta.deleted_edges[edge_id] = _keys_file(
                 con, root / f"del-e{position}.parquet", keys
+            )
+        for position, (edge_id, sources) in enumerate(deleted.replaced.items()):
+            delta.replaced_sources[edge_id] = _keys_file(
+                con, root / f"rep-e{position}.parquet", sources
             )
         for position, (edge_id, pairs) in enumerate(deleted.pairs.items()):
             path = root / f"del-p{position}.parquet"
@@ -254,11 +272,22 @@ class VersionView:
             excluded.append(_not_in("b." + sql_ident(KEY), deleted, "key"))
         return self._table(entry, replaced, excluded)
 
-    def edge_table(self, edge_id: EdgeId) -> _Table | None:
-        """The table of the concrete edge *edge_id*; none when the view holds no rows of it."""
-        entry = (
+    def edge_table(self, edge_id: EdgeId, *, by_target: bool = False) -> _Table | None:
+        """The table of the concrete edge *edge_id*; none when the view holds no rows of it.
+
+        With *by_target*, the version's rows are read from the table's index by
+        target where it has one, with only the index's columns.
+        """
+        entry: TableEntry | None = (
             self.snapshot.edges.get(edge_table_name(edge_id)) if self.snapshot else None
         )
+        if by_target and isinstance(entry, EdgeTable) and entry.by_target:
+            kept = (KEY, *entry.target_key, ACCESS_ZONES)
+            entry = TableEntry(
+                files=entry.by_target,
+                rows=entry.rows,
+                columns={c: t for c, t in entry.columns.items() if c in kept},
+            )
         replaced = self.delta.edges.get(edge_id)
         key = "b." + sql_ident(KEY)
         excluded = []
@@ -267,8 +296,14 @@ class VersionView:
         if (path := self.delta.deleted_edges.get(edge_id)) is not None:
             excluded.append(_not_in(key, path, "key"))
         source, target, _ = edge_id
-        for position, vertex in ((0, source), (1, target)):
-            if (path := self.delta.deleted.get(vertex)) is not None:
+        ends = [
+            (0, self.delta.deleted.get(source)),
+            (1, self.delta.deleted.get(target)),
+            # A replace edge's parent rows of a source the run wrote gave way to it.
+            (0, self.delta.replaced_sources.get(edge_id)),
+        ]
+        for position, path in ends:
+            if path is not None:
                 excluded.append(
                     f"json_extract({key}, '$[{position}]') NOT IN "
                     f"(SELECT json(key) FROM read_parquet({sql_literal(str(path))}))"
@@ -365,16 +400,56 @@ class VersionView:
         if table is None:
             return
         conditions, params = _conditions(where)
-        for position, wanted in ((0, sources), (1, targets)):
+        for position, prefix, wanted in (
+            (0, SOURCE_PREFIX, sources),
+            (1, TARGET_PREFIX, targets),
+        ):
             if wanted is not None:
-                conditions.append(
-                    f"json_extract({sql_ident(KEY)}, '$[{position}]') IN "
-                    "(SELECT json(k) FROM (SELECT unnest(?::VARCHAR[]) AS k))"
+                condition, values = _endpoint_condition(
+                    table.columns, prefix, position, wanted
                 )
-                params.append(sorted(wanted))
+                conditions.append(condition)
+                params.extend(values)
         for row in self._rows(table, conditions, params, limit):
             source, target = endpoints(row)
             yield [source, target, row_fields(row)]
+
+    def edge_ends(
+        self,
+        edge_id: EdgeId,
+        end: int,
+        addresses: Collection[str],
+        *,
+        zones: bool = False,
+    ) -> Iterator[tuple[str, str, list[str] | None]]:
+        """``(edge key, end address, zones)`` of each edge of *edge_id* whose end *end* is at *addresses*.
+
+        *end* is 0 for the source, 1 for the target. Only the key and zone
+        columns are read: a source from the table, sorted by source; a target
+        from the table's index by target. The zones are ``None`` unless *zones*
+        and the edge declares them.
+        """
+        table = self.edge_table(edge_id, by_target=end == 1)
+        if table is None or not addresses:
+            return
+        prefix = SOURCE_PREFIX if end == 0 else TARGET_PREFIX
+        condition, params = _endpoint_condition(table.columns, prefix, end, addresses)
+        zoned = zones and ACCESS_ZONES in table.columns
+        selected = sql_ident(KEY) + (f", {sql_ident(ACCESS_ZONES)}" if zoned else "")
+        sql = f"SELECT {selected} FROM ({table.sql}) t WHERE {condition}"
+        con = self.store.connect()
+        try:
+            cursor = con.execute(sql, params)
+            while batch := cursor.fetchmany(10_000):
+                for row in batch:
+                    key = row[0]
+                    yield (
+                        key,
+                        edge_ends(key)[end],
+                        (list(row[1] or []) if zoned else None),
+                    )
+        finally:
+            con.close()
 
     def _rows(
         self,
@@ -393,6 +468,51 @@ class VersionView:
             yield from query_rows(con, sql, table.columns, params=params)
         finally:
             con.close()
+
+
+def _endpoint_condition(
+    columns: Mapping[str, str], prefix: str, position: int, addresses: Collection[str]
+) -> Condition:
+    """Edges whose endpoint at *position* has one of *addresses*, by its key columns.
+
+    The typed columns *prefix* names are compared, never the JSON of ``_key``,
+    so the scan can skip row groups. An address with an absent member (a
+    composite key upserted in part) is matched by ``_key`` instead, as a typed
+    comparison never equals null.
+    """
+    names = [c for c in columns if c.startswith(prefix)]
+    decoded = [json.loads(a) for a in sorted(addresses)]
+    if not decoded:
+        return "false", []
+    if not names or any(
+        len(members) != len(names) or any(m is None for m in members)
+        for members in decoded
+    ):
+        by_key = (
+            f"json_extract({sql_ident(KEY)}, '$[{position}]') IN "
+            "(SELECT json(k) FROM (SELECT unnest(?::VARCHAR[]) AS k))"
+        )
+        return by_key, [sorted(addresses)]
+    lists = [f"unnest(?::{duckdb_type(columns[name])}[])" for name in names]
+    params = [
+        [_member_value(members[i]) for members in decoded] for i in range(len(names))
+    ]
+    if len(names) == 1:
+        return f"{sql_ident(names[0])} IN (SELECT {lists[0]})", params
+    tuple_ = ", ".join(sql_ident(n) for n in names)
+    return f"({tuple_}) IN (SELECT {', '.join(lists)})", params
+
+
+def _member_value(member: list[Any]) -> Any:
+    """The value a :func:`~graflo.util.typed_values.key_member` keys."""
+    kind, value = member
+    if kind == "t":
+        return dt.datetime.fromisoformat(value)
+    if kind == "d":
+        return dt.date.fromisoformat(value)
+    if kind == "h":
+        return dt.time.fromisoformat(value)
+    return value
 
 
 def _conditions(where: Condition | None) -> tuple[list[str], list[Any]]:

@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
 
 from graflo.architecture.contract.ingestion import IngestionModel
 from graflo.architecture.contract.manifest import GraphManifest
@@ -28,9 +30,10 @@ from graflo.db.arango.conn import arango_edge_targets_query
 from graflo.db.cypher.targets import relationship_targets, relationship_targets_query
 from graflo.db.manager import ConnectionManager
 from graflo.db.postgres.target_write import select_edge_targets_query
-from graflo.hq.db_writer import DBWriter, single_valued
+from graflo.hq.db_writer import DBWriter, reads_targets
 from graflo.hq.graph_engine import GraphEngine
 from graflo.onto import DBType
+from test.hypothesis_budget import examples
 
 RUNS = ("Unit", "Release", "runs")
 MODEL = ("Unit", "Model", "instanceOf")
@@ -214,6 +217,52 @@ def test_an_exclusive_edge_keeps_the_first_target_of_a_batch(file_target) -> Non
     assert _stored(conn_conf, MODEL) == [("U1", "M1")]
 
 
+def test_a_run_of_replace_edges_reads_no_view(file_target, monkeypatch) -> None:
+    """The store's fold keeps one target per source, so no batch reads the run."""
+    from graflo.db.manager import write_run
+    from graflo.hq.tables.writer import VersionWriter
+
+    writer, conn_conf = file_target
+    folds = 0
+    fold_view = VersionWriter._fold_view
+
+    def counted(self: VersionWriter) -> Any:
+        nonlocal folds
+        folds += 1
+        return fold_view(self)
+
+    monkeypatch.setattr(VersionWriter, "_fold_view", counted)
+    with write_run(conn_conf, _schema()):
+        for target in ("R1", "R2", "R3"):
+            _write(writer, conn_conf, {RUNS: [("U1", target, {}), ("U2", "R1", {})]})
+
+    assert folds == 0
+    assert _stored(conn_conf, RUNS) == [("U1", "R3"), ("U2", "R1")]
+
+
+def test_a_replace_edge_deleted_in_its_run_leaves_no_target(file_target) -> None:
+    from graflo.db.manager import write_run
+
+    writer, conn_conf = file_target
+    with write_run(conn_conf, _schema()):
+        _write(writer, conn_conf, {RUNS: [("U1", "R1", {}), ("U2", "R1", {})]})
+    with write_run(conn_conf, _schema()) as db:
+        _write(writer, conn_conf, {RUNS: [("U1", "R2", {})]})
+        # Read inside the run: the parent's R1 gave way to U1's later target.
+        assert _stored(conn_conf, RUNS) == [("U1", "R2"), ("U2", "R1")]
+        db.delete_edges(
+            "Unit",
+            "Release",
+            "runs",
+            [({"serial": "U1"}, {"release_id": "R2"})],
+            ("serial",),
+            ("release_id",),
+        )
+        assert _stored(conn_conf, RUNS) == [("U2", "R1")]
+
+    assert _stored(conn_conf, RUNS) == [("U2", "R1")]
+
+
 def test_a_union_edge_still_accumulates(file_target) -> None:
     writer, conn_conf = file_target
     _write(writer, conn_conf, {OWNS: [("U1", "P1", {})]})
@@ -243,6 +292,16 @@ def _connection_class(graph: _Graph, *, delete: bool = True, read: bool = True) 
             self.config = config
 
         def close(self) -> None:
+            pass
+
+        # A database writes as it goes: a run holds nothing.
+        def begin_run(self, schema, **kw) -> None:
+            pass
+
+        def end_run(self, *, commit: bool) -> None:
+            pass
+
+        def abandon(self) -> None:
             pass
 
         def upsert_docs_batch(self, docs, class_name, match_keys, **kwargs) -> None:
@@ -409,15 +468,22 @@ def _edge(relation: str):
             password="p",
             database="db",
         ),
-        GraphTablesConfig(root=Path("unused")),
     ],
 )
 def test_each_target_that_reads_and_deletes_keeps_a_replace_edge(
     conn_conf: DBConfig,
 ) -> None:
-    assert single_valued(_edge("runs"), conn_conf)
-    assert single_valued(_edge("instanceOf"), conn_conf)
-    assert not single_valued(_edge("has"), conn_conf)
+    assert reads_targets(_edge("runs"), conn_conf)
+    assert reads_targets(_edge("instanceOf"), conn_conf)
+    assert not reads_targets(_edge("has"), conn_conf)
+
+
+def test_a_graph_tables_store_folds_a_replace_edge_and_reads_an_exclusive_one() -> None:
+    conn_conf = GraphTablesConfig(root=Path("unused"))
+
+    assert not reads_targets(_edge("runs"), conn_conf)
+    assert reads_targets(_edge("instanceOf"), conn_conf)
+    assert not reads_targets(_edge("has"), conn_conf)
 
 
 @pytest.mark.parametrize(
@@ -431,8 +497,8 @@ def test_targets_that_cannot_read_edge_targets_refuse_replace_edges(
     conn_conf: DBConfig,
 ) -> None:
     with pytest.raises(ValueError, match="merge 'replace' holds one target per source"):
-        single_valued(_edge("runs"), conn_conf)
-    assert not single_valued(_edge("has"), conn_conf)
+        reads_targets(_edge("runs"), conn_conf)
+    assert not reads_targets(_edge("has"), conn_conf)
 
 
 # -- the reads behind it -----------------------------------------------------------
@@ -553,3 +619,74 @@ def test_a_container_write_reports_a_refusal_and_goes_on(file_target) -> None:
     ]
     assert report.lookups_resolved == 1
     assert _stored(conn_conf, OWNS) == [("U1", "P1"), ("U2", "P1"), ("U2", "P2")]
+
+
+# -- the fold agrees with the read -----------------------------------------------
+
+_serial = st.sampled_from(["U1", "U2"])
+_release = st.sampled_from(["R1", "R2", "R3"])
+_pairs = st.lists(st.tuples(_serial, _release), min_size=1, max_size=3)
+_stream = st.lists(
+    st.one_of(
+        st.tuples(st.just("write"), _pairs),
+        st.tuples(st.just("delete"), _pairs),
+        st.tuples(st.just("commit"), st.just([])),
+    ),
+    min_size=1,
+    max_size=6,
+)
+
+
+def _replay(writer: DBWriter, conn_conf: DBConfig, stream: list) -> None:
+    """Write *stream*; each ``commit`` ends a run (a no-op on a database)."""
+    from graflo.db.manager import write_run
+
+    runs: list[list] = [[]]
+    for op in stream:
+        if op[0] == "commit":
+            runs.append([])
+        else:
+            runs[-1].append(op)
+    for run in runs:
+        with write_run(conn_conf, _schema()) as db:
+            for kind, pairs in run:
+                if kind == "write":
+                    _write(writer, conn_conf, {RUNS: [(s, r, {}) for s, r in pairs]})
+                else:
+                    db.delete_edges(
+                        "Unit",
+                        "Release",
+                        "runs",
+                        [({"serial": s}, {"release_id": r}) for s, r in pairs],
+                        ("serial",),
+                        ("release_id",),
+                    )
+
+
+@pytest.mark.heavy
+@given(stream=_stream)
+@example(stream=[("write", [("U1", "R1")]), ("commit", []), ("write", [("U1", "R2")]),
+                 ("delete", [("U1", "R2")]), ("write", [("U2", "R1"), ("U2", "R3")])])  # fmt: skip
+@settings(max_examples=examples(40), deadline=None)
+def test_a_store_that_folds_replace_edges_ends_where_a_reading_one_does(
+    tmp_path_factory: Any, stream: list
+) -> None:
+    graph = _Graph()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(
+            ConnectionManager.target_conn_mapping,
+            DBType.NEO4J,
+            _connection_class(graph),
+        )
+        _replay(_writer(_schema()), NEO4J, stream)
+
+    conn_conf = GraphTablesConfig(root=tmp_path_factory.mktemp("folds"))
+    GraphEngine(target_db_flavor=DBType.GRAPH_TABLES).define_schema(
+        manifest=GraphManifest(
+            graph_schema=_schema(), ingestion_model=IngestionModel(resources=[])
+        ),
+        target_db_config=conn_conf,
+    )
+    _replay(_writer(_schema()), conn_conf, stream)
+
+    assert _stored(conn_conf, RUNS) == _targets(graph, "runs")

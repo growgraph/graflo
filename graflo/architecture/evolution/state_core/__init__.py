@@ -3,7 +3,7 @@
 Every name here, and in the ``plan``, ``spec`` and ``vocabulary`` submodules,
 resolves to :mod:`graflo.architecture.evolution.aspects` with a
 ``DeprecationWarning``. ``plan_lift`` keeps its signature and plans both
-aspects, as ``state-core`` did. Removed in graflo 2.0.
+aspects, as ``state-core`` did. Removed in graflo 3.0.
 """
 
 from __future__ import annotations

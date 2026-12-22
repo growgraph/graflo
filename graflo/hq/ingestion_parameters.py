@@ -14,6 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from graflo.architecture.graph_types import GraphContainer
+from graflo.architecture.graph_types.part import PartWrite
+from graflo.architecture.pipeline.runtime.tombstone import Tombstone
 from graflo.filter.onto import FilterExpression
 
 StampFor = Callable[[str, dict[str, Any]], Mapping[str, Any] | None]
@@ -82,6 +84,11 @@ class CastBatchResult(BaseModel):
     failures: list[DocCastFailure] = Field(default_factory=list)
     staged: bool = False
     """The cast workers staged the batch themselves; ``graph`` is then empty."""
+    tombstones: list[Tombstone] = Field(default_factory=list)
+    """The roots each tombstone of a maintained resource removes, in batch order."""
+    parts: list[PartWrite] | None = None
+    """The parts the batch's records write, in batch order, on a maintained
+    manifest; ``graph`` is then empty."""
 
 
 class IngestionParams(BaseModel):
@@ -104,9 +111,9 @@ class IngestionParams(BaseModel):
         description=(
             "``upsert`` merges each batch into the target. ``bulk`` loads an empty "
             "target: the whole input is staged in ``staging_dir``, folded by "
-            "identity, then written once (needs the ``bulk`` extra). ``sync`` "
-            "stages and folds the same way, then replaces what changed owner "
-            "records wrote in a loaded target (Neo4j, FalkorDB)."
+            "identity, then written once (needs the ``bulk`` extra). ``sync``, "
+            "on a maintained manifest into a graph-tables store, stages every "
+            "record's parts and applies the latest of each root per resource."
         ),
     )
     staging_dir: Path | None = Field(

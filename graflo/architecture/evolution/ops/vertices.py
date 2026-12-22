@@ -57,12 +57,10 @@ class MergeVerticesOp(ConfigBaseModel):
         description=(
             "Consequences of the merge it accepts; refused unless listed. "
             "`self-relation`: an edge whose endpoints both land on ``into``, so "
-            "both endpoints share one accumulator slot and assembly merges "
-            "observations that were separate nodes. `observation-fusion`: "
-            "pipelines whose sources land in one accumulator slot (the same "
-            "level and ``role``, or both bare), fusing into one node what one "
-            "document emitted as two observations; steps with distinct "
-            "``role``s never share a slot."
+            "one record's two endpoints become one vertex. `observation-fusion`: "
+            "steps whose outputs land at one level of the record with the same "
+            "`role` (or both without one), so what one record emitted as two "
+            "vertices becomes one; steps with distinct `role`s stay apart."
         ),
     )
 

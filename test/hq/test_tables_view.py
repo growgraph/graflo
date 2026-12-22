@@ -7,20 +7,25 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from graflo.architecture.graph_types import GraphContainer
+from graflo.architecture.tables.layout import edge_table_name
+from graflo.hq.tables.ops import verify_store
 from graflo.hq.tables.store import TablesStore
 from graflo.hq.tables.view import VersionView
 from graflo.hq.tables.writer import VersionWriter
 from graflo.util.typed_values import typed_key
-from test.bulk.contract import manifest
+from test.bulk.contract import REPLACE_MANIFEST, manifest
 from test.hypothesis_budget import examples
 from test.tables_seed import seed
 
 EDGE = ("Person", "City", "lives_in")
-SCHEMA = manifest().require_schema()
+#: A ``merge: replace`` edge: each person keeps its latest city.
+REGISTERED = ("Person", "City", "registered_in")
+SCHEMA = manifest(REPLACE_MANIFEST).require_schema()
 
 _pid = st.sampled_from(["p1", "p2", "p3", "p4"])
 _cid = st.sampled_from(["c1", "c2", "c3"])
@@ -54,6 +59,14 @@ _ops = st.lists(
             st.lists(st.tuples(_pid, _cid), min_size=1, max_size=2),
         ),
         st.tuples(st.just("drop edges"), st.lists(_edge, min_size=1, max_size=2)),
+        st.tuples(
+            st.just("registrations"),
+            st.lists(st.tuples(_pid, _cid), min_size=1, max_size=3),
+        ),
+        st.tuples(
+            st.just("drop registrations"),
+            st.lists(st.tuples(_pid, _cid), min_size=1, max_size=2),
+        ),
     ),
     min_size=1,
     max_size=5,
@@ -74,7 +87,11 @@ PARENT = GraphContainer(
             ({"pid": "p1"}, {"cid": "c2"}, {"role": "work", "since": 2010}),
             ({"pid": "p2"}, {"cid": "c1"}, {"role": "home"}),
             ({"pid": "p3"}, {"cid": "c2"}, {"role": "home", "since": 1999}),
-        ]
+        ],
+        REGISTERED: [
+            ({"pid": "p1"}, {"cid": "c1"}, {"since": 2001}),
+            ({"pid": "p2"}, {"cid": "c2"}, {}),
+        ],
     },
 )
 
@@ -92,6 +109,11 @@ def _apply(writer: VersionWriter, op: tuple[str, Any]) -> None:
         writer.delete_vertices("Person", [{"pid": p} for p in items])
     elif kind == "drop pairs":
         writer.delete_edges(EDGE, [({"pid": p}, {"cid": c}) for p, c in items])
+    elif kind == "registrations":
+        rows = [({"pid": p}, {"cid": c}, {}) for p, c in items]
+        writer.stage(GraphContainer(edges={REGISTERED: rows}))
+    elif kind == "drop registrations":
+        writer.delete_edges(REGISTERED, [({"pid": p}, {"cid": c}) for p, c in items])
     else:
         writer.delete_edge_rows(
             EDGE, [({"pid": p}, {"cid": c}, dict(props)) for p, c, props in items]
@@ -111,12 +133,44 @@ def _graph(view: VersionView) -> dict[str, list[str]]:
     return {k: v for k, v in out.items() if v}
 
 
+ADDRESSES = (
+    [typed_key([p]) for p in ("p1", "p2", "p3", "p4")],
+    [typed_key([c]) for c in ("c1", "c2", "c3")],
+)
+
+
+def _ends_found(view: Any) -> list[list[str]]:
+    """Per end, the address of each edge's end, found by address."""
+    if EDGE not in view.edge_ids():
+        return [[], []]
+    return [
+        sorted(a for _, a, _ in view.edge_ends(EDGE, end, ADDRESSES[end]))
+        for end in (0, 1)
+    ]
+
+
+def _ends_scanned(view: Any) -> list[list[str]]:
+    """As :func:`_ends_found`, from a scan of every edge."""
+    rows = list(view.edge_records(EDGE))
+    return [
+        sorted(typed_key([s["pid"]]) for s, _, _ in rows),
+        sorted(typed_key([t["cid"]]) for _, t, _ in rows),
+    ]
+
+
 @given(ops=_ops)
 @example(ops=[("drop edges", [("p1", "c1", {"role": "home"})])])
 @example(ops=[("drop pairs", [("p1", "c2")])])
 @example(ops=[("drop people", ["p1"]), ("people", [{"pid": "p1", "name": "Z"}])])
 @example(ops=[("edges", [("p4", "c3", {"role": "home"})])])
 @example(ops=[("people", [{"pid": "p1", "tags": ["z"]}]), ("cities", [{"cid": "c3"}])])
+# p1's new city replaces its parent one; then the new one is dropped too.
+@example(
+    ops=[
+        ("registrations", [("p1", "c2"), ("p3", "c3"), ("p3", "c1")]),
+        ("drop registrations", [("p1", "c2")]),
+    ]
+)
 @settings(max_examples=examples(40), deadline=None)
 def test_after_every_write_a_runs_view_is_the_version_it_would_commit(
     tmp_path_factory: Any, ops: list[tuple[str, Any]]
@@ -132,6 +186,7 @@ def test_after_every_write_a_runs_view_is_the_version_it_would_commit(
         for step, op in enumerate(ops):
             _apply(writer, op)
             seen = _graph(writer.view())
+            assert _ends_found(writer.view()) == _ends_scanned(writer.view())
 
             copy = base / f"copy-{step}"
             shutil.copytree(pristine, copy)
@@ -141,9 +196,12 @@ def test_after_every_write_a_runs_view_is_the_version_it_would_commit(
             for earlier in ops[: step + 1]:
                 _apply(replay, earlier)
             committed = replay.commit()
-            expected = _graph(VersionView(TablesStore(copy), committed.id, None))
+            version = VersionView(TablesStore(copy), committed.id, None)
+            expected = _graph(version)
 
             assert seen == expected, (step, op)
+            assert committed.edges[edge_table_name(EDGE)].by_target
+            assert _ends_found(version) == _ends_scanned(version), (step, op)
     finally:
         writer.abort()
 
@@ -169,6 +227,33 @@ def test_a_read_after_a_write_folds_only_the_touched_parent_rows(
         writer.abort()
 
 
+def test_a_run_stopped_before_an_index_was_written_writes_it_on_resume(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from graflo.hq.tables import emit
+
+    store = TablesStore(tmp_path / "store")
+    staging = tmp_path / "staging"
+    first = VersionWriter(store, SCHEMA, staging_dir=staging, resumable=True)
+    first.stage(PARENT)
+    with monkeypatch.context() as patch:
+        patch.setattr(emit, "write_edge_index", _stopped)
+        with pytest.raises(RuntimeError, match="stopped"):
+            first.commit()
+
+    committed = VersionWriter(store, SCHEMA, staging_dir=staging, resumable=True)
+    version = committed.commit()
+
+    assert version.edges[edge_table_name(EDGE)].by_target
+    assert verify_store(store, digests=True) == []
+    view = VersionView(store, version.id, None)
+    assert _ends_found(view) == _ends_scanned(view)
+
+
+def _stopped(*_: Any) -> None:
+    raise RuntimeError("stopped")
+
+
 def test_vertices_and_edges_are_read_by_address(tmp_path: Path) -> None:
     store_path = tmp_path / "store"
     version = seed(store_path, SCHEMA, PARENT)
@@ -182,3 +267,71 @@ def test_vertices_and_edges_are_read_by_address(tmp_path: Path) -> None:
         s["pid"] for s, _, _ in view.edge_records(EDGE, targets=[typed_key(["c2"])])
     )
     assert into_c2 == ["p1", "p3"]
+
+
+def test_edges_are_read_by_a_composite_or_timestamp_address(tmp_path: Path) -> None:
+    import datetime as dt
+
+    from graflo.architecture.schema.document import Schema
+
+    schema = Schema.model_validate(
+        {
+            "metadata": {"name": "visits", "version": "1.0.0"},
+            "core_schema": {
+                "vertex_config": {
+                    "vertices": [
+                        {
+                            "name": "Visit",
+                            "properties": [
+                                {"name": "site", "type": "STRING"},
+                                {"name": "at", "type": "DATETIME"},
+                            ],
+                            "identity": ["site", "at"],
+                        },
+                        {
+                            "name": "Room",
+                            "properties": [{"name": "rid", "type": "INT"}],
+                            "identity": ["rid"],
+                        },
+                    ]
+                },
+                "edge_config": {
+                    "edges": [{"source": "Visit", "target": "Room", "relation": "IN"}]
+                },
+            },
+        }
+    )
+    t1 = dt.datetime(2026, 12, 1, 9, tzinfo=dt.UTC)
+    t2 = dt.datetime(2026, 12, 1, 10, tzinfo=dt.UTC)
+    visits = [{"site": "a", "at": t1}, {"site": "a", "at": t2}, {"site": "b", "at": t1}]
+    edge = ("Visit", "Room", "IN")
+    store = TablesStore(tmp_path / "store")
+    with VersionWriter(store, schema, rebuild=True) as writer:
+        writer.stage(
+            GraphContainer(
+                vertices={"Visit": visits, "Room": [{"rid": 1}, {"rid": 2}]},
+                edges={
+                    edge: [
+                        ({"site": "a", "at": t1}, {"rid": 1}, {}),
+                        ({"site": "a", "at": t2}, {"rid": 2}, {}),
+                        ({"site": "b", "at": t1}, {"rid": 2}, {}),
+                    ]
+                },
+            )
+        )
+        version = writer.commit()
+    view = VersionView(store, version.id, store.version_schema(version.id).pinned())
+
+    def rooms(*sources: tuple[str, dt.datetime | None]) -> list[int]:
+        keys = [typed_key([site, at]) for site, at in sources]
+        return sorted(t["rid"] for _, t, _ in view.edge_records(edge, sources=keys))
+
+    assert rooms(("a", t1)) == [1]
+    assert rooms(("a", t2), ("b", t1)) == [2, 2]
+    assert rooms(("b", t2)) == []
+    # A key with an absent member is matched by the edge's key, and matches none here.
+    assert rooms(("a", None)) == []
+    into_2 = sorted(
+        s["site"] for s, _, _ in view.edge_records(edge, targets=[typed_key([2])])
+    )
+    assert into_2 == ["a", "b"]

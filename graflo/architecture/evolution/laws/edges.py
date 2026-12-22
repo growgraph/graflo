@@ -65,6 +65,7 @@ from ..ops import (
     RetargetEdgesOp,
     SetEdgeDirectedOp,
 )
+from ..pipeline_fold import revised
 from ..references import Kind
 from ..refusal_subjects import edge_subject, edges, names, prop_subject
 from ..refusal_subjects import edges as edge_subjects
@@ -443,6 +444,32 @@ def apply_rename_edge_properties(
             pipeline, renames_by_relation=op.renames, renames_by_edge=renames_by_edge
         ),
     )
+    _rename_owner_properties(manifest, op)
+
+
+def _rename_owner_properties(
+    manifest: GraphManifest, op: RenameEdgePropertiesOp
+) -> None:
+    """Each aggregate block's ``owner_property`` follows its edge's property rename."""
+    if manifest.ingestion_model is None:
+        return
+    for resource in manifest.ingestion_model.resources:
+        block = resource.aggregate
+        if block is None:
+            continue
+        edges = [
+            revised(
+                edge,
+                owner_property=op.renames_for(edge.edge_id).get(
+                    edge.owner_property, edge.owner_property
+                ),
+            )
+            if edge.owner_property is not None
+            else edge
+            for edge in block.edges
+        ]
+        if edges != block.edges:
+            resource.aggregate = revised(block, edges=edges)
 
 
 def apply_remove_edge_properties(

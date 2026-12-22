@@ -3,19 +3,21 @@
 Everything done with a store goes through it: listing, dropping and
 verifying versions, collecting garbage, diffs, SQL/PGQ statements, import
 bundles, and loading a version into a database, applying a diff to one or
-exporting one. ``GraphEngine.tables(root)`` gives one, and every
+to several, or exporting one. ``GraphEngine.tables(root)`` gives one, and every
 ``graflo tables`` command uses it.
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, Self
 
 from pydantic import BaseModel
 
+from graflo.architecture.tables.manifest import VersionDiff
 from graflo.hq.tables.lock import LEASE_SECONDS, StoreLock, StoreLockedError
 from graflo.hq.tables.ops import (
     DropResult,
@@ -29,7 +31,7 @@ from graflo.hq.tables.store import TablesStore, target_identity
 
 if TYPE_CHECKING:
     from graflo.architecture.schema.document import Schema
-    from graflo.architecture.tables.manifest import SnapshotManifest, VersionDiff
+    from graflo.architecture.tables.manifest import SnapshotManifest
     from graflo.connections.onto import DBConfig
     from graflo.connections.sources import FilesConnConfig
     from graflo.hq.tables.bundles import BundleTarget
@@ -53,6 +55,41 @@ class VersionInfo(BaseModel):
     head: bool
     targets: list[str]
     """Ids of the targets whose watermark names the version."""
+
+
+class TargetApply(BaseModel):
+    """What :meth:`GraphTables.apply_all` did to one target."""
+
+    target: str
+    """The target's identity, without credentials."""
+    diff: VersionDiff | None = None
+    """The diff applied; None when the apply failed."""
+    error: str | None = None
+    """Why the apply failed; the target then keeps the version it held."""
+
+
+class TargetsNotApplied(ExceptionGroup):
+    """Raised by :meth:`GraphTables.apply_all` after every target was tried and some failed.
+
+    Carries one exception per failed target and, in :attr:`results`, one
+    result per target in the order given, so the applied ones are reported too.
+    """
+
+    results: list[TargetApply]
+
+    def __new__(
+        cls, message: str, excs: Sequence[Exception], results: list[TargetApply]
+    ) -> Self:
+        return super().__new__(cls, message, excs)
+
+    def __init__(
+        self, message: str, excs: Sequence[Exception], results: list[TargetApply]
+    ) -> None:
+        super().__init__(message, excs)
+        self.results = results
+
+    def derive(self, excs: Sequence[Exception]) -> TargetsNotApplied:
+        return TargetsNotApplied(self.message, excs, self.results)
 
 
 class GraphTables:
@@ -382,6 +419,67 @@ class GraphTables:
             batch_size=batch_size,
         )
 
+    def apply_all(
+        self,
+        targets: Sequence[DBConfig],
+        snapshot_id: str | None = None,
+        *,
+        schema: Schema | None = None,
+        batch_size: int = 10_000,
+        graph_target_namespace: str | None = None,
+    ) -> list[TargetApply]:
+        """Bring every target in *targets* to *snapshot_id* (the head by default), each from its own watermark.
+
+        The version is resolved once, so every target is brought to the same
+        one. A target whose apply fails keeps the version it held; the others
+        go on, and a later call catches it up.
+
+        Args:
+            targets: The databases, in the order they are applied.
+            snapshot_id: The version to bring them to; the head when None.
+            schema: As for :meth:`apply`.
+            batch_size: Rows per write.
+            graph_target_namespace: As for :meth:`load`.
+
+        Returns:
+            One result per target, in the order of *targets*, when every
+            target was applied.
+
+        Raises:
+            ValueError: The store holds no version.
+            TargetsNotApplied: One or more targets failed, after every target
+                was tried; it holds their exceptions and every result.
+        """
+        found = self._version(snapshot_id)
+        results: list[TargetApply] = []
+        failures: list[Exception] = []
+        for conn_conf in targets:
+            name = target_identity(conn_conf).target_id()
+            try:
+                diff = self.apply(
+                    conn_conf,
+                    found,
+                    schema=schema,
+                    batch_size=batch_size,
+                    graph_target_namespace=graph_target_namespace,
+                )
+            except Exception as exc:  # one target's failure must not stop the others
+                exc.add_note(f"target: {name}")
+                failures.append(exc)
+                results.append(
+                    TargetApply(target=name, error=f"{type(exc).__name__}: {exc}")
+                )
+                continue
+            results.append(TargetApply(target=name, diff=diff))
+        if failures:
+            raise TargetsNotApplied(
+                f"{len(failures)} of {len(results)} targets not applied to "
+                f"version {found}; they keep the version they held",
+                failures,
+                results,
+            )
+        return results
+
     def export(
         self,
         source_db_config: DBConfig,
@@ -436,5 +534,7 @@ __all__ = [
     "GcResult",
     "GraphTables",
     "StoreLockedError",
+    "TargetApply",
+    "TargetsNotApplied",
     "VersionInfo",
 ]

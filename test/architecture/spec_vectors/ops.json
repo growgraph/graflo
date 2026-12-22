@@ -1,6 +1,6 @@
 {
   "canon": "gstl/canon@1",
-  "generated_by": "GraFlo 2.0.0",
+  "generated_by": "GraFlo 2.2.0",
   "subject": "operation",
   "vectors": [
     {
@@ -195,7 +195,6 @@
                 "vertex": "person"
               }
             ],
-            "sync": null,
             "tolerate_transform_errors": true,
             "types": {}
           }
@@ -808,7 +807,6 @@
                 "vertex": "person"
               }
             ],
-            "sync": null,
             "tolerate_transform_errors": true,
             "types": {}
           }
@@ -984,6 +982,65 @@
       "section": "8.1"
     },
     {
+      "canonical": "{\"aggregates\":{\"citations\":{\"defines\":[{\"edge\":{\"relation\":\"CITES\",\"source\":\"Work\",\"target\":\"Work\"}}]},\"works\":{\"defines\":[{\"properties\":[\"title\",\"year\"],\"type\":\"Work\"}],\"deleted\":\"withdrawn\",\"edges\":[{\"owner_property\":\"work_id\",\"relation\":\"AFFILIATED\",\"source\":\"Author\",\"target\":\"Institution\"},{\"relation\":\"LOCATED_AT\",\"source\":\"Work\",\"target\":\"Location\"}],\"version\":\"updated_at\"}},\"maintained\":true,\"member_of\":{\"Location\":{\"type\":\"Work\",\"via\":{\"relation\":\"LOCATED_AT\",\"source\":\"Work\",\"target\":\"Location\"}}},\"op\":\"set_maintained\"}",
+      "hash": "bdfe7d866ac6bd6dab9604f1bb73887addfc9b6b42b70484759d88455a13aac3",
+      "id": "op/set_maintained",
+      "input": {
+        "aggregates": {
+          "citations": {
+            "defines": [
+              {
+                "edge": {
+                  "relation": "CITES",
+                  "source": "Work",
+                  "target": "Work"
+                }
+              }
+            ]
+          },
+          "works": {
+            "defines": [
+              {
+                "properties": [
+                  "year",
+                  "title"
+                ],
+                "type": "Work"
+              }
+            ],
+            "deleted": "withdrawn",
+            "edges": [
+              {
+                "relation": "LOCATED_AT",
+                "source": "Work",
+                "target": "Location"
+              },
+              {
+                "owner_property": "work_id",
+                "relation": "AFFILIATED",
+                "source": "Author",
+                "target": "Institution"
+              }
+            ],
+            "version": "updated_at"
+          }
+        },
+        "maintained": true,
+        "member_of": {
+          "Location": {
+            "type": "Work",
+            "via": {
+              "relation": "LOCATED_AT",
+              "source": "Work",
+              "target": "Location"
+            }
+          }
+        },
+        "op": "set_maintained"
+      },
+      "section": "8.1"
+    },
+    {
       "canonical": "{\"enabled\":false,\"op\":\"set_native_inverses\",\"relations\":[\"knows\"]}",
       "hash": "080d74a0ce2b24bc65443270912d9a4805e8dea0e01da0c2a744cb98579e3d43",
       "id": "op/set_native_inverses",
@@ -1025,6 +1082,80 @@
             "vertex": "person"
           }
         ]
+      },
+      "section": "8.1"
+    },
+    {
+      "canonical": "{\"aggregates\":{\"citations\":{\"defines\":[{\"edge\":{\"relation\":\"CITES\",\"source\":\"Work\",\"target\":\"Work\"}}]},\"works\":{\"defines\":[{\"properties\":[\"title\",\"year\"],\"type\":\"Work\"}],\"deleted\":\"withdrawn\",\"edges\":[{\"owner_property\":\"work_id\",\"relation\":\"AFFILIATED\",\"source\":\"Author\",\"target\":\"Institution\"},{\"relation\":\"LOCATED_AT\",\"source\":\"Work\",\"target\":\"Location\"}],\"version\":\"updated_at\"}},\"op\":\"set_resource_aggregates\"}",
+      "hash": "c0d49cf0dd31c0853071d7cf3ed4b39a532dad2eb5af582dbd9e49fe67217656",
+      "id": "op/set_resource_aggregates",
+      "input": {
+        "aggregates": {
+          "citations": {
+            "defines": [
+              {
+                "edge": {
+                  "relation": "CITES",
+                  "source": "Work",
+                  "target": "Work"
+                }
+              }
+            ]
+          },
+          "works": {
+            "defines": [
+              {
+                "properties": [
+                  "year",
+                  "title"
+                ],
+                "type": "Work"
+              }
+            ],
+            "deleted": "withdrawn",
+            "edges": [
+              {
+                "relation": "LOCATED_AT",
+                "source": "Work",
+                "target": "Location"
+              },
+              {
+                "owner_property": "work_id",
+                "relation": "AFFILIATED",
+                "source": "Author",
+                "target": "Institution"
+              }
+            ],
+            "version": "updated_at"
+          }
+        },
+        "op": "set_resource_aggregates"
+      },
+      "section": "8.1"
+    },
+    {
+      "canonical": "{\"edges\":[{\"derived\":true,\"relation\":\"ABOUT\",\"source\":\"Work\",\"target\":\"Topic\"}],\"op\":\"set_type_marks\",\"vertices\":{\"Note\":{},\"SourceRecord\":{\"writer\":\"container\"},\"Topic\":{\"derived\":true}}}",
+      "hash": "c17eea9ef26284b66dbd95a913e8517ac0fc599abc3d9ca4d9b6dd5548522bd3",
+      "id": "op/set_type_marks",
+      "input": {
+        "edges": [
+          {
+            "derived": true,
+            "relation": "ABOUT",
+            "source": "Work",
+            "target": "Topic"
+          }
+        ],
+        "op": "set_type_marks",
+        "vertices": {
+          "Note": {},
+          "SourceRecord": {
+            "writer": "container"
+          },
+          "Topic": {
+            "derived": true
+          }
+        }
       },
       "section": "8.1"
     },

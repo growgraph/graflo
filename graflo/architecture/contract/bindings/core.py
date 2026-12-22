@@ -197,14 +197,14 @@ def _expand_connectors_from_templates(data: dict[str, Any]) -> dict[str, Any]:
 
 
 class ResourceConnectorBinding(ConfigBaseModel):
-    """Top-level resource -> connector-name mapping entry."""
+    """A resource wired to a connector by name."""
 
     resource: str
     connector: str
 
 
 class ConnectorConnectionBinding(ConfigBaseModel):
-    """Connector -> runtime connection-proxy mapping entry.
+    """The connection proxy a connector reads through.
 
     This is a non-secret contract block: manifests store proxy names only.
     At runtime, the :class:`~graflo.connections.provider.ConnectionProvider`
@@ -609,7 +609,7 @@ class BindingsConfig(ConfigBaseModel):
 
 
 class BindingsRegistry(BindingsConfig):
-    """Mutable bindings registry for programmatic connector updates."""
+    """The connectors of a manifest and the resources each one feeds."""
 
     def bind_connector_to_conn_proxy(
         self,

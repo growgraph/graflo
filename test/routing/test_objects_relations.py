@@ -175,7 +175,15 @@ class TestMixedModeDynamicEdge:
                                 },
                             ]
                         },
-                        "edge_config": {"edges": []},
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "source": "person",
+                                    "target": "vehicle",
+                                    "relation": "owns",
+                                }
+                            ]
+                        },
                     },
                     "db_profile": {},
                 },
@@ -259,7 +267,15 @@ class TestMixedModeDynamicEdge:
                                 },
                             ]
                         },
-                        "edge_config": {"edges": []},
+                        "edge_config": {
+                            "edges": [
+                                {
+                                    "source": "person",
+                                    "target": "institution",
+                                    "relation": "employed_by",
+                                }
+                            ]
+                        },
                     },
                     "db_profile": {},
                 },

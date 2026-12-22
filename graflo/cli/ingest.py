@@ -118,8 +118,8 @@ logger = logging.getLogger(__name__)
     "--sync",
     default=False,
     is_flag=True,
-    help="Replace what changed owner records wrote in a loaded target (Neo4j, "
-    "FalkorDB; needs the `bulk` extra and --staging-dir).",
+    help="A maintained manifest into a graph-tables store: apply only the latest "
+    "record of each root per resource (needs the `bulk` extra and --staging-dir).",
 )
 @click.option(
     "--rebuild",

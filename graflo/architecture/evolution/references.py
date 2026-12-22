@@ -672,6 +672,12 @@ def _renamed_router(router: Any, renames: Renames, ctx: Context) -> Any:
 
 
 def _declare_pipeline() -> None:
+    from graflo.architecture.contract.ingestion.aggregate import (
+        AggregateEdge,
+        AggregateEdgeRoot,
+        AggregateRoot,
+        ResourceAggregate,
+    )
     from graflo.architecture.contract.ingestion.model import IngestionModel
     from graflo.architecture.contract.ingestion.resource import (
         EdgeInferSpec,
@@ -685,11 +691,6 @@ def _declare_pipeline() -> None:
         TransformActorConfig,
         VertexActorConfig,
         VertexRouterActorConfig,
-    )
-    from graflo.architecture.contract.ingestion.sync import (
-        ResourceSync,
-        SyncEdge,
-        SyncVertex,
     )
     from graflo.architecture.graph_types import Weight
 
@@ -712,7 +713,7 @@ def _declare_pipeline() -> None:
                 Models("infer_edge_only"),
                 Models("infer_edge_except"),
                 Models("extra_weights"),
-                Models("sync"),
+                Models("aggregate"),
             ),
         ),
     )
@@ -792,28 +793,28 @@ def _declare_pipeline() -> None:
         ),
     )
     declare(
-        ResourceSync,
+        ResourceAggregate,
+        Entry(models=(Models("defines"), Models("edges"))),
+    )
+    declare(
+        AggregateRoot,
         Entry(
-            places=(One("owns", Kind.VERTEX),),
-            models=(
-                Models("edges", owner="member:owns"),
-                Models("vertices", owner="member:owns"),
-            ),
+            places=(
+                One("type", Kind.VERTEX),
+                Many("properties", Kind.PROPERTY, owner="member:type"),
+            )
         ),
     )
+    declare(AggregateEdgeRoot, Entry(models=(Models("edge"),)))
     declare(
-        SyncVertex,
-        Entry(places=(One("type", Kind.VERTEX),), models=(Models("via"),)),
-    )
-    declare(
-        SyncEdge,
+        AggregateEdge,
         Entry(
             places=(
                 One("source", Kind.VERTEX),
                 One("target", Kind.VERTEX),
                 One("relation", Kind.RELATION),
-                One("owner_property", Kind.PROPERTY, owner="context"),
-            )
+            ),
+            reads=_aggregate_edge_reads,
         ),
     )
 
@@ -838,6 +839,15 @@ def _edge_identity_reads(edge: Any, ctx: Context) -> set[Slot]:
 def _edge_ref_reads(ref: Any, ctx: Context) -> set[Slot]:
     """A model naming one edge by its triple reads that edge."""
     return {edge_slot(ref.source, ref.target, ref.relation)}
+
+
+def _aggregate_edge_reads(entry: Any, ctx: Context) -> set[Slot]:
+    """A block's edge reads its edge, and the edge property naming its owner."""
+    reads = _edge_ref_reads(entry, ctx)
+    if entry.owner_property is not None:
+        fields = edge_property_slot(entry.source, entry.target, entry.relation)
+        reads.add((*fields, entry.owner_property))
+    return reads
 
 
 def _edge_spec_reads(spec: Any, ctx: Context) -> set[Slot]:
@@ -893,14 +903,15 @@ def _declare_schema() -> None:
         Edge,
         EdgeConfig,
         EdgeInverse,
-        EdgeRef,
         SuperProperty,
     )
+    from graflo.architecture.schema.edge_ref import EdgeRef
     from graflo.architecture.schema.identity_funnel import (
         IdentityBranch,
         IdentityFunnel,
     )
     from graflo.architecture.schema.vertex import (
+        MemberOf,
         Property,
         PropertyDerived,
         SecondaryIdentity,
@@ -944,6 +955,7 @@ def _declare_schema() -> None:
                 Models("subclass_of"),
                 Models("identity_funnel", owner="member:name"),
                 Models("secondary_identities", owner="member:name"),
+                Models("member_of"),
             ),
         ),
     )
@@ -959,6 +971,12 @@ def _declare_schema() -> None:
         ),
     )
     declare(SuperClass, Entry(places=(One("vertex", Kind.VERTEX, reads=(NAME,)),)))
+    declare(
+        MemberOf,
+        Entry(
+            places=(One("type", Kind.VERTEX, reads=(NAME,)),), models=(Models("via"),)
+        ),
+    )
     declare(IdentityFunnel, Entry(models=(Models("branches", owner="context"),)))
     declare(
         IdentityBranch,

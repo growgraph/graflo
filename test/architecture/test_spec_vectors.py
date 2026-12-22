@@ -235,13 +235,15 @@ def test_graflo_reproduces_the_identity(vector: dict[str, Any]) -> None:
             Vertex.model_validate(document["vertex"])
         return
     vertex = Vertex.model_validate(document["vertex"])
+    root = document.get("root")
     if vector.get("fails"):
         with pytest.raises(CoercionError):
-            compute_vertex_identity(document["record"], vertex)
+            compute_vertex_identity(document["record"], vertex, root=root)
         return
-    assert compute_vertex_identity(document["record"], vertex) == vector["identity"]
+    identity = compute_vertex_identity(document["record"], vertex, root=root)
+    assert identity == vector["identity"]
     if vector["identity"] is not None:
-        payload = digest_payload(document["record"], vertex)
+        payload = digest_payload(document["record"], vertex, root=root)
         assert canonical_bytes(payload).decode("utf-8") == vector["payload"]
 
 

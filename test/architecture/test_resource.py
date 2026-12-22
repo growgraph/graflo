@@ -312,6 +312,8 @@ def test_resource_infer_edge_selector_references_unknown_edge():
             },
             vc,
             ec,
+            # Refused whatever the strictness; the loose pre-check stays quiet.
+            strict_references=False,
         )
 
 
@@ -332,6 +334,8 @@ def test_resource_dynamic_edge_vertices_must_be_declared():
             },
             vc,
             ec,
+            # Refused whatever the strictness; the loose pre-check stays quiet.
+            strict_references=False,
         )
 
 

@@ -15,7 +15,7 @@ from graflo.architecture.schema.database_features import (
     EdgePropertyDefaults,
     append_index,
 )
-from graflo.architecture.schema.edge import EdgeRef
+from graflo.architecture.schema.edge_ref import EdgeRef
 
 from .refusal_subjects import edge_subject, prop_subject
 

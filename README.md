@@ -178,7 +178,9 @@ uv run pytest test --ignore=test/db -n auto --dist loadgroup
 ```
 
 `--dist loadgroup` keeps each file of `test/data_source` and `test/object_storage` on one
-worker, since their tests share a live service. Property tests run a reduced example budget
+worker, since their tests share a live service. `./run-tests.sh --offline` runs the tests that need
+no service at all (it also leaves out those two directories) and prints only the summary and the
+failures; `./run-tests.sh --quick` also skips the tests marked `heavy`. Property tests run a reduced example budget
 by default; `HYPOTHESIS_PROFILE=full` runs the full one, as the weekly workflow does.
 
 ## License

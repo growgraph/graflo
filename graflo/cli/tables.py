@@ -4,8 +4,8 @@
 ``gc`` deletes the files no live version references, and ``verify`` checks
 the store. ``load`` writes a version into a database: by upsert by default,
 or with ``--bulk`` into an empty target through its bulk writer. ``diff``
-counts what changed between two versions. ``apply`` brings a database from
-the version it holds to another, writing only what changed. ``export`` writes
+counts what changed between two versions. ``apply`` brings databases from
+the versions they hold to another, writing only what changed. ``export`` writes
 what a database holds as a version. ``ddl`` prints the SQL/PGQ statements
 that mount a version as a property graph in DuckDB or BigQuery; ``bundle``
 writes a version as files a database's importer reads.
@@ -357,22 +357,28 @@ def diff(
 @click.argument("snapshot_id", required=False)
 @click.option(
     "--target-path",
+    "target_paths",
     type=click.Path(exists=True, path_type=pathlib.Path),
     required=True,
-    help="The database to bring up to date.",
+    multiple=True,
+    help="A database to bring up to date; repeat it for several.",
 )
 @click.option(
     "--from",
     "base",
     default=None,
-    help="The version the target holds; checked against the store's record.",
+    help=(
+        "The version the target holds; checked against the store's record. "
+        "One target only."
+    ),
 )
 @click.option(
     "--assume-holds",
     default=None,
     help=(
         "The version the target holds, taken without checking the store's "
-        "record: for a target written outside its loads and applies."
+        "record: for a target written outside its loads and applies. One "
+        "target only."
     ),
 )
 @click.option(
@@ -388,39 +394,68 @@ def diff(
 def apply(
     root: str,
     snapshot_id: str | None,
-    target_path: pathlib.Path,
+    target_paths: tuple[pathlib.Path, ...],
     base: str | None,
     assume_holds: str | None,
     schema_path: pathlib.Path | None,
     batch_size: int,
     storage_path: pathlib.Path | None,
 ) -> None:
-    """Bring the target from the version it holds to SNAPSHOT_ID (the latest when omitted).
+    """Bring each target from the version it holds to SNAPSHOT_ID (the latest when omitted).
 
     Writes only what changed between the two versions, then records that the
-    target holds SNAPSHOT_ID. The version it holds is the one the store
-    recorded at its last load or apply into it.
+    target holds SNAPSHOT_ID. The version a target holds is the one the store
+    recorded at its last load or apply into it. With several targets, one
+    that fails keeps its version and is reported, the others go on, and the
+    command exits with an error.
 
     Example:
-        graflo tables apply /data/graph --target-path neo4j.yaml
+        graflo tables apply /data/graph --target-path neo4j.yaml --target-path falkordb.yaml
     """
+    from graflo.hq.tables.api import TargetsNotApplied
+
     logging.basicConfig(level=logging.INFO)
     if base is not None and assume_holds is not None:
         raise click.UsageError("--from and --assume-holds are exclusive")
-    conn_conf = _target(target_path)
-    try:
-        result = _tables(root, storage_path).apply(
-            conn_conf,
-            snapshot_id,
-            base=assume_holds or base,
-            assume_holds=assume_holds is not None,
-            schema=_schema(schema_path),
-            batch_size=batch_size,
+    if len(target_paths) > 1 and (base is not None or assume_holds is not None):
+        raise click.UsageError(
+            "--from and --assume-holds name what one target holds; give one "
+            "--target-path with them"
         )
+    store = _tables(root, storage_path)
+    targets = [_target(path) for path in target_paths]
+    if base is not None or assume_holds is not None:
+        try:
+            result = store.apply(
+                targets[0],
+                snapshot_id,
+                base=assume_holds or base,
+                assume_holds=assume_holds is not None,
+                schema=_schema(schema_path),
+                batch_size=batch_size,
+            )
+        except _REFUSED as exc:
+            raise click.ClickException(str(exc)) from exc
+        click.echo(result.dumps(), nl=False)
+        click.echo(f"applied version {result.a} -> {result.b}")
+        return
+    failed: TargetsNotApplied | None = None
+    try:
+        results = store.apply_all(
+            targets, snapshot_id, schema=_schema(schema_path), batch_size=batch_size
+        )
+    except TargetsNotApplied as exc:
+        failed, results = exc, exc.results
     except _REFUSED as exc:
         raise click.ClickException(str(exc)) from exc
-    click.echo(result.dumps(), nl=False)
-    click.echo(f"applied version {result.a} -> {result.b}")
+    for path, applied in zip(target_paths, results, strict=True):
+        if applied.diff is None:
+            click.echo(f"{path}: not applied: {applied.error}", err=True)
+            continue
+        click.echo(applied.diff.dumps(), nl=False)
+        click.echo(f"{path}: applied version {applied.diff.a} -> {applied.diff.b}")
+    if failed is not None:
+        raise click.ClickException(failed.message) from failed
 
 
 @tables.command()

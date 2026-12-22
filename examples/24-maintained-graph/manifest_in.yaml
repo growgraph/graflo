@@ -1,0 +1,31 @@
+# Articles and the files attached to them, as a plain manifest.
+schema:
+    metadata:
+        name: articles
+        version: 1.0.0
+    core_schema:
+        vertex_config:
+            vertices:
+            -   name: Article
+                properties:
+                -   {name: article_id, type: STRING}
+                -   {name: title, type: STRING}
+                identity: [article_id]
+            -   name: Attachment
+                properties:
+                -   {name: url, type: STRING}
+                hash_identity_properties: [url]
+        edge_config:
+            edges:
+            -   {source: Article, target: Attachment, relation: has_attachment, directed: true}
+ingestion_model:
+    resources:
+    -   name: articles
+        pipeline:
+        -   vertex: Article
+            from: {article_id: article_id, title: title}
+            extraction_scope: mapped_only
+        -   descend:
+                key: attachments
+                pipeline:
+                -   vertex: Attachment

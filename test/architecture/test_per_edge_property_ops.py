@@ -26,7 +26,9 @@ def _selector(edge_id: tuple[str, str, str | None]) -> dict[str, Any]:
     return {"source": edge_id[0], "target": edge_id[1], "relation": edge_id[2]}
 
 
-def _manifest(pipeline: list[dict] | None = None) -> GraphManifest:
+def _manifest(
+    pipeline: list[dict] | None = None, extra_edges: list[dict] | None = None
+) -> GraphManifest:
     payload: dict[str, Any] = {
         "schema": {
             "metadata": {"name": "per-edge", "version": "1.0.0"},
@@ -41,6 +43,7 @@ def _manifest(pipeline: list[dict] | None = None) -> GraphManifest:
                     "edges": [
                         {**_selector(TO_COMPANY), "properties": ["since", "weight"]},
                         {**_selector(TO_CITY), "properties": ["since", "weight"]},
+                        *(extra_edges or []),
                     ]
                 },
             },
@@ -285,7 +288,12 @@ class TestAStepThatMayWriteSeveralEdges:
             "edge": {**_from_to(("person", "city", "visits")), "properties": ["weight"]}
         }
         out = _apply(
-            _manifest([{"vertex": "person"}, {"vertex": "city"}, step]),
+            _manifest(
+                [{"vertex": "person"}, {"vertex": "city"}, step],
+                extra_edges=[
+                    {"source": "person", "target": "city", "relation": "visits"}
+                ],
+            ),
             {
                 "op": "remove_edge_properties",
                 "per_edge": [{**_selector(TO_CITY), "properties": ["weight"]}],

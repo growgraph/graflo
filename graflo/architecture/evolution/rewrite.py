@@ -29,9 +29,11 @@ from graflo.architecture.contract.ingestion.steps import (
     VertexActorConfig,
     VertexRouterActorConfig,
 )
+from graflo.architecture.contract.ingestion.transform import ProtoTransform
+from graflo.architecture.contract.ingestion.writes import reads_by_name
 from graflo.architecture.graph_types.index_config import Weight
 from graflo.architecture.refusal import OpRefusal
-from graflo.architecture.schema.vertex import Property
+from graflo.architecture.schema.vertex import Property, VertexConfig
 
 from .pipeline_fold import Scope, StepResult, fold_pipeline, revised
 from .references import Context, Kind, renamed
@@ -1023,7 +1025,9 @@ def rewrite_edge_endpoints_in_pipeline(
 
 
 def _apply_vertex_property_rename_to_from_doc(
-    from_doc: dict[str, Any] | None, renames: dict[str, str]
+    from_doc: dict[str, Any] | None,
+    renames: dict[str, str],
+    read_by_name: Collection[str],
 ) -> dict[str, str]:
     """Update a VertexActor ``from`` map for a per-vertex property rename.
 
@@ -1032,9 +1036,11 @@ def _apply_vertex_property_rename_to_from_doc(
     Strategy:
 
     - Existing ``{old_field: doc_col}`` becomes ``{new_field: doc_col}`` (rename key).
-    - For renames whose ``new_field`` is not yet present in the resulting map,
-      inject ``{new_field: old_field}`` so the doc continues to address the
-      attribute via its original name.
+    - For each old field in *read_by_name* (the step read it from the
+      record's same-named field) whose ``new_field`` is not yet present in the
+      resulting map, inject ``{new_field: old_field}`` so the step still reads
+      the field by its original name. A step that read it only through
+      ``from`` gains nothing.
     """
     out: dict[str, str] = {}
     if isinstance(from_doc, dict):
@@ -1044,7 +1050,7 @@ def _apply_vertex_property_rename_to_from_doc(
             mapped_v = renames.get(v_f, v_f)
             out[mapped_v] = d_f if isinstance(d_f, str) else v_f
     for old_field, new_field in renames.items():
-        if new_field in out:
+        if new_field in out or old_field not in read_by_name:
             continue
         out[new_field] = old_field
     return out
@@ -1105,15 +1111,20 @@ def rewrite_vertex_property_names_in_pipeline(
     pipeline: Sequence[ActorConfig],
     renames: dict[str, dict[str, str]],
     *,
+    vertex_config: VertexConfig,
+    transforms: Mapping[str, ProtoTransform],
     available_vertices: set[str] | None = None,
     declared: Collection[str] | None = None,
 ) -> list[ActorConfig]:
     """Rewrite vertex property names across a resource pipeline.
 
     - ``vertex`` steps: ensure ``from:`` covers the rename. Existing
-      ``{old_field: doc_col}`` becomes ``{new_field: doc_col}``; missing entries
-      are injected as ``{new_field: old_field}`` so the doc can still address
-      the property by its original name. ``keep_properties`` follows the rename.
+      ``{old_field: doc_col}`` becomes ``{new_field: doc_col}``; a step that
+      read the old field from the record's same-named field
+      (:func:`~graflo.architecture.contract.ingestion.writes.reads_by_name`,
+      read against *vertex_config* and *transforms* as they were before the
+      rename) gains ``{new_field: old_field}``, so it still reads the field by
+      its original name. ``keep_properties`` follows the rename.
     - ``transform`` steps with ``rename``: rewrite values that pointed at renamed
       fields of a class in scope. ``call`` steps are unchanged.
     - ``edge`` steps: rewrite ``vertex_weights`` field/map/filter keys per
@@ -1128,14 +1139,23 @@ def rewrite_vertex_property_names_in_pipeline(
     """
     if not renames:
         return list(pipeline)
-    router_rewrites = {
-        vertex: partial(_apply_vertex_property_rename_to_from_doc, renames=per)
-        for vertex, per in renames.items()
-        if per
-    }
+
+    def read_by_name(
+        step: VertexActorConfig | VertexRouterActorConfig, scope: Scope, vertex: str
+    ) -> frozenset[str]:
+        return reads_by_name(step, scope.level, vertex_config, vertex, transforms)
 
     def rewrite(step: ActorConfig, scope: Scope) -> StepResult:
         if isinstance(step, VertexRouterActorConfig):
+            router_rewrites = {
+                vertex: partial(
+                    _apply_vertex_property_rename_to_from_doc,
+                    renames=per,
+                    read_by_name=read_by_name(step, scope, vertex),
+                )
+                for vertex, per in renames.items()
+                if per
+            }
             return _rewrite_router_projections(step, router_rewrites, declared)
         if isinstance(step, VertexActorConfig):
             per_vertex = renames.get(step.vertex)
@@ -1143,7 +1163,9 @@ def rewrite_vertex_property_names_in_pipeline(
                 return step
             changes: dict[str, Any] = {
                 "from_doc": _apply_vertex_property_rename_to_from_doc(
-                    step.from_doc, per_vertex
+                    step.from_doc,
+                    per_vertex,
+                    read_by_name(step, scope, step.vertex),
                 )
             }
             if step.keep_properties is not None:

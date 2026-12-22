@@ -12,6 +12,16 @@ from graflo.architecture.contract.manifest import GraphManifest
 from graflo.rdf import namespace as ns
 from graflo.rdf.utils import parse_json_literal, reverse_enum
 
+_XSD_BOOLEAN = {"true": True, "1": True, "false": False, "0": False}
+
+
+def _xsd_boolean(lexical: str) -> bool:
+    """The value of an ``xsd:boolean`` literal; any other lexical form is refused."""
+    value = _XSD_BOOLEAN.get(lexical.strip())
+    if value is None:
+        raise ValueError(f"{lexical!r} is not an xsd:boolean (true, false, 1 or 0)")
+    return value
+
 
 class ManifestRdfDeserializer:
     """Reconstruct a :class:`GraphManifest` from RDF using the GraFlo meta-ontology."""
@@ -40,6 +50,10 @@ class ManifestRdfDeserializer:
         bindings_uri = self._object(graph, manifest_ref, ns.hasBindings)
         if bindings_uri is not None:
             payload["bindings"] = self._parse_bindings(graph, bindings_uri)
+
+        maintained = self._literal(graph, manifest_ref, ns.maintained)
+        if maintained is not None:
+            payload["maintained"] = _xsd_boolean(maintained)
 
         return GraphManifest.from_dict(payload)
 
@@ -145,8 +159,8 @@ class ManifestRdfDeserializer:
             graph, vertex_config_uri, ns.identityFromAllProperties
         )
         if identity_from_all_properties is not None:
-            vertex_config["identity_from_all_properties"] = (
-                identity_from_all_properties.lower() == "true"
+            vertex_config["identity_from_all_properties"] = _xsd_boolean(
+                identity_from_all_properties
             )
         return vertex_config
 
@@ -182,10 +196,28 @@ class ManifestRdfDeserializer:
             )
         blank_value = self._literal(graph, vertex_uri, ns.blank)
         if blank_value is not None:
-            vertex["blank"] = blank_value.lower() == "true"
+            vertex["blank"] = _xsd_boolean(blank_value)
         assigned_value = self._literal(graph, vertex_uri, ns.assigned)
         if assigned_value is not None:
-            vertex["assigned"] = assigned_value.lower() == "true"
+            vertex["assigned"] = _xsd_boolean(assigned_value)
+        derived = self._literal(graph, vertex_uri, ns.vertexDerived)
+        if derived is not None:
+            vertex["derived"] = _xsd_boolean(derived)
+        writer = self._literal(graph, vertex_uri, ns.vertexWriter)
+        if writer is not None:
+            vertex["writer"] = writer
+        root_uri = self._object(graph, vertex_uri, ns.memberOf)
+        via_uri = self._object(graph, vertex_uri, ns.memberVia)
+        # One half without the other is left for the model to refuse.
+        if root_uri is not None or via_uri is not None:
+            vertex["member_of"] = {
+                "type": self._literal(graph, root_uri, ns.name) if root_uri else None,
+                "via": (
+                    self._edge_ref(graph, via_uri)
+                    if isinstance(via_uri, URIRef)
+                    else None
+                ),
+            }
 
         hash_identity = self._identity_names(graph, vertex_uri, ns.hasHashIdentity)
         if hash_identity:
@@ -251,7 +283,7 @@ class ManifestRdfDeserializer:
             funnel["digest"] = digest
         include_branch_id = self._literal(graph, funnel_node, ns.funnelIncludeBranchId)
         if include_branch_id is not None:
-            funnel["include_branch_id"] = include_branch_id.lower() == "true"
+            funnel["include_branch_id"] = _xsd_boolean(include_branch_id)
         return funnel
 
     def _parse_identity_branch(
@@ -294,7 +326,6 @@ class ManifestRdfDeserializer:
         reserved = self._literal(graph, prop_uri, ns.propertyReserved)
         merge_mode = self._literal(graph, prop_uri, ns.propertyMergeMode)
         strict = self._literal(graph, prop_uri, ns.propertyStrict)
-        set_by = self._literal(graph, prop_uri, ns.propertySetBy)
         match = self._read_match(graph, prop_uri)
         derived_source = self._literal(graph, prop_uri, ns.derivedSource)
         derived_form = self._literal(graph, prop_uri, ns.derivedForm)
@@ -309,7 +340,6 @@ class ManifestRdfDeserializer:
             and reserved is None
             and merge_mode is None
             and strict is None
-            and set_by is None
             and match is None
             and derived_source is None
         ):
@@ -330,13 +360,11 @@ class ManifestRdfDeserializer:
         if semantics is not None:
             prop["semantics"] = semantics
         if reserved is not None:
-            prop["reserved"] = reserved.lower() == "true"
+            prop["reserved"] = _xsd_boolean(reserved)
         if merge_mode is not None:
             prop["merge"] = merge_mode
         if strict is not None:
-            prop["strict"] = strict.lower() == "true"
-        if set_by is not None:
-            prop["set_by"] = set_by
+            prop["strict"] = _xsd_boolean(strict)
         if match is not None:
             prop["match"] = match
         if derived_source is not None:
@@ -362,10 +390,10 @@ class ManifestRdfDeserializer:
             }
             elide = self._literal(graph, match_uri, ns.matchElide)
             if elide is not None:
-                match["parts"]["elide"] = elide.lower() == "true"
+                match["parts"]["elide"] = _xsd_boolean(elide)
         exclusive = self._literal(graph, match_uri, ns.matchExclusive)
         if exclusive is not None:
-            match["exclusive"] = exclusive.lower() == "true"
+            match["exclusive"] = _xsd_boolean(exclusive)
         return match
 
     def _read_naming(
@@ -462,7 +490,7 @@ class ManifestRdfDeserializer:
             edge.update(payload)
         directed = self._literal(graph, edge_uri, ns.edgeDirected)
         if directed is not None:
-            edge["directed"] = directed.lower() == "true"
+            edge["directed"] = _xsd_boolean(directed)
         identities = parse_json_literal(
             self._literal(graph, edge_uri, ns.edgeIdentities)
         )
@@ -473,13 +501,16 @@ class ManifestRdfDeserializer:
             edge["merge"] = merge_mode
         exclusive = self._literal(graph, edge_uri, ns.edgeExclusive)
         if exclusive is not None:
-            edge["exclusive"] = exclusive.lower() == "true"
+            edge["exclusive"] = _xsd_boolean(exclusive)
         edge_type = self._literal(graph, edge_uri, ns.edgeType)
         if edge_type is not None:
             edge["type"] = edge_type
         edge_by = self._literal(graph, edge_uri, ns.edgeBy)
         if edge_by is not None:
             edge["by"] = edge_by
+        derived = self._literal(graph, edge_uri, ns.edgeDerived)
+        if derived is not None:
+            edge["derived"] = _xsd_boolean(derived)
 
         properties = self._ordered_nodes(
             graph,
@@ -593,21 +624,21 @@ class ManifestRdfDeserializer:
             index["name"] = name
         unique = self._literal(graph, index_node, ns.indexUnique)
         if unique is not None:
-            index["unique"] = unique.lower() == "true"
+            index["unique"] = _xsd_boolean(unique)
         index_type = self._literal(graph, index_node, ns.indexType)
         if index_type is not None:
             index["type"] = index_type
         deduplicate = self._literal(graph, index_node, ns.indexDeduplicate)
         if deduplicate is not None:
-            index["deduplicate"] = deduplicate.lower() == "true"
+            index["deduplicate"] = _xsd_boolean(deduplicate)
         sparse = self._literal(graph, index_node, ns.indexSparse)
         if sparse is not None:
-            index["sparse"] = sparse.lower() == "true"
+            index["sparse"] = _xsd_boolean(sparse)
         exclude_edge_endpoints = self._literal(
             graph, index_node, ns.indexExcludeEdgeEndpoints
         )
         if exclude_edge_endpoints is not None:
-            index["exclude_edge_endpoints"] = exclude_edge_endpoints.lower() == "true"
+            index["exclude_edge_endpoints"] = _xsd_boolean(exclude_edge_endpoints)
         return index
 
     def _parse_ingestion_model(

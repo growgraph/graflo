@@ -1,4 +1,4 @@
-"""Deprecated: the pieces now live in the aspects. Removed in graflo 2.0.
+"""Deprecated: the pieces now live in the aspects. Removed in graflo 3.0.
 
 IRIs are in :mod:`graflo.architecture.evolution.aspects.iris`, ``Agent`` and
 the PROV-O edges in :mod:`~graflo.architecture.evolution.aspects.provenance.vocabulary`,

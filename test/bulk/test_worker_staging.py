@@ -3,8 +3,8 @@
 A bulk run whose batches are cast in worker processes stages each chunk there,
 as one part of its batch. Folded, that must be the run an inline cast stages:
 the same folded rows and rejects, row for row, and the same graph written. The
-input repeats vertices across batches, carries edges a ``sync`` block owns, and
-has edges whose endpoint cannot be keyed (rejected).
+input repeats vertices across batches and has edges whose endpoint cannot be
+keyed (rejected).
 """
 
 from __future__ import annotations
@@ -16,12 +16,10 @@ import pytest
 
 from graflo.hq.bulk.encode import read_rows
 from graflo.hq.ingestion_parameters import IngestionParams
-from test.sync.test_update_equals_rebuild import (  # noqa: F401 - fixture
-    RELEASE_A,
-    _run,
-    _work,
-    memory,
-)
+from test.bulk.works import RELEASE as RELEASE_A
+from test.bulk.works import memory  # noqa: F401 - fixture
+from test.bulk.works import run as _run
+from test.bulk.works import work as _work
 
 pytestmark = pytest.mark.heavy
 

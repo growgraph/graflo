@@ -40,7 +40,12 @@ def _vertex_config(*names: str) -> VertexConfig:
     )
 
 
-def _role_edge_actor(vertex_config: VertexConfig, edge_config: EdgeConfig) -> EdgeActor:
+def _role_edge_actor(
+    vertex_config: VertexConfig,
+    edge_config: EdgeConfig,
+    *,
+    strict_references: bool = True,
+) -> EdgeActor:
     actor = EdgeActor.from_config(
         EdgeActorConfig.model_validate(
             {
@@ -53,7 +58,10 @@ def _role_edge_actor(vertex_config: VertexConfig, edge_config: EdgeConfig) -> Ed
     )
     actor.finish_init(
         ActorInitContext(
-            vertex_config=vertex_config, edge_config=edge_config, transforms={}
+            vertex_config=vertex_config,
+            edge_config=edge_config,
+            transforms={},
+            strict_references=strict_references,
         )
     )
     return actor
@@ -64,7 +72,8 @@ def test_two_threads_naming_one_edge_register_it_once(
 ) -> None:
     vertex_config = _vertex_config("machine", "line")
     edge_config = EdgeConfig()
-    actor = _role_edge_actor(vertex_config, edge_config)
+    # The edge is deliberately undeclared: the test exercises its registration.
+    actor = _role_edge_actor(vertex_config, edge_config, strict_references=False)
 
     both_registering = threading.Barrier(2)
     registered: list[Edge] = []

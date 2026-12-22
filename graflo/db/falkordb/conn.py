@@ -83,13 +83,6 @@ from graflo.db.cypher.scan import (
     relation_types_query,
     relationships_page_query,
 )
-from graflo.db.cypher.sync import (
-    changed_owners,
-    ensure_nodes_query,
-    hash_rows,
-    owner_statements,
-    stored_hashes_query,
-)
 from graflo.db.cypher.targets import relationship_targets
 from graflo.db.cypher.union import union_upsert_query, union_upsert_rows
 from graflo.db.falkordb.bulk import bulk_args, edge_blob, node_blob
@@ -98,7 +91,6 @@ from graflo.db.graph_introspection import (
     strip_internal_properties,
 )
 from graflo.db.property_type_support import assert_schema_supported
-from graflo.db.sync import SyncEdgeType, SyncOwnerChunk, SyncWritten
 from graflo.db.util import serialize_value
 from graflo.filter.onto import (
     BoundParams,
@@ -191,7 +183,6 @@ class FalkordbConnection(Connection):
     supports_bulk_load = True
     # GRAPH.BULK addresses nodes by insertion order, which dense ids reproduce.
     bulk_dense_ids = True
-    supports_sync = True
     # GRAPH.QUERY takes a TIMEOUT the server enforces.
     supports_query_timeout = True
 
@@ -944,67 +935,6 @@ class FalkordbConnection(Connection):
         """Build the indexes; count what the graph holds."""
         self.define_indexes(schema)
         return bulk_counts(self._records)
-
-    # -- record sync ---------------------------------------------------------------
-
-    def sync_begin(self, schema: Schema, edge_types: list[SyncEdgeType]) -> None:
-        """Index every vertex identity, and each edge's owner property."""
-        assert_schema_supported(self.flavor, schema)
-        self._select_graph(self._resolve_graph_name(schema))
-        self.define_vertex_indexes(schema.core_schema.vertex_config, schema=schema)
-        for edge in edge_types:
-            if edge.owner_property is not None:
-                self._add_index(
-                    edge.relation_name,
-                    Index(properties=[edge.owner_property]),
-                    is_vertex_index=False,
-                )
-
-    def sync_ensure_vertices(self, schema: Schema, chunk: BulkVertexChunk) -> None:
-        """``MERGE`` each vertex on its key; only a created one takes the row."""
-        self._execute_sanitized(
-            ensure_nodes_query(chunk.class_name, chunk.match_keys),
-            rows=self._sanitize_batch(chunk.rows, chunk.match_keys),
-        )
-
-    def sync_write_owners(self, schema: Schema, chunk: SyncOwnerChunk) -> SyncWritten:
-        """Rewrite the changed owners in one ``MULTI``/``EXEC``, then store their hashes.
-
-        FalkorDB has no transaction across queries, and Redis runs every queued
-        command even after one fails, so the hashes are sent only once the
-        rewrite succeeded. The rewrite clears each stored hash first, so an
-        owner whose rewrite failed differs from its new hash and is rewritten
-        by the next sync.
-        """
-        read = stored_hashes_query(chunk.class_name, chunk.match_keys, chunk.hash_field)
-        result = self._execute_sanitized(
-            read, rows=self._sanitize_value(hash_rows(chunk))
-        )
-        stored = {int(row[0]): row[1] for row in result.result_set}
-        changed = changed_owners(chunk, stored)
-        statements = owner_statements(chunk, changed)
-        if statements:
-            *rewrite, hashes = statements
-            self._run_atomically(rewrite)
-            self._execute_sanitized(hashes[0], **self._sanitize_value(hashes[1]))
-        return SyncWritten(
-            written=len(changed), skipped=len(chunk.owners) - len(changed)
-        )
-
-    def _run_atomically(self, statements: list[tuple[str, dict[str, Any]]]) -> None:
-        """Send *statements* in one ``MULTI``/``EXEC``; raise the first that failed."""
-        if self.client is None:
-            raise RuntimeError("Connection is closed")
-        pipe = self.client.connection.pipeline(transaction=True)
-        for query, params in statements:
-            header = "CYPHER " + "".join(
-                f"`{key}`={_falkordb_helpers.stringify_param_value(value)} "
-                for key, value in self._sanitize_value(params).items()
-            )
-            pipe.execute_command(
-                "GRAPH.QUERY", self._graph_name, header + query, "--compact"
-            )
-        pipe.execute(raise_on_error=True)
 
     def _graph_bulk(self, args: list[Any]) -> None:
         if self.client is None:

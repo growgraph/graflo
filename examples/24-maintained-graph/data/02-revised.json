@@ -1,0 +1,25 @@
+[
+    {
+        "article_id": "a1",
+        "title": "Graphs at scale, revised",
+        "updated": 2,
+        "attachments": [
+            {
+                "url": "a1-final.pdf"
+            },
+            {
+                "url": "a1-figures.zip"
+            }
+        ]
+    },
+    {
+        "article_id": "a2",
+        "title": "Schema drift",
+        "updated": 1,
+        "attachments": [
+            {
+                "url": "a2.pdf"
+            }
+        ]
+    }
+]

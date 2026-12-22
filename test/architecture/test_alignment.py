@@ -32,12 +32,14 @@ from graflo.architecture.evolution.ops import (
     DerivationSpec,
     DerivedKey,
     EnsureExtractedPropertiesOp,
+    ExtractedProperties,
     FunnelIdentityTarget,
     IdentityBranchDecl,
     NaturalIdentityTarget,
     ReplaceIdentityOp,
     VertexEquivalence,
 )
+from graflo.architecture.refusal import OpRefusal
 from test.architecture.identity_decl import identity_plan, split_identity
 
 
@@ -509,6 +511,7 @@ def _routed_manifest(
     sibling_props: list[str] | None = None,
     company_props: list[str] | None = None,
     router_from: dict[str, str] | None = None,
+    extra_vertices: list[dict] | None = None,
 ) -> GraphManifest:
     """A union whose left side routes two branches onto ``Company``.
 
@@ -552,6 +555,7 @@ def _routed_manifest(
                                 + list(sibling_props or []),
                                 "identity": ["person_id"],
                             },
+                            *(extra_vertices or []),
                         ]
                     },
                     "edge_config": {"edges": []},
@@ -1001,10 +1005,29 @@ class TestExtractedPropertiesApplies:
         # The router keeps serving its other types exactly as before.
         assert "Person" not in vertex_from_map
 
+    def test_a_property_the_vertex_does_not_declare_is_refused(self) -> None:
+        """Mapping it onto the vertex would be a loose reference."""
+        manifest = _routed_manifest(extraction_scope="mapped_only")
+        op = EnsureExtractedPropertiesOp(
+            additions={
+                "r_view": [
+                    ExtractedProperties(
+                        vertex="Company", properties=["no_such"], at=[0]
+                    )
+                ]
+            }
+        )
+
+        with pytest.raises(OpRefusal, match=r"Company\.no_such") as refused:
+            apply_evolution(manifest, [op], bump_version=False)
+        assert refused.value.check == "unknown-property"
+
     def test_an_existing_projection_is_extended_not_replaced(self) -> None:
         """Creating the entry from scratch would drop the router-level ``from``."""
         manifest = _routed_manifest(
-            extraction_scope="mapped_only", router_from={"company_id": "firm_id"}
+            extraction_scope="mapped_only",
+            router_from={"company_id": "firm_id"},
+            sibling_props=["company_id"],  # the router `from` reaches Person too
         )
 
         out = apply_evolution(
@@ -1359,6 +1382,11 @@ def _side_with(pipeline: list[dict]) -> GraphManifest:
 def _dynamic_union(pipeline: list[dict], **kwargs) -> GraphManifest:
     """The routed union with ``r_view`` fed through *pipeline* instead."""
     kwargs.setdefault("company_props", ["secondary_key"])
+    # The router table may name a class the union collapsed away.
+    kwargs.setdefault(
+        "extra_vertices",
+        [{"name": "Shop", "properties": ["shop_id"], "identity": ["shop_id"]}],
+    )
     manifest = _routed_manifest(**kwargs)
     manifest.require_ingestion_model().resources[0].pipeline = [
         as_actor_step(step) for step in copy.deepcopy(pipeline)

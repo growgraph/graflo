@@ -44,6 +44,7 @@ def _manifest(
     *connectors: dict[str, Any],
     pipeline: list[dict[str, Any]] | None = None,
     bound_by: str = "resource_name",
+    transforms: list[dict[str, Any]] | None = None,
 ) -> GraphManifest:
     connectors_out: list[dict[str, Any]] = [
         {
@@ -82,7 +83,8 @@ def _manifest(
                 "resources": [
                     {"name": "objects", "pipeline": pipeline or [ROUTER]},
                     {"name": "accounts", "pipeline": [{"vertex": "account"}]},
-                ]
+                ],
+                "transforms": transforms or [],
             },
             "bindings": {
                 "connectors": connectors_out,
@@ -252,10 +254,16 @@ def test_a_connector_feeding_a_surviving_class_through_a_second_router_stays() -
 
 def test_a_transform_that_may_rewrite_the_field_keeps_every_connector() -> None:
     pipeline = [
-        {"transform": {"call": {"use": "str.lower", "input": ["raw"]}}},
+        {
+            "transform": {
+                "call": {"use": "lowered", "input": ["raw"], "output": ["cls"]}
+            }
+        },
         ROUTER,
     ]
-    out = _remove(_manifest(*_per_class(), pipeline=pipeline), "person")
+    lowered = [{"name": "lowered", "function": "camel_to_snake"}]
+    manifest = _manifest(*_per_class(), pipeline=pipeline, transforms=lowered)
+    out = _remove(manifest, "person")
 
     assert "person_api" in _names(out)
 

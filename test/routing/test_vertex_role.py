@@ -30,7 +30,7 @@ from graflo.architecture.graph_types import (
 from graflo.architecture.pipeline.runtime.actor.base import ActorInitContext
 from graflo.architecture.pipeline.runtime.actor.edge import EdgeActor
 from graflo.architecture.pipeline.runtime.actor.vertex import VertexActor
-from graflo.architecture.schema.edge import EdgeConfig
+from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.vertex import VertexConfig
 
 # ---------------------------------------------------------------------------
@@ -46,6 +46,22 @@ def _vc(*names: str) -> VertexConfig:
                 for n in names
             ]
         }
+    )
+
+
+def _ec(vc: VertexConfig, *edges: tuple[str, str, str]) -> EdgeConfig:
+    """EdgeConfig declaring each (source, target, relation) edge."""
+    declared = [Edge(source=s, target=t, relation=r) for s, t, r in edges]
+    for e in declared:
+        e.finish_init(vertex_config=vc)
+    return EdgeConfig(edges=declared)
+
+
+def _family_ec(vc: VertexConfig) -> EdgeConfig:
+    return _ec(
+        vc,
+        ("person", "person", "is_child_of"),
+        ("person", "person", "is_parent_of"),
     )
 
 
@@ -397,7 +413,7 @@ def _populate_slot(
 def test_edge_actor_links_emits_two_intents() -> None:
     """EdgeActor with links emits one intent per link per row."""
     vc = _vc("person")
-    ec = EdgeConfig()
+    ec = _family_ec(vc)
 
     ea = _make_edge_actor_links(
         [
@@ -424,7 +440,7 @@ def test_edge_actor_links_emits_two_intents() -> None:
 def test_edge_actor_links_correct_source_target() -> None:
     """Each link's edge intent has the correct source and target vertex types."""
     vc = _vc("person")
-    ec = EdgeConfig()
+    ec = _family_ec(vc)
 
     ea = _make_edge_actor_links(
         [
@@ -450,7 +466,7 @@ def test_edge_actor_links_correct_source_target() -> None:
 def test_edge_actor_single_edge_uses_vertex_role_slots() -> None:
     """Single-edge mode resolves source/target types from VertexActor role slots."""
     vc = _vc("person")
-    ec = EdgeConfig()
+    ec = _family_ec(vc)
 
     va_self = _make_vertex_actor("person", role="self", from_doc={"id": "person"})
     va_parent = _make_vertex_actor("person", role="parent", from_doc={"id": "parent"})
@@ -490,7 +506,7 @@ def test_edge_actor_single_edge_uses_vertex_role_slots() -> None:
 def test_edge_actor_links_skips_when_slot_missing() -> None:
     """A link whose required slot is empty emits no intent for that link."""
     vc = _vc("person")
-    ec = EdgeConfig()
+    ec = _family_ec(vc)
 
     ea = _make_edge_actor_links(
         [
@@ -516,13 +532,18 @@ def test_edge_actor_links_skips_when_slot_missing() -> None:
 def test_edge_actor_references_vertices_multi_link() -> None:
     """references_vertices returns the union of all link actors' vertex references."""
     vc = _vc("person", "company")
+    ec = _ec(
+        vc,
+        ("person", "person", "is_child_of"),
+        ("person", "company", "works_at"),
+    )
     ea = _make_edge_actor_links(
         [
             {"source_role": "self", "target_role": "parent", "relation": "is_child_of"},
             {"from": "person", "to": "company", "relation": "works_at"},
         ]
     )
-    ea.finish_init(_init(vc))
+    ea.finish_init(_init(vc, ec))
     refs = ea.references_vertices()
     assert "person" in refs
     assert "company" in refs
@@ -536,7 +557,7 @@ def test_edge_actor_references_vertices_multi_link() -> None:
 def test_full_pipeline_role_vertices_and_links() -> None:
     """End-to-end: family row → 2 edges with correct source/target identity docs."""
     vc = _vc("person")
-    ec = EdgeConfig()
+    ec = _family_ec(vc)
 
     va_self = _make_vertex_actor("person", role="self", from_doc={"id": "person"})
     va_parent = _make_vertex_actor(

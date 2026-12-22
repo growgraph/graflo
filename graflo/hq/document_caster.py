@@ -19,9 +19,14 @@ from graflo.architecture.graph_types import (
     ResourceCastResult,
     TransformCastFailure,
 )
+from graflo.architecture.graph_types.part import PartWrite
 from graflo.architecture.pipeline.runtime.resource import (
     ResourceRuntime,
     resolve_effective_vertex_names,
+)
+from graflo.architecture.pipeline.runtime.tombstone import (
+    Tombstone,
+    TombstoneCast,
 )
 from graflo.architecture.schema.derive import derive_properties
 from graflo.architecture.schema.vertex import VertexConfig
@@ -334,6 +339,38 @@ def _coerce_doc(doc_raw: Any) -> dict[str, Any]:
 _MIN_DOCS_PER_CAST_CHUNK = 64
 
 
+def _reads_as_tombstone(cast: TombstoneCast, doc: dict[str, Any]) -> bool:
+    """Whether *doc* is a tombstone; a record whose ``deleted`` field cannot be
+    read stays live, so that its own cast reports the same failure."""
+    try:
+        return cast.is_tombstone(doc)
+    except Exception:
+        return False
+
+
+def _record_parts(raw: list[ResourceCastResult | Exception]) -> list[PartWrite]:
+    """The parts of each cast record, marked with its position in the batch."""
+    out: list[PartWrite] = []
+    for i, item in enumerate(raw):
+        if isinstance(item, ResourceCastResult) and item.parts:
+            for part in item.parts:
+                part.record = i
+                out.append(part)
+    return out
+
+
+def _merge_failures(
+    live_failures: list[DocCastFailure],
+    live: list[int],
+    others: list[DocCastFailure],
+) -> list[DocCastFailure]:
+    """Failures of the *live* records (indexed among them) and *others*, by index in the batch."""
+    moved = [
+        f.model_copy(update={"doc_index": live[f.doc_index]}) for f in live_failures
+    ]
+    return sorted([*moved, *others], key=lambda f: f.doc_index)
+
+
 def _cast_chunk(
     runtime: ResourceRuntime, docs: list[dict[str, Any]]
 ) -> list[ResourceCastResult | Exception]:
@@ -426,13 +463,56 @@ class DocumentCaster:
         process, the batch comes back as a graph for the caller to stage.
         """
         runtime = self.ingestion_model.fetch_resource(resource_name)
-        resolved_name = runtime.name
         vertex_filter = resolve_effective_vertex_names(
             runtime.collect_vertex_names(),
             allowed_vertex_names=allowed_vertex_names,
         )
 
         docs = [_coerce_doc(doc) for doc in data]
+        # Off the event loop: the probe runs each record's top-level transforms.
+        split = await asyncio.to_thread(
+            self._split_tombstones, runtime, docs, params=params
+        )
+        if split is not None:
+            live, tombstones, failures = split
+            result = await self._cast_live(
+                runtime,
+                [docs[i] for i in live],
+                params=params,
+                vertex_filter=vertex_filter,
+                stager=stager,
+                batch_seq=batch_seq,
+            )
+            if result.parts is not None:
+                for part in result.parts:
+                    part.record = live[part.record]
+            return result.model_copy(
+                update={
+                    "failures": _merge_failures(result.failures, live, failures),
+                    "tombstones": tombstones,
+                }
+            )
+        return await self._cast_live(
+            runtime,
+            docs,
+            params=params,
+            vertex_filter=vertex_filter,
+            stager=stager,
+            batch_seq=batch_seq,
+        )
+
+    async def _cast_live(
+        self,
+        runtime: ResourceRuntime,
+        docs: list[dict[str, Any]],
+        *,
+        params: IngestionParams,
+        vertex_filter: set[str] | None,
+        stager: Stager | None,
+        batch_seq: tuple[int, int, int] | None,
+    ) -> CastBatchResult:
+        """Cast *docs*, none of them a tombstone, as :meth:`cast_batch` does."""
+        resolved_name = runtime.name
         mode = self._resolve_cast_mode(params, n_docs=len(docs))
         workers = max(1, params.n_cores)
 
@@ -455,6 +535,7 @@ class DocumentCaster:
                         vertex_filter=vertex_filter,
                         params=params,
                         stage_seq=batch_seq if staging else None,
+                        maintained=runtime.part_split is not None,
                     )
                 except WorkerCastError:
                     # on_doc_error="fail": a document failed, not the pool.
@@ -491,6 +572,10 @@ class DocumentCaster:
             params=params,
         )
 
+        if runtime.part_split is not None:
+            return CastBatchResult(
+                graph=GraphContainer(), failures=failures, parts=_record_parts(raw)
+            )
         done = [r for r in cast_results if isinstance(r, ResourceCastResult)]
         graph = self._assemble(
             runtime, done, vertex_filter=vertex_filter, params=params
@@ -510,22 +595,23 @@ class DocumentCaster:
 
         ``keys[i]`` is the key of ``data[i]``. Each container holds only what
         records of its key cast to; containers come in the order their key is
-        first seen. Failures carry their record's index in *data*.
+        first seen. Failures carry their record's index in *data*. A maintained
+        resource is cast by :meth:`cast_batch`.
         """
+        runtime = self.ingestion_model.fetch_resource(resource_name)
+        docs = [_coerce_doc(doc) for doc in data]
         positions: dict[Hashable, list[int]] = {}
         for index, key in enumerate(keys):
             positions.setdefault(key, []).append(index)
         if len(positions) <= 1:
             result = await self.cast_batch(
-                data,
+                docs,
                 resource_name,
                 params=params,
                 allowed_vertex_names=allowed_vertex_names,
             )
             return [(key, result.graph) for key in positions], result.failures
 
-        runtime = self.ingestion_model.fetch_resource(resource_name)
-        docs = [_coerce_doc(doc) for doc in data]
         mode = self._resolve_cast_mode(params, n_docs=len(docs))
         if mode == "process" and self._cast_spec(runtime, params=params) is None:
             mode = "thread"
@@ -593,6 +679,60 @@ class DocumentCaster:
                 )
             )
         return parts, failures
+
+    def _split_tombstones(
+        self,
+        runtime: ResourceRuntime,
+        docs: list[dict[str, Any]],
+        *,
+        params: IngestionParams,
+    ) -> tuple[list[int], list[Tombstone], list[DocCastFailure]] | None:
+        """Cast the tombstones of *docs*; ``None`` when there are none.
+
+        A tombstone of a maintained resource is a record whose
+        ``aggregate.deleted`` field is ``true`` after the top-level transforms;
+        it is cast through its roots' steps alone
+        (:class:`~graflo.architecture.pipeline.runtime.tombstone.TombstoneCast`).
+        A tombstone that yields none of what it removes is a document failure.
+
+        Returns:
+            The positions of the other records, the roots each tombstone
+            removes, and the tombstones' failures.
+        """
+        cast = runtime.tombstones
+        if cast is None:
+            return None
+        dead = [i for i, doc in enumerate(docs) if _reads_as_tombstone(cast, doc)]
+        if not dead:
+            return None
+        tombstones: list[Tombstone] = []
+        failures: list[DocCastFailure] = []
+
+        def fail(i: int, exc: BaseException) -> None:
+            if params.on_doc_error == "fail":
+                raise exc
+            failures.append(
+                _doc_failure_from_exception(
+                    resource_name=runtime.name,
+                    doc_index=i,
+                    doc=docs[i],
+                    exc=exc,
+                    doc_keys=params.doc_error_preview_keys,
+                    doc_preview_max_bytes=params.doc_error_preview_max_bytes,
+                )
+            )
+
+        for i in dead:
+            try:
+                tombstone = cast.cast(docs[i])
+            except Exception as exc:
+                fail(i, exc)
+                continue
+            tombstone.record = i
+            tombstones.append(tombstone)
+        dead_set = set(dead)
+        live = [i for i in range(len(docs)) if i not in dead_set]
+        return live, tombstones, failures
 
     @staticmethod
     def _assemble(
@@ -759,6 +899,7 @@ class DocumentCaster:
         vertex_filter: set[str] | None,
         params: IngestionParams,
         stage_seq: tuple[int, int, int] | None = None,
+        maintained: bool = False,
     ) -> CastBatchResult:
         """Cast *docs* across worker processes, preserving document order.
 
@@ -767,6 +908,7 @@ class DocumentCaster:
         identical graph to a serial fold over the whole batch. With
         *stage_seq*, each worker stages its chunk *k* as part *k* of that
         batch instead, which keeps document order, and nothing is concatenated.
+        A *maintained* resource's workers return its records' parts instead.
         """
         n_workers = default_worker_count(workers)
         size = -(-len(docs) // n_workers)
@@ -805,6 +947,7 @@ class DocumentCaster:
         linear: list[Any] = []
         attached: dict[str, list] = {}
         failures: list[DocCastFailure] = []
+        record_parts: list[PartWrite] = []
         for offset, part in zip(offsets, parts):
             (
                 part_vertices,
@@ -813,7 +956,12 @@ class DocumentCaster:
                 transform_failures,
                 errors,
                 part_attached,
+                cast_parts,
             ) = part
+            for local_idx, writes in cast_parts:
+                for write in writes:
+                    write.record = offset + local_idx
+                    record_parts.append(write)
             for k, v in part_vertices.items():
                 vertices.setdefault(k, []).extend(v)
             for k, v in part_attached.items():
@@ -859,7 +1007,10 @@ class DocumentCaster:
             attached_by=dict(attached_by),
         )
         return CastBatchResult(
-            graph=graph, failures=failures, staged=stage_seq is not None
+            graph=graph,
+            failures=failures,
+            staged=stage_seq is not None,
+            parts=record_parts if maintained else None,
         )
 
     async def _cast_documents(

@@ -49,6 +49,7 @@ from graflo.architecture.graph_types import (
     EdgeId,
     EdgeType,
 )
+from graflo.architecture.schema.edge_ref import EdgeRef
 from graflo.architecture.schema.semantics import Semantics, check_iri
 from graflo.architecture.schema.vertex import (
     Property,
@@ -87,25 +88,6 @@ def _normalize_direct_item(item: str | Property | dict[str, Any]) -> Property:
     raise TypeError(f"Property must be str, Property, or dict, got {type(item)}")
 
 
-class EdgeRef(ConfigBaseModel):
-    """An edge of the same schema, by its ``(source, target, relation)`` id."""
-
-    source: VertexName = PydanticField(..., description="Source vertex type name.")
-    target: VertexName = PydanticField(..., description="Target vertex type name.")
-    relation: str | None = PydanticField(
-        default=None, description="Relation name; None for a relation-less edge."
-    )
-
-    @property
-    def edge_id(self) -> EdgeId:
-        return self.source, self.target, self.relation
-
-    @classmethod
-    def of(cls, edge_id: EdgeId) -> EdgeRef:
-        source, target, relation = edge_id
-        return cls(source=source, target=target, relation=relation)
-
-
 class SuperProperty(ConfigBaseModel):
     """A relation an edge type is a subproperty of (``rdfs:subPropertyOf``).
 
@@ -136,7 +118,7 @@ class SuperProperty(ConfigBaseModel):
 
 
 class Edge(ConfigBaseModel):
-    """Abstract graph edge kind (schema / ``edge_config`` only).
+    """An edge type: a relation between a source and a target vertex type.
 
     Ingestion-only behavior (location filters, relation column, relation from
     key, etc.) belongs on :class:`~graflo.architecture.graph_types.edge_derivation.EdgeDerivation`
@@ -164,7 +146,7 @@ class Edge(ConfigBaseModel):
     relation: str | None = PydanticField(
         default=None,
         frozen=True,
-        description="Relation/edge type name (e.g. Neo4j relationship type). For ArangoDB used as weight.",
+        description="The relation name of the edge type.",
     )
     description: str | None = PydanticField(
         default=None,
@@ -173,6 +155,13 @@ class Edge(ConfigBaseModel):
     semantics: Semantics | None = PydanticField(
         default=None,
         description="Optional external-vocabulary anchors for this edge type.",
+    )
+    derived: bool = PydanticField(
+        default=False,
+        description=(
+            "On a maintained manifest: no resource writes edges of this type; "
+            "they are computed from what the records state."
+        ),
     )
     subproperty_of: list[SuperProperty] = PydanticField(
         default_factory=list,
@@ -190,8 +179,7 @@ class Edge(ConfigBaseModel):
             "relationship, so inverse-edge ops must not duplicate it and traversal "
             "may follow it either way. This asserts something about the model, not "
             "about storage — only TigerGraph has an undirected edge type, and every "
-            "other backend honours it to the extent it can (see "
-            "``graflo.db.edge_direction_support``). An undirected edge has no "
+            "other backend honours it to the extent it can. An undirected edge has no "
             "declared inverse, and so no native inverse either."
         ),
     )
@@ -293,12 +281,6 @@ class Edge(ConfigBaseModel):
             raise ValueError(
                 f"{owner}: match and derived are vertex property declarations, "
                 f"found on {declared}"
-            )
-        synced = [f.name for f in self.properties if f.set_by == "sync"]
-        if synced:
-            # A sync hash describes an owner record, which is a vertex.
-            raise ValueError(
-                f"{owner}: set_by 'sync' is a vertex property, found on {synced}"
             )
         object.__setattr__(
             self,
@@ -606,7 +588,7 @@ def union_inverses(
 
 
 class EdgeConfig(ConfigBaseModel):
-    """Configuration for managing collections of edges.
+    """The edge types of a schema, with their inverse pairs and symmetric relations.
 
     This class manages a collection of edges, providing methods for accessing
     and manipulating edge configurations.

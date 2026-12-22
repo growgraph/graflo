@@ -49,3 +49,13 @@ class MergeIdentityError(Refusal):
         super().__init__(
             message, check=check or "identity-disagreement", subjects=subjects
         )
+
+
+class MergeAggregateError(Refusal):
+    """Two maintained manifests whose merge would break the aggregate contract.
+
+    One side maintained and the other plain (``maintained-disagreement``), or
+    one element written by a resource on each side (``two-writers``): a
+    property of a root's group, a member edge or an edge root. ``subjects``
+    names the element and both resources.
+    """

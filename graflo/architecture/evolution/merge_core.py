@@ -350,6 +350,16 @@ def merge_vertex_models(
                 into_name=into_name,
             )
 
+    marks = [(v.member_of, v.derived, v.writer) for v in vertices]
+    if any(mark != marks[0] for mark in marks):
+        raise VertexMergeError(
+            f"Cannot merge into vertex '{into_name}': sources disagree on its "
+            "aggregate marks (member_of, derived, writer); align them before merging",
+            check="mark-disagreement",
+            into_name=into_name,
+        )
+    member_of, derived, writer = marks[0]
+
     secondary_out = _union_secondary_identities(vertices, into_name, identity_out)
     if blank_out and secondary_out:
         raise VertexMergeError(
@@ -376,6 +386,9 @@ def merge_vertex_models(
         secondary_identities=secondary_out,
         semantics=reduce(merge_semantics, (v.semantics for v in vertices), None),
         subclass_of=_union_superclasses(vertices, into_name),
+        member_of=member_of.model_copy(deep=True) if member_of is not None else None,
+        derived=derived,
+        writer=writer,
     )
 
 
@@ -421,6 +434,13 @@ def merge_edge_pair(a: Edge, b: Edge, *, retype_remedy: str | None = None) -> Ed
             check="edge-type-disagreement",
             edge_id=a.edge_id,
         )
+    if a.derived != b.derived:
+        raise EdgeMergeError(
+            f"Cannot merge edge {a.edge_id!r}: one source marks it derived and the "
+            "other does not; align them before merging",
+            check="mark-disagreement",
+            edge_id=a.edge_id,
+        )
     props = union_property_lists(
         a.properties + b.properties,
         owner=f"edge {a.edge_id!r}",
@@ -455,6 +475,7 @@ def merge_edge_pair(a: Edge, b: Edge, *, retype_remedy: str | None = None) -> Ed
         by=a.by,
         merge=a.merge,
         exclusive=a.exclusive,
+        derived=a.derived,
         # Undirected wins: it is the weaker assertion, and treating a merged
         # undirected edge as directed would let AddInverseEdgesOp synthesize an
         # inverse that duplicates it.

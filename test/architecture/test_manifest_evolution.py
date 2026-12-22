@@ -191,7 +191,10 @@ _BARE_ROUTER = {"vertex_router": {"type_field": "kind"}}
 
 
 def _three_class_manifest(
-    pipeline: list[dict], *, extra: list[dict] | None = None
+    pipeline: list[dict],
+    *,
+    extra: list[dict] | None = None,
+    properties: dict[str, list[str]] | None = None,
 ) -> GraphManifest:
     """Classes a, b, c with an edge a->b, fed by ``r_all`` through *pipeline*."""
     manifest = GraphManifest.from_config(
@@ -201,7 +204,11 @@ def _three_class_manifest(
                 "graph": {
                     "vertex_config": {
                         "vertices": [
-                            {"name": name, "properties": ["id"], "identity": ["id"]}
+                            {
+                                "name": name,
+                                "properties": ["id", *(properties or {}).get(name, [])],
+                                "identity": ["id"],
+                            }
                             for name in ("a", "b", "c")
                         ]
                     },
@@ -264,7 +271,8 @@ def test_remove_vertex_trims_the_router_table_and_projection() -> None:
         }
     }
 
-    out = _remove(_three_class_manifest([router]), "b")
+    manifest = _three_class_manifest([router], properties={"b": ["bid"], "c": ["cid"]})
+    out = _remove(manifest, "b")
 
     (router_step,) = _steps(out, "r_all")
     assert router_step["type_map"] == {"A": "a", "C": "c"}

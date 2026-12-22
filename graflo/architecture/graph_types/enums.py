@@ -24,7 +24,7 @@ class EncodingType(BaseEnum):
 
 
 class IndexType(BaseEnum):
-    """Types of database indexes supported.
+    """The kind of a secondary index.
 
     PERSISTENT: Standard persistent index
     HASH: Hash-based index for fast lookups
@@ -39,7 +39,7 @@ class IndexType(BaseEnum):
 
 
 class EdgeType(BaseEnum):
-    """Defines how edges are handled in the graph database.
+    """Whether an edge type is written by ingestion (direct) or read from structures already in the database (indirect).
 
     INDIRECT: Uses pre-existing DB structures and may be used after data ingestion
     DIRECT: Generated during ingestion from resource pipelines

@@ -1,0 +1,634 @@
+"""The aggregate aspect: declarations read from the ingestion model, and the ops that carry them.
+
+The lift reads what each resource writes (:mod:`.writes`), places each element
+(:func:`infer_aggregates`) and makes the manifest maintained with one
+``set_maintained``. A maintained manifest must declare exactly what its model
+writes, and its declarations are then edited with ``set_resource_aggregates``.
+"""
+
+from __future__ import annotations
+
+import copy
+import pathlib
+import re
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+import yaml
+
+from graflo.architecture.contract.aggregate_inference import infer_aggregates
+from graflo.architecture.contract.ingestion.aggregate import (
+    AggregateChoices,
+    ResourceAggregate,
+)
+from graflo.architecture.contract.ingestion.steps.models import VertexActorConfig
+from graflo.architecture.contract.ingestion.writes import vertex_writes
+from graflo.architecture.contract.manifest import GraphManifest
+from graflo.architecture.evolution import apply_evolution, invert_ops
+from graflo.architecture.evolution.aspects import (
+    ASPECTS,
+    DEFAULT_ASPECTS,
+    LiftError,
+    LiftSpec,
+    plan_lift,
+)
+from graflo.architecture.evolution.canonicalize import canonical_payload
+from graflo.architecture.evolution.ops import (
+    ReplaceResourcesOp,
+    SetMaintainedOp,
+    SetResourceAggregatesOp,
+)
+from graflo.architecture.refusal import OpRefusal
+from graflo.architecture.schema.edge_ref import EdgeRef
+
+EXAMPLES_DIR = pathlib.Path(__file__).resolve().parents[2] / "examples"
+
+LOCATED_AT = {"source": "Work", "target": "Location", "relation": "LOCATED_AT"}
+AUTHORED = {"source": "Author", "target": "Work", "relation": "AUTHORED"}
+CITES = {"source": "Work", "target": "Work", "relation": "CITES"}
+
+
+def _config() -> dict[str, Any]:
+    """Works with their files, authorship rows and citation rows, plain."""
+    return {
+        "schema": {
+            "metadata": {"name": "library"},
+            "graph": {
+                "vertex_config": {
+                    "vertices": [
+                        {
+                            "name": "Work",
+                            "properties": ["id", "title", "year"],
+                            "identity": ["id"],
+                        },
+                        {
+                            "name": "Location",
+                            "properties": [{"name": "url", "type": "STRING"}],
+                            "hash_identity_properties": ["url"],
+                        },
+                        {
+                            "name": "Author",
+                            "properties": ["aid", "name"],
+                            "identity": ["aid"],
+                        },
+                    ]
+                },
+                "edge_config": {
+                    "edges": [
+                        dict(LOCATED_AT),
+                        {**AUTHORED, "properties": ["position"]},
+                        {**CITES, "properties": ["context"]},
+                    ]
+                },
+            },
+        },
+        "ingestion_model": {
+            "resources": [
+                {
+                    "name": "works",
+                    "pipeline": [
+                        {"vertex": "Work"},
+                        {
+                            "descend": {
+                                "key": "files",
+                                "pipeline": [{"vertex": "Location"}],
+                            }
+                        },
+                    ],
+                },
+                {
+                    "name": "authorship",
+                    "pipeline": [
+                        {"vertex": "Author"},
+                        {"vertex": "Work", "from": {"id": "work_id"}},
+                    ],
+                },
+                {
+                    "name": "citations",
+                    "pipeline": [
+                        {"vertex": "Work", "from": {"id": "citing"}},
+                        {"vertex": "Work", "from": {"id": "cited"}},
+                    ],
+                },
+            ]
+        },
+    }
+
+
+SPEC = LiftSpec(
+    aggregate={"works": AggregateChoices(deleted="withdrawn", version="updated_at")}
+)
+
+
+def _manifest(config: dict[str, Any] | None = None) -> GraphManifest:
+    manifest = GraphManifest.from_config(copy.deepcopy(config or _config()))
+    manifest.finish_init()
+    return manifest
+
+
+def _lifted() -> GraphManifest:
+    manifest = _manifest()
+    lifted = apply_evolution(manifest, plan_lift(manifest, SPEC, aspects=["aggregate"]))
+    lifted.finish_init()
+    return lifted
+
+
+def _block(manifest: GraphManifest, resource: str) -> ResourceAggregate:
+    model = manifest.require_ingestion_model()
+    block = next(r for r in model.resources if r.name == resource).aggregate
+    assert block is not None
+    return block
+
+
+def _lifted_config() -> dict[str, Any]:
+    return _lifted().to_dict()
+
+
+def _resource(config: dict[str, Any], name: str) -> dict[str, Any]:
+    return next(r for r in config["ingestion_model"]["resources"] if r["name"] == name)
+
+
+def _refusal(config: dict[str, Any]) -> str:
+    with pytest.raises(ValueError) as raised:
+        _manifest(config)
+    return str(raised.value)
+
+
+# ── what each resource writes ───────────────────────────────────────────────
+
+
+def test_a_step_writes_its_from_keys_or_under_full_scope_every_property() -> None:
+    manifest = _manifest()
+    core = manifest.require_schema().core_schema
+    resources = {r.name: r for r in manifest.require_ingestion_model().resources}
+
+    def writes(name: str) -> dict[str, frozenset[str]]:
+        return vertex_writes(resources[name], core.vertex_config, {})
+
+    assert writes("works") == {
+        "Work": frozenset({"title", "year"}),
+        "Location": frozenset({"url"}),
+    }
+    # The second step naming a type in its level maps only its `from` keys.
+    assert writes("authorship") == {
+        "Author": frozenset({"name"}),
+        "Work": frozenset(),
+    }
+    # The first copies the record's same-named fields: it seems to write Work.
+    assert writes("citations") == {"Work": frozenset({"title", "year"})}
+
+
+# ── the lift ────────────────────────────────────────────────────────────────
+
+
+def test_aggregate_is_registered_and_not_lifted_by_default() -> None:
+    assert not ASPECTS["aggregate"].needs_spec
+    assert "aggregate" not in DEFAULT_ASPECTS
+
+
+def test_the_lift_narrows_a_foreign_key_then_declares_in_one_op() -> None:
+    manifest = _manifest()
+    ops = plan_lift(manifest, SPEC, aspects=["aggregate"])
+
+    assert [type(op) for op in ops] == [ReplaceResourcesOp, SetMaintainedOp]
+    narrowed = ops[0]
+    assert isinstance(narrowed, ReplaceResourcesOp)
+    (citations,) = narrowed.resources
+    assert citations.name == "citations"
+    scopes = [
+        step.extraction_scope
+        for step in citations.pipeline
+        if isinstance(step, VertexActorConfig)
+    ]
+    assert scopes == ["mapped_only", None]
+
+    declared = ops[1]
+    assert isinstance(declared, SetMaintainedOp) and declared.maintained
+    assert set(declared.aggregates) == {"works", "authorship", "citations"}
+    assert set(declared.member_of) == {"Location"}
+
+
+def test_the_blocks_place_roots_references_members_and_edge_roots() -> None:
+    lifted = _lifted()
+
+    works = _block(lifted, "works")
+    assert [(r.type, r.properties) for r in works.vertex_roots] == [
+        ("Work", ["title", "year"])
+    ]
+    assert [e.edge_id for e in works.edges] == [("Work", "Location", "LOCATED_AT")]
+    assert (works.deleted, works.version) == ("withdrawn", "updated_at")
+
+    # Work is a reference of authorship: written by key beside its edge.
+    authorship = _block(lifted, "authorship")
+    assert authorship.root_types == ["Author"]
+    assert [e.edge_id for e in authorship.edges] == [("Author", "Work", "AUTHORED")]
+
+    # No vertex root: each edge the resource emits is an edge root.
+    citations = _block(lifted, "citations")
+    assert citations.vertex_roots == []
+    assert [r.edge_id for r in citations.edge_roots] == [("Work", "Work", "CITES")]
+
+    location = lifted.require_schema().core_schema.vertex_config["Location"]
+    assert location.member_of is not None
+    assert location.member_of.type == "Work"
+    assert lifted.maintained
+
+
+def test_lifting_twice_is_lifting_once() -> None:
+    assert plan_lift(_lifted(), SPEC, aspects=["aggregate"]) == []
+
+
+def test_a_value_a_block_holds_wins_over_the_spec() -> None:
+    spec = LiftSpec(aggregate={"works": AggregateChoices(deleted="gone")})
+    assert plan_lift(_lifted(), spec, aspects=["aggregate"]) == []
+
+
+def test_the_lift_is_undone_by_its_inverse() -> None:
+    manifest = _manifest()
+    ops = plan_lift(manifest, SPEC, aspects=["aggregate"])
+    lifted = apply_evolution(manifest, ops, bump_version=False)
+    undo, blockers = invert_ops(ops, manifest=manifest)
+    assert not blockers
+    restored = apply_evolution(lifted, undo, bump_version=False)
+    assert canonical_payload(restored) == canonical_payload(manifest)
+
+
+def _second_title_writer(config: dict[str, Any]) -> None:
+    config["ingestion_model"]["resources"].append(
+        {
+            "name": "titles",
+            "pipeline": [
+                {
+                    "vertex": "Work",
+                    "from": {"id": "id", "title": "title"},
+                    "extraction_scope": "mapped_only",
+                }
+            ],
+        }
+    )
+
+
+def _orphan_member(config: dict[str, Any]) -> None:
+    config["ingestion_model"]["resources"].append(
+        {"name": "files", "pipeline": [{"vertex": "Location"}]}
+    )
+
+
+@pytest.mark.parametrize(
+    ("edit", "spec", "expected"),
+    [
+        pytest.param(
+            lambda config: None,
+            LiftSpec(aggregate={"ghost": AggregateChoices()}),
+            "the spec's aggregate section names no resource: ['ghost']",
+            id="unknown-resource",
+        ),
+        pytest.param(
+            _second_title_writer,
+            SPEC,
+            "property Work.title is written by ['works', 'titles']",
+            id="two-writers",
+        ),
+        pytest.param(
+            _orphan_member,
+            SPEC,
+            "files: writes 'Location', a hash type, which no edge joins to a root",
+            id="member-without-root",
+        ),
+    ],
+)
+def test_a_lift_that_cannot_place_an_element_names_it(
+    edit: Callable[[dict[str, Any]], None], spec: LiftSpec, expected: str
+) -> None:
+    config = _config()
+    edit(config)
+    with pytest.raises(LiftError) as raised:
+        plan_lift(_manifest(config), spec, aspects=["aggregate"])
+    assert expected in str(raised.value)
+
+
+def test_a_lift_refused_for_two_writers_names_every_such_element() -> None:
+    config = _config()
+    resources = config["ingestion_model"]["resources"]
+    citations = next(r for r in resources if r["name"] == "citations")
+    resources += [
+        {
+            "name": "titles",
+            "pipeline": [
+                {
+                    "vertex": "Work",
+                    "from": {"id": "id", "title": "title", "year": "year"},
+                    "extraction_scope": "mapped_only",
+                }
+            ],
+        },
+        {**copy.deepcopy(citations), "name": "recitations"},
+    ]
+    with pytest.raises(LiftError) as raised:
+        plan_lift(_manifest(config), SPEC, aspects=["aggregate"])
+    message = str(raised.value)
+    for expected in (
+        "property Work.title is written by ['works', 'titles']",
+        "property Work.year is written by ['works', 'titles']",
+        "edge ('Work', 'Work', 'CITES') is written by ['citations', 'recitations']",
+    ):
+        assert expected in message
+
+
+def test_a_choice_needs_its_owner_property() -> None:
+    with pytest.raises(ValueError, match="without owner_property"):
+        AggregateChoices.model_validate({"owner_properties": [dict(AUTHORED)]})
+
+
+def _example_manifests() -> list[pathlib.Path]:
+    return sorted(EXAMPLES_DIR.glob("*/manifest*.yaml"))
+
+
+@pytest.mark.parametrize(
+    "path", _example_manifests(), ids=lambda p: f"{p.parent.name}/{p.name}"
+)
+def test_every_example_the_lift_accepts_loads(path: pathlib.Path) -> None:
+    """Accepted: the result loads and a second lift plans nothing. Refused: it names why."""
+    manifest = GraphManifest.from_config(yaml.safe_load(path.read_text()))
+    manifest.finish_init()
+    try:
+        ops = plan_lift(manifest, aspects=["aggregate"])
+    except LiftError as exc:
+        reason = str(exc)
+        assert reason.startswith(
+            (
+                "the aggregate aspect cannot place: ",
+                "the lifted manifest does not load: ",
+                "cannot lift a manifest with no schema block",
+            )
+        ), reason
+        return
+    lifted = apply_evolution(manifest, ops, bump_version=False)
+    lifted.finish_init()
+    assert lifted.maintained
+    assert plan_lift(lifted, aspects=["aggregate"]) == []
+
+
+# ── the declarations at load, edge roots included ───────────────────────────
+
+
+def _drifted_group(config: dict[str, Any]) -> None:
+    _resource(config, "works")["aggregate"]["defines"] = [
+        {"type": "Work", "properties": ["title"]}
+    ]
+
+
+def _dropped_member(config: dict[str, Any]) -> None:
+    vertices = config["schema"]["core_schema"]["vertex_config"]["vertices"]
+    next(v for v in vertices if v["name"] == "Location").pop("member_of")
+
+
+def _edge_root_not_written(config: dict[str, Any]) -> None:
+    _resource(config, "works")["aggregate"]["defines"].append({"edge": dict(CITES)})
+
+
+def _edge_root_and_member_edge(config: dict[str, Any]) -> None:
+    _resource(config, "citations")["aggregate"]["edges"] = [dict(CITES)]
+
+
+@pytest.mark.parametrize(
+    ("edit", "expected"),
+    [
+        pytest.param(
+            _drifted_group,
+            "works: declares property groups {'Work': ['title']}, but its ingestion "
+            "model writes {'Work': ['title', 'year']}",
+            id="property-group",
+        ),
+        pytest.param(
+            _dropped_member,
+            "'Location' is declared no member, but its ingestion model makes it a "
+            "member of 'Work'",
+            id="member-mark",
+        ),
+        pytest.param(
+            _edge_root_not_written,
+            "works: states edge ('Work', 'Work', 'CITES'), which it does not write",
+            id="edge-root-not-written",
+        ),
+        pytest.param(
+            _edge_root_and_member_edge,
+            "citations: edge ('Work', 'Work', 'CITES') is both an edge root and a "
+            "member edge",
+            id="edge-root-and-member-edge",
+        ),
+    ],
+)
+def test_a_maintained_manifest_declares_exactly_what_its_model_writes(
+    edit: Callable[[dict[str, Any]], None], expected: str
+) -> None:
+    config = _lifted_config()
+    edit(config)
+    assert expected in _refusal(config)
+
+
+def test_the_inference_reads_the_choices_but_never_the_placement() -> None:
+    manifest = _lifted()
+    core = manifest.require_schema().core_schema
+    resources = list(manifest.require_ingestion_model().resources)
+    produced = manifest.require_ingestion_model().produced_vertex_names()
+    inferred = infer_aggregates(core, resources, produced=produced, transforms={})
+    assert not inferred.problems
+    # Without choices the author's deleted and version are not inferred.
+    assert inferred.blocks["works"].deleted is None
+    assert inferred.blocks["citations"] == _block(manifest, "citations")
+
+
+# ── the ops ─────────────────────────────────────────────────────────────────
+
+
+def test_making_the_manifest_plain_removes_every_declaration_and_inverts() -> None:
+    lifted = _lifted()
+    op = SetMaintainedOp(maintained=False)
+    plain = apply_evolution(lifted, [op], bump_version=False)
+
+    assert not plain.maintained
+    assert all(r.aggregate is None for r in plain.require_ingestion_model().resources)
+    vertices = plain.require_schema().core_schema.vertex_config.vertices
+    assert all(v.member_of is None for v in vertices)
+
+    undo, blockers = invert_ops([op], manifest=lifted)
+    assert not blockers
+    restored = apply_evolution(plain, undo, bump_version=False)
+    assert canonical_payload(restored) == canonical_payload(lifted)
+
+
+def test_a_maintained_manifest_needs_a_block_per_resource() -> None:
+    op = SetMaintainedOp(
+        maintained=True,
+        aggregates={"works": _block(_lifted(), "works")},
+    )
+    with pytest.raises(OpRefusal, match=r"missing: \['authorship', 'citations'\]"):
+        apply_evolution(_manifest(), [op], bump_version=False)
+
+
+def _marked_config() -> dict[str, Any]:
+    config = _lifted_config()
+    config["schema"]["core_schema"]["vertex_config"]["vertices"].append(
+        {"name": "Topic", "properties": ["tid"], "identity": ["tid"], "derived": True}
+    )
+    config["schema"]["core_schema"]["edge_config"]["edges"].append(
+        {
+            "source": "Author",
+            "target": "Author",
+            "relation": "COAUTHOR",
+            "derived": True,
+        }
+    )
+    return config
+
+
+def test_making_the_manifest_plain_clears_the_marks_and_its_inverse_restores_them() -> (
+    None
+):
+    marked = _manifest(_marked_config())
+    op = SetMaintainedOp(maintained=False)
+    plain = apply_evolution(marked, [op], bump_version=False)
+    core = plain.require_schema().core_schema
+    assert not core.vertex_config["Topic"].derived
+    assert not any(edge.derived for _, edge in core.edge_config.items())
+
+    undo, blockers = invert_ops([op], manifest=marked)
+    assert not blockers
+    assert isinstance(undo[0], SetMaintainedOp)
+    assert set(undo[0].marks.vertices) == {"Topic"}
+    assert [e.edge_id for e in undo[0].marks.edges] == [
+        ("Author", "Author", "COAUTHOR")
+    ]
+    restored = apply_evolution(plain, undo, bump_version=False)
+    assert canonical_payload(restored) == canonical_payload(marked)
+
+
+def test_a_relift_keeps_the_derived_and_writer_marks() -> None:
+    config = _marked_config()
+    del _resource(config, "works")["aggregate"]["deleted"]
+    marked = _manifest(config)
+    ops = plan_lift(marked, SPEC, aspects=["aggregate"])
+    assert [type(op) for op in ops] == [SetMaintainedOp]
+
+    relifted = apply_evolution(marked, ops, bump_version=False)
+    core = relifted.require_schema().core_schema
+    assert core.vertex_config["Topic"].derived
+    assert [e for e, edge in core.edge_config.items() if edge.derived] == [
+        ("Author", "Author", "COAUTHOR")
+    ]
+    assert _block(relifted, "works").deleted == "withdrawn"
+
+
+def test_a_relift_of_a_block_listed_in_another_order_is_empty() -> None:
+    config = _lifted_config()
+    group = _resource(config, "works")["aggregate"]["defines"][0]
+    group["properties"] = list(reversed(group["properties"]))
+    assert plan_lift(_manifest(config), SPEC, aspects=["aggregate"]) == []
+
+
+def test_set_maintained_carries_no_declarations_when_turning_off() -> None:
+    with pytest.raises(ValueError, match="carries none"):
+        SetMaintainedOp(maintained=False, aggregates={"works": ResourceAggregate()})
+
+
+@pytest.mark.parametrize(
+    "op",
+    [
+        pytest.param(
+            SetResourceAggregatesOp(aggregates={"works": ResourceAggregate()}),
+            id="block",
+        ),
+    ],
+)
+def test_the_edit_ops_refuse_a_plain_manifest(op: Any) -> None:
+    with pytest.raises(OpRefusal, match="edits a maintained manifest") as raised:
+        apply_evolution(_manifest(), [op], bump_version=False)
+    assert raised.value.check == "not-applicable"
+
+
+def test_an_edit_that_leaves_the_declarations_wrong_is_refused() -> None:
+    block = ResourceAggregate.model_validate(
+        {
+            **_block(_lifted(), "works").to_dict(),
+            "defines": [{"type": "Work", "properties": ["title"]}],
+        }
+    )
+    op = SetResourceAggregatesOp(aggregates={"works": block})
+    with pytest.raises(OpRefusal, match="declares property groups") as raised:
+        apply_evolution(_lifted(), [op], bump_version=False)
+    assert raised.value.check == "invalid-result"
+
+
+def test_an_edit_that_keeps_the_declarations_right_applies_and_inverts() -> None:
+    lifted = _lifted()
+    block = _block(lifted, "works").model_copy(update={"deleted": "gone"})
+    op = SetResourceAggregatesOp(aggregates={"works": block})
+    edited = apply_evolution(lifted, [op], bump_version=False)
+    assert _block(edited, "works").deleted == "gone"
+
+    undo, blockers = invert_ops([op], manifest=lifted)
+    assert not blockers
+    restored = apply_evolution(edited, undo, bump_version=False)
+    assert canonical_payload(restored) == canonical_payload(lifted)
+
+
+# ── link tables: edge roots beside a vertex root ───────────────────────────
+
+AUTHORED_ID = ("Author", "Work", "AUTHORED")
+
+LINKS = LiftSpec(
+    aggregate={
+        "works": AggregateChoices(deleted="withdrawn", version="updated_at"),
+        "authorship": AggregateChoices(
+            deleted="unlinked", edge_roots=[EdgeRef.of(AUTHORED_ID)]
+        ),
+    }
+)
+
+
+def _linked() -> GraphManifest:
+    manifest = _manifest()
+    lifted = apply_evolution(
+        manifest, plan_lift(manifest, LINKS, aspects=["aggregate"])
+    )
+    lifted.finish_init()
+    return lifted
+
+
+def test_a_link_table_s_edge_is_a_root_beside_its_vertex_root() -> None:
+    block = _block(_linked(), "authorship")
+    assert block.root_types == ["Author"]
+    assert [root.edge_id for root in block.edge_roots] == [AUTHORED_ID]
+    assert block.edges == []
+
+
+def test_a_relift_keeps_the_link_table_s_edge_roots() -> None:
+    lifted = _linked()
+    assert plan_lift(lifted, SPEC, aspects=["aggregate"]) == []
+
+
+@pytest.mark.parametrize(
+    ("edge", "expected"),
+    [
+        pytest.param(
+            CITES,
+            "names ('Work', 'Work', 'CITES') an edge root, but writes no such edge",
+            id="not-written",
+        ),
+        pytest.param(
+            LOCATED_AT,
+            "names ('Work', 'Location', 'LOCATED_AT') an edge root, but it is a via edge",
+            id="via-edge",
+        ),
+    ],
+)
+def test_an_edge_root_the_lift_cannot_place_is_named(
+    edge: dict[str, Any], expected: str
+) -> None:
+    spec = LiftSpec(
+        aggregate={"works": AggregateChoices(edge_roots=[EdgeRef.model_validate(edge)])}
+    )
+    with pytest.raises(LiftError, match=re.escape(expected)):
+        plan_lift(_manifest(), spec, aspects=["aggregate"])

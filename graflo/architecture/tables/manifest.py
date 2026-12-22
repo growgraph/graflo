@@ -3,9 +3,12 @@
 The catalog (``catalog/<seq>.yaml``) says which versions exist: each change
 to the store's versions (a commit, a drop, a garbage collection) creates the
 next entry, which lists every live version and the head. A version (snapshot)
-holds the whole graph: one table per vertex type and one per edge. Its ``snapshot.yaml`` names every table's files, row counts and
-column types; a table the run did not touch keeps its parent's file entries,
-so the paths are relative to the store root, not to the version. A watermark
+holds the whole graph: one table per vertex type and one per edge, and, for a
+maintained manifest, one aggregate table per root type (the store's own
+bookkeeping, which no database receives). Its ``snapshot.yaml`` names every
+table's files, row counts and column types; a table the run did not touch
+keeps its parent's file entries, so the paths are relative to the store root,
+not to the version. A watermark
 (``targets/<target-id>.yaml``) records which version a database holds. A
 diff (``diff.yaml``) counts what changed between two versions, table by table.
 """
@@ -29,12 +32,16 @@ from graflo.architecture.tables.layout import (
 )
 from graflo.architecture.tables.types import ColumnType
 
-FORMAT = "graflo-tables/1"
+#: The format this GraFlo writes. Format 2 adds aggregate tables, which a
+#: GraFlo reading format 1 would drop from the versions it commits.
+FORMAT = "graflo-tables/2"
+#: The formats this GraFlo reads.
+READ_FORMATS = ("graflo-tables/1", FORMAT)
 _FORMAT_RE = re.compile(r"^graflo-tables/(\d+)$")
 
 
 def _check_format(value: str) -> str:
-    """*value*, a format this GraFlo reads: ``graflo-tables/1``.
+    """*value*, a format this GraFlo reads: one of :data:`READ_FORMATS`.
 
     Raises:
         ValueError: A newer major version, named, or not a graph-tables format.
@@ -42,10 +49,10 @@ def _check_format(value: str) -> str:
     match = _FORMAT_RE.fullmatch(value)
     if match is None:
         raise ValueError(f"{value!r} is not a graph-tables format")
-    if value != FORMAT:
+    if value not in READ_FORMATS:
         raise ValueError(
             f"written in format {value}, which this GraFlo does not read (it "
-            f"reads {FORMAT}); use a GraFlo that reads {value}"
+            f"reads {', '.join(READ_FORMATS)}); use a GraFlo that reads {value}"
         )
     return value
 
@@ -207,6 +214,22 @@ class EdgeTable(TableEntry):
         description="The columns that identify an edge: both endpoints' keys, "
         "then the edge's own identity properties, which key parallel edges.",
     )
+    by_target: list[TableFile] = PydanticField(
+        default_factory=list,
+        description="The table's rows by target: ``_key``, ``target_key`` and the "
+        "edge's ``access_zones``, if it declares them, sorted by ``target_key``. "
+        "Read only to find edges by their target; empty for a table written "
+        "before the index.",
+    )
+
+    @model_validator(mode="after")
+    def _index_rows(self) -> Self:
+        if self.by_target and sum(f.rows for f in self.by_target) != self.rows:
+            raise ValueError(
+                f"edge table rows {self.rows} differ from its index's rows "
+                f"{sum(f.rows for f in self.by_target)}"
+            )
+        return self
 
     @model_validator(mode="after")
     def _endpoints_in_key(self) -> Self:
@@ -215,6 +238,27 @@ class EdgeTable(TableEntry):
             *self.target_key,
         ]:
             raise ValueError("an edge table's key must start with its endpoints' keys")
+        return self
+
+
+class AggregateTable(StoredModel):
+    """One of the store's own tables: a root type's parts, or a derived type's supports.
+
+    Its columns are fixed (:data:`~graflo.architecture.tables.aggregates.AGGREGATE_COLUMNS`,
+    :data:`~graflo.architecture.tables.aggregates.SUPPORT_COLUMNS`); it sits
+    outside the tables contract, so diff, apply, load and export never read it.
+    """
+
+    files: list[TableFile] = PydanticField(default_factory=list)
+    rows: int = PydanticField(..., ge=0)
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if self.rows != sum(f.rows for f in self.files):
+            raise ValueError(
+                f"table rows {self.rows} differ from its files' rows "
+                f"{sum(f.rows for f in self.files)}"
+            )
         return self
 
 
@@ -258,6 +302,14 @@ class SnapshotManifest(StoredModel):
     run: RunInfo
     vertices: dict[str, VertexTable] = PydanticField(default_factory=dict)
     edges: dict[str, EdgeTable] = PydanticField(default_factory=dict)
+    aggregates: dict[str, AggregateTable] = PydanticField(
+        default_factory=dict,
+        description="Per root type, its aggregate table.",
+    )
+    supports: dict[str, AggregateTable] = PydanticField(
+        default_factory=dict,
+        description="Per derived type (vertex type or edge table), its support table.",
+    )
     counts: RunCounts | None = None
 
     @field_validator("id")
@@ -301,8 +353,14 @@ class SnapshotManifest(StoredModel):
 
     def files(self) -> list[TableFile]:
         """Every file the version references, its parent's included."""
-        tables: list[TableEntry] = [*self.vertices.values(), *self.edges.values()]
-        return [file for table in tables for file in table.files]
+        tables: list[TableEntry | AggregateTable] = [
+            *self.vertices.values(),
+            *self.edges.values(),
+            *self.aggregates.values(),
+            *self.supports.values(),
+        ]
+        indexes = [file for table in self.edges.values() for file in table.by_target]
+        return [file for table in tables for file in table.files] + indexes
 
 
 class TargetIdentity(StoredModel):

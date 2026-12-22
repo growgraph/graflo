@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 
 class Schema(ConfigBaseModel):
-    """Graph schema (A+B): metadata, core schema, and DB profile."""
+    """The graph schema: metadata, the logical model and the database profile."""
 
     metadata: GraphMetadata = PydanticField(
         ...,

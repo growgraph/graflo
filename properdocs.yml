@@ -131,8 +131,8 @@ nav:
     -   Graph export and replay: guides/graph_export_and_replay.md
     -   Bulk load: guides/bulk_load.md
     -   Graph tables: guides/graph_tables.md
+    -   Keeping a graph up to date: guides/maintained_graph.md
     -   Keeping payloads in a lake: guides/lake.md
-    -   Record sync: guides/record_sync.md
     -   API env wiring: guides/api_env_wiring.md
     -   Finding a key for your data: guides/identity_inference.md
     -   Joining classes by identity:
@@ -181,6 +181,7 @@ nav:
         -   22 - Version control for a manifest: examples/version-control/index.md
     -   Aspects and profiles:
         -   23 - Track state and measurements: examples/lift-aspects/index.md
+        -   24 - Records that change, disappear and arrive late: examples/maintained-graph/index.md
 -   API Reference: reference/
 -   Internals:
     -   Merge internals: internals/merge_internals.md

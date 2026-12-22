@@ -1,0 +1,15 @@
+[
+    {
+        "article_id": "a1",
+        "title": "Graphs at scale",
+        "updated": 1,
+        "attachments": [
+            {
+                "url": "a1-draft.pdf"
+            },
+            {
+                "url": "a1-figures.zip"
+            }
+        ]
+    }
+]

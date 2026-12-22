@@ -28,7 +28,6 @@ from .steps.models import (
     VertexActorConfig,
     VertexRouterActorConfig,
 )
-from .sync import sync_errors
 from .transform import ProtoTransform
 from .weights import declare_weight_properties
 
@@ -42,7 +41,7 @@ if TYPE_CHECKING:
 
 
 class IngestionModel(ConfigBaseModel):
-    """Ingestion model (C): resources and transform registry."""
+    """The ingestion model: resources and named transforms."""
 
     endpoints_on_ambiguous: EndpointAmbiguityPolicy = PydanticField(
         default=DEFAULT_ENDPOINT_AMBIGUITY,
@@ -127,22 +126,25 @@ class IngestionModel(ConfigBaseModel):
         self,
         core_schema: CoreSchema,
         *,
-        strict_references: bool | None = None,
+        strict_references: bool = True,
         allowed_vertex_names: set[str] | None = None,
         target_db_flavor: DBType | None = None,
-    ) -> None:
+    ) -> dict[str, set[str]]:
         """Check every resource against *core_schema*, as :meth:`finish_init` does.
 
         Builds each resource's runtime, which runs the checks that live in actor
         construction, and discards it. Pure: neither this model nor
         *core_schema* changes.
 
+        Returns:
+            The vertex types each resource can produce, by resource name.
+
         Raises:
-            ValueError: The first resource, transform or sync ownership refused.
+            ValueError: The first resource or transform refused.
         """
         transforms = self._checked_transform_map()
         self._checked_resource_map()
-        self._build_runtimes(
+        runtimes = self._build_runtimes(
             core_schema,
             transforms,
             strict_references=strict_references,
@@ -150,12 +152,23 @@ class IngestionModel(ConfigBaseModel):
             target_db_flavor=target_db_flavor,
             mint_assigned=True,
         )
+        return {name: rt.collect_vertex_names() for name, rt in runtimes.items()}
+
+    def produced_vertex_names(self) -> dict[str, set[str]]:
+        """The vertex types each resource can produce, read from the runtimes.
+
+        Raises:
+            ValueError: :meth:`finish_init` has not built the runtimes.
+        """
+        if self.resources and not self._runtimes:
+            raise ValueError("finish_init has not built the resources' runtimes")
+        return {name: rt.collect_vertex_names() for name, rt in self._runtimes.items()}
 
     def finish_init(
         self,
         core_schema: CoreSchema,
         *,
-        strict_references: bool | None = None,
+        strict_references: bool = True,
         allowed_vertex_names: set[str] | None = None,
         target_db_flavor: DBType | None = None,
         mint_assigned: bool = True,
@@ -184,12 +197,12 @@ class IngestionModel(ConfigBaseModel):
         core_schema: CoreSchema,
         transforms: dict[str, ProtoTransform],
         *,
-        strict_references: bool | None,
+        strict_references: bool,
         allowed_vertex_names: set[str] | None,
         target_db_flavor: DBType | None,
         mint_assigned: bool,
     ) -> dict[str, ResourceRuntime]:
-        """One runtime per resource, then the sync ownership check across them."""
+        """One runtime per resource."""
         # Deferred: the single seam where the declarative model builds runtime state.
         from graflo.architecture.pipeline.runtime.resource import ResourceRuntime
 
@@ -205,14 +218,6 @@ class IngestionModel(ConfigBaseModel):
                 target_db_flavor=target_db_flavor,
                 mint_assigned=mint_assigned,
             )
-        if any(config.sync is not None for config in self.resources):
-            errors = sync_errors(
-                self.resources,
-                {name: rt.collect_vertex_names() for name, rt in runtimes.items()},
-                core_schema,
-            )
-            if errors:
-                raise ValueError("sync ownership: " + "; ".join(errors))
         return runtimes
 
     @property

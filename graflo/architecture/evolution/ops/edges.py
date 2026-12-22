@@ -10,7 +10,8 @@ from pydantic import AliasChoices, field_validator, model_validator
 from pydantic import Field as PydanticField
 
 from graflo.architecture.base import ConfigBaseModel
-from graflo.architecture.schema.edge import Edge, EdgeRef
+from graflo.architecture.schema.edge import Edge
+from graflo.architecture.schema.edge_ref import EdgeRef
 from graflo.architecture.schema.vertex import (
     Property,
 )

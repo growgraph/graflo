@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections import defaultdict
 from collections.abc import Callable, Sequence
+from functools import cached_property
 from typing import Any
 
 from pydantic import ValidationError
@@ -17,10 +18,18 @@ from graflo.architecture.contract.ingestion.resource import (
     role_reach,
 )
 from graflo.architecture.contract.ingestion.steps import ActorConfig
+from graflo.architecture.contract.ingestion.tombstone import (
+    record_fields_resource,
+    tombstone_resource,
+)
 from graflo.architecture.contract.ingestion.transform import ProtoTransform
 from graflo.architecture.graph_types.context import ResourceCastResult
 from graflo.architecture.graph_types.edge_derivation import EdgeDerivationRegistry
 from graflo.architecture.graph_types.identifiers import EdgeId, GraphEntity
+from graflo.architecture.graph_types.location import LocationIndex
+from graflo.architecture.graph_types.transform import (
+    merge_observation_with_transform_buffer,
+)
 from graflo.architecture.pipeline.runtime.actor import (
     ActorInitContext,
     ActorWrapper,
@@ -28,8 +37,11 @@ from graflo.architecture.pipeline.runtime.actor import (
 )
 from graflo.architecture.pipeline.runtime.actor.base import check_reference
 from graflo.architecture.pipeline.runtime.executor import ActorExecutor
+from graflo.architecture.pipeline.runtime.parts import PartError, PartSplit
+from graflo.architecture.pipeline.runtime.tombstone import TombstoneCast
 from graflo.architecture.schema.edge import Edge, EdgeConfig
 from graflo.architecture.schema.vertex import VertexConfig
+from graflo.architecture.tables.aggregates import version_text
 from graflo.onto import DBType
 from graflo.util.casting import apply_type_casters, resolve_type_casters
 
@@ -116,12 +128,17 @@ class ResourceRuntime:
         edge_config: EdgeConfig,
         transforms: dict[str, ProtoTransform],
         *,
-        strict_references: bool | None = None,
+        strict_references: bool = True,
         allowed_vertex_names: set[str] | None = None,
         target_db_flavor: DBType | None = None,
         mint_assigned: bool = True,
     ) -> None:
         self.config = config
+        # Retained to build the runtimes its tombstones are read and cast with.
+        self._transforms = transforms
+        self._schema_configs = (vertex_config, edge_config)
+        self._strict_references = strict_references
+        self._allowed_vertex_names = allowed_vertex_names
         # Retained so the runtime can describe itself: rebuilding it elsewhere (a cast
         # worker process) has to reproduce the same flavor-dependent behaviour.
         self._target_db_flavor = target_db_flavor
@@ -318,7 +335,7 @@ class ResourceRuntime:
         return runtime_vertex_config, local_edge_config
 
     def _validate_vertex_references(
-        self, vertex_config: VertexConfig, *, strict_references: bool | None = None
+        self, vertex_config: VertexConfig, *, strict_references: bool = True
     ) -> None:
         known_vertices = set(vertex_config.vertex_set)
 
@@ -386,7 +403,7 @@ class ResourceRuntime:
         transforms: dict[str, ProtoTransform],
         edge_derivation: EdgeDerivationRegistry,
         infer_edge_except: set[EdgeId],
-        strict_references: bool | None,
+        strict_references: bool,
         allowed_vertex_names: set[str] | None,
         target_db_flavor: DBType | None,
         mint_assigned: bool,
@@ -406,6 +423,14 @@ class ResourceRuntime:
             target_db_flavor=target_db_flavor,
             mint_assigned=mint_assigned,
             role_reach=role_reach(self.config.pipeline),
+            root_groups=(
+                {
+                    root.type: frozenset(root.properties)
+                    for root in self.config.aggregate.vertex_roots
+                }
+                if self.config.aggregate is not None
+                else {}
+            ),
         )
 
     def undeclared_edges(self, edge_config: EdgeConfig) -> list[Edge]:
@@ -425,8 +450,9 @@ class ResourceRuntime:
             if reg is not None and entry.vertex_weights:
                 reg.merge_vertex_weights(entry.edge.edge_id, entry.vertex_weights)
 
-    def cast_document(self, doc: dict) -> ResourceCastResult:
-        """Process a document and return entities plus any tolerated transform failures."""
+    def prepared_document(self, doc: dict) -> dict[str, Any]:
+        """A copy of *doc* as the pipeline receives it: trivial fields dropped
+        when the resource asks, field types cast."""
         work_doc: dict[str, Any] = (
             strip_trivial_top_level_fields(doc)
             if self.config.drop_trivial_input_fields
@@ -434,13 +460,112 @@ class ResourceRuntime:
         )
         if self._type_casters:
             apply_type_casters(work_doc, self._type_casters)
+        return work_doc
+
+    def record_after_transforms(self, doc: dict) -> dict[str, Any]:
+        """*doc* as its top-level transforms leave it: their outputs override
+        its fields, and a renamed field is gone."""
+        work_doc = self.prepared_document(doc)
+        extraction_ctx = self._executor.extract(work_doc)
+        return merge_observation_with_transform_buffer(
+            work_doc, extraction_ctx.transform_buffer.get(LocationIndex(), [])
+        )
+
+    @cached_property
+    def tombstones(self) -> TombstoneCast | None:
+        """How this resource's tombstones are read and cast; ``None`` when its
+        ``aggregate`` block names no ``deleted`` field."""
+        block = self.config.aggregate
+        if block is None or block.deleted is None:
+            return None
+        vertex_config, edge_config = self._schema_configs
+        probe_config = record_fields_resource(
+            self.config,
+            self._transforms,
+            [f for f in (block.deleted, block.version) if f is not None],
+        )
+
+        def build(config: ResourceConfig) -> ResourceRuntime:
+            return ResourceRuntime(
+                config,
+                vertex_config,
+                edge_config,
+                self._transforms,
+                strict_references=self._strict_references,
+                allowed_vertex_names=self._allowed_vertex_names,
+                target_db_flavor=self._target_db_flavor,
+                mint_assigned=self._mint_assigned,
+            )
+
+        return TombstoneCast(
+            block.deleted,
+            version=block.version,
+            probe=None if probe_config is None else build(probe_config),
+            cast=build(
+                tombstone_resource(self.config, vertex_config, self._transforms)
+            ),
+            # A record that is one edge removes its edge; a vertex root beside
+            # it goes once none of the resource's edges touches it.
+            groups=(
+                {}
+                if block.edge_roots
+                else {root.type: tuple(root.properties) for root in block.vertex_roots}
+            ),
+            edge_roots=[root.edge_id for root in block.edge_roots],
+        )
+
+    @cached_property
+    def part_split(self) -> PartSplit | None:
+        """How this resource's records split into parts; ``None`` on a plain manifest."""
+        if self.config.aggregate is None:
+            return None
+        vertex_config, edge_config = self._schema_configs
+        return PartSplit(self.config.aggregate, vertex_config, edge_config)
+
+    def cast_document(self, doc: dict) -> ResourceCastResult:
+        """Process a document and return entities plus any tolerated transform failures.
+
+        On a maintained manifest the result also holds the record's parts.
+
+        Raises:
+            PartError: The record's cast holds what no part can hold, or the
+                record carries no version where its resource names one.
+        """
+        work_doc = self.prepared_document(doc)
         extraction_ctx = self._executor.extract(work_doc)
         result = self._executor.assemble_result(extraction_ctx)
+        parts = None
+        split = self.part_split
+        if split is not None:
+            parts = split.split(
+                result.entities, self._version(work_doc, extraction_ctx)
+            )
         return ResourceCastResult(
             entities=result.entities,
             transform_failures=list(extraction_ctx.transform_failures),
             attached=result.attached,
+            parts=parts,
         )
+
+    def _version(self, work_doc: dict[str, Any], extraction_ctx: Any) -> str | None:
+        """The record's version as the part table orders it; ``None`` when none is named.
+
+        Raises:
+            PartError: The record carries no value for it.
+        """
+        block = self.config.aggregate
+        if block is None or block.version is None:
+            return None
+        record = merge_observation_with_transform_buffer(
+            work_doc, extraction_ctx.transform_buffer.get(LocationIndex(), [])
+        )
+        value = record.get(block.version)
+        if value is None:
+            raise PartError(
+                f"the record carries no version: its field {block.version!r} is "
+                "absent or null"
+            )
+        return version_text(value)
 
     def __call__(self, doc: dict) -> defaultdict[GraphEntity, list]:
         return self.cast_document(doc).entities
@@ -452,7 +577,7 @@ def build_resource_runtime(
     edge_config: EdgeConfig,
     transforms: dict[str, ProtoTransform] | None = None,
     *,
-    strict_references: bool | None = None,
+    strict_references: bool = True,
     allowed_vertex_names: set[str] | None = None,
     target_db_flavor: DBType | None = None,
     mint_assigned: bool = True,

@@ -39,6 +39,11 @@ from graflo.architecture.schema.vertex import (
     VertexConfig,
 )
 
+#: Names the member key rule (GSTL §6.8): the digest of a member's own
+#: identity payload together with its root's type and key. Every stored member
+#: key depends on it: change the rule only with a new name.
+MEMBER_RULE = "gstl/member@1"
+
 
 def _is_empty(value: Any) -> bool:
     return value is None or value == ""
@@ -195,8 +200,21 @@ class DigestPlan:
         self._normalizers = _derived_normalizers(vertex)
         self._derives = bool(vertex.derived_properties)
 
-    def payload(self, doc: Mapping[str, Any]) -> dict[str, Any] | None:
+    def payload(
+        self, doc: Mapping[str, Any], *, root: Mapping[str, Any] | None = None
+    ) -> dict[str, Any] | None:
         """See :func:`digest_payload`."""
+        own = self._own_payload(doc)
+        if own is None or root is None:
+            return own
+        return {
+            "rule": MEMBER_RULE,
+            "type": self.vertex.name,
+            "root": dict(root),
+            "key": own,
+        }
+
+    def _own_payload(self, doc: Mapping[str, Any]) -> dict[str, Any] | None:
         vertex = self.vertex
         if vertex.identity_funnel is not None:
             return _funnel_payload(doc, vertex.identity_funnel, self._properties)
@@ -211,51 +229,87 @@ class DigestPlan:
             payload["normalizers"] = self._normalizers
         return payload
 
-    def identity(self, doc: Mapping[str, Any]) -> str | None:
-        """See :func:`compute_vertex_identity`."""
-        payload = self.payload(doc)
-        return None if payload is None else _digest(payload)
+    def identity(
+        self, doc: Mapping[str, Any], *, root: Mapping[str, Any] | None = None
+    ) -> str | None:
+        """See :func:`compute_vertex_identity`.
 
-    def ensure(self, doc: dict[str, Any], field: str) -> None:
+        Args:
+            root: For a member, its root's type and key
+                (:func:`~graflo.architecture.schema.identity_member.member_root`).
+        """
+        payload = self.payload(doc, root=root)
+        if payload is None:
+            return None
+        return _digest(payload)
+
+    def ensure(
+        self,
+        doc: dict[str, Any],
+        field: str,
+        *,
+        root: Mapping[str, Any] | None = None,
+    ) -> None:
         """Fill an empty *field* on *doc* with its digest identity, in place.
 
         Idempotent: a document that already carries a value is left untouched, so
         the writer-side safety net cannot overwrite an assemble-time key. Derived
         fields are set first (:func:`~graflo.architecture.schema.derive.derive_properties`),
         so identity is known before edges are built.
+
+        Args:
+            root: For a member, its root's type and key; see :meth:`identity`.
         """
         if self._derives:
             derive_properties(self.vertex, doc)
         if not _is_empty(doc.get(field)):
             return
-        generated = self.identity(doc)
+        generated = self.identity(doc, root=root)
         if generated is not None:
             doc[field] = generated
 
 
-def compute_vertex_identity(doc: Mapping[str, Any], vertex: Vertex) -> str | None:
+def compute_vertex_identity(
+    doc: Mapping[str, Any],
+    vertex: Vertex,
+    *,
+    root: Mapping[str, Any] | None = None,
+) -> str | None:
     """Synthetic identity for *doc* under *vertex*'s digest policy.
 
     Returns ``None`` when :func:`digest_payload` does. To key many documents of
     one vertex, hold a :class:`DigestPlan`.
 
+    Args:
+        root: For a member, its root's ``{"type", "key"}`` (:func:`digest_payload`).
+
     Raises:
         CoercionError: a digested value does not fit its declared type.
     """
-    return DigestPlan(vertex).identity(doc)
+    return DigestPlan(vertex).identity(doc, root=root)
 
 
-def digest_payload(doc: Mapping[str, Any], vertex: Vertex) -> dict[str, Any] | None:
+def digest_payload(
+    doc: Mapping[str, Any],
+    vertex: Vertex,
+    *,
+    root: Mapping[str, Any] | None = None,
+) -> dict[str, Any] | None:
     """The object *doc*'s digest identity hashes under *vertex* (GSTL §6.8).
 
     ``None`` when the vertex has no digest policy, when no funnel branch fires,
     or when every flat source field is empty: the last would otherwise digest
     ``{field: None}`` and fold every empty document onto one key.
 
+    Args:
+        root: For a member, its root's ``{"type", "key"}``: the payload is then
+            the member envelope (rule :data:`MEMBER_RULE`) around the member's
+            own payload.
+
     Raises:
         CoercionError: a digested value does not fit its declared type.
     """
-    return DigestPlan(vertex).payload(doc)
+    return DigestPlan(vertex).payload(doc, root=root)
 
 
 class DigestPlans:
@@ -290,7 +344,9 @@ def ensure_digest_identities_in_acc_vertex(
         if not by_loc:
             continue
         plan = plans.plan(vname)
-        if plan is None:
+        if plan is None or plan.vertex.member_of is not None:
+            # A member is keyed with its root's key, once the record's roots
+            # are known (identity_member).
             continue
         identity = plan.vertex.identity
         preferred = identity[0] if identity else "id"
@@ -311,7 +367,19 @@ def ensure_digest_identities_on_docs(
     *,
     preferred_field: str,
 ) -> None:
-    """Idempotent digest-identity ensure for a flat doc list (writer safety net)."""
+    """Idempotent digest-identity ensure for a flat doc list (writer safety net).
+
+    Raises:
+        ValueError: A member document without its key; only the cast that
+            reads its root can form one.
+    """
+    if vertex.member_of is not None:
+        if any(_is_empty(doc.get(preferred_field)) for doc in data):
+            raise ValueError(
+                f"{vertex.name!r} is a member of {vertex.member_of.type!r}: its "
+                "key digests its root's key, so write its documents with their key"
+            )
+        return
     plan = DigestPlan(vertex)
     for doc in data:
         plan.ensure(doc, preferred_field)

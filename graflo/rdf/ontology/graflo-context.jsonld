@@ -14,7 +14,7 @@
         "DatabaseProfile": "gf:DatabaseProfile",
         "Vertex": "gf:Vertex",
         "Edge": "gf:Edge",
-        "Field": "gf:Field",
+        "Property": "gf:Property",
         "Identity": "gf:Identity",
         "SecondaryIdentity": "gf:SecondaryIdentity",
         "IdentityFunnel": "gf:IdentityFunnel",
@@ -88,8 +88,8 @@
             "@id": "gf:hasInverse",
             "@type": "@id"
         },
-        "hasField": {
-            "@id": "gf:hasField",
+        "hasProperty": {
+            "@id": "gf:hasProperty",
             "@type": "@id"
         },
         "hasIdentity": {
@@ -205,6 +205,10 @@
             "@id": "skos:broader",
             "@type": "@id"
         },
+        "refersTo": {
+            "@id": "gf:refersTo",
+            "@type": "@id"
+        },
         "subclassOf": {
             "@id": "gf:subclassOf",
             "@type": "@id"
@@ -245,8 +249,8 @@
         },
         "singularVertexNames": "gf:singularVertexNames",
         "enumValue": "gf:enumValue",
-        "fieldType": {
-            "@id": "gf:fieldType",
+        "propertyType": {
+            "@id": "gf:propertyType",
             "@type": "@id"
         },
         "itemType": {
@@ -269,7 +273,7 @@
         },
         "profileVertexName": "gf:profileVertexName",
         "indexName": "gf:indexName",
-        "indexField": "gf:indexField",
+        "indexProperty": "gf:indexProperty",
         "indexUnique": {
             "@id": "gf:indexUnique",
             "@type": "xsd:boolean"
@@ -303,6 +307,39 @@
         "assigned": {
             "@id": "gf:assigned",
             "@type": "xsd:boolean"
+        },
+        "maintained": {
+            "@id": "gf:maintained",
+            "@type": "xsd:boolean"
+        },
+        "memberOf": {
+            "@id": "gf:memberOf",
+            "@type": "@id"
+        },
+        "memberVia": {
+            "@id": "gf:memberVia",
+            "@type": "@id"
+        },
+        "vertexDerived": {
+            "@id": "gf:vertexDerived",
+            "@type": "xsd:boolean"
+        },
+        "edgeDerived": {
+            "@id": "gf:edgeDerived",
+            "@type": "xsd:boolean"
+        },
+        "vertexWriter": "gf:vertexWriter",
+        "aggregateRoot": {
+            "@id": "gf:aggregateRoot",
+            "@type": "@id"
+        },
+        "aggregateProperty": {
+            "@id": "gf:aggregateProperty",
+            "@type": "@id"
+        },
+        "aggregateEdge": {
+            "@id": "gf:aggregateEdge",
+            "@type": "@id"
         },
         "resourceName": "gf:resourceName",
         "connectorName": "gf:connectorName",

@@ -59,6 +59,7 @@ def append(
             return current
         if following.seq != current.seq + 1:
             raise ValueError(f"entry {following.seq} does not follow {current.seq}")
+        store.upgrade_format()
         if store.files.create_text(
             TablesLayout.catalog_file(following.seq), following.dumps()
         ):

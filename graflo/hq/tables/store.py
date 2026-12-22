@@ -29,6 +29,7 @@ from graflo.architecture.tables.layout import (
     TablesLayout,
 )
 from graflo.architecture.tables.manifest import (
+    FORMAT,
     CatalogEntry,
     SnapshotManifest,
     StoreManifest,
@@ -144,6 +145,17 @@ class TablesStore:
         )
         self.write_text(STORE_FILE, StoreManifest().to_yaml_str())
         return self
+
+    def upgrade_format(self) -> None:
+        """Mark the store as written in this GraFlo's format, before a change to it.
+
+        A store an older GraFlo wrote is read as it is; once this GraFlo
+        changes it, a GraFlo that reads only the older format refuses it rather
+        than dropping what it does not know.
+        """
+        text = self.files.read_text(STORE_FILE)
+        if text is not None and load_store_manifest(text).format != FORMAT:
+            self.write_text(STORE_FILE, StoreManifest().to_yaml_str())
 
     def catalog(self) -> CatalogEntry:
         """The latest entry of the store's catalog.
@@ -271,6 +283,7 @@ class TablesStore:
             loaded_at=datetime.now(UTC).replace(microsecond=0),
             profile=profile_digest(schema, DBType(target.db_type)),
         )
+        self.upgrade_format()
         self.write_text(self.layout.target_file(target.target_id()), mark.dumps())
         return mark
 

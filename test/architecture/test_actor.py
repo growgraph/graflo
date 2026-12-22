@@ -35,6 +35,18 @@ from graflo.architecture.schema.vertex import VertexConfig
 logger = logging.getLogger(__name__)
 
 
+def _declared(*edges: tuple[str, str, str | None]) -> EdgeConfig:
+    """An EdgeConfig declaring each (source, target, relation) edge."""
+    return EdgeConfig.from_dict(
+        {
+            "edges": [
+                {"source": u, "target": v, **({"relation": r} if r else {})}
+                for u, v, r in edges
+            ]
+        }
+    )
+
+
 def test_descend(resource_descend, schema_vc_openalex):
     anw = ActorWrapper(**resource_descend)
     anw.finish_init(
@@ -56,7 +68,7 @@ def test_edge(action_node_edge, schema_vc_openalex):
     anw.finish_init(
         init_ctx=ActorInitContext(
             vertex_config=schema_vc_openalex,
-            edge_config=EdgeConfig(),
+            edge_config=_declared(("source", "work", "contains")),
             transforms={},
         )
     )
@@ -104,7 +116,7 @@ def test_transform_shortcut(resource_openalex_works, schema_vc_openalex):
     anw.finish_init(
         init_ctx=ActorInitContext(
             vertex_config=schema_vc_openalex,
-            edge_config=EdgeConfig(),
+            edge_config=_declared(("work", "work", None)),
             transforms=transforms,
         )
     )
@@ -120,7 +132,7 @@ def test_edge_between_levels(
 ):
     ctx = ActionContext()
     anw = ActorWrapper(*resource_openalex_works)
-    ec = EdgeConfig()
+    ec = _declared(("work", "work", None))
     anw.finish_init(
         init_ctx=ActorInitContext(
             vertex_config=schema_vc_openalex,
@@ -143,7 +155,7 @@ def test_relation_from_key(resource_deb, data_deb, schema_vc_deb):
     anw.finish_init(
         init_ctx=ActorInitContext(
             vertex_config=schema_vc_deb,
-            edge_config=EdgeConfig(),
+            edge_config=_declared(("maintainer", "package", None)),
             transforms={},
         )
     )
@@ -169,7 +181,7 @@ def test_relation_exclude_target(resource_deb, data_deb, schema_vc_deb):
     anw.finish_init(
         init_ctx=ActorInitContext(
             vertex_config=schema_vc_deb,
-            edge_config=EdgeConfig(),
+            edge_config=_declared(("maintainer", "package", None)),
             transforms={},
         )
     )
@@ -184,7 +196,7 @@ def test_resource_deb_compact(resource_deb_compact, data_deb, schema_vc_deb):
     anw.finish_init(
         init_ctx=ActorInitContext(
             vertex_config=schema_vc_deb,
-            edge_config=EdgeConfig(),
+            edge_config=_declared(("maintainer", "package", None)),
             transforms={},
         )
     )
@@ -269,7 +281,7 @@ def test_find_descendants_by_type_and_predicate(
     anw.finish_init(
         init_ctx=ActorInitContext(
             vertex_config=schema_vc_openalex,
-            edge_config=EdgeConfig(),
+            edge_config=_declared(("work", "work", None)),
             transforms={},
         )
     )
@@ -319,7 +331,7 @@ def test_explicit_format_pipeline_vertex_from_then_edge():
     anw.finish_init(
         init_ctx=ActorInitContext(
             vertex_config=vc,
-            edge_config=EdgeConfig(),
+            edge_config=_declared(("users", "users", None)),
             transforms={},
         )
     )
@@ -1334,7 +1346,7 @@ def test_extraction_keeps_vertices_transform_outputs_and_edge_intents(
     anw.finish_init(
         init_ctx=ActorInitContext(
             vertex_config=schema_vc_openalex,
-            edge_config=EdgeConfig(),
+            edge_config=_declared(("work", "work", None)),
             transforms={},
         )
     )

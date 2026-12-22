@@ -110,7 +110,7 @@ class ResourceConnector(ConfigBaseModel, abc.ABC):
     hash: str = Field(
         default="",
         exclude=True,
-        description="Deterministic internal connector id derived from defining fields.",
+        description="An id derived from the connector's defining members; never written.",
     )
     #: Whether the bindings' default ``conn_proxy`` applies to this connector.
     #: A connector that can be read without a connection only uses one wired

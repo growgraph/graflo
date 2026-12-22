@@ -34,6 +34,9 @@ from graflo.architecture.schema.identity_digest import (
     DigestPlans,
     ensure_digest_identities_in_acc_vertex,
 )
+from graflo.architecture.schema.identity_member import (
+    ensure_member_identities_in_acc_vertex,
+)
 from graflo.architecture.schema.identity_uuid import (
     ensure_assigned_uuids_in_acc_vertex,
 )
@@ -198,8 +201,11 @@ class ActorWrapper:
                 for rep in reps:
                     if isinstance(rep.vertex, dict):
                         stored.store_vertex(vertex_name, rep.vertex)
-        ensure_digest_identities_in_acc_vertex(
-            assembly_ctx.acc_vertex, self._digest_plans()
+        plans = self._digest_plans()
+        ensure_digest_identities_in_acc_vertex(assembly_ctx.acc_vertex, plans)
+        # A member digests its root's key, which a natural root carries.
+        ensure_member_identities_in_acc_vertex(
+            assembly_ctx.acc_vertex, plans, self.init_ctx.root_groups
         )
         ensure_blank_identities_in_acc_vertex(
             assembly_ctx.acc_vertex, self.vertex_config

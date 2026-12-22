@@ -68,9 +68,11 @@ def test_dynamic_edge_skips_blank_string_identity() -> None:
     )
     ea = EdgeActor.from_config(ea_cfg)
 
+    edge = Edge(source="node", target="node", relation="child_of")
+    edge.finish_init(vc)
     init = ActorInitContext(
         vertex_config=vc,
-        edge_config=EdgeConfig(),
+        edge_config=EdgeConfig(edges=[edge]),
         transforms={},
     )
     vra.finish_init(init)

@@ -39,6 +39,7 @@ from pydantic import (
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.refusal import Refusal, RefusalKind
+from graflo.architecture.schema.edge_ref import EdgeRef
 from graflo.architecture.schema.identity_funnel import IdentityFunnel
 from graflo.architecture.schema.semantics import (
     PropertySemantics,
@@ -62,8 +63,6 @@ PropertiesInputType = list[str] | list["Property"] | list[dict[str, Any]]
 VertexName: TypeAlias = str
 IdentityMode: TypeAlias = Literal["natural", "hash", "blank", "assigned"]
 PropertyMerge: TypeAlias = Literal["replace", "union"]
-#: Who writes a reserved property: the caller's stamp, or record sync.
-PropertySetBy: TypeAlias = Literal["stamp", "sync"]
 PartsOrder: TypeAlias = Literal["general_first", "specific_first", "unordered"]
 DerivedForm: TypeAlias = Literal["normal", "keys"]
 
@@ -246,9 +245,9 @@ class PropertyMatch(ConfigBaseModel):
         default=None,
         exclude_if=lambda value: value is None,
         description=(
-            "A registered scalar normalizer (``graflo.util.transform.NORMALIZERS``), "
-            "applied to the whole value and to each part. Without one, values "
-            "compare after ``coerce_value`` alone."
+            "A registered scalar normalizer, by name, applied to the whole value and "
+            "to each part. Without one, values compare after conversion to the "
+            "property's type alone."
         ),
     )
     parts: PropertyParts | None = PydanticField(
@@ -277,7 +276,7 @@ class PropertyMatch(ConfigBaseModel):
 
 
 class PropertyDerived(ConfigBaseModel):
-    """A property core computes from another property of the same vertex.
+    """A property computed from another property of the same vertex.
 
     Stored, never supplied: core overwrites a stated value, and a type sheet
     never shows the field.
@@ -304,7 +303,7 @@ RELOCATED_VERTEX_KEYS: dict[str, str] = {
 
 
 class Property(ConfigBaseModel):
-    """Represents a typed property in a vertex.
+    """A declared property, with an optional type.
 
     Property objects behave like strings for backward compatibility. They can be used
     in sets, as dictionary keys, and in string comparisons. The type information
@@ -355,15 +354,6 @@ class Property(ConfigBaseModel):
             "query that names it in a projection, filter or aggregate is refused."
         ),
     )
-    set_by: PropertySetBy = PydanticField(
-        default="stamp",
-        exclude_if=lambda value: value == "stamp",
-        description=(
-            "Who writes a reserved property: ``stamp``, the writer from the caller's "
-            "stamp; or ``sync``, the bulk and sync writers from the record's sync "
-            "hash, which an upsert sets to null."
-        ),
-    )
     merge: PropertyMerge = PydanticField(
         default="replace",
         exclude_if=lambda value: value == "replace",
@@ -391,8 +381,8 @@ class Property(ConfigBaseModel):
         default=None,
         exclude_if=lambda value: value is None,
         description=(
-            "Computed by core from another property of the vertex, before every write "
-            "and digest; never supplied by a document."
+            "Computed from another property of the vertex, before every write and "
+            "digest; never supplied by a record."
         ),
     )
 
@@ -437,11 +427,6 @@ class Property(ConfigBaseModel):
             raise ValueError(
                 f"Property '{self.name}': merge 'union' needs type LIST, got "
                 f"{type_val or 'untyped'}"
-            )
-        if self.set_by == "sync" and (not self.reserved or self.merge == "union"):
-            raise ValueError(
-                f"Property '{self.name}': set_by 'sync' needs a reserved property that "
-                "merges by replace"
             )
         if self.derived is not None:
             self._check_derived(self.derived, type_val, item_val)
@@ -627,6 +612,24 @@ class SuperClass(ConfigBaseModel):
         return self
 
 
+class MemberOf(ConfigBaseModel):
+    """The root type a member type belongs to, and the edge that links them.
+
+    A member is a weak entity (Chen 1976): it exists only inside one vertex of
+    its root type, is written and deleted with it, and is reached from it
+    through the via edge. Read only on a maintained manifest.
+    """
+
+    type: str = PydanticField(..., description="The root vertex type.")
+    via: EdgeRef = PydanticField(
+        ...,
+        description=(
+            "The edge between the root type and this member type; a member "
+            "belongs to the root it links."
+        ),
+    )
+
+
 class PropertyMergeConflict(Refusal):
     """One property that two declarations describe incompatibly.
 
@@ -728,7 +731,6 @@ _UNION_MEMBERS = frozenset(
         "item_type",
         "reserved",
         "merge",
-        "set_by",
         "match",
         "derived",
         "description",
@@ -774,13 +776,12 @@ def merge_properties(
     else:
         base, other = a, b
 
-    if (a.reserved, a.merge, a.set_by) != (b.reserved, b.merge, b.set_by):
+    if (a.reserved, a.merge) != (b.reserved, b.merge):
         # A writer-only field must not turn into a readable one by a merge.
         raise PropertyMergeConflict(
             owner,
-            f"property {a.name!r}: reserved={a.reserved}, merge={a.merge!r}, "
-            f"set_by={a.set_by!r} vs reserved={b.reserved}, merge={b.merge!r}, "
-            f"set_by={b.set_by!r}",
+            f"property {a.name!r}: reserved={a.reserved}, merge={a.merge!r} vs "
+            f"reserved={b.reserved}, merge={b.merge!r}",
             "Declare the property the same way on both sides before merging.",
             field=a.name,
         )
@@ -909,7 +910,7 @@ def _blank_key_properties(
 
 
 class Vertex(ConfigBaseModel):
-    """Represents a vertex in the graph database.
+    """A vertex type: its properties, identity and filters.
 
     A vertex is a fundamental unit in the graph that can have properties, identity,
     and filters. Properties can be specified as strings, Property objects, or dicts.
@@ -953,7 +954,7 @@ class Vertex(ConfigBaseModel):
     )
     properties: list[Property] = PydanticField(
         default_factory=list,
-        description="List of properties (names, Property objects, or dicts). Normalized to Property objects.",
+        description="The properties of the vertex type: each a name or a `Property`.",
     )
     identity: list[str] = PydanticField(
         default_factory=list,
@@ -991,7 +992,7 @@ class Vertex(ConfigBaseModel):
         default=False,
         description=(
             "True when this vertex uses an intentional UUID primary key: empty identity "
-            "is filled with uuid4 at assemble time; not a blank-node placeholder."
+            "is filled with a random (version 4) UUID when the vertex is built; not a blank key."
         ),
     )
     hash_identity_properties: list[str] = PydanticField(
@@ -1018,6 +1019,28 @@ class Vertex(ConfigBaseModel):
             "Alternate property sets that identify this vertex for lookup only. Edge "
             "endpoints may be matched on one of these instead of the primary "
             "identity; upserts always use identity. Soft uniqueness."
+        ),
+    )
+    member_of: MemberOf | None = PydanticField(
+        default=None,
+        description=(
+            "On a maintained manifest: the root type this type is a member of, "
+            "with the edge that links them. Its vertices are written and deleted "
+            "with their root, and keyed under it."
+        ),
+    )
+    derived: bool = PydanticField(
+        default=False,
+        description=(
+            "On a maintained manifest: no resource writes vertices of this type; "
+            "they are computed from what the records state."
+        ),
+    )
+    writer: Literal["container"] | None = PydanticField(
+        default=None,
+        description=(
+            "On a maintained manifest: ``container`` when a writer other than a "
+            "resource defines this type's vertices."
         ),
     )
 
@@ -1092,6 +1115,24 @@ class Vertex(ConfigBaseModel):
             )
             raise ValueError(f"Vertex '{name}': {moves}")
         return data
+
+    @model_validator(mode="after")
+    def _one_aggregate_role(self) -> Vertex:
+        roles = [
+            name
+            for name, held in (
+                ("member_of", self.member_of is not None),
+                ("derived", self.derived),
+                ("writer", self.writer is not None),
+            )
+            if held
+        ]
+        if len(roles) > 1:
+            raise ValueError(
+                f"Vertex '{self.name}': {' and '.join(roles)} are mutually "
+                "exclusive — a type is a member, derived, or defined by one writer"
+            )
+        return self
 
     @model_validator(mode="after")
     def set_identity(self) -> Vertex:
@@ -1422,7 +1463,7 @@ class Vertex(ConfigBaseModel):
 
 
 class VertexConfig(ConfigBaseModel):
-    """Configuration for managing vertices.
+    """The vertex types of a schema.
 
     This class manages vertices, providing methods for accessing
     and manipulating vertex configurations.

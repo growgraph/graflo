@@ -53,7 +53,11 @@ from .merge_core import (
     merge_vertex_models,
     synthetic_key_fields,
 )
-from .merge_errors import MergeIdentityError, MergeNameConflictError
+from .merge_errors import (
+    MergeAggregateError,
+    MergeIdentityError,
+    MergeNameConflictError,
+)
 from .merge_refusals import (
     DemotedKeyPlan,
     _capture_all_member_state,
@@ -1606,6 +1610,53 @@ def _union_transforms(
     return out
 
 
+def _writes(manifest: GraphManifest) -> dict[tuple[str, str | None], str]:
+    """What each resource of a maintained *manifest* writes: (class, property) -> resource.
+
+    A root's group property is keyed by its type and the property; a member
+    edge or an edge root by ``source-relation-target`` and ``None``.
+    """
+    if manifest.ingestion_model is None:
+        return {}
+    out: dict[tuple[str, str | None], str] = {}
+    for resource in manifest.ingestion_model.resources:
+        block = resource.aggregate
+        if block is None:
+            continue
+        for root in block.vertex_roots:
+            for prop in root.properties:
+                out[root.type, prop] = resource.name
+        edge_ids = [e.edge_id for e in block.edges] + [
+            r.edge_id for r in block.edge_roots
+        ]
+        for source, target, relation in edge_ids:
+            out[f"{source}-{relation or ''}-{target}", None] = resource.name
+    return out
+
+
+def _refuse_two_writers(left: GraphManifest, right: GraphManifest) -> None:
+    """Refuse an element a resource on each side writes, unless it is one resource kept once.
+
+    Raises:
+        MergeAggregateError: Naming the first such element and both resources.
+    """
+    left_writes = _writes(left)
+    for (name, attr), writer in sorted(
+        _writes(right).items(), key=lambda item: (item[0][0], item[0][1] or "")
+    ):
+        held = left_writes.get((name, attr))
+        if held is None or held == writer:
+            continue
+        element = name if attr is None else f"{name}.{attr}"
+        raise MergeAggregateError(
+            f"merge_manifests: {element} is written by {held!r} on the left and "
+            f"by {writer!r} on the right; one element has one writer, so drop it "
+            "from one side's resource before merging",
+            check="two-writers",
+            subjects=(subject("left", name, attr), subject("right", name, attr)),
+        )
+
+
 def _concat_ingestion(
     left: IngestionModel | None,
     right: IngestionModel | None,
@@ -1821,7 +1872,7 @@ def merge_manifests(
     *,
     bump_version: bool | Literal["minor"] = "minor",
     finish_init: bool = True,
-    strict_references: bool | None = None,
+    strict_references: bool = True,
     canonical_maps: Sequence[tuple[Side, CanonicalMap]] = (),
 ) -> GraphManifest:
     """Return a new manifest that is the deterministic merge of *left* and *right*.
@@ -1866,7 +1917,7 @@ def merge_manifests_with_report(
     *,
     bump_version: bool | Literal["minor"] = "minor",
     finish_init: bool = True,
-    strict_references: bool | None = None,
+    strict_references: bool = True,
     canonical_maps: Sequence[tuple[Side, CanonicalMap]] = (),
 ) -> tuple[GraphManifest, MergeReport]:
     """:func:`merge_manifests`, and the :class:`MergeReport` of what it did.
@@ -1893,12 +1944,20 @@ def _merge_manifests(
     *,
     bump_version: bool | Literal["minor"] = "minor",
     finish_init: bool = True,
-    strict_references: bool | None = None,
+    strict_references: bool = True,
     canonical_maps: Sequence[tuple[Side, CanonicalMap]] = (),
 ) -> tuple[GraphManifest, MergeReport]:
     """:func:`merge_manifests`, and what it did to the sources on the way."""
     if not isinstance(op, MergeManifestsOp):
         raise TypeError(f"merge_manifests expects MergeManifestsOp, got {type(op)!r}")
+    if left.maintained != right.maintained:
+        plain = "right" if left.maintained else "left"
+        raise MergeAggregateError(
+            f"merge_manifests: the {plain} manifest is plain and the other is "
+            "maintained; lift the aggregate aspect on it before merging",
+            check="maintained-disagreement",
+            subjects=(plain,),
+        )
     maps = _coerce_side_maps(canonical_maps)
 
     out_left = left.model_copy(deep=True)
@@ -2030,6 +2089,8 @@ def _merge_manifests(
         composed_schema = _with_semantics(composed_schema, semantics)
     if composed_schema is not None:
         _assert_no_canonical_split(composed_schema)
+    if left.maintained:
+        _refuse_two_writers(out_left, out_right)
     composed_ingestion = _concat_ingestion(
         out_left.ingestion_model,
         out_right.ingestion_model,
@@ -2049,6 +2110,7 @@ def _merge_manifests(
         ingestion_model=composed_ingestion,
         bindings=composed_bindings,
         metadata=_merge_manifest_metadata(left.metadata, right.metadata),
+        maintained=left.maintained,
     )
     _bump_schema_version(result, bump_version)
     if stripped:
@@ -2250,7 +2312,7 @@ def _apply_derived_identities(
     member_identity: Mapping[str, set[str]],
     canonical_maps: Sequence[tuple[Side, CanonicalMap]],
     finish_init: bool,
-    strict_references: bool | None,
+    strict_references: bool,
 ) -> tuple[GraphManifest, list[tuple[Cluster, IdentityPlan]]]:
     """Lower each derived identity onto the union, and return the plans lowered.
 

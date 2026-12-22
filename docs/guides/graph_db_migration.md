@@ -114,8 +114,8 @@ with a `relation` column.
 Reserved properties, such as the `access_zones` label the access aspect adds, are
 copied as each record stores them and stay reserved on the target; nothing is
 stamped anew. A schema recovered by sampling cannot tell a reserved property from
-an ordinary one, so a source with an unmarked `access_zones` or `sync_hash`
-field is refused. Pass the manifest's schema instead:
+an ordinary one, so a source with an unmarked `access_zones` field is refused.
+Pass the manifest's schema instead:
 
 ```python
 engine.migrate_graph(source, target, schema=manifest.require_schema())

@@ -11,7 +11,7 @@ import json
 import logging
 import sys
 import time
-from collections.abc import Callable, Coroutine, Generator, Mapping
+from collections.abc import Callable, Coroutine, Generator, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager, contextmanager, nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self, cast
@@ -21,12 +21,8 @@ from suthing import Timer
 
 from graflo.architecture.contract.bindings import Bindings
 from graflo.architecture.contract.ingestion import IngestionModel
-from graflo.architecture.contract.ingestion.sync import (
-    owned_children,
-    owned_edges,
-    owned_types,
-)
 from graflo.architecture.graph_types import EncodingType, GraphContainer
+from graflo.architecture.pipeline.runtime.resource import ResourceRuntime
 from graflo.architecture.schema import Schema
 from graflo.connections.bulk import BulkConfig
 from graflo.connections.onto import DBConfig
@@ -39,7 +35,11 @@ from graflo.db.conn import ConnectionCapability
 from graflo.db.manager import ConnectionManager
 from graflo.filter.onto import FilterExpression
 from graflo.hq.concurrency_gate import SerialReason, WriteTurns, effective_in_flight
-from graflo.hq.db_writer import DBWriter, check_stamp, require_read_guard
+from graflo.hq.db_writer import (
+    DBWriter,
+    check_stamp,
+    require_read_guard,
+)
 from graflo.hq.doc_error_sink import failure_sinks_from_ingestion_params
 from graflo.hq.document_caster import DocumentCaster
 from graflo.hq.endpoint_resolve import WriteStats
@@ -50,16 +50,21 @@ from graflo.hq.ingestion_parameters import (
     IngestionParams,
 )
 from graflo.hq.registry_builder import RegistryBuilder
+from graflo.hq.tables.parts import PartsReport, stamp_part
 from graflo.hq.write_prepare import WriteContext
 from graflo.onto import DBType
 from graflo.util.data_normalize import normalize_rows
 
 if TYPE_CHECKING:
+    from graflo.architecture.contract.ingestion.aggregate import ResourceAggregate
     from graflo.architecture.tables.manifest import RunScope
     from graflo.connections.graph_tables import GraphTablesConfig
     from graflo.hq.bulk.stage import Stager
 
 logger = logging.getLogger(__name__)
+
+#: Where a sync into a graph-tables store collects its version, under the sync's staging directory.
+VERSION_STAGING = "version"
 
 
 def _log_nothing_cast(resource_name: str | None) -> None:
@@ -82,12 +87,39 @@ def _hook_key(
     )
 
 
+def check_maintained_target(maintained: bool, conn_conf: DBConfig) -> None:
+    """Refuse a maintained manifest's write to anything but a graph-tables store.
+
+    A database receives a maintained graph only from the store, by loading a
+    version and applying later ones.
+
+    Raises:
+        ValueError: *maintained* and *conn_conf* is a database.
+    """
+    if maintained and not _is_tables(conn_conf):
+        raise ValueError(
+            "a maintained manifest (maintained: true) writes only to a "
+            f"graph-tables store, not to {conn_conf.connection_type}; write the "
+            "store, then load or apply its version into the database"
+        )
+
+
 def _check_target(
-    target_db_config: DBConfig | None, ingestion_params: IngestionParams
+    target_db_config: DBConfig | None,
+    ingestion_params: IngestionParams,
+    *,
+    maintained: bool = False,
 ) -> None:
-    """Refuse a run with nowhere to write, or a rebuild into a database."""
+    """Refuse a run with nowhere to write, a maintained one into a database, a
+    plain one in sync mode, or a rebuild into a database."""
     if target_db_config is None:
         raise ValueError("ingestion needs a target")
+    check_maintained_target(maintained, target_db_config)
+    if ingestion_params.mode == "sync" and not maintained:
+        raise ValueError(
+            "sync mode replaces what each record wrote before, which only a "
+            "maintained manifest declares; lift it with the aggregate aspect"
+        )
     if ingestion_params.rebuild and not _is_tables(target_db_config):
         raise ValueError(
             "rebuild is for a graph-tables target, whose run then writes a "
@@ -122,6 +154,36 @@ class _Checkpoints:
         self.db.checkpoint_run()
         self.batches = 0
         self.since = time.monotonic()
+
+
+def _head(store: Any) -> str | None:
+    """The head of graph-tables *store* when it holds a row or a part.
+
+    ``None`` when the root holds no store yet, or its head holds only a schema
+    (a definition before the first load).
+    """
+    try:
+        head = store.open().latest()
+    except FileNotFoundError:
+        return None
+    return head if _holds_graph(store, head) else None
+
+
+def _holds_graph(store: Any, version: str | None) -> bool:
+    """Whether *version* of graph-tables *store* holds a row or a part."""
+    if version is None:
+        return False
+    snapshot = store.snapshot(version)
+    tables = [*snapshot.vertices.values(), *snapshot.edges.values()]
+    books = [*snapshot.aggregates.values(), *snapshot.supports.values()]
+    return any(t.rows for t in [*tables, *books])
+
+
+def _not_empty(store: Any, head: str) -> ValueError:
+    return ValueError(
+        f"a maintained bulk run writes an empty store or rebuilds; {store.root} "
+        f"holds a graph (version {head}): write it in sync mode, or give rebuild"
+    )
 
 
 def _is_tables(conn_conf: DBConfig | None) -> bool:
@@ -178,10 +240,14 @@ class Caster:
         schema: Schema,
         ingestion_model: IngestionModel,
         ingestion_params: IngestionParams | None = None,
+        *,
+        maintained: bool = False,
     ):
         if ingestion_params is None:
             ingestion_params = IngestionParams()
         self.ingestion_params = ingestion_params
+        # A maintained manifest's run writes only to a graph-tables store.
+        self.maintained = maintained
         self.schema = schema
         # The schema as authored, for a graph-tables version's schema.yaml.
         self._authored_schema = schema.model_copy(deep=True)
@@ -200,6 +266,8 @@ class Caster:
         # Set for the staging phase of a bulk run: batches are staged, not written.
         self._stager: Stager | None = None
         self._checkpoints: _Checkpoints | None = None
+        # What the run's writes of parts did, on a maintained manifest.
+        self.parts_report = PartsReport()
         # (resource ordinal, source position) of each data source of the run.
         self._source_seq: dict[int, tuple[int, int]] = {}
 
@@ -293,6 +361,12 @@ class Caster:
         still write in order.
         """
         params = self.ingestion_params
+        runtime = self.ingestion_model.fetch_resource(resource_name)
+        if runtime.part_split is not None:
+            await self._process_parts(
+                batch, runtime, conn_conf, batch_seq=batch_seq, turn=turn
+            )
+            return
         if params.stamp_for is not None or params.guard_for is not None:
             await self._process_batch_per_record(
                 batch, resource_name, conn_conf, batch_seq=batch_seq, turn=turn
@@ -314,6 +388,68 @@ class Caster:
                     _log_nothing_cast(resource_name)
                 else:
                     await self._emit(gc, conn_conf, resource_name, batch_seq=batch_seq)
+            await self._checkpoint()
+
+    async def _process_parts(
+        self,
+        batch: Iterable[Any],
+        runtime: ResourceRuntime,
+        conn_conf: DBConfig | None,
+        *,
+        batch_seq: tuple[int, int, int] | None = None,
+        turn: AbstractAsyncContextManager[None] | None = None,
+    ) -> None:
+        """Cast *batch* of a maintained resource and replace the parts its records write.
+
+        Each record's parts are stamped with ``stamp_for`` of that record, or
+        with no stamp. In a sync or bulk run they are staged as batch
+        *batch_seq*, to be folded once every batch is; in upsert they replace
+        the stored parts at once. The write runs inside *turn*, as
+        :meth:`process_batch`'s.
+        """
+        params = self.ingestion_params
+        records = list(batch)
+        stamps = (
+            [params.stamp_for(runtime.name, record) for record in records]
+            if params.stamp_for is not None
+            else None
+        )
+        result = await self.cast_normal_resource(records, resource_name=runtime.name)
+        self._warn_failures(result.failures)
+        parts = result.parts or []
+        for part in parts:
+            stamp_part(
+                part, self.schema, None if stamps is None else stamps[part.record]
+            )
+        async with turn or nullcontext():
+            if self._stager is not None:
+                from graflo.hq.tables.part_stage import stage_parts
+
+                assert batch_seq is not None
+                await asyncio.to_thread(
+                    stage_parts,
+                    self._stager,
+                    batch_seq,
+                    runtime.name,
+                    parts,
+                    result.tombstones,
+                )
+                return
+            if conn_conf is None:
+                return
+            if not parts and not result.tombstones:
+                _log_nothing_cast(runtime.name)
+            else:
+                aggregate = runtime.config.aggregate
+                assert aggregate is not None  # a part split reads the block
+
+                def write() -> PartsReport:
+                    with ConnectionManager(connection_config=conn_conf) as db:
+                        return db.write_parts(
+                            runtime.name, aggregate, parts, result.tombstones
+                        )
+
+                self.parts_report.add(await asyncio.to_thread(write))
             await self._checkpoint()
 
     async def _checkpoint(self) -> None:
@@ -472,7 +608,19 @@ class Caster:
         resource_name: str | None,
         conn_conf: DBConfig | None,
     ) -> None:
-        """Cast and write every batch of *data_source*, acknowledging each once written."""
+        """Cast and write every batch of *data_source*, acknowledging each once written.
+
+        A maintained run reads only the data present when it starts, and
+        refuses a source that does not end.
+        """
+        if self.maintained:
+            data_source.bound_to_present()
+            if not data_source.bounded:
+                raise ValueError(
+                    f"a maintained manifest reads a finite input, but the "
+                    f"{type(data_source).__name__} of resource {resource_name!r} "
+                    "never ends; read a stream in bounded runs"
+                )
         in_flight = self._effective_in_flight(resource_name)
 
         limit = self.ingestion_params.max_items
@@ -913,8 +1061,6 @@ class Caster:
         """
         bindings = bindings or Bindings()
         ingestion_params = ingestion_params or IngestionParams()
-        _check_target(target_db_config, ingestion_params)
-
         allowed_resource_names = self.validate_run(
             target_db_config, bindings, ingestion_params
         )
@@ -952,7 +1098,9 @@ class Caster:
         if ingestion_params.mode == "sync":
             if recreate_schema:
                 raise ValueError("recreate_schema is for a bulk run")
-            with self._target_run(target_db_config, ingestion_params, scope):
+            with self._target_run(
+                target_db_config, ingestion_params, scope, resumable=True
+            ):
                 self._ingest_sync(
                     registry, target_db_config, ingestion_params, allowed_resource_names
                 )
@@ -971,20 +1119,36 @@ class Caster:
 
     @contextmanager
     def _target_run(
-        self, conn_conf: DBConfig, ingestion_params: IngestionParams, scope: RunScope
+        self,
+        conn_conf: DBConfig,
+        ingestion_params: IngestionParams,
+        scope: RunScope,
+        *,
+        resumable: bool = False,
     ) -> Generator[None]:
         """Hold a run of writes on *conn_conf* for the ingest (graph tables need one).
 
         The run commits when the ingest succeeds and is dropped when it fails;
-        on a database, which writes as it goes, it does nothing.
+        on a database, which writes as it goes, it does nothing. A *resumable*
+        run (a sync, which keeps a staging directory) collects its version
+        under that directory, so a stopped sync resumes with it.
         """
         from graflo.db.manager import write_run
 
+        resume_in = None
+        if resumable and _is_tables(conn_conf):
+            from graflo.hq.bulk.run import open_staging
+
+            staging_dir = cast(Path, ingestion_params.staging_dir)
+            # The sync's own ledger first: its directory then holds a run.
+            open_staging(staging_dir, ingestion_params.mode)
+            resume_in = staging_dir / VERSION_STAGING
         with write_run(
             conn_conf,
             self._authored_schema,
             rebuild=ingestion_params.rebuild,
             scope=scope,
+            resume_in=resume_in,
         ) as db:
             self._checkpoints = _Checkpoints(db, ingestion_params)
             try:
@@ -1001,11 +1165,7 @@ class Caster:
         *,
         recreate_schema: bool,
     ) -> None:
-        """Stage every batch, fold, then write once; resume a stopped run.
-
-        Owned types carrying a field set by sync get their owners' hashes, so
-        the first sync after the load skips every unchanged record.
-        """
+        """Stage every batch, fold, then write once; resume a stopped run."""
         from graflo.hq.bulk.database import RunDatabase
         from graflo.hq.bulk.run import (
             dense_ids_for,
@@ -1032,14 +1192,13 @@ class Caster:
             ),
         )
         with RunDatabase.for_staging(staging_dir, cfg) as database:
-            counts = fold_staged(
+            fold_staged(
                 staging_dir,
                 ledger,
                 database,
                 dense_ids=dense_ids_for(conn_conf),
                 edge_buckets=edge_buckets_for(conn_conf, cfg),
             )
-        self._group(staging_dir, counts, ledger, allowed_resource_names)
         write_folded(
             self.schema, conn_conf, staging_dir, ledger, cfg, recreate=recreate_schema
         )
@@ -1051,10 +1210,8 @@ class Caster:
         ingestion_params: IngestionParams,
         allowed_resource_names: set[str] | None,
     ) -> None:
-        """Stage, fold and group as a bulk run does, then rewrite changed owners."""
-        from graflo.hq.bulk.database import RunDatabase
-        from graflo.hq.bulk.run import fold_staged, open_staging
-        from graflo.hq.sync.run import check_key_only, write_sync
+        """Stage the run's parts, then apply the latest of each root per writer."""
+        from graflo.hq.bulk.run import open_staging
 
         staging_dir = cast(Path, ingestion_params.staging_dir)
         cfg = conn_conf.bulk or BulkConfig()
@@ -1072,25 +1229,62 @@ class Caster:
                 allowed_resource_names,
             ),
         )
-        with RunDatabase.for_staging(staging_dir, cfg) as database:
-            counts = fold_staged(staging_dir, ledger, database, dense_ids=False)
-        owner_runs = self._group(staging_dir, counts, ledger, allowed_resource_names)
-        check_key_only(
-            self.schema,
-            staging_dir,
-            counts,
-            {run.owner for run in owner_runs}
-            | {child for run in owner_runs for child in run.children},
-        )
-        write_sync(
-            self.schema,
-            conn_conf,
-            staging_dir,
-            ledger,
-            cfg,
-            owner_runs,
-            owned_edges(self._in_scope(allowed_resource_names)),
-        )
+        self._sync_parts(conn_conf, staging_dir, ledger, cfg, allowed_resource_names)
+
+    def _aggregates(
+        self, allowed_resource_names: set[str] | None
+    ) -> dict[str, ResourceAggregate]:
+        """The aggregate block of each maintained resource in scope."""
+        return {
+            r.name: r.aggregate
+            for r in self._in_scope(allowed_resource_names)
+            if r.aggregate is not None
+        }
+
+    def _sync_parts(
+        self,
+        conn_conf: DBConfig,
+        staging_dir: Path,
+        ledger: Any,
+        cfg: BulkConfig,
+        allowed_resource_names: set[str] | None,
+    ) -> None:
+        """Fold the run's staged parts and apply the winners to the store's run.
+
+        Each chunk is applied in one group of the run and recorded in *ledger*,
+        so a resumed sync applies only the chunks it had not; a chunk applied
+        again changes nothing, its parts' hashes being stored.
+        """
+        from graflo.hq.bulk.database import RunDatabase
+        from graflo.hq.bulk.ledger import ChunkState, Phase
+        from graflo.hq.tables.part_stage import fold_parts, parts_chunks
+
+        aggregates = self._aggregates(allowed_resource_names)
+        with ConnectionManager(connection_config=conn_conf) as db:
+            resumed = db.run_resumed
+        if ledger.has(Phase.BEGUN) and not resumed:
+            logger.warning("The run lost the chunks written before; writing all again")
+            ledger.restart()
+        ledger.mark(Phase.BEGUN)
+        with (
+            RunDatabase.for_staging(staging_dir, cfg) as database,
+            database.session() as con,
+        ):
+            if fold_parts(con, staging_dir):
+                for chunk_id, writer, writes, tombstones in parts_chunks(
+                    con, cfg.chunk_size
+                ):
+                    if ledger.chunk(chunk_id) is ChunkState.COMMITTED:
+                        continue
+                    ledger.started(chunk_id)
+                    with ConnectionManager(connection_config=conn_conf) as db:
+                        self.parts_report.add(
+                            db.write_parts(
+                                writer, aggregates[writer], writes, tombstones
+                            )
+                        )
+                    ledger.committed(chunk_id)
+        ledger.mark(Phase.FINISHED)
 
     def _in_scope(self, allowed_resource_names: set[str] | None) -> list[Any]:
         return [
@@ -1108,13 +1302,26 @@ class Caster:
         *,
         rebuild: bool,
     ) -> str:
-        """Stage, fold with the parent version, group, then write a new version; its id."""
+        """Stage, fold with the parent version, group, then write a new version; its id.
+
+        A maintained run stages its parts, then expands the latest of each into
+        the version, whose parent holds nothing but a schema, if anything.
+
+        Raises:
+            ValueError: A maintained run into a store that holds rows or
+                parts, without *rebuild*.
+        """
+        from graflo.hq.bulk.ledger import Phase
+        from graflo.hq.tables.part_stage import expand_parts
         from graflo.hq.tables.store import TablesStore
         from graflo.hq.tables.writer import VersionWriter
 
+        store = TablesStore(cast("GraphTablesConfig", conn_conf).root)
+        if self.maintained and not rebuild and (head := _head(store)) is not None:
+            raise _not_empty(store, head)
         in_scope = self._in_scope(allowed_resource_names)
         with VersionWriter(
-            TablesStore(cast("GraphTablesConfig", conn_conf).root),
+            store,
             self.schema,
             authored=self._authored_schema,
             staging_dir=cast(Path, ingestion_params.staging_dir),
@@ -1123,15 +1330,26 @@ class Caster:
             kind="bulk",
             scope=_run_scope(registry, in_scope),
             bulk=conn_conf.bulk,
-            owners=owned_edges(in_scope),
             lease_seconds=cast("GraphTablesConfig", conn_conf).lease_seconds,
         ) as writer:
+            # Again under the lease: a run may have committed since the check.
+            parent = writer.plan.parent
+            if self.maintained and parent is not None and _holds_graph(store, parent):
+                raise _not_empty(store, parent)
             writer.fill(
                 _CastSource(self, registry, ingestion_params, allowed_resource_names)
             )
-            self._group(
-                writer.staging_dir, writer.fold(), writer.ledger, allowed_resource_names
-            )
+            if self.maintained and not writer.ledger.has(Phase.EXPANDED):
+                cfg = conn_conf.bulk or BulkConfig()
+                self.parts_report.add(
+                    expand_parts(
+                        writer,
+                        self._aggregates(allowed_resource_names),
+                        chunk_size=cfg.chunk_size,
+                    )
+                )
+                writer.ledger.mark(Phase.EXPANDED)
+            writer.fold()
             return writer.commit().id
 
     def _stager_for(
@@ -1149,7 +1367,6 @@ class Caster:
             schema,
             WriteContext.for_flavor(schema, flavor),
             staging_dir,
-            owned_edges(self._in_scope(allowed_resource_names)),
             version=version,
         )
 
@@ -1194,30 +1411,6 @@ class Caster:
         finally:
             self._stager = None
 
-    def _group(
-        self,
-        staging_dir: Path,
-        counts: Any,
-        ledger: Any,
-        allowed_resource_names: set[str] | None,
-    ) -> list[Any]:
-        """Group the owned types that carry a hash field; set their owners' hashes."""
-        from graflo.hq.bulk.ledger import Phase
-        from graflo.hq.sync.group import group_owners, grouped_owners
-        from graflo.hq.sync.refusals import hash_fields
-
-        if ledger.has(Phase.GROUPED):
-            return grouped_owners(staging_dir)
-        in_scope = self._in_scope(allowed_resource_names)
-        fields = hash_fields(self.schema, owned_types(in_scope))
-        children = {
-            owner: [v.type for v in vertices]
-            for owner, vertices in owned_children(in_scope).items()
-        }
-        runs = group_owners(staging_dir, counts, fields, children)
-        ledger.mark(Phase.GROUPED)
-        return runs
-
     def validate_run(
         self,
         target_db_config: DBConfig | None,
@@ -1230,7 +1423,7 @@ class Caster:
         Raises on a reference ``ingestion_params.strict_references`` refuses.
         Touches no database, so callers run it before anything that does.
         """
-        _check_target(target_db_config, ingestion_params)
+        _check_target(target_db_config, ingestion_params, maintained=self.maintained)
         assert target_db_config is not None
         db_flavor = target_db_config.connection_type
         # A run works on its own copies of the schema and the ingestion model:
@@ -1276,13 +1469,49 @@ class Caster:
                 # Rebuilt, so every resource sees every discovered edge.
                 build_runtimes()
         self._document_caster = DocumentCaster(self.ingestion_model)
+        if self.maintained:
+            self._validate_maintained(ingestion_params, allowed_resource_names)
+            return allowed_resource_names
         if ingestion_params.mode == "bulk" and _is_tables(target_db_config):
             self._validate_tables(allowed_resource_names)
         elif ingestion_params.mode == "bulk":
             self._validate_bulk(target_db_config, allowed_resource_names)
-        elif ingestion_params.mode == "sync":
-            self._validate_sync(target_db_config, allowed_resource_names)
         return allowed_resource_names
+
+    def _validate_maintained(
+        self, ingestion_params: IngestionParams, allowed_resource_names: set[str] | None
+    ) -> None:
+        """Refuse a maintained run whose result would depend on the store it writes.
+
+        Bulk, sync and upsert of one source reach one graph only if no step
+        reads the store mid-run and every write replaces: lookups, extra
+        weights, attached records, endpoints matched by a secondary identity,
+        dynamic edges and a vertex filter, which would cut parts short. A
+        ``merge: union`` field is refused when the manifest loads.
+
+        Raises:
+            ValueError: Naming each refused resource, step or field.
+        """
+        from graflo.hq.bulk.refusals import bulk_refusals
+
+        scope = (
+            None if allowed_resource_names is None else sorted(allowed_resource_names)
+        )
+        reasons = bulk_refusals(self.schema, self.ingestion_model, scope)
+        for config in self._in_scope(allowed_resource_names):
+            if self.ingestion_model.fetch_resource(config.name).attached_selectors:
+                reasons.append(
+                    f"{config.name}: writes onto vertices found by a secondary identity"
+                )
+        if ingestion_params.dynamic_edges:
+            reasons.append("dynamic_edges declares edges no aggregate holds")
+        if self._allowed_vertex_names is not None:
+            reasons.append("a vertex filter would write parts without their members")
+        if reasons:
+            raise ValueError(
+                "a maintained manifest replaces what each record wrote, so its "
+                "runs read nothing stored and merge nothing: " + "; ".join(reasons)
+            )
 
     def _validate_tables(self, allowed_resource_names: set[str] | None) -> None:
         """Refuse a bulk run into graph tables that could not complete, before anything is read.
@@ -1310,35 +1539,6 @@ class Caster:
                 "a graph-tables version cannot hold what reads a target while "
                 "ingesting: " + "; ".join(reasons)
             )
-
-    def _validate_sync(
-        self, target_db_config: DBConfig, allowed_resource_names: set[str] | None
-    ) -> None:
-        """Refuse a sync run that could not complete, before anything is read.
-
-        Raises:
-            MissingExtraError: The ``bulk`` extra is not installed.
-            ValueError: The target has no sync writer, a resource in scope reads
-                the target while ingesting, or writes what no sync block owns.
-        """
-        from graflo.hq.bulk import _deps
-        from graflo.hq.bulk.refusals import bulk_refusals
-        from graflo.hq.sync.refusals import sync_refusals
-
-        _deps.require()
-        ConnectionManager.require(target_db_config, ConnectionCapability.SYNC)
-        scope = (
-            None if allowed_resource_names is None else sorted(allowed_resource_names)
-        )
-        reasons = bulk_refusals(self.schema, self.ingestion_model, scope)
-        if reasons:
-            raise ValueError(
-                "sync mode cannot run what reads the target while ingesting: "
-                + "; ".join(reasons)
-            )
-        reasons = sync_refusals(self.schema, self.ingestion_model, scope)
-        if reasons:
-            raise ValueError("sync mode: " + "; ".join(reasons))
 
     def _validate_bulk(
         self, target_db_config: DBConfig, allowed_resource_names: set[str] | None

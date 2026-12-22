@@ -13,6 +13,7 @@ from graflo.architecture.contract.bindings import FileConnector
 from graflo.architecture.evolution import (
     AddResourcesOp,
     RemoveResourcesOp,
+    ReplaceResourcesOp,
     apply_evolution,
 )
 from graflo.architecture.evolution.codec import op_from_dict
@@ -75,6 +76,27 @@ class TestAddResources:
             apply_evolution(
                 _manifest([CRM]), [AddResourcesOp(resources=[CRM])], bump_version=False
             )
+
+    def test_rejects_a_step_using_a_transform_nobody_registers(self) -> None:
+        """At any depth: the manifest and the op are the only registries."""
+        tagged = {
+            "name": "erp",
+            "pipeline": [
+                {
+                    "descend": {
+                        "key": "rows",
+                        "pipeline": [{"transform": {"call": {"use": "tag"}}}],
+                    }
+                },
+                {"vertex": "party"},
+            ],
+        }
+        for op in (
+            AddResourcesOp(resources=[tagged]),
+            ReplaceResourcesOp(resources=[{**tagged, "name": "crm"}]),
+        ):
+            with pytest.raises(OpRefusal, match=r"unknown transforms \['tag'\]"):
+                apply_evolution(_manifest([CRM]), [op], bump_version=False)
 
     def test_rejects_duplicate_names_at_parse_time(self) -> None:
         with pytest.raises(ValueError, match="unique by name"):

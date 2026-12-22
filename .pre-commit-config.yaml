@@ -43,6 +43,14 @@ repos:
         files: ^graflo/rdf/ontology/graflo\.ttl$
         pass_filenames: false
 
+    # pyproject.toml and CITATION.cff carry the newest release header in CHANGELOG.md
+    -   id: sync-citation
+        name: check release version, sync CITATION.cff
+        entry: uv run --frozen python .github/scripts/sync_citation.py
+        language: system
+        files: ^(CHANGELOG\.md|CITATION\.cff|pyproject\.toml)$
+        pass_filenames: false
+
     # Package docs must not point outside this repository
     -   id: no-external-doc-paths
         name: no external doc paths

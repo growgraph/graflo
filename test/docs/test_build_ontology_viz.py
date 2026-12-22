@@ -190,6 +190,24 @@ def test_every_class_lands_in_a_derived_block(payload) -> None:
     assert all(item["group"] in declared for item in payload["nodes"])
 
 
+def test_a_reference_never_places_a_class(extract, ontology, payload) -> None:
+    """Blocks follow containment: with every ``gf:refersTo`` property gone, each
+    class keeps its block, and the references are still drawn."""
+    references = set(
+        ontology.transitive_subjects(RDFS.subPropertyOf, URIRef(f"{GF_BASE}refersTo"))
+    )
+    stripped = load_ontology_graph()
+    for prop in references:
+        stripped.remove((prop, None, None))
+
+    def blocks(data: dict) -> dict[str, str]:
+        return {node["id"]: node["group"] for node in data["nodes"]}
+
+    assert blocks(extract.extract_ontology_graph(stripped)) == blocks(payload)
+    drawn = {edge["id"] for edge in payload["edges"]}
+    assert f"prop:{GF_BASE}aggregateProperty" in drawn
+
+
 def test_extract_is_deterministic(extract) -> None:
     """CI runs `git diff --exit-code` on the committed payload."""
     first = extract.graph_to_json(extract.extract_ontology_graph())

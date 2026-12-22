@@ -173,7 +173,7 @@ class VertexRouterActor(VertexProducingActor):
                 per_type_from = self.vertex_from_map[vertex_type]
             else:
                 per_type_from = self.from_doc
-            if self._init_ctx.strict_references is True and per_type_from:
+            if self._init_ctx.strict_references and per_type_from:
                 per_type_from = self._declared_part(vertex_type, per_type_from)
             actor_config = VertexActorConfig.model_validate(
                 {

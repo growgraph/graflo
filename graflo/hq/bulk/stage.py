@@ -9,7 +9,6 @@ lands as one file per type it holds. Every row carries:
   one batch casts to, one per stamp);
 - ``key``: the typed identity (:func:`~graflo.hq.bulk.encode.typed_key`); for
   an edge, its endpoints' keys and the values of its identity properties;
-- for an edge a ``sync`` block owns, ``okey``: the key of its owner vertex;
 - the documents, logical names, values encoded losslessly.
 
 A row whose identity is incomplete cannot be folded or written and goes to the
@@ -21,6 +20,7 @@ does (:func:`~graflo.architecture.tables.contract.edge_identity_properties`).
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import json
 import logging
@@ -32,7 +32,6 @@ from uuid import uuid4
 
 from pydantic import BaseModel
 
-from graflo.architecture.contract.ingestion.sync import OwnedEdge
 from graflo.architecture.graph_types import EdgeId, GraphContainer
 from graflo.architecture.graph_types.merge import union_members
 from graflo.architecture.schema import Schema
@@ -42,10 +41,11 @@ from graflo.architecture.tables.contract import edge_identity_properties
 from graflo.architecture.tables.types import column_type, stored_value
 from graflo.hq.bulk.encode import (
     IdentityKeyError,
+    RowBuffer,
     dumps,
     encode,
+    put_rows,
     typed_key,
-    write_rows,
 )
 from graflo.hq.db_writer import apply_stamp, check_stamp, refuse_reserved_properties
 from graflo.hq.write_prepare import (
@@ -73,15 +73,8 @@ class RunType(BaseModel):
     name: str | None = None
     edge_id: tuple[str, str, str | None] | None = None
     union: list[str] = []
-    owner: str | None = None
-    """For an owned edge: the vertex type that owns it."""
-    owner_side: str | None = None
-    """For an owned edge: where its owner key is read (``source``, ``target``, ``field``)."""
-    child: str | None = None
-    """For an edge owned through a child: the child type whose key ``okey`` holds."""
-    via: str | None = None
-    """For the edge a child is owned through: the child endpoint, whose key the
-    folded rows carry as ``ckey``."""
+    single_valued: bool = False
+    """An edge of ``merge: replace``: the fold keeps each source's latest target."""
 
     @property
     def label(self) -> str:
@@ -131,13 +124,10 @@ class Stager:
         schema: Schema,
         ctx: WriteContext,
         staging_dir: Path,
-        owners: Mapping[EdgeId, OwnedEdge] | None = None,
         *,
         version: bool = False,
     ) -> None:
-        """*owners*: how each owned edge is owned, by declared edge id.
-
-        *version*: stage the rows of a graph-tables version: every typed property
+        """*version*: stage the rows of a graph-tables version: every typed property
         in the form its column stores
         (:func:`~graflo.architecture.tables.types.stored_value`) before keying,
         rejecting a row whose value does not fit, and each edge keyed as its
@@ -146,9 +136,10 @@ class Stager:
         self.schema = schema
         self.ctx = ctx
         self.root = Path(staging_dir)
-        self.owners = dict(owners or {})
         self.version = version
         self._known: set[str] = set()
+        #: When set, rows are held there instead of written (a run's group).
+        self.buffer: RowBuffer | None = None
 
     def spec(self) -> dict[str, Any]:
         """This stager as plain data, for :meth:`from_spec` in another process."""
@@ -156,9 +147,6 @@ class Stager:
             "schema": self.schema.to_dict(skip_defaults=False),
             "flavor": self.ctx.flavor.value,
             "staging_dir": str(self.root),
-            "owners": [
-                [list(edge_id), list(owned)] for edge_id, owned in self.owners.items()
-            ],
             "version": self.version,
         }
 
@@ -173,7 +161,6 @@ class Stager:
             schema,
             WriteContext.for_flavor(schema, DBType(spec["flavor"])),
             Path(spec["staging_dir"]),
-            {tuple(edge_id): OwnedEdge(*owned) for edge_id, owned in spec["owners"]},
             version=spec["version"],
         )
 
@@ -285,7 +272,6 @@ class Stager:
             else list(ec.relationship_merge_property_names(edge))
         )
         run = self.edge_run(edge, edge_id)
-        owned = self.owners.get(edge.edge_id)
         typed = self._typed(edge.properties)
         typed_source = self._typed_identity(edge.source)
         typed_target = self._typed_identity(edge.target)
@@ -324,22 +310,8 @@ class Stager:
                     )
                 )
                 continue
-            okey: str | None = None
-            if owned is not None:
-                try:
-                    okey = _owner_key(owned, skey, tkey, props)
-                except IdentityKeyError as exc:
-                    rejects.append(
-                        _reject(
-                            row_seq,
-                            f"owner {owned.owner_property!r}: {exc}",
-                            {"source": source, "target": target, "doc": props},
-                        )
-                    )
-                    continue
             if unordered and tkey < skey:
-                # The rule of canonical_endpoint_order, on the coerced keys;
-                # the owner, read above, is the end that listed the edge.
+                # The rule of canonical_endpoint_order, on the coerced keys.
                 source, target, skey, tkey = target, source, tkey, skey
             key = edge_key(skey, tkey, (props.get(f) for f in key_properties))
             if deleted:
@@ -360,7 +332,6 @@ class Stager:
                 "key": key,
                 "skey": skey,
                 "tkey": tkey,
-                "okey": okey,
                 "source": encode(source),
                 "target": encode(target),
                 "doc": encode(props),
@@ -388,7 +359,16 @@ class Stager:
                 key = typed_key(doc.get(field) for field in identity)
             except (ValueError, IdentityKeyError):
                 continue
-            rows.append(dumps({"seq": [*seq, position], "key": key, "deleted": "key"}))
+            rows.append(
+                dumps(
+                    {
+                        "seq": [*seq, position],
+                        "key": key,
+                        "doc": encode({field: doc.get(field) for field in identity}),
+                        "deleted": "key",
+                    }
+                )
+            )
         self._write(self.vertex_run(vcol), deletes_name(seq), rows, [])
 
     def stage_edge_deletes(
@@ -435,6 +415,87 @@ class Stager:
         """Stage deleting the edges *triples* (``source, target, properties``) are."""
         self._stage_edges(edge, edge_id, triples, seq, deletes_name(seq), deleted=True)
 
+    def stage_vertex_key_deletes(
+        self, vcol: str, keys: Iterable[str], seq: Sequence[int]
+    ) -> None:
+        """Stage deleting the vertices of *vcol* at the typed *keys*, with their edges."""
+        identity = self.ctx.db_aware.vertex_config.identity_properties(vcol)
+        rows = [
+            dumps(
+                {
+                    "seq": [*seq, position],
+                    "key": key,
+                    "doc": encode(dict(zip(identity, key_values(key), strict=True))),
+                    "deleted": "key",
+                }
+            )
+            for position, key in enumerate(keys)
+        ]
+        self._write(self.vertex_run(vcol), deletes_name(seq), rows, [])
+
+    def stage_edge_keys_deletes(
+        self, edge: Edge, edge_id: EdgeId, keys: Iterable[str], seq: Sequence[int]
+    ) -> None:
+        """Stage deleting the edges of *edge_id* at the *keys* :meth:`edge_key` gives."""
+        rows = []
+        for position, key in enumerate(keys):
+            source, target, _ = json.loads(key)
+            rows.append(
+                dumps(
+                    {
+                        "seq": [*seq, position],
+                        "key": key,
+                        "skey": _key_text(source),
+                        "tkey": _key_text(target),
+                        "deleted": "key",
+                    }
+                )
+            )
+        self._write(self.edge_run(edge, edge_id), deletes_name(seq), rows, [])
+
+    # -- keys -------------------------------------------------------------
+
+    def vertex_key(self, vcol: str, doc: Mapping[str, Any]) -> str:
+        """The key a vertex row of *vcol* staged from *doc* takes.
+
+        Raises:
+            ValueError: An identity value does not fit its column.
+            IdentityKeyError: *doc* has no identity value.
+        """
+        identity = self.ctx.db_aware.vertex_config.identity_properties(vcol)
+        values = {f: doc.get(f) for f in identity}
+        _coerce(values, self._typed_identity(vcol))
+        return typed_key(values[f] for f in identity)
+
+    def edge_key(self, edge: Edge, row: Sequence[Any]) -> str:
+        """The key an edge row of *edge* (``source, target[, properties]``) takes.
+
+        Raises:
+            ValueError: A value does not fit its column.
+            IdentityKeyError: An endpoint has no identity value.
+        """
+        vc = self.ctx.db_aware.vertex_config
+        source_fields = vc.identity_properties(edge.source)
+        target_fields = vc.identity_properties(edge.target)
+        source = {f: row[0].get(f) for f in source_fields}
+        target = {f: row[1].get(f) for f in target_fields}
+        props = dict(row[2]) if len(row) > 2 and row[2] else {}
+        _coerce(source, self._typed_identity(edge.source))
+        _coerce(target, self._typed_identity(edge.target))
+        _coerce(props, self._typed(edge.properties))
+        skey = typed_key(source[f] for f in source_fields)
+        tkey = typed_key(target[f] for f in target_fields)
+        if unordered_endpoints(edge) and tkey < skey:
+            skey, tkey = tkey, skey
+        key_properties = (
+            edge_identity_properties(edge)
+            if self.version
+            else list(
+                self.ctx.db_aware.edge_config.relationship_merge_property_names(edge)
+            )
+        )
+        return edge_key(skey, tkey, (props.get(f) for f in key_properties))
+
     # -- runs -------------------------------------------------------------
 
     def vertex_run(self, vcol: str) -> RunType:
@@ -445,34 +506,19 @@ class Stager:
 
     def edge_run(self, edge: Edge, edge_id: EdgeId) -> RunType:
         """The run that holds the concrete edge *edge_id*, which *edge* declares."""
-        owned = self.owners.get(edge.edge_id)
         source_type, target_type, relation = edge_id
         return RunType(
             kind="edge",
             edge_id=(source_type, target_type, relation),
             union=edge_union_properties(edge),
-            owner=owned.owner if owned else None,
-            owner_side=owned.side if owned else None,
-            child=owned.child if owned else None,
-            via=owned.via if owned else None,
+            single_valued=edge.merge == "replace",
         )
-
-    def owner_key(
-        self, edge: Edge, skey: str, tkey: str, props: Mapping[str, Any]
-    ) -> str | None:
-        """The key of the vertex that owns an edge of *edge*, if a sync block owns it.
-
-        Raises:
-            IdentityKeyError: The owner field holds no key.
-        """
-        owned = self.owners.get(edge.edge_id)
-        return None if owned is None else _owner_key(owned, skey, tkey, props)
 
     def write_run(self, run: RunType, name: str, rows: Iterable[bytes]) -> int:
         """Write staged *rows* of *run* to the file *name* of its slot; return the count."""
         slot = slot_for(run)
         self._declare(slot, run)
-        return write_rows(self.root / STAGE / slot / name, rows)
+        return put_rows(self.root / STAGE / slot / name, rows, self.buffer)
 
     def _typed_vertex_properties(self, vcol: str) -> dict[str, Property]:
         return self._typed(self.schema.core_schema.vertex_config.properties(vcol))
@@ -499,9 +545,9 @@ class Stager:
         slot = slot_for(run)
         self._declare(slot, run)
         if rows:
-            write_rows(self.root / STAGE / slot / name, rows)
+            put_rows(self.root / STAGE / slot / name, rows, self.buffer)
         if rejects:
-            write_rows(self.root / REJECTS / STAGE / slot / name, rejects)
+            put_rows(self.root / REJECTS / STAGE / slot / name, rejects, self.buffer)
 
     def _declare(self, slot: str, run: RunType) -> None:
         if slot in self._known:
@@ -527,14 +573,27 @@ def staged_runs(staging_dir: Path) -> Iterator[tuple[str, RunType]]:
         )
 
 
-def _owner_key(owned: OwnedEdge, skey: str, tkey: str, props: Mapping[str, Any]) -> str:
-    """The key of the vertex that owns an edge, as its own key is written."""
-    if owned.side == "source":
-        return skey
-    if owned.side == "target":
-        return tkey
-    assert owned.owner_property is not None
-    return typed_key([props.get(owned.owner_property)])
+def _key_text(members: Any) -> str:
+    """A typed key's text from its JSON members, as :func:`typed_key` writes it."""
+    return json.dumps(members, separators=(",", ":"), ensure_ascii=False)
+
+
+def key_values(key: str) -> list[Any]:
+    """The identity values a :func:`typed_key` text holds."""
+    out: list[Any] = []
+    for member in json.loads(key):
+        if member is None:
+            out.append(None)
+            continue
+        kind, value = member
+        if kind == "t":
+            value = dt.datetime.fromisoformat(value)
+        elif kind == "d":
+            value = dt.date.fromisoformat(value)
+        elif kind == "h":
+            value = dt.time.fromisoformat(value)
+        out.append(value)
+    return out
 
 
 def _coerce(

@@ -8,6 +8,9 @@ The rules are the upsert's, applied once to the whole load:
   once, nulls dropped, from the latest row whose ``replace`` names the field
   (the row's members replace the earlier ones), or from the first;
 - an edge's endpoint documents fold the same way as its properties;
+- a row of a ``merge: replace`` edge drops the rows of its source staged before
+  it that point at another target, so each source keeps its latest target,
+  whether or not a later delete then drops that row;
 - a staged delete (``deleted``: ``key``, or ``pair`` for every edge between
   two endpoints) drops the rows it covers staged before it, and a deleted
   vertex drops its edges staged before it; rows staged after a delete stand.
@@ -171,7 +174,8 @@ def _fold_vertices(
     )
     con.execute(
         f"CREATE OR REPLACE TABLE {deletes} AS "
-        "SELECT key, max(seq) AS t FROM r WHERE deleted = 'key' GROUP BY key"
+        "SELECT key, max(seq) AS t FROM r "
+        "WHERE deleted = 'key' GROUP BY key"
     )
     con.execute(
         f"""CREATE OR REPLACE TABLE r AS SELECT r.* EXCLUDE (deleted) FROM r
@@ -227,7 +231,6 @@ def _fold_edges(
         "key": "VARCHAR",
         "skey": "VARCHAR",
         "tkey": "VARCHAR",
-        "okey": "VARCHAR",
         "source": "JSON",
         "target": "JSON",
         "doc": "JSON",
@@ -236,61 +239,41 @@ def _fold_edges(
     }
     staged = _load(con, root, slot, columns)
     assert run.edge_id is not None
-    deleted = staged - _drop_deleted_edges(con, run.edge_id, delete_tables)
-    _fold_table(
-        con, ["source", "target", "doc"], run.union, extra=["skey", "tkey", "okey"]
-    )
+    if run.single_valued:
+        _drop_replaced_targets(con)
+    kept = _count(con, "r")
+    deleted = kept - _drop_deleted_edges(con, run.edge_id, delete_tables)
+    _fold_table(con, ["source", "target", "doc"], run.union, extra=["skey", "tkey"])
     source_type, target_type, _ = run.edge_id
     src = key_tables.get(source_type)
     tgt = key_tables.get(target_type)
-    own = (
-        key_tables.get(run.owner)
-        if run.owner_side == "property" and run.owner
-        else None
-    )
     src_join = f"LEFT JOIN {src} s ON s.key = f.skey" if src else ""
     tgt_join = f"LEFT JOIN {tgt} t ON t.key = f.tkey" if tgt else ""
-    own_join = f"LEFT JOIN {own} o ON o.key = f.okey" if own else ""
     src_found = "s.key IS NOT NULL" if src else "false"
     tgt_found = "t.key IS NOT NULL" if tgt else "false"
-    own_found = (
-        "o.key IS NOT NULL"
-        if own
-        else "false"
-        if run.owner_side == "property"
-        else "true"
-    )
     dense = (
         ", s.dense AS sdense, t.dense AS tdense" if dense_ids and src and tgt else ""
     )
     con.execute(
         f"""CREATE OR REPLACE TABLE checked AS
-        SELECT f.*, {src_found} AS has_source, {tgt_found} AS has_target,
-               {own_found} AS has_owner{dense}
-        FROM folded f {src_join} {tgt_join} {own_join}"""
+        SELECT f.*, {src_found} AS has_source, {tgt_found} AS has_target{dense}
+        FROM folded f {src_join} {tgt_join}"""
     )
     _copy(
         con,
         """SELECT
             CASE WHEN NOT has_source AND NOT has_target THEN 'missing source and target'
                  WHEN NOT has_source THEN 'missing source'
-                 WHEN NOT has_target THEN 'missing target'
-                 ELSE 'missing owner' END AS reason,
+                 ELSE 'missing target' END AS reason,
             key, source, target, doc
-        FROM checked WHERE NOT (has_source AND has_target AND has_owner)
+        FROM checked WHERE NOT (has_source AND has_target)
         ORDER BY key""",
         root / REJECTS / f"{slot}.endpoints.jsonl.zst",
     )
-    # A child's via edge carries the child's key, for grouping children by owner.
-    ckey = {"source": ", skey AS ckey", "target": ", tkey AS ckey"}.get(
-        run.via or "", ""
-    )
-    kept = f"key, okey, source, target, doc{ckey}" + (
-        ", sdense, tdense" if dense else ""
-    )
+    kept = "key, source, target, doc" + (", sdense, tdense" if dense else "")
     con.execute(
         f"CREATE OR REPLACE TABLE kept AS SELECT {kept}, skey, tkey FROM checked "
-        "WHERE has_source AND has_target AND has_owner"
+        "WHERE has_source AND has_target"
     )
     folded = _count(con, "kept")
     if edge_buckets:
@@ -311,6 +294,22 @@ def _fold_edges(
         rejected=_staged_rejects(con, root, slot) + missing,
         deleted=deleted,
         buckets=edge_buckets or None,
+    )
+
+
+def _drop_replaced_targets(con: Any) -> None:
+    """Drop the edge rows of table ``r`` a later row of their source replaced.
+
+    A row is replaced by a later written row (not a delete) of the same source
+    with another target. Deletes stay for :func:`_drop_deleted_edges`.
+    """
+    con.execute(
+        """CREATE OR REPLACE TABLE r AS SELECT r.* FROM r
+        WHERE r.deleted IS NOT NULL OR NOT EXISTS (
+            SELECT 1 FROM r AS later
+            WHERE later.deleted IS NULL AND later.skey = r.skey
+                AND later.tkey <> r.tkey AND later.seq > r.seq
+        )"""
     )
 
 

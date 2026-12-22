@@ -13,38 +13,58 @@ or a connection's writes and deletes, staged one call at a time.
 
 A *resumable* writer works in the staging directory it is given and keeps it:
 opened again on it after a stop, it resumes the plan kept there and refills
-nothing its ledger records as staged. A failure releases the lease and keeps
-the staging. Any other writer stages in a directory of its own, one per
+nothing its ledger records as staged. Writes made one call at a time are kept
+whole per call, or per :meth:`~VersionWriter.group`: a group the stop cut short
+is dropped, so the caller writes it again. A failure releases the lease and
+keeps the staging. Any other writer stages in a directory of its own, one per
 segment (up to a :meth:`~VersionWriter.checkpoint`, or the end), and drops it
 when the segment ends however it ends.
 """
 
 from __future__ import annotations
 
-import itertools
+import json
 import logging
+import re
 import shutil
 import tempfile
 import threading
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Generator, Iterable, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Literal, Protocol, Self
 from uuid import uuid4
 
-from graflo.architecture.contract.ingestion.sync import OwnedEdge
 from graflo.architecture.graph_types import EdgeId, GraphContainer
 from graflo.architecture.schema.document import Schema
+from graflo.architecture.tables.aggregates import Part, Support
 from graflo.architecture.tables.contract import NEUTRAL_FLAVOR
 from graflo.architecture.tables.manifest import RunScope, SnapshotManifest
 from graflo.architecture.tables.version import VersionSchema
 from graflo.connections.bulk import BulkConfig
 from graflo.hq.bulk.database import RunDatabase
+from graflo.hq.bulk.encode import RowBuffer
 from graflo.hq.bulk.fold import FoldCounts, fold
 from graflo.hq.bulk.ledger import Phase
 from graflo.hq.bulk.run import fold_staged, open_staging
-from graflo.hq.bulk.stage import Stager
+from graflo.hq.bulk.stage import REJECTS, STAGE, Stager
+from graflo.hq.tables.aggregates import (
+    AGGREGATES_STAGE,
+    SUPPORTS,
+    SUPPORTS_STAGE,
+    AggregateStaging,
+    read_parts,
+    read_supports,
+)
 from graflo.hq.tables.catalog import moved_on
-from graflo.hq.tables.emit import emit_version, infer_types, plan_emit, stage_parent
+from graflo.hq.tables.emit import (
+    PLAN_FILE,
+    EmitPlan,
+    emit_version,
+    infer_types,
+    plan_emit,
+    stage_parent,
+)
 from graflo.hq.tables.lock import LEASE_SECONDS, Lease
 from graflo.hq.tables.store import TablesStore
 from graflo.hq.tables.view import VersionView, touched_keys, write_delta
@@ -53,6 +73,10 @@ from graflo.hq.write_prepare import WriteContext
 logger = logging.getLogger(__name__)
 
 RUNS_DIR = "runs"
+#: The first batch a resumable writer has not finished, in its staging directory.
+BATCHES_FILE = "batches.json"
+#: The file of one batch the writer staged by call: ``seq = (0, 0, batch, 0)``.
+_CALL_BATCH_RE = re.compile(r"^r00000-s0000000-b(\d{10})-p\d{5}(?:\.del)?\.jsonl\.zst$")
 
 RunKind = Literal["bulk", "export", "upsert"]
 
@@ -85,7 +109,6 @@ class VersionWriter:
         types_from: The version whose column types the run stages under,
             when it is not the parent (an export of a database that a version
             was loaded into); its tables must be the ones *schema* gives.
-        owners: How each owned edge is owned, for the stager.
         lease_seconds: The term of the run's lease on the store, renewed
             every third of it while the run is open.
 
@@ -109,7 +132,6 @@ class VersionWriter:
         scope: RunScope | None = None,
         bulk: BulkConfig | None = None,
         types_from: str | None = None,
-        owners: Mapping[EdgeId, OwnedEdge] | None = None,
         lease_seconds: float = LEASE_SECONDS,
     ) -> None:
         if resumable and staging_dir is None:
@@ -122,7 +144,6 @@ class VersionWriter:
         self.scope = scope
         self.bulk = bulk or BulkConfig()
         self._types_from = types_from
-        self._owners = dict(owners or {})
         if resumable:
             assert staging_dir is not None
             self._base = Path(staging_dir)
@@ -134,6 +155,7 @@ class VersionWriter:
             self._base = Path(self.store.root) / RUNS_DIR
         self._lock = threading.RLock()
         self._view: VersionView | None = None
+        self._buffer: RowBuffer | None = None
         self.closed = False
         # One database for every fold and table write of the run, segments too.
         self.database = RunDatabase(
@@ -166,12 +188,27 @@ class VersionWriter:
     def _open_segment(self, *, rebuild: bool) -> None:
         """The staging directory and plan of the next segment, on the latest version."""
         self.staging_dir = self._base if self.resumable else self._base / uuid4().hex
+        self.resumed = (self.staging_dir / PLAN_FILE).exists()
+        # Writes staged by call record which finished, so a stop keeps them.
+        by_call = (self.staging_dir / BATCHES_FILE).exists()
         self.ledger = open_staging(
-            self.staging_dir, "export" if self.kind == "export" else "tables"
+            self.staging_dir,
+            "export" if self.kind == "export" else "tables",
+            keep_staged=by_call,
         )
+        if not by_call and not self.ledger.has(Phase.STAGED):
+            shutil.rmtree(self.staging_dir / AGGREGATES_STAGE, ignore_errors=True)
+            shutil.rmtree(self.staging_dir / SUPPORTS_STAGE, ignore_errors=True)
         self.plan = plan_emit(self.staging_dir, self.store, rebuild=rebuild)
         self.id = self.plan.snapshot_id
-        self._batches = itertools.count()
+        self.aggregates = AggregateStaging(self.staging_dir)
+        self.supports = AggregateStaging(self.staging_dir, SUPPORTS)
+        finished = _finished_batches(self.staging_dir)
+        if finished is not None:
+            _drop_batches(self.staging_dir, finished)
+        self._next_batch = finished or 0
+        self._recorded = finished is not None
+        self._group_depth = 0
 
     def _pin_schema(self) -> None:
         self.schema = self._run_schema()
@@ -179,7 +216,6 @@ class VersionWriter:
             self.schema,
             WriteContext.for_flavor(self.schema, NEUTRAL_FLAVOR),
             self.staging_dir,
-            self._owners,
             version=True,
         )
 
@@ -211,7 +247,84 @@ class VersionWriter:
             self._view = None
 
     def _seq(self) -> tuple[int, int, int, int]:
-        return (0, 0, next(self._batches), 0)
+        batch = self._next_batch
+        if self.resumable and not self._recorded:
+            # Before the first file: a stop that cuts it short leaves a record to drop it by.
+            _write_finished(self.staging_dir, batch)
+            self._recorded = True
+        self._next_batch += 1
+        return (0, 0, batch, 0)
+
+    def _settle(self) -> None:
+        """Record every batch staged so far as finished, outside a group."""
+        if self._group_depth == 0 and self.resumable:
+            _write_finished(self.staging_dir, self._next_batch)
+
+    @contextmanager
+    def group(self) -> Generator[None]:
+        """Stage the writes made inside as one: kept whole, or dropped whole.
+
+        A group that raises drops what it staged; one a stop cuts short is
+        dropped when a resumable writer opens again. Groups nest; the
+        outermost decides. The outermost holds its rows and writes them as one
+        file per table and kind, at its end or before a read of the staging.
+        """
+        with self._lock:
+            self._check_open()
+            first = self._next_batch
+            self._group_depth += 1
+            if self._group_depth == 1:
+                self._hold()
+            try:
+                yield
+            except BaseException:
+                self._group_depth -= 1
+                if self._group_depth == 0:
+                    self._release_buffer(write=False)
+                    _drop_batches(self.staging_dir, first)
+                    self._next_batch = first
+                    self.aggregates.forget()
+                    self.supports.forget()
+                    self._view = None
+                raise
+            self._group_depth -= 1
+            if self._group_depth == 0:
+                self._release_buffer(write=True)
+            self._settle()
+
+    def _hold(self) -> None:
+        """Hold the rows staged from now on in one buffer, the books read first."""
+        self.aggregates.load()
+        self.supports.load()
+        self._buffer = RowBuffer()
+        for staging in (self.stager, self.aggregates, self.supports):
+            staging.buffer = self._buffer
+
+    def _release_buffer(self, *, write: bool) -> None:
+        buffer, self._buffer = self._buffer, None
+        for staging in (self.stager, self.aggregates, self.supports):
+            staging.buffer = None
+        if buffer is not None:
+            if write:
+                buffer.flush()
+            else:
+                buffer.clear()
+
+    @contextmanager
+    def _unbuffered(self) -> Generator[None]:
+        """Write the rows a group holds, then stage straight to files: a fold reads them."""
+        buffer = self._buffer
+        if buffer is None:
+            yield
+            return
+        buffer.flush()
+        for staging in (self.stager, self.aggregates, self.supports):
+            staging.buffer = None
+        try:
+            yield
+        finally:
+            for staging in (self.stager, self.aggregates, self.supports):
+                staging.buffer = buffer
 
     def stage(
         self,
@@ -238,6 +351,7 @@ class VersionWriter:
             )
             self.stager.stage(gc, self._seq(), copy_reserved=True, replace=replace)
             self._view = None
+            self._settle()
 
     def _union_of(self, name: str | EdgeId) -> list[str]:
         """The ``merge: union`` fields of a vertex type or an edge id."""
@@ -251,6 +365,7 @@ class VersionWriter:
             self._check_open()
             self.stager.stage_vertex_deletes(name, key_docs, self._seq())
             self._view = None
+            self._settle()
 
     def delete_edges(
         self, edge_id: EdgeId, pairs: list[tuple[dict[str, Any], dict[str, Any]]]
@@ -261,6 +376,7 @@ class VersionWriter:
             edge = self._edge(edge_id)
             self.stager.stage_edge_deletes(edge, edge_id, pairs, self._seq())
             self._view = None
+            self._settle()
 
     def delete_edge_rows(self, edge_id: EdgeId, triples: list[Any]) -> None:
         """Stage deleting the edges *triples* (``source, target, properties``) are."""
@@ -269,6 +385,112 @@ class VersionWriter:
             edge = self._edge(edge_id)
             self.stager.stage_edge_key_deletes(edge, edge_id, triples, self._seq())
             self._view = None
+            self._settle()
+
+    def delete_vertex_keys(self, name: str, keys: Collection[str]) -> None:
+        """Stage deleting the vertices of *name* at the typed *keys*, with their edges."""
+        if not keys:
+            return
+        with self._lock:
+            self._check_open()
+            self.stager.stage_vertex_key_deletes(name, keys, self._seq())
+            self._view = None
+            self._settle()
+
+    def delete_edge_keys(self, edge_id: EdgeId, keys: Collection[str]) -> None:
+        """Stage deleting the edges of *edge_id* at the *keys* :meth:`edge_key` gives."""
+        if not keys:
+            return
+        with self._lock:
+            self._check_open()
+            self.stager.stage_edge_keys_deletes(
+                self._edge(edge_id), edge_id, keys, self._seq()
+            )
+            self._view = None
+            self._settle()
+
+    def vertex_key(self, name: str, doc: Mapping[str, Any]) -> str:
+        """The ``_key`` a vertex of *name* staged from *doc* takes."""
+        return self.stager.vertex_key(name, doc)
+
+    def edge_key(self, edge_id: EdgeId, row: Sequence[Any]) -> str:
+        """The ``_key`` an edge of *edge_id* staged from *row* takes."""
+        return self.stager.edge_key(self._edge(edge_id), row)
+
+    def stage_parts(self, root: str, parts: Iterable[Part]) -> None:
+        """Stage *parts* of the root type *root*, each replacing the part it addresses."""
+        with self._lock:
+            self._check_open()
+            self.aggregates.stage(root, parts, self._seq())
+            self._settle()
+
+    def delete_parts(self, root: str, addresses: Iterable[tuple[str, str]]) -> None:
+        """Stage deleting the parts of *root* at *addresses*, each ``(root key, writer)``."""
+        with self._lock:
+            self._check_open()
+            self.aggregates.delete(root, addresses, self._seq())
+            self._settle()
+
+    def stage_supports(self, table: str, supports: Iterable[Support]) -> None:
+        """Stage *supports* of the support table *table*, each replacing the one it addresses."""
+        with self._lock:
+            self._check_open()
+            self.supports.stage(table, supports, self._seq())
+            self._settle()
+
+    def delete_supports(
+        self, table: str, addresses: Iterable[tuple[str, str, str, str]]
+    ) -> None:
+        """Stage deleting the supports of *table* at *addresses* (key, writer, root, root key)."""
+        with self._lock:
+            self._check_open()
+            self.supports.delete(table, addresses, self._seq())
+            self._settle()
+
+    def read_supports(self, table: str) -> list[Support]:
+        """Every support of *table*: the parent's, with the run's over them."""
+        with self._lock:
+            self._check_open()
+            found: dict[tuple[str, ...], Support] = {}
+            if self.plan.parent is not None:
+                held = self.store.snapshot(self.plan.parent).supports.get(table)
+                con = self.store.connect()
+                try:
+                    for support in read_supports(con, self.store, held):
+                        found[support.address] = support
+                finally:
+                    con.close()
+            for address, support in self.supports.overlay(table).items():
+                if support is None:
+                    found.pop(address, None)
+                else:
+                    found[address] = support
+            return list(found.values())
+
+    def parts(self, root: str, keys: Collection[str]) -> dict[tuple[str, str], Part]:
+        """The parts of *root* for the root keys *keys*: the parent's, with the run's over them.
+
+        Keyed by ``(root key, writer)``. A lookup reads only the row groups of
+        the parent's aggregate table that hold *keys*.
+        """
+        with self._lock:
+            self._check_open()
+            wanted = set(keys)
+            found: dict[tuple[str, str], Part] = {}
+            if self.plan.parent is not None:
+                table = self.store.snapshot(self.plan.parent).aggregates.get(root)
+                con = self.store.connect()
+                try:
+                    for part in read_parts(con, self.store, table, wanted):
+                        found[part.address] = part
+                finally:
+                    con.close()
+            for address, part in self.aggregates.at(root, wanted):
+                if part is None:
+                    found.pop((address[0], address[1]), None)
+                else:
+                    found[address[0], address[1]] = part
+            return found
 
     def _edge(self, edge_id: EdgeId) -> Any:
         edge = self.schema.core_schema.edge_config.declared(edge_id)
@@ -296,11 +518,12 @@ class VersionWriter:
             return self._view
 
     def _fold_view(self) -> VersionView:
-        touched, deleted = touched_keys(self.staging_dir)
-        stage_parent(self.stager, self.store, self.plan, self.staging_dir, touched)
-        counts = fold(self.staging_dir, self.database)
-        _, typed = infer_types(self.schema, self.staging_dir, counts)
-        delta = write_delta(self.store, typed, self.staging_dir, counts, deleted)
+        with self._unbuffered():
+            touched, deleted = touched_keys(self.staging_dir)
+            stage_parent(self.stager, self.store, self.plan, self.staging_dir, touched)
+            counts = fold(self.staging_dir, self.database)
+            _, typed = infer_types(self.schema, self.staging_dir, counts)
+            delta = write_delta(self.store, typed, self.staging_dir, counts, deleted)
         return VersionView(self.store, self.plan.parent, typed, delta)
 
     # -- versions ---------------------------------------------------------------
@@ -308,16 +531,16 @@ class VersionWriter:
     def fold(self) -> FoldCounts:
         """Stage the parent's rows of the touched tables, then fold; kept by the ledger.
 
-        A caller may rework the folded rows (a bulk ingestion groups owners)
-        before :meth:`commit`, which folds no more.
+        :meth:`commit` folds no more.
         """
         with self._lock:
             self._check_open()
-            if not self.ledger.has(Phase.FOLDED):
-                stage_parent(self.stager, self.store, self.plan, self.staging_dir)
-            return fold_staged(
-                self.staging_dir, self.ledger, self.database, dense_ids=False
-            )
+            with self._unbuffered():
+                if not self.ledger.has(Phase.FOLDED):
+                    stage_parent(self.stager, self.store, self.plan, self.staging_dir)
+                return fold_staged(
+                    self.staging_dir, self.ledger, self.database, dense_ids=False
+                )
 
     def _write_version(self, scope: RunScope | None) -> SnapshotManifest:
         manifest = emit_version(
@@ -407,4 +630,62 @@ class VersionWriter:
             raise RuntimeError(f"graph-tables run {self.id} has ended")
 
 
-__all__ = ["RUNS_DIR", "RunKind", "VersionSource", "VersionWriter"]
+def discard_moved_on(store: TablesStore, staging_dir: Path) -> bool:
+    """Empty *staging_dir* if the run it holds can no longer commit; whether it did.
+
+    A run planned on a head the store has since left would be refused at its
+    commit, so a resumable run starts over instead of staging on.
+    """
+    path = Path(staging_dir) / PLAN_FILE
+    if not path.exists():
+        return False
+    plan = EmitPlan.model_validate_json(path.read_text())
+    try:
+        current = store.open().catalog()
+    except FileNotFoundError:
+        current = None
+    if current is not None and not moved_on(current, plan.snapshot_id, plan.planned_on):
+        return False
+    logger.warning(
+        "Graph-tables store %s moved on since run %s was planned on %s; starting it over",
+        store.root,
+        plan.snapshot_id,
+        plan.planned_on,
+    )
+    shutil.rmtree(staging_dir)
+    return True
+
+
+def _finished_batches(staging_dir: Path) -> int | None:
+    """The first batch staged by call that a stop may have cut short; ``None`` when none was staged."""
+    path = Path(staging_dir) / BATCHES_FILE
+    if not path.exists():
+        return None
+    return int(json.loads(path.read_text())["finished"])
+
+
+def _write_finished(staging_dir: Path, finished: int) -> None:
+    path = Path(staging_dir) / BATCHES_FILE
+    tmp = path.with_name(BATCHES_FILE + ".tmp")
+    tmp.write_text(json.dumps({"finished": finished}))
+    tmp.replace(path)
+
+
+def _drop_batches(staging_dir: Path, first: int) -> None:
+    """Delete the files of every batch staged by call from *first* on."""
+    root = Path(staging_dir)
+    for base in (
+        root / STAGE,
+        root / REJECTS / STAGE,
+        root / AGGREGATES_STAGE,
+        root / SUPPORTS_STAGE,
+    ):
+        if not base.is_dir():
+            continue
+        for path in base.glob("*/*.jsonl.zst"):
+            match = _CALL_BATCH_RE.fullmatch(path.name)
+            if match is not None and int(match.group(1)) >= first:
+                path.unlink()
+
+
+__all__ = ["RUNS_DIR", "RunKind", "VersionSource", "VersionWriter", "discard_moved_on"]

@@ -133,6 +133,8 @@ The suites under `test/db` need the containers. The rest runs in-process — the
 uv run pytest test --ignore=test/db -n auto --dist loadgroup
 ```
 
+While iterating, `./run-tests.sh --offline` runs the tests that need no service (everything outside `test/db`, `test/data_source` and `test/object_storage`) on all cores, prints the summary and the failures, and keeps the full output in a log; `./run-tests.sh --quick` also skips tests marked `heavy`. Mark a test that runs for seconds `@pytest.mark.heavy`. Rerun only the failures with `uv run pytest --lf --lfnf=none`.
+
 CI does not run `test/db`, so run it locally before a change to a backend. A weekly workflow runs the same suites against the newest dependency versions `pyproject.toml` admits, rather than the ones `uv.lock` pins. Unit tests of backend code that need no database go in `test/backends/`, where CI runs them.
 
 `--dist loadgroup` spreads tests across workers one by one, except the files of `test/data_source` and `test/object_storage`, which `test/conftest.py` keeps each on one worker because their tests share a live service (a Kafka topic, a bucket).

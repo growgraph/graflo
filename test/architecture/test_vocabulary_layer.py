@@ -20,7 +20,8 @@ from graflo.architecture.evolution.ops import (
     SetEdgeSubpropertyOfOp,
     SetVertexSubclassOfOp,
 )
-from graflo.architecture.schema.edge import EdgeRef, SuperProperty
+from graflo.architecture.schema.edge import SuperProperty
+from graflo.architecture.schema.edge_ref import EdgeRef
 from graflo.architecture.schema.hierarchy import (
     Hierarchy,
     new_subsumptions,

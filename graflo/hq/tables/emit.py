@@ -30,6 +30,7 @@ from typing import Any, Literal
 from pydantic import BaseModel
 from suthing import file_hash
 
+from graflo.architecture.evolution.aspects.access.plan import ACCESS_ZONES
 from graflo.architecture.graph_types.identifiers import EdgeId
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.tables.contract import (
@@ -53,6 +54,7 @@ from graflo.architecture.tables.layout import (
     vertex_table_name,
 )
 from graflo.architecture.tables.manifest import (
+    AggregateTable,
     EdgeTable,
     RunCounts,
     RunInfo,
@@ -74,6 +76,14 @@ from graflo.hq.bulk.fold import RunCounts as FoldRun
 from graflo.hq.bulk.ledger import ChunkState, Phase, RunLedger
 from graflo.hq.bulk.stage import Stager, has_deletes, staged_runs
 from graflo.hq.tables import catalog
+from graflo.hq.tables.aggregates import (
+    BOOKS,
+    PARTS,
+    SUPPORTS,
+    AggregateStaging,
+    aggregate_entry,
+    write_aggregate_table,
+)
 from graflo.hq.tables.read import (
     read_table,
     row_fields,
@@ -88,6 +98,8 @@ PARENT_FILE = "parent.jsonl.zst"
 #: The ``seq`` prefix of a parent's rows: before every row a run stages.
 PARENT_SEQ = (-1, 0, 0, 0)
 ROW_GROUP_SIZE = 1_000_000
+#: Rows per row group of an index by target: small, so a lookup reads little.
+INDEX_ROW_GROUP_SIZE = 100_000
 
 
 class Pins(BaseModel):
@@ -255,11 +267,8 @@ def stage_parent(
         }
         vertices = {str(run.name) for run in runs if run.kind == "vertex"}
         endpoints = {v for s, t, _ in edge_ids for v in (s, t)}
-        # An owner's folded rows are reworked after the fold (its sync hash),
-        # so its table is written, never shared.
-        owners = {str(run.owner) for run in runs if run.kind == "edge" and run.owner}
-        plan.shared = sorted(endpoints - vertices - owners)
-        vertices |= endpoints | owners
+        plan.shared = sorted(endpoints - vertices)
+        vertices |= endpoints
     con = store.connect()
     count = 0
     try:
@@ -339,7 +348,6 @@ def _parent_edge_rows(
                 "key": row[KEY],
                 "skey": skey,
                 "tkey": tkey,
-                "okey": stager.owner_key(edge, skey, tkey, doc),
                 "source": encode(source),
                 "target": encode(target),
                 "doc": encode(doc),
@@ -450,18 +458,103 @@ def write_tables(
             chunk = f"table:{run.slot}"
             if _shared(run, plan):
                 continue
+            index = None
             if run.type.kind == "vertex":
                 part = TablesLayout.vertex_part(plan.snapshot_id, str(run.type.name), 0)
             else:
                 assert run.type.edge_id is not None
                 part = TablesLayout.edge_part(plan.snapshot_id, run.type.edge_id, 0)
-            if ledger.chunk(chunk) is ChunkState.COMMITTED and store.files.exists(part):
+                index = TablesLayout.edge_index_part(
+                    plan.snapshot_id, run.type.edge_id, 0
+                )
+            if (
+                ledger.chunk(chunk) is ChunkState.COMMITTED
+                and store.files.exists(part)
+                and (index is None or store.files.exists(index))
+            ):
                 continue
             ledger.started(chunk)
             local = store.staged_path(part, staging_dir)
             write_run_table(con, staging_dir, run, contract, local)
             store.publish(local, part)
+            if index is not None:
+                assert run.type.edge_id is not None
+                local_index = store.staged_path(index, staging_dir)
+                write_edge_index(
+                    con, local, local_index, contract.edge(run.type.edge_id)
+                )
+                store.publish(local_index, index)
             ledger.committed(chunk)
+
+
+def index_columns(edge: EdgeTableContract) -> dict[str, str]:
+    """The columns of *edge*'s index by target: ``_key``, the target's key, its zones.
+
+    Each only if the table holds it: an untyped column with no value yet is
+    left out of both.
+    """
+    columns = _typed_columns(edge.columns)
+    names = [KEY, *(c.name for c in edge.columns if c.role == "target"), ACCESS_ZONES]
+    return {name: columns[name] for name in names if name in columns}
+
+
+def write_edge_index(
+    con: Any, table: Path, index: Path, edge: EdgeTableContract
+) -> None:
+    """Write the index by target of the edge table *table* (of *edge*) to *index*."""
+    columns = index_columns(edge)
+    names = ", ".join(sql_ident(c) for c in columns)
+    order = [c.name for c in edge.columns if c.role == "target" and c.name in columns]
+    order.append(KEY)
+    index.parent.mkdir(parents=True, exist_ok=True)
+    tmp = index.with_name(index.name + ".tmp")
+    con.execute(
+        f"COPY (SELECT {names} FROM read_parquet({sql_literal(str(table))}) "
+        f"ORDER BY {', '.join(sql_ident(c) for c in order)}) "
+        f"TO {sql_literal(str(tmp))} (FORMAT PARQUET, COMPRESSION ZSTD, "
+        f"ROW_GROUP_SIZE {INDEX_ROW_GROUP_SIZE})"
+    )
+    tmp.replace(index)
+
+
+def write_aggregates(
+    staging_dir: Path,
+    ledger: RunLedger,
+    store: TablesStore,
+    plan: EmitPlan,
+    database: RunDatabase,
+) -> None:
+    """Write every table of the store's own the run staged rows of: parts and supports.
+
+    Each is its parent's table with the staged rows over it. Skipped, like
+    :func:`write_tables`, when *ledger* records it and the store holds it.
+    """
+    parent = store.snapshot(plan.parent) if plan.parent else None
+    for book in BOOKS:
+        staged = AggregateStaging(staging_dir, book).roots()
+        if not staged:
+            continue
+        held_tables = (
+            {}
+            if parent is None
+            else parent.aggregates
+            if book is PARTS
+            else parent.supports
+        )
+        with database.session() as con:
+            for root, files in staged.items():
+                chunk = f"{book.directory}:{root}"
+                part = book.part(plan.snapshot_id, root)
+                if ledger.chunk(chunk) is ChunkState.COMMITTED and store.files.exists(
+                    part
+                ):
+                    continue
+                ledger.started(chunk)
+                local = store.staged_path(part, staging_dir)
+                held = held_tables.get(root)
+                write_aggregate_table(con, store, held, files, local, book)
+                store.publish(local, part)
+                ledger.committed(chunk)
 
 
 def _shared(run: FoldRun, plan: EmitPlan) -> bool:
@@ -668,8 +761,16 @@ def commit_version(
     parent = store.snapshot(plan.parent) if plan.parent else None
     vertices: dict[str, VertexTable] = dict(parent.vertices) if parent else {}
     edges: dict[str, EdgeTable] = dict(parent.edges) if parent else {}
+    aggregates: dict[str, AggregateTable] = dict(parent.aggregates) if parent else {}
+    supports: dict[str, AggregateTable] = dict(parent.supports) if parent else {}
     con = store.connect()
     try:
+        for book, entries in ((PARTS, aggregates), (SUPPORTS, supports)):
+            for root in AggregateStaging(staging_dir, book).roots():
+                part = book.part(plan.snapshot_id, root)
+                entries[root] = aggregate_entry(
+                    con, store.staged_path(part, staging_dir), part
+                )
         for run in counts.runs:
             if _shared(run, plan):
                 continue
@@ -691,6 +792,7 @@ def commit_version(
                 assert run.type.edge_id is not None
                 edge = contract.edge(run.type.edge_id)
                 part = TablesLayout.edge_part(plan.snapshot_id, edge.edge_id, 0)
+                index = TablesLayout.edge_index_part(plan.snapshot_id, edge.edge_id, 0)
                 source_key = [SOURCE_PREFIX + f for f in edge.source_identity]
                 target_key = [TARGET_PREFIX + f for f in edge.target_identity]
                 edges[edge.name] = EdgeTable(
@@ -700,6 +802,12 @@ def commit_version(
                     source_key=source_key,
                     target_key=target_key,
                     key=[*source_key, *target_key, *edge.identity],
+                    by_target=_entry(
+                        con,
+                        store.staged_path(index, staging_dir),
+                        index,
+                        edge.columns,
+                    )["files"],
                     **_entry(
                         con,
                         store.staged_path(part, staging_dir),
@@ -722,6 +830,8 @@ def commit_version(
         run=RunInfo(kind=kind, scope=scope),
         vertices=vertices,
         edges=edges,
+        aggregates=dict(sorted(aggregates.items())),
+        supports=dict(sorted(supports.items())),
         counts=RunCounts(
             staged=sum(r.staged for r in counts.runs) - (plan.parent_rows or 0),
             folded=sum(r.folded for r in counts.runs),
@@ -817,6 +927,7 @@ def emit_version(
         pinned = pin_types(schema, plan.inferred.vertices, plan.inferred.edge_map())
         pinned.finish_init()
     write_tables(pinned, staging_dir, ledger, store, plan, counts, database)
+    write_aggregates(staging_dir, ledger, store, plan, database)
     manifest = commit_version(
         base,
         pinned,
@@ -842,6 +953,7 @@ __all__ = [
     "plan_emit",
     "run_schema",
     "stage_parent",
+    "write_aggregates",
     "write_run_table",
     "write_tables",
 ]

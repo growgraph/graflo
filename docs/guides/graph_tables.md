@@ -38,7 +38,8 @@ GraphEngine().define_and_ingest(
 ```
 
 Defining the schema writes an empty version; each ingestion after it writes
-one version on the head, the latest version. Both modes write the same version:
+one version on the head, the latest version. Upsert and bulk write the same
+version:
 
 - **Upsert** (the default) stages each batch as it is cast. Reads made during
   the run, such as lookups of stored vertices, see the head with the run's own
@@ -48,6 +49,10 @@ one version on the head, the latest version. Both modes write the same version:
 - **Bulk** (`--bulk --staging-dir DIR`, `mode="bulk"`) casts first and folds
   once, for a large input. Giving the same staging directory again resumes a
   stopped run, which writes the same version.
+- **Sync** (`--sync --staging-dir DIR`, `mode="sync"`), for a maintained
+  manifest, applies in one version the latest record of each root per resource
+  and deletes what tombstones name; see
+  [keeping a graph up to date](maintained_graph.md).
 
 The version is written when the run ends; a run that fails writes none. A run
 that does not end, such as one reading a Kafka topic, also writes a version
@@ -57,6 +62,24 @@ every N batches or T seconds: `--commit-every-batches N` and
 Deletes (`GraphEngine.delete_vertices`, `delete_edges`, `delete_scoped`) are
 runs too: the next version lacks what they removed, and a deleted vertex's
 edges go with it.
+
+To make several writes one version, hold a run around them. Every write inside
+the block joins it, from any connection to the store: container writes,
+statements, `resolve`, `reconcile`. Each read sees the writes made before it.
+The block commits one version, and an exception drops it:
+
+```python
+from graflo.db.manager import write_run
+
+with write_run(store, schema):
+    await write_container(schema, statements, store)
+    await reconcile(schema, store)
+```
+
+On an empty store, a schema defined inside the run (as `write_container`
+does) is the run's: it joins the run's version. On a store that holds a
+version, define, clear or recreate the schema before the run: a schema change
+in its middle is refused.
 
 ## What is in a version?
 
@@ -79,6 +102,9 @@ them, such as an index, does not.
     schema.yaml          # the schema the tables were written under, as authored
     vertices/Person/part-00000.parquet
     edges/Person__lives_in__City/part-00000.parquet
+    edges/Person__lives_in__City/by_target/part-00000.parquet  # the same edges by target
+    aggregates/Work/part-00000.parquet   # a maintained manifest's parts of each Work
+    supports/Topic/part-00000.parquet    # the supports of a derived type
 ```
 
 A version exists once a catalog entry lists it. Every change to the store's
@@ -90,13 +116,25 @@ head. A `snapshot.yaml` no entry lists was left by a run that never committed.
 columns, the parent version, and what the run covered. A vertex table's `key`
 names its identity columns; an edge table's `source_key` and `target_key`
 name the columns that hold its endpoints' keys, in the order of their
-tables' `key`, and its `key` adds the edge's own identity properties. Its column
+tables' `key`, and its `key` adds the edge's own identity properties; its
+`by_target` files hold `_key`, the target's key columns and the edge's
+`access_zones`, sorted by target, to find edges by their target. Its column
 types are the version's only record of types: a field `schema.yaml` leaves
 untyped has its inferred type there.
 
+A maintained manifest's store also keeps an aggregate table per root type:
+for each writer of each root, the hash, version and zones of what it wrote,
+its members, member edges and supports. A support table per derived type holds
+the elements of that type the records cast, each with the part that holds it.
+Both are the store's own bookkeeping, outside the graph: diff, apply, load and
+export do not read them, so a database never receives them. How a
+maintained manifest writes them: [keeping a graph up to date](maintained_graph.md).
+
 A GraFlo reads a store whose files carry fields it does not know, as a later
-GraFlo of the same format (`graflo-tables/1`) may add, and refuses another
-format, naming it.
+GraFlo of the same format may add, and refuses another format, naming it. This
+GraFlo writes `graflo-tables/2` and reads `graflo-tables/1` as well; a store
+written in format 1 is marked format 2 by the first change made to it, after
+which a GraFlo that reads only format 1 refuses it.
 
 ## Can two runs write at once?
 
@@ -105,6 +143,8 @@ another run into the same store is refused, naming the run, host and process
 that hold it and when the lease ends. The run renews its lease every third of
 its term (`lease_seconds` of the connection, five minutes by default), so the
 lease of a process that died ends by itself and the next run takes the store.
+A stopped run resumed in another process waits for its own lease to end too,
+since a stalled process cannot be told from one that died.
 
 A run commits by adding a catalog entry, which is refused if the head is no
 longer the version the run was planned on: run it again to write on the new
@@ -207,6 +247,33 @@ GraphEngine().tables("/data/graph").apply(neo4j_config)
 
 To keep a database in step with a store, ingest into the store, then apply
 the new version.
+
+## How do I bring several databases up to the same version?
+
+```bash
+uv run graflo tables apply /data/graph --target-path neo4j.yaml --target-path falkordb.yaml
+```
+
+Each database is brought from the version the store records it holding to
+the one you name, resolved once, so all end at the same version. A database
+whose apply fails keeps the version it held and is reported; the others go on,
+and the command exits with an error. Running the command again catches it up.
+`--from` and `--assume-holds` name what one database holds, so they take one
+`--target-path`.
+
+From Python, `apply_all` returns one result per database, with its diff.
+If any failed, it raises `TargetsNotApplied` once every database was tried: an
+`ExceptionGroup` of the failures, each noted with its database, whose
+`results` hold every database's diff or error:
+
+```python
+from graflo.hq.tables.api import TargetsNotApplied
+
+try:
+    results = GraphEngine().tables("/data/graph").apply_all([neo4j_config, falkordb_config])
+except TargetsNotApplied as exc:
+    failed = [r.target for r in exc.results if r.error is not None]
+```
 
 ## How do I see what changed between two versions?
 

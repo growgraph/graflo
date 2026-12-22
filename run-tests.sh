@@ -11,6 +11,8 @@ set -euo pipefail
 #   ./run-tests.sh --show-skipped arangos
 #   ./run-tests.sh --only-tigergraph
 #   ./run-tests.sh --only-tigergraph -- -k "loaded_version or imported_bundle"
+#   ./run-tests.sh --offline
+#   ./run-tests.sh --quick
 
 ROOT="test/db"
 LOG_DIR="${TMPDIR:-/tmp}/graflo-test-logs-$$"
@@ -43,6 +45,10 @@ only=0
 # Set by --run-performance (or --run-all): the performance-marked tests run in a
 # last phase, one suite at a time, after everything else has finished.
 run_perf=0
+# Set by --offline (and --quick): only the tests that need no running service.
+offline=0
+# Set by --quick: --offline without the tests marked heavy.
+quick=0
 
 # The suite directory of the backend that --only-<backend> names.
 suite_of() {
@@ -72,6 +78,15 @@ while [ "$#" -gt 0 ]; do
     --run-all)
       run_perf=1
       pytest_opts+=(--run-nebula --run-kafka --run-tigergraph)
+      shift
+      ;;
+    --offline)
+      offline=1
+      shift
+      ;;
+    --quick)
+      offline=1
+      quick=1
       shift
       ;;
     --show-skipped)
@@ -122,6 +137,12 @@ OPTIONS:
                      costs 15-40s per graph, and every other backend runs in
                      seconds)
   --run-all          All of the above: performance, nebula, kafka, tigergraph
+  --offline          Only the tests that need no running service: everything
+                     outside test/db, test/data_source and test/object_storage,
+                     across every core, quiet. Prints the summary and the
+                     failures; the full output is in the log. Re-run what
+                     failed with: uv run pytest --lf --lfnf=none
+  --quick            --offline without the tests marked heavy
   --show-skipped     List every skipped test with its reason
   --reset            Enable reset fixture behavior
   -h, --help         Show this help
@@ -140,7 +161,12 @@ EOF
   esac
 done
 
-if [ "${#suites[@]}" -eq 0 ]; then
+if [ "$offline" -eq 1 ] && { [ "${#suites[@]}" -gt 0 ] || [ "$run_perf" -eq 1 ]; }; then
+  echo "--offline and --quick take no DB suite and no --run-performance" >&2
+  exit 2
+fi
+
+if [ "${#suites[@]}" -eq 0 ] && [ "$offline" -eq 0 ]; then
   suites=(memgraphs postgres tigergraphs arangos falkordbs neo4js nebulas grafeos)
 fi
 
@@ -181,7 +207,14 @@ done
 # Run all non-db tests as a separate job, across every core (pytest-xdist is a
 # dev dependency). It is CPU-bound while the db suites mostly wait on their
 # containers; OTHER_WORKERS caps its workers when the two contend.
-if [ "$only" -eq 0 ] && [ -d "test" ]; then
+if [ "$offline" -eq 1 ]; then
+  # log_cli prints a line per test; off here, so the log stays readable.
+  offline_opts="--ignore=test/db --ignore=test/data_source --ignore=test/object_storage -q -o log_cli=false"
+  if [ "$quick" -eq 1 ]; then
+    offline_opts+=" -m $(printf '%q' 'not heavy')"
+  fi
+  run_suite "offline-tests" "uv run pytest test ${offline_opts} -n ${OTHER_WORKERS:-auto} --dist=loadgroup ${opts}"
+elif [ "$only" -eq 0 ] && [ -d "test" ]; then
   run_suite "other-tests" "uv run pytest test --ignore=test/db -n ${OTHER_WORKERS:-auto} --dist=loadgroup ${opts}"
 fi
 
@@ -202,6 +235,7 @@ reap() {
     wait "$pid" || status=$?
     if [ "$status" -eq 0 ]; then
       echo "✅ ${name} passed (log: ${log_file})"
+      echo "    $(tail -n 1 "$log_file")"
       if [ "$show_skipped" -eq 1 ]; then
         skipped=$(grep '^SKIPPED' "$log_file" || true)
         if [ -n "$skipped" ]; then
@@ -218,8 +252,15 @@ reap() {
       else
         echo "❌ ${name} failed with exit ${status} (log: ${log_file})"
       fi
-      echo "--- ${name} (last 60 lines) ---"
-      tail -n 60 "$log_file"
+      # A failed run's short summary names every failure; the tracebacks stay
+      # in the log. A run cut short has no summary, so its tail is shown.
+      if [ "$status" -ne 124 ] && grep -q '= short test summary info =' "$log_file"; then
+        echo "--- ${name} (short test summary) ---"
+        sed -n '/= short test summary info =/,$p' "$log_file"
+      else
+        echo "--- ${name} (last 60 lines) ---"
+        tail -n 60 "$log_file"
+      fi
       echo "--- end ${name} ---"
       fail=1
     fi
@@ -242,7 +283,7 @@ reap
 # deletes whatever the per-backend suite just ingested. The two jobs were
 # racing for one database, and the loser reported a data bug.
 cross_backend_files=$(printf '%s ' "${ROOT}"/test_*.py)
-if [ "$only" -eq 0 ] && [ -n "${cross_backend_files// /}" ]; then
+if [ "$only" -eq 0 ] && [ "$offline" -eq 0 ] && [ -n "${cross_backend_files// /}" ]; then
   run_suite "db-cross-backend" "uv run pytest ${cross_backend_files} ${opts}"
   reap
 fi

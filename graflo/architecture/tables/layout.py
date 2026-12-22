@@ -13,6 +13,8 @@ to the root: a version may reference its parent's files.
     <root>/snapshots/<id>/schema.yaml
     <root>/snapshots/<id>/vertices/<Vertex>/part-00000.parquet
     <root>/snapshots/<id>/edges/<source>__<relation>__<target>/part-00000.parquet
+    <root>/snapshots/<id>/aggregates/<Root>/part-00000.parquet   a maintained manifest's parts
+    <root>/snapshots/<id>/supports/<Type>/part-00000.parquet     and its supports, per derived type
     <root>/targets/<target-id>.yaml
 """
 
@@ -34,6 +36,10 @@ SNAPSHOTS_DIR = "snapshots"
 TARGETS_DIR = "targets"
 VERTICES_DIR = "vertices"
 EDGES_DIR = "edges"
+#: Under an edge table's directory, its index by target.
+BY_TARGET_DIR = "by_target"
+AGGREGATES_DIR = "aggregates"
+SUPPORTS_DIR = "supports"
 PART_SUFFIX = ".parquet"
 
 _EDGE_DELIM = "__"
@@ -151,6 +157,23 @@ class TablesLayout:
     @classmethod
     def edge_part(cls, snapshot_id: str, edge_id: EdgeId, part: int) -> str:
         return f"{cls.edge_dir(snapshot_id, edge_id)}/{part_name(part)}"
+
+    @classmethod
+    def edge_index_part(cls, snapshot_id: str, edge_id: EdgeId, part: int) -> str:
+        """A file of the index by target of the edge table of *edge_id*."""
+        return f"{cls.edge_dir(snapshot_id, edge_id)}/{BY_TARGET_DIR}/{part_name(part)}"
+
+    @classmethod
+    def aggregate_part(cls, snapshot_id: str, root: str, part: int) -> str:
+        return cls.book_part(snapshot_id, AGGREGATES_DIR, root, part)
+
+    @classmethod
+    def book_part(cls, snapshot_id: str, directory: str, name: str, part: int) -> str:
+        """A file of the store's own table *name* (a part or a support table)."""
+        return (
+            f"{cls.snapshot_dir(snapshot_id)}/{directory}/"
+            f"{vertex_stem(name)}/{part_name(part)}"
+        )
 
     @staticmethod
     def catalog_file(seq: int) -> str:

@@ -58,7 +58,8 @@ def _manifest() -> GraphManifest:
             },
         }
     )
-    manifest.finish_init()
+    # The edge type is deliberately undeclared: the cast registers it per record.
+    manifest.finish_init(strict_references=False)
     return manifest
 
 

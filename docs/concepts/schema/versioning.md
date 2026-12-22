@@ -311,7 +311,10 @@ there: removing, renaming or merging a type or relation, retargeting an edge,
 names what they touch, and the bindings when those wire such a resource;
 `remove_resources` and `rename_resources` write the bindings that wire them. So
 two removals that each trim one pipeline conflict there, even when the merged
-result would load. A secondary identity writes the vertex's indexes, which hold
+result would load. On a maintained manifest, what the aggregate blocks place
+is read again from the resources after every op, so it lies outside every
+footprint; an op that changes a choice in a block (`deleted`, `version`,
+`owner_property`) writes the resource. A secondary identity writes the vertex's indexes, which hold
 its derived index; registering a transform the base lacks writes the transform
 registry (`ingestion`); `set_db_profile` writes the indexes, edge specs
 (`relation/feeds/edge/machine/line/spec`) and native inverses it sets or drops.

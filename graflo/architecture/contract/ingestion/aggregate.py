@@ -1,0 +1,187 @@
+"""A resource's aggregate block: what one record of the resource defines.
+
+On a maintained manifest every resource carries one. A record defines its part
+of each root it yields: the root's properties in the resource's property group,
+the members reached through its via edges, and its member edges. A new version
+of the record replaces that part; a tombstone removes it. A record that is one
+edge defines that edge as its root: on a resource that defines no vertex, each
+edge it writes; beside a vertex root, the edges its author names (a link table,
+one row per edge).
+"""
+
+from __future__ import annotations
+
+from pydantic import Field as PydanticField
+from pydantic import model_validator
+
+from graflo.architecture.base import ConfigBaseModel
+from graflo.architecture.graph_types import EdgeId
+from graflo.architecture.schema.edge_ref import EdgeRef
+
+
+class AggregateEdge(ConfigBaseModel):
+    """An edge type the resource's records state, inside the aggregate of one root."""
+
+    source: str = PydanticField(..., description="Edge source vertex type.")
+    target: str = PydanticField(..., description="Edge target vertex type.")
+    relation: str | None = PydanticField(default=None, description="Edge relation.")
+    owner_property: str | None = PydanticField(
+        default=None,
+        description=(
+            "Edge identity property holding the key of the root the edge belongs "
+            "to, for an edge neither of whose endpoints is a root or member of "
+            "the resource."
+        ),
+    )
+
+    @property
+    def edge_id(self) -> EdgeId:
+        return self.source, self.target, self.relation
+
+
+class AggregateRoot(ConfigBaseModel):
+    """A root type a resource's records define, with the resource's property group of it."""
+
+    type: str = PydanticField(..., description="The root vertex type.")
+    properties: list[str] = PydanticField(
+        default_factory=list,
+        description=(
+            "The resource's property group: the properties its records set, "
+            "identity excluded. The groups of one root type are disjoint across "
+            "writers."
+        ),
+    )
+
+
+class AggregateEdgeRoot(ConfigBaseModel):
+    """An edge type whose every record is one edge: the part is keyed by the edge's key.
+
+    A record replaces the edge's properties, all of which are its writer's; a
+    tombstone deletes the edge. Its endpoints are references, or roots the same
+    resource defines: such a root's part goes when no edge of the resource's
+    edge roots touches it.
+    """
+
+    edge: EdgeRef = PydanticField(..., description="The edge type.")
+
+    @property
+    def edge_id(self) -> EdgeId:
+        return self.edge.edge_id
+
+
+class ResourceAggregate(ConfigBaseModel):
+    """What a resource's records define on a maintained manifest."""
+
+    defines: list[AggregateRoot | AggregateEdgeRoot] = PydanticField(
+        default_factory=list,
+        description=(
+            "The root types whose part the resource's records define, each with "
+            "its property group; a record is about one vertex of each. The edge "
+            "types a record is one edge of are listed as edge roots: every edge "
+            "of a resource that defines no vertex type, or the edges its author "
+            "names beside a vertex root."
+        ),
+    )
+    edges: list[AggregateEdge] = PydanticField(
+        default_factory=list,
+        description=(
+            "The member edges the resource's records state, via edges included."
+        ),
+    )
+    deleted: str | None = PydanticField(
+        default=None,
+        description=(
+            "Boolean field of the record after the resource's transforms; a "
+            "record where it is true is a tombstone, which removes the "
+            "resource's part of every root it yields."
+        ),
+    )
+    version: str | None = PydanticField(
+        default=None,
+        description=(
+            "Field of the record after the resource's transforms that orders the "
+            "records of one root; a record older than the stored one is skipped."
+        ),
+    )
+
+    @property
+    def vertex_roots(self) -> list[AggregateRoot]:
+        """The vertex roots :attr:`defines` lists, in order."""
+        return [root for root in self.defines if isinstance(root, AggregateRoot)]
+
+    @property
+    def edge_roots(self) -> list[AggregateEdgeRoot]:
+        """The edge roots :attr:`defines` lists, in order."""
+        return [root for root in self.defines if isinstance(root, AggregateEdgeRoot)]
+
+    @property
+    def root_types(self) -> list[str]:
+        """The vertex root types :attr:`defines` names, in order."""
+        return [root.type for root in self.vertex_roots]
+
+    def owner_side(
+        self, edge: AggregateEdge, members: dict[str, str]
+    ) -> tuple[str, str] | None:
+        """The root *edge* belongs to and the end it is read from, or None for ``owner_property``.
+
+        The source end wins when both qualify. An end that is a member of a root
+        the resource defines makes the edge that root's.
+
+        Args:
+            edge: One of :attr:`edges`.
+            members: Each member type of the schema, mapped to its root type.
+        """
+        defined = set(self.root_types)
+        for end, side in ((edge.source, "source"), (edge.target, "target")):
+            if end in defined:
+                return end, side
+        for end, side in ((edge.source, "source"), (edge.target, "target")):
+            if members.get(end) in defined:
+                return members[end], side
+        return None
+
+
+class AggregateChoices(ConfigBaseModel):
+    """The part of a resource's aggregate block its ingestion model cannot show.
+
+    The lift reads it from its spec, or from a block already written.
+    """
+
+    deleted: str | None = PydanticField(
+        default=None, description="The block's ``deleted`` field."
+    )
+    version: str | None = PydanticField(
+        default=None, description="The block's ``version`` field."
+    )
+    owner_properties: list[AggregateEdge] = PydanticField(
+        default_factory=list,
+        description=(
+            "Edges touching none of the resource's roots, each with the "
+            "``owner_property`` that names its root."
+        ),
+    )
+    edge_roots: list[EdgeRef] = PydanticField(
+        default_factory=list,
+        description=(
+            "Edges of a resource that defines a vertex root whose records are one "
+            "edge each (a link table): each is an edge root, not a member edge."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _each_names_its_owner(self) -> AggregateChoices:
+        unnamed = [e.edge_id for e in self.owner_properties if e.owner_property is None]
+        if unnamed:
+            raise ValueError(
+                f"owner_properties entries without owner_property: {unnamed}"
+            )
+        return self
+
+
+__all__ = [
+    "AggregateChoices",
+    "AggregateEdge",
+    "AggregateEdgeRoot",
+    "AggregateRoot",
+    "ResourceAggregate",
+]

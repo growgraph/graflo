@@ -9,6 +9,7 @@ from rdflib import RDF, BNode, Graph, Literal, URIRef
 from rdflib.namespace import XSD
 
 from graflo.architecture.contract.bindings.core import AnyConnector
+from graflo.architecture.contract.ingestion.aggregate import ResourceAggregate
 from graflo.architecture.contract.ingestion.resource import step_produces_vertices
 from graflo.architecture.contract.ingestion.steps import (
     ActorConfig,
@@ -54,6 +55,8 @@ class ManifestRdfSerializer:
 
         manifest_uri = URIRef(base_uri.rstrip("/"))
         graph.add((manifest_uri, RDF.type, ns.GraphManifest))
+        if manifest.maintained:
+            add_literal(graph, manifest_uri, ns.maintained, True)
         vertex_uri_by_name: dict[str, URIRef] | None = None
         edge_uri_by_id: dict[EdgeId, URIRef] | None = None
 
@@ -169,6 +172,15 @@ class ManifestRdfSerializer:
                     else URIRef(str(parent.iri))
                 )
                 graph.add((edge_uri_by_id[edge.edge_id], ns.subpropertyOf, target))
+        # After every edge has its node too: a member names its via edge.
+        for vertex in schema.core_schema.vertex_config.vertices:
+            if vertex.member_of is None:
+                continue
+            member_uri = vertex_uri_by_name[vertex.name]
+            root_uri = vertex_uri_by_name[vertex.member_of.type]
+            via_uri = edge_uri_by_id[vertex.member_of.via.edge_id]
+            graph.add((member_uri, ns.memberOf, root_uri))
+            graph.add((member_uri, ns.memberVia, via_uri))
 
         for index, pair in enumerate(schema.core_schema.edge_config.inverses):
             inverse_uri = URIRef(
@@ -216,6 +228,10 @@ class ManifestRdfSerializer:
         self._emit_semantics(graph, vertex_uri, vertex.semantics)
         add_literal(graph, vertex_uri, ns.blank, vertex.blank)
         add_literal(graph, vertex_uri, ns.assigned, vertex.assigned)
+        if vertex.derived:
+            add_literal(graph, vertex_uri, ns.vertexDerived, True)
+        if vertex.writer is not None:
+            add_literal(graph, vertex_uri, ns.vertexWriter, vertex.writer)
 
         self._emit_identity_names(graph, vertex_uri, ns.hasIdentity, vertex.identity)
         self._emit_identity_names(
@@ -405,8 +421,6 @@ class ManifestRdfSerializer:
             add_literal(graph, prop_uri, ns.propertyMergeMode, prop_obj.merge)
         if prop_obj.strict:
             add_literal(graph, prop_uri, ns.propertyStrict, True)
-        if prop_obj.set_by != "stamp":
-            add_literal(graph, prop_uri, ns.propertySetBy, prop_obj.set_by)
         self._emit_match(graph, prop_uri, prop_obj)
         if prop_obj.derived is not None:
             add_literal(graph, prop_uri, ns.derivedSource, prop_obj.derived.source)
@@ -479,6 +493,8 @@ class ManifestRdfSerializer:
             add_literal(graph, edge_uri, ns.edgeType, str(edge.type))
         if edge.by is not None:
             add_literal(graph, edge_uri, ns.edgeBy, edge.by)
+        if edge.derived:
+            add_literal(graph, edge_uri, ns.edgeDerived, True)
 
         for index, prop in enumerate(edge.properties):
             self._emit_property(graph, edge_uri, prop, index)
@@ -728,6 +744,19 @@ class ManifestRdfSerializer:
             )
             graph.add((resource_uri, ns.hasActor, step_node))
 
+        if (
+            resource.aggregate is not None
+            and vertex_uri_by_name is not None
+            and edge_uri_by_id is not None
+        ):
+            self._emit_aggregate_index(
+                graph,
+                resource_uri,
+                resource.aggregate,
+                vertex_uri_by_name=vertex_uri_by_name,
+                edge_uri_by_id=edge_uri_by_id,
+            )
+
         for spec in resource.infer_edge_only:
             spec_uri = BNode()
             graph.add((resource_uri, ns.hasEdgeInferOnly, spec_uri))
@@ -736,6 +765,34 @@ class ManifestRdfSerializer:
             spec_uri = BNode()
             graph.add((resource_uri, ns.hasEdgeInferExcept, spec_uri))
             self._emit_edge_infer_spec(graph, spec_uri, spec)
+
+    @staticmethod
+    def _emit_aggregate_index(
+        graph: Graph,
+        resource_uri: URIRef,
+        block: ResourceAggregate,
+        *,
+        vertex_uri_by_name: dict[str, URIRef],
+        edge_uri_by_id: dict[EdgeId, URIRef],
+    ) -> None:
+        """Link a resource to the types and properties its aggregate block names.
+
+        An index for queries, never read back: the block travels in
+        ``gf:resourcePayload``. A validated manifest's block names declared types
+        and properties only, so every link has its node.
+        """
+        for root in block.vertex_roots:
+            vertex_uri = vertex_uri_by_name[root.type]
+            graph.add((resource_uri, ns.aggregateRoot, vertex_uri))
+            for prop in root.properties:
+                prop_uri = URIRef(join_uri(str(vertex_uri), "property", prop))
+                graph.add((resource_uri, ns.aggregateProperty, prop_uri))
+        for edge_root in block.edge_roots:
+            graph.add(
+                (resource_uri, ns.aggregateRoot, edge_uri_by_id[edge_root.edge_id])
+            )
+        for entry in block.edges:
+            graph.add((resource_uri, ns.aggregateEdge, edge_uri_by_id[entry.edge_id]))
 
     def _emit_edge_infer_spec(self, graph: Graph, spec_uri: BNode, spec: Any) -> None:
         graph.add((spec_uri, RDF.type, ns.EdgeInferSpec))

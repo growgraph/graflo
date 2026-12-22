@@ -8,6 +8,9 @@ exclusive create, locally and on ``s3://`` (a conditional put).
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -218,6 +221,58 @@ def test_an_expired_lease_is_taken_over(tmp_path: Path) -> None:
 
     assert taken.run == "next-run" and not taken.expired()
     assert holder(store) == taken
+
+
+def _dead_pid() -> int:
+    """The pid of a process that ran on this host and was reaped."""
+    child = subprocess.Popen([sys.executable, "-c", "pass"])
+    child.wait()
+    return child.pid
+
+
+def _held_by(store: TablesStore, run: str, pid: int) -> None:
+    acquire(store, run, lease_seconds=3600)
+    held = holder(store)
+    assert held is not None
+    store.files.write_text(LOCK_FILE, held.model_copy(update={"pid": pid}).dumps())
+
+
+@pytest.mark.skipif(os.name != "posix", reason="a dead pid is known on POSIX only")
+def test_a_resumed_run_takes_over_its_lease_from_a_dead_process(
+    tmp_path: Path,
+) -> None:
+    store = _store(tmp_path)
+    _held_by(store, "run-a", _dead_pid())
+
+    taken = acquire(store, "run-a")
+
+    assert taken.pid == os.getpid() and holder(store) == taken
+
+
+@pytest.mark.skipif(os.name != "posix", reason="a dead pid is known on POSIX only")
+def test_a_dead_process_s_lease_of_another_run_waits_for_expiry(
+    tmp_path: Path,
+) -> None:
+    store = _store(tmp_path)
+    _held_by(store, "run-a", _dead_pid())
+
+    with pytest.raises(StoreLockedError, match="locked by run run-a"):
+        acquire(store, "run-b")
+
+
+def test_a_live_process_s_lease_of_the_same_run_waits_for_expiry(
+    tmp_path: Path,
+) -> None:
+    store = _store(tmp_path)
+    with subprocess.Popen(
+        [sys.executable, "-c", "input()"], stdin=subprocess.PIPE
+    ) as live:
+        _held_by(store, "run-a", live.pid)
+        try:
+            with pytest.raises(StoreLockedError, match="locked by run run-a"):
+                acquire(store, "run-a")
+        finally:
+            live.communicate(b"\n")
 
 
 def test_a_run_whose_lease_expired_and_was_taken_does_not_commit(

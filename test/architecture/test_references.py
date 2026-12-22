@@ -18,7 +18,7 @@ from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import apply_evolution
 from graflo.architecture.evolution.footprint import PROPERTY_NAMES, vertex_slot
 from graflo.architecture.evolution.laws import FootprintError
-from graflo.architecture.evolution.ops import RenameRelationsOp, RenameVerticesOp
+from graflo.architecture.evolution.ops import RenameVerticesOp
 from graflo.architecture.evolution.pipeline_fold import (
     checking_steps,
     fold_pipeline,
@@ -145,10 +145,6 @@ _MANIFEST: dict[str, Any] = {
                     {"vertex": "b"},
                     {"edge": {"from": "a", "to": "b", "relation": "knows"}},
                 ],
-                "sync": {
-                    "owns": "a",
-                    "edges": [{"source": "a", "target": "b", "relation": "knows"}],
-                },
             }
         ]
     },
@@ -162,27 +158,6 @@ def _renamed_manifest(op: Any) -> GraphManifest:
 
 
 class TestRenamesReachEveryReference:
-    def test_a_vertex_rename_reaches_the_sync_block(self) -> None:
-        sync = (
-            _renamed_manifest(RenameVerticesOp(renames={"a": "c"}))
-            .require_ingestion_model()
-            .resources[0]
-            .sync
-        )
-        assert sync is not None
-        assert sync.owns == "c"
-        assert [(e.source, e.relation) for e in sync.edges] == [("c", "knows")]
-
-    def test_a_relation_rename_reaches_the_sync_block(self) -> None:
-        sync = (
-            _renamed_manifest(RenameRelationsOp(renames={"knows": "likes"}))
-            .require_ingestion_model()
-            .resources[0]
-            .sync
-        )
-        assert sync is not None
-        assert [e.relation for e in sync.edges] == ["likes"]
-
     def test_a_vertex_rename_reaches_the_vertex_an_indirect_edge_is_defined_by(
         self,
     ) -> None:

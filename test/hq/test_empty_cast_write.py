@@ -171,7 +171,9 @@ class TestTheWriter:
 
 def _caster(**params: Any) -> Caster:
     model = MagicMock()
-    model.fetch_resource = MagicMock(return_value=SimpleNamespace(name="items"))
+    model.fetch_resource = MagicMock(
+        return_value=SimpleNamespace(name="items", part_split=None)
+    )
     return Caster(_schema(), model, ingestion_params=IngestionParams(**params))
 
 

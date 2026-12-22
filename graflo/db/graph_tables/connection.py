@@ -48,7 +48,12 @@ from graflo.onto import AggregationType, DBType
 from graflo.util.typed_values import IdentityKeyError, typed_key
 
 if TYPE_CHECKING:
+    from graflo.architecture.contract.ingestion.aggregate import ResourceAggregate
+    from graflo.architecture.graph_types.part import PartWrite
+    from graflo.architecture.pipeline.runtime.tombstone import Tombstone
+    from graflo.architecture.tables.aggregates import Support
     from graflo.architecture.tables.manifest import RunScope
+    from graflo.hq.tables.parts import PartsReport
 
 logger = logging.getLogger(__name__)
 
@@ -127,8 +132,10 @@ class GraphTablesConnection(Connection):
     supports_union_replace = True
     supports_membership_read = True
     supports_bulk_load = True
-    #: A ``merge: replace`` edge keeps one target per source: the writer reads
-    #: the stored targets (:meth:`fetch_edge_targets`) and deletes the stale ones.
+    #: The fold keeps each source's latest target of a ``merge: replace`` edge;
+    #: an ``exclusive`` edge's writer still reads the stored targets
+    #: (:meth:`fetch_edge_targets`) to refuse a second one.
+    supports_folded_replace = True
     supports_edge_target_read = True
     supports_instance_delete = True
     supports_scoped_delete = True
@@ -151,13 +158,15 @@ class GraphTablesConnection(Connection):
         *,
         rebuild: bool = False,
         scope: RunScope | None = None,
+        resume_in: Path | None = None,
     ) -> None:
         _runs().begin(
             self.store,
             schema,
             rebuild=rebuild,
             scope=scope,
-            staging_dir=self.config.staging_dir,
+            staging_dir=resume_in or self.config.staging_dir,
+            resumable=resume_in is not None,
             bulk=self.config.bulk,
             lease_seconds=self.config.lease_seconds,
         )
@@ -278,7 +287,11 @@ class GraphTablesConnection(Connection):
         recreate: bool,
         create_namespace: bool = True,
     ) -> None:
-        """Commit an empty version under *schema*; refused over a version unless *recreate*."""
+        """Commit an empty version under *schema*; refused over a version unless *recreate*.
+
+        Inside an explicit run whose version has no parent (an empty store,
+        or a rebuild), the schema is the run's and joins its version.
+        """
         self.report_edge_direction_support(schema)
         if self._exists() and self.store.latest() is not None and not recreate:
             raise SchemaExistsError(
@@ -288,6 +301,8 @@ class GraphTablesConnection(Connection):
             raise NamespaceNotFoundError(
                 f"graph-tables store {self.store.root} does not exist"
             )
+        if _runs().define_in_run(self._key, schema):
+            return
         self._commit_empty(schema)
 
     def init_db(
@@ -404,6 +419,57 @@ class GraphTablesConnection(Connection):
         ]
         if doomed:
             run.delete_edge_rows(edge_id, doomed)
+
+    # -- parts of a maintained manifest -----------------------------------------
+
+    @property
+    def run_resumed(self) -> bool:
+        """Whether the store's open run was resumed from its staging directory."""
+        run = self._run()
+        return bool(run.resumable and run.resumed)
+
+    def write_parts(
+        self,
+        writer: str,
+        aggregate: ResourceAggregate,
+        writes: Sequence[PartWrite],
+        tombstones: Sequence[Tombstone] = (),
+    ) -> PartsReport:
+        """Replace the parts *writes* hold and remove those *tombstones* name, in the run.
+
+        See :func:`graflo.hq.tables.parts.apply_parts`.
+        """
+        from graflo.hq.tables.parts import apply_parts
+
+        return apply_parts(self._run(), writer, aggregate, writes, tombstones)
+
+    def write_derived(self, container: GraphContainer, removed: GraphContainer) -> None:
+        """Write and remove elements of derived types, in the run.
+
+        See :func:`graflo.hq.tables.parts.apply_derived`.
+        """
+        from graflo.hq.tables.parts import apply_derived
+
+        apply_derived(self._run(), container, removed)
+
+    def supports(self, name: str | EdgeId) -> list[Support]:
+        """The supports of the derived vertex type or edge *name*: the open run's, else the latest version's."""
+        from graflo.architecture.tables.layout import edge_table_name
+        from graflo.hq.tables.aggregates import read_supports
+
+        table = name if isinstance(name, str) else edge_table_name(name)
+        writer = _runs().current(self._key)
+        if writer is not None:
+            return writer.read_supports(table)
+        latest = self.store.latest() if self._exists() else None
+        if latest is None:
+            return []
+        con = self.store.connect()
+        try:
+            held = self.store.snapshot(latest).supports.get(table)
+            return list(read_supports(con, self.store, held))
+        finally:
+            con.close()
 
     # -- bulk load: staged in a run, committed by bulk_finish -----------------
 

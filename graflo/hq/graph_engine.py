@@ -589,6 +589,7 @@ class GraphEngine:
             schema=manifest.require_schema(),
             ingestion_model=manifest.require_ingestion_model(),
             ingestion_params=ingestion_params,
+            maintained=manifest.maintained,
         )
         caster.validate_run(
             target_db_config, manifest.bindings or Bindings(), ingestion_params
@@ -914,7 +915,7 @@ class GraphEngine:
     ) -> None:
         """Migrate schema and data from one graph-capable database to another.
 
-        Reserved properties (an access label, a sync hash) are copied as stored on
+        Reserved properties (an access label) are copied as stored on
         each element, never stamped anew, and stay reserved on the target.
 
         Args:
@@ -1008,9 +1009,8 @@ def _refuse_unflagged_reserved(schema: Schema) -> None:
     """
     # Deferred: the aspects sit in evolution, and most migrations carry none.
     from graflo.architecture.evolution.aspects.access.plan import ACCESS_ZONES
-    from graflo.architecture.evolution.aspects.sync.plan import SYNC_HASH
 
-    names = {ACCESS_ZONES, SYNC_HASH}
+    names = {ACCESS_ZONES}
     core = schema.core_schema
     found = sorted(
         {

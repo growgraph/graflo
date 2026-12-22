@@ -45,7 +45,8 @@ from graflo.architecture.schema.database_features import (
     DatabaseProfile,
     EdgePhysicalSpec,
 )
-from graflo.architecture.schema.edge import Edge, EdgeRef, SuperProperty
+from graflo.architecture.schema.edge import Edge, SuperProperty
+from graflo.architecture.schema.edge_ref import EdgeRef
 from graflo.architecture.schema.vertex import Property, SuperClass, Vertex
 
 from .canonicalize import canonical_payload
@@ -65,6 +66,7 @@ from .ops import (
     EdgeDescriptionTarget,
     EdgeIdentitiesEntry,
     EdgeIndexEntry,
+    EdgeMarks,
     EdgePropertyAdditions,
     EdgePropertyDescriptionTarget,
     EdgePropertyRemovals,
@@ -99,12 +101,16 @@ from .ops import (
     SetEdgeSemanticsOp,
     SetEdgeSubpropertyOfOp,
     SetInverseEmissionOp,
+    SetMaintainedOp,
     SetNativeInversesOp,
     SetPropertyDescriptionsOp,
     SetPropertySemanticsOp,
+    SetResourceAggregatesOp,
+    SetTypeMarksOp,
     SetVertexDescriptionsOp,
     SetVertexSemanticsOp,
     SetVertexSubclassOfOp,
+    VertexMarks,
     validate_rename_map_is_injective,
     validate_rename_map_moves,
 )
@@ -352,8 +358,17 @@ def diff_manifests(
     4. ingestion: appended transforms, added and replaced resources, flags;
     5. vertex removals, once the resources no longer need the vertices, then
        the order the resources run in;
-    6. indexes, or the whole profile, and the bindings, against what the
+    6. the aggregate declarations: type marks, then the blocks the cascades
+       left different, then one ``set_maintained`` stating every declaration
+       when member marks still differ; or one ``set_maintained`` making the
+       manifest maintained, while one making it plain comes right after the
+       renames;
+    7. indexes, or the whole profile, and the bindings, against what the
        cascades above left.
+
+    A resource's ``aggregate`` block is compared in phase 6 only: on a
+    maintained manifest each op re-reads what a block places, so a replaced
+    resource carries its target block for the author's choices.
     """
     hints = hints or RenameHints()
     warnings: list[str] = []
@@ -368,6 +383,11 @@ def diff_manifests(
         # re-deriving each rename's reach.
         current, hints = renamed, RenameHints()
     ops += rename_ops
+    if current.maintained and not target.maintained:
+        # Plain first, so no later op meets declarations the target drops.
+        plain: list[ManifestOp] = [SetMaintainedOp(maintained=False)]
+        ops += plain
+        current = _apply_quietly(current, plain) or current
     # Decided up front: native inverses are enabled in phase 3 only when the
     # profile is not replaced later, since a profile change (the flavor) may
     # be what admits them.
@@ -410,6 +430,9 @@ def diff_manifests(
     _phase(_ingestion_ops(current, target, hints, warnings, vertex_removals))
     _phase(vertex_removals)
     _phase(_resource_order_ops(current, target))
+    _phase(_type_marks_ops(current, target))
+    _phase(_aggregate_block_ops(current, target))
+    _phase(_maintained_ops(current, target))
     ops += _block_ops(current, target, hints, profile_replaced=profile_replaced)
 
     _warn_unexpressed(base, target, warnings, hints)
@@ -1097,12 +1120,6 @@ def _resource_ops(
     )
     added = [r for r in target_ingestion.resources if r.name not in base_resources]
 
-    def _body(resource: ResourceConfig) -> dict[str, Any]:
-        # The name is what the rename hint already accounts for. Canonical, so
-        # two spellings of one step -- or a reordered membership set -- are not
-        # reported as a pipeline edit.
-        return {k: v for k, v in canonical_payload(resource).items() if k != "name"}
-
     appended: dict[str, list[dict[str, Any]]] = {}
     for resource in target_ingestion.resources:
         old = base_resources.get(resource.name)
@@ -1111,7 +1128,7 @@ def _resource_ops(
         # ``emit_inverse`` has an op of its own, so it is set aside here: a
         # pipeline that differs only in those flags is not an inexpressible edit.
         old, resource = _without_emission(old), _without_emission(resource)
-        if _body(old) == _body(resource):
+        if _resource_body(old) == _resource_body(resource):
             continue
         steps = _appended_root_transforms(old, resource)
         if steps is None:
@@ -1267,8 +1284,17 @@ def _emission_flag_changes(
 
 
 def _resource_body(resource: ResourceConfig) -> dict[str, Any]:
-    """A resource as compared by the differ: canonical, without its name."""
-    return {k: v for k, v in canonical_payload(resource).items() if k != "name"}
+    """A resource as compared by the differ: canonical, without its name or block.
+
+    The name is what the rename hint accounts for, and the ``aggregate`` block
+    what the aggregate phase does. Canonical, so two spellings of one step -- or
+    a reordered membership set -- are not reported as a pipeline edit.
+    """
+    return {
+        k: v
+        for k, v in canonical_payload(resource).items()
+        if k not in ("name", "aggregate")
+    }
 
 
 def _appended_root_transforms(
@@ -1280,8 +1306,8 @@ def _appended_root_transforms(
     pipeline that is the old one plus trailing transform steps -- and differs in
     nothing else -- is exactly that op. Anything else returns ``None``.
     """
-    old_body = {k: v for k, v in canonical_payload(old).items() if k != "name"}
-    new_body = {k: v for k, v in canonical_payload(new).items() if k != "name"}
+    old_body = _resource_body(old)
+    new_body = _resource_body(new)
     old_steps = old_body.pop("pipeline", [])
     new_steps = new_body.pop("pipeline", [])
     if old_body != new_body or len(new_steps) <= len(old_steps):
@@ -1292,6 +1318,91 @@ def _appended_root_transforms(
     if any(step.get("type") != "transform" for step in tail):
         return None
     return [dict(step) for step in new.pipeline[len(old_steps) :]]
+
+
+def _type_marks_ops(current: GraphManifest, target: GraphManifest) -> list[ManifestOp]:
+    """``set_type_marks`` for the types both maintained manifests hold, marked otherwise."""
+    if not (current.maintained and target.maintained):
+        return []
+    if current.graph_schema is None or target.graph_schema is None:
+        return []
+    have, want = current.graph_schema.core_schema, target.graph_schema.core_schema
+    vertices = {
+        v.name: VertexMarks(derived=v.derived, writer=v.writer)
+        for v in want.vertex_config.vertices
+        if v.name in have.vertex_config.vertex_set
+        and (v.derived, v.writer)
+        != (have.vertex_config[v.name].derived, have.vertex_config[v.name].writer)
+    }
+    held = dict(have.edge_config.items())
+    edges = [
+        EdgeMarks(source=s, target=t, relation=r, derived=edge.derived)
+        for (s, t, r), edge in want.edge_config.items()
+        if (s, t, r) in held and held[(s, t, r)].derived != edge.derived
+    ]
+    if not vertices and not edges:
+        return []
+    return [SetTypeMarksOp(vertices=vertices, edges=edges)]
+
+
+def _aggregate_block_ops(
+    current: GraphManifest, target: GraphManifest
+) -> list[ManifestOp]:
+    """``set_resource_aggregates`` for the blocks the cascades left different."""
+    if not (current.maintained and target.maintained):
+        return []
+    if current.ingestion_model is None or target.ingestion_model is None:
+        return []
+    have = {r.name: r.aggregate for r in current.ingestion_model.resources}
+    blocks = {
+        r.name: r.aggregate
+        for r in target.ingestion_model.resources
+        if r.aggregate is not None
+        and r.name in have
+        and (
+            have[r.name] is None
+            or canonical_payload(have[r.name]) != canonical_payload(r.aggregate)
+        )
+    }
+    return [SetResourceAggregatesOp(aggregates=blocks)] if blocks else []
+
+
+def _member_marks(manifest: GraphManifest) -> dict[str, Any]:
+    if manifest.graph_schema is None:
+        return {}
+    return {
+        v.name: canonical_payload(v.member_of)
+        for v in manifest.graph_schema.core_schema.vertex_config.vertices
+        if v.member_of is not None
+    }
+
+
+def _maintained_ops(current: GraphManifest, target: GraphManifest) -> list[ManifestOp]:
+    """One ``set_maintained`` carrying the target's declarations, when it is maintained.
+
+    Between two maintained manifests it is emitted only for member marks the
+    earlier phases left different: those of minted types, which no op infers.
+    """
+    from .laws.aggregates import held_marks
+
+    if not target.maintained:
+        return []
+    if current.maintained and _member_marks(current) == _member_marks(target):
+        return []
+    resources = target.ingestion_model.resources if target.ingestion_model else []
+    vertices = (
+        target.graph_schema.core_schema.vertex_config.vertices
+        if target.graph_schema is not None
+        else []
+    )
+    return [
+        SetMaintainedOp(
+            maintained=True,
+            aggregates={r.name: r.aggregate for r in resources if r.aggregate},
+            member_of={v.name: v.member_of for v in vertices if v.member_of},
+            marks=held_marks(target),
+        )
+    ]
 
 
 def _secondary_identity_withdrawal_ops(

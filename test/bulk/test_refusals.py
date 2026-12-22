@@ -63,6 +63,34 @@ def test_only_the_named_resources_are_checked() -> None:
     )
 
 
+def _with_exclusive_edge(config: dict[str, Any], *, written: bool) -> dict[str, Any]:
+    """*config* with the people's edge to their org made ``exclusive``."""
+    config = copy.deepcopy(config)
+    edges = config["schema"]["core_schema"]["edge_config"]["edges"]
+    edges[0].update(merge="replace", exclusive=True)
+    if not written:
+        config["ingestion_model"]["resources"][0]["infer_edges"] = False
+        config["ingestion_model"]["resources"][0]["pipeline"] = [
+            step
+            for step in config["ingestion_model"]["resources"][0]["pipeline"]
+            if "edge" not in step
+        ]
+    return config
+
+
+def test_an_exclusive_edge_is_refused() -> None:
+    """Whether a row of it stands depends on what was held when it was written."""
+    config = _with_exclusive_edge(MANIFEST, written=True)
+    edge = config["schema"]["core_schema"]["edge_config"]["edges"][0]
+    assert _refusals(config) == [
+        f"people: edge ({edge['source']!r}, {edge['target']!r}, {edge['relation']!r}) is exclusive"
+    ]
+
+
+def test_an_exclusive_edge_no_resource_writes_is_not_refused() -> None:
+    assert _refusals(_with_exclusive_edge(MANIFEST, written=False)) == []
+
+
 def _validate_bulk(conf: DBConfig, config: dict[str, Any]) -> None:
     manifest = GraphManifest.from_config(copy.deepcopy(config))
     manifest.finish_init()

@@ -771,13 +771,13 @@ class DBWriter:
         Checked once, before anything is written.
 
         Raises:
-            ValueError: As :func:`single_valued`.
+            ValueError: As :func:`reads_targets`.
         """
         core_ec = self.schema.core_schema.edge_config
         for edge_id, rows in gc.edges.items():
             edge = core_ec.declared(edge_id)
             if rows and edge is not None:
-                single_valued(edge, conn_conf)
+                reads_targets(edge, conn_conf)
 
     def _upsert(self, db: Any, batch: StoredVertices, conn_conf: DBConfig) -> None:
         """Upsert one vertex type's stored documents on their identity.
@@ -930,7 +930,7 @@ class DBWriter:
         labels = [
             field.name
             for field in self.schema.core_schema.vertex_config.properties(vcol)
-            if field.reserved and field.set_by == "stamp" and field.merge == "replace"
+            if field.reserved and field.merge == "replace"
         ]
         label_keys = tuple(keys.vertex_properties(vcol, labels))
         refused: list[str] = []
@@ -1227,7 +1227,7 @@ class DBWriter:
         ) -> tuple[list[str], int]:
             """The conflicts refused, and the rows matching no stored endpoint."""
             source, target, relation = edge_id
-            single = single_valued(edge, conn_conf)
+            single = reads_targets(edge, conn_conf)
             # Projected before a write slot or a connection is taken.
             stored = (
                 None
@@ -1319,6 +1319,8 @@ class DBWriter:
         ``exclusive`` edge, the first target per source. A source's other stored
         targets are read and removed here, before the insert. A row of an
         ``exclusive`` edge whose source holds another target is not written.
+        Only for a target :func:`reads_targets` reads; one that folds a replace
+        edge is given its rows as cast.
 
         Returns:
             The rows to insert, and one line per row refused as a conflict.
@@ -1594,20 +1596,24 @@ def require_read_guard(conn_conf: DBConfig) -> None:
         ) from exc
 
 
-def single_valued(edge: Edge, conn_conf: DBConfig) -> bool:
-    """Whether *edge* is kept single-valued on *conn_conf*'s target; false if it accumulates.
+def reads_targets(edge: Edge, conn_conf: DBConfig) -> bool:
+    """Whether writing *edge* to *conn_conf*'s target reads its sources' stored targets first.
 
-    A ``merge: replace`` edge is kept by reading a source's stored targets and
-    deleting the others (``supports_edge_target_read`` with
-    ``supports_instance_delete``).
+    A ``merge: replace`` edge keeps one target per source. A target whose fold
+    keeps it (``supports_folded_replace``) takes its rows as cast; any other
+    target is read for a source's stored targets, and the others are deleted
+    (``supports_edge_target_read`` with ``supports_instance_delete``). An
+    ``exclusive`` edge is always read, to refuse a second target.
 
     Raises:
-        ValueError: If the target cannot, rather than letting targets
-            accumulate.
+        ValueError: If the target can keep it neither way, rather than letting
+            targets accumulate.
     """
     if edge.merge != "replace":
         return False
     declares = ConnectionManager.declares
+    if not edge.exclusive and declares(conn_conf, ConnectionCapability.FOLDED_REPLACE):
+        return False
     if declares(conn_conf, ConnectionCapability.INSTANCE_DELETE) and declares(
         conn_conf, ConnectionCapability.EDGE_TARGET_READ
     ):
@@ -1693,9 +1699,7 @@ def apply_stamp(
     """Set every reserved property of the elements of *gc* from *stamp*, in place.
 
     A value a document carries is overwritten: only the caller's stamp may set
-    a reserved property. A field ``set_by: sync`` is set to null: only a bulk or
-    sync write knows the record's hash, and a null one makes the next sync
-    rewrite the record. Edge property dicts are updated in place, so every
+    a reserved property. Edge property dicts are updated in place, so every
     reference to them (extra weights, linear rows) sees the stamp.
 
     Raises:
@@ -1711,12 +1715,7 @@ def apply_stamp(
                 fields = [f for f in vc.properties(vcol) if f.reserved]
                 if not fields:
                     continue
-                values = _stamp_values(
-                    [f for f in fields if f.set_by == "stamp"],
-                    stamp,
-                    f"vertex {vcol!r}",
-                )
-                values.update({f.name: None for f in fields if f.set_by == "sync"})
+                values = _stamp_values(fields, stamp, f"vertex {vcol!r}")
                 for doc in docs:
                     target = doc.vertex if isinstance(doc, VertexRep) else doc
                     target.update(copy.deepcopy(values))
@@ -1788,9 +1787,7 @@ def _reserved_by_owner(
     for docs_by_type in (gc.vertices, gc.attached):
         for vcol, docs in docs_by_type.items():
             if vcol in vc.vertex_set and docs:
-                fields = [
-                    f for f in vc.properties(vcol) if f.reserved and f.set_by == "stamp"
-                ]
+                fields = [f for f in vc.properties(vcol) if f.reserved]
                 if fields:
                     yield f"vertex {vcol!r}", fields
     for edge_id, rows in gc.edges.items():

@@ -1,0 +1,21 @@
+-   op: set_maintained
+    maintained: true
+    aggregates:
+        articles:
+            defines:
+            -   type: Article
+                properties:
+                -   title
+            edges:
+            -   source: Article
+                target: Attachment
+                relation: has_attachment
+            deleted: withdrawn
+            version: updated
+    member_of:
+        Attachment:
+            type: Article
+            via:
+                source: Article
+                target: Attachment
+                relation: has_attachment

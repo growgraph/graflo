@@ -32,7 +32,7 @@ class CastSpec(BaseModel):
     vertex_config: dict[str, Any]
     edge_config: dict[str, Any]
     transforms: list[dict[str, Any]] = Field(default_factory=list)
-    strict_references: bool = False
+    strict_references: bool = True
     allowed_vertex_names: list[str] | None = None
     target_db_flavor: str | None = None
     mint_assigned: bool = True
@@ -42,12 +42,13 @@ class CastSpec(BaseModel):
 
 
 # One chunk's outcome as a plain tuple:
-# (vertices, edges, linear, transform_failures, errors, attached) where
+# (vertices, edges, linear, transform_failures, errors, attached, parts) where
 #   vertices/edges/linear/attached are the chunk's *pre-folded, pre-filtered*
 #   GraphContainer fields (the parent only concatenates chunks, in order), all
-#   empty when the worker staged the chunk itself;
+#   empty when the worker staged the chunk itself or the resource is maintained;
 #   transform_failures is [(local_doc_index, [TransformCastFailure, ...]), ...];
-#   errors is [(local_doc_index, (exception_type, message, traceback)), ...].
+#   errors is [(local_doc_index, (exception_type, message, traceback)), ...];
+#   parts is [(local_doc_index, [PartWrite, ...]), ...] for a maintained resource.
 #
 # Deliberately not a pydantic model, and folded worker-side: building one model
 # per document in the worker and another in the parent — plus re-folding the
@@ -61,6 +62,7 @@ WorkerChunkResult = tuple[
     list[tuple[int, list]],
     list[tuple[int, tuple[str, str, str]]],
     dict[str, list],
+    list[tuple[int, list]],
 ]
 
 
@@ -155,6 +157,7 @@ def cast_chunk(
     attached_list: list[dict[str, list]] = []
     transform_failures: list[tuple[int, list]] = []
     errors: list[tuple[int, tuple[str, str, str]]] = []
+    parts: list[tuple[int, list]] = []
     for i, doc in enumerate(docs):
         try:
             result = runtime.cast_document(doc)
@@ -165,6 +168,11 @@ def cast_chunk(
         attached_list.append(result.attached)
         if result.transform_failures:
             transform_failures.append((i, list(result.transform_failures)))
+        if result.parts:
+            parts.append((i, result.parts))
+    if runtime.part_split is not None:
+        # A maintained resource's records are their parts: nothing is folded.
+        return {}, {}, [], transform_failures, errors, {}, parts
 
     gc = GraphContainer.from_docs_list(
         entities_list,
@@ -190,8 +198,16 @@ def cast_chunk(
         if _STAGER is None:  # pragma: no cover - a staging spec builds one
             raise RuntimeError("cast worker was not initialized with a stager")
         _STAGER.stage(gc, stage_seq)
-        return {}, {}, [], transform_failures, errors, {}
-    return gc.vertices, gc.edges, gc.linear, transform_failures, errors, gc.attached
+        return {}, {}, [], transform_failures, errors, {}, []
+    return (
+        gc.vertices,
+        gc.edges,
+        gc.linear,
+        transform_failures,
+        errors,
+        gc.attached,
+        [],
+    )
 
 
 class WorkerCastError(RuntimeError):

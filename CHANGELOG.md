@@ -5,7 +5,90 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.2.0] - 2026-12-21
+
+### Added
+
+- Maintained manifests (`maintained: true`, made by `graflo lift --aspect aggregate`): each resource
+  owns a part of a root (property group, members, member edges, supports); a write replaces a
+  record's part, applies its tombstone and skips an older `version`. Guide "Keeping a graph up to
+  date", example 24.
+- An aggregate block may define an edge root (`defines: [{edge: …}]`), alone or beside a vertex root
+  for a link table named in the lift spec's `edge_roots`.
+- A member's key digests its root's key with its own identity fields (rule `gstl/member@1`);
+  `compute_vertex_identity` and `digest_payload` take `root`.
+- A maintained manifest runs in `upsert`, `sync` (resumable) and `bulk` (empty store or `rebuild`)
+  modes on graph tables, with one result; a tombstone needs only the identity.
+- On a maintained manifest a vertex that holds no part is deleted once no edge touches it; until
+  then its zones are the union of its edges' zones.
+- `write_container(..., defines=X, removed=[...])` writes the parts of a root marked
+  `writer: container`.
+- Derived output is staged as supports of the record's part (`GraphTablesConnection.supports`);
+  `write_derived_groups` writes several groups, and `reconcile` its edges, in one version.
+- `origins(manifest)` reads each type's origin (root, member, derived or reference) and writers.
+- Evolution ops `set_maintained`, `set_resource_aggregates` and `set_type_marks`, emitted by
+  `diff_manifests`; `merge_manifests` merges two maintained manifests. On a maintained manifest
+  every op keeps the aggregate declarations in step with the resources.
+- `AbstractDataSource.bounded` and `bound_to_present()`: a maintained run reads a Kafka topic to the
+  offsets present at assignment, or to each partition's end.
+- `GraphTables.apply_all(targets)` and repeated `graflo tables apply --target-path`: bring several
+  databases to one version; `TargetsNotApplied` is raised after every database was tried.
+- Graph tables: a stopped sync resumes with the chunks it wrote; a schema defined inside an open run
+  on an empty store joins the run's version.
+- Ontology 2.2.0: maintained manifests round-trip through RDF (`gf:maintained`, the member, derived
+  and writer marks); `gf:refersTo` is the super-property of links to a node held elsewhere.
+- `ConnectionCapability.FOLDED_REPLACE` (`supports_folded_replace`): the target's fold keeps one
+  target per source of a `merge: replace` edge; graph tables declare it.
+- `run-tests.sh --offline` runs every test that needs no service and logs the output; `--quick`
+  skips tests marked `heavy`.
+
+### Changed
+
+- `graflo json-schema`: each description is written for the language: a class's summary
+  paragraph only, Markdown code spans, GSTL names, and no module paths or implementation detail.
+- Graph-tables stores are written in format `graflo-tables/2` (aggregate tables, an edge index by
+  target); format 1 is still read, and a store is marked format 2 by its first change.
+- Graph tables: an edge is found by its source through typed key columns and by its target through
+  the table's index (`EdgeTable.by_target`).
+- Graph tables: a resumed run waits for its own lease to expire, or for `graflo tables unlock`,
+  unless the process that held it ran on the same host and is gone.
+- A maintained manifest is refused at load when its declarations differ from what its ingestion
+  model writes, and refuses `merge: union` properties; a maintained run refuses lookups,
+  `extra_weights`, `dynamic_edges`, attached records and a vertex filter.
+- A maintained record with two vertices of root types carrying its resource's group is a document
+  failure.
+- A maintained manifest's hash covers `maintained: true`; a plain manifest's hash is unchanged.
+- A maintained resource is cast by `DocumentCaster.cast_batch`, whose result carries its parts.
+- **Breaking:** `strict_references` defaults to `True` at every library entry point (`finish_init`,
+  `validate`, `merge_manifests`, `apply_evolution`, resource runtimes) and in `graflo merge`
+  (`--loose-references` to opt out); a loose reference is refused at load, with no `FutureWarning`.
+- Under `strict_references`, an edge step on fixed endpoints whose relation comes from the data is
+  checked for the relations its `relation_map` names, as a routed step is; the data's other relations
+  are not references.
+- `ensure_extracted_properties` refuses a property its vertex does not declare (`unknown-property`).
+- `add_resources` and `replace_resources` refuse a step, at any depth, whose `call.use` names a
+  transform neither the manifest nor the op registers (`unknown-transform`).
+- **Breaking:** `graflo.hq.db_writer.single_valued` is renamed `reads_targets`; it is false for a non-exclusive
+  `merge: replace` edge on a target that folds it.
+- The `state_core` deprecations name graflo 3.0, not 2.0.
+
+### Removed
+
+- **Breaking:** record sync; a resource's `sync` block is refused at load. Gone: `ResourceSync`,
+  `SyncVertex`, `SyncEdge`, the `sync` aspect (`plan_sync`, `sync_property`, `SYNC_HASH`, `SYNC`),
+  `graflo.db.sync` (`SyncEdgeType`, `SyncChildType`, `SyncOwner`, `SyncOwnerChunk`, `SyncWritten`),
+  `graflo.hq.sync`, the backends' `sync_*` methods, `supports_sync`, `ConnectionCapability.SYNC`
+  and the record sync guide. Lift the manifest with the aggregate aspect instead.
+- **Breaking:** `Property.set_by` and the ontology term `gf:propertySetBy`: the stamp sets every
+  reserved property.
+
+### Fixed
+
+- Graph tables: an upsert of a `merge: replace` edge no longer rebuilds the run's view for each batch.
+- Bulk keeps one target per source of a `merge: replace` edge, as an upsert does, and refuses
+  `exclusive` edges.
+- The JSON-LD context maps `Property`, `hasProperty`, `propertyType` and `indexProperty`, the terms
+  ontology 2.0.0 renamed, in place of the `Field` terms it removed.
 
 ## [2.1.1] - 2026-12-16
 
@@ -13,6 +96,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Graph tables: a store keeps one DuckDB database for its reads, and a run one for its folds and
   table writes, so a small commit or an ingest into an open run no longer opens several databases.
+- `rename_vertex_properties` adds the old name to `from` only in steps that read the property by
+  name, so a step that read it only through `from` no longer starts writing it.
+- `rename_edge_properties` renames an aggregate block's `owner_property` with the edge property.
 
 ## [2.1.0] - 2026-12-16
 

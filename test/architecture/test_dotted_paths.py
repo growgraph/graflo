@@ -210,18 +210,19 @@ class TestRelationField:
                 strict=True,
             )
 
-    def test_strict_references_still_refuse_an_open_relation_field(self) -> None:
-        with pytest.raises(ValueError, match="relation None"):
-            _cast(
-                [
-                    {"vertex": "Issue", "from": {"key": "key"}},
-                    LINK_TARGET,
-                    _link_step(),
-                ],
-                DOC,
-                edges=[DUPLICATES],
-                strict=True,
-            )
+    def test_strict_references_load_an_open_relation_field(self) -> None:
+        """It names no relation; the writer writes only the declared ones."""
+        entities = _cast(
+            [
+                {"vertex": "Issue", "from": {"key": "key"}},
+                LINK_TARGET,
+                _link_step(),
+            ],
+            DOC,
+            edges=[DUPLICATES],
+            strict=True,
+        )
+        assert _links(entities)["duplicates"] == [("A", "B")]
 
     def test_a_role_step_reads_a_dotted_relation_field(self) -> None:
         pipeline = [

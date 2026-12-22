@@ -16,7 +16,6 @@ from graflo.hq.tables.catalog import MovedOnError
 from graflo.hq.tables.lock import StoreLockedError, acquire, release
 from graflo.hq.tables.ops import collect_garbage, drop_versions, verify_store
 from graflo.hq.tables.store import TablesStore
-from graflo.hq.tables.writer import VersionWriter
 from test.bulk.contract import emit_version, manifest
 from test.hq.test_tables_s3 import endpoint, root  # noqa: F401  (fixtures)
 from test.tables_seed import seed
@@ -215,6 +214,22 @@ def test_a_stopped_run_whose_parts_gc_deleted_writes_them_again(
     assert verify_store(store, digests=True) == []
 
 
+def test_gc_keeps_the_index_of_a_live_edge_table(tmp_path: Path) -> None:
+    store_path = tmp_path / "s"
+    first = emit_version(store_path, tmp_path / "first")
+    second = emit_version(store_path, tmp_path / "second")
+    store = TablesStore(store_path)
+    drop_versions(store, [first])
+
+    collect_garbage(store)
+
+    indexes = [
+        f.path for t in store.snapshot(second).edges.values() for f in t.by_target
+    ]
+    assert indexes and all(store.files.exists(path) for path in indexes)
+    assert verify_store(store, digests=True) == []
+
+
 # -- verify --------------------------------------------------------------------
 
 
@@ -382,38 +397,3 @@ def test_the_head_is_found_by_probing_never_by_listing(
 
     seed(tmp_path / "s", SCHEMA, CITIES)  # another process commits
     assert fresh.latest() != ids[-1]
-
-
-def test_an_edge_owned_through_a_field_finds_its_owner_in_the_parent(
-    tmp_path: Path,
-) -> None:
-    """Only the owned edge is staged: its owner, no endpoint, comes from the parent."""
-    from graflo.architecture.contract.ingestion.sync import owned_edges
-    from test.sync.test_update_equals_rebuild import _manifest
-
-    manifest = _manifest()
-    schema = manifest.require_schema()
-    owners = owned_edges(manifest.require_ingestion_model().resources)
-    at = ("Author", "Place", "at")
-    store_root = tmp_path / "s"
-    seed(
-        store_root,
-        schema,
-        GraphContainer(
-            vertices={
-                "Work": [{"wid": "w1", "title": "One"}],
-                "Author": [{"aid": "a1"}],
-                "Place": [{"pid": "p1"}],
-            }
-        ),
-    )
-    writer = VersionWriter(TablesStore(store_root), schema, owners=owners)
-    writer.stage(
-        GraphContainer(edges={at: [({"aid": "a1"}, {"pid": "p1"}, {"work": "w1"})]})
-    )
-    counts = writer.fold()
-    version = writer.commit()
-
-    assert sum(r.rejected for r in counts.runs) == 0
-    assert version.edges["Author__at__Place"].rows == 1
-    assert "Work" not in writer.plan.shared

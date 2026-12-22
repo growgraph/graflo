@@ -107,10 +107,12 @@ def _vertex_config_fixture() -> VertexConfig:
 
 
 def _init_ctx() -> ActorInitContext:
+    # Loose: the pipelines register the edges the rows name, over an empty edge config.
     return ActorInitContext(
         vertex_config=_vertex_config_fixture(),
         edge_config=EdgeConfig(),
         transforms={},
+        strict_references=False,
     )
 
 

@@ -43,12 +43,16 @@ from hypothesis.stateful import (
     rule,
 )
 
+from graflo.architecture.contract.aggregate_inference import declared_choices
 from graflo.architecture.contract.bindings import FileConnector
 from graflo.architecture.contract.ingestion.steps.models import DescendActorConfig
 from graflo.architecture.contract.ingestion.steps.ref import iter_edge_steps
+from graflo.architecture.contract.ingestion.writes import vertex_writes
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import footprint
 from graflo.architecture.evolution.apply import apply_evolution
+from graflo.architecture.evolution.aspects import LiftError
+from graflo.architecture.evolution.aspects.aggregate import plan_aggregate
 from graflo.architecture.evolution.autogenerate import (
     RenameHints,
     diff_manifests,
@@ -97,7 +101,12 @@ from graflo.architecture.evolution.merge3 import (
     take_left,
     take_right,
 )
-from graflo.architecture.evolution.ops import ManifestOp, MergeManifestsOp
+from graflo.architecture.evolution.ops import (
+    ManifestOp,
+    MergeManifestsOp,
+    RenameVertexPropertiesOp,
+    SetMaintainedOp,
+)
 from graflo.architecture.evolution.slot_projection import (
     changes_outside,
     slot_contents,
@@ -221,6 +230,10 @@ KINDS = [
     "set_bindings",
     "set_db_profile",
     "sanitize",
+    # aggregates
+    "set_maintained",
+    "set_type_marks",
+    "set_resource_aggregates",
     # whole structure
     "canonicalize",
     "canonicalize:merge",
@@ -459,7 +472,7 @@ def _emitting(edges: list[Triple], pairs: dict[str, str]) -> set[str]:
 #: What a manifest must carry for an op kind to apply: ``native``, a declared
 #: pair with no stored inverse edges on a TigerGraph profile; ``emission``, a
 #: materialized pair and an ingestion block.
-Need = Literal["native", "emission"]
+Need = Literal["native", "emission", "maintained"]
 
 #: The kinds whose laws draw their manifest with a :data:`Need`. Left to chance,
 #: their preconditions meet in so few manifests that a per-kind law spends its
@@ -467,6 +480,9 @@ Need = Literal["native", "emission"]
 NEEDS: dict[str, Need] = {
     "set_native_inverses": "native",
     "set_inverse_emission": "emission",
+    # They edit a maintained manifest and refuse on a plain one.
+    "set_type_marks": "maintained",
+    "set_resource_aggregates": "maintained",
 }
 
 
@@ -615,7 +631,7 @@ def _manifests(
             )
         )
     payload: dict[str, Any] = {"schema": schema}
-    if need == "emission" or (blocks and draw(st.booleans())):
+    if need in ("emission", "maintained") or (blocks and draw(st.booleans())):
         resources = draw(
             st.lists(
                 st.sampled_from(RESOURCE_POOL), unique=True, min_size=1, max_size=2
@@ -657,7 +673,29 @@ def _manifests(
         wired = draw(_subset(resources))
         if wired:
             payload["bindings"] = _bindings(wired)
-    return GraphManifest.from_dict(payload)
+    manifest = GraphManifest.from_dict(payload)
+    if need == "maintained":
+        # A manifest the lift refuses stays plain, and the op refuses it.
+        manifest = _lifted(manifest) or manifest
+    return manifest
+
+
+def _lift_ops(manifest: GraphManifest) -> list[ManifestOp] | None:
+    """The aggregate lift's ops for *manifest*, or ``None`` when it refuses."""
+    ready = manifest.model_copy(deep=True)
+    try:
+        ready.finish_init()
+        return plan_aggregate(ready)
+    except (LiftError, ValueError):
+        return None
+
+
+def _lifted(manifest: GraphManifest) -> GraphManifest | None:
+    """*manifest* made maintained by the aggregate lift, or ``None`` when it refuses."""
+    ops = _lift_ops(manifest)
+    if not ops:
+        return None
+    return apply_evolution(manifest, ops, bump_version=False)
 
 
 def manifests(
@@ -752,6 +790,25 @@ def _element_payloads(manifest: GraphManifest) -> Payloads:
     out["set_vertex_subclass_of"] = st.tuples(vertex, parent).map(
         lambda t: {"op": "set_vertex_subclass_of", "subclass_of": {t[0]: t[1]}}
     )
+    # Plain again, or the declarations the lift reads, or those already held.
+    declared = [{"op": "set_maintained", "maintained": False}]
+    if manifest.maintained:
+        held = invert_op(SetMaintainedOp(maintained=False), manifest=manifest)
+        assert held is not None
+        declared.append(op_to_dict(held))
+    else:
+        lift = _lift_ops(manifest) or []
+        declared += [op_to_dict(op) for op in lift if isinstance(op, SetMaintainedOp)]
+    out["set_maintained"] = st.sampled_from(declared)
+    vertex_marks = st.tuples(vertex, st.booleans(), st.booleans()).map(
+        lambda t: {
+            "op": "set_type_marks",
+            "vertices": {
+                t[0]: {"derived": t[1], "writer": "container" if t[2] else None}
+            },
+        }
+    )
+    out["set_type_marks"] = vertex_marks
     out["add_edges"] = st.tuples(vertex, vertex, st.sampled_from(RELATION_POOL)).map(
         lambda t: {
             "op": "add_edges",
@@ -768,6 +825,15 @@ def _element_payloads(manifest: GraphManifest) -> Payloads:
     edge = st.sampled_from(edges)
     relation = st.sampled_from(relations)
     edge_field = st.sampled_from(EDGE_FIELD_POOL)
+    out["set_type_marks"] = st.one_of(
+        vertex_marks,
+        st.tuples(edge, st.booleans()).map(
+            lambda t: {
+                "op": "set_type_marks",
+                "edges": [{**_selector(t[0]), "derived": t[1]}],
+            }
+        ),
+    )
     out["remove_edges:relation"] = relation.map(
         lambda r: {"op": "remove_edges", "relations": [r]}
     )
@@ -936,6 +1002,11 @@ class _View:
             {r.name: r for r in ingestion.resources} if ingestion is not None else {}
         )
         self.unused_resources = [n for n in RESOURCE_POOL if n not in self.resources]
+        self.aggregates = {
+            name: r.aggregate
+            for name, r in self.resources.items()
+            if r.aggregate is not None
+        }
         #: Each resource's pipeline levels: the root, and each nested level.
         self.levels: dict[str, list[list[int]]] = {
             name: [[]]
@@ -987,6 +1058,23 @@ def _ingestion_payloads(view: _View) -> Payloads:
     )
     out["remove_resources"] = named.map(
         lambda n: {"op": "remove_resources", "names": [n]}
+    )
+    # A resource's own block, restated, or a bare root that rarely matches it.
+    held = {
+        name: block.model_dump(mode="json", by_alias=True, exclude_defaults=True)
+        for name, block in view.aggregates.items()
+    }
+    out["set_resource_aggregates"] = st.tuples(
+        named, st.sampled_from(view.present), st.booleans()
+    ).map(
+        lambda t: {
+            "op": "set_resource_aggregates",
+            "aggregates": {
+                t[0]: held[t[0]]
+                if t[2] and t[0] in held
+                else {"defines": [{"type": t[1]}]}
+            },
+        }
     )
     if len(view.resources) > 1:
         out["reorder_resources"] = st.permutations(sorted(view.resources)).map(
@@ -1743,7 +1831,16 @@ def _rewritten(before: GraphManifest, after: GraphManifest) -> set[Any]:
         ingestion = manifest.ingestion_model
         if ingestion is None:
             return {}
-        return {r.name: r.to_dict(skip_defaults=False) for r in ingestion.resources}
+        out: dict[str, Any] = {}
+        for r in ingestion.resources:
+            payload = r.to_dict(skip_defaults=False)
+            # What a block places is read from the ingestion model after every
+            # op, outside every footprint; only its choices are the author's.
+            if r.aggregate is not None:
+                choices = declared_choices([r])[r.name]
+                payload["aggregate"] = choices.to_dict(skip_defaults=False)
+            out[r.name] = payload
+        return out
 
     def bindings(manifest: GraphManifest) -> Any:
         block = manifest.bindings
@@ -1972,6 +2069,68 @@ def test_what_an_op_rewrites_in_ingestion_is_in_its_writes(kind, data) -> None:
     manifest, op = data.draw(manifest_and_op(kind))
     assume(manifest.ingestion_model is not None)
     _cascade_is_written(manifest, op)
+
+
+def _writers(manifest: GraphManifest, renames: dict[str, dict[str, str]]) -> set:
+    """``(resource, vertex, property)`` for each property a resource writes, renamed."""
+    model = manifest.ingestion_model
+    if model is None:
+        return set()
+    vertex_config = manifest.require_schema().core_schema.vertex_config
+    transforms = {t.name: t for t in model.transforms if t.name}
+    return {
+        (resource.name, vertex, renames.get(vertex, {}).get(prop, prop))
+        for resource in model.resources
+        for vertex, props in vertex_writes(resource, vertex_config, transforms).items()
+        for prop in props
+    }
+
+
+#: Each way a step can read a property: by name as the level's subject, only
+#: through ``from`` (a later step naming the key), by name though ``from``
+#: names the key (stated ``full``), through ``keep_properties`` left out, and
+#: as a lookup that writes nothing.
+_RENAME_READERS = {
+    "subject": [{"vertex": "company"}],
+    "through-from": [
+        {"vertex": "person"},
+        {"vertex": "company", "from": {"id": "cid"}},
+    ],
+    "stated-full": [
+        {"vertex": "person"},
+        {"vertex": "company", "from": {"id": "cid"}, "extraction_scope": "full"},
+    ],
+    "kept-out": [{"vertex": "company", "keep_properties": ["id"]}],
+    "lookup": [
+        {"vertex": "person"},
+        {"vertex": "company", "from": {"id": "cid"}, "lookup_only": True},
+    ],
+    "router": [
+        {"vertex": "person"},
+        {
+            "vertex_router": {
+                "type_field": "kind",
+                "vertex_types": ["company"],
+                "from": {"id": "cid"},
+            }
+        },
+    ],
+}
+
+
+@pytest.mark.parametrize("pipeline", _RENAME_READERS.values(), ids=_RENAME_READERS)
+def test_a_property_rename_keeps_who_writes_each_property(pipeline) -> None:
+    """A step that read the old property only through ``from`` gains no field."""
+    manifest = GraphManifest.from_config(
+        _doc(
+            _ingesting(("intake", pipeline)),
+            vertices=[_type("person"), _type("company", "name")],
+        )
+    )
+    op = RenameVertexPropertiesOp(renames={"company": {"name": "label"}})
+    after = _apply(manifest, [op])
+    assert after is not None
+    assert _writers(after, {}) == _writers(manifest, op.renames)
 
 
 # ── inversion ───────────────────────────────────────────────────────────────

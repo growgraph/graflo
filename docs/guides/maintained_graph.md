@@ -1,0 +1,120 @@
+# How do I keep a graph up to date from its sources?
+
+Make the manifest **maintained**. Each record then replaces what its resource
+last wrote for the things it describes, instead of merging into them: a
+property the record leaves out is cleared, a child it no longer lists is
+removed, a record flagged as deleted removes what its resource wrote, and a
+record older than the one stored is skipped. Run the same records again and
+the graph is the same.
+
+A maintained manifest writes a [graph-tables store](graph_tables.md); a
+database is brought to a version of the store by a load, then by applies.
+[Example 24](../examples/maintained-graph/index.md) runs the whole cycle
+without a database.
+
+## Lift the manifest
+
+`graflo lift` reads what each resource writes and declares it:
+
+```bash
+graflo lift manifest.yaml --aspect aggregate --spec lift.yaml -o maintained.yaml
+```
+
+The spec names what the pipeline cannot show, per resource:
+
+```yaml
+aggregate:
+    works:
+        deleted: withdrawn      # a record where this field is true is a tombstone
+        version: updated_at     # orders two records of one root
+```
+
+The lift is one `set_maintained` operation (with `--emit-ops`, a file to
+review). It sets `maintained: true`, writes an `aggregate` block into each
+resource and marks the members. The [aggregate aspect](../concepts/schema/aspects.md#the-aggregate-aspect)
+lists every rule; the ones that shape a manifest follow.
+
+## Roots and members
+
+A **root** is a vertex type a resource writes properties of. The resource's
+**part** of a root is its property group, its members and its member edges,
+and a record replaces that part whole:
+
+```yaml
+resources:
+-   name: works
+    aggregate:
+        defines:
+        -   {type: Work, properties: [title, year]}
+        edges:
+        -   {source: Work, target: Location, relation: LOCATED_AT}
+        deleted: withdrawn
+        version: updated_at
+```
+
+A **member** is a type that belongs to one root, joined to it by one edge. Its
+identity is `hash` or `blank`, and its key also covers its root's key, so two
+roots never share a member:
+
+```yaml
+-   name: Location
+    hash_identity_properties: [url]
+    member_of:
+        type: Work
+        via: {source: Work, target: Location, relation: LOCATED_AT}
+```
+
+A type a record names by key only, beside an edge, is a **reference**: the
+record never writes its properties. A vertex that holds no part goes once no
+edge touches it.
+
+Two resources can write one root, each its own properties: a `works` feed the
+title and year, a `metrics` feed `cited_by`. Each replaces only its own part.
+Two resources writing one property or one edge are refused.
+
+## Choose the write mode
+
+The three modes reach the same version from the same records:
+
+| Mode | When |
+|---|---|
+| upsert (default) | records arrive in small batches; each batch replaces its parts |
+| `--sync --staging-dir DIR` | a run carries many records per root; only the latest of each root per resource is applied, and a stopped run resumes |
+| `--bulk --staging-dir DIR` | the first load, into a store that holds no graph (or with `--rebuild`) |
+
+A run reads a finite input: a stream is read to what is present when the run
+starts.
+
+## Feed a database
+
+```python
+from graflo.hq import GraphEngine
+
+engine = GraphEngine()
+engine.define_schema(manifest, target)
+engine.tables(store.root).load(target)   # once: the head version
+# after each run into the store:
+engine.tables(store.root).apply(target)  # only what changed since the version it holds
+```
+
+`graflo tables load` and `graflo tables apply` do the same from the shell. A
+write of a maintained manifest to a database directly is refused before
+anything is touched.
+
+## Writers other than records
+
+- A root type marked `writer: container` is written by `write_container(...,
+  defines=<type>)` rather than by a resource: each root in the container
+  replaces the container's part.
+- A type or edge marked `derived` is written by reconcile only, through
+  `write_derived`. A record's output of a derived type is kept as a
+  **support** of its root, replaced by the root's next record and removed by
+  its tombstone.
+
+## See also
+
+- [Graph tables](graph_tables.md): versions, diffs and loads.
+- [The aggregate aspect](../concepts/schema/aspects.md#the-aggregate-aspect):
+  tombstones, versions, zones, supports and what a maintained run refuses.
+- [Merging manifests](../concepts/schema/merging_manifests.md#merging-maintained-manifests):
+  two maintained manifests into one.

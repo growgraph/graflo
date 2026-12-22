@@ -17,6 +17,7 @@ from pydantic import (
 )
 
 from graflo.architecture.base import ConfigBaseModel, dumps_normal_form
+from graflo.architecture.contract.ingestion.aggregate import ResourceAggregate
 from graflo.architecture.contract.ingestion.steps.models import (
     ActorConfig,
     DescendActorConfig,
@@ -26,7 +27,6 @@ from graflo.architecture.contract.ingestion.steps.models import (
     dump_step_normal,
 )
 from graflo.architecture.contract.ingestion.steps.parse import as_actor_step
-from graflo.architecture.contract.ingestion.sync import ResourceSync
 from graflo.architecture.graph_types.enums import EncodingType
 from graflo.architecture.graph_types.identifiers import EdgeId
 from graflo.architecture.graph_types.index_config import Weight
@@ -371,7 +371,7 @@ class ResourceExtraWeightEntry(ConfigBaseModel):
 
 
 class ResourceConfig(ConfigBaseModel):
-    """Declarative resource definition (serializable contract)."""
+    """A named pipeline that turns each record into vertices and edges."""
 
     RENAMED: ClassVar[Mapping[str, str]] = MappingProxyType({"apply": "pipeline"})
 
@@ -383,7 +383,7 @@ class ResourceConfig(ConfigBaseModel):
     )
     pipeline: list[ActorConfig] = PydanticField(
         ...,
-        description="Pipeline of actor steps to apply in sequence (vertex, edge, transform, "
+        description="The steps to apply in sequence (vertex, edge, transform, "
         "descend, vertex_router). Input accepts every step spelling, e.g. "
         '{"vertex": "user"} or {"edge": {"from": "a", "to": "b"}}; a step that is not '
         "valid on its own is refused. Dumped in that compact shorthand.",
@@ -451,11 +451,12 @@ class ResourceConfig(ConfigBaseModel):
             "records the error, and continues the pipeline."
         ),
     )
-    sync: ResourceSync | None = PydanticField(
+    aggregate: ResourceAggregate | None = PydanticField(
         default=None,
         description=(
-            "Record sync ownership: the vertex type and the edges this resource's "
-            "records replace when re-ingested in sync mode."
+            "On a maintained manifest: the root types the resource's records "
+            "define, its property groups, member edges, tombstone field and "
+            "version field."
         ),
     )
 

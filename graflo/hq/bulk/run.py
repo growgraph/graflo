@@ -50,21 +50,24 @@ from graflo.onto import DBType
 
 logger = logging.getLogger(__name__)
 
-_OWN = (STAGE, REJECTS, FOLDED, COUNTS, "owners", "duckdb.tmp")
+_OWN = (STAGE, REJECTS, FOLDED, COUNTS, "owners", "parts", "duckdb.tmp")
 
 
 class BulkVerifyError(RuntimeError):
     """The target does not hold what the fold produced."""
 
 
-def open_staging(staging_dir: Path, mode: str = "bulk") -> RunLedger:
+def open_staging(
+    staging_dir: Path, mode: str = "bulk", *, keep_staged: bool = False
+) -> RunLedger:
     """The ledger of a new or resumable *mode* run in *staging_dir*.
 
     *mode* names the run: ``bulk``, ``sync``, ``tables`` (a version) or
     ``load`` (a version into a database).
 
-    A run stopped while staging is staged again from the start; one stopped
-    later resumes.
+    A run stopped while staging is staged again from the start, unless
+    *keep_staged* (a run that records itself which of its writes finished);
+    one stopped later resumes.
 
     Raises:
         MissingExtraError: The ``bulk`` extra is not installed.
@@ -87,7 +90,7 @@ def open_staging(staging_dir: Path, mode: str = "bulk") -> RunLedger:
             f"staging directory {root} holds a {ledger.mode or 'bulk'} run; a "
             f"{mode} run needs its own directory"
         )
-    elif not ledger.has(Phase.STAGED):
+    elif not ledger.has(Phase.STAGED) and not keep_staged:
         for name in _OWN:
             path = root / name
             if path.is_dir():

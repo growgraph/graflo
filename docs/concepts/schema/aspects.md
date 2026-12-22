@@ -18,10 +18,10 @@ Four aspects ship with GraFlo:
 | `provenance` | `SourceRecord`, `Agent`, `Activity`, `wasDerivedFrom`, `wasAttributedTo`, `wasGeneratedBy` | where a fact was read from, who produced that record, and in which run | PROV-O | no |
 | `state` | `<Type>State`, `<Type>Observation`, `specializationOf`, `hasFeatureOfInterest` | how a fact changed over time, and what was measured in which unit | PROV-O, SOSA, QUDT | yes |
 | `access` | a reserved `access_zones` label on every type and edge | which readers may see each element | — | yes |
-| `sync` | a reserved `sync_hash` on the types a resource's `sync` block owns | whether a record changed since it was last written | — | no |
+| `aggregate` | an `aggregate` block on every resource, member marks, `maintained: true` | which resource writes each type, property and edge, and what a record replaces | — | no |
 
 They are independent. `provenance` and `state` are lifted by default; `access`
-and `sync` only when you name them.
+and `aggregate` only when you name them.
 
 ## Lifting a manifest
 
@@ -52,8 +52,8 @@ and last the removal of properties that moved onto a state type. `ASPECTS`
 lists the aspects by name, each with a `version` that moves when its
 vocabulary or what it plans changes.
 
-A lift changes the **schema only**. Nothing fills the new types until a
-resource does; see [Filling the provenance types](#filling-the-provenance-types).
+A lift changes the **schema only**, except `aggregate`, which writes the
+resources' blocks. Nothing fills the new types until a resource does; see [Filling the provenance types](#filling-the-provenance-types).
 
 ### What if the manifest already has some of the vocabulary?
 
@@ -266,7 +266,8 @@ merge mode, how an upsert combines its zones: `replace` (the element takes the
 zones of its latest write), the default, or `union` (it keeps every zone it was
 written with). The spec's `access_for` and `access_edges` name the types and
 relations that take `union`. A union is written by FalkorDB, Neo4j and the file
-backend; another backend refuses the write.
+backend; another backend refuses the write. A maintained manifest takes
+`replace` only (see the aggregate aspect), so the lift refuses `union` there.
 
 ```bash
 graflo lift manifest.yaml --aspect access -o lifted.yaml
@@ -358,18 +359,112 @@ backends apply a guard and write a `union` label is in the
 names the field as stored, so do not rename `access_zones` in `db_profile`. A
 reserved property cannot be part of an identity.
 
-## The sync aspect
+## The aggregate aspect
 
-The lift adds `sync_hash: STRING` to each vertex type a resource's `sync` block
-owns (`owns:`). The field is reserved and `set_by: sync`: no document and no
-stamp sets it. A bulk load and a sync run write a digest of what the owner
-record wrote, its vertex properties and its owned edges, and a sync run skips a
-record whose digest is unchanged. An upsert writes null, so the next sync
-rewrites that record.
+The lift reads what each resource writes and records it in the resource's
+`aggregate` block, then makes the manifest maintained. It adds no field.
+[Keeping a graph up to date](../../guides/maintained_graph.md) walks through
+it; this section holds every rule.
 
 ```bash
-graflo lift manifest.yaml --aspect sync -o lifted.yaml
+graflo lift manifest.yaml --aspect aggregate -o lifted.yaml
 ```
+
+- A type a resource writes with properties is a root of that resource, with
+  those properties. A type it writes only by key, beside an edge, is a
+  reference.
+- A `hash` or `blank` type joined by one edge to a root of the same resource is
+  a member of that root, via that edge.
+- A resource that defines no vertex root defines each edge it emits as an edge
+  root (`defines: [{edge: {...}}]`). A resource that defines a vertex root
+  defines as edge roots the edges the spec's `edge_roots` names: a link table,
+  one row per edge, whose rows would otherwise each replace the root's edges.
+- Where two resources write one type, a step whose `from` maps the type's key
+  and which copies the record's same-named fields gets
+  `extraction_scope: mapped_only`, so it writes only what `from` lists.
+
+The plan is a `replace_resources` for those steps, then one `set_maintained`
+with every block and member mark. What the model cannot show, `deleted`,
+`version`, an edge's `owner_property` and the edge roots of a link table, comes
+from the spec's `aggregate` section, and a value a block already holds is kept.
+
+On a maintained manifest:
+
+- A record writes its resource's **part** of each root it casts: the root's
+  property group, its members and its member edges. Writing the part replaces
+  what the resource last wrote for that root; a property the record leaves out
+  is cleared. Another resource's part of the same root is untouched.
+- A record's root is the vertex of the root type that carries a property of the
+  resource's group; vertices of that type cast by key only are references. Two
+  such vertices in one record are a document failure: cast the ones the record
+  only refers to with `extraction_scope: mapped_only`.
+- A member's key is a digest of its root's key and its own identity fields, so
+  two roots never share a member. A member's identity is `hash` or `blank`; a
+  natural one is refused.
+- `deleted` names a field of the record after the resource's top-level
+  transforms. A record where it is `true` is a tombstone: it is cast through
+  its roots' vertex steps and the transforms they read, so a payload with only
+  the identity is enough. It removes the resource's part. A link table's
+  tombstone removes its edge, and the resource's part of a root goes once none
+  of its edges touches the root.
+- A vertex that holds no part goes once no edge touches it: a root whose last
+  part was removed, or a vertex a record named by key and no longer names. While
+  an edge touches it, it keeps its key.
+- `version` names a field whose value orders a root's records: numbers by
+  value, dates and timezone-aware datetimes by time, strings by text. A record
+  older than the stored part is skipped, and so is one that writes what the
+  part already holds. Within a batch the later record wins, unless it is older.
+  A record without its version is a document failure, and so is a version of
+  another kind than the stored one.
+- A part's zones are those of the record that wrote it, replaced with it like its
+  other fields, and a root's zones are the union of its parts' zones.
+  A vertex that holds no part (a reference, or a root whose last part went)
+  takes the union of the zones of the edges touching it, recomputed whenever
+  one of them is written or removed. A record never stamps a vertex it names
+  by key.
+- A run writes to graph tables. `upsert` replaces parts batch by batch. `sync`
+  stages every part, keeps the latest of each root per resource, and applies
+  them; a stopped sync resumes. `bulk` writes the latest parts into a new
+  version, so it needs a store that holds no graph, or `rebuild`. The three
+  reach the same version from the same records, except that a removed part
+  keeps no version: a record older than the tombstone that removed it is
+  written again by a later run.
+- A root type marked `writer: container` is written by
+  `write_container(schema, container, store, defines=<type>)`: each root of the
+  type in the container replaces the container writer's part (every property
+  of the type but its identity and reserved ones, the members its via edges
+  reach, the edges at the root or a member), and `removed=[{key}]` removes
+  roots' parts. Any other vertex is named by its key only.
+  A member carries its key, since only a cast forms it. On a maintained schema
+  the call needs `defines`, and a container holding a derived type is refused.
+- A type or edge marked `derived` is written by reconcile only, through
+  `write_derived(schema, container, store, removed=..., stamp=...)`, which
+  refuses any other type by name. It writes each element whole by its key, names
+  an edge's ends by key, and removes the vertices and `(source, target)` edges
+  `removed` holds; a removed vertex keeps its key while an edge touches it. On a
+  maintained schema `reconcile` writes and deletes its stated edges this way, so
+  they must be marked `derived`.
+- A record's vertices and edges of derived types are staged as **supports**,
+  never as facts: they ride with the record's vertex root whose type name sorts
+  first (or its first edge root), so its next version replaces them and its tombstone
+  removes them. A record with derived output and no root is a document failure.
+  `GraphTablesConnection.supports(type)` reads them, each with its writer, its
+  root, its zones, basis `recorded` and the element.
+- Lookups, `extra_weights`, `dynamic_edges`, attached records and a vertex
+  filter are refused by the run, since a maintained write reads nothing stored
+  and merges nothing. A `merge: union` property, the access zones included, is
+  refused when the manifest loads, and by the aggregate lift.
+- `origins(manifest)` (`graflo.architecture.contract.origins`) reads who writes
+  each type from the declarations: a vertex type is a root (with each writer's
+  property group), a member (with its root and writer), derived or a reference;
+  an edge type is a member edge or an edge root of one writer, or derived.
+  `connector_owned_types` is the roots and members that connector-fed resources
+  define, so a type a connector names only by key is not owned.
+- Two maintained manifests merge into a maintained one, as long as no element
+  gets a writer on each side
+  ([Merging manifests](merging_manifests.md#merging-maintained-manifests)).
+- A run reads a finite input: a Kafka topic is read to the offsets present when
+  the run starts ([Kafka connector](../connectors/kafka_connector.md)).
 
 ## The lift spec
 
@@ -390,8 +485,9 @@ The spec declares that. The `state` and `access` aspects require one;
 | `provenance_for` | provenance | the types that gain `wasDerivedFrom` |
 | `mentions_for` | provenance | the types `SourceRecord` gains `mentions` to |
 | `provenance` | provenance | `false` leaves the aspect out, like not naming it |
-| `access_for` | access | vertex types whose zones merge by `union` rather than `replace`: `{Alias: union}` |
-| `access_edges` | access | edge relations whose zones merge by `union` rather than `replace`: `{aliasOf: union}` |
+| `access_for` | access | vertex types whose zones merge by `union` rather than `replace`: `{Alias: union}`; plain manifests only |
+| `access_edges` | access | edge relations whose zones merge by `union` rather than `replace`: `{aliasOf: union}`; plain manifests only |
+| `aggregate` | aggregate | per resource, `deleted`, `version`, `owner_properties` (edges with the `owner_property` naming their root) and `edge_roots` (a link table's edges) |
 
 ## Which parts a lift added
 
@@ -410,8 +506,8 @@ for edge in members.edges:
 
 A relation counts only with the exact shape the aspect builds: its name, its
 two ends and its grounding IRI. A domain type or relation grounded in a PROV
-term is not an aspect's. `access` and `sync` add reserved properties, not types or
-relations, so they have no members here.
+term is not an aspect's. `access` adds a reserved property, not types or
+relations, so it has no members here.
 
 ## When a lift refuses
 
@@ -427,12 +523,17 @@ when:
 - a `stateful` or `observed` type has no key to point back to, or a `stateful`
   property is part of the key;
 - a type relies on the identity fallback and the spec gives it no `identity`;
-- `access_for` or `access_edges` names a type or relation the manifest lacks.
+- `access_for` or `access_edges` names a type or relation the manifest lacks;
+- for `aggregate`: the spec names a resource the manifest lacks, two resources write one property or edge, a `hash` or `blank`
+  type is joined to no root, or the lifted manifest does not load (an edge
+  whose relation a step reads from the data, for one).
 
 ## See also
 
 - [Track state and measurements (example 23)](../../examples/lift-aspects/index.md):
   a manifest lifted with both aspects, before and after.
+- [Records that change, disappear and arrive late (example 24)](../../examples/maintained-graph/index.md):
+  a manifest lifted with the aggregate aspect, then written four times.
 - [Conformance profiles](world_model_profile.md): the checks a lifted manifest
   passes.
 - [Manifest evolution](manifest_evolution.md): applying, recording and undoing

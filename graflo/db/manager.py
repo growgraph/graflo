@@ -45,6 +45,8 @@ from graflo.db.tigergraph.conn import TigerGraphConnection
 from graflo.onto import DBType
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from graflo.architecture.schema.document import Schema
     from graflo.architecture.tables.manifest import RunScope
 
@@ -252,15 +254,17 @@ def write_run(
     *,
     rebuild: bool = False,
     scope: RunScope | None = None,
+    resume_in: Path | None = None,
 ) -> Generator[Any]:
     """Hold a run of writes on *conn_conf*: kept when the block ends, dropped when it raises.
 
     A database writes as it goes, so this does nothing there; a graph-tables
-    store commits the block's writes, from every connection, as one version.
+    store commits the block's writes, from every connection, as one version,
+    collected in *resume_in* when given, so that a stopped run resumes there.
     Yields an open connection to *conn_conf*.
     """
     with ConnectionManager(connection_config=conn_conf) as db:
-        db.begin_run(schema, rebuild=rebuild, scope=scope)
+        db.begin_run(schema, rebuild=rebuild, scope=scope, resume_in=resume_in)
         kept = False
         try:
             yield db

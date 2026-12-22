@@ -4,7 +4,9 @@ The lift is total: every vertex type and every edge of the manifest gains the
 label, since a guarded read refuses a schema with a type that lacks it. Each
 label has a merge mode: ``replace`` (an upsert sets the zones), the default, or
 ``union`` (an upsert keeps every zone stored and written), named per vertex
-type or edge relation.
+type or edge relation. A maintained manifest takes ``replace`` only: a root's
+zones are the union of its writers' parts, and a vertex with no part takes its
+edges' zones.
 """
 
 from __future__ import annotations
@@ -69,8 +71,8 @@ def plan_access(
 
     Raises:
         LiftError: no schema, a type or relation the manifest does not have,
-            ``union`` on a type that is not identity-only, or a field that
-            contradicts the aspect's.
+            ``union`` on a type that is not identity-only or on a maintained
+            manifest, or a field that contradicts the aspect's.
     """
     vertices = vertices or {}
     edges = edges or {}
@@ -85,6 +87,14 @@ def plan_access(
     if unknown:
         raise LiftError(
             f"the lift names types or relations the manifest lacks: {unknown}"
+        )
+    named_union = sorted(
+        name for name, merge in [*vertices.items(), *edges.items()] if merge == "union"
+    )
+    if manifest.maintained and named_union:
+        raise LiftError(
+            f"zones of {named_union} merge by union; a maintained manifest takes "
+            "replace only, since a root's zones are the union of its writers' parts"
         )
 
     def merge_of(

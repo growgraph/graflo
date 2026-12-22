@@ -188,27 +188,26 @@ manifest.bindings = Bindings(
 Loading the file checks each block: an edge that names an undeclared vertex
 type, two edges with the same source, target and relation, or two resources
 with the same name are rejected. `finish_init()` then connects the resources to
-the schema. It refuses steps that break the schema only when you call it as
-`finish_init(strict_references=True)`, which ingestion does by default
-(`IngestionParams.strict_references`). Left unset, it accepts them with a
-`FutureWarning` naming each one; graflo 2.0 refuses them. Pass `False` to accept
-them without the warning. Under strict references a step may write only what
-the schema declares:
+the schema, and refuses steps that break it, as ingestion does
+(`IngestionParams.strict_references`). Pass `strict_references=False` to load a
+manifest loosely, for example while a source is still being explored. Under
+strict references a step may write only what the schema declares:
 
 - every vertex type it names;
-- every edge it writes: the declared edge, or, for a relation read from the
-  data, a declared edge between the same endpoints with no `relation`;
+- every edge it writes with a fixed relation;
+- every relation it names for the data to pick (`relation_map` values, and a
+  fixed fallback `relation`): some declared edge between the classes its
+  endpoints can be carries it, or has no `relation`;
 - every property a `from` mapping writes to;
-- every relation a `relation_map` names (and a fixed fallback `relation`) on a
-  step whose endpoints come from roles: some declared edge between the classes
-  those roles can hold carries it, or has no `relation`.
+- every transform a `call.use` names.
 
-A step that breaks one of these is refused when the manifest loads. An edge
-found in the data that no edge declares is skipped, with a warning.
+A step that breaks one of these is refused when the manifest loads. A relation
+or endpoint pair only the data names is not written unless the schema declares
+it, with a warning.
 
 `finish_init` is `normalize()`, then `validate()`, then the runtime build. To
 check a manifest without building anything, call
-`manifest.validate(strict_references=True)`: it refuses what `finish_init`
+`manifest.validate()`: it refuses what `finish_init`
 refuses and leaves the manifest as it was.
 
 Validation cannot tell you that an edge points the wrong way, or that two types
@@ -227,7 +226,7 @@ from graflo.connections import ArangoConfig
 from graflo.hq.caster import IngestionParams
 
 manifest = GraphManifest.from_yaml("manifest.yaml")
-manifest.finish_init(strict_references=True)
+manifest.finish_init()
 
 conn_conf = ArangoConfig.from_env()
 

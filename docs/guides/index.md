@@ -20,6 +20,7 @@ assume you have a manifest or a graph to work with.
 | Read REST API addresses and credentials from environment variables | [API env wiring](api_env_wiring.md) | [API sources from environment variables (12)](../examples/api-env-config/index.md) |
 | Move a graph from one database to another | [Graph DB migration](graph_db_migration.md) | [A graph as versioned tables, without a database (14)](../examples/graph-tables/index.md) |
 | Save a graph to files and load it back | [Graph export and replay](graph_export_and_replay.md) | [A graph as versioned tables, without a database (14)](../examples/graph-tables/index.md) |
+| Keep a graph up to date as source records change, are deleted or arrive out of order | [Keeping a graph up to date](maintained_graph.md) | [Records that change, disappear and arrive late (24)](../examples/maintained-graph/index.md) |
 | Keep raw payloads (API records, files, texts) once, with an index of which run wrote each | [Keeping payloads in a lake](lake.md) | — |
 | Load a large graph into an empty database | [Bulk load](bulk_load.md) | [Load a large graph in bulk (13)](../examples/bulk-load/index.md) |
 | See my manifest as a picture: which types connect, what identifies each, which resource writes what | [Drawing a manifest](drawing_a_manifest.md) | [CSV files into a graph (01)](../examples/csv-two-resources/index.md) |

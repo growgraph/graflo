@@ -35,6 +35,9 @@ jobs:
                   echo "::error::Release tag ${GITHUB_REF_NAME} does not match pyproject version ${project_version}"
                   exit 1
                 fi
+        # The release must also be the newest one in CHANGELOG.md and CITATION.cff.
+        -   name: Verify changelog and citation match pyproject version
+            run: uv run --no-project python .github/scripts/sync_citation.py --check
         -   name: Build and publish
             run: |
                 uv build

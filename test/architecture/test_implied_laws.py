@@ -680,12 +680,11 @@ def test_the_pieces_of_a_diffed_op_write_disjoint_slots(scope, data) -> None:
 
 
 @st.composite
-def aspect_kits(draw: Any, name: str, owns: str | None = None) -> GraphManifest:
+def aspect_kits(draw: Any, name: str) -> GraphManifest:
     """A small manifest an aspect lifts: a machine, perhaps its line, a resource.
 
     Kits share the type names, so their composition unions by name. Each has a
-    resource of its own; with *owns*, its ``sync`` block owns that type (one
-    owner per type, so two kits that compose own different types).
+    resource of its own.
     """
     machine_fields = draw(st.sets(st.sampled_from(["status", "temp_c"])))
     machine: dict[str, Any] = {
@@ -701,7 +700,7 @@ def aspect_kits(draw: Any, name: str, owns: str | None = None) -> GraphManifest:
     }
     vertices: list[dict[str, Any]] = [machine]
     edges: list[dict[str, Any]] = []
-    if owns == "Line" or draw(st.booleans()):
+    if draw(st.booleans()):
         vertices.append(
             {
                 "name": "Line",
@@ -724,8 +723,6 @@ def aspect_kits(draw: Any, name: str, owns: str | None = None) -> GraphManifest:
             for v in vertices
         ],
     }
-    if owns is not None:
-        resource["sync"] = {"owns": owns}
     manifest = GraphManifest.from_config(
         {
             "schema": {
@@ -774,15 +771,11 @@ def _compose_kits(left: GraphManifest, right: GraphManifest) -> GraphManifest:
     return merge_manifests(left, right, UNION, bump_version=False)
 
 
-ASPECTS_UNDER_LAW = ["state", "access", "sync"]
+ASPECTS_UNDER_LAW = ["state", "access", "aggregate"]
 
-#: The type each of two kits' resources owns: the sync aspect needs an owner,
-#: and a composed manifest refuses two owners of one type.
-OWNERS: dict[str, tuple[str | None, str | None]] = {
-    "state": (None, None),
-    "access": (None, None),
-    "sync": ("Machine", "Line"),
-}
+#: Both kits write Machine, which a maintained manifest gives one writer, so
+#: the aggregate aspect's composition refuses on either path.
+COMPOSING_ASPECTS = [a for a in ASPECTS_UNDER_LAW if a != "aggregate"]
 
 
 @pytest.mark.parametrize("aspect", ASPECTS_UNDER_LAW)
@@ -790,7 +783,7 @@ OWNERS: dict[str, tuple[str | None, str | None]] = {
 @given(data=st.data(), observed=st.booleans())
 def test_lifting_an_aspect_twice_is_lifting_it_once(aspect, data, observed) -> None:
     lift = _lifter(aspect, observed)
-    once = lift(data.draw(aspect_kits("slack", OWNERS[aspect][0])))
+    once = lift(data.draw(aspect_kits("slack")))
 
     assert manifest_hash(lift(once)) == manifest_hash(once)
     assert _vocabulary(lift(once).require_schema()) == _vocabulary(
@@ -798,15 +791,14 @@ def test_lifting_an_aspect_twice_is_lifting_it_once(aspect, data, observed) -> N
     )
 
 
-@pytest.mark.parametrize("aspect", ASPECTS_UNDER_LAW)
+@pytest.mark.parametrize("aspect", COMPOSING_ASPECTS)
 @LAWS
 @given(data=st.data(), observed=st.booleans())
 def test_composing_then_lifting_an_aspect_is_lifting_then_composing(
     aspect, data, observed
 ) -> None:
-    left_owns, right_owns = OWNERS[aspect]
-    left = data.draw(aspect_kits("slack", left_owns))
-    right = data.draw(aspect_kits("jira", right_owns))
+    left = data.draw(aspect_kits("slack"))
+    right = data.draw(aspect_kits("jira"))
     lift = _lifter(aspect, observed)
     composed_first = lift(_compose_kits(left, right))
     lifted_first = _compose_kits(lift(left), lift(right))

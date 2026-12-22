@@ -164,7 +164,8 @@ def test_resource_finish_init_does_not_mutate_shared_schema_edge_config() -> Non
     )
 
     assert len(schema.core_schema.edge_config.edges) == 0
-    ingestion_model.finish_init(schema.core_schema)
+    # The edge is deliberately undeclared: registration is what is under test.
+    ingestion_model.finish_init(schema.core_schema, strict_references=False)
 
     # Shared logical schema stays untouched.
     assert len(schema.core_schema.edge_config.edges) == 0
