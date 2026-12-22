@@ -416,8 +416,8 @@ On a maintained manifest:
   part already holds. Within a batch the later record wins, unless it is older.
   A record without its version is a document failure, and so is a version of
   another kind than the stored one.
-- A root's zones are the union of the zones its parts were written with. One
-  resource's records of one root under different zones in one run are refused.
+- A part's zones are those of the record that wrote it, replaced with it like its
+  other fields, and a root's zones are the union of its parts' zones.
   A vertex that holds no part (a reference, or a root whose last part went)
   takes the union of the zones of the edges touching it, recomputed whenever
   one of them is written or removed. A record never stamps a vertex it names

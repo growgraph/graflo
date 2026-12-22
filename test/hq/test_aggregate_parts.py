@@ -45,7 +45,7 @@ from graflo.hq.derived_write import write_derived
 from graflo.hq.graph_engine import GraphEngine
 from graflo.hq.ingestion_parameters import IngestionParams
 from graflo.hq.tables.aggregates import read_supports
-from graflo.hq.tables.parts import DerivedWriteError, MixedZonesError
+from graflo.hq.tables.parts import DerivedWriteError
 from graflo.hq.tables.read import iter_version, parquet_source, sql_ident
 from graflo.hq.tables.store import TablesStore
 from graflo.util.typed_values import typed_key
@@ -564,27 +564,50 @@ class TestTwoWriters:
 
     @pytest.mark.parametrize("mode", ["upsert", "bulk", "sync"])
     @pytest.mark.parametrize(
-        "records",
+        ("records", "expected"),
         [
-            [{"id": "w1", "cited_by": 1}, {"id": "w1", "cited_by": 2, "zones": ["x"]}],
-            [
-                {"id": "w1", "cited_by": 1},
-                {"id": "w1", "cited_by": 2, "zones": ["x"]},
-                {"id": "w1", "gone": True},
-            ],
+            (
+                [
+                    {"id": "w1", "cited_by": 1},
+                    {"id": "w1", "cited_by": 2, "zones": ["x"]},
+                ],
+                (2, ["x"]),
+            ),
+            (
+                [
+                    {"id": "w1", "cited_by": 1, "zones": ["x"]},
+                    {"id": "w1", "cited_by": 2},
+                ],
+                (2, ["us"]),
+            ),
+            (
+                [
+                    {"id": "w1", "cited_by": 1},
+                    {"id": "w1", "cited_by": 2, "zones": ["x"]},
+                    {"id": "w1", "cited_by": 3, "zones": ["y"]},
+                ],
+                (3, ["y"]),
+            ),
         ],
-        ids=["adjacent", "before-a-tombstone"],
+        ids=["moved", "moved-back", "across-batches"],
     )
-    def test_one_writer_s_records_of_a_root_under_two_zones_are_refused(
-        self, tmp_path: Path, mode: Literal["upsert", "bulk", "sync"], records: Any
+    def test_a_root_s_zones_follow_its_writer_s_latest_record(
+        self,
+        tmp_path: Path,
+        mode: Literal["upsert", "bulk", "sync"],
+        records: Any,
+        expected: tuple[int, list[str]],
     ) -> None:
         store = _Store(tmp_path)
 
-        with pytest.raises(MixedZonesError, match="different zones"):
-            store.write(mode, metrics=records)
+        store.write(mode, metrics=records)
+
+        work = store.work("w1")
+        assert (work["cited_by"], work["access_zones"]) == expected
+        assert [p.zones for p in store.parts("Work").values()] == [tuple(expected[1])]
 
     @pytest.mark.parametrize("mode", ["upsert", "bulk", "sync"])
-    def test_a_tombstone_between_two_zones_resets_the_check(
+    def test_a_root_written_again_after_its_tombstone_takes_the_new_zones(
         self, tmp_path: Path, mode: Literal["upsert", "bulk", "sync"]
     ) -> None:
         store = _Store(tmp_path)

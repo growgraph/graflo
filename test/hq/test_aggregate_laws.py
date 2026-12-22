@@ -86,7 +86,11 @@ _works = _event(
 _metrics = _event(
     "metrics",
     st.one_of(
-        st.fixed_dictionaries({"id": _work_id, "cited_by": st.integers(0, 3)}),
+        st.fixed_dictionaries(
+            {"id": _work_id, "cited_by": st.integers(0, 3)},
+            # a record that moved: its zones replace the writer's default
+            optional={"zones": st.sampled_from([["x"], ["y"]])},
+        ),
         st.fixed_dictionaries({"id": _work_id, "gone": st.just(True)}),
     ),
 )
@@ -248,14 +252,14 @@ def _work(wid: str, version: int, *topics: str) -> tuple[str, dict[str, Any]]:
 @given(events=streams, cut=st.integers(0, 10))
 # A batch holds two records: the third replaces w1's part, and its supports.
 @example(events=[_work("w1", 1, "t1"), _work("w2", 1), _work("w1", 2, "t2")], cut=0)
-# A tombstone between one writer's records of a root under two zones resets the check.
+# One writer's records of a root under two zones: the latest record's zones hold.
 @example(
     events=[
         ("metrics", {"id": "w1", "cited_by": 1}),
-        ("metrics", {"id": "w1", "gone": True}),
         ("metrics", {"id": "w1", "cited_by": 2, "zones": ["x"]}),
+        ("metrics", {"id": "w1", "cited_by": 3, "zones": ["y"]}),
     ],
-    cut=0,
+    cut=1,
 )
 # An edge table left empty holds no untyped endpoint column; its index neither.
 @example(

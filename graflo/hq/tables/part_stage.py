@@ -5,8 +5,8 @@ directory (:func:`stage_parts`). The fold keeps one item per root and writer:
 the item with the highest version among those after the writer's last item
 without one, the later on a tie, or that last item itself; with no versions,
 the latest. A winning tombstone writes nothing. Two versions of different kinds
-of one root are refused, and so are one writer's records of one root under two
-zones with no tombstone of the root between them.
+of one root are refused. The winner's zones are the part's, as its other fields
+are.
 
 A bulk run, into an empty version, expands the winners into the version
 (:func:`expand_parts`): cut-off members are never staged, and a root's zones are
@@ -32,7 +32,6 @@ from graflo.architecture.tables.layout import edge_table_name
 from graflo.hq.bulk.encode import decode, dumps, encode, write_rows
 from graflo.hq.bulk.stage import batch_name
 from graflo.hq.tables.parts import (
-    MixedZonesError,
     PartsReport,
     part_hash,
     part_supports,
@@ -235,7 +234,6 @@ def fold_parts(con: Any, staging_dir: Path) -> bool:
 
     Raises:
         VersionError: Two versions of one root are of different kinds.
-        MixedZonesError: One writer's records of one root carry different zones.
     """
     directory = Path(staging_dir) / PARTS_STAGE
     if not any(directory.glob("*.jsonl.zst")):
@@ -254,25 +252,6 @@ def fold_parts(con: Any, staging_dir: Path) -> bool:
     if kinds is not None:
         raise VersionError(
             f"{kinds[0]} {kinds[1]}: versions of different kinds {sorted(kinds[2])}"
-        )
-    # A tombstone resets the check: zones are compared between two tombstones.
-    mixed = con.execute(
-        """WITH s AS (
-            SELECT tbl, key, writer, zones, tombstone,
-                count(*) FILTER (WHERE tombstone) OVER (
-                    PARTITION BY tbl, key, writer ORDER BY seq
-                    ROWS UNBOUNDED PRECEDING
-                ) AS segment
-            FROM staged_parts
-        )
-        SELECT tbl, key, writer FROM s WHERE NOT tombstone
-        GROUP BY tbl, key, writer, segment HAVING count(DISTINCT zones) > 1
-        LIMIT 1"""
-    ).fetchone()
-    if mixed is not None:
-        raise MixedZonesError(
-            f"{mixed[2]!r} writes {mixed[0]} {mixed[1]} under different zones in one "
-            "run; one writer's records of one root carry one stamp"
         )
     con.execute(
         """CREATE OR REPLACE TABLE winners AS

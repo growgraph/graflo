@@ -417,15 +417,6 @@ class VersionWriter:
         """The ``_key`` an edge of *edge_id* staged from *row* takes."""
         return self.stager.edge_key(self._edge(edge_id), row)
 
-    def staged_part(self, root: str, key: str, writer: str) -> Part | None:
-        """The part of *root* at ``(key, writer)`` the run staged last; ``None`` if none or deleted."""
-        with self._lock:
-            self._check_open()
-            for address, part in self.aggregates.at(root, [key]):
-                if address == (key, writer):
-                    return part
-            return None
-
     def stage_parts(self, root: str, parts: Iterable[Part]) -> None:
         """Stage *parts* of the root type *root*, each replacing the part it addresses."""
         with self._lock:

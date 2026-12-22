@@ -16,11 +16,10 @@ of a root goes once none of the writer's edge roots touches it.
 Within a batch the later record of a root wins, or the higher version where
 the resource names one. A write older than the stored part is skipped, and so
 is one whose hash equals the stored part's (only a newer version is recorded).
-The root's zones are the union of its writers' zones. One writer's records of
-one root under different zones in one run are refused. A vertex that holds no
-part takes the union of the zones of the edges touching it, recomputed after
-each batch for the ends of the edges it wrote or deleted; a reference is never
-stamped.
+A part's zones are its record's, replaced with it, and the root's zones are
+the union of its writers' zones. A vertex that holds no part takes the union of
+the zones of the edges touching it, recomputed after each batch for the ends of
+the edges it wrote or deleted; a reference is never stamped.
 
 The elements of derived types a record cast ride with its part as supports, in
 a support table per derived type: written with the part, deleted when the part
@@ -63,10 +62,6 @@ if TYPE_CHECKING:
     from graflo.hq.tables.writer import VersionWriter
 
 logger = logging.getLogger(__name__)
-
-
-class MixedZonesError(ValueError):
-    """One writer's records of one root carry different zones in one run."""
 
 
 class PartsReport(BaseModel):
@@ -266,14 +261,13 @@ def apply_parts(
         tombstones: The batch's tombstones.
 
     Raises:
-        MixedZonesError: One root's records carry different zones in the run.
         VersionError: Two versions of one root are of different kinds.
     """
     groups = {root.type: tuple(root.properties) for root in aggregate.vertex_roots}
     report = PartsReport()
     with run.group():
         items = _items(run, writes, tombstones)
-        winners = _latest(items, report, writer)
+        winners = _latest(items, report)
         by_table: dict[str, list[_Item]] = {}
         for item in winners:
             by_table.setdefault(item.table, []).append(item)
@@ -398,30 +392,20 @@ def _root_key(run: VersionWriter, root: str | EdgeId, doc: Any) -> str | None:
         return None
 
 
-def _latest(items: list[_Item], report: PartsReport, writer: str) -> list[_Item]:
-    """The item of each root that wins in the batch: the later, unless it is older.
-
-    Raises:
-        MixedZonesError: Two writes of one root carry different zones.
-    """
+def _latest(items: list[_Item], report: PartsReport) -> list[_Item]:
+    """The item of each root that wins in the batch: the later, unless it is older."""
     winners: dict[tuple[str, str], _Item] = {}
     for item in items:
         address = (item.table, item.key)
         held = winners.get(address)
-        if held is not None:
-            if (
-                held.part is not None
-                and item.part is not None
-                and part_zones(held.part) != part_zones(item.part)
-            ):
-                raise _mixed(writer, item.table, item.key)
-            if (
-                item.version is not None
-                and held.version is not None
-                and version_older(item.version, held.version, what=_what(item))
-            ):
-                report.count("older", item.table)
-                continue
+        if (
+            held is not None
+            and item.version is not None
+            and held.version is not None
+            and version_older(item.version, held.version, what=_what(item))
+        ):
+            report.count("older", item.table)
+            continue
         winners[address] = item
     return list(winners.values())
 
@@ -471,9 +455,6 @@ def _apply(
     part = item.part
     assert part is not None
     zones = part_zones(part)
-    earlier = run.staged_part(item.table, item.key, writer)
-    if earlier is not None and earlier.zones != zones:
-        raise _mixed(writer, item.table, item.key)
     digest = part_hash(part)
     if held is not None and held.hash == digest:
         if held.version != item.version:
@@ -985,16 +966,8 @@ def _what(item: _Item) -> str:
     return f"{item.table} {item.key}"
 
 
-def _mixed(writer: str, table: str, key: str) -> MixedZonesError:
-    return MixedZonesError(
-        f"{writer!r} writes {table} {key} under different zones in one run; one "
-        "writer's records of one root carry one stamp"
-    )
-
-
 __all__ = [
     "DerivedWriteError",
-    "MixedZonesError",
     "PartsReport",
     "apply_derived",
     "apply_parts",
