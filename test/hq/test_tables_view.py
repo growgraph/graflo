@@ -7,10 +7,13 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from graflo.architecture.graph_types import GraphContainer
+from graflo.architecture.tables.layout import edge_table_name
+from graflo.hq.tables.ops import verify_store
 from graflo.hq.tables.store import TablesStore
 from graflo.hq.tables.view import VersionView
 from graflo.hq.tables.writer import VersionWriter
@@ -111,6 +114,31 @@ def _graph(view: VersionView) -> dict[str, list[str]]:
     return {k: v for k, v in out.items() if v}
 
 
+ADDRESSES = (
+    [typed_key([p]) for p in ("p1", "p2", "p3", "p4")],
+    [typed_key([c]) for c in ("c1", "c2", "c3")],
+)
+
+
+def _ends_found(view: Any) -> list[list[str]]:
+    """Per end, the address of each edge's end, found by address."""
+    if EDGE not in view.edge_ids():
+        return [[], []]
+    return [
+        sorted(a for _, a, _ in view.edge_ends(EDGE, end, ADDRESSES[end]))
+        for end in (0, 1)
+    ]
+
+
+def _ends_scanned(view: Any) -> list[list[str]]:
+    """As :func:`_ends_found`, from a scan of every edge."""
+    rows = list(view.edge_records(EDGE))
+    return [
+        sorted(typed_key([s["pid"]]) for s, _, _ in rows),
+        sorted(typed_key([t["cid"]]) for _, t, _ in rows),
+    ]
+
+
 @given(ops=_ops)
 @example(ops=[("drop edges", [("p1", "c1", {"role": "home"})])])
 @example(ops=[("drop pairs", [("p1", "c2")])])
@@ -132,6 +160,7 @@ def test_after_every_write_a_runs_view_is_the_version_it_would_commit(
         for step, op in enumerate(ops):
             _apply(writer, op)
             seen = _graph(writer.view())
+            assert _ends_found(writer.view()) == _ends_scanned(writer.view())
 
             copy = base / f"copy-{step}"
             shutil.copytree(pristine, copy)
@@ -141,9 +170,12 @@ def test_after_every_write_a_runs_view_is_the_version_it_would_commit(
             for earlier in ops[: step + 1]:
                 _apply(replay, earlier)
             committed = replay.commit()
-            expected = _graph(VersionView(TablesStore(copy), committed.id, None))
+            version = VersionView(TablesStore(copy), committed.id, None)
+            expected = _graph(version)
 
             assert seen == expected, (step, op)
+            assert committed.edges[edge_table_name(EDGE)].by_target
+            assert _ends_found(version) == _ends_scanned(version), (step, op)
     finally:
         writer.abort()
 
@@ -167,6 +199,33 @@ def test_a_read_after_a_write_folds_only_the_touched_parent_rows(
         assert sorted(person) == ["p1", "p2", "p3"]
     finally:
         writer.abort()
+
+
+def test_a_run_stopped_before_an_index_was_written_writes_it_on_resume(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from graflo.hq.tables import emit
+
+    store = TablesStore(tmp_path / "store")
+    staging = tmp_path / "staging"
+    first = VersionWriter(store, SCHEMA, staging_dir=staging, resumable=True)
+    first.stage(PARENT)
+    with monkeypatch.context() as patch:
+        patch.setattr(emit, "write_edge_index", _stopped)
+        with pytest.raises(RuntimeError, match="stopped"):
+            first.commit()
+
+    committed = VersionWriter(store, SCHEMA, staging_dir=staging, resumable=True)
+    version = committed.commit()
+
+    assert version.edges[edge_table_name(EDGE)].by_target
+    assert verify_store(store, digests=True) == []
+    view = VersionView(store, version.id, None)
+    assert _ends_found(view) == _ends_scanned(view)
+
+
+def _stopped(*_: Any) -> None:
+    raise RuntimeError("stopped")
 
 
 def test_vertices_and_edges_are_read_by_address(tmp_path: Path) -> None:

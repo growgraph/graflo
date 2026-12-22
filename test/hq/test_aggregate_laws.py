@@ -248,6 +248,24 @@ def _work(wid: str, version: int, *topics: str) -> tuple[str, dict[str, Any]]:
 @given(events=streams, cut=st.integers(0, 10))
 # A batch holds two records: the third replaces w1's part, and its supports.
 @example(events=[_work("w1", 1, "t1"), _work("w2", 1), _work("w1", 2, "t2")], cut=0)
+# A tombstone between one writer's records of a root under two zones resets the check.
+@example(
+    events=[
+        ("metrics", {"id": "w1", "cited_by": 1}),
+        ("metrics", {"id": "w1", "gone": True}),
+        ("metrics", {"id": "w1", "cited_by": 2, "zones": ["x"]}),
+    ],
+    cut=0,
+)
+# An edge table left empty holds no untyped endpoint column; its index neither.
+@example(
+    events=[
+        ("citations", {"citing": "w1", "cited": "w2", "retracted": True}),
+        ("citations", {"citing": "w1", "cited": "w2", "context": "x"}),
+        ("citations", {"citing": "w1", "cited": "w2", "retracted": True}),
+    ],
+    cut=0,
+)
 def test_upsert_bulk_and_sync_of_a_stream_reach_one_version(
     tmp_path_factory: Any, events: list[tuple[str, Any]], cut: int
 ) -> None:

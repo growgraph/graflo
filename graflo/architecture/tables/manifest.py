@@ -214,6 +214,22 @@ class EdgeTable(TableEntry):
         description="The columns that identify an edge: both endpoints' keys, "
         "then the edge's own identity properties, which key parallel edges.",
     )
+    by_target: list[TableFile] = PydanticField(
+        default_factory=list,
+        description="The table's rows by target: ``_key``, ``target_key`` and the "
+        "edge's ``access_zones``, if it declares them, sorted by ``target_key``. "
+        "Read only to find edges by their target; empty for a table written "
+        "before the index.",
+    )
+
+    @model_validator(mode="after")
+    def _index_rows(self) -> Self:
+        if self.by_target and sum(f.rows for f in self.by_target) != self.rows:
+            raise ValueError(
+                f"edge table rows {self.rows} differ from its index's rows "
+                f"{sum(f.rows for f in self.by_target)}"
+            )
+        return self
 
     @model_validator(mode="after")
     def _endpoints_in_key(self) -> Self:
@@ -343,7 +359,8 @@ class SnapshotManifest(StoredModel):
             *self.aggregates.values(),
             *self.supports.values(),
         ]
-        return [file for table in tables for file in table.files]
+        indexes = [file for table in self.edges.values() for file in table.by_target]
+        return [file for table in tables for file in table.files] + indexes
 
 
 class TargetIdentity(StoredModel):

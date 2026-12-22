@@ -344,7 +344,7 @@ def _loose() -> GraphManifest:
 
 
 def test_an_unset_strict_references_warns_for_a_loose_reference() -> None:
-    with pytest.warns(FutureWarning, match=r"graflo 2\.0 refuses it"):
+    with pytest.warns(FutureWarning, match=r"graflo 3\.0 refuses it"):
         _loose().finish_init()
 
 

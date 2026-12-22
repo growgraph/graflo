@@ -21,7 +21,7 @@ def check_reference(strict: bool | None, refusal: Callable[[], None]) -> None:
     """Run *refusal*, a check that raises ``ValueError`` on a loose reference.
 
     ``True`` lets the refusal raise and ``False`` skips the check. ``None``, the
-    default while the 1.x default is loose, accepts the reference with a
+    default while the 2.x default is loose, accepts the reference with a
     ``FutureWarning`` naming it.
     """
     if strict is False:
@@ -33,7 +33,7 @@ def check_reference(strict: bool | None, refusal: Callable[[], None]) -> None:
         refusal()
     except ValueError as exc:
         warnings.warn(
-            f"{exc} Accepted because strict_references is unset; graflo 2.0 "
+            f"{exc} Accepted because strict_references is unset; graflo 3.0 "
             "refuses it. Pass strict_references=True to refuse it now, or False "
             "to accept it.",
             FutureWarning,

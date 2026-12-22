@@ -121,23 +121,6 @@ class SetTypeMarksOp(ConfigBaseModel):
         return self
 
 
-class SetVertexMemberOfOp(ConfigBaseModel):
-    """Declare, replace or clear the root that natural vertex types of a maintained manifest are members of.
-
-    A ``hash`` or ``blank`` type's mark is read from the ingestion model.
-    """
-
-    op: Literal["set_vertex_member_of"] = "set_vertex_member_of"
-    member_of: dict[str, MemberOf | None] = PydanticField(
-        ...,
-        description=(
-            "Per-vertex member mark: ``{vertex_name: MemberOf}``. ``null`` "
-            "clears it, which makes the op invertible."
-        ),
-        min_length=1,
-    )
-
-
 class SetResourceAggregatesOp(ConfigBaseModel):
     """Replace the aggregate block of resources of a maintained manifest."""
 
@@ -154,7 +137,6 @@ __all__ = [
     "SetMaintainedOp",
     "SetResourceAggregatesOp",
     "SetTypeMarksOp",
-    "SetVertexMemberOfOp",
     "TypeMarks",
     "VertexMarks",
 ]

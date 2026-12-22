@@ -11,7 +11,8 @@ that cast a derived type stage it as a support instead, which
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from pydantic import Field
@@ -76,38 +77,76 @@ async def write_derived(
         ValueError: The target is not graph tables, or the stamp does not set
             a reserved property a written type needs.
     """
+    return await write_derived_groups(
+        schema,
+        [(container, stamp)],
+        conn_conf,
+        removed=removed,
+        recreate_schema=recreate_schema,
+    )
+
+
+async def write_derived_groups(
+    schema: Schema,
+    groups: Sequence[tuple[GraphContainer, Mapping[str, Any] | None]],
+    conn_conf: DBConfig,
+    *,
+    removed: GraphContainer | None = None,
+    recreate_schema: bool = False,
+) -> DerivedWriteReport:
+    """As :func:`write_derived`, for *groups* of ``(container, stamp)``, in one version.
+
+    *removed* is removed first; then each group is written under its stamp.
+    Nothing is committed unless every group is written.
+
+    Raises:
+        DerivedWriteError: As for :func:`write_derived`, for any group.
+        ValueError: As for :func:`write_derived`, for any group.
+    """
     removed = removed if removed is not None else GraphContainer()
-    check_derived(schema, container, removed)
+    for container, _ in groups:
+        check_derived(schema, container, removed)
     if conn_conf.connection_type != DBType.GRAPH_TABLES:
         raise ValueError(
             "derived types are written into graph tables, which keep their "
             f"supports; the target is {conn_conf.connection_type}"
         )
     schema = schema.model_copy(deep=True)
-    to_write = copy_container(container)
-    to_remove = copy_container(removed)
     forms = StoredForms(
         schema.core_schema.vertex_config, schema.core_schema.edge_config
     )
-    forms.store_entities({**to_write.vertices, **to_write.edges})
+    to_remove = copy_container(removed)
     forms.store_entities({**to_remove.vertices, **to_remove.edges})
-    check_stamp(to_write, schema, stamp)
-    apply_stamp(to_write, schema, stamp)
+    to_write: list[GraphContainer] = []
+    for container, stamp in groups:
+        written = copy_container(container)
+        forms.store_entities({**written.vertices, **written.edges})
+        check_stamp(written, schema, stamp)
+        apply_stamp(written, schema, stamp)
+        to_write.append(written)
     defined = await asyncio.to_thread(define_schema, schema, conn_conf, recreate_schema)
 
     def write() -> None:
         with write_run(conn_conf, schema) as db:
-            db.write_derived(to_write, to_remove)
+            if to_remove.vertices or to_remove.edges or not to_write:
+                db.write_derived(GraphContainer(), to_remove)
+            for written in to_write:
+                db.write_derived(written, GraphContainer())
 
     await asyncio.to_thread(write)
+    vertices: Counter[str] = Counter()
+    edges: Counter[str] = Counter()
+    for written in to_write:
+        vertices.update({name: len(docs) for name, docs in written.vertices.items()})
+        edges.update({edge_label(e): len(rows) for e, rows in written.edges.items()})
     return DerivedWriteReport(
         target=str(conn_conf.connection_type),
         schema_defined=defined,
-        vertices={name: len(docs) for name, docs in to_write.vertices.items()},
-        edges={edge_label(e): len(rows) for e, rows in to_write.edges.items()},
+        vertices=dict(vertices),
+        edges=dict(edges),
         removed_vertices={name: len(docs) for name, docs in to_remove.vertices.items()},
         removed_edges={edge_label(e): len(rows) for e, rows in to_remove.edges.items()},
     )
 
 
-__all__ = ["DerivedWriteReport", "write_derived"]
+__all__ = ["DerivedWriteReport", "write_derived", "write_derived_groups"]

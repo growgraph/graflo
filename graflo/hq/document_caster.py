@@ -463,21 +463,23 @@ class DocumentCaster:
         process, the batch comes back as a graph for the caller to stage.
         """
         runtime = self.ingestion_model.fetch_resource(resource_name)
-        resolved_name = runtime.name
         vertex_filter = resolve_effective_vertex_names(
             runtime.collect_vertex_names(),
             allowed_vertex_names=allowed_vertex_names,
         )
 
         docs = [_coerce_doc(doc) for doc in data]
-        split = await self._split_tombstones(runtime, docs, params=params)
+        # Off the event loop: the probe runs each record's top-level transforms.
+        split = await asyncio.to_thread(
+            self._split_tombstones, runtime, docs, params=params
+        )
         if split is not None:
             live, tombstones, failures = split
-            result = await self.cast_batch(
+            result = await self._cast_live(
+                runtime,
                 [docs[i] for i in live],
-                resource_name,
                 params=params,
-                allowed_vertex_names=allowed_vertex_names,
+                vertex_filter=vertex_filter,
                 stager=stager,
                 batch_seq=batch_seq,
             )
@@ -490,6 +492,27 @@ class DocumentCaster:
                     "tombstones": tombstones,
                 }
             )
+        return await self._cast_live(
+            runtime,
+            docs,
+            params=params,
+            vertex_filter=vertex_filter,
+            stager=stager,
+            batch_seq=batch_seq,
+        )
+
+    async def _cast_live(
+        self,
+        runtime: ResourceRuntime,
+        docs: list[dict[str, Any]],
+        *,
+        params: IngestionParams,
+        vertex_filter: set[str] | None,
+        stager: Stager | None,
+        batch_seq: tuple[int, int, int] | None,
+    ) -> CastBatchResult:
+        """Cast *docs*, none of them a tombstone, as :meth:`cast_batch` does."""
+        resolved_name = runtime.name
         mode = self._resolve_cast_mode(params, n_docs=len(docs))
         workers = max(1, params.n_cores)
 
@@ -657,7 +680,7 @@ class DocumentCaster:
             )
         return parts, failures
 
-    async def _split_tombstones(
+    def _split_tombstones(
         self,
         runtime: ResourceRuntime,
         docs: list[dict[str, Any]],

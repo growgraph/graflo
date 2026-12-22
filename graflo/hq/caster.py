@@ -166,14 +166,24 @@ def _head(store: Any) -> str | None:
         head = store.open().latest()
     except FileNotFoundError:
         return None
-    if head is None:
-        return None
-    snapshot = store.snapshot(head)
+    return head if _holds_graph(store, head) else None
+
+
+def _holds_graph(store: Any, version: str | None) -> bool:
+    """Whether *version* of graph-tables *store* holds a row or a part."""
+    if version is None:
+        return False
+    snapshot = store.snapshot(version)
     tables = [*snapshot.vertices.values(), *snapshot.edges.values()]
     books = [*snapshot.aggregates.values(), *snapshot.supports.values()]
-    if any(t.rows for t in [*tables, *books]):
-        return head
-    return None
+    return any(t.rows for t in [*tables, *books])
+
+
+def _not_empty(store: Any, head: str) -> ValueError:
+    return ValueError(
+        f"a maintained bulk run writes an empty store or rebuilds; {store.root} "
+        f"holds a graph (version {head}): write it in sync mode, or give rebuild"
+    )
 
 
 def _is_tables(conn_conf: DBConfig | None) -> bool:
@@ -1308,11 +1318,7 @@ class Caster:
 
         store = TablesStore(cast("GraphTablesConfig", conn_conf).root)
         if self.maintained and not rebuild and (head := _head(store)) is not None:
-            raise ValueError(
-                f"a maintained bulk run writes an empty store or rebuilds; "
-                f"{store.root} holds a graph (version {head}): write it in sync "
-                "mode, or give rebuild"
-            )
+            raise _not_empty(store, head)
         in_scope = self._in_scope(allowed_resource_names)
         with VersionWriter(
             store,
@@ -1326,6 +1332,10 @@ class Caster:
             bulk=conn_conf.bulk,
             lease_seconds=cast("GraphTablesConfig", conn_conf).lease_seconds,
         ) as writer:
+            # Again under the lease: a run may have committed since the check.
+            parent = writer.plan.parent
+            if self.maintained and parent is not None and _holds_graph(store, parent):
+                raise _not_empty(store, parent)
             writer.fill(
                 _CastSource(self, registry, ingestion_params, allowed_resource_names)
             )

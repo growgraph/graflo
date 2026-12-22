@@ -34,6 +34,8 @@ from graflo.architecture.contract.ingestion.writes import (
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.schema.vertex import VertexConfig
 
+from ...canonicalize import canonical_payload
+from ...laws.aggregates import held_marks
 from ...ops import (
     ManifestOp,
     ReplaceResourcesOp,
@@ -96,18 +98,24 @@ def plan_aggregate(
     ops: list[ManifestOp] = []
     if narrowed:
         ops.append(ReplaceResourcesOp(resources=list(narrowed.values())))
-    held = {r.name: r.aggregate for r in resources}
+    held = {
+        r.name: canonical_payload(r.aggregate) if r.aggregate is not None else None
+        for r in resources
+    }
+    implied = {name: canonical_payload(b) for name, b in inferred.blocks.items()}
     drift = member_mark_drift(vertex_config, inferred.member_of)
     marks = {v.name: v.member_of for v in vertex_config.vertices}
     marks.update({vertex: want for vertex, (_, want) in drift.items()})
     # One op carries every declaration, so no op in the list leaves a
-    # manifest that is half declared.
-    if not manifest.maintained or drift or held != inferred.blocks:
+    # manifest that is half declared; the derived and writer marks are the
+    # author's and ride along unchanged.
+    if not manifest.maintained or drift or held != implied:
         ops.append(
             SetMaintainedOp(
                 maintained=True,
                 aggregates=dict(inferred.blocks),
                 member_of={v: m for v, m in sorted(marks.items()) if m is not None},
+                marks=held_marks(manifest),
             )
         )
     if ops:

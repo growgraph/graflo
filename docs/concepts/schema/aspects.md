@@ -445,8 +445,8 @@ On a maintained manifest:
   maintained schema `reconcile` writes and deletes its stated edges this way, so
   they must be marked `derived`.
 - A record's vertices and edges of derived types are staged as **supports**,
-  never as facts: they ride with the record's first vertex root in `defines`
-  order (or its edge root), so its next version replaces them and its tombstone
+  never as facts: they ride with the record's vertex root whose type name sorts
+  first (or its first edge root), so its next version replaces them and its tombstone
   removes them. A record with derived output and no root is a document failure.
   `GraphTablesConnection.supports(type)` reads them, each with its writer, its
   root, its zones, basis `recorded` and the element.

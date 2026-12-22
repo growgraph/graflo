@@ -1172,26 +1172,6 @@
       "section": "8.1"
     },
     {
-      "canonical": "{\"member_of\":{\"Location\":{\"type\":\"Work\",\"via\":{\"relation\":\"LOCATED_AT\",\"source\":\"Work\",\"target\":\"Location\"}},\"Note\":null},\"op\":\"set_vertex_member_of\"}",
-      "hash": "4068278518b8640cf90b4d4d0c7ddbf008f47d8227dbb864d42eccbc192558af",
-      "id": "op/set_vertex_member_of",
-      "input": {
-        "member_of": {
-          "Location": {
-            "type": "Work",
-            "via": {
-              "relation": "LOCATED_AT",
-              "source": "Work",
-              "target": "Location"
-            }
-          },
-          "Note": null
-        },
-        "op": "set_vertex_member_of"
-      },
-      "section": "8.1"
-    },
-    {
       "canonical": "{\"op\":\"set_vertex_semantics\",\"semantics\":{\"person\":null}}",
       "hash": "0b9c410238fb631a67189a80b9be121856f8fac4355e91fa49e70df276aca02a",
       "id": "op/set_vertex_semantics",

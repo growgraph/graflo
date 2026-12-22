@@ -138,3 +138,30 @@ class TestUnionRefused:
 
         with pytest.raises(LiftError, match=r"Location\.access_zones"):
             plan_lift(_manifest(config), LiftSpec(), aspects=["aggregate"])
+
+
+def test_a_manifest_written_only_by_a_container_has_origins() -> None:
+    config = every_writer_config()
+    del config["ingestion_model"]
+    core = config["schema"]["core_schema"]
+    core["vertex_config"]["vertices"] = [
+        v
+        for v in core["vertex_config"]["vertices"]
+        if v["name"] in ("SourceRecord", "Assertion")
+    ]
+    core["edge_config"]["edges"] = [
+        e
+        for e in core["edge_config"]["edges"]
+        if (e["source"], e["target"], e["relation"]) == DERIVED_FROM
+    ]
+
+    read = origins(_manifest(config))
+
+    assert read.vertices["SourceRecord"].kind == "root"
+    assert list(read.vertices["SourceRecord"].writers) == ["container"]
+    assert read.vertices["Assertion"] == VertexOrigin(
+        kind="member", writers={"container": []}, root="SourceRecord"
+    )
+    assert [(e.edge_id, e.kind, e.writer) for e in read.edges] == [
+        (DERIVED_FROM, "member_edge", "container")
+    ]

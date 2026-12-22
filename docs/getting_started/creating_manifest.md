@@ -191,7 +191,7 @@ with the same name are rejected. `finish_init()` then connects the resources to
 the schema. It refuses steps that break the schema only when you call it as
 `finish_init(strict_references=True)`, which ingestion does by default
 (`IngestionParams.strict_references`). Left unset, it accepts them with a
-`FutureWarning` naming each one; graflo 2.0 refuses them. Pass `False` to accept
+`FutureWarning` naming each one; graflo 3.0 refuses them. Pass `False` to accept
 them without the warning. Under strict references a step may write only what
 the schema declares:
 

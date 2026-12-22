@@ -129,7 +129,6 @@
     "SetResourceAggregates",
     "SetTypeMarks",
     "SetVertexDescriptions",
-    "SetVertexMemberOf",
     "SetVertexSemantics",
     "SetVertexSubclassOf"
   ],

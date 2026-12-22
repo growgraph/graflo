@@ -13,7 +13,9 @@ and addressed by its ``_key``, the typed key of its identity
 (:func:`~graflo.util.typed_values.typed_key`). An edge is found by an
 endpoint's address through the endpoint's typed key columns (``_src_*``,
 ``_dst_*``): an edge table is sorted by its source's, so a lookup by source
-reads only the row groups that hold it.
+reads only the row groups that hold it, and its index by target
+(``EdgeTable.by_target``: ``_key``, ``_dst_*`` and the edge's zones, sorted by
+``_dst_*``) serves a lookup by target in the same way (:meth:`VersionView.edge_ends`).
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any
 
+from graflo.architecture.evolution.aspects.access.plan import ACCESS_ZONES
 from graflo.architecture.graph_types import EdgeId
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.tables.contract import (
@@ -38,7 +41,7 @@ from graflo.architecture.tables.contract import (
     tables_contract,
 )
 from graflo.architecture.tables.layout import edge_table_name, vertex_table_name
-from graflo.architecture.tables.manifest import TableEntry
+from graflo.architecture.tables.manifest import EdgeTable, TableEntry
 from graflo.architecture.tables.types import duckdb_type
 from graflo.hq.bulk.encode import read_rows
 from graflo.hq.bulk.fold import FoldCounts
@@ -54,6 +57,7 @@ from graflo.hq.tables.read import (
     typed_select,
 )
 from graflo.hq.tables.store import TablesStore
+from graflo.util.typed_values import edge_ends
 
 VIEW_DIR = "view"
 
@@ -255,11 +259,22 @@ class VersionView:
             excluded.append(_not_in("b." + sql_ident(KEY), deleted, "key"))
         return self._table(entry, replaced, excluded)
 
-    def edge_table(self, edge_id: EdgeId) -> _Table | None:
-        """The table of the concrete edge *edge_id*; none when the view holds no rows of it."""
-        entry = (
+    def edge_table(self, edge_id: EdgeId, *, by_target: bool = False) -> _Table | None:
+        """The table of the concrete edge *edge_id*; none when the view holds no rows of it.
+
+        With *by_target*, the version's rows are read from the table's index by
+        target where it has one, with only the index's columns.
+        """
+        entry: TableEntry | None = (
             self.snapshot.edges.get(edge_table_name(edge_id)) if self.snapshot else None
         )
+        if by_target and isinstance(entry, EdgeTable) and entry.by_target:
+            kept = (KEY, *entry.target_key, ACCESS_ZONES)
+            entry = TableEntry(
+                files=entry.by_target,
+                rows=entry.rows,
+                columns={c: t for c, t in entry.columns.items() if c in kept},
+            )
         replaced = self.delta.edges.get(edge_id)
         key = "b." + sql_ident(KEY)
         excluded = []
@@ -379,6 +394,43 @@ class VersionView:
         for row in self._rows(table, conditions, params, limit):
             source, target = endpoints(row)
             yield [source, target, row_fields(row)]
+
+    def edge_ends(
+        self,
+        edge_id: EdgeId,
+        end: int,
+        addresses: Collection[str],
+        *,
+        zones: bool = False,
+    ) -> Iterator[tuple[str, str, list[str] | None]]:
+        """``(edge key, end address, zones)`` of each edge of *edge_id* whose end *end* is at *addresses*.
+
+        *end* is 0 for the source, 1 for the target. Only the key and zone
+        columns are read: a source from the table, sorted by source; a target
+        from the table's index by target. The zones are ``None`` unless *zones*
+        and the edge declares them.
+        """
+        table = self.edge_table(edge_id, by_target=end == 1)
+        if table is None or not addresses:
+            return
+        prefix = SOURCE_PREFIX if end == 0 else TARGET_PREFIX
+        condition, params = _endpoint_condition(table.columns, prefix, end, addresses)
+        zoned = zones and ACCESS_ZONES in table.columns
+        selected = sql_ident(KEY) + (f", {sql_ident(ACCESS_ZONES)}" if zoned else "")
+        sql = f"SELECT {selected} FROM ({table.sql}) t WHERE {condition}"
+        con = self.store.connect()
+        try:
+            cursor = con.execute(sql, params)
+            while batch := cursor.fetchmany(10_000):
+                for row in batch:
+                    key = row[0]
+                    yield (
+                        key,
+                        edge_ends(key)[end],
+                        (list(row[1] or []) if zoned else None),
+                    )
+        finally:
+            con.close()
 
     def _rows(
         self,

@@ -150,3 +150,56 @@ def test_a_store_opens_one_database_and_hands_out_its_own_connections(
     second.close()
     assert store.connect().execute("SELECT 1").fetchone() == (1,)
     assert len(opened) == 1
+
+
+def _staged_files(staging: Path) -> list[Path]:
+    return sorted((staging / "stage").rglob("r*.jsonl.zst"))
+
+
+def test_a_group_stages_one_file_per_table_and_kind(tmp_path: Path) -> None:
+    store = TablesStore(tmp_path / "store").open(create=True)
+    staging = tmp_path / "staging"
+    run = _writer(store, staging)
+    try:
+        with run.group():
+            for pid in range(1, 21):
+                run.stage(GraphContainer(vertices={"Person": [{"pid": pid}]}))
+                run.delete_vertex_keys("City", [run.vertex_key("City", {"cid": pid})])
+            # A read inside the group writes what it holds first.
+            names = {doc["pid"] for doc in run.view().vertex_records("Person")}
+            run.stage(GraphContainer(vertices={"Person": [{"pid": 21}]}))
+
+        assert names == set(range(1, 21))
+        files = _staged_files(staging)
+        assert (
+            len(files) == 3
+        )  # people and city deletes, then the person after the read
+        version = run.commit()
+    finally:
+        run.abort()
+    assert (
+        len(
+            [
+                d
+                for gc in iter_version(store, version.id, 100)
+                for d in gc.vertices.get("Person", [])
+            ]
+        )
+        == 21
+    )
+
+
+def test_a_group_that_raises_stages_nothing(tmp_path: Path) -> None:
+    store = TablesStore(tmp_path / "store").open(create=True)
+    staging = tmp_path / "staging"
+    run = _writer(store, staging)
+    try:
+        with pytest.raises(RuntimeError, match="stopped"), run.group():
+            run.stage(GraphContainer(vertices={"Person": [{"pid": 1}]}))
+            run.view()
+            run.stage(GraphContainer(vertices={"Person": [{"pid": 2}]}))
+            raise RuntimeError("stopped")
+
+        assert _staged_files(staging) == []
+    finally:
+        run.abort()

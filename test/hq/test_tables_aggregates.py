@@ -211,7 +211,7 @@ def test_a_resumed_run_waits_for_its_own_lease_held_by_another_process(
     held = StoreLock(
         run="20261217T000000Z-0000",
         host=socket.gethostname(),
-        pid=os.getpid() + 1,
+        pid=os.getppid(),  # a live process on this host
         started_at=now,
         expires_at=now + timedelta(minutes=5),
     )

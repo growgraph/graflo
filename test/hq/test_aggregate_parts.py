@@ -11,18 +11,23 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import threading
 from pathlib import Path
 from typing import Any, Literal
 
 import pytest
 from suthing import FileHandle
 
-from graflo.architecture.contract.ingestion.aggregate import AggregateChoices
+from graflo.architecture.contract.ingestion.aggregate import (
+    AggregateChoices,
+    ResourceAggregate,
+)
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import apply_evolution
 from graflo.architecture.evolution.aspects import LiftSpec, plan_lift
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.pipeline.runtime.parts import PartError, PartSplit
+from graflo.architecture.pipeline.runtime.tombstone import TombstoneCast
 from graflo.architecture.schema.edge_ref import EdgeRef
 from graflo.architecture.tables.aggregates import (
     AGGREGATE_COLUMNS,
@@ -181,6 +186,7 @@ class _Store:
         rebuild: bool = False,
         staging: str | None = None,
         executor: Literal["auto", "inline", "thread", "process"] = "auto",
+        in_flight: int = 2,
         **rows: list[dict[str, Any]],
     ) -> None:
         registry = DataSourceRegistry()
@@ -208,6 +214,7 @@ class _Store:
                 batch_size=2,
                 cast_executor=executor,
                 n_cores=2 if executor == "process" else 1,
+                max_in_flight_batches=in_flight,
             ),
             data_source_registry=registry,
         )
@@ -480,6 +487,42 @@ class TestTombstones:
         assert ("w1",) not in store.vertices("Work")
         assert store.work("w2") is not None
 
+    def test_an_older_record_after_a_tombstone_in_a_later_run_is_written_again(
+        self, tmp_path: Path
+    ) -> None:
+        """A removed part keeps no version; a fold of one run still skips the record."""
+        records = [_work("w1", 5, "a"), {"id": "w1", "withdrawn": True, "updated": 6}]
+        upserted = _Store(tmp_path, name="upsert")
+        upserted.write(works=records)
+
+        upserted.write(works=[_work("w1", 3, "b")])
+
+        assert upserted.work("w1")["title"] == "w1 v3"
+        bulk = _Store(tmp_path, name="bulk", define=False)
+        bulk.write("bulk", works=[*records, _work("w1", 3, "b")])
+        assert ("w1",) not in bulk.vertices("Work")
+
+    def test_each_record_is_probed_once_off_the_event_loop(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        store = _Store(tmp_path)
+        probe = TombstoneCast.is_tombstone
+        threads: list[str] = []
+
+        def counted(self: TombstoneCast, doc: dict[str, Any]) -> bool:
+            threads.append(threading.current_thread().name)
+            return probe(self, doc)
+
+        monkeypatch.setattr(TombstoneCast, "is_tombstone", counted)
+
+        store.write(
+            works=[_work("w1", 1, "a"), {"id": "w1", "withdrawn": True}],
+            executor="inline",
+        )
+
+        assert len(threads) == 2
+        assert threading.main_thread().name not in threads
+
 
 class TestTwoWriters:
     def test_each_writer_replaces_only_its_own_group(self, tmp_path: Path) -> None:
@@ -519,18 +562,44 @@ class TestTwoWriters:
         parts = store.parts("Work")
         assert [p.zones for p in parts.values()] == [("eu",)]
 
+    @pytest.mark.parametrize("mode", ["upsert", "bulk", "sync"])
+    @pytest.mark.parametrize(
+        "records",
+        [
+            [{"id": "w1", "cited_by": 1}, {"id": "w1", "cited_by": 2, "zones": ["x"]}],
+            [
+                {"id": "w1", "cited_by": 1},
+                {"id": "w1", "cited_by": 2, "zones": ["x"]},
+                {"id": "w1", "gone": True},
+            ],
+        ],
+        ids=["adjacent", "before-a-tombstone"],
+    )
     def test_one_writer_s_records_of_a_root_under_two_zones_are_refused(
-        self, tmp_path: Path
+        self, tmp_path: Path, mode: Literal["upsert", "bulk", "sync"], records: Any
     ) -> None:
         store = _Store(tmp_path)
 
         with pytest.raises(MixedZonesError, match="different zones"):
-            store.write(
-                metrics=[
-                    {"id": "w1", "cited_by": 1},
-                    {"id": "w1", "cited_by": 2, "zones": ["other"]},
-                ]
-            )
+            store.write(mode, metrics=records)
+
+    @pytest.mark.parametrize("mode", ["upsert", "bulk", "sync"])
+    def test_a_tombstone_between_two_zones_resets_the_check(
+        self, tmp_path: Path, mode: Literal["upsert", "bulk", "sync"]
+    ) -> None:
+        store = _Store(tmp_path)
+
+        store.write(
+            mode,
+            metrics=[
+                {"id": "w1", "cited_by": 1},
+                {"id": "w1", "gone": True},
+                {"id": "w1", "cited_by": 2, "zones": ["x"]},
+            ],
+        )
+
+        work = store.work("w1")
+        assert (work["cited_by"], work["access_zones"]) == (2, ["x"])
 
 
 class TestRefusals:
@@ -790,6 +859,17 @@ class TestModes:
 
         assert bulk.state() == self._upserted(tmp_path).state()
 
+    def test_an_upsert_with_batches_in_flight_equals_a_serial_one(
+        self, tmp_path: Path
+    ) -> None:
+        serial = _Store(tmp_path, name="serial")
+        serial.write(in_flight=1, **STREAM)
+        overlapped = _Store(tmp_path, name="overlapped")
+
+        overlapped.write(in_flight=4, executor="thread", **STREAM)
+
+        assert overlapped.state() == serial.state()
+
     def test_sync_from_an_earlier_state_equals_the_upsert(self, tmp_path: Path) -> None:
         synced = _Store(tmp_path, name="sync")
         synced.write(works=STREAM["works"][:3])
@@ -835,6 +915,18 @@ class TestModes:
 
         assert set(store.vertices("Work")) == {("w2",)}
 
+    def test_a_commit_after_the_bulk_check_is_refused_under_the_lease(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        store = _Store(tmp_path)
+        store.write(works=[_work("w1", 1, "a")])
+        # The check before the lease saw an empty store; a run committed since.
+        monkeypatch.setattr("graflo.hq.caster._head", lambda _store: None)
+
+        with pytest.raises(ValueError, match="write it in sync mode, or give rebuild"):
+            store.write("bulk", works=[_work("w2", 1, "b")])
+        assert set(store.vertices("Work")) == {("w1",)}
+
 
 LIBRARY_STREAM: dict[str, Any] = {
     "works": [{"id": "w1", "title": "One", "updated_at": 1, "files": [{"url": "a"}]}],
@@ -866,8 +958,12 @@ class TestModesOnEdgeRoots:
         assert state == self._upserted(tmp_path).state()
         assert [json.loads(d)["aid"] for d in state[0]["Author"]] == ["a1"]
 
-    def test_sync_of_link_rows_equals_their_upsert(self, tmp_path: Path) -> None:
-        synced = _Store(tmp_path, _linked(), name="sync")
+    @pytest.mark.parametrize("chunk_size", [None, 1], ids=["one-chunk", "per-root"])
+    def test_sync_of_link_rows_equals_their_upsert(
+        self, tmp_path: Path, chunk_size: int | None
+    ) -> None:
+        # Per root, a root's release comes in a chunk after its edges' writes.
+        synced = _Store(tmp_path, _linked(), name="sync", chunk_size=chunk_size)
         synced.write(authorship=LIBRARY_STREAM["authorship"][:3])
 
         synced.write("sync", **LIBRARY_STREAM)
@@ -1037,7 +1133,47 @@ class TestZones:
 
         assert self._zones(store, "w1") == ["eu"]
 
-    def test_bulk_labels_references_as_upsert_does(self, tmp_path: Path) -> None:
+    def test_a_write_of_parts_builds_at_most_one_view(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from graflo.db.graph_tables.connection import GraphTablesConnection
+        from graflo.hq.tables.writer import VersionWriter
+
+        store = _every_writer(tmp_path)
+        store.write(
+            authorship=[{"aid": "a1", "name": "Ann", "work_id": "w1"}],
+            citations=[{"citing": "w1", "cited": "w2", "context": "x"}],
+        )
+        counts = {"views": 0, "writes": 0}
+        fold_view, write_parts = (
+            VersionWriter._fold_view,
+            GraphTablesConnection.write_parts,
+        )
+
+        def counted_view(self: Any) -> Any:
+            counts["views"] += 1
+            return fold_view(self)
+
+        def counted_write(self: Any, *args: Any, **kwargs: Any) -> Any:
+            counts["writes"] += 1
+            return write_parts(self, *args, **kwargs)
+
+        monkeypatch.setattr(VersionWriter, "_fold_view", counted_view)
+        monkeypatch.setattr(GraphTablesConnection, "write_parts", counted_write)
+
+        # A release, its root's collection and a reference's zones, in one batch each.
+        store.write(
+            authorship=[{"aid": "a1", "work_id": "w1", "unlinked": True}],
+            citations=[{"citing": "w1", "cited": "w2", "retracted": True}],
+        )
+
+        assert ("a1",) not in store.vertices("Author")
+        assert 0 < counts["views"] <= counts["writes"]
+
+    @pytest.mark.parametrize("chunk_size", [None, 1], ids=["one-chunk", "per-key"])
+    def test_bulk_labels_references_as_upsert_does(
+        self, tmp_path: Path, chunk_size: int | None
+    ) -> None:
         rows: dict[str, Any] = {
             "works": [{"id": "w2", "title": "Two", "updated_at": 1}],
             "citations": [
@@ -1048,7 +1184,7 @@ class TestZones:
         }
         upserted = _every_writer(tmp_path, name="upsert")
         upserted.write(**rows)
-        bulk = _every_writer(tmp_path, name="bulk")
+        bulk = _every_writer(tmp_path, name="bulk", chunk_size=chunk_size)
         bulk.write("bulk", **rows)
 
         assert bulk.state() == upserted.state()
@@ -1140,6 +1276,34 @@ class TestSupports:
 
         assert bulk.state() == upserted.state()
         assert synced.state() == upserted.state()
+
+    @pytest.mark.parametrize("reverse", [False, True])
+    def test_the_part_holding_supports_does_not_depend_on_defines_order(
+        self, reverse: bool
+    ) -> None:
+        manifest = GraphManifest.from_config(every_writer_config())
+        manifest.finish_init()
+        core = manifest.require_schema().core_schema
+        defines = [
+            {"type": "Work", "properties": ["title"]},
+            {"type": "Author", "properties": ["name"]},
+        ]
+        block = ResourceAggregate.model_validate(
+            {"defines": defines[::-1] if reverse else defines}
+        )
+        split = PartSplit(block, core.vertex_config, core.edge_config)
+
+        parts = split.split(
+            {
+                "Work": [{"id": "w1", "title": "T"}],
+                "Author": [{"aid": "a1", "name": "Ann"}],
+                "Topic": [{"name": "t1"}],
+            },
+            None,
+        )
+
+        holders = [p.root for p in parts if p.supports]
+        assert holders == ["Author"]
 
     def test_derived_output_with_no_root_to_hold_it_is_refused(self) -> None:
         manifest = GraphManifest.from_config(every_writer_config())
@@ -1277,6 +1441,22 @@ class TestResume:
         store.write(works=STREAM["works"][:3])
         with monkeypatch.context() as patch:
             _stop_at(patch, GraphTablesConnection, "write_parts", 3)
+            with pytest.raises(_Stop):
+                store.write("sync", staging="sync-stage", **STREAM)
+
+        store.write("sync", staging="sync-stage", **STREAM)
+
+        assert store.state() == TestModes()._upserted(tmp_path).state()
+
+    def test_a_sync_stopped_after_a_chunk_but_before_its_ledger_entry_resumes(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from graflo.hq.bulk.ledger import RunLedger
+
+        store = _Store(tmp_path, name="sync", chunk_size=1)
+        store.write(works=STREAM["works"][:3])
+        with monkeypatch.context() as patch:
+            _stop_at(patch, RunLedger, "committed", 2)
             with pytest.raises(_Stop):
                 store.write("sync", staging="sync-stage", **STREAM)
 

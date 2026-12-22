@@ -6,7 +6,7 @@ the item with the highest version among those after the writer's last item
 without one, the later on a tie, or that last item itself; with no versions,
 the latest. A winning tombstone writes nothing. Two versions of different kinds
 of one root are refused, and so are one writer's records of one root under two
-zones.
+zones with no tombstone of the root between them.
 
 A bulk run, into an empty version, expands the winners into the version
 (:func:`expand_parts`): cut-off members are never staged, and a root's zones are
@@ -255,9 +255,19 @@ def fold_parts(con: Any, staging_dir: Path) -> bool:
         raise VersionError(
             f"{kinds[0]} {kinds[1]}: versions of different kinds {sorted(kinds[2])}"
         )
+    # A tombstone resets the check: zones are compared between two tombstones.
     mixed = con.execute(
-        """SELECT tbl, key, writer FROM staged_parts WHERE NOT tombstone
-        GROUP BY tbl, key, writer HAVING count(DISTINCT zones) > 1 LIMIT 1"""
+        """WITH s AS (
+            SELECT tbl, key, writer, zones, tombstone,
+                count(*) FILTER (WHERE tombstone) OVER (
+                    PARTITION BY tbl, key, writer ORDER BY seq
+                    ROWS UNBOUNDED PRECEDING
+                ) AS segment
+            FROM staged_parts
+        )
+        SELECT tbl, key, writer FROM s WHERE NOT tombstone
+        GROUP BY tbl, key, writer, segment HAVING count(DISTINCT zones) > 1
+        LIMIT 1"""
     ).fetchone()
     if mixed is not None:
         raise MixedZonesError(
@@ -336,7 +346,9 @@ def expand_parts(
     nothing.
     """
     report = PartsReport()
-    with writer.database.session() as con:
+    # The references go to a session of their own: a statement on *con* would
+    # end the winners' read.
+    with writer.database.session() as con, writer.database.session() as named:
         if not fold_parts(con, writer.staging_dir):
             return report
         _release(con, aggregates)
@@ -345,26 +357,44 @@ def expand_parts(
             SELECT tbl, key, list_sort(list_distinct(flatten(list(zones)))) AS label
             FROM winners WHERE NOT tombstone GROUP BY tbl, key"""
         )
+        named.execute("CREATE TABLE refs (vertex VARCHAR, key VARCHAR)")
         cursor = con.execute(
             """SELECT w.tbl, w.key, w.writer, w.version, w.payload, l.label
             FROM winners AS w JOIN labels AS l USING (tbl, key)
             WHERE NOT w.tombstone ORDER BY w.tbl, w.key, w.writer"""
         )
         index = 0
-        named: dict[str, set[str]] = {}
         while rows := cursor.fetchmany(chunk_size):
             _stage_chunk(writer, rows, index, report, named)
             index += 1
-    # Each reference takes its zones from the edges the winners wrote.
-    labels = zone_labels(writer, named)
-    if labels.vertices:
-        replace: dict[str | EdgeId, list[str]] = {
-            name: _union(writer, name) for name in labels.vertices
-        }
-        writer.stager.stage(
-            labels, (0, 0, index, 0), copy_reserved=True, replace=replace
-        )
+        _label_references(writer, named, index, chunk_size)
     return report
+
+
+def _label_references(
+    writer: VersionWriter, con: Any, index: int, chunk_size: int
+) -> None:
+    """Stage the zones of each reference in table ``refs``, from the winners' edges.
+
+    The references are labelled in key order, *chunk_size* at a time, over one
+    view: a label touches no edge.
+    """
+    edges = None
+    cursor = con.execute("SELECT DISTINCT vertex, key FROM refs ORDER BY vertex, key")
+    while rows := cursor.fetchmany(chunk_size):
+        chunk: dict[str, set[str]] = {}
+        for vertex, key in rows:
+            chunk.setdefault(vertex, set()).add(key)
+        edges = edges or writer.view()
+        labels = zone_labels(writer, chunk, edges)
+        if labels.vertices:
+            replace: dict[str | EdgeId, list[str]] = {
+                name: _union(writer, name) for name in labels.vertices
+            }
+            writer.stager.stage(
+                labels, (0, 0, index, 0), copy_reserved=True, replace=replace
+            )
+            index += 1
 
 
 def _stage_chunk(
@@ -372,9 +402,13 @@ def _stage_chunk(
     rows: list[tuple[Any, ...]],
     index: int,
     report: PartsReport,
-    named: dict[str, set[str]],
+    named: Any,
 ) -> None:
-    """Stage one chunk of winners; the keys of their references join *named*."""
+    """Stage one chunk of winners; their references of zoned types go to table ``refs``.
+
+    *named* is a session of the run's database holding table ``refs``.
+    """
+    refs: list[tuple[str, str]] = []
     gc = GraphContainer()
     references = GraphContainer()
     replace: dict[str | EdgeId, list[str]] = {}
@@ -387,9 +421,8 @@ def _stage_chunk(
             supports.setdefault(support_table, []).extend(found)
         for vertex, docs in part.references.items():
             references.vertices.setdefault(vertex, []).extend(docs)
-            named.setdefault(vertex, set()).update(
-                writer.vertex_key(vertex, doc) for doc in docs
-            )
+            if _labelled(writer, vertex):
+                refs.extend((vertex, writer.vertex_key(vertex, doc)) for doc in docs)
         if part.is_edge:
             root = part.root
             assert isinstance(root, tuple)
@@ -442,6 +475,11 @@ def _stage_chunk(
             )
         )
         report.count("written", table)
+    if refs:
+        named.execute(
+            "INSERT INTO refs SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[])",
+            [[v for v, _ in refs], [k for _, k in refs]],
+        )
     # References first: the parts' rows, staged after them, win any field.
     writer.stager.stage(references, (0, 0, index, 0), copy_reserved=True)
     writer.stager.stage(gc, (0, 0, index, 1), copy_reserved=True, replace=replace)
@@ -457,6 +495,17 @@ def _union(writer: VersionWriter, name: str | EdgeId) -> list[str]:
         assert edge is not None
         return writer.stager.edge_run(edge, name).union
     return writer.stager.vertex_run(name).union
+
+
+def _labelled(writer: VersionWriter, vertex: str) -> bool:
+    """Whether a reference of *vertex* takes its zones from its edges."""
+    vc = writer.schema.core_schema.vertex_config
+    return (
+        vertex in vc.vertex_set
+        and not vc[vertex].member_of
+        and not vc[vertex].derived
+        and _has_zones(writer, vertex)
+    )
 
 
 def _has_zones(writer: VersionWriter, root: str) -> bool:

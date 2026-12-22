@@ -17,8 +17,10 @@ import yaml
 from pydantic import BaseModel
 from suthing import yaml_loader
 
+from graflo.architecture.evolution.aspects.access.plan import ACCESS_ZONES
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.tables.aggregates import AGGREGATE_COLUMNS, SUPPORT_COLUMNS
+from graflo.architecture.tables.contract import KEY
 from graflo.architecture.tables.layout import SNAPSHOTS_DIR, TablesLayout
 from graflo.architecture.tables.manifest import (
     AggregateTable,
@@ -261,6 +263,19 @@ def _check_tables(
             {c: duckdb_type(t) for c, t in table.columns.items()},
         )
         for name, table in snapshot.edges.items()
+    ]
+    tables += [
+        (
+            f"{snapshot.id} edge index {name}",
+            TableEntry(files=table.by_target, rows=table.rows, columns={}),
+            {
+                c: duckdb_type(table.columns[c])
+                for c in (KEY, *table.target_key, ACCESS_ZONES)
+                if c in table.columns
+            },
+        )
+        for name, table in snapshot.edges.items()
+        if table.by_target
     ]
     tables += [
         (f"{snapshot.id} aggregate table {name}", table, AGGREGATE_COLUMNS)

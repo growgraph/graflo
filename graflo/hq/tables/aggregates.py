@@ -37,7 +37,7 @@ from graflo.architecture.tables.layout import (
     vertex_stem,
 )
 from graflo.architecture.tables.manifest import AggregateTable, TableFile
-from graflo.hq.bulk.encode import read_rows, write_rows
+from graflo.hq.bulk.encode import RowBuffer, put_rows, read_rows
 from graflo.hq.bulk.stage import batch_name
 from graflo.hq.tables.read import parquet_source, sql_ident, sql_list, sql_literal
 from graflo.hq.tables.store import TablesStore
@@ -98,7 +98,10 @@ class AggregateStaging:
     def __init__(self, staging_dir: Path, book: Book = PARTS) -> None:
         self.book = book
         self.root = Path(staging_dir) / book.stage
-        self._overlay: dict[str, dict[Address, Any]] | None = None
+        # Per table, per first address column (the key), the row at each address.
+        self._overlay: dict[str, dict[str, dict[Address, Any]]] | None = None
+        #: When set, rows are held there instead of written (a run's group).
+        self.buffer: RowBuffer | None = None
 
     def stage(self, root: str, rows: Iterable[Row], seq: Sequence[int]) -> None:
         """Stage *rows* of table *root*, replacing each row the run or the parent holds."""
@@ -117,14 +120,15 @@ class AggregateStaging:
             return
         directory = self._declare(root)
         batch = seq[2]
-        write_rows(
+        put_rows(
             directory / batch_name(seq),
             (_staged_line(self.book, batch, i, a, r) for i, (a, r) in enumerate(rows)),
+            self.buffer,
         )
         if self._overlay is not None:
             held = self._overlay.setdefault(root, {})
             for address, part in rows:
-                held[address] = part
+                held.setdefault(address[0], {})[address] = part
 
     def _declare(self, root: str) -> Path:
         directory = self.root / vertex_stem(root)
@@ -150,6 +154,23 @@ class AggregateStaging:
 
     def overlay(self, root: str) -> dict[Address, Any]:
         """The run's last word on each row of table *root* it staged: the row, or ``None`` if deleted."""
+        return {
+            address: row
+            for by_address in self._held(root).values()
+            for address, row in by_address.items()
+        }
+
+    def at(self, root: str, keys: Iterable[str]) -> Iterator[tuple[Address, Any]]:
+        """As :meth:`overlay`, for the rows of table *root* keyed by *keys* only."""
+        held = self._held(root)
+        for key in keys:
+            yield from held.get(key, {}).items()
+
+    def load(self) -> None:
+        """Read the staged rows into memory, so later writes held in a buffer are seen."""
+        self._held("")
+
+    def _held(self, root: str) -> dict[str, dict[Address, Any]]:
         if self._overlay is None:
             self._overlay = {}
             book = self.book
@@ -157,7 +178,8 @@ class AggregateStaging:
                 held = self._overlay.setdefault(name, {})
                 for path in files:
                     for row in read_rows(path):
-                        held[tuple(row[c] for c in book.address)] = (
+                        address = tuple(row[c] for c in book.address)
+                        held.setdefault(address[0], {})[address] = (
                             None if row["deleted"] else book.row_type.from_row(row)
                         )
         return self._overlay.get(root, {})

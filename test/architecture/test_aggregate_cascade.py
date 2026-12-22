@@ -26,12 +26,13 @@ from graflo.architecture.evolution.ops import (
     ReplaceResourcesOp,
     SetMaintainedOp,
     SetTypeMarksOp,
-    SetVertexMemberOfOp,
     VertexMarks,
 )
 from graflo.architecture.refusal import OpRefusal
 from test.architecture.test_aggregate_lift import (
+    SPEC,
     _block,
+    _config,
     _lifted,
     _lifted_config,
     _manifest,
@@ -100,6 +101,51 @@ def test_moving_a_property_to_another_resource_is_one_replace_resources() -> Non
         ("authorship", "Author"): ["name"],
         ("authorship", "Work"): ["title"],
     }
+
+
+def test_an_edge_root_stays_one_when_its_resource_gains_a_vertex_root() -> None:
+    config = _config()
+    config["schema"]["graph"]["vertex_config"]["vertices"].append(
+        {"name": "Reviewer", "properties": ["rid", "name"], "identity": ["rid"]}
+    )
+    reviewed = {"source": "Reviewer", "target": "Work", "relation": "REVIEWED"}
+    config["schema"]["graph"]["edge_config"]["edges"].append(dict(reviewed))
+    reviews = {
+        "name": "reviews",
+        "pipeline": [
+            {
+                "vertex": "Reviewer",
+                "from": {"rid": "rid"},
+                "extraction_scope": "mapped_only",
+            },
+            {
+                "vertex": "Work",
+                "from": {"id": "work_id"},
+                "extraction_scope": "mapped_only",
+            },
+        ],
+    }
+    config["ingestion_model"]["resources"].append(reviews)
+    plain = _manifest(config)
+    lifted = apply_evolution(plain, plan_lift(plain, SPEC, aspects=["aggregate"]))
+    assert [r.edge_id for r in _block(lifted, "reviews").edge_roots] == [
+        ("Reviewer", "Work", "REVIEWED")
+    ]
+
+    (gained,) = _resources(lifted, "reviews")
+    gained["pipeline"][0]["from"]["name"] = "name"
+    out = apply_evolution(
+        lifted,
+        [ReplaceResourcesOp.model_validate({"resources": [gained]})],
+        bump_version=False,
+    )
+
+    block = _block(out, "reviews")
+    assert [(r.type, r.properties) for r in block.vertex_roots] == [
+        ("Reviewer", ["name"])
+    ]
+    assert [r.edge_id for r in block.edge_roots] == [("Reviewer", "Work", "REVIEWED")]
+    assert block.edges == []
 
 
 def test_an_op_giving_one_property_two_writers_is_refused() -> None:
@@ -247,16 +293,6 @@ def test_set_type_marks_names_a_type() -> None:
         SetTypeMarksOp()
 
 
-def test_a_minted_type_s_member_mark_is_not_set_by_op() -> None:
-    op = SetVertexMemberOfOp(member_of={"Location": None})
-    with pytest.raises(OpRefusal, match="read from the ingestion model") as raised:
-        apply_evolution(_lifted(), [op], bump_version=False)
-    assert (raised.value.check, raised.value.subjects) == (
-        "not-applicable",
-        ("Location",),
-    )
-
-
 # ── the differ ─────────────────────────────────────────────────────────────
 
 
@@ -294,3 +330,88 @@ def test_making_a_manifest_maintained_ends_with_one_set_maintained() -> None:
 def test_making_a_manifest_plain_starts_with_set_maintained() -> None:
     ops = _diff(_with_topic(derived=True), _manifest())
     assert ops[0] == SetMaintainedOp(maintained=False)
+
+
+def test_an_op_that_changes_no_declaration_builds_and_infers_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Per op one runtime build and one inference, plus one of each per batch."""
+    import graflo.architecture.contract.aggregate_inference as inference
+    from graflo.architecture.contract.ingestion.model import IngestionModel
+    from graflo.architecture.evolution.ops import SetVertexDescriptionsOp
+
+    lifted = _lifted()
+    counts = {"builds": 0, "inferences": 0}
+    build, infer = IngestionModel._build_runtimes, inference.infer_aggregates
+
+    def counted_build(self: IngestionModel, *args: Any, **kwargs: Any) -> Any:
+        counts["builds"] += 1
+        return build(self, *args, **kwargs)
+
+    def counted_infer(*args: Any, **kwargs: Any) -> Any:
+        counts["inferences"] += 1
+        return infer(*args, **kwargs)
+
+    monkeypatch.setattr(IngestionModel, "_build_runtimes", counted_build)
+    monkeypatch.setattr(inference, "infer_aggregates", counted_infer)
+    apply_evolution(
+        lifted,
+        [
+            SetVertexDescriptionsOp(descriptions={"Work": "a work"}),
+            SetVertexDescriptionsOp(descriptions={"Author": "an author"}),
+        ],
+        bump_version=False,
+    )
+
+    assert counts == {"builds": 3, "inferences": 3}
+
+
+def _claims(via: str) -> GraphManifest:
+    """A container root; the minted ``Claim`` is its member through edge *via*."""
+    return _manifest(
+        {
+            "maintained": True,
+            "schema": {
+                "metadata": {"name": "claims", "version": "1.0.0"},
+                "core_schema": {
+                    "vertex_config": {
+                        "vertices": [
+                            {
+                                "name": "SourceRecord",
+                                "properties": ["uid"],
+                                "identity": ["uid"],
+                                "writer": "container",
+                            },
+                            {
+                                "name": "Claim",
+                                "properties": [{"name": "text", "type": "STRING"}],
+                                "hash_identity_properties": ["text"],
+                                "member_of": {
+                                    "type": "SourceRecord",
+                                    "via": {
+                                        "source": "Claim",
+                                        "target": "SourceRecord",
+                                        "relation": via,
+                                    },
+                                },
+                            },
+                        ]
+                    },
+                    "edge_config": {
+                        "edges": [
+                            {"source": "Claim", "target": "SourceRecord", "relation": r}
+                            for r in ("DERIVED_FROM", "QUOTED_IN")
+                        ]
+                    },
+                },
+            },
+        }
+    )
+
+
+def test_a_minted_member_s_changed_mark_is_one_set_maintained() -> None:
+    ops = _diff(_claims("DERIVED_FROM"), _claims("QUOTED_IN"))
+
+    assert [op.op for op in ops] == ["set_maintained"]
+    (op,) = ops
+    assert op.maintained and op.member_of["Claim"].via.relation == "QUOTED_IN"

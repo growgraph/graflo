@@ -9,7 +9,7 @@ import pathlib
 import pytest
 import yaml
 from rdflib import Graph, Literal, URIRef
-from rdflib.namespace import OWL, RDF, RDFS
+from rdflib.namespace import OWL, RDF, RDFS, XSD
 
 from graflo.architecture import GraphManifest
 from graflo.architecture.contract.bindings.connectors import (
@@ -1149,6 +1149,31 @@ def test_a_member_mark_without_its_via_edge_is_refused() -> None:
     )
     graph.remove((URIRef(f"{BASE_URI}schema/core/vertex/Location"), ns.memberVia, None))
     with pytest.raises(ValueError, match="via"):
+        ManifestRdfDeserializer().from_graph(graph, BASE_URI)
+
+
+@pytest.mark.parametrize(("lexical", "maintained"), [("1", True), ("0", False)])
+def test_the_flag_is_read_as_an_xsd_boolean(lexical: str, maintained: bool) -> None:
+    manifest = _maintained()
+    graph = ManifestRdfSerializer(include_ontology=False).to_graph(manifest, BASE_URI)
+    (subject,) = graph.subjects(ns.maintained, None)
+    graph.set((subject, ns.maintained, Literal(lexical, datatype=XSD.boolean)))
+    if maintained:
+        back = ManifestRdfDeserializer().from_graph(graph, BASE_URI)
+        assert back.maintained
+    else:
+        # Plain, the manifest refuses the aggregate blocks it still carries.
+        with pytest.raises(ValueError, match="maintained manifest"):
+            ManifestRdfDeserializer().from_graph(graph, BASE_URI).finish_init()
+
+
+def test_a_flag_that_is_not_an_xsd_boolean_is_refused() -> None:
+    graph = ManifestRdfSerializer(include_ontology=False).to_graph(
+        _maintained(), BASE_URI
+    )
+    (subject,) = graph.subjects(ns.maintained, None)
+    graph.set((subject, ns.maintained, Literal("yes")))
+    with pytest.raises(ValueError, match="not an xsd:boolean"):
         ManifestRdfDeserializer().from_graph(graph, BASE_URI)
 
 

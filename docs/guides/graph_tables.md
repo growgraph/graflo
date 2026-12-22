@@ -102,6 +102,7 @@ them, such as an index, does not.
     schema.yaml          # the schema the tables were written under, as authored
     vertices/Person/part-00000.parquet
     edges/Person__lives_in__City/part-00000.parquet
+    edges/Person__lives_in__City/by_target/part-00000.parquet  # the same edges by target
     aggregates/Work/part-00000.parquet   # a maintained manifest's parts of each Work
     supports/Topic/part-00000.parquet    # the supports of a derived type
 ```
@@ -115,7 +116,9 @@ head. A `snapshot.yaml` no entry lists was left by a run that never committed.
 columns, the parent version, and what the run covered. A vertex table's `key`
 names its identity columns; an edge table's `source_key` and `target_key`
 name the columns that hold its endpoints' keys, in the order of their
-tables' `key`, and its `key` adds the edge's own identity properties. Its column
+tables' `key`, and its `key` adds the edge's own identity properties; its
+`by_target` files hold `_key`, the target's key columns and the edge's
+`access_zones`, sorted by target, to find edges by their target. Its column
 types are the version's only record of types: a field `schema.yaml` leaves
 untyped has its inferred type there.
 

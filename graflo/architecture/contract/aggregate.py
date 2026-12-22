@@ -41,6 +41,7 @@ def aggregate_errors(
     resources: Sequence[ResourceConfig],
     produced: Mapping[str, set[str]],
     transforms: Mapping[str, ProtoTransform] | None = None,
+    inferred: AggregateInference | None = None,
 ) -> list[str]:
     """Why the manifest's aggregate declarations cannot be honoured; empty when they can.
 
@@ -50,6 +51,8 @@ def aggregate_errors(
         resources: Every resource of the ingestion model.
         produced: The vertex types each resource can produce, by resource name.
         transforms: The named transforms a ``call.use`` step references.
+        inferred: What the ingestion model implies, with the choices *resources*
+            hold, when the caller has it; computed otherwise.
     """
     if not maintained:
         return _plain_errors(core_schema, resources)
@@ -64,18 +67,19 @@ def aggregate_errors(
     errors += _union_errors(core_schema)
     if errors:
         return errors
-    from graflo.architecture.contract.aggregate_inference import (
-        declared_choices,
-        infer_aggregates,
-    )
+    if inferred is None:
+        from graflo.architecture.contract.aggregate_inference import (
+            declared_choices,
+            infer_aggregates,
+        )
 
-    inferred = infer_aggregates(
-        core_schema,
-        resources,
-        produced=produced,
-        transforms=transforms or {},
-        choices=declared_choices(resources),
-    )
+        inferred = infer_aggregates(
+            core_schema,
+            resources,
+            produced=produced,
+            transforms=transforms or {},
+            choices=declared_choices(resources),
+        )
     return _drift_errors(core_schema, resources, inferred)
 
 
@@ -119,6 +123,7 @@ def _maintained_errors(
     errors: list[str] = []
     group_writers: dict[tuple[str, str], str] = {}
     edge_writers: dict[EdgeId, str] = {}
+    edge_entries: dict[EdgeId, tuple[ResourceAggregate, AggregateEdge | None]] = {}
     member_writers: dict[str, str] = {}
     for resource in resources:
         block = resource.aggregate
@@ -191,6 +196,10 @@ def _maintained_errors(
                 )
                 continue
             edge_writers[edge_id] = name
+            edge_entries[edge_id] = (
+                block,
+                entry if isinstance(entry, AggregateEdge) else None,
+            )
             edge = declared.get(edge_id)
             if edge is None:
                 errors.append(
@@ -259,6 +268,17 @@ def _maintained_errors(
                     "edges nor derived"
                 )
 
+    from graflo.architecture.contract.origins import CONTAINER, container_aggregate
+
+    for root in sorted(containers):
+        for entry in container_aggregate(core_schema, root).edges:
+            if entry.edge_id in edge_writers:
+                errors.append(
+                    f"{edge_writers[entry.edge_id]}: states edge {entry.edge_id}, "
+                    f"which the container writer of {root!r} writes"
+                )
+            else:
+                edge_writers[entry.edge_id] = CONTAINER
     for member, root in sorted(members.items()):
         if root in containers or member in member_writers:
             continue
@@ -268,16 +288,50 @@ def _maintained_errors(
         )
     for edge_id, edge in sorted(declared.items(), key=lambda item: str(item[0])):
         writer = edge_writers.get(edge_id)
+        if writer is None or writer == CONTAINER:
+            continue
         for end in (edge.source, edge.target):
             if end not in members or edge_id == via_edges[end]:
                 continue
-            if writer is not None and member_writers.get(end) != writer:
+            reason = _outside_reason(
+                edge_entries[edge_id], end, members, writer, member_writers
+            )
+            if reason is not None:
                 errors.append(
                     f"edge {edge_id} touches {end!r}, a member of {members[end]!r}, "
-                    f"from outside its aggregate ({writer!r} states it)"
+                    f"from outside its aggregate: {reason}"
                 )
                 break
     return errors
+
+
+def _outside_reason(
+    stated: tuple[ResourceAggregate, AggregateEdge | None],
+    end: str,
+    members: Mapping[str, str],
+    writer: str,
+    member_writers: Mapping[str, str],
+) -> str | None:
+    """Why an edge *writer* states at the member *end* lies outside its root's part.
+
+    The edge must be a member edge of the part that holds the member: stated by
+    the member's writer, and belonging to the member's root.
+    """
+    block, entry = stated
+    if member_writers.get(end) != writer:
+        return f"{writer!r} states it"
+    if entry is None:
+        return f"it is an edge root of {writer!r}, whose ends are references"
+    owner = block.owner_side(entry, dict(members))
+    if owner is not None:
+        root = owner[0]
+    elif len(block.vertex_roots) == 1:
+        root = block.vertex_roots[0].type
+    else:
+        return None  # _owner_error refuses it already
+    if root != members[end]:
+        return f"{writer!r} places it in the part of {root!r}"
+    return None
 
 
 def union_fields(core_schema: CoreSchema) -> list[str]:
@@ -338,13 +392,13 @@ def _owner_error(
             f"the resource to define one root, not {sorted(block.root_types)}"
         )
     edge = dict(core_schema.edge_config.items()).get(edge_id)
-    identity = edge.identities[0] if edge is not None and edge.identities else []
-    if entry.owner_property in ("source", "target", "relation") or (
-        entry.owner_property not in identity
+    identities = list(edge.identities) if edge is not None else []
+    if entry.owner_property in ("source", "target", "relation") or not any(
+        entry.owner_property in identity for identity in identities
     ):
         return (
             f"{name}: owner_property {entry.owner_property!r} of edge {edge_id} is "
-            f"not an identity property of the edge ({identity})"
+            f"not an identity property of the edge ({identities})"
         )
     root = block.vertex_roots[0].type
     if (
@@ -364,7 +418,7 @@ def _drift_errors(
     resources: Sequence[ResourceConfig],
     inferred: AggregateInference,
 ) -> list[str]:
-    """Where the declarations differ from what the ingestion model writes (G1).
+    """Where the declarations differ from what the ingestion model writes.
 
     Compared: each resource's roots with their property groups, its edge roots
     and its member edges, and the member mark of each minted type. The rest of
@@ -405,4 +459,4 @@ def _placement(member_of: MemberOf | None) -> str:
     return f"a member of {member_of.type!r} via {member_of.via.edge_id}"
 
 
-__all__ = ["aggregate_errors"]
+__all__ = ["aggregate_errors", "union_fields"]

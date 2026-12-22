@@ -159,7 +159,6 @@ and an op that leaves one property or edge with two writers is refused.
 |---|---|---|
 | `set_maintained` | With `maintained: true`, sets the `aggregate` block of every resource (`aggregates`), the member marks (`member_of`) and the `derived` and `writer` marks (`marks`); with `false`, removes them. | yes |
 | `set_type_marks` | On a maintained manifest, sets the `derived` and `writer` marks of the named vertex types (`vertices`) and the `derived` mark of the named edge types (`edges`), whole. | yes |
-| `set_vertex_member_of` | On a maintained manifest, declares, replaces or clears the root a vertex type is a member of; `null` clears. Refuses a `hash` or `blank` type, whose mark is read from the resources. | yes |
 | `set_resource_aggregates` | On a maintained manifest, replaces the `aggregate` block of resources. | yes |
 
 ### Grounding and descriptions
@@ -351,9 +350,11 @@ phases before it produce, so every op meets the state it runs on:
 4. resources: appended transforms, added and replaced resources; an edit to
    the `aggregate` block alone is left to phase 6;
 5. vertex type removals;
-6. aggregate declarations: `set_type_marks`, `set_vertex_member_of` and
-   `set_resource_aggregates` for what the ops above left different, or one
-   `set_maintained` when the target is maintained and the base is not;
+6. aggregate declarations: `set_type_marks` and
+   `set_resource_aggregates` for what the ops above left different, then one
+   `set_maintained` stating every declaration when a minted type's member mark
+   still differs; or one `set_maintained` when the target is maintained and the
+   base is not;
 7. indexes (or the whole database profile) and the bindings, as the cascades
    above left them.
 

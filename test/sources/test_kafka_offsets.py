@@ -93,6 +93,17 @@ class _Message:
         return None
 
 
+class _EndOfPartition(_Message):
+    """The event a consumer with ``enable.partition.eof`` gives at a partition's end."""
+
+    def __init__(self, partition: int, offset: int, error: Any) -> None:
+        super().__init__(partition, offset, b"")
+        self._error = error
+
+    def error(self) -> Any:
+        return self._error
+
+
 def _doc(partition: int, offset: int) -> _Message:
     return _Message(partition, offset, json.dumps({"n": offset}).encode())
 
@@ -123,6 +134,8 @@ class _Consumer:
         self._read: dict[int, int] = {}
         self.commits: list[dict[tuple[str, int], int]] = []
         self.closed = False
+        self.config: dict[str, str] = {}
+        self.drained_polls = 0
 
     def subscribe(
         self, topics: list[str], on_assign: Any = None, on_revoke: Any = None
@@ -157,9 +170,11 @@ class _Consumer:
             on_assign(self, [_Offset(TOPIC, p, -1001) for p in sorted(self._ends)])
             return None
         if not self._messages:
+            self.drained_polls += 1
             return None
         message = self._messages.pop(0)
-        self._read[message.partition()] = message.offset() + 1
+        if message.error() is None:
+            self._read[message.partition()] = message.offset() + 1
         return message
 
     def commit(self, offsets: list[Any], asynchronous: bool) -> None:
@@ -181,11 +196,16 @@ def consume(monkeypatch: pytest.MonkeyPatch):
         committed: dict[int, int] | None = None,
     ) -> tuple[KafkaDataSource, _Consumer]:
         consumer = _Consumer(messages, ends, committed)
+
+        def built(config: dict[str, str]) -> _Consumer:
+            consumer.config = config
+            return consumer
+
         monkeypatch.setattr(
             kafka_module,
             "_import_confluent_kafka",
             lambda: (
-                lambda config: consumer,
+                built,
                 confluent_kafka.KafkaError,
                 confluent_kafka.KafkaException,
                 confluent_kafka.TopicPartition,
@@ -353,3 +373,23 @@ class TestBoundedRead:
         ]
 
         assert rows == [0, 0, 1]
+
+    def test_a_read_ends_at_a_partition_whose_tail_is_never_delivered(
+        self, consume
+    ) -> None:
+        confluent_kafka = pytest.importorskip("confluent_kafka")
+        eof = confluent_kafka.KafkaError(confluent_kafka.KafkaError._PARTITION_EOF)
+        # Offset 2 is a transaction marker: the position stops at 2, the end is 3.
+        source, consumer = consume(
+            [_doc(0, 0), _doc(0, 1), _EndOfPartition(0, 3, eof)], ends={0: 3}
+        )
+        source.config.max_wait_ms = 2_000  # the stop of a read that missed the end
+        source.bound_to_present()
+
+        rows = [
+            row["n"] for batch in source.iter_batches(batch_size=10) for row in batch
+        ]
+
+        assert rows == [0, 1]
+        assert consumer.config["enable.partition.eof"] == "true"
+        assert consumer.drained_polls == 0

@@ -26,7 +26,6 @@ from .aggregates import (
     SetMaintainedOp,
     SetResourceAggregatesOp,
     SetTypeMarksOp,
-    SetVertexMemberOfOp,
     TypeMarks,
     VertexMarks,
 )
@@ -226,7 +225,6 @@ __all__ = [
     "SetResourceAggregatesOp",
     "SetTypeMarksOp",
     "SetVertexDescriptionsOp",
-    "SetVertexMemberOfOp",
     "SetVertexSemanticsOp",
     "SetVertexSubclassOfOp",
     "SideRenames",
@@ -326,7 +324,6 @@ ManifestOp = Annotated[
     | MergeManifestsOp
     | SetMaintainedOp
     | SetTypeMarksOp
-    | SetVertexMemberOfOp
     | SetResourceAggregatesOp,
     PydanticField(discriminator="op"),
     BeforeValidator(read_op_kind),

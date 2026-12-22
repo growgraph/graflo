@@ -86,14 +86,17 @@ class _PresentEnd:
     """Where each assigned partition ended when it was assigned, and where it starts.
 
     A bounded read stops once every partition it holds has been read to that
-    end. The end is taken once per partition, at its first assignment, so a
-    message produced later is left to the next read.
+    end, or has reported its end of partition: the end offset counts records
+    never delivered (transaction markers, aborted records), so the position may
+    stop short of it. The end is taken once per partition, at its first
+    assignment, so a message produced later is left to the next read.
     """
 
     def __init__(self, earliest: bool) -> None:
         self._earliest = earliest
         self.ends: Positions = {}
         self.starts: Positions = {}
+        self.at_eof: set[tuple[str, int]] = set()
         self.assigned: set[tuple[str, int]] | None = None
 
     def on_assign(self, consumer: Any, partitions: list[Any]) -> None:
@@ -124,7 +127,8 @@ class _PresentEnd:
             return True
         positions = consumer.position([topic_partition(t, p) for t, p in held])
         return all(
-            max(self.starts[(tp.topic, tp.partition)], tp.offset)
+            (tp.topic, tp.partition) in self.at_eof
+            or max(self.starts[(tp.topic, tp.partition)], tp.offset)
             >= self.ends[(tp.topic, tp.partition)]
             for tp in positions
         )
@@ -332,7 +336,10 @@ class KafkaDataSource(AbstractDataSource):
 
         Consumer, KafkaError, KafkaException, TopicPartition = _import_confluent_kafka()
         self.close()
-        consumer = Consumer(self.config.to_consumer_config())
+        consumer_config = self.config.to_consumer_config()
+        if self._bounded:
+            consumer_config["enable.partition.eof"] = "true"
+        consumer = Consumer(consumer_config)
         present: _PresentEnd | None = None
         if self._bounded:
             present = _PresentEnd(earliest=self.config.auto_offset_reset == "earliest")
@@ -401,6 +408,8 @@ class KafkaDataSource(AbstractDataSource):
                 err = msg.error()
                 if err is not None:
                     if err.code() == KafkaError._PARTITION_EOF:
+                        if present is not None:
+                            present.at_eof.add((msg.topic(), msg.partition()))
                         continue
                     raise KafkaException(err)
 

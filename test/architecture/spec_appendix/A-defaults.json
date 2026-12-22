@@ -824,10 +824,6 @@
       "descriptions": "required",
       "op": "set_vertex_descriptions"
     },
-    "SetVertexMemberOf": {
-      "member_of": "required",
-      "op": "set_vertex_member_of"
-    },
     "SetVertexSemantics": {
       "op": "set_vertex_semantics",
       "semantics": "required"

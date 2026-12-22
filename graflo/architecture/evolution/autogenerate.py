@@ -108,7 +108,6 @@ from .ops import (
     SetResourceAggregatesOp,
     SetTypeMarksOp,
     SetVertexDescriptionsOp,
-    SetVertexMemberOfOp,
     SetVertexSemanticsOp,
     SetVertexSubclassOfOp,
     VertexMarks,
@@ -359,8 +358,9 @@ def diff_manifests(
     4. ingestion: appended transforms, added and replaced resources, flags;
     5. vertex removals, once the resources no longer need the vertices, then
        the order the resources run in;
-    6. the aggregate declarations: type marks, natural member marks, then the
-       blocks the cascades left different; or one ``set_maintained`` making the
+    6. the aggregate declarations: type marks, then the blocks the cascades
+       left different, then one ``set_maintained`` stating every declaration
+       when member marks still differ; or one ``set_maintained`` making the
        manifest maintained, while one making it plain comes right after the
        renames;
     7. indexes, or the whole profile, and the bindings, against what the
@@ -431,7 +431,6 @@ def diff_manifests(
     _phase(vertex_removals)
     _phase(_resource_order_ops(current, target))
     _phase(_type_marks_ops(current, target))
-    _phase(_member_of_ops(current, target))
     _phase(_aggregate_block_ops(current, target))
     _phase(_maintained_ops(current, target))
     ops += _block_ops(current, target, hints, profile_replaced=profile_replaced)
@@ -1346,28 +1345,6 @@ def _type_marks_ops(current: GraphManifest, target: GraphManifest) -> list[Manif
     return [SetTypeMarksOp(vertices=vertices, edges=edges)]
 
 
-def _member_of_ops(current: GraphManifest, target: GraphManifest) -> list[ManifestOp]:
-    """``set_vertex_member_of`` for the natural types whose member mark differs.
-
-    A ``hash`` or ``blank`` type's mark follows its resources through the cascade.
-    """
-    from graflo.architecture.contract.aggregate_inference import MINTED
-
-    if not (current.maintained and target.maintained):
-        return []
-    if current.graph_schema is None or target.graph_schema is None:
-        return []
-    have = current.graph_schema.core_schema.vertex_config
-    marks = {
-        v.name: v.member_of
-        for v in target.graph_schema.core_schema.vertex_config.vertices
-        if v.name in have.vertex_set
-        and v.identity_mode not in MINTED
-        and v.member_of != have[v.name].member_of
-    }
-    return [SetVertexMemberOfOp(member_of=marks)] if marks else []
-
-
 def _aggregate_block_ops(
     current: GraphManifest, target: GraphManifest
 ) -> list[ManifestOp]:
@@ -1390,11 +1367,27 @@ def _aggregate_block_ops(
     return [SetResourceAggregatesOp(aggregates=blocks)] if blocks else []
 
 
+def _member_marks(manifest: GraphManifest) -> dict[str, Any]:
+    if manifest.graph_schema is None:
+        return {}
+    return {
+        v.name: canonical_payload(v.member_of)
+        for v in manifest.graph_schema.core_schema.vertex_config.vertices
+        if v.member_of is not None
+    }
+
+
 def _maintained_ops(current: GraphManifest, target: GraphManifest) -> list[ManifestOp]:
-    """One ``set_maintained`` carrying the target's declarations, when it is maintained."""
+    """One ``set_maintained`` carrying the target's declarations, when it is maintained.
+
+    Between two maintained manifests it is emitted only for member marks the
+    earlier phases left different: those of minted types, which no op infers.
+    """
     from .laws.aggregates import held_marks
 
-    if current.maintained or not target.maintained:
+    if not target.maintained:
+        return []
+    if current.maintained and _member_marks(current) == _member_marks(target):
         return []
     resources = target.ingestion_model.resources if target.ingestion_model else []
     vertices = (

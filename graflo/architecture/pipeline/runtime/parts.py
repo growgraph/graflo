@@ -7,8 +7,9 @@ leaves out is null), the members of the type and the member edges that touch
 the root or one of those members. Every other vertex the record casts is a
 reference and carries its key only. A resource that defines edge roots makes
 each edge it casts a part of its own. The record's vertices and edges of
-derived types join, as supports, the part of its first vertex root in
-``defines`` order, or else its first edge root; they never name an endpoint.
+derived types join, as supports, the part of the vertex root whose type name
+sorts first, or else of the edge root that sorts first; they never name an
+endpoint.
 
 Anything no part can hold is refused, naming it: properties of a vertex the
 record does not define, an edge that is not a member edge, a member edge that
@@ -195,8 +196,26 @@ class PartSplit:
                     f"the record casts derived types {_names(supports)} and "
                     "defines no root to hold them as supports"
                 )
-            out[0].supports = supports
+            self._holder(out).supports = supports
         return out
+
+    def _holder(self, parts: list[PartWrite]) -> PartWrite:
+        """The part that holds a record's supports, whatever the order of ``defines``.
+
+        The vertex root whose type name sorts first, else the edge root that
+        sorts first by edge id and endpoint keys.
+        """
+        vertex_parts = [p for p in parts if not p.is_edge]
+        if vertex_parts:
+            return min(vertex_parts, key=lambda p: str(p.root))
+
+        def order(part: PartWrite) -> tuple[str, str, str]:
+            edge_id, row = part.root, part.doc
+            assert isinstance(edge_id, tuple) and isinstance(row, tuple)
+            ends = [self.key(edge_id[i], row[i]) or "" for i in (0, 1)]
+            return (str(edge_id), ends[0], ends[1])
+
+        return min(parts, key=order)
 
     def split_container(
         self,

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import AliasChoices, ConfigDict, field_validator, model_validator
 from pydantic import Field as PydanticField
@@ -15,6 +15,9 @@ from graflo.architecture.schema.edge import Edge
 from .bindings import Bindings
 from .ingestion.model import IngestionModel
 from .provenance import ManifestMetadata
+
+if TYPE_CHECKING:
+    from .aggregate_inference import AggregateInference
 
 
 class GraphManifest(ConfigBaseModel):
@@ -140,22 +143,24 @@ class GraphManifest(ConfigBaseModel):
         emits that the schema lacks is reported by
         :meth:`undeclared_pipeline_edges`, not added.
         """
+        self._validate_aggregates(self._build(strict_references=strict_references))
+
+    def _build(self, *, strict_references: bool | None = None) -> dict[str, set[str]]:
+        """:meth:`finish_init` up to the aggregate check; the types each resource produces."""
         self._validate_bound_resources()
         if self.graph_schema is None:
-            self._validate_aggregates({})
-            return
+            return {}
         self.graph_schema.normalize()
         self.graph_schema.validate()
-        produced: dict[str, set[str]] = {}
-        if self.ingestion_model is not None:
-            # Normalizes, then builds the runtimes once, which validates them.
-            self.ingestion_model.finish_init(
-                self.graph_schema.core_schema,
-                strict_references=strict_references,
-                target_db_flavor=self.graph_schema.db_profile.db_flavor,
-            )
-            produced = self.ingestion_model.produced_vertex_names()
-        self._validate_aggregates(produced)
+        if self.ingestion_model is None:
+            return {}
+        # Normalizes, then builds the runtimes once, which validates them.
+        self.ingestion_model.finish_init(
+            self.graph_schema.core_schema,
+            strict_references=strict_references,
+            target_db_flavor=self.graph_schema.db_profile.db_flavor,
+        )
+        return self.ingestion_model.produced_vertex_names()
 
     def undeclared_pipeline_edges(self) -> list[Edge]:
         """The edges the pipelines emit that the schema does not declare.
@@ -179,15 +184,22 @@ class GraphManifest(ConfigBaseModel):
         declared = {resource.name for resource in self.ingestion_model.resources}
         return sorted(self.bindings.bound_resource_names() - declared)
 
-    def _validate_aggregates(self, produced: dict[str, set[str]]) -> None:
+    def _validate_aggregates(
+        self,
+        produced: dict[str, set[str]],
+        inferred: AggregateInference | None = None,
+    ) -> None:
         """Refuse aggregate declarations the manifest cannot honour (``maintained``).
 
         Args:
             produced: The vertex types each resource can produce, by name.
+            inferred: What the ingestion model implies, when the caller has
+                just computed it from these resources; computed otherwise.
         """
         from .aggregate import aggregate_errors
 
         errors = aggregate_errors(
+            inferred=inferred,
             maintained=self.maintained,
             core_schema=(
                 self.graph_schema.core_schema if self.graph_schema is not None else None

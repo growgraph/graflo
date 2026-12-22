@@ -43,6 +43,7 @@ from graflo.architecture.tables.manifest import RunScope, SnapshotManifest
 from graflo.architecture.tables.version import VersionSchema
 from graflo.connections.bulk import BulkConfig
 from graflo.hq.bulk.database import RunDatabase
+from graflo.hq.bulk.encode import RowBuffer
 from graflo.hq.bulk.fold import FoldCounts, fold
 from graflo.hq.bulk.ledger import Phase
 from graflo.hq.bulk.run import fold_staged, open_staging
@@ -154,6 +155,7 @@ class VersionWriter:
             self._base = Path(self.store.root) / RUNS_DIR
         self._lock = threading.RLock()
         self._view: VersionView | None = None
+        self._buffer: RowBuffer | None = None
         self.closed = False
         # One database for every fold and table write of the run, segments too.
         self.database = RunDatabase(
@@ -264,17 +266,21 @@ class VersionWriter:
 
         A group that raises drops what it staged; one a stop cuts short is
         dropped when a resumable writer opens again. Groups nest; the
-        outermost decides.
+        outermost decides. The outermost holds its rows and writes them as one
+        file per table and kind, at its end or before a read of the staging.
         """
         with self._lock:
             self._check_open()
             first = self._next_batch
             self._group_depth += 1
+            if self._group_depth == 1:
+                self._hold()
             try:
                 yield
             except BaseException:
                 self._group_depth -= 1
                 if self._group_depth == 0:
+                    self._release_buffer(write=False)
                     _drop_batches(self.staging_dir, first)
                     self._next_batch = first
                     self.aggregates.forget()
@@ -282,7 +288,43 @@ class VersionWriter:
                     self._view = None
                 raise
             self._group_depth -= 1
+            if self._group_depth == 0:
+                self._release_buffer(write=True)
             self._settle()
+
+    def _hold(self) -> None:
+        """Hold the rows staged from now on in one buffer, the books read first."""
+        self.aggregates.load()
+        self.supports.load()
+        self._buffer = RowBuffer()
+        for staging in (self.stager, self.aggregates, self.supports):
+            staging.buffer = self._buffer
+
+    def _release_buffer(self, *, write: bool) -> None:
+        buffer, self._buffer = self._buffer, None
+        for staging in (self.stager, self.aggregates, self.supports):
+            staging.buffer = None
+        if buffer is not None:
+            if write:
+                buffer.flush()
+            else:
+                buffer.clear()
+
+    @contextmanager
+    def _unbuffered(self) -> Generator[None]:
+        """Write the rows a group holds, then stage straight to files: a fold reads them."""
+        buffer = self._buffer
+        if buffer is None:
+            yield
+            return
+        buffer.flush()
+        for staging in (self.stager, self.aggregates, self.supports):
+            staging.buffer = None
+        try:
+            yield
+        finally:
+            for staging in (self.stager, self.aggregates, self.supports):
+                staging.buffer = buffer
 
     def stage(
         self,
@@ -375,11 +417,14 @@ class VersionWriter:
         """The ``_key`` an edge of *edge_id* staged from *row* takes."""
         return self.stager.edge_key(self._edge(edge_id), row)
 
-    def staged_parts(self, root: str) -> Mapping[tuple[str, str], Part | None]:
-        """The run's last word on each part of *root* it staged: the part, or ``None`` if deleted."""
+    def staged_part(self, root: str, key: str, writer: str) -> Part | None:
+        """The part of *root* at ``(key, writer)`` the run staged last; ``None`` if none or deleted."""
         with self._lock:
             self._check_open()
-            return self._staged_parts(root)
+            for address, part in self.aggregates.at(root, [key]):
+                if address == (key, writer):
+                    return part
+            return None
 
     def stage_parts(self, root: str, parts: Iterable[Part]) -> None:
         """Stage *parts* of the root type *root*, each replacing the part it addresses."""
@@ -431,12 +476,6 @@ class VersionWriter:
                     found[address] = support
             return list(found.values())
 
-    def _staged_parts(self, root: str) -> dict[tuple[str, str], Part | None]:
-        return {
-            (key, writer): p
-            for (key, writer), p in self.aggregates.overlay(root).items()
-        }
-
     def parts(self, root: str, keys: Collection[str]) -> dict[tuple[str, str], Part]:
         """The parts of *root* for the root keys *keys*: the parent's, with the run's over them.
 
@@ -455,13 +494,11 @@ class VersionWriter:
                         found[part.address] = part
                 finally:
                     con.close()
-            for address, part in self._staged_parts(root).items():
-                if address[0] not in wanted:
-                    continue
+            for address, part in self.aggregates.at(root, wanted):
                 if part is None:
-                    found.pop(address, None)
+                    found.pop((address[0], address[1]), None)
                 else:
-                    found[address] = part
+                    found[address[0], address[1]] = part
             return found
 
     def _edge(self, edge_id: EdgeId) -> Any:
@@ -490,11 +527,12 @@ class VersionWriter:
             return self._view
 
     def _fold_view(self) -> VersionView:
-        touched, deleted = touched_keys(self.staging_dir)
-        stage_parent(self.stager, self.store, self.plan, self.staging_dir, touched)
-        counts = fold(self.staging_dir, self.database)
-        _, typed = infer_types(self.schema, self.staging_dir, counts)
-        delta = write_delta(self.store, typed, self.staging_dir, counts, deleted)
+        with self._unbuffered():
+            touched, deleted = touched_keys(self.staging_dir)
+            stage_parent(self.stager, self.store, self.plan, self.staging_dir, touched)
+            counts = fold(self.staging_dir, self.database)
+            _, typed = infer_types(self.schema, self.staging_dir, counts)
+            delta = write_delta(self.store, typed, self.staging_dir, counts, deleted)
         return VersionView(self.store, self.plan.parent, typed, delta)
 
     # -- versions ---------------------------------------------------------------
@@ -506,11 +544,12 @@ class VersionWriter:
         """
         with self._lock:
             self._check_open()
-            if not self.ledger.has(Phase.FOLDED):
-                stage_parent(self.stager, self.store, self.plan, self.staging_dir)
-            return fold_staged(
-                self.staging_dir, self.ledger, self.database, dense_ids=False
-            )
+            with self._unbuffered():
+                if not self.ledger.has(Phase.FOLDED):
+                    stage_parent(self.stager, self.store, self.plan, self.staging_dir)
+                return fold_staged(
+                    self.staging_dir, self.ledger, self.database, dense_ids=False
+                )
 
     def _write_version(self, scope: RunScope | None) -> SnapshotManifest:
         manifest = emit_version(

@@ -1,4 +1,4 @@
-"""Deprecated: use :mod:`graflo.architecture.evolution.aspects.spec`. Removed in graflo 2.0."""
+"""Deprecated: use :mod:`graflo.architecture.evolution.aspects.spec`. Removed in graflo 3.0."""
 
 from __future__ import annotations
 

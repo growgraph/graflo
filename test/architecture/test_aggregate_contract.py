@@ -473,7 +473,45 @@ def test_an_edge_from_outside_cannot_reach_a_member() -> None:
     ]
     assert (
         "edge ('Author', 'Location', 'UPLOADED') touches 'Location', a member of "
-        "'Work', from outside its aggregate ('metrics' states it)"
+        "'Work', from outside its aggregate: 'metrics' states it"
+    ) in _refusal(config)
+
+
+def test_an_edge_of_another_root_of_the_same_writer_cannot_reach_a_member() -> None:
+    """A resource defining Work and Author places Author→Location in Author's part."""
+    config = _config()
+    uploaded = {"source": "Author", "target": "Location", "relation": "UPLOADED"}
+    config["schema"]["core_schema"]["edge_config"]["edges"].append(dict(uploaded))
+    _vertex_entry(config, "Author")["properties"].append(
+        {"name": "name", "type": "STRING"}
+    )
+    works = _resource(config, "works")
+    works["pipeline"][3]["descend"]["pipeline"][0]["from"]["name"] = "name"
+    works["pipeline"].append(
+        {"edge": {"from": "Author", "to": "Location", "relation": "UPLOADED"}}
+    )
+    works["aggregate"]["defines"].append({"type": "Author", "properties": ["name"]})
+    works["aggregate"]["edges"].append(dict(uploaded))
+    assert (
+        "edge ('Author', 'Location', 'UPLOADED') touches 'Location', a member of "
+        "'Work', from outside its aggregate: 'works' places it in the part of "
+        "'Author'"
+    ) in _refusal(config)
+
+
+def test_a_resource_cannot_state_an_edge_the_container_writer_writes() -> None:
+    config = _config()
+    cited = {"source": "Author", "target": "SourceRecord", "relation": "CITED_IN"}
+    config["schema"]["core_schema"]["edge_config"]["edges"].append(dict(cited))
+    works = _resource(config, "works")
+    works["pipeline"] += [
+        {"vertex": "SourceRecord", "from": {"source_record_id": "rid"}},
+        {"edge": {"from": "Author", "to": "SourceRecord", "relation": "CITED_IN"}},
+    ]
+    works["aggregate"]["edges"].append(dict(cited))
+    assert (
+        "works: states edge ('Author', 'SourceRecord', 'CITED_IN'), which the "
+        "container writer of 'SourceRecord' writes"
     ) in _refusal(config)
 
 
@@ -536,3 +574,159 @@ def test_renames_reach_the_aggregate_declarations() -> None:
         "Paper",
         "File",
     )
+
+
+def _minted_root(config: dict[str, Any]) -> None:
+    del _vertex_entry(config, "Location")["member_of"]
+    _resource(config, "works")["aggregate"]["defines"].append(
+        {"type": "Location", "properties": []}
+    )
+
+
+def _relation_from_data(config: dict[str, Any]) -> None:
+    _resource(config, "works")["pipeline"][4] = {
+        "edge": {"from": "Author", "to": "Work", "relation_field": "role"}
+    }
+
+
+def _edge_root(edge: dict[str, Any], *, declare: bool = False) -> Callable[..., None]:
+    def edit(config: dict[str, Any]) -> None:
+        if declare:
+            config["schema"]["core_schema"]["edge_config"]["edges"].append(dict(edge))
+        _resource(config, "metrics")["aggregate"]["defines"].append(
+            {"edge": dict(edge)}
+        )
+
+    return edit
+
+
+VENUE_EDGE = {"source": "Venue", "target": "Editor", "relation": "EDITED_BY"}
+
+
+def _venue_edge(**entry: Any) -> Callable[[dict[str, Any]], None]:
+    """Works state Venue→Editor, an edge between two references."""
+
+    def edit(config: dict[str, Any]) -> None:
+        core = config["schema"]["core_schema"]
+        core["vertex_config"]["vertices"] += [
+            _vertex("Venue", "vid", identity=["vid"]),
+            _vertex("Editor", "eid", identity=["eid"]),
+        ]
+        core["edge_config"]["edges"].append(
+            {
+                **VENUE_EDGE,
+                "properties": [{"name": "work_id", "type": "STRING"}],
+                "identities": [["work_id"]],
+            }
+        )
+        works = _resource(config, "works")
+        works["pipeline"] += [
+            {"vertex": "Venue", "from": {"vid": "vid"}},
+            {"vertex": "Editor", "from": {"eid": "eid"}},
+            {"edge": {"from": "Venue", "to": "Editor", "relation": "EDITED_BY"}},
+        ]
+        works["aggregate"]["edges"].append({**VENUE_EDGE, **entry})
+
+    return edit
+
+
+def _two_roots(edit: Callable[[dict[str, Any]], None]) -> Callable[..., None]:
+    def both(config: dict[str, Any]) -> None:
+        edit(config)
+        _vertex_entry(config, "Author")["properties"].append(
+            {"name": "name", "type": "STRING"}
+        )
+        works = _resource(config, "works")
+        works["pipeline"][3]["descend"]["pipeline"][0]["from"]["name"] = "name"
+        works["aggregate"]["defines"].append({"type": "Author", "properties": ["name"]})
+
+    return both
+
+
+def _derived_via(config: dict[str, Any]) -> None:
+    edges = config["schema"]["core_schema"]["edge_config"]["edges"]
+    edges[0]["derived"] = True
+
+
+def _via_without_root(config: dict[str, Any]) -> None:
+    metrics = _resource(config, "metrics")
+    metrics["pipeline"] += [
+        {"descend": {"key": "files", "pipeline": [{"vertex": "Location"}]}},
+        {"edge": {"from": "Work", "to": "Location", "relation": "LOCATED_AT"}},
+    ]
+    metrics["aggregate"] = {"defines": [], "edges": [dict(LOCATED_AT)]}
+    _resource(config, "works")["aggregate"]["edges"] = [dict(AUTHORED)]
+
+
+def _sync_block(config: dict[str, Any]) -> None:
+    _resource(config, "works")["sync"] = {"owns": ["Work"]}
+
+
+MENTIONS = {"source": "Work", "target": "Concept", "relation": "MENTIONS"}
+
+
+@pytest.mark.parametrize(
+    ("edit", "expected"),
+    [
+        pytest.param(
+            _minted_root,
+            "works: defines 'Location', whose identity is hash; a root's key is one "
+            "its records carry",
+            id="minted-root",
+        ),
+        pytest.param(
+            _relation_from_data,
+            "works: states edge ('Author', 'Work', 'AUTHORED'), whose relation a "
+            "step reads from the data",
+            id="relation-from-data",
+        ),
+        pytest.param(
+            _edge_root(ABOUT),
+            "metrics: states edge ('Work', 'Concept', 'ABOUT'), which is derived",
+            id="derived-edge-root",
+        ),
+        pytest.param(
+            _edge_root(MENTIONS, declare=True),
+            "metrics: states edge ('Work', 'Concept', 'MENTIONS'), whose end "
+            "'Concept' is derived",
+            id="edge-root-with-derived-end",
+        ),
+        pytest.param(
+            _venue_edge(),
+            "works: edge ('Venue', 'Editor', 'EDITED_BY') touches no root it "
+            "defines; name the identity property",
+            id="owner-property-missing",
+        ),
+        pytest.param(
+            _venue_edge(owner_property="vid"),
+            "works: owner_property 'vid' of edge ('Venue', 'Editor', 'EDITED_BY') "
+            "is not an identity property of the edge",
+            id="owner-property-not-identity",
+        ),
+        pytest.param(
+            _two_roots(_venue_edge(owner_property="work_id")),
+            "names its root by owner_property, which needs the resource to define "
+            "one root",
+            id="owner-property-two-roots",
+        ),
+        pytest.param(
+            _derived_via,
+            "'Location' is a member of 'Work' via edge ('Work', 'Location', "
+            "'LOCATED_AT'), which is derived",
+            id="derived-via",
+        ),
+        pytest.param(
+            _via_without_root,
+            "metrics: states the via edge of 'Location' without defining its root "
+            "'Work'",
+            id="via-without-root",
+        ),
+        pytest.param(_sync_block, "sync", id="sync-block"),
+    ],
+)
+def test_each_remaining_refusal_names_its_element(
+    edit: Callable[[dict[str, Any]], None], expected: str
+) -> None:
+    config = _config()
+    edit(config)
+    assert expected in _refusal(config)

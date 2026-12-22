@@ -11,7 +11,10 @@ from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.schema.document import Schema
 from graflo.connections.graph_tables import GraphTablesConfig
+from graflo.db.graph_tables.connection import GraphTablesConnection
+from graflo.hq.container_write import define_schema
 from graflo.hq.tables.parts import DerivedWriteError
+from graflo.hq.tables.store import TablesStore
 from graflo.link import reconcile as reconcile_module
 from graflo.link.assertions import Evidence
 from graflo.link.reconcile import _Read, reconcile
@@ -73,16 +76,19 @@ def _read(*_: Any) -> _Read:
 def _patched(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     calls: list[dict[str, Any]] = []
 
-    async def write_derived(
-        schema: Any, container: GraphContainer, conn_conf: Any, **kwargs: Any
+    async def write_derived_groups(
+        schema: Any,
+        groups: list[tuple[GraphContainer, Any]],
+        conn_conf: Any,
+        **kwargs: Any,
     ) -> None:
-        calls.append({"container": container, **kwargs})
+        calls.append({"groups": groups, **kwargs})
 
     async def write_container(*args: Any, **kwargs: Any) -> Any:
         raise AssertionError("a maintained schema is never written as a container")
 
     monkeypatch.setattr(reconcile_module, "_read", _read)
-    monkeypatch.setattr(reconcile_module, "write_derived", write_derived)
+    monkeypatch.setattr(reconcile_module, "write_derived_groups", write_derived_groups)
     monkeypatch.setattr(reconcile_module, "write_container", write_container)
     return calls
 
@@ -97,14 +103,63 @@ def test_stated_edges_go_through_the_derived_write(
     )
 
     assert report.removed == {"runs": 1} and report.written == {"runs": 1}
-    removed, written = calls
-    assert removed["removed"] == GraphContainer(
+    (call,) = calls
+    assert call["removed"] == GraphContainer(
         edges={RUNS: [({"serial": "U-1"}, {"rid": "R-1"})]}
     )
-    assert written["container"] == GraphContainer(
-        edges={RUNS: [({"serial": "U-1"}, {"rid": "R-2"}, {})]}
+    assert call["groups"] == [
+        (
+            GraphContainer(edges={RUNS: [({"serial": "U-1"}, {"rid": "R-2"}, {})]}),
+            {"access_zones": ["eu"]},
+        )
+    ]
+
+
+def _two_stamps(*_: Any) -> _Read:
+    """Two units run releases under two zones: two groups, besides a stale edge."""
+    read = _read()
+    other = Statement(
+        id="s2",
+        vertex_type="Unit",
+        key=_key("serial", "U-2"),
+        slot="runs",
+        kind="relation",
+        value=_key("rid", "R-3"),
+        target_type="Release",
+        record="m2",
     )
-    assert written["stamp"] == {"access_zones": ["eu"]}
+    read.found.statements.append(other)
+    read.found.reserved.update(
+        {"s1": {"access_zones": [1]}, "s2": {"access_zones": [2]}}
+    )
+    read.stated[LABEL].add((other.key, str(other.value)))
+    return read
+
+
+def test_a_failure_mid_reconcile_leaves_the_store_as_it_was(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    schema = _maintained(derived=True)
+    conf = GraphTablesConfig(root=tmp_path)
+    define_schema(schema, conf, False)
+    before = TablesStore(tmp_path).latest()
+    monkeypatch.setattr(reconcile_module, "_read", _two_stamps)
+    calls: list[int] = []
+    write = GraphTablesConnection.write_derived
+
+    def failing(self: Any, container: Any, removed: Any) -> None:
+        calls.append(1)
+        if len(calls) == 3:
+            raise RuntimeError("stopped mid-reconcile")
+        write(self, container, removed)
+
+    monkeypatch.setattr(GraphTablesConnection, "write_derived", failing)
+
+    with pytest.raises(RuntimeError, match="stopped mid-reconcile"):
+        asyncio.run(reconcile(schema, conf))
+
+    assert len(calls) == 3
+    assert TablesStore(tmp_path).latest() == before
 
 
 def test_a_stated_edge_not_marked_derived_is_refused(

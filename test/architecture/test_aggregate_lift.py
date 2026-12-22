@@ -3,8 +3,7 @@
 The lift reads what each resource writes (:mod:`.writes`), places each element
 (:func:`infer_aggregates`) and makes the manifest maintained with one
 ``set_maintained``. A maintained manifest must declare exactly what its model
-writes, and its declarations are then edited with ``set_resource_aggregates``
-and ``set_vertex_member_of``.
+writes, and its declarations are then edited with ``set_resource_aggregates``.
 """
 
 from __future__ import annotations
@@ -39,7 +38,6 @@ from graflo.architecture.evolution.ops import (
     ReplaceResourcesOp,
     SetMaintainedOp,
     SetResourceAggregatesOp,
-    SetVertexMemberOfOp,
 )
 from graflo.architecture.refusal import OpRefusal
 from graflo.architecture.schema.edge_ref import EdgeRef
@@ -310,6 +308,34 @@ def test_a_lift_that_cannot_place_an_element_names_it(
     assert expected in str(raised.value)
 
 
+def test_a_lift_refused_for_two_writers_names_every_such_element() -> None:
+    config = _config()
+    resources = config["ingestion_model"]["resources"]
+    citations = next(r for r in resources if r["name"] == "citations")
+    resources += [
+        {
+            "name": "titles",
+            "pipeline": [
+                {
+                    "vertex": "Work",
+                    "from": {"id": "id", "title": "title", "year": "year"},
+                    "extraction_scope": "mapped_only",
+                }
+            ],
+        },
+        {**copy.deepcopy(citations), "name": "recitations"},
+    ]
+    with pytest.raises(LiftError) as raised:
+        plan_lift(_manifest(config), SPEC, aspects=["aggregate"])
+    message = str(raised.value)
+    for expected in (
+        "property Work.title is written by ['works', 'titles']",
+        "property Work.year is written by ['works', 'titles']",
+        "edge ('Work', 'Work', 'CITES') is written by ['citations', 'recitations']",
+    ):
+        assert expected in message
+
+
 def test_a_choice_needs_its_owner_property() -> None:
     with pytest.raises(ValueError, match="without owner_property"):
         AggregateChoices.model_validate({"owner_properties": [dict(AUTHORED)]})
@@ -344,7 +370,7 @@ def test_every_example_the_lift_accepts_loads(path: pathlib.Path) -> None:
     assert plan_lift(lifted, aspects=["aggregate"]) == []
 
 
-# ── the declarations at load (G1, edge roots) ───────────────────────────────
+# ── the declarations at load, edge roots included ───────────────────────────
 
 
 def _drifted_group(config: dict[str, Any]) -> None:
@@ -479,6 +505,29 @@ def test_making_the_manifest_plain_clears_the_marks_and_its_inverse_restores_the
     assert canonical_payload(restored) == canonical_payload(marked)
 
 
+def test_a_relift_keeps_the_derived_and_writer_marks() -> None:
+    config = _marked_config()
+    del _resource(config, "works")["aggregate"]["deleted"]
+    marked = _manifest(config)
+    ops = plan_lift(marked, SPEC, aspects=["aggregate"])
+    assert [type(op) for op in ops] == [SetMaintainedOp]
+
+    relifted = apply_evolution(marked, ops, bump_version=False)
+    core = relifted.require_schema().core_schema
+    assert core.vertex_config["Topic"].derived
+    assert [e for e, edge in core.edge_config.items() if edge.derived] == [
+        ("Author", "Author", "COAUTHOR")
+    ]
+    assert _block(relifted, "works").deleted == "withdrawn"
+
+
+def test_a_relift_of_a_block_listed_in_another_order_is_empty() -> None:
+    config = _lifted_config()
+    group = _resource(config, "works")["aggregate"]["defines"][0]
+    group["properties"] = list(reversed(group["properties"]))
+    assert plan_lift(_manifest(config), SPEC, aspects=["aggregate"]) == []
+
+
 def test_set_maintained_carries_no_declarations_when_turning_off() -> None:
     with pytest.raises(ValueError, match="carries none"):
         SetMaintainedOp(maintained=False, aggregates={"works": ResourceAggregate()})
@@ -487,7 +536,6 @@ def test_set_maintained_carries_no_declarations_when_turning_off() -> None:
 @pytest.mark.parametrize(
     "op",
     [
-        pytest.param(SetVertexMemberOfOp(member_of={"Location": None}), id="member"),
         pytest.param(
             SetResourceAggregatesOp(aggregates={"works": ResourceAggregate()}),
             id="block",

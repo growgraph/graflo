@@ -5,9 +5,10 @@ head, writes its tables and commits, so at most one run writes at a time. The
 lock is a lease: it names when it expires, and the run renews it while it
 works (:class:`Lease` does so from a thread). A run may take a lease that has
 expired, so the lock of a process that died frees itself. A run resumed in
-another process waits for its own earlier lease to expire too: a process that
-stalled cannot be told from one that died, and two must never write one
-staging directory. A lost lease costs
+another process waits for its own earlier lease to expire too, unless that
+process ran on the same host and is gone: elsewhere a process that stalled
+cannot be told from one that died, and two must never write one staging
+directory. A lost lease costs
 no data: the commit goes through the catalog, which refuses a run whose head
 moved on (:func:`graflo.hq.tables.catalog.commit`), and the run checks it
 still holds the lease just before.
@@ -94,7 +95,8 @@ def acquire(
     """Take *store*'s lease for *run*, or renew it if *run* holds it in this process.
 
     A lease that expired is taken over. One *run* holds from another process
-    (a run resumed after a stop) is not, until it expires.
+    (a run resumed after a stop) is not, until it expires, unless that process
+    ran on this host and is gone.
 
     Raises:
         StoreLockedError: Another run holds an unexpired lease.
@@ -115,10 +117,12 @@ def acquire(
             continue  # released between the create and the read
         if held.run == run and (held.host, held.pid) == (mine.host, mine.pid):
             return renew(store, run, lease_seconds=lease_seconds) or held
-        if not held.expired(now):
+        dead = held.run == run and held.host == mine.host and _gone(held.pid)
+        if not dead and not held.expired(now):
             raise StoreLockedError(store.root, held)
         logger.warning(
-            "Taking over the expired lease of run %s on graph-tables store %s",
+            "Taking over the %s lease of run %s on graph-tables store %s",
+            "dead process's" if dead else "expired",
             held.run,
             store.root,
         )
@@ -126,6 +130,19 @@ def acquire(
     held = holder(store)
     assert held is not None
     raise StoreLockedError(store.root, held)
+
+
+def _gone(pid: int) -> bool:
+    """Whether no process of *pid* runs on this host (always ``False`` off POSIX)."""
+    if os.name != "posix":
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False
+    return False
 
 
 def renew(

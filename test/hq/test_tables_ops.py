@@ -214,6 +214,22 @@ def test_a_stopped_run_whose_parts_gc_deleted_writes_them_again(
     assert verify_store(store, digests=True) == []
 
 
+def test_gc_keeps_the_index_of_a_live_edge_table(tmp_path: Path) -> None:
+    store_path = tmp_path / "s"
+    first = emit_version(store_path, tmp_path / "first")
+    second = emit_version(store_path, tmp_path / "second")
+    store = TablesStore(store_path)
+    drop_versions(store, [first])
+
+    collect_garbage(store)
+
+    indexes = [
+        f.path for t in store.snapshot(second).edges.values() for f in t.by_target
+    ]
+    assert indexes and all(store.files.exists(path) for path in indexes)
+    assert verify_store(store, digests=True) == []
+
+
 # -- verify --------------------------------------------------------------------
 
 

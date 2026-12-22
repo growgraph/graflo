@@ -9,90 +9,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `GraphTables.apply_all(targets)` and repeated `graflo tables apply --target-path`: bring several
-  databases to one version, each from its own; a failed one keeps its version, and `TargetsNotApplied`
-  (an `ExceptionGroup`) is raised after every database was tried.
-- Graph tables: a sync run keeps its version under its staging directory, so a stopped sync resumes
-  with the chunks it wrote instead of writing every chunk again.
-- Graph tables: a schema defined inside an open run on an empty store joins the run's version.
-- `graflo lift --aspect aggregate` makes a manifest maintained: it writes each resource's
-  `aggregate` block and the member marks from what the ingestion model writes, with `deleted`,
-  `version` and `owner_property` from the lift spec's `aggregate` section.
-- An aggregate block may define an edge type as its root (`defines: [{edge: …}]`), for a resource
-  whose records are edges, or beside a vertex root for a link table named in the lift spec's
-  `edge_roots`: a row's tombstone removes its edge, and the root's part goes with its last edge.
-- Evolution ops `set_maintained`, `set_resource_aggregates` and `set_vertex_member_of`.
-- `merge_manifests` merges two maintained manifests into a maintained one, carrying member, derived
-  and writer marks; it refuses a plain side beside a maintained one, disagreeing marks, and an
-  element written by a resource on each side.
-- On a maintained manifest every evolution op keeps the aggregate declarations in step with what the
-  resources write, keeping the author's choices, and refuses an element with two writers.
-- Evolution op `set_type_marks`; `set_maintained` carries the `derived` and `writer` marks (`marks`).
-- `diff_manifests` emits `set_maintained`, `set_type_marks`, `set_vertex_member_of` and
-  `set_resource_aggregates`, and no longer replaces a resource whose aggregate block alone changed.
-- A maintained manifest reads `aggregate.deleted` after the resource's top-level transforms and casts
-  a tombstone through its roots' steps alone, so a payload with only the identity is enough.
+- Maintained manifests (`maintained: true`, made by `graflo lift --aspect aggregate`): each resource
+  owns a part of a root (property group, members, member edges, supports); a write replaces a
+  record's part, applies its tombstone and skips an older `version`. Guide "Keeping a graph up to
+  date", example 24.
+- An aggregate block may define an edge root (`defines: [{edge: …}]`), alone or beside a vertex root
+  for a link table named in the lift spec's `edge_roots`.
+- A member's key digests its root's key with its own identity fields (rule `gstl/member@1`);
+  `compute_vertex_identity` and `digest_payload` take `root`.
+- A maintained manifest runs in `upsert`, `sync` (resumable) and `bulk` (empty store or `rebuild`)
+  modes on graph tables, with one result; a tombstone needs only the identity.
+- On a maintained manifest a vertex that holds no part is deleted once no edge touches it; until
+  then its zones are the union of its edges' zones.
+- `write_container(..., defines=X, removed=[...])` writes the parts of a root marked
+  `writer: container`.
+- Derived output is staged as supports of the record's part (`GraphTablesConnection.supports`);
+  `write_derived_groups` writes several groups, and `reconcile` its edges, in one version.
+- `origins(manifest)` reads each type's origin (root, member, derived or reference) and writers.
+- Evolution ops `set_maintained`, `set_resource_aggregates` and `set_type_marks`, emitted by
+  `diff_manifests`; `merge_manifests` merges two maintained manifests. On a maintained manifest
+  every op keeps the aggregate declarations in step with the resources.
 - `AbstractDataSource.bounded` and `bound_to_present()`: a maintained run reads a Kafka topic to the
-  offsets present when its partitions were assigned, and refuses a source that never ends.
-- A maintained manifest written in `upsert` mode replaces each resource's part of a root (its
-  property group, members and member edges) per record, applies tombstones, and skips records whose
-  `version` is older or whose content is unchanged; a root's zones are the union of its parts' zones.
-- A maintained manifest runs in `sync` and `bulk` modes on graph tables: each run stages its parts,
-  keeps the latest of each root per resource, and applies them (sync, resumable) or writes them into
-  a new version (bulk, which needs a store holding no graph, or `rebuild`). Its casts run in worker
-  processes.
-- `write_container(..., defines=X, removed=[...])` writes the container writer's parts of a root type
-  marked `writer: container` into graph tables; a maintained schema refuses the call without `defines`.
-- On a maintained manifest a vertex that holds no part is deleted once no edge touches it, including
-  a vertex a record named by key and no longer names; while edges touch it, its zones are the union
-  of theirs, recomputed at each write, and no record stamps it.
-- On a maintained manifest a record's derived output is staged as supports held by its part, read by
-  `GraphTablesConnection.supports(type)`; `write_derived` writes derived types, and `reconcile`
-  writes its stated edges through it.
-- `origins(manifest)` reads each type's origin (root, member, derived or reference, with its writers)
-  from a maintained manifest's declarations; there `connector_owned_types` is the roots and members
-  that connector-fed resources define.
-- Ontology 2.2.0: a maintained manifest round-trips through RDF (`gf:maintained`, and the type marks
-  `gf:memberOf`, `gf:memberVia`, `gf:vertexDerived`, `gf:edgeDerived`, `gf:vertexWriter`); a resource
-  links to what its aggregate block names (`gf:aggregateRoot`, `gf:aggregateProperty`,
-  `gf:aggregateEdge`), links that are not read back.
-- Ontology: `gf:refersTo`, the super-property of links to a node held elsewhere (edge endpoints, step
-  targets, superclasses, member roots, aggregate links).
-- `compute_vertex_identity` and `digest_payload` take `root`, the root vertex of a member, and return
-  the member key.
-- Guide "Keeping a graph up to date" and example 24: a manifest lifted with the aggregate aspect,
-  written with revised, withdrawn and late records.
-- `run-tests.sh --offline` runs every test that needs no running service on all cores and prints the
-  summary and failures, with the full output in a log; `--quick` also skips tests marked `heavy`.
+  offsets present at assignment, or to each partition's end.
+- `GraphTables.apply_all(targets)` and repeated `graflo tables apply --target-path`: bring several
+  databases to one version; `TargetsNotApplied` is raised after every database was tried.
+- Graph tables: a stopped sync resumes with the chunks it wrote; a schema defined inside an open run
+  on an empty store joins the run's version.
+- Ontology 2.2.0: maintained manifests round-trip through RDF (`gf:maintained`, the member, derived
+  and writer marks); `gf:refersTo` is the super-property of links to a node held elsewhere.
+- `run-tests.sh --offline` runs every test that needs no service and logs the output; `--quick`
+  skips tests marked `heavy`.
 
 ### Changed
 
 - `graflo json-schema`: each description is written for the language: a class's summary
   paragraph only, Markdown code spans, GSTL names, and no module paths or implementation detail.
-- Graph-tables stores are written in format `graflo-tables/2`, which adds aggregate tables; format 1
-  is still read, and a store is marked format 2 by its first change.
-- Graph tables: a stopped run resumed in another process waits for its own lease to expire, or for
-  `graflo tables unlock`.
-- Graph tables: edges are looked up by an endpoint through its typed key columns rather than the
-  JSON of `_key`, so a lookup by source reads only the row groups that hold it.
-- A maintained manifest is refused at load when its roots, property groups, member edges, edge
-  roots or member marks differ from what its ingestion model writes.
-- A member's key digests its root's key with its own identity fields (rule `gstl/member@1`), so two
-  roots never share a member; a member with a natural identity is refused.
-- A maintained record's root is the vertex of the root type carrying a property of its resource's
-  group; a record with two such vertices is a document failure.
-- A maintained run refuses lookups, `extra_weights`, `dynamic_edges`, attached records and a vertex
-  filter. A maintained manifest refuses every `merge: union` property at load, the access zones
-  included, and the access and aggregate lifts refuse `union` there.
+- Graph-tables stores are written in format `graflo-tables/2` (aggregate tables, an edge index by
+  target); format 1 is still read, and a store is marked format 2 by its first change.
+- Graph tables: an edge is found by its source through typed key columns and by its target through
+  the table's index (`EdgeTable.by_target`).
+- Graph tables: a resumed run waits for its own lease to expire, or for `graflo tables unlock`,
+  unless the process that held it ran on the same host and is gone.
+- A maintained manifest is refused at load when its declarations differ from what its ingestion
+  model writes, and refuses `merge: union` properties; a maintained run refuses lookups,
+  `extra_weights`, `dynamic_edges`, attached records and a vertex filter.
+- A maintained record with two vertices of root types carrying its resource's group is a document
+  failure.
 - A maintained manifest's hash covers `maintained: true`; a plain manifest's hash is unchanged.
 - A maintained resource is cast by `DocumentCaster.cast_batch`, whose result carries its parts.
+- The `strict_references` warning and the `state_core` deprecations name graflo 3.0, not 2.0.
 
 ### Removed
 
-- **Breaking:** record sync. A resource's `sync` block (`ResourceSync`, `SyncVertex`, `SyncEdge`) is
-  refused at load, and the `sync` aspect, the backends' `sync_*` methods and
-  `ConnectionCapability.SYNC` are gone. Lift the manifest with the aggregate aspect instead; sync mode
-  runs a maintained manifest only.
+- **Breaking:** record sync; a resource's `sync` block is refused at load. Gone: `ResourceSync`,
+  `SyncVertex`, `SyncEdge`, the `sync` aspect (`plan_sync`, `sync_property`, `SYNC_HASH`, `SYNC`),
+  `graflo.db.sync` (`SyncEdgeType`, `SyncChildType`, `SyncOwner`, `SyncOwnerChunk`, `SyncWritten`),
+  `graflo.hq.sync`, the backends' `sync_*` methods, `supports_sync`, `ConnectionCapability.SYNC`
+  and the record sync guide. Lift the manifest with the aggregate aspect instead.
 - **Breaking:** `Property.set_by` and the ontology term `gf:propertySetBy`: the stamp sets every
   reserved property.
 

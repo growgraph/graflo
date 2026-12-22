@@ -30,6 +30,7 @@ from typing import Any, Literal
 from pydantic import BaseModel
 from suthing import file_hash
 
+from graflo.architecture.evolution.aspects.access.plan import ACCESS_ZONES
 from graflo.architecture.graph_types.identifiers import EdgeId
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.tables.contract import (
@@ -97,6 +98,8 @@ PARENT_FILE = "parent.jsonl.zst"
 #: The ``seq`` prefix of a parent's rows: before every row a run stages.
 PARENT_SEQ = (-1, 0, 0, 0)
 ROW_GROUP_SIZE = 1_000_000
+#: Rows per row group of an index by target: small, so a lookup reads little.
+INDEX_ROW_GROUP_SIZE = 100_000
 
 
 class Pins(BaseModel):
@@ -455,18 +458,63 @@ def write_tables(
             chunk = f"table:{run.slot}"
             if _shared(run, plan):
                 continue
+            index = None
             if run.type.kind == "vertex":
                 part = TablesLayout.vertex_part(plan.snapshot_id, str(run.type.name), 0)
             else:
                 assert run.type.edge_id is not None
                 part = TablesLayout.edge_part(plan.snapshot_id, run.type.edge_id, 0)
-            if ledger.chunk(chunk) is ChunkState.COMMITTED and store.files.exists(part):
+                index = TablesLayout.edge_index_part(
+                    plan.snapshot_id, run.type.edge_id, 0
+                )
+            if (
+                ledger.chunk(chunk) is ChunkState.COMMITTED
+                and store.files.exists(part)
+                and (index is None or store.files.exists(index))
+            ):
                 continue
             ledger.started(chunk)
             local = store.staged_path(part, staging_dir)
             write_run_table(con, staging_dir, run, contract, local)
             store.publish(local, part)
+            if index is not None:
+                assert run.type.edge_id is not None
+                local_index = store.staged_path(index, staging_dir)
+                write_edge_index(
+                    con, local, local_index, contract.edge(run.type.edge_id)
+                )
+                store.publish(local_index, index)
             ledger.committed(chunk)
+
+
+def index_columns(edge: EdgeTableContract) -> dict[str, str]:
+    """The columns of *edge*'s index by target: ``_key``, the target's key, its zones.
+
+    Each only if the table holds it: an untyped column with no value yet is
+    left out of both.
+    """
+    columns = _typed_columns(edge.columns)
+    names = [KEY, *(c.name for c in edge.columns if c.role == "target"), ACCESS_ZONES]
+    return {name: columns[name] for name in names if name in columns}
+
+
+def write_edge_index(
+    con: Any, table: Path, index: Path, edge: EdgeTableContract
+) -> None:
+    """Write the index by target of the edge table *table* (of *edge*) to *index*."""
+    columns = index_columns(edge)
+    names = ", ".join(sql_ident(c) for c in columns)
+    order = [c.name for c in edge.columns if c.role == "target" and c.name in columns]
+    order.append(KEY)
+    index.parent.mkdir(parents=True, exist_ok=True)
+    tmp = index.with_name(index.name + ".tmp")
+    con.execute(
+        f"COPY (SELECT {names} FROM read_parquet({sql_literal(str(table))}) "
+        f"ORDER BY {', '.join(sql_ident(c) for c in order)}) "
+        f"TO {sql_literal(str(tmp))} (FORMAT PARQUET, COMPRESSION ZSTD, "
+        f"ROW_GROUP_SIZE {INDEX_ROW_GROUP_SIZE})"
+    )
+    tmp.replace(index)
 
 
 def write_aggregates(
@@ -744,6 +792,7 @@ def commit_version(
                 assert run.type.edge_id is not None
                 edge = contract.edge(run.type.edge_id)
                 part = TablesLayout.edge_part(plan.snapshot_id, edge.edge_id, 0)
+                index = TablesLayout.edge_index_part(plan.snapshot_id, edge.edge_id, 0)
                 source_key = [SOURCE_PREFIX + f for f in edge.source_identity]
                 target_key = [TARGET_PREFIX + f for f in edge.target_identity]
                 edges[edge.name] = EdgeTable(
@@ -753,6 +802,12 @@ def commit_version(
                     source_key=source_key,
                     target_key=target_key,
                     key=[*source_key, *target_key, *edge.identity],
+                    by_target=_entry(
+                        con,
+                        store.staged_path(index, staging_dir),
+                        index,
+                        edge.columns,
+                    )["files"],
                     **_entry(
                         con,
                         store.staged_path(part, staging_dir),

@@ -37,7 +37,6 @@ from graflo.architecture.contract.ingestion.aggregate import (
 from graflo.architecture.schema.aggregate import (
     container_root_types,
     derived_vertex_types,
-    member_types,
 )
 from graflo.architecture.schema.edge_ref import EdgeRef
 from graflo.architecture.schema.vertex import MemberOf
@@ -49,7 +48,7 @@ if TYPE_CHECKING:
     from graflo.architecture.schema import CoreSchema
     from graflo.architecture.schema.vertex import VertexConfig
 
-#: Identity modes whose key the lift places under a root (G5).
+#: Identity modes whose key the lift places under a root.
 MINTED = ("hash", "blank")
 
 
@@ -80,8 +79,8 @@ def infer_aggregates(
     """The aggregate declarations *resources* imply against *core_schema*.
 
     Args:
-        core_schema: The schema; its ``derived`` and ``writer`` marks, and the
-            ``member_of`` marks of natural types, are taken as given.
+        core_schema: The schema; its ``derived`` and ``writer`` marks are taken
+            as given.
         resources: Every resource of the ingestion model.
         produced: The vertex types each resource can produce, by name.
         transforms: The named transforms a ``call.use`` step references.
@@ -99,16 +98,6 @@ def infer_aggregates(
     }
     derived = derived_vertex_types(vertex_config)
     containers = container_root_types(vertex_config)
-    given_members = {
-        member: root
-        for member, root in member_types(vertex_config).items()
-        if vertex_config[member].identity_mode not in MINTED
-    }
-    given_vias = {
-        mark.via.edge_id
-        for member in given_members
-        if (mark := vertex_config[member].member_of) is not None
-    }
     problems: list[str] = []
     member_of: dict[str, MemberOf] = {}
     member_writer: dict[str, str] = {}
@@ -134,7 +123,7 @@ def infer_aggregates(
         roots: dict[str, frozenset[str]] = {}
         for vertex, props in sorted(writes.items()):
             mode = vertex_config[vertex].identity_mode
-            if vertex in derived or vertex in given_members:
+            if vertex in derived:
                 continue
             if not props and vertex in touched:
                 # Key only, beside an edge: a reference.
@@ -201,8 +190,8 @@ def infer_aggregates(
         if len(writers) > 1:
             problems.append(f"edge {edge_id} is written by {writers}")
 
-    members = given_members | {v: mark.type for v, mark in member_of.items()}
-    vias = given_vias | {mark.via.edge_id for mark in member_of.values()}
+    members = {v: mark.type for v, mark in member_of.items()}
+    vias = {mark.via.edge_id for mark in member_of.values()}
     blocks: dict[str, ResourceAggregate] = {}
     for resource, roots, emitted in plans:
         name = resource.name
@@ -254,7 +243,7 @@ def infer_aggregates(
 
 
 def compared_parts(block: ResourceAggregate) -> dict[str, object]:
-    """The parts of *block* the ingestion model fixes, order aside (U3).
+    """The parts of *block* the ingestion model fixes, order aside.
 
     Property groups, edge roots and member edges; ``deleted``, ``version`` and
     ``owner_property`` are the author's.
@@ -301,7 +290,9 @@ def declared_choices(
             deleted=block.deleted,
             version=block.version,
             owner_properties=[e for e in block.edges if e.owner_property is not None],
-            edge_roots=[r.edge for r in block.edge_roots] if block.vertex_roots else [],
+            # Kept even without a vertex root: a resource that gains one keeps
+            # its edge roots rather than turning them into member edges.
+            edge_roots=[r.edge for r in block.edge_roots],
         )
     return out
 

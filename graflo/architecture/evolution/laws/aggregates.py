@@ -16,7 +16,6 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from graflo.architecture.contract.aggregate_inference import MINTED
 from graflo.architecture.contract.ingestion.aggregate import ResourceAggregate
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.refusal import OpRefusal
@@ -38,7 +37,6 @@ from ..ops import (
     SetMaintainedOp,
     SetResourceAggregatesOp,
     SetTypeMarksOp,
-    SetVertexMemberOfOp,
     TypeMarks,
     VertexMarks,
 )
@@ -347,77 +345,6 @@ def apply_set_type_marks(manifest: GraphManifest, op: SetTypeMarksOp) -> None:
     _set_marks(manifest, op.vertices, op.edges, whole=False)
 
 
-def _set_vertex_member_of_writes(
-    op: SetVertexMemberOfOp, base: GraphManifest | None
-) -> set[Slot]:
-    return {(*vertex_slot(name), MEMBER_OF) for name in op.member_of}
-
-
-def _set_vertex_member_of_reads(
-    op: SetVertexMemberOfOp, base: GraphManifest | None, aliases: RelationAliases | None
-) -> set[Slot]:
-    reads: set[Slot] = {MAINTAINED, *(vertex_slot(name) for name in op.member_of)}
-    return reads | _mark_reads(op.member_of.values())
-
-
-def _invert_set_vertex_member_of(
-    op: SetVertexMemberOfOp, manifest: GraphManifest
-) -> ManifestOp | None:
-    """Restore each vertex's prior mark, ``None`` included."""
-    schema = manifest.graph_schema
-    if schema is None:
-        return None
-    vertex_config = schema.core_schema.vertex_config
-    if not set(op.member_of) <= vertex_config.vertex_set:
-        return None
-    return SetVertexMemberOfOp(
-        member_of={
-            name: (
-                mark.model_copy(deep=True)
-                if (mark := vertex_config[name].member_of) is not None
-                else None
-            )
-            for name in op.member_of
-        }
-    )
-
-
-def apply_set_vertex_member_of(
-    manifest: GraphManifest, op: SetVertexMemberOfOp
-) -> None:
-    """Declare, replace or clear the member mark of vertex types of a maintained manifest."""
-    _refuse_unless_maintained(manifest, "set_vertex_member_of")
-    schema = manifest.graph_schema
-    if schema is None:
-        raise OpRefusal(
-            "set_vertex_member_of requires graph_schema",
-            check="missing-block",
-            subjects=("schema",),
-        )
-    vertex_config = schema.core_schema.vertex_config
-    unknown = sorted(set(op.member_of) - vertex_config.vertex_set)
-    if unknown:
-        raise OpRefusal(
-            f"set_vertex_member_of: unknown vertices: {unknown}",
-            check="unknown-vertex",
-            subjects=names(unknown),
-        )
-    minted = sorted(
-        name for name in op.member_of if vertex_config[name].identity_mode in MINTED
-    )
-    if minted:
-        raise OpRefusal(
-            f"set_vertex_member_of: the member marks of {minted} are read from "
-            "the ingestion model, since their identity is hash or blank",
-            check="not-applicable",
-            subjects=names(minted),
-        )
-    for vertex in vertex_config.vertices:
-        if vertex.name in op.member_of:
-            mark = op.member_of[vertex.name]
-            vertex.member_of = mark.model_copy(deep=True) if mark is not None else None
-
-
 def _set_resource_aggregates_writes(
     op: SetResourceAggregatesOp, base: GraphManifest | None
 ) -> set[Slot]:
@@ -500,10 +427,7 @@ def reinfer_declarations(manifest: GraphManifest, op_name: str) -> None:
         return
     try:
         manifest.normalize()
-        schema.validate()
-        produced = model.validate(
-            schema.core_schema, target_db_flavor=schema.db_profile.db_flavor
-        )
+        produced = manifest._build()
     except ValueError as exc:
         raise OpRefusal(
             f"{op_name}: {exc}", check="invalid-result", subjects=("maintained",)
@@ -523,6 +447,7 @@ def reinfer_declarations(manifest: GraphManifest, op_name: str) -> None:
             check="invalid-result",
             subjects=("maintained",),
         )
+    changed = False
     for resource in model.resources:
         implied = inferred.blocks.get(resource.name)
         if implied is None:
@@ -531,11 +456,22 @@ def reinfer_declarations(manifest: GraphManifest, op_name: str) -> None:
             resource.aggregate
         ) != compared_parts(implied):
             resource.aggregate = implied
+            changed = True
     for vertex, (_, want) in member_mark_drift(
         core.vertex_config, inferred.member_of
     ).items():
         core.vertex_config[vertex].member_of = want
-    _refuse_unless_loads(manifest, op_name, ["maintained"])
+        changed = True
+    if changed:
+        # The runtimes read the blocks they were built from: build them again.
+        _refuse_unless_loads(manifest, op_name, ["maintained"])
+        return
+    try:
+        manifest._validate_aggregates(produced, inferred)
+    except ValueError as exc:
+        raise OpRefusal(
+            f"{op_name}: {exc}", check="invalid-result", subjects=("maintained",)
+        ) from exc
 
 
 register(
@@ -556,17 +492,6 @@ register(
     reads=_set_type_marks_reads,
     invert=_invert_set_type_marks,
     split=(("vertices", "keys"), ("edges", "items")),
-    rewrites_ingestion=True,
-)
-
-
-register(
-    ops.SetVertexMemberOfOp,
-    apply=apply_set_vertex_member_of,
-    writes=_set_vertex_member_of_writes,
-    reads=_set_vertex_member_of_reads,
-    invert=_invert_set_vertex_member_of,
-    split=(("member_of", "keys"),),
     rewrites_ingestion=True,
 )
 

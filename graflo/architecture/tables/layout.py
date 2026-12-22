@@ -36,6 +36,8 @@ SNAPSHOTS_DIR = "snapshots"
 TARGETS_DIR = "targets"
 VERTICES_DIR = "vertices"
 EDGES_DIR = "edges"
+#: Under an edge table's directory, its index by target.
+BY_TARGET_DIR = "by_target"
 AGGREGATES_DIR = "aggregates"
 SUPPORTS_DIR = "supports"
 PART_SUFFIX = ".parquet"
@@ -155,6 +157,11 @@ class TablesLayout:
     @classmethod
     def edge_part(cls, snapshot_id: str, edge_id: EdgeId, part: int) -> str:
         return f"{cls.edge_dir(snapshot_id, edge_id)}/{part_name(part)}"
+
+    @classmethod
+    def edge_index_part(cls, snapshot_id: str, edge_id: EdgeId, part: int) -> str:
+        """A file of the index by target of the edge table of *edge_id*."""
+        return f"{cls.edge_dir(snapshot_id, edge_id)}/{BY_TARGET_DIR}/{part_name(part)}"
 
     @classmethod
     def aggregate_part(cls, snapshot_id: str, root: str, part: int) -> str:

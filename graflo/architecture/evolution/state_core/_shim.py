@@ -28,7 +28,7 @@ def forwarder(module: str, targets: dict[str, tuple[str, str]]) -> Callable[[str
         warn_deprecated(
             f"{module}.{name}",
             since="1.19.0",
-            removed_in="2.0.0",
+            removed_in="3.0.0",
             use=f"{home}.{new}",
         )
         return getattr(importlib.import_module(home), new)

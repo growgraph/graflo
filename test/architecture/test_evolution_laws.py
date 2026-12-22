@@ -233,7 +233,6 @@ KINDS = [
     # aggregates
     "set_maintained",
     "set_type_marks",
-    "set_vertex_member_of",
     "set_resource_aggregates",
     # whole structure
     "canonicalize",
@@ -483,7 +482,6 @@ NEEDS: dict[str, Need] = {
     "set_inverse_emission": "emission",
     # They edit a maintained manifest and refuse on a plain one.
     "set_type_marks": "maintained",
-    "set_vertex_member_of": "maintained",
     "set_resource_aggregates": "maintained",
 }
 
@@ -802,9 +800,6 @@ def _element_payloads(manifest: GraphManifest) -> Payloads:
         lift = _lift_ops(manifest) or []
         declared += [op_to_dict(op) for op in lift if isinstance(op, SetMaintainedOp)]
     out["set_maintained"] = st.sampled_from(declared)
-    out["set_vertex_member_of"] = vertex.map(
-        lambda v: {"op": "set_vertex_member_of", "member_of": {v: None}}
-    )
     vertex_marks = st.tuples(vertex, st.booleans(), st.booleans()).map(
         lambda t: {
             "op": "set_type_marks",
@@ -830,15 +825,6 @@ def _element_payloads(manifest: GraphManifest) -> Payloads:
     edge = st.sampled_from(edges)
     relation = st.sampled_from(relations)
     edge_field = st.sampled_from(EDGE_FIELD_POOL)
-    # A member of the edge's source via the edge, or no member.
-    out["set_vertex_member_of"] = st.tuples(edge, st.booleans()).map(
-        lambda t: {
-            "op": "set_vertex_member_of",
-            "member_of": {
-                t[0][1]: {"type": t[0][0], "via": _selector(t[0])} if t[1] else None
-            },
-        }
-    )
     out["set_type_marks"] = st.one_of(
         vertex_marks,
         st.tuples(edge, st.booleans()).map(

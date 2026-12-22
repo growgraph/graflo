@@ -41,10 +41,11 @@ from graflo.architecture.tables.contract import edge_identity_properties
 from graflo.architecture.tables.types import column_type, stored_value
 from graflo.hq.bulk.encode import (
     IdentityKeyError,
+    RowBuffer,
     dumps,
     encode,
+    put_rows,
     typed_key,
-    write_rows,
 )
 from graflo.hq.db_writer import apply_stamp, check_stamp, refuse_reserved_properties
 from graflo.hq.write_prepare import (
@@ -135,6 +136,8 @@ class Stager:
         self.root = Path(staging_dir)
         self.version = version
         self._known: set[str] = set()
+        #: When set, rows are held there instead of written (a run's group).
+        self.buffer: RowBuffer | None = None
 
     def spec(self) -> dict[str, Any]:
         """This stager as plain data, for :meth:`from_spec` in another process."""
@@ -342,8 +345,7 @@ class Stager:
         """Stage deleting the vertices of *vcol* that *key_docs* identify.
 
         Each vertex's edges staged before the delete go with it. A document
-        that lacks an identity property deletes nothing. The row keeps the
-        identity, which the fold reports for a key the delete removed.
+        that lacks an identity property deletes nothing.
         """
         identity = self.ctx.db_aware.vertex_config.identity_properties(vcol)
         typed = self._typed_identity(vcol)
@@ -513,7 +515,7 @@ class Stager:
         """Write staged *rows* of *run* to the file *name* of its slot; return the count."""
         slot = slot_for(run)
         self._declare(slot, run)
-        return write_rows(self.root / STAGE / slot / name, rows)
+        return put_rows(self.root / STAGE / slot / name, rows, self.buffer)
 
     def _typed_vertex_properties(self, vcol: str) -> dict[str, Property]:
         return self._typed(self.schema.core_schema.vertex_config.properties(vcol))
@@ -540,9 +542,9 @@ class Stager:
         slot = slot_for(run)
         self._declare(slot, run)
         if rows:
-            write_rows(self.root / STAGE / slot / name, rows)
+            put_rows(self.root / STAGE / slot / name, rows, self.buffer)
         if rejects:
-            write_rows(self.root / REJECTS / STAGE / slot / name, rejects)
+            put_rows(self.root / REJECTS / STAGE / slot / name, rejects, self.buffer)
 
     def _declare(self, slot: str, run: RunType) -> None:
         if slot in self._known:

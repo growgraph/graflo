@@ -28,11 +28,13 @@ from graflo.util.typed_values import (
 __all__ = [
     "TAG",
     "IdentityKeyError",
+    "RowBuffer",
     "decode",
     "dumps",
     "encode",
     "identity_member",
     "key_member",
+    "put_rows",
     "read_rows",
     "typed_key",
     "write_rows",
@@ -65,6 +67,45 @@ def write_rows(path: Path, rows: Iterable[bytes]) -> int:
         os.fsync(raw.fileno())
     os.replace(tmp, path)
     return count
+
+
+class RowBuffer:
+    """Rows of many writes, held to be written as one file per directory and kind.
+
+    The file of a directory takes the name of the first write it holds there;
+    a write's rows keep their order. Rows must carry their own order (their
+    ``seq``): files are read as sets.
+    """
+
+    __slots__ = ("_files",)
+
+    def __init__(self) -> None:
+        self._files: dict[tuple[Path, bool], tuple[Path, list[bytes]]] = {}
+
+    def add(self, path: Path, rows: Iterable[bytes]) -> int:
+        """Hold *rows* written to *path*; return their count."""
+        lines = list(rows)
+        if lines:
+            key = (path.parent, path.name.endswith(".del.jsonl.zst"))
+            self._files.setdefault(key, (path, []))[1].extend(lines)
+        return len(lines)
+
+    def flush(self) -> None:
+        """Write every held file, then hold nothing."""
+        files, self._files = self._files, {}
+        for path, lines in files.values():
+            write_rows(path, lines)
+
+    def clear(self) -> None:
+        """Hold nothing, writing nothing."""
+        self._files = {}
+
+
+def put_rows(path: Path, rows: Iterable[bytes], buffer: RowBuffer | None) -> int:
+    """Write *rows* to *path*, or hold them in *buffer*; return their count."""
+    if buffer is not None:
+        return buffer.add(path, rows)
+    return write_rows(path, rows)
 
 
 def read_rows(path: Path) -> Iterator[dict[str, Any]]:

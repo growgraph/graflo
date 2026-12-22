@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 import suthing
@@ -282,30 +282,76 @@ def apply_parts(
         loose: dict[str, set[str]] = {}
         written: dict[str, set[str]] = {}
         for table, held in by_table.items():
-            stored = run.parts(table, {item.key for item in held})
-            staged = run.staged_parts(table)
+            stored = _by_key(run.parts(table, {item.key for item in held}))
             for item in held:
                 if _apply(
                     run,
                     writer,
                     groups,
                     item,
-                    stored,
-                    staged,
+                    stored.get(item.key, {}),
                     report,
                     orphans,
                     loose,
                     written,
                 ):
                     _ends(run, groups, item, released)
+        edges = _Edges(run)
         if released:
-            _release(run, writer, groups, aggregate, released, report, orphans, loose)
+            _release(
+                run, writer, groups, aggregate, released, report, orphans, loose, edges
+            )
         _add_partless(run, loose, orphans)
-        _collect_orphans(run, orphans)
-        labels = zone_labels(run, _merged(loose, written, orphans))
+        _collect_orphans(run, orphans, edges)
+        labels = zone_labels(run, _merged(loose, written, orphans), edges)
         if labels.vertices:
             run.stage(labels, unioned={name: () for name in labels.vertices})
     return report
+
+
+class _Edges:
+    """The run's edges as one view shows them, less the edges deleted since it was built.
+
+    The view is built on first use, so a call that needs none builds none, and
+    once per call: the deletes staged after it are filtered out instead of
+    folding the run again.
+    """
+
+    __slots__ = ("_gone", "_run", "_view")
+
+    def __init__(self, run: VersionWriter) -> None:
+        self._run = run
+        self._view: Any = None
+        self._gone: dict[EdgeId, set[str]] = {}
+
+    def _built(self) -> Any:
+        if self._view is None:
+            self._view = self._run.view()
+        return self._view
+
+    def edge_ids(self) -> list[EdgeId]:
+        return list(self._built().edge_ids())
+
+    def edge_ends(
+        self, edge_id: EdgeId, end: int, addresses: Collection[str], *, zones: bool
+    ) -> Iterator[tuple[str, str, list[str] | None]]:
+        gone = self._gone.get(edge_id, set())
+        for found in self._built().edge_ends(edge_id, end, addresses, zones=zones):
+            if found[0] not in gone:
+                yield found
+
+    def deleted(self, edge_id: EdgeId, keys: Iterable[str]) -> None:
+        """Note the edges of *edge_id* at *keys* as deleted; before the view, it holds them."""
+        if self._view is not None:
+            self._gone.setdefault(edge_id, set()).update(keys)
+
+
+def _by_key(parts: Mapping[tuple[str, str], Part]) -> dict[str, dict[str, Part]]:
+    """*parts* (by ``(root key, writer)``) by root key, then writer."""
+    out: dict[str, dict[str, Part]] = {}
+    for (key, writer), part in parts.items():
+        out.setdefault(key, {})[writer] = part
+    return out
 
 
 def _items(
@@ -385,8 +431,7 @@ def _apply(
     writer: str,
     groups: Mapping[str, Sequence[str]],
     item: _Item,
-    stored: Mapping[tuple[str, str], Part],
-    staged: Mapping[tuple[str, str], Part | None],
+    stored: Mapping[str, Part],
     report: PartsReport,
     orphans: dict[str, set[str]],
     loose: dict[str, set[str]],
@@ -394,12 +439,12 @@ def _apply(
 ) -> bool:
     """Write, skip or remove *item*'s part; whether it is a tombstone not older than the part.
 
-    Such a tombstone releases its edge's ends even when no part was held: the
-    edge it removes may have been written earlier in the batch. The ends of
-    the edges it deletes are added to *loose*, those of the edges it writes to
-    *written*.
+    *stored* holds the parts of the item's root key, by writer. Such a
+    tombstone releases its edge's ends even when no part was held: the edge it
+    removes may have been written earlier in the batch. The ends of the edges
+    it deletes are added to *loose*, those of the edges it writes to *written*.
     """
-    held = stored.get((item.key, writer))
+    held = stored.get(writer)
     if (
         held is not None
         and item.version is not None
@@ -408,9 +453,7 @@ def _apply(
     ):
         report.count("older", item.table)
         return False
-    others = [
-        part for (key, w), part in stored.items() if key == item.key and w != writer
-    ]
+    others = [part for w, part in stored.items() if w != writer]
     if item.tombstone:
         if held is None:
             return True
@@ -428,7 +471,7 @@ def _apply(
     part = item.part
     assert part is not None
     zones = part_zones(part)
-    earlier = staged.get((item.key, writer))
+    earlier = run.staged_part(item.table, item.key, writer)
     if earlier is not None and earlier.zones != zones:
         raise _mixed(writer, item.table, item.key)
     digest = part_hash(part)
@@ -490,9 +533,10 @@ def _remove(
     others: Sequence[Part],
     orphans: dict[str, set[str]],
     loose: dict[str, set[str]],
+    edges: _Edges | None = None,
 ) -> None:
     """Remove *writer*'s part *held* of the vertex *root* at *key*."""
-    _unwrite(run, root, held, loose)
+    _unwrite(run, root, held, loose, edges)
     _stage_cleared(run, root, key, groups.get(root, ()), others)
     if not others:
         orphans.setdefault(root, set()).add(key)
@@ -522,27 +566,27 @@ def _release(
     report: PartsReport,
     orphans: dict[str, set[str]],
     loose: dict[str, set[str]],
+    edges: _Edges,
 ) -> None:
     """Remove *writer*'s part of each root in *released* that none of its edge roots touches."""
     edge_roots = [root.edge_id for root in aggregate.edge_roots]
-    view = run.view()
     for root, keys in released.items():
-        touched = _touched(run, view, root, keys, edge_roots)
+        touched = _touched(edges, root, keys, edge_roots)
         untouched = keys - touched
         if not untouched:
             continue
-        stored = run.parts(root, untouched)
+        stored = _by_key(run.parts(root, untouched))
         for key in sorted(untouched):
-            held = stored.get((key, writer))
+            at_key = stored.get(key, {})
+            held = at_key.get(writer)
             if held is None:
                 continue
-            others = [p for (k, w), p in stored.items() if k == key and w != writer]
-            _remove(run, writer, groups, root, key, held, others, orphans, loose)
+            others = [p for w, p in at_key.items() if w != writer]
+            _remove(run, writer, groups, root, key, held, others, orphans, loose, edges)
             report.count("removed", root)
 
 
 def _touched(
-    run: VersionWriter,
     view: Any,
     root: str,
     keys: set[str],
@@ -552,22 +596,20 @@ def _touched(
     touched: set[str] = set()
     for edge_id in edge_ids:
         for end in (0, 1):
-            if edge_id[end] != root:
-                continue
-            records = (
-                view.edge_records(edge_id, sources=keys)
-                if end == 0
-                else view.edge_records(edge_id, targets=keys)
-            )
-            for record in records:
-                key = _key_or_none(run.vertex_key, root, record[end])
-                if key is not None:
-                    touched.add(key)
+            if edge_id[end] == root:
+                touched.update(
+                    address
+                    for _, address, _ in view.edge_ends(edge_id, end, keys, zones=False)
+                )
     return touched
 
 
 def _unwrite(
-    run: VersionWriter, table: str, held: Part, loose: dict[str, set[str]]
+    run: VersionWriter,
+    table: str,
+    held: Part,
+    loose: dict[str, set[str]],
+    edges: _Edges | None = None,
 ) -> None:
     """Delete the members, member edges and supports a stored part of *table* names.
 
@@ -591,6 +633,8 @@ def _unwrite(
     for edge, keys in by_edge.items():
         edge_id = _edge_id(edge)
         run.delete_edge_keys(edge_id, keys)
+        if edges is not None:
+            edges.deleted(edge_id, keys)
         for key in keys:
             _add_ends(loose, edge_id, key)
 
@@ -618,17 +662,21 @@ def _add_partless(
             orphans.setdefault(vertex, set()).update(partless)
 
 
-def zone_labels(run: VersionWriter, vertices: Mapping[str, set[str]]) -> GraphContainer:
+def zone_labels(
+    run: VersionWriter, vertices: Mapping[str, set[str]], edges: Any = None
+) -> GraphContainer:
     """The zones of each vertex of *vertices* (type -> keys) that holds no part.
 
     Each is the union of the zones of the edges touching it, null when none
     carries one; a vertex no edge touches is left out, and so are members
     (their root's part stamps them), derived vertices, and types without
     zones. Returned as documents of the identity and the zones, to stage.
+    The edges are read from *edges* (a view), else from a view built once if
+    needed.
     """
     vc = run.schema.core_schema.vertex_config
     out = GraphContainer()
-    view = None
+    view = edges
     for vertex, keys in vertices.items():
         if (
             not keys
@@ -643,7 +691,7 @@ def zone_labels(run: VersionWriter, vertices: Mapping[str, set[str]]) -> GraphCo
         if not partless:
             continue
         view = view or run.view()
-        zones = _edge_zones(run, view, vertex, partless)
+        zones = _edge_zones(view, vertex, partless)
         identity = vc.identity_properties(vertex)
         out.vertices[vertex] = [
             {
@@ -655,25 +703,14 @@ def zone_labels(run: VersionWriter, vertices: Mapping[str, set[str]]) -> GraphCo
     return out
 
 
-def _edge_zones(
-    run: VersionWriter, view: Any, vertex: str, keys: set[str]
-) -> dict[str, set[str]]:
+def _edge_zones(view: Any, vertex: str, keys: set[str]) -> dict[str, set[str]]:
     """The zones of the edges touching each of *keys* (vertices of *vertex*), by key."""
     zones: dict[str, set[str]] = {}
     for edge_id in view.edge_ids():
         for end in (0, 1):
-            if edge_id[end] != vertex:
-                continue
-            records = (
-                view.edge_records(edge_id, sources=keys)
-                if end == 0
-                else view.edge_records(edge_id, targets=keys)
-            )
-            for record in records:
-                key = _key_or_none(run.vertex_key, vertex, record[end])
-                if key is not None:
-                    label = zones.setdefault(key, set())
-                    label.update(record[2].get(ACCESS_ZONES) or ())
+            if edge_id[end] == vertex:
+                for _, address, label in view.edge_ends(edge_id, end, keys, zones=True):
+                    zones.setdefault(address, set()).update(label or ())
     return zones
 
 
@@ -843,9 +880,10 @@ def apply_derived(
                 GraphContainer(edges={edge_id: list(rows)}), unioned={edge_id: ()}
             )
         orphans: dict[str, set[str]] = {}
+        edges = _Edges(run)
         _add_partless(run, loose, orphans)
-        _collect_orphans(run, orphans)
-        labels = zone_labels(run, _merged(loose, written, orphans))
+        _collect_orphans(run, orphans, edges)
+        labels = zone_labels(run, _merged(loose, written, orphans), edges)
         if labels.vertices:
             run.stage(labels, unioned={name: () for name in labels.vertices})
 
@@ -853,13 +891,13 @@ def apply_derived(
 def _retire(run: VersionWriter, vertex: str, keys: set[str]) -> None:
     """Remove the derived vertices of *vertex* at *keys*: key-only while an edge touches one."""
     view = run.view()
-    touched = _touched(run, view, vertex, keys, view.edge_ids())
+    touched = _touched(view, vertex, keys, view.edge_ids())
     run.delete_vertex_keys(vertex, sorted(keys - touched))
     if not touched:
         return
     vc = run.schema.core_schema.vertex_config
     identity = vc.identity_properties(vertex)
-    zones = _edge_zones(run, view, vertex, touched) if _has_zones(run, vertex) else {}
+    zones = _edge_zones(view, vertex, touched) if _has_zones(run, vertex) else {}
     docs = []
     for key in sorted(touched):
         doc: dict[str, Any] = dict(zip(identity, key_values(key), strict=True))
@@ -903,13 +941,17 @@ def _stage_references(
         )
 
 
-def _collect_orphans(run: VersionWriter, orphans: Mapping[str, set[str]]) -> None:
-    """Delete each root of *orphans* (type -> keys) that no edge touches."""
+def _collect_orphans(
+    run: VersionWriter, orphans: Mapping[str, set[str]], edges: _Edges
+) -> None:
+    """Delete each root of *orphans* (type -> keys) that no edge touches.
+
+    The deletes touch no edge, so *edges* stays true after them.
+    """
     if not orphans:
         return
-    view = run.view()
     for root, keys in orphans.items():
-        touched = _touched(run, view, root, keys, view.edge_ids())
+        touched = _touched(edges, root, keys, edges.edge_ids())
         run.delete_vertex_keys(root, sorted(keys - touched))
 
 

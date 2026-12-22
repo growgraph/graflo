@@ -111,16 +111,18 @@ def origins(manifest: GraphManifest) -> Origins:
     """The origins of every vertex and edge type of *manifest*.
 
     Raises:
-        ValueError: The manifest is plain, or has no schema or ingestion model:
-            only a maintained manifest declares origins.
+        ValueError: The manifest is plain, or has no schema: only a maintained
+            manifest declares origins. One without an ingestion model has only
+            container writers.
     """
     if not manifest.maintained:
         raise ValueError("a plain manifest declares no origins (maintained: false)")
-    if manifest.graph_schema is None or manifest.ingestion_model is None:
-        raise ValueError("origins need a schema and an ingestion model")
+    if manifest.graph_schema is None:
+        raise ValueError("origins need a schema")
     core = manifest.graph_schema.core_schema
     vc = core.vertex_config
-    resources = manifest.ingestion_model.resources
+    model = manifest.ingestion_model
+    resources = model.resources if model is not None else []
     writes: list[tuple[str, ResourceAggregate]] = []
     for resource in resources:
         assert resource.aggregate is not None  # a maintained manifest holds one
