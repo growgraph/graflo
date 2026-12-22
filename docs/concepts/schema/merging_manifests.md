@@ -102,7 +102,7 @@ first:
 | `--canonical-map SIDE=PATH` | Add a vocabulary for `left`, `right` or `both`, on top of the maps in the op. Repeatable. |
 | `--name-conflict error\|union_right\|prefix_right` | Override the op's policy for a name both sides carry. See [Names both sides carry](#names-both-sides-carry). |
 | `--bump-version minor\|none` | Bump the merged schema version (default `minor`). |
-| `--strict-references` | Fail on ingestion or bindings references the merged schema lacks. |
+| `--loose-references` | Accept ingestion or bindings references the merged schema lacks; by default they fail the merge. |
 | `--check-profile NAME` | Also check the result against a [conformance profile](world_model_profile.md). The findings do not change the exit code. |
 | `-m LABEL`, `--store DIR` | Record the union as a commit. See [Recording a union](#recording-a-union). |
 

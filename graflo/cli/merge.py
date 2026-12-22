@@ -178,8 +178,9 @@ def _fold_canonical_maps(
     help="Bump the merged schema version. 'none' leaves the left's.",
 )
 @click.option(
-    "--strict-references",
-    is_flag=True,
+    "--strict-references/--loose-references",
+    default=True,
+    show_default=True,
     help="Fail on ingestion/bindings references the merged schema lacks.",
 )
 @click.option(

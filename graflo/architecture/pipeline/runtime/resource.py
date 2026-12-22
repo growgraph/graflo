@@ -128,7 +128,7 @@ class ResourceRuntime:
         edge_config: EdgeConfig,
         transforms: dict[str, ProtoTransform],
         *,
-        strict_references: bool | None = None,
+        strict_references: bool = True,
         allowed_vertex_names: set[str] | None = None,
         target_db_flavor: DBType | None = None,
         mint_assigned: bool = True,
@@ -335,7 +335,7 @@ class ResourceRuntime:
         return runtime_vertex_config, local_edge_config
 
     def _validate_vertex_references(
-        self, vertex_config: VertexConfig, *, strict_references: bool | None = None
+        self, vertex_config: VertexConfig, *, strict_references: bool = True
     ) -> None:
         known_vertices = set(vertex_config.vertex_set)
 
@@ -403,7 +403,7 @@ class ResourceRuntime:
         transforms: dict[str, ProtoTransform],
         edge_derivation: EdgeDerivationRegistry,
         infer_edge_except: set[EdgeId],
-        strict_references: bool | None,
+        strict_references: bool,
         allowed_vertex_names: set[str] | None,
         target_db_flavor: DBType | None,
         mint_assigned: bool,
@@ -577,7 +577,7 @@ def build_resource_runtime(
     edge_config: EdgeConfig,
     transforms: dict[str, ProtoTransform] | None = None,
     *,
-    strict_references: bool | None = None,
+    strict_references: bool = True,
     allowed_vertex_names: set[str] | None = None,
     target_db_flavor: DBType | None = None,
     mint_assigned: bool = True,

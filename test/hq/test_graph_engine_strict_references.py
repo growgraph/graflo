@@ -71,7 +71,8 @@ def _manifest(*, undeclared: bool) -> GraphManifest:
             },
         }
     )
-    manifest.finish_init()
+    # The undeclared manifest loads loose on purpose: the run is what refuses it.
+    manifest.finish_init(strict_references=not undeclared)
     return manifest
 
 

@@ -16,7 +16,9 @@ def test_act_openalex(resource_openalex_authors, vc_openalex, sample_openalex_au
     anw.finish_init(
         init_ctx=ActorInitContext(
             vertex_config=vc_openalex,
-            edge_config=EdgeConfig(),
+            edge_config=EdgeConfig.from_dict(
+                {"edges": [{"source": "author", "target": "institution"}]}
+            ),
             transforms={},
         )
     )
@@ -36,7 +38,9 @@ def test_kg_mention(resource_kg_menton_triple, vertex_config_kg_mention, mention
     anw.finish_init(
         init_ctx=ActorInitContext(
             vertex_config=vertex_config_kg_mention,
-            edge_config=EdgeConfig(),
+            edge_config=EdgeConfig.from_dict(
+                {"edges": [{"source": "mention", "target": "mention"}]}
+            ),
             transforms={},
         )
     )

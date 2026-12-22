@@ -228,7 +228,7 @@ class EdgeActor(Actor):
                 la.finish_init(init_ctx)
             return
 
-        if init_ctx.strict_references is True:
+        if init_ctx.strict_references:
             # Strict references close the schema: a relation found in the data
             # must be declared too.
             self._strict_edge_types = True
@@ -267,16 +267,19 @@ class EdgeActor(Actor):
     def _refuse_undeclared(self, edge_id: EdgeId) -> None:
         """Refuse a static step whose edges the schema does not declare.
 
-        A step whose relation comes from the data but can name only a closed
-        set (``relation_map_only``) is checked per relation it can write;
-        otherwise its edge, relation-less or not, is. Checked before the step
-        registers its edge, so the resource's edge config still holds only
-        what the schema declares.
+        A step whose relation comes from the data is checked per relation the
+        manifest names: every one it can write when the set is closed
+        (``relation_map_only``), else its ``relation_map`` values, as on a
+        routed step. A relation only the data names is not a reference: the
+        writer writes only declared edges. Checked before the step registers its edge, so the resource's
+        edge config still holds only what the schema declares.
         """
         source, target, relation = edge_id
-        if relation is None and self._relation_from_data() and self._relations_written:
-            for written in sorted(self._relations_written):
-                self._refuse_undeclared((source, target, written))
+        if relation is None and self._relation_from_data():
+            written = self._relations_written
+            named = written if written is not None else set(self._relation_map.values())
+            for name in sorted(named):
+                self._refuse_undeclared((source, target, name))
             return
         if self.edge_config is None or self.edge_config.declared(edge_id) is not None:
             return

@@ -286,7 +286,7 @@ def test_vertex_router_early_exit_skips_disallowed_types() -> None:
 def test_dynamic_edge_early_exit_skips_disallowed_endpoints() -> None:
     """Dynamic EdgeActor skips rows where a resolved type is not in allowed_vertex_names."""
     vc = _vertex_config_a_b_c()
-    ec = EdgeConfig.from_dict({"edges": []})
+    ec = EdgeConfig.from_dict({"edges": [{"source": "A", "target": "B"}]})
 
     resource = _runtime(
         {

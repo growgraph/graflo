@@ -54,7 +54,23 @@ def _init(
     wrapper = ActorWrapper(**step)
     ctx = ActorInitContext(
         vertex_config=vertex_config,
-        edge_config=EdgeConfig(),
+        edge_config=EdgeConfig.from_dict(
+            {
+                "edges": [
+                    {"source": "instrument", "target": "issuer"},
+                    {
+                        "source": "instrument",
+                        "target": "issuer",
+                        "relation": "issued_by",
+                    },
+                    {
+                        "source": "instrument",
+                        "target": "issuer",
+                        "relation": "guaranteed_by",
+                    },
+                ]
+            }
+        ),
         transforms={},
         edge_derivation=EdgeDerivationRegistry(),
     )

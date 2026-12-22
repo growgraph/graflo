@@ -85,7 +85,7 @@ MONITORS = {
 }
 
 
-def _manifest(*steps: dict[str, Any]) -> GraphManifest:
+def _manifest(*steps: dict[str, Any], strict_references: bool = True) -> GraphManifest:
     manifest = GraphManifest.from_config(
         {
             "schema": {
@@ -114,7 +114,7 @@ def _manifest(*steps: dict[str, Any]) -> GraphManifest:
             },
         }
     )
-    manifest.finish_init()
+    manifest.finish_init(strict_references=strict_references)
     return manifest
 
 
@@ -225,7 +225,10 @@ class TestValidation:
 
     def test_an_undeclared_class_is_refused(self) -> None:
         with pytest.raises(ValueError, match="Ghost"):
-            _manifest({**PLANT, "vertex_types": ["Machine", "Ghost"]})
+            _manifest(
+                {**PLANT, "vertex_types": ["Machine", "Ghost"]},
+                strict_references=True,
+            )
 
     def test_a_per_class_selector_the_role_cannot_hold_is_refused(self) -> None:
         edge = {**MONITORS, "target_match": {"Sensor": "identity"}}

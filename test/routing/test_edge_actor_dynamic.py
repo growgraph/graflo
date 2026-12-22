@@ -41,12 +41,24 @@ def _vc(*names: str) -> VertexConfig:
     )
 
 
-def _init(vc: VertexConfig, ec: EdgeConfig | None = None) -> ActorInitContext:
+def _init(
+    vc: VertexConfig, ec: EdgeConfig | None = None, *, strict_references: bool = True
+) -> ActorInitContext:
+    """``strict_references=False``: a step registers the edges the data names."""
     return ActorInitContext(
         vertex_config=vc,
         edge_config=ec or EdgeConfig(),
         transforms={},
+        strict_references=strict_references,
     )
+
+
+def _ec(vc: VertexConfig, *edges: tuple[str, str, str]) -> EdgeConfig:
+    """EdgeConfig declaring each (source, target, relation) edge."""
+    declared = [Edge(source=s, target=t, relation=r) for s, t, r in edges]
+    for e in declared:
+        e.finish_init(vertex_config=vc)
+    return EdgeConfig(edges=declared)
 
 
 def _lindex(*path) -> LocationIndex:
@@ -232,7 +244,7 @@ def test_static_types_static_relation() -> None:
     """Static EdgeActor records an edge intent with the pre-built schema Edge."""
     vc = _vc("machine", "line")
     ea = _make_static_ea("machine", "line", relation="installed_on")
-    ea.finish_init(_init(vc))
+    ea.finish_init(_init(vc, _ec(vc, ("machine", "line", "installed_on"))))
 
     ctx = ExtractionContext()
     loc = _lindex(0)
@@ -270,7 +282,7 @@ def test_dynamic_both_types_static_relation() -> None:
     """Dynamic EdgeActor resolves types from VRA slots; static relation."""
     vc = _vc("machine", "line")
     ea = _make_dynamic_ea("S", "T", relation="uses")
-    ea.finish_init(_init(vc))
+    ea.finish_init(_init(vc, _ec(vc, ("machine", "line", "uses"))))
 
     ctx = ExtractionContext()
     base = _lindex(0)
@@ -293,7 +305,7 @@ def test_dynamic_both_types_dynamic_relation() -> None:
     """Dynamic EdgeActor reads relation from merged doc (relation_field)."""
     vc = _vc("machine", "line")
     ea = _make_dynamic_ea("S", "T", relation_field="rel")
-    ea.finish_init(_init(vc))
+    ea.finish_init(_init(vc, strict_references=False))
 
     ctx = ExtractionContext()
     base = _lindex(0)
@@ -310,7 +322,7 @@ def test_dynamic_relation_from_transform_buffer() -> None:
     """Dynamic EdgeActor reads relation_field from transform buffer (not just raw doc)."""
     vc = _vc("machine", "line")
     ea = _make_dynamic_ea("S", "T", relation_field="rel")
-    ea.finish_init(_init(vc))
+    ea.finish_init(_init(vc, strict_references=False))
 
     ctx = ExtractionContext()
     base = _lindex(0)
@@ -329,7 +341,7 @@ def test_dynamic_with_relation_map() -> None:
     ea = _make_dynamic_ea(
         "S", "T", relation_field="rt", relation_map={"raw_rel": "canonical"}
     )
-    ea.finish_init(_init(vc))
+    ea.finish_init(_init(vc, _ec(vc, ("machine", "line", "canonical"))))
 
     ctx = ExtractionContext()
     base = _lindex(0)
@@ -357,7 +369,10 @@ def test_relation_map_only_drops_unmapped_raw_values(
         relation_map={"raw_rel": "canonical"},
         relation_map_only=relation_map_only,
     )
-    ea.finish_init(_init(vc))
+    # Loose: the unmapped value is undeclared, and the test is about passing it on.
+    ea.finish_init(
+        _init(vc, _ec(vc, ("machine", "line", "canonical")), strict_references=False)
+    )
 
     ctx = ExtractionContext()
     base = _lindex(0)
@@ -417,7 +432,7 @@ def test_vertex_b_is_source_and_target_in_different_edges() -> None:
     ea_ab = _make_dynamic_ea("A", "B")
     ea_bc = _make_dynamic_ea("B", "C")
 
-    init = _init(vc)
+    init = _init(vc, strict_references=False)
     ea_ab.finish_init(init)
     ea_bc.finish_init(init)
 

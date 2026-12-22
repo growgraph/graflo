@@ -543,7 +543,7 @@ def apply_evolution(
     *,
     bump_version: bool | Literal["minor"] = "minor",
     finish_init: bool = True,
-    strict_references: bool | None = None,
+    strict_references: bool = True,
     reviewed: Collection[str] = (),
 ) -> GraphManifest:
     """Return a deep copy of *manifest* with *ops* applied and optionally re-initialized.

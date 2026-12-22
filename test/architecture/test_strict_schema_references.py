@@ -4,8 +4,9 @@ An edge is declared when the schema lists it, or lists a relation-less template
 between its endpoints for relations read from the data. A step that writes any
 other edge, or maps a property its vertex does not declare, is refused when the
 manifest loads, and so is a ``relation_map`` value that no declared edge between
-the step's possible endpoint types carries. An undeclared edge only the data
-reveals is skipped with a warning. Loose manifests (``strict_references=False``)
+the step's possible endpoint types carries. A relation or pair only the data
+names is no reference: a routed step skips it at cast with a warning, and the
+writer writes only declared edges. Loose manifests (``strict_references=False``)
 keep loading.
 """
 
@@ -204,3 +205,36 @@ class TestRelationsReadFromTheData:
         )
 
         assert ("person", "vehicle", "rents") in edges
+
+    @staticmethod
+    def _open(edge: dict) -> dict:
+        """A ``person -> vehicle`` step whose relation comes from ``how``."""
+        return _add_resource(
+            _config(),
+            "uses",
+            [
+                {"vertex": "person", "from": {"id": "person_id"}},
+                {"vertex": "vehicle", "from": {"id": "vehicle_id"}},
+                {"edge": {"from": "person", "to": "vehicle", **edge}},
+            ],
+        )
+
+    def test_an_open_relation_names_nothing_and_loads(self) -> None:
+        """Only what the manifest names is a reference; the writer drops the rest."""
+        manifest = _load(self._open({"relation_field": "how"}), strict=True)
+        edge_config = manifest.require_schema().core_schema.edge_config
+
+        assert edge_config.declared(("person", "vehicle", "owns")) is not None
+        assert edge_config.declared(("person", "vehicle", "rents")) is None
+
+    def test_a_mapped_relation_on_fixed_endpoints_must_be_declared(self) -> None:
+        config = self._open({"relation_field": "how", "relation_map": {"P": "pilots"}})
+
+        with pytest.raises(ValueError, match="'pilots'"):
+            _load(config, strict=True)
+
+    def test_a_declared_mapped_relation_on_fixed_endpoints_loads(self) -> None:
+        _load(
+            self._open({"relation_field": "how", "relation_map": {"O": "owns"}}),
+            strict=True,
+        )

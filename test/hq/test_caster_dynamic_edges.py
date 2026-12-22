@@ -44,7 +44,8 @@ def _manifest() -> GraphManifest:
             },
         }
     )
-    manifest.finish_init()
+    # The emitted edge is deliberately undeclared: the run declares it on request.
+    manifest.finish_init(strict_references=False)
     return manifest
 
 

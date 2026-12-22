@@ -178,7 +178,9 @@ class TestAddEdges:
 
 class TestRetargetEdges:
     @staticmethod
-    def _three_vertex_manifest(**kwargs) -> GraphManifest:
+    def _three_vertex_manifest(
+        extra_edges: list[dict] | None = None, **kwargs
+    ) -> GraphManifest:
         return _manifest(
             vertices=[
                 {"name": "party", "properties": ["id"], "identity": ["id"]},
@@ -193,7 +195,8 @@ class TestRetargetEdges:
                     "properties": ["since"],
                     "identities": [["source", "target", "since"]],
                     "directed": False,
-                }
+                },
+                *(extra_edges or []),
             ],
             **kwargs,
         )
@@ -316,6 +319,7 @@ class TestRetargetEdges:
     def test_a_link_naming_the_edge_is_repointed(self):
         """A link is an edge spelled inside a step; only the one naming it moves."""
         manifest = self._three_vertex_manifest(
+            extra_edges=[{"source": "party", "target": "asset", "relation": "sold"}],
             pipeline=[
                 {"vertex": "party"},
                 {"vertex": "asset"},

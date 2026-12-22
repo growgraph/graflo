@@ -125,7 +125,7 @@ class TestApply:
         op = AddResourceTransformsOp(
             additions={"crm": [{"transform": {"call": {"use": "nope"}}}]}
         )
-        with pytest.raises(ValueError, match="unknown transform 'nope'"):
+        with pytest.raises(ValueError, match=r"unknown transforms \['nope'\]"):
             apply_evolution(_manifest(), [op])
 
     def test_missing_ingestion_model_raises(self) -> None:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -17,28 +16,14 @@ from graflo.architecture.schema.vertex import VertexConfig, VertexName
 from graflo.onto import DBType
 
 
-def check_reference(strict: bool | None, refusal: Callable[[], None]) -> None:
+def check_reference(strict: bool, refusal: Callable[[], None]) -> None:
     """Run *refusal*, a check that raises ``ValueError`` on a loose reference.
 
-    ``True`` lets the refusal raise and ``False`` skips the check. ``None``, the
-    default while the 2.x default is loose, accepts the reference with a
-    ``FutureWarning`` naming it.
+    ``True`` lets the refusal raise; ``False`` skips the check, for a manifest
+    loaded loose on purpose.
     """
-    if strict is False:
-        return
     if strict:
         refusal()
-        return
-    try:
-        refusal()
-    except ValueError as exc:
-        warnings.warn(
-            f"{exc} Accepted because strict_references is unset; graflo 3.0 "
-            "refuses it. Pass strict_references=True to refuse it now, or False "
-            "to accept it.",
-            FutureWarning,
-            stacklevel=2,
-        )
 
 
 class ActorConstants:
@@ -62,8 +47,8 @@ class ActorInitContext:
     infer_edges: bool = True
     infer_edge_only: set[EdgeId] = field(default_factory=set)
     infer_edge_except: set[EdgeId] = field(default_factory=set)
-    #: ``None``: loose references are accepted with a warning (see :func:`check_reference`).
-    strict_references: bool | None = None
+    #: ``False``: loose references are accepted (see :func:`check_reference`).
+    strict_references: bool = True
     fail_fast: bool = False
     tolerate_transform_errors: bool = True
     target_db_flavor: DBType | None = None

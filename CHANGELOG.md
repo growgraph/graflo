@@ -59,9 +59,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   failure.
 - A maintained manifest's hash covers `maintained: true`; a plain manifest's hash is unchanged.
 - A maintained resource is cast by `DocumentCaster.cast_batch`, whose result carries its parts.
+- **Breaking:** `strict_references` defaults to `True` at every library entry point (`finish_init`,
+  `validate`, `merge_manifests`, `apply_evolution`, resource runtimes) and in `graflo merge`
+  (`--loose-references` to opt out); a loose reference is refused at load, with no `FutureWarning`.
+- Under `strict_references`, an edge step on fixed endpoints whose relation comes from the data is
+  checked for the relations its `relation_map` names, as a routed step is; the data's other relations
+  are not references.
+- `ensure_extracted_properties` refuses a property its vertex does not declare (`unknown-property`).
+- `add_resources` and `replace_resources` refuse a step, at any depth, whose `call.use` names a
+  transform neither the manifest nor the op registers (`unknown-transform`).
 - **Breaking:** `graflo.hq.db_writer.single_valued` is renamed `reads_targets`; it is false for a non-exclusive
   `merge: replace` edge on a target that folds it.
-- The `strict_references` warning and the `state_core` deprecations name graflo 3.0, not 2.0.
+- The `state_core` deprecations name graflo 3.0, not 2.0.
 
 ### Removed
 

@@ -535,7 +535,7 @@ _ITEMS = [
 ]
 
 
-def _items_manifest(*pipeline: dict):
+def _items_manifest(*pipeline: dict, strict_references: bool = True):
     from graflo.architecture.contract.manifest import GraphManifest
 
     manifest = GraphManifest.model_validate(
@@ -557,7 +557,7 @@ def _items_manifest(*pipeline: dict):
             },
         }
     )
-    manifest.finish_init()
+    manifest.finish_init(strict_references=strict_references)
     return manifest
 
 
@@ -627,7 +627,9 @@ def test_a_table_sample_of_a_resource_routing_nothing_is_empty(
         }
     }
 
-    sample = _sample_table(connector, "items", manifest=_items_manifest(router))
+    # 'valve' is deliberately undeclared: the router then routes nothing.
+    manifest = _items_manifest(router, strict_references=False)
+    sample = _sample_table(connector, "items", manifest=manifest)
 
     assert sample.docs == []
 

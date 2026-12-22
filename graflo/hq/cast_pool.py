@@ -32,7 +32,7 @@ class CastSpec(BaseModel):
     vertex_config: dict[str, Any]
     edge_config: dict[str, Any]
     transforms: list[dict[str, Any]] = Field(default_factory=list)
-    strict_references: bool = False
+    strict_references: bool = True
     allowed_vertex_names: list[str] | None = None
     target_db_flavor: str | None = None
     mint_assigned: bool = True

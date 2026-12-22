@@ -109,7 +109,7 @@ class GraphManifest(ConfigBaseModel):
         if self.ingestion_model is not None:
             self.ingestion_model.normalize(self.graph_schema.core_schema)
 
-    def validate(self, *, strict_references: bool | None = None) -> None:  # ty: ignore[incompatible-method-override]
+    def validate(self, *, strict_references: bool = True) -> None:  # ty: ignore[incompatible-method-override]
         """Check the schema, then every resource against it.
 
         Pure: reads a normalized manifest and never changes it. Refuses exactly
@@ -135,7 +135,7 @@ class GraphManifest(ConfigBaseModel):
     def finish_init(
         self,
         *,
-        strict_references: bool | None = None,
+        strict_references: bool = True,
     ) -> None:
         """Normalize, validate, and build the ingestion runtimes.
 
@@ -145,7 +145,7 @@ class GraphManifest(ConfigBaseModel):
         """
         self._validate_aggregates(self._build(strict_references=strict_references))
 
-    def _build(self, *, strict_references: bool | None = None) -> dict[str, set[str]]:
+    def _build(self, *, strict_references: bool = True) -> dict[str, set[str]]:
         """:meth:`finish_init` up to the aggregate check; the types each resource produces."""
         self._validate_bound_resources()
         if self.graph_schema is None:

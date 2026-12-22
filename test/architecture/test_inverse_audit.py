@@ -62,9 +62,11 @@ def _payload(
     return payload
 
 
-def _manifest(*args: Any, **kwargs: Any) -> GraphManifest:
+def _manifest(
+    *args: Any, strict_references: bool = True, **kwargs: Any
+) -> GraphManifest:
     manifest = GraphManifest.from_dict(_payload(*args, **kwargs))
-    manifest.finish_init()
+    manifest.finish_init(strict_references=strict_references)
     return manifest
 
 
@@ -224,8 +226,10 @@ class TestContradictions:
     """Two places disagree: only the author can say which is right."""
 
     def test_a_step_writing_an_inverse_that_labels_no_edge(self) -> None:
+        # The inverse edge is deliberately undeclared: that is the contradiction.
         manifest = _manifest(
             {"intake": {"pipeline": [*VERTICES, FORWARD_STEP, INVERSE_STEP]}},
+            strict_references=False,
         )
         (finding,) = audit_inverses(manifest).conflicts()
         assert finding.kind == "orphan-inverse-step"

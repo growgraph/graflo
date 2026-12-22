@@ -1872,7 +1872,7 @@ def merge_manifests(
     *,
     bump_version: bool | Literal["minor"] = "minor",
     finish_init: bool = True,
-    strict_references: bool | None = None,
+    strict_references: bool = True,
     canonical_maps: Sequence[tuple[Side, CanonicalMap]] = (),
 ) -> GraphManifest:
     """Return a new manifest that is the deterministic merge of *left* and *right*.
@@ -1917,7 +1917,7 @@ def merge_manifests_with_report(
     *,
     bump_version: bool | Literal["minor"] = "minor",
     finish_init: bool = True,
-    strict_references: bool | None = None,
+    strict_references: bool = True,
     canonical_maps: Sequence[tuple[Side, CanonicalMap]] = (),
 ) -> tuple[GraphManifest, MergeReport]:
     """:func:`merge_manifests`, and the :class:`MergeReport` of what it did.
@@ -1944,7 +1944,7 @@ def _merge_manifests(
     *,
     bump_version: bool | Literal["minor"] = "minor",
     finish_init: bool = True,
-    strict_references: bool | None = None,
+    strict_references: bool = True,
     canonical_maps: Sequence[tuple[Side, CanonicalMap]] = (),
 ) -> tuple[GraphManifest, MergeReport]:
     """:func:`merge_manifests`, and what it did to the sources on the way."""
@@ -2312,7 +2312,7 @@ def _apply_derived_identities(
     member_identity: Mapping[str, set[str]],
     canonical_maps: Sequence[tuple[Side, CanonicalMap]],
     finish_init: bool,
-    strict_references: bool | None,
+    strict_references: bool,
 ) -> tuple[GraphManifest, list[tuple[Cluster, IdentityPlan]]]:
     """Lower each derived identity onto the union, and return the plans lowered.
 

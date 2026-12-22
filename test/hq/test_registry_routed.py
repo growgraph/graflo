@@ -55,14 +55,14 @@ LABEL = {
 }
 
 
-def _model(*pipeline: dict[str, Any]) -> IngestionModel:
+def _model(*pipeline: dict[str, Any], strict_references: bool = True) -> IngestionModel:
     model = IngestionModel.model_validate(
         {
             "resources": [{"name": "items", "pipeline": list(pipeline)}],
             "transforms": [LABEL],
         }
     )
-    model.finish_init(_schema().core_schema)
+    model.finish_init(_schema().core_schema, strict_references=strict_references)
     return model
 
 
@@ -75,6 +75,7 @@ def _sources(
     *pipeline: dict[str, Any],
     params: IngestionParams | None = None,
     strict: bool = True,
+    strict_references: bool = True,
 ) -> list:
     bindings = Bindings(
         connectors=[connector],
@@ -86,9 +87,9 @@ def _sources(
     provider = InMemoryConnectionProvider(
         {"db": PostgresConfig(uri="postgresql://localhost:5432", database="d")}
     )
-    registry = RegistryBuilder(_schema(), _model(*pipeline)).build(
-        bindings, params or IngestionParams(), provider, strict=strict
-    )
+    registry = RegistryBuilder(
+        _schema(), _model(*pipeline, strict_references=strict_references)
+    ).build(bindings, params or IngestionParams(), provider, strict=strict)
     return registry.get_data_sources("items")
 
 
@@ -431,7 +432,12 @@ class TestNothingIsPushed:
         connector = TableConnector(name="items", table_name="items")
 
         with caplog.at_level(logging.WARNING, logger=LOGGER):
-            sources = _sources(connector, _router(type_map={"valve": "valve"}))
+            # 'valve' is deliberately undeclared: the router then routes nothing.
+            sources = _sources(
+                connector,
+                _router(type_map={"valve": "valve"}),
+                strict_references=False,
+            )
 
         assert sources == []
         assert "Connector 'items' is not read" in caplog.text
