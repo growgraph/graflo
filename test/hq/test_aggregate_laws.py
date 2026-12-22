@@ -26,7 +26,7 @@ from hypothesis import strategies as st
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.connections.grafeo import GrafeoConfig
-from graflo.hq.container_write import write_container
+from graflo.hq.container_write import write_container_parts
 from graflo.hq.graph_engine import GraphEngine
 from graflo.hq.tables.store import TablesStore
 from test.bulk.contract import export, without_nulls
@@ -189,12 +189,12 @@ def _container(event: dict[str, Any]) -> GraphContainer:
 
 def _write_container(store: _Store, event: dict[str, Any]) -> None:
     asyncio.run(
-        write_container(
-            store.manifest.require_schema(),
+        write_container_parts(
+            store.manifest,
             _container(event),
             store.conf,
-            defines="SourceRecord",
-            removed=[{"uid": uid} for uid in event["removed"]],
+            writer="landing",
+            removed={"SourceRecord": [{"uid": uid} for uid in event["removed"]]},
             stamp={"access_zones": ["eu"]},
         )
     )

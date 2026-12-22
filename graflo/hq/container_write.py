@@ -9,10 +9,11 @@ carries is found. Everything is upserted by identity through :class:`DBWriter`,
 so writing the same container twice leaves the database as it was after the
 first write.
 
-On a maintained manifest the container is the writer of the root type it
-``defines`` (marked ``writer: container``): each root it holds replaces the
-container writer's part of that root, as a record replaces its resource's part
-(:mod:`graflo.hq.tables.parts`), and the roots it names as ``removed`` lose it.
+On a maintained manifest a container is written by one of the ingestion
+model's container writers (:func:`write_container_parts`): each root it holds
+replaces that writer's part of the root, as a record replaces its resource's
+part (:mod:`graflo.hq.tables.parts`), and the roots it names as ``removed``
+lose it.
 """
 
 from __future__ import annotations
@@ -26,8 +27,8 @@ from pydantic import Field
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.contract.ingestion import IngestionModel
+from graflo.architecture.contract.ingestion.aggregate import ContainerWriter
 from graflo.architecture.contract.manifest import GraphManifest
-from graflo.architecture.contract.origins import CONTAINER, container_aggregate
 from graflo.architecture.evolution.sanitize import with_physical_names
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.graph_types.identifiers import EdgeId
@@ -212,10 +213,11 @@ async def write_container(
     ambiguity: EndpointAmbiguityPolicy = "skip",
     stamp: Mapping[str, Any] | None = None,
     guard: FilterExpression | None = None,
-    defines: str | None = None,
-    removed: Sequence[Mapping[str, Any]] = (),
 ) -> ContainerWriteReport:
     """Define *schema* on the target and upsert *container* by identity.
+
+    A plain manifest's write; a maintained manifest's container is written by
+    :func:`write_container_parts`.
 
     Args:
         schema: The schema every document conforms to. Never mutated.
@@ -233,17 +235,6 @@ async def write_container(
         guard: A trusted read guard every *pending* lookup must pass, so an
             endpoint is never resolved to a vertex the guard hides; refused,
             before anything is written, by a backend without read guards.
-        defines: On a maintained manifest, the root type the container
-            defines, marked ``writer: container``; required when the schema
-            carries aggregate marks, and only into graph tables. Each vertex
-            of the type replaces the container writer's part of its root: the
-            type's every property but its identity and reserved ones, the
-            members its via edges reach, and the edges at the root or a member.
-            Any other vertex is a reference, carrying its key only. Stamps
-            the root, its members and edges; a reference that holds no part
-            takes its zones from its edges.
-        removed: Key documents of roots of *defines* whose container part
-            goes, as a tombstone removes a resource's part.
 
     Returns:
         ContainerWriteReport: counts of what was sent and what was looked up,
@@ -253,39 +244,21 @@ async def write_container(
     Raises:
         ValueError: *container* holds ``attached`` or ``linear`` rows, which
             this write does not carry; refused before anything is written
-            rather than dropped. Or the schema carries aggregate marks and
-            *defines* is missing, names a type not marked ``writer:
-            container``, or comes with *pending* edges or a target that is
-            not graph tables; or *removed* without *defines*.
-        PartError: *defines* is given and the container holds what no part
-            can hold (:meth:`PartSplit.split_container`).
+            rather than dropped. Or the schema carries aggregate marks: it is
+            a maintained manifest's.
         PropertyValueError: A value does not fit its field's declared type;
             refused before anything is written. Typed values are written in
             their stored form (:mod:`graflo.architecture.pipeline.runtime.stored_values`).
     """
-    carried = sorted(
-        name
-        for name, rows in (
-            ("attached", [doc for docs in container.attached.values() for doc in docs]),
-            ("linear", [item for item in container.linear if item]),
-        )
-        if rows
-    )
-    if carried:
+    _refuse_carried(container)
+    core = schema.core_schema
+    if has_aggregate_marks(core.vertex_config, core.edge_config):
         raise ValueError(
-            f"write_container writes vertices and edges only; the container "
-            f"holds {' and '.join(carried)} rows, which would be dropped"
+            "the schema is maintained (it carries aggregate marks): write the "
+            "container through one of its container writers (write_container_parts)"
         )
-    _check_defines(schema, conn_conf, defines, pending, removed)
     schema = schema.model_copy(deep=True)
-    to_write = copy_container(container)
-    StoredForms(
-        schema.core_schema.vertex_config, schema.core_schema.edge_config
-    ).store_entities({**to_write.vertices, **to_write.edges})
-    if defines is not None:
-        return await _write_parts(
-            schema, to_write, conn_conf, defines, removed, recreate_schema, stamp
-        )
+    to_write = _stored(schema, container)
     defined = await asyncio.to_thread(define_schema, schema, conn_conf, recreate_schema)
 
     ingestion_model = IngestionModel(resources=[])
@@ -334,82 +307,142 @@ async def write_container(
     )
 
 
-def _check_defines(
-    schema: Schema,
-    conn_conf: DBConfig,
-    defines: str | None,
-    pending: Sequence[PendingEdge],
-    removed: Sequence[Mapping[str, Any]],
-) -> None:
-    """Refuse a write that does not fit the schema's aggregate marks.
+def _refuse_carried(container: GraphContainer) -> None:
+    """Refuse ``attached`` and ``linear`` rows, which a container write would drop."""
+    carried = sorted(
+        name
+        for name, rows in (
+            ("attached", [doc for docs in container.attached.values() for doc in docs]),
+            ("linear", [item for item in container.linear if item]),
+        )
+        if rows
+    )
+    if carried:
+        raise ValueError(
+            f"a container write writes vertices and edges only; the container "
+            f"holds {' and '.join(carried)} rows, which would be dropped"
+        )
+
+
+def _stored(schema: Schema, container: GraphContainer) -> GraphContainer:
+    """A copy of *container* with every value in its stored form."""
+    to_write = copy_container(container)
+    StoredForms(
+        schema.core_schema.vertex_config, schema.core_schema.edge_config
+    ).store_entities({**to_write.vertices, **to_write.edges})
+    return to_write
+
+
+def container_writer(manifest: GraphManifest, name: str) -> ContainerWriter:
+    """The container writer *name* of *manifest*.
 
     Raises:
-        ValueError: As :func:`write_container`.
+        ValueError: The manifest is plain, or declares no such writer.
     """
-    core = schema.core_schema
-    if defines is None:
-        if removed:
-            raise ValueError("removed names roots of the type defines names; give it")
-        if has_aggregate_marks(core.vertex_config, core.edge_config):
-            raise ValueError(
-                "the schema is maintained (it carries aggregate marks): name the "
-                "root type the container defines with defines"
-            )
-        return
-    vertex = core.vertex_config.vertex_set
-    if defines not in vertex or core.vertex_config[defines].writer != CONTAINER:
+    if not manifest.maintained:
         raise ValueError(
-            f"defines names {defines!r}, which the schema does not mark "
-            "writer: container"
+            "a plain manifest has no container writers (maintained: false)"
         )
-    if conn_conf.connection_type != DBType.GRAPH_TABLES:
+    model = manifest.ingestion_model
+    writers = {w.name: w for w in (model.container_writers if model else [])}
+    if name not in writers:
         raise ValueError(
-            f"a container that defines {defines!r} writes parts, kept by graph "
-            f"tables only; the target is {conn_conf.connection_type}"
+            f"the manifest declares no container writer {name!r}; it declares "
+            f"{sorted(writers)}"
         )
-    if pending:
-        raise ValueError(
-            "a container that defines a root type names every endpoint by its "
-            "key; pending edges are not written into parts"
-        )
+    return writers[name]
 
 
-async def _write_parts(
-    schema: Schema,
+async def write_container_parts(
+    manifest: GraphManifest,
     container: GraphContainer,
     conn_conf: DBConfig,
-    root: str,
-    removed: Sequence[Mapping[str, Any]],
-    recreate: bool,
-    stamp: Mapping[str, Any] | None,
+    *,
+    writer: str,
+    removed: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
+    stamp: Mapping[str, Any] | None = None,
+    recreate_schema: bool = False,
 ) -> ContainerWriteReport:
-    """Replace the container writer's parts of *root* that *container* holds."""
+    """Replace container writer *writer*'s parts of the roots *container* holds.
+
+    Each vertex of a root type the writer defines replaces the writer's part of
+    its root: the root's property group, the members its via edges reach, and
+    its member edges, as the writer's ``aggregate`` block declares them. Any
+    other vertex is a reference, carrying its key only. Stamps the roots,
+    members and edges; a reference that holds no part takes its zones from its
+    edges. The target is graph tables.
+
+    Args:
+        manifest: A maintained manifest that declares *writer*. Never mutated.
+        container: Vertices and edges keyed by primary identity. Never mutated.
+        conn_conf: The graph-tables store.
+        writer: The name of one of the manifest's container writers.
+        removed: Per root type the writer defines, key documents of roots whose
+            part goes, as a tombstone removes a resource's part.
+        stamp: Values of the schema's reserved properties.
+        recreate_schema: Drop and redefine the schema instead of reusing it.
+
+    Raises:
+        ValueError: The manifest is plain or declares no such writer, the
+            target is not graph tables, or *container* holds ``attached`` or
+            ``linear`` rows.
+        PartError: The container holds what no part of the writer can hold
+            (:meth:`PartSplit.split_container`), or *removed* names a type the
+            writer does not define, a document that is not a key, or a root
+            the container also writes.
+        PropertyValueError: A value does not fit its field's declared type.
+    """
+    declared = container_writer(manifest, writer)
+    if manifest.graph_schema is None:
+        raise ValueError("a container write needs the manifest's schema")
+    if conn_conf.connection_type != DBType.GRAPH_TABLES:
+        raise ValueError(
+            f"a container writer writes parts, kept by graph tables only; the "
+            f"target is {conn_conf.connection_type}"
+        )
+    _refuse_carried(container)
+    schema = manifest.graph_schema.model_copy(deep=True)
     core = schema.core_schema
-    aggregate = container_aggregate(core, root)
+    aggregate = declared.aggregate
     split = PartSplit(aggregate, core.vertex_config, core.edge_config)
-    parts = split.split_container(container.vertices, container.edges)
+    to_write = _stored(schema, container)
+    parts = split.split_container(to_write.vertices, to_write.edges)
     for part in parts:
         stamp_part(part, schema, stamp)
-    written = {split.key(root, p.doc) for p in parts if isinstance(p.doc, dict)}
+    written = {
+        (p.root, split.key(p.root, p.doc))
+        for p in parts
+        if isinstance(p.root, str) and isinstance(p.doc, dict)
+    }
     tombstones = []
-    identity = set(core.vertex_config.identity_properties(root))
-    for i, doc in enumerate(removed):
-        extra = sorted(k for k in doc if k not in identity)
-        key = split.key(root, doc)
-        if extra or key is None:
+    roots = set(aggregate.root_types)
+    for root, docs in sorted((removed or {}).items()):
+        if root not in roots:
             raise PartError(
-                f"removed names {root!r} roots by key {sorted(identity)}; got {dict(doc)}"
+                f"removed names {root!r}, which container writer {writer!r} does "
+                f"not define; it defines {sorted(roots)}"
             )
-        if key in written:
-            raise PartError(
-                f"the container writes {root} {key_text(key)} and removes it"
+        identity = set(core.vertex_config.identity_properties(root))
+        for doc in docs:
+            extra = sorted(k for k in doc if k not in identity)
+            key = split.key(root, doc)
+            if extra or key is None:
+                raise PartError(
+                    f"removed names {root!r} roots by key {sorted(identity)}; got "
+                    f"{dict(doc)}"
+                )
+            if (root, key) in written:
+                raise PartError(
+                    f"the container writes {root} {key_text(key)} and removes it"
+                )
+            tombstones.append(
+                Tombstone({root: dict(doc)}, {}, record=len(parts) + len(tombstones))
             )
-        tombstones.append(Tombstone({root: dict(doc)}, {}, record=len(parts) + i))
-    defined = await asyncio.to_thread(define_schema, schema, conn_conf, recreate)
+    defined = await asyncio.to_thread(define_schema, schema, conn_conf, recreate_schema)
 
     def write() -> PartsReport:
         with write_run(conn_conf, schema) as db:
-            return db.write_parts(CONTAINER, aggregate, parts, tombstones)
+            return db.write_parts(writer, aggregate, parts, tombstones)
 
     report = await asyncio.to_thread(write)
     return ContainerWriteReport(

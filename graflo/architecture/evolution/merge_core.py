@@ -350,15 +350,15 @@ def merge_vertex_models(
                 into_name=into_name,
             )
 
-    marks = [(v.member_of, v.derived, v.writer) for v in vertices]
+    marks = [(v.member_of, v.derived) for v in vertices]
     if any(mark != marks[0] for mark in marks):
         raise VertexMergeError(
             f"Cannot merge into vertex '{into_name}': sources disagree on its "
-            "aggregate marks (member_of, derived, writer); align them before merging",
+            "aggregate marks (member_of, derived); align them before merging",
             check="mark-disagreement",
             into_name=into_name,
         )
-    member_of, derived, writer = marks[0]
+    member_of, derived = marks[0]
 
     secondary_out = _union_secondary_identities(vertices, into_name, identity_out)
     if blank_out and secondary_out:
@@ -388,7 +388,6 @@ def merge_vertex_models(
         subclass_of=_union_superclasses(vertices, into_name),
         member_of=member_of.model_copy(deep=True) if member_of is not None else None,
         derived=derived,
-        writer=writer,
     )
 
 

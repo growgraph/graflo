@@ -16,6 +16,7 @@ from graflo.onto import (
     EndpointAmbiguityPolicy,
 )
 
+from .aggregate import ContainerWriter
 from .resource import (
     ResourceConfig,
     collect_vertex_names_from_pipeline,
@@ -62,6 +63,13 @@ class IngestionModel(ConfigBaseModel):
         default_factory=list,
         description="List of named transforms available to resources.",
     )
+    container_writers: list[ContainerWriter] = PydanticField(
+        default_factory=list,
+        description=(
+            "On a maintained manifest: writers without a pipeline, each with the "
+            "aggregate block of what it owns."
+        ),
+    )
 
     _resources: dict[str, ResourceConfig] = PrivateAttr()
     _runtimes: dict[str, ResourceRuntime] = PrivateAttr(default_factory=dict)
@@ -74,12 +82,18 @@ class IngestionModel(ConfigBaseModel):
         return self
 
     def _checked_resource_map(self) -> dict[str, ResourceConfig]:
-        """Resources by name; raises on a name used twice."""
+        """Resources by name; raises on a name used twice, or by a container writer."""
         names = [r.name for r in self.resources]
         c = Counter(names)
         for k, v in c.items():
             if v > 1:
                 raise ValueError(f"resource name {k} used {v} times")
+        writers = Counter(w.name for w in self.container_writers)
+        for k, v in writers.items():
+            if v > 1:
+                raise ValueError(f"container writer name {k} used {v} times")
+            if k in c:
+                raise ValueError(f"{k} names both a resource and a container writer")
         return {r.name: r for r in self.resources}
 
     def _checked_transform_map(self) -> dict[str, ProtoTransform]:

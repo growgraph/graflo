@@ -6,8 +6,10 @@ whose ``from`` maps the type's key, and which copies the record's same-named
 fields as the first step of its level, gets ``extraction_scope: mapped_only``.
 What the model then writes is read by
 :func:`~graflo.architecture.contract.aggregate_inference.infer_aggregates`; an
-element it cannot place refuses the lift, naming it. The declarations go into
-one ``set_maintained``, so the lift never passes through a half-declared manifest.
+element it cannot place refuses the lift, naming it. A container writer the
+spec names gets its block from what the resources leave (:func:`_writer_block`).
+The declarations go into one ``set_maintained``, so the lift never passes
+through a half-declared manifest.
 """
 
 from __future__ import annotations
@@ -16,11 +18,20 @@ from collections.abc import Collection, Mapping, Sequence
 
 from graflo.architecture.contract.aggregate import union_fields
 from graflo.architecture.contract.aggregate_inference import (
+    MINTED,
+    AggregateInference,
     declared_choices,
     infer_aggregates,
     member_mark_drift,
 )
-from graflo.architecture.contract.ingestion.aggregate import AggregateChoices
+from graflo.architecture.contract.ingestion.aggregate import (
+    AggregateChoices,
+    AggregateEdge,
+    AggregateRoot,
+    ContainerWriter,
+    ContainerWriterChoices,
+    ResourceAggregate,
+)
 from graflo.architecture.contract.ingestion.resource import ResourceConfig
 from graflo.architecture.contract.ingestion.steps.models import (
     ActorConfig,
@@ -32,7 +43,9 @@ from graflo.architecture.contract.ingestion.writes import (
     vertex_writes,
 )
 from graflo.architecture.contract.manifest import GraphManifest
-from graflo.architecture.schema.vertex import VertexConfig
+from graflo.architecture.schema import CoreSchema
+from graflo.architecture.schema.edge_ref import EdgeRef
+from graflo.architecture.schema.vertex import MemberOf, VertexConfig
 
 from ...canonicalize import canonical_payload
 from ...laws.aggregates import held_marks
@@ -48,6 +61,7 @@ from ..base import LiftError
 def plan_aggregate(
     manifest: GraphManifest,
     choices: Mapping[str, AggregateChoices] | None = None,
+    writers: Mapping[str, ContainerWriterChoices] | None = None,
 ) -> list[ManifestOp]:
     """The ops that make *manifest* maintained.
 
@@ -55,6 +69,9 @@ def plan_aggregate(
         manifest: The manifest to lift, already ``finish_init()``-ed.
         choices: The spec's ``aggregate`` section, by resource name. A value
             a block already holds is kept.
+        writers: The spec's ``container_writers`` section: each writer's
+            block is written from its roots. A writer the manifest holds and
+            the spec leaves out is kept as declared.
 
     Raises:
         LiftError: no schema, a choice for no resource, a ``merge: union``
@@ -103,19 +120,41 @@ def plan_aggregate(
         for r in resources
     }
     implied = {name: canonical_payload(b) for name, b in inferred.blocks.items()}
-    drift = member_mark_drift(vertex_config, inferred.member_of)
+    writers = writers or {}
+    held_container = list(model.container_writers) if model is not None else []
+    container = [
+        *(w for w in held_container if w.name not in writers),
+        *(
+            ContainerWriter(
+                name=name,
+                aggregate=_writer_block(schema.core_schema, inferred, name, choice),
+            )
+            for name, choice in sorted(writers.items())
+        ),
+    ]
+    placed = _container_members(schema.core_schema, container, inferred.member_of)
+    drift = member_mark_drift(vertex_config, inferred.member_of, container)
     marks = {v.name: v.member_of for v in vertex_config.vertices}
     marks.update({vertex: want for vertex, (_, want) in drift.items()})
+    marks.update(placed)
+    held_writers = [canonical_payload(w) for w in held_container]
     # One op carries every declaration, so no op in the list leaves a
-    # manifest that is half declared; the derived and writer marks are the
-    # author's and ride along unchanged.
-    if not manifest.maintained or drift or held != implied:
+    # manifest that is half declared; the derived marks are the author's and
+    # ride along unchanged.
+    if (
+        not manifest.maintained
+        or drift
+        or held != implied
+        or held_writers != [canonical_payload(w) for w in container]
+        or any(vertex_config[v].member_of != m for v, m in placed.items())
+    ):
         ops.append(
             SetMaintainedOp(
                 maintained=True,
                 aggregates=dict(inferred.blocks),
                 member_of={v: m for v, m in sorted(marks.items()) if m is not None},
                 marks=held_marks(manifest),
+                container_writers=container,
             )
         )
     if ops:
@@ -124,6 +163,118 @@ def plan_aggregate(
         except ValueError as exc:
             raise LiftError(f"the lifted manifest does not load: {exc}") from exc
     return ops
+
+
+def _members_of(
+    core: CoreSchema, root: str, resource_members: Collection[str]
+) -> dict[str, MemberOf]:
+    """The member marks a container writer's *root* takes.
+
+    A ``hash`` or ``blank`` type no resource writes as a member, joined to the
+    root by exactly one declared, non-derived edge, is a member through it; a
+    type already marked under the root keeps its mark.
+
+    Raises:
+        LiftError: Such a type joined to the root by several edges.
+    """
+    vc = core.vertex_config
+    out: dict[str, MemberOf] = {}
+    for vertex in vc.vertices:
+        if vertex.member_of is not None and vertex.member_of.type == root:
+            out[vertex.name] = vertex.member_of
+            continue
+        if (
+            vertex.identity_mode not in MINTED
+            or vertex.member_of is not None
+            or vertex.name in resource_members
+            or vertex.derived
+        ):
+            continue
+        joins = sorted(
+            (
+                edge_id
+                for edge_id, edge in core.edge_config.items()
+                if not edge.derived
+                and {edge.source, edge.target} == {vertex.name, root}
+            ),
+            key=str,
+        )
+        if len(joins) > 1:
+            raise LiftError(
+                f"{vertex.name!r} joins container root {root!r} by several edges "
+                f"{[str(e) for e in joins]}; mark its member_of before lifting"
+            )
+        if joins:
+            source, target, relation = joins[0]
+            out[vertex.name] = MemberOf(
+                type=root, via=EdgeRef(source=source, target=target, relation=relation)
+            )
+    return out
+
+
+def _container_members(
+    core: CoreSchema,
+    writers: Sequence[ContainerWriter],
+    resource_members: Mapping[str, MemberOf],
+) -> dict[str, MemberOf]:
+    """The member marks the container writers' roots take."""
+    out: dict[str, MemberOf] = {}
+    for writer in writers:
+        for root in writer.aggregate.root_types:
+            if root in core.vertex_config.vertex_set:
+                out.update(_members_of(core, root, resource_members))
+    return out
+
+
+def _writer_block(
+    core: CoreSchema,
+    inferred: AggregateInference,
+    name: str,
+    choice: ContainerWriterChoices,
+) -> ResourceAggregate:
+    """A container writer's block, from what the resources leave of its roots.
+
+    Each root's group is every property but its identity, reserved and derived
+    ones and those a resource's group names; its edges are the declared,
+    non-derived edges at a root or one of its members that no resource states.
+
+    Raises:
+        LiftError: A root the schema does not declare.
+    """
+    vc = core.vertex_config
+    unknown = sorted(set(choice.defines) - vc.vertex_set)
+    if unknown:
+        raise LiftError(
+            f"container writer {name!r} defines {unknown}, which the schema does "
+            "not declare"
+        )
+    blocks = list(inferred.blocks.values())
+    taken = {(r.type, p) for b in blocks for r in b.vertex_roots for p in r.properties}
+    stated = {e.edge_id for b in blocks for e in [*b.edges, *b.edge_roots]}
+    roots = []
+    owned = set(choice.defines)
+    for root in choice.defines:
+        identity = set(vc.identity_properties(root))
+        roots.append(
+            AggregateRoot(
+                type=root,
+                properties=[
+                    p.name
+                    for p in vc.properties(root)
+                    if p.name not in identity
+                    and not p.reserved
+                    and p.derived is None
+                    and (root, p.name) not in taken
+                ],
+            )
+        )
+        owned |= set(_members_of(core, root, inferred.member_of))
+    edges = [
+        AggregateEdge(source=s, target=t, relation=r)
+        for (s, t, r), edge in sorted(core.edge_config.items(), key=lambda i: str(i[0]))
+        if not edge.derived and {s, t} & owned and (s, t, r) not in stated
+    ]
+    return ResourceAggregate(defines=list(roots), edges=edges)
 
 
 def _narrow_foreign_keys(

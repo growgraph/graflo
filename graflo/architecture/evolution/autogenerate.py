@@ -95,6 +95,7 @@ from .ops import (
     ReplaceResourcesOp,
     RetractEdgeInversesOp,
     SetBindingsOp,
+    SetContainerWritersOp,
     SetDbProfileOp,
     SetEdgeDescriptionsOp,
     SetEdgeDirectedOp,
@@ -432,6 +433,7 @@ def diff_manifests(
     _phase(_resource_order_ops(current, target))
     _phase(_type_marks_ops(current, target))
     _phase(_aggregate_block_ops(current, target))
+    _phase(_container_writer_ops(current, target))
     _phase(_maintained_ops(current, target))
     ops += _block_ops(current, target, hints, profile_replaced=profile_replaced)
 
@@ -1328,11 +1330,10 @@ def _type_marks_ops(current: GraphManifest, target: GraphManifest) -> list[Manif
         return []
     have, want = current.graph_schema.core_schema, target.graph_schema.core_schema
     vertices = {
-        v.name: VertexMarks(derived=v.derived, writer=v.writer)
+        v.name: VertexMarks(derived=v.derived)
         for v in want.vertex_config.vertices
         if v.name in have.vertex_config.vertex_set
-        and (v.derived, v.writer)
-        != (have.vertex_config[v.name].derived, have.vertex_config[v.name].writer)
+        and v.derived != have.vertex_config[v.name].derived
     }
     held = dict(have.edge_config.items())
     edges = [
@@ -1365,6 +1366,33 @@ def _aggregate_block_ops(
         )
     }
     return [SetResourceAggregatesOp(aggregates=blocks)] if blocks else []
+
+
+def _container_writer_ops(
+    current: GraphManifest, target: GraphManifest
+) -> list[ManifestOp]:
+    """``set_container_writers`` for the writers the two maintained manifests differ in.
+
+    None when member marks differ too: a writer and the marks of the members it
+    places change together, in the one ``set_maintained`` of the last phase.
+    """
+    if not (current.maintained and target.maintained):
+        return []
+    if _member_marks(current) != _member_marks(target):
+        return []
+
+    def blocks(manifest: GraphManifest) -> dict[str, Any]:
+        model = manifest.ingestion_model
+        return {w.name: w.aggregate for w in (model.container_writers if model else [])}
+
+    have, want = blocks(current), blocks(target)
+    writers: dict[str, Any] = {name: None for name in have if name not in want}
+    writers |= {
+        name: block
+        for name, block in want.items()
+        if name not in have or canonical_payload(have[name]) != canonical_payload(block)
+    }
+    return [SetContainerWritersOp(writers=writers)] if writers else []
 
 
 def _member_marks(manifest: GraphManifest) -> dict[str, Any]:
@@ -1401,6 +1429,11 @@ def _maintained_ops(current: GraphManifest, target: GraphManifest) -> list[Manif
             aggregates={r.name: r.aggregate for r in resources if r.aggregate},
             member_of={v.name: v.member_of for v in vertices if v.member_of},
             marks=held_marks(target),
+            container_writers=(
+                list(target.ingestion_model.container_writers)
+                if target.ingestion_model
+                else []
+            ),
         )
     ]
 

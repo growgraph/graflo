@@ -920,8 +920,9 @@ gf:edgeSpecs a owl:DatatypeProperty ;
 #################################################################
 
 # The flag and the type marks round-trip. A resource's aggregate block is
-# read from gf:resourcePayload; gf:aggregateRoot, gf:aggregateProperty and
-# gf:aggregateEdge are an index derived from it, written and never read.
+# read from gf:resourcePayload, a container writer's from gf:aggregatePayload;
+# gf:aggregateRoot, gf:aggregateProperty and gf:aggregateEdge are an index
+# derived from them, written and never read.
 
 gf:maintained a owl:DatatypeProperty ;
     rdfs:domain gf:GraphManifest ;
@@ -950,28 +951,38 @@ gf:edgeDerived a owl:DatatypeProperty ;
     rdfs:range xsd:boolean ;
     rdfs:comment "Whether edges of this type are written by reconcile only, from supports. Absent means false."@en .
 
-gf:vertexWriter a owl:DatatypeProperty ;
-    rdfs:domain gf:Vertex ;
+gf:ContainerWriter a owl:Class ;
+    rdfs:subClassOf gf:GrafloArtifact ;
+    rdfs:label "Container writer"@en ;
+    skos:prefLabel "Container writer"@en ;
+    rdfs:comment "A writer of a maintained manifest without a pipeline: a caller hands it containers to write. Its aggregate block declares the roots it defines and the member edges it states."@en .
+
+gf:hasContainerWriter a owl:ObjectProperty ;
+    rdfs:domain gf:IngestionModel ;
+    rdfs:range gf:ContainerWriter .
+
+gf:aggregatePayload a owl:DatatypeProperty ;
+    rdfs:domain gf:ContainerWriter ;
     rdfs:range xsd:string ;
-    rdfs:comment "Who defines a root vertex type other than a resource: `container`, a container writer. Absent: a resource defines it."@en .
+    rdfs:comment "JSON-encoded aggregate block of a container writer."@en .
 
 gf:aggregateRoot a owl:ObjectProperty ;
     rdfs:subPropertyOf gf:refersTo ;
-    rdfs:domain gf:Resource ;
+    rdfs:domain [ a owl:Class ; owl:unionOf ( gf:Resource gf:ContainerWriter ) ] ;
     rdfs:range [ a owl:Class ; owl:unionOf ( gf:Vertex gf:Edge ) ] ;
-    rdfs:comment "A root type whose part the resource's records define: a vertex type, or an edge type whose every record is one edge. Derived from the aggregate block in gf:resourcePayload; not read."@en .
+    rdfs:comment "A root type whose part the writer defines: a vertex type, or an edge type whose every record is one edge. Derived from the writer's aggregate block; not read."@en .
 
 gf:aggregateProperty a owl:ObjectProperty ;
     rdfs:subPropertyOf gf:refersTo ;
-    rdfs:domain gf:Resource ;
+    rdfs:domain [ a owl:Class ; owl:unionOf ( gf:Resource gf:ContainerWriter ) ] ;
     rdfs:range gf:Property ;
-    rdfs:comment "A property of a root vertex type in the resource's property group: its records set it, and no other writer does. Derived from the aggregate block in gf:resourcePayload; not read."@en .
+    rdfs:comment "A property of a root vertex type in the writer's property group: the writer sets it, and no other writer does. Derived from the writer's aggregate block; not read."@en .
 
 gf:aggregateEdge a owl:ObjectProperty ;
     rdfs:subPropertyOf gf:refersTo ;
-    rdfs:domain gf:Resource ;
+    rdfs:domain [ a owl:Class ; owl:unionOf ( gf:Resource gf:ContainerWriter ) ] ;
     rdfs:range gf:Edge ;
-    rdfs:comment "A member edge type the resource's records state, inside the aggregate of one root. Derived from the aggregate block in gf:resourcePayload; not read."@en .
+    rdfs:comment "A member edge type the writer states, inside the aggregate of one root. Derived from the writer's aggregate block; not read."@en .
 
 #################################################################
 # Annotation properties on exported domain terms

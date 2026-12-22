@@ -429,14 +429,22 @@ On a maintained manifest:
   reach the same version from the same records, except that a removed part
   keeps no version: a record older than the tombstone that removed it is
   written again by a later run.
-- A root type marked `writer: container` is written by
-  `write_container(schema, container, store, defines=<type>)`: each root of the
-  type in the container replaces the container writer's part (every property
-  of the type but its identity and reserved ones, the members its via edges
-  reach, the edges at the root or a member), and `removed=[{key}]` removes
-  roots' parts. Any other vertex is named by its key only.
-  A member carries its key, since only a cast forms it. On a maintained schema
-  the call needs `defines`, and a container holding a derived type is refused.
+- A container writer (`ingestion_model.container_writers`, each a `name` and
+  an `aggregate` block) is a writer without a pipeline. Its block names vertex
+  roots only and takes no `deleted`, `version` or `owner_property`; what it
+  writes is its roots, the members its via edges reach and the ends of its
+  edges. `write_container_parts(manifest, container, store, writer=<name>,
+  removed={type: [key, ...]})` replaces the writer's part of each root in the
+  container and removes the parts of the roots `removed` names. Any other
+  vertex is named by its key only. A member carries its key, since only a cast
+  forms it. A container holding a derived type is refused, and so is a plain
+  `write_container` of a maintained schema.
+- The lift completes a container writer the spec names by its roots: each
+  root's group is every property no resource's group names (identity, reserved
+  and derived properties excepted), its edges are those at a root or a member
+  that no resource states, and a `hash` or `blank` type that no resource places,
+  joined to the root by one edge, becomes its member. A writer the spec leaves
+  out is kept as declared.
 - A type or edge marked `derived` is written by reconcile only, through
   `write_derived(schema, container, store, removed=..., stamp=...)`, which
   refuses any other type by name. It writes each element whole by its key, names
@@ -488,6 +496,7 @@ The spec declares that. The `state` and `access` aspects require one;
 | `access_for` | access | vertex types whose zones merge by `union` rather than `replace`: `{Alias: union}`; plain manifests only |
 | `access_edges` | access | edge relations whose zones merge by `union` rather than `replace`: `{aliasOf: union}`; plain manifests only |
 | `aggregate` | aggregate | per resource, `deleted`, `version`, `owner_properties` (edges with the `owner_property` naming their root) and `edge_roots` (a link table's edges) |
+| `container_writers` | aggregate | per container writer, the root types it defines: `{landing: {defines: [SourceRecord]}}` |
 
 ## Which parts a lift added
 

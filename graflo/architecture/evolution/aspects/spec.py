@@ -21,7 +21,10 @@ from pydantic import Field as PydanticField
 from pydantic import model_validator
 
 from graflo.architecture.base import ConfigBaseModel
-from graflo.architecture.contract.ingestion.aggregate import AggregateChoices
+from graflo.architecture.contract.ingestion.aggregate import (
+    AggregateChoices,
+    ContainerWriterChoices,
+)
 from graflo.architecture.schema.vertex import PropertyMerge
 
 
@@ -143,6 +146,15 @@ class LiftSpec(ConfigBaseModel):
             "pipeline: the tombstone field, the version field, and the "
             "``owner_property`` of each edge touching none of its roots. A "
             "re-lift of a maintained manifest keeps what its blocks hold."
+        ),
+    )
+    container_writers: dict[str, ContainerWriterChoices] = PydanticField(
+        default_factory=dict,
+        description=(
+            "Per container writer, the root types it defines; the ``aggregate`` "
+            "aspect writes its block: each root's properties no resource sets, "
+            "the edges at the roots or their members no resource states, and "
+            "the member marks of those members."
         ),
     )
     retire: Literal["move", "keep"] = PydanticField(

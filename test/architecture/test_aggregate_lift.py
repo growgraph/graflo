@@ -36,6 +36,7 @@ from graflo.architecture.evolution.aspects import (
 from graflo.architecture.evolution.canonicalize import canonical_payload
 from graflo.architecture.evolution.ops import (
     ReplaceResourcesOp,
+    SetContainerWritersOp,
     SetMaintainedOp,
     SetResourceAggregatesOp,
 )
@@ -505,7 +506,7 @@ def test_making_the_manifest_plain_clears_the_marks_and_its_inverse_restores_the
     assert canonical_payload(restored) == canonical_payload(marked)
 
 
-def test_a_relift_keeps_the_derived_and_writer_marks() -> None:
+def test_a_relift_keeps_the_derived_marks() -> None:
     config = _marked_config()
     del _resource(config, "works")["aggregate"]["deleted"]
     marked = _manifest(config)
@@ -632,3 +633,150 @@ def test_an_edge_root_the_lift_cannot_place_is_named(
     )
     with pytest.raises(LiftError, match=re.escape(expected)):
         plan_lift(_manifest(), spec, aspects=["aggregate"])
+
+
+# ── container writers ──────────────────────────────────────────────────────
+
+DERIVED_FROM = {"source": "Assertion", "target": "SourceRecord", "relation": "FROM"}
+ABOUT = {"source": "SourceRecord", "target": "Work", "relation": "ABOUT"}
+LANDING = LiftSpec(container_writers={"landing": {"defines": ["SourceRecord"]}})
+
+
+def _landed_config() -> dict[str, Any]:
+    """The library with source records and their assertions, which no resource writes."""
+    config = _config()
+    graph = config["schema"]["graph"]
+    graph["vertex_config"]["vertices"] += [
+        {
+            "name": "SourceRecord",
+            "properties": ["uid", "text"],
+            "identity": ["uid"],
+        },
+        {
+            "name": "Assertion",
+            "properties": [{"name": "claim", "type": "STRING"}],
+            "hash_identity_properties": ["claim"],
+        },
+    ]
+    graph["edge_config"]["edges"] += [dict(DERIVED_FROM), dict(ABOUT)]
+    return config
+
+
+def _landed() -> GraphManifest:
+    manifest = _manifest(_landed_config())
+    out = apply_evolution(manifest, plan_lift(manifest, LANDING, aspects=["aggregate"]))
+    out.finish_init()
+    return out
+
+
+def test_the_lift_completes_a_container_writer_from_its_roots() -> None:
+    landed = _landed()
+    (writer,) = landed.require_ingestion_model().container_writers
+    assert writer.name == "landing"
+    assert [(r.type, r.properties) for r in writer.aggregate.vertex_roots] == [
+        ("SourceRecord", ["text"])
+    ]
+    assert [e.edge_id for e in writer.aggregate.edges] == [
+        ("Assertion", "SourceRecord", "FROM"),
+        ("SourceRecord", "Work", "ABOUT"),
+    ]
+    member_of = landed.require_schema().core_schema.vertex_config["Assertion"].member_of
+    assert member_of is not None and member_of.type == "SourceRecord"
+    assert member_of.via.edge_id == ("Assertion", "SourceRecord", "FROM")
+
+
+def test_lifting_a_container_writer_twice_is_lifting_once() -> None:
+    assert plan_lift(_landed(), LANDING, aspects=["aggregate"]) == []
+
+
+def test_a_relift_without_the_writer_in_the_spec_keeps_it() -> None:
+    landed = _landed()
+    assert plan_lift(landed, LiftSpec(), aspects=["aggregate"]) == []
+
+
+def test_the_container_writer_lift_is_undone_by_its_inverse() -> None:
+    manifest = _manifest(_landed_config())
+    ops = plan_lift(manifest, LANDING, aspects=["aggregate"])
+    undo, blockers = invert_ops(ops, manifest=manifest)
+    assert not blockers
+    lifted = apply_evolution(manifest, ops, bump_version=False)
+    restored = apply_evolution(lifted, undo, bump_version=False)
+    assert canonical_payload(restored) == canonical_payload(manifest)
+
+
+def test_a_container_writer_of_a_resource_root_takes_what_the_resources_leave() -> None:
+    config = _landed_config()
+    work = config["schema"]["graph"]["vertex_config"]["vertices"][0]
+    work["properties"].append("summary")
+    works = _resource(config, "works")
+    works["pipeline"][0] = {
+        "vertex": "Work",
+        "from": {"id": "id", "title": "title", "year": "year"},
+        "extraction_scope": "mapped_only",
+    }
+    manifest = _manifest(config)
+    spec = LiftSpec(
+        container_writers={"landing": {"defines": ["SourceRecord", "Work"]}}
+    )
+    landed = apply_evolution(manifest, plan_lift(manifest, spec, aspects=["aggregate"]))
+    landed.finish_init()
+
+    (writer,) = landed.require_ingestion_model().container_writers
+    groups = {r.type: r.properties for r in writer.aggregate.vertex_roots}
+    assert groups == {"SourceRecord": ["text"], "Work": ["summary"]}
+
+
+@pytest.mark.parametrize(
+    ("edit", "spec", "message"),
+    [
+        pytest.param(
+            lambda config: None,
+            LiftSpec(container_writers={"landing": {"defines": ["Ghost"]}}),
+            "container writer 'landing' defines ['Ghost']",
+            id="undeclared-root",
+        ),
+        pytest.param(
+            lambda config: config["schema"]["graph"]["edge_config"]["edges"].append(
+                {**DERIVED_FROM, "relation": "QUOTED_IN"}
+            ),
+            LANDING,
+            "'Assertion' joins container root 'SourceRecord' by several edges",
+            id="two-joins",
+        ),
+    ],
+)
+def test_a_container_writer_the_lift_cannot_complete_is_refused(
+    edit: Callable[[dict[str, Any]], None], spec: LiftSpec, message: str
+) -> None:
+    config = _landed_config()
+    edit(config)
+    with pytest.raises(LiftError, match=re.escape(message)):
+        plan_lift(_manifest(config), spec, aspects=["aggregate"])
+
+
+def test_set_container_writers_edits_a_writer_and_inverts() -> None:
+    landed = _landed()
+    op = SetContainerWritersOp(
+        writers={
+            "landing": ResourceAggregate(
+                defines=[{"type": "SourceRecord", "properties": ["text"]}],
+                edges=[DERIVED_FROM],
+            )
+        }
+    )
+    edited = apply_evolution(landed, [op], bump_version=False)
+    (writer,) = edited.require_ingestion_model().container_writers
+    assert [e.edge_id for e in writer.aggregate.edges] == [
+        ("Assertion", "SourceRecord", "FROM")
+    ]
+
+    undo, blockers = invert_ops([op], manifest=landed)
+    assert not blockers
+    restored = apply_evolution(edited, undo, bump_version=False)
+    assert canonical_payload(restored) == canonical_payload(landed)
+
+
+def test_set_container_writers_refuses_a_manifest_that_no_longer_loads() -> None:
+    op = SetContainerWritersOp(writers={"landing": None})
+    with pytest.raises(OpRefusal, match="no writer states its via edge"):
+        apply_evolution(_landed(), [op], bump_version=False)

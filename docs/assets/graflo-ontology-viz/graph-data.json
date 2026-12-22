@@ -36,6 +36,13 @@
             "target": "https://ontology.growgraph.dev/graflo/GrafloArtifact"
         },
         {
+            "id": "sub:https://ontology.growgraph.dev/graflo/ContainerWriter->https://ontology.growgraph.dev/graflo/GrafloArtifact",
+            "kind": "subClassOf",
+            "label": "subClassOf",
+            "source": "https://ontology.growgraph.dev/graflo/ContainerWriter",
+            "target": "https://ontology.growgraph.dev/graflo/GrafloArtifact"
+        },
+        {
             "id": "sub:https://ontology.growgraph.dev/graflo/CoreSchema->https://ontology.growgraph.dev/graflo/GrafloArtifact",
             "kind": "subClassOf",
             "label": "subClassOf",
@@ -316,378 +323,427 @@
             "target": "https://ontology.growgraph.dev/graflo/VertexProducingActor"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasConnector",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasConnector:https://ontology.growgraph.dev/graflo/Bindings->https://ontology.growgraph.dev/graflo/BoundConnector",
             "kind": "objectProperty",
             "label": "hasConnector",
             "source": "https://ontology.growgraph.dev/graflo/Bindings",
             "target": "https://ontology.growgraph.dev/graflo/BoundConnector"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/bindsConnectorToConnProxy",
+            "id": "prop:https://ontology.growgraph.dev/graflo/bindsConnectorToConnProxy:https://ontology.growgraph.dev/graflo/Bindings->https://ontology.growgraph.dev/graflo/ConnectorConnectionBinding",
             "kind": "objectProperty",
             "label": "bindsConnectorToConnProxy",
             "source": "https://ontology.growgraph.dev/graflo/Bindings",
             "target": "https://ontology.growgraph.dev/graflo/ConnectorConnectionBinding"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/bindsResourceToConnector",
+            "id": "prop:https://ontology.growgraph.dev/graflo/bindsResourceToConnector:https://ontology.growgraph.dev/graflo/Bindings->https://ontology.growgraph.dev/graflo/ResourceConnectorBinding",
             "kind": "objectProperty",
             "label": "bindsResourceToConnector",
             "source": "https://ontology.growgraph.dev/graflo/Bindings",
             "target": "https://ontology.growgraph.dev/graflo/ResourceConnectorBinding"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/boundSourceKind",
+            "id": "prop:https://ontology.growgraph.dev/graflo/boundSourceKind:https://ontology.growgraph.dev/graflo/BoundConnector->https://ontology.growgraph.dev/graflo/BoundSourceKind",
             "kind": "objectProperty",
             "label": "boundSourceKind",
             "source": "https://ontology.growgraph.dev/graflo/BoundConnector",
             "target": "https://ontology.growgraph.dev/graflo/BoundSourceKind"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasEdgeConfig",
+            "id": "prop:https://ontology.growgraph.dev/graflo/aggregateEdge:https://ontology.growgraph.dev/graflo/ContainerWriter->https://ontology.growgraph.dev/graflo/Edge",
+            "kind": "objectProperty",
+            "label": "aggregateEdge",
+            "source": "https://ontology.growgraph.dev/graflo/ContainerWriter",
+            "target": "https://ontology.growgraph.dev/graflo/Edge"
+        },
+        {
+            "id": "prop:https://ontology.growgraph.dev/graflo/aggregateRoot:https://ontology.growgraph.dev/graflo/ContainerWriter->https://ontology.growgraph.dev/graflo/Edge",
+            "kind": "objectProperty",
+            "label": "aggregateRoot",
+            "source": "https://ontology.growgraph.dev/graflo/ContainerWriter",
+            "target": "https://ontology.growgraph.dev/graflo/Edge"
+        },
+        {
+            "id": "prop:https://ontology.growgraph.dev/graflo/aggregateProperty:https://ontology.growgraph.dev/graflo/ContainerWriter->https://ontology.growgraph.dev/graflo/Property",
+            "kind": "objectProperty",
+            "label": "aggregateProperty",
+            "source": "https://ontology.growgraph.dev/graflo/ContainerWriter",
+            "target": "https://ontology.growgraph.dev/graflo/Property"
+        },
+        {
+            "id": "prop:https://ontology.growgraph.dev/graflo/aggregateRoot:https://ontology.growgraph.dev/graflo/ContainerWriter->https://ontology.growgraph.dev/graflo/Vertex",
+            "kind": "objectProperty",
+            "label": "aggregateRoot",
+            "source": "https://ontology.growgraph.dev/graflo/ContainerWriter",
+            "target": "https://ontology.growgraph.dev/graflo/Vertex"
+        },
+        {
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasEdgeConfig:https://ontology.growgraph.dev/graflo/CoreSchema->https://ontology.growgraph.dev/graflo/EdgeConfig",
             "kind": "objectProperty",
             "label": "hasEdgeConfig",
             "source": "https://ontology.growgraph.dev/graflo/CoreSchema",
             "target": "https://ontology.growgraph.dev/graflo/EdgeConfig"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasVertexConfig",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasVertexConfig:https://ontology.growgraph.dev/graflo/CoreSchema->https://ontology.growgraph.dev/graflo/VertexConfig",
             "kind": "objectProperty",
             "label": "hasVertexConfig",
             "source": "https://ontology.growgraph.dev/graflo/CoreSchema",
             "target": "https://ontology.growgraph.dev/graflo/VertexConfig"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/dbFlavor",
+            "id": "prop:https://ontology.growgraph.dev/graflo/dbFlavor:https://ontology.growgraph.dev/graflo/DatabaseProfile->https://ontology.growgraph.dev/graflo/DBType",
             "kind": "objectProperty",
             "label": "dbFlavor",
             "source": "https://ontology.growgraph.dev/graflo/DatabaseProfile",
             "target": "https://ontology.growgraph.dev/graflo/DBType"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasEdgeSpec",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasEdgeSpec:https://ontology.growgraph.dev/graflo/DatabaseProfile->https://ontology.growgraph.dev/graflo/EdgePhysicalSpec",
             "kind": "objectProperty",
             "label": "hasEdgeSpec",
             "source": "https://ontology.growgraph.dev/graflo/DatabaseProfile",
             "target": "https://ontology.growgraph.dev/graflo/EdgePhysicalSpec"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasVertexIndex",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasVertexIndex:https://ontology.growgraph.dev/graflo/DatabaseProfile->https://ontology.growgraph.dev/graflo/Index",
             "kind": "objectProperty",
             "label": "hasVertexIndex",
             "source": "https://ontology.growgraph.dev/graflo/DatabaseProfile",
             "target": "https://ontology.growgraph.dev/graflo/Index"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/edgeSource",
+            "id": "prop:https://ontology.growgraph.dev/graflo/edgeSource:https://ontology.growgraph.dev/graflo/Edge->https://ontology.growgraph.dev/graflo/Vertex",
             "kind": "objectProperty",
             "label": "edgeSource",
             "source": "https://ontology.growgraph.dev/graflo/Edge",
             "target": "https://ontology.growgraph.dev/graflo/Vertex"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/edgeTarget",
+            "id": "prop:https://ontology.growgraph.dev/graflo/edgeTarget:https://ontology.growgraph.dev/graflo/Edge->https://ontology.growgraph.dev/graflo/Vertex",
             "kind": "objectProperty",
             "label": "edgeTarget",
             "source": "https://ontology.growgraph.dev/graflo/Edge",
             "target": "https://ontology.growgraph.dev/graflo/Vertex"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/targetsEdge",
+            "id": "prop:https://ontology.growgraph.dev/graflo/targetsEdge:https://ontology.growgraph.dev/graflo/EdgeActor->https://ontology.growgraph.dev/graflo/Edge",
             "kind": "objectProperty",
             "label": "targetsEdge",
             "source": "https://ontology.growgraph.dev/graflo/EdgeActor",
             "target": "https://ontology.growgraph.dev/graflo/Edge"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasEdge",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasEdge:https://ontology.growgraph.dev/graflo/EdgeConfig->https://ontology.growgraph.dev/graflo/Edge",
             "kind": "objectProperty",
             "label": "hasEdge",
             "source": "https://ontology.growgraph.dev/graflo/EdgeConfig",
             "target": "https://ontology.growgraph.dev/graflo/Edge"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasInverse",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasInverse:https://ontology.growgraph.dev/graflo/EdgeConfig->https://ontology.growgraph.dev/graflo/EdgeInverse",
             "kind": "objectProperty",
             "label": "hasInverse",
             "source": "https://ontology.growgraph.dev/graflo/EdgeConfig",
             "target": "https://ontology.growgraph.dev/graflo/EdgeInverse"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/refinesEdge",
+            "id": "prop:https://ontology.growgraph.dev/graflo/refinesEdge:https://ontology.growgraph.dev/graflo/EdgePhysicalSpec->https://ontology.growgraph.dev/graflo/Edge",
             "kind": "objectProperty",
             "label": "refinesEdge",
             "source": "https://ontology.growgraph.dev/graflo/EdgePhysicalSpec",
             "target": "https://ontology.growgraph.dev/graflo/Edge"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasIndex",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasIndex:https://ontology.growgraph.dev/graflo/EdgePhysicalSpec->https://ontology.growgraph.dev/graflo/Index",
             "kind": "objectProperty",
             "label": "hasIndex",
             "source": "https://ontology.growgraph.dev/graflo/EdgePhysicalSpec",
             "target": "https://ontology.growgraph.dev/graflo/Index"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasBindings",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasBindings:https://ontology.growgraph.dev/graflo/GraphManifest->https://ontology.growgraph.dev/graflo/Bindings",
             "kind": "objectProperty",
             "label": "hasBindings",
             "source": "https://ontology.growgraph.dev/graflo/GraphManifest",
             "target": "https://ontology.growgraph.dev/graflo/Bindings"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasIngestionModel",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasIngestionModel:https://ontology.growgraph.dev/graflo/GraphManifest->https://ontology.growgraph.dev/graflo/IngestionModel",
             "kind": "objectProperty",
             "label": "hasIngestionModel",
             "source": "https://ontology.growgraph.dev/graflo/GraphManifest",
             "target": "https://ontology.growgraph.dev/graflo/IngestionModel"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasSchema",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasSchema:https://ontology.growgraph.dev/graflo/GraphManifest->https://ontology.growgraph.dev/graflo/Schema",
             "kind": "objectProperty",
             "label": "hasSchema",
             "source": "https://ontology.growgraph.dev/graflo/GraphManifest",
             "target": "https://ontology.growgraph.dev/graflo/Schema"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasNamespace",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasNamespace:https://ontology.growgraph.dev/graflo/GraphMetadata->https://ontology.growgraph.dev/graflo/NamespaceBinding",
             "kind": "objectProperty",
             "label": "has namespace",
             "source": "https://ontology.growgraph.dev/graflo/GraphMetadata",
             "target": "https://ontology.growgraph.dev/graflo/NamespaceBinding"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasNamingConvention",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasNamingConvention:https://ontology.growgraph.dev/graflo/GraphMetadata->https://ontology.growgraph.dev/graflo/NamingConvention",
             "kind": "objectProperty",
             "label": "has naming convention",
             "source": "https://ontology.growgraph.dev/graflo/GraphMetadata",
             "target": "https://ontology.growgraph.dev/graflo/NamingConvention"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasBranchCondition",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasBranchCondition:https://ontology.growgraph.dev/graflo/IdentityBranch->https://ontology.growgraph.dev/graflo/Identity",
             "kind": "objectProperty",
             "label": "hasBranchCondition",
             "source": "https://ontology.growgraph.dev/graflo/IdentityBranch",
             "target": "https://ontology.growgraph.dev/graflo/Identity"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasIdentityBranch",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasIdentityBranch:https://ontology.growgraph.dev/graflo/IdentityFunnel->https://ontology.growgraph.dev/graflo/IdentityBranch",
             "kind": "objectProperty",
             "label": "hasIdentityBranch",
             "source": "https://ontology.growgraph.dev/graflo/IdentityFunnel",
             "target": "https://ontology.growgraph.dev/graflo/IdentityBranch"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasTransform",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasContainerWriter:https://ontology.growgraph.dev/graflo/IngestionModel->https://ontology.growgraph.dev/graflo/ContainerWriter",
+            "kind": "objectProperty",
+            "label": "hasContainerWriter",
+            "source": "https://ontology.growgraph.dev/graflo/IngestionModel",
+            "target": "https://ontology.growgraph.dev/graflo/ContainerWriter"
+        },
+        {
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasTransform:https://ontology.growgraph.dev/graflo/IngestionModel->https://ontology.growgraph.dev/graflo/ProtoTransform",
             "kind": "objectProperty",
             "label": "hasTransform",
             "source": "https://ontology.growgraph.dev/graflo/IngestionModel",
             "target": "https://ontology.growgraph.dev/graflo/ProtoTransform"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasResource",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasResource:https://ontology.growgraph.dev/graflo/IngestionModel->https://ontology.growgraph.dev/graflo/Resource",
             "kind": "objectProperty",
             "label": "hasResource",
             "source": "https://ontology.growgraph.dev/graflo/IngestionModel",
             "target": "https://ontology.growgraph.dev/graflo/Resource"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/keySelectionMode",
+            "id": "prop:https://ontology.growgraph.dev/graflo/keySelectionMode:https://ontology.growgraph.dev/graflo/KeySelectionConfig->https://ontology.growgraph.dev/graflo/KeySelectionMode",
             "kind": "objectProperty",
             "label": "keySelectionMode",
             "source": "https://ontology.growgraph.dev/graflo/KeySelectionConfig",
             "target": "https://ontology.growgraph.dev/graflo/KeySelectionMode"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/propertyCase",
+            "id": "prop:https://ontology.growgraph.dev/graflo/propertyCase:https://ontology.growgraph.dev/graflo/NamingConvention->https://ontology.growgraph.dev/graflo/NameCase",
             "kind": "objectProperty",
             "label": "property case",
             "source": "https://ontology.growgraph.dev/graflo/NamingConvention",
             "target": "https://ontology.growgraph.dev/graflo/NameCase"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/relationCase",
+            "id": "prop:https://ontology.growgraph.dev/graflo/relationCase:https://ontology.growgraph.dev/graflo/NamingConvention->https://ontology.growgraph.dev/graflo/NameCase",
             "kind": "objectProperty",
             "label": "relation case",
             "source": "https://ontology.growgraph.dev/graflo/NamingConvention",
             "target": "https://ontology.growgraph.dev/graflo/NameCase"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/vertexCase",
+            "id": "prop:https://ontology.growgraph.dev/graflo/vertexCase:https://ontology.growgraph.dev/graflo/NamingConvention->https://ontology.growgraph.dev/graflo/NameCase",
             "kind": "objectProperty",
             "label": "vertex case",
             "source": "https://ontology.growgraph.dev/graflo/NamingConvention",
             "target": "https://ontology.growgraph.dev/graflo/NameCase"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/propertyMatch",
+            "id": "prop:https://ontology.growgraph.dev/graflo/propertyMatch:https://ontology.growgraph.dev/graflo/Property->https://ontology.growgraph.dev/graflo/PropertyMatch",
             "kind": "objectProperty",
             "label": "propertyMatch",
             "source": "https://ontology.growgraph.dev/graflo/Property",
             "target": "https://ontology.growgraph.dev/graflo/PropertyMatch"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/itemType",
+            "id": "prop:https://ontology.growgraph.dev/graflo/itemType:https://ontology.growgraph.dev/graflo/Property->https://ontology.growgraph.dev/graflo/PropertyType",
             "kind": "objectProperty",
             "label": "itemType",
             "source": "https://ontology.growgraph.dev/graflo/Property",
             "target": "https://ontology.growgraph.dev/graflo/PropertyType"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/propertyType",
+            "id": "prop:https://ontology.growgraph.dev/graflo/propertyType:https://ontology.growgraph.dev/graflo/Property->https://ontology.growgraph.dev/graflo/PropertyType",
             "kind": "objectProperty",
             "label": "propertyType",
             "source": "https://ontology.growgraph.dev/graflo/Property",
             "target": "https://ontology.growgraph.dev/graflo/PropertyType"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasDress",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasDress:https://ontology.growgraph.dev/graflo/ProtoTransform->https://ontology.growgraph.dev/graflo/DressConfig",
             "kind": "objectProperty",
             "label": "hasDress",
             "source": "https://ontology.growgraph.dev/graflo/ProtoTransform",
             "target": "https://ontology.growgraph.dev/graflo/DressConfig"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasKeySelection",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasKeySelection:https://ontology.growgraph.dev/graflo/ProtoTransform->https://ontology.growgraph.dev/graflo/KeySelectionConfig",
             "kind": "objectProperty",
             "label": "hasKeySelection",
             "source": "https://ontology.growgraph.dev/graflo/ProtoTransform",
             "target": "https://ontology.growgraph.dev/graflo/KeySelectionConfig"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/transformTarget",
+            "id": "prop:https://ontology.growgraph.dev/graflo/transformTarget:https://ontology.growgraph.dev/graflo/ProtoTransform->https://ontology.growgraph.dev/graflo/TransformTarget",
             "kind": "objectProperty",
             "label": "transformTarget",
             "source": "https://ontology.growgraph.dev/graflo/ProtoTransform",
             "target": "https://ontology.growgraph.dev/graflo/TransformTarget"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasActor",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasActor:https://ontology.growgraph.dev/graflo/Resource->https://ontology.growgraph.dev/graflo/Actor",
             "kind": "objectProperty",
             "label": "hasActor",
             "source": "https://ontology.growgraph.dev/graflo/Resource",
             "target": "https://ontology.growgraph.dev/graflo/Actor"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/aggregateEdge",
+            "id": "prop:https://ontology.growgraph.dev/graflo/aggregateEdge:https://ontology.growgraph.dev/graflo/Resource->https://ontology.growgraph.dev/graflo/Edge",
             "kind": "objectProperty",
             "label": "aggregateEdge",
             "source": "https://ontology.growgraph.dev/graflo/Resource",
             "target": "https://ontology.growgraph.dev/graflo/Edge"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasEdgeInferExcept",
+            "id": "prop:https://ontology.growgraph.dev/graflo/aggregateRoot:https://ontology.growgraph.dev/graflo/Resource->https://ontology.growgraph.dev/graflo/Edge",
+            "kind": "objectProperty",
+            "label": "aggregateRoot",
+            "source": "https://ontology.growgraph.dev/graflo/Resource",
+            "target": "https://ontology.growgraph.dev/graflo/Edge"
+        },
+        {
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasEdgeInferExcept:https://ontology.growgraph.dev/graflo/Resource->https://ontology.growgraph.dev/graflo/EdgeInferSpec",
             "kind": "objectProperty",
             "label": "hasEdgeInferExcept",
             "source": "https://ontology.growgraph.dev/graflo/Resource",
             "target": "https://ontology.growgraph.dev/graflo/EdgeInferSpec"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasEdgeInferOnly",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasEdgeInferOnly:https://ontology.growgraph.dev/graflo/Resource->https://ontology.growgraph.dev/graflo/EdgeInferSpec",
             "kind": "objectProperty",
             "label": "hasEdgeInferOnly",
             "source": "https://ontology.growgraph.dev/graflo/Resource",
             "target": "https://ontology.growgraph.dev/graflo/EdgeInferSpec"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/aggregateProperty",
+            "id": "prop:https://ontology.growgraph.dev/graflo/aggregateProperty:https://ontology.growgraph.dev/graflo/Resource->https://ontology.growgraph.dev/graflo/Property",
             "kind": "objectProperty",
             "label": "aggregateProperty",
             "source": "https://ontology.growgraph.dev/graflo/Resource",
             "target": "https://ontology.growgraph.dev/graflo/Property"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasCoreSchema",
+            "id": "prop:https://ontology.growgraph.dev/graflo/aggregateRoot:https://ontology.growgraph.dev/graflo/Resource->https://ontology.growgraph.dev/graflo/Vertex",
+            "kind": "objectProperty",
+            "label": "aggregateRoot",
+            "source": "https://ontology.growgraph.dev/graflo/Resource",
+            "target": "https://ontology.growgraph.dev/graflo/Vertex"
+        },
+        {
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasCoreSchema:https://ontology.growgraph.dev/graflo/Schema->https://ontology.growgraph.dev/graflo/CoreSchema",
             "kind": "objectProperty",
             "label": "hasCoreSchema",
             "source": "https://ontology.growgraph.dev/graflo/Schema",
             "target": "https://ontology.growgraph.dev/graflo/CoreSchema"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasDatabaseProfile",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasDatabaseProfile:https://ontology.growgraph.dev/graflo/Schema->https://ontology.growgraph.dev/graflo/DatabaseProfile",
             "kind": "objectProperty",
             "label": "hasDatabaseProfile",
             "source": "https://ontology.growgraph.dev/graflo/Schema",
             "target": "https://ontology.growgraph.dev/graflo/DatabaseProfile"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasMetadata",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasMetadata:https://ontology.growgraph.dev/graflo/Schema->https://ontology.growgraph.dev/graflo/GraphMetadata",
             "kind": "objectProperty",
             "label": "hasMetadata",
             "source": "https://ontology.growgraph.dev/graflo/Schema",
             "target": "https://ontology.growgraph.dev/graflo/GraphMetadata"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/transformStrategy",
+            "id": "prop:https://ontology.growgraph.dev/graflo/transformStrategy:https://ontology.growgraph.dev/graflo/Transform->https://ontology.growgraph.dev/graflo/TransformStrategy",
             "kind": "objectProperty",
             "label": "transformStrategy",
             "source": "https://ontology.growgraph.dev/graflo/Transform",
             "target": "https://ontology.growgraph.dev/graflo/TransformStrategy"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/executesTransform",
+            "id": "prop:https://ontology.growgraph.dev/graflo/executesTransform:https://ontology.growgraph.dev/graflo/TransformActor->https://ontology.growgraph.dev/graflo/ProtoTransform",
             "kind": "objectProperty",
             "label": "executesTransform",
             "source": "https://ontology.growgraph.dev/graflo/TransformActor",
             "target": "https://ontology.growgraph.dev/graflo/ProtoTransform"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/memberVia",
+            "id": "prop:https://ontology.growgraph.dev/graflo/memberVia:https://ontology.growgraph.dev/graflo/Vertex->https://ontology.growgraph.dev/graflo/Edge",
             "kind": "objectProperty",
             "label": "memberVia",
             "source": "https://ontology.growgraph.dev/graflo/Vertex",
             "target": "https://ontology.growgraph.dev/graflo/Edge"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasHashIdentity",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasHashIdentity:https://ontology.growgraph.dev/graflo/Vertex->https://ontology.growgraph.dev/graflo/Identity",
             "kind": "objectProperty",
             "label": "hasHashIdentity",
             "source": "https://ontology.growgraph.dev/graflo/Vertex",
             "target": "https://ontology.growgraph.dev/graflo/Identity"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasIdentity",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasIdentity:https://ontology.growgraph.dev/graflo/Vertex->https://ontology.growgraph.dev/graflo/Identity",
             "kind": "objectProperty",
             "label": "hasIdentity",
             "source": "https://ontology.growgraph.dev/graflo/Vertex",
             "target": "https://ontology.growgraph.dev/graflo/Identity"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasIdentityFunnel",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasIdentityFunnel:https://ontology.growgraph.dev/graflo/Vertex->https://ontology.growgraph.dev/graflo/IdentityFunnel",
             "kind": "objectProperty",
             "label": "hasIdentityFunnel",
             "source": "https://ontology.growgraph.dev/graflo/Vertex",
             "target": "https://ontology.growgraph.dev/graflo/IdentityFunnel"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasProperty",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasProperty:https://ontology.growgraph.dev/graflo/Vertex->https://ontology.growgraph.dev/graflo/Property",
             "kind": "objectProperty",
             "label": "hasProperty",
             "source": "https://ontology.growgraph.dev/graflo/Vertex",
             "target": "https://ontology.growgraph.dev/graflo/Property"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasSecondaryIdentity",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasSecondaryIdentity:https://ontology.growgraph.dev/graflo/Vertex->https://ontology.growgraph.dev/graflo/SecondaryIdentity",
             "kind": "objectProperty",
             "label": "hasSecondaryIdentity",
             "source": "https://ontology.growgraph.dev/graflo/Vertex",
             "target": "https://ontology.growgraph.dev/graflo/SecondaryIdentity"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/memberOf",
+            "id": "prop:https://ontology.growgraph.dev/graflo/memberOf:https://ontology.growgraph.dev/graflo/Vertex->https://ontology.growgraph.dev/graflo/Vertex",
             "kind": "objectProperty",
             "label": "memberOf",
             "source": "https://ontology.growgraph.dev/graflo/Vertex",
             "target": "https://ontology.growgraph.dev/graflo/Vertex"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/hasVertex",
+            "id": "prop:https://ontology.growgraph.dev/graflo/hasVertex:https://ontology.growgraph.dev/graflo/VertexConfig->https://ontology.growgraph.dev/graflo/Vertex",
             "kind": "objectProperty",
             "label": "hasVertex",
             "source": "https://ontology.growgraph.dev/graflo/VertexConfig",
             "target": "https://ontology.growgraph.dev/graflo/Vertex"
         },
         {
-            "id": "prop:https://ontology.growgraph.dev/graflo/targetsVertex",
+            "id": "prop:https://ontology.growgraph.dev/graflo/targetsVertex:https://ontology.growgraph.dev/graflo/VertexProducingActor->https://ontology.growgraph.dev/graflo/Vertex",
             "kind": "objectProperty",
             "label": "targetsVertex",
             "source": "https://ontology.growgraph.dev/graflo/VertexProducingActor",
@@ -835,6 +891,20 @@
             "kind": "gf",
             "label": "ConnectorConnectionBinding",
             "local": "ConnectorConnectionBinding"
+        },
+        {
+            "comment": "A writer of a maintained manifest without a pipeline: a caller hands it containers to write. Its aggregate block declares the roots it defines and the member edges it states.",
+            "datatypeProperties": [
+                {
+                    "label": "aggregatePayload",
+                    "range": "string"
+                }
+            ],
+            "group": "ingestionmodel",
+            "id": "https://ontology.growgraph.dev/graflo/ContainerWriter",
+            "kind": "gf",
+            "label": "Container writer",
+            "local": "ContainerWriter"
         },
         {
             "comment": null,
@@ -1609,10 +1679,6 @@
                 },
                 {
                     "label": "vertexPayload",
-                    "range": "string"
-                },
-                {
-                    "label": "vertexWriter",
                     "range": "string"
                 }
             ],

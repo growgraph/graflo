@@ -437,7 +437,7 @@ REFUSAL_KINDS: dict[RefusalKind, RefusalRule] = {
     "mark-disagreement": RefusalRule(
         "schema-union",
         ("fix",),
-        "merged types disagree on member_of, derived or writer",
+        "merged types disagree on member_of or derived",
     ),
     "two-writers": RefusalRule(
         "schema-union",

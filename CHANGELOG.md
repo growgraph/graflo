@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Container writers (`ingestion_model.container_writers`, each a `name` and an aggregate block): a
+  root type may have resources and container writers as writers. `write_container_parts(manifest,
+  container, store, writer=…, removed={type: [keys]})` writes a writer's parts.
+- The aggregate lift completes a container writer from its roots (spec `container_writers`).
+- Evolution op `set_container_writers`; `set_maintained` carries `container_writers`.
+
+### Breaking
+
+- The vertex mark `writer: container` and `VertexMarks.writer` are removed; declare a container
+  writer instead.
+- `write_container` loses `defines` and `removed` and refuses a schema with aggregate marks; use
+  `write_container_parts`.
+
 ## [2.2.1] - 2026-12-22
 
 ### Fixed

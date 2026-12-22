@@ -23,6 +23,7 @@ from graflo.architecture.i_json import require_i_json
 
 from .aggregates import (
     EdgeMarks,
+    SetContainerWritersOp,
     SetMaintainedOp,
     SetResourceAggregatesOp,
     SetTypeMarksOp,
@@ -212,6 +213,7 @@ __all__ = [
     "RetractEdgeInversesOp",
     "SanitizeOp",
     "SetBindingsOp",
+    "SetContainerWritersOp",
     "SetDbProfileOp",
     "SetEdgeDescriptionsOp",
     "SetEdgeDirectedOp",
@@ -324,7 +326,8 @@ ManifestOp = Annotated[
     | MergeManifestsOp
     | SetMaintainedOp
     | SetTypeMarksOp
-    | SetResourceAggregatesOp,
+    | SetResourceAggregatesOp
+    | SetContainerWritersOp,
     PydanticField(discriminator="op"),
     BeforeValidator(read_op_kind),
     AfterValidator(refuse_beyond_i_json),

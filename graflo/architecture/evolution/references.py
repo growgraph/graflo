@@ -676,6 +676,7 @@ def _declare_pipeline() -> None:
         AggregateEdge,
         AggregateEdgeRoot,
         AggregateRoot,
+        ContainerWriter,
         ResourceAggregate,
     )
     from graflo.architecture.contract.ingestion.model import IngestionModel
@@ -702,7 +703,12 @@ def _declare_pipeline() -> None:
         Selector("target_match", Kind.VERTEX, endpoint="target"),
         One("relation", Kind.RELATION),
     )
-    declare(IngestionModel, Entry(models=(Models("resources"),)))
+    declare(
+        IngestionModel,
+        Entry(models=(Models("resources"), Models("container_writers"))),
+    )
+    # A container writer's name is a writer's, which no vertex rename reaches.
+    declare(ContainerWriter, Entry(models=(Models("aggregate"),)))
     declare(
         ResourceConfig,
         Entry(

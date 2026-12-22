@@ -16,10 +16,10 @@ from typing import TYPE_CHECKING
 
 from graflo.architecture.contract.ingestion.aggregate import (
     AggregateEdge,
+    ContainerWriter,
     ResourceAggregate,
 )
 from graflo.architecture.schema.aggregate import (
-    container_root_types,
     derived_vertex_types,
     has_aggregate_marks,
     member_types,
@@ -42,6 +42,7 @@ def aggregate_errors(
     produced: Mapping[str, set[str]],
     transforms: Mapping[str, ProtoTransform] | None = None,
     inferred: AggregateInference | None = None,
+    container_writers: Sequence[ContainerWriter] = (),
 ) -> list[str]:
     """Why the manifest's aggregate declarations cannot be honoured; empty when they can.
 
@@ -53,9 +54,10 @@ def aggregate_errors(
         transforms: The named transforms a ``call.use`` step references.
         inferred: What the ingestion model implies, with the choices *resources*
             hold, when the caller has it; computed otherwise.
+        container_writers: The ingestion model's writers without a pipeline.
     """
     if not maintained:
-        return _plain_errors(core_schema, resources)
+        return _plain_errors(core_schema, resources, container_writers)
     errors = [
         f"{r.name}: a maintained manifest needs an aggregate block on every resource"
         for r in resources
@@ -63,7 +65,7 @@ def aggregate_errors(
     ]
     if core_schema is None or errors:
         return errors
-    errors = _maintained_errors(core_schema, resources, produced)
+    errors = _maintained_errors(core_schema, resources, produced, container_writers)
     errors += _union_errors(core_schema)
     if errors:
         return errors
@@ -80,22 +82,27 @@ def aggregate_errors(
             transforms=transforms or {},
             choices=declared_choices(resources),
         )
-    return _drift_errors(core_schema, resources, inferred)
+    return _drift_errors(core_schema, resources, inferred, container_writers)
 
 
 def _plain_errors(
-    core_schema: CoreSchema | None, resources: Sequence[ResourceConfig]
+    core_schema: CoreSchema | None,
+    resources: Sequence[ResourceConfig],
+    container_writers: Sequence[ContainerWriter],
 ) -> list[str]:
     errors = [
         f"{r.name}: an aggregate block needs a maintained manifest (maintained: true)"
         for r in resources
         if r.aggregate is not None
+    ] + [
+        f"{w.name}: a container writer needs a maintained manifest (maintained: true)"
+        for w in container_writers
     ]
     if core_schema is not None and has_aggregate_marks(
         core_schema.vertex_config, core_schema.edge_config
     ):
         errors.append(
-            "member_of, derived and writer need a maintained manifest (maintained: true)"
+            "member_of and derived need a maintained manifest (maintained: true)"
         )
     return errors
 
@@ -104,6 +111,7 @@ def _maintained_errors(
     core_schema: CoreSchema,
     resources: Sequence[ResourceConfig],
     produced: Mapping[str, set[str]],
+    container_writers: Sequence[ContainerWriter],
 ) -> list[str]:
     from graflo.architecture.contract.ingestion.emits import may_emit, step_may_write
     from graflo.architecture.contract.ingestion.steps.ref import iter_edge_steps
@@ -113,7 +121,6 @@ def _maintained_errors(
     declared = dict(core_schema.edge_config.items())
     members = member_types(vertex_config)
     derived = derived_vertex_types(vertex_config)
-    containers = container_root_types(vertex_config)
     via_edges = {
         v.name: v.member_of.via.edge_id
         for v in vertex_config.vertices
@@ -125,11 +132,19 @@ def _maintained_errors(
     edge_writers: dict[EdgeId, str] = {}
     edge_entries: dict[EdgeId, tuple[ResourceAggregate, AggregateEdge | None]] = {}
     member_writers: dict[str, str] = {}
+    writers: list[tuple[str, ResourceAggregate, ResourceConfig | None]] = []
     for resource in resources:
-        block = resource.aggregate
-        assert block is not None  # aggregate_errors refused a resource without one
-        name = resource.name
-        made = produced[name]
+        assert resource.aggregate is not None  # aggregate_errors refused it
+        writers.append((resource.name, resource.aggregate, resource))
+    writers += [(w.name, w.aggregate, None) for w in container_writers]
+    for name, block, resource in writers:
+        # A container writer writes what it declares: its roots, the members
+        # its via edges reach and the ends of its edges.
+        made = (
+            produced[name]
+            if resource is not None
+            else _container_made(block, via_edges)
+        )
         defined = set(block.root_types)
         own_edges = {entry.edge_id for entry in block.edges}
         edge_roots = {root.edge_id for root in block.edge_roots}
@@ -153,11 +168,6 @@ def _maintained_errors(
             elif root in derived:
                 errors.append(
                     f"{name}: defines {root!r}, which is derived; reconcile writes it"
-                )
-            elif root in containers:
-                errors.append(
-                    f"{name}: defines {root!r}, which a container writer defines "
-                    "(writer: container)"
                 )
             elif (mode := vertex_config[root].identity_mode) != "natural":
                 errors.append(
@@ -216,9 +226,9 @@ def _maintained_errors(
                     f"{name}: states edge {edge_id}, whose end {end!r} is derived; "
                     "such an edge is derived too"
                 )
-            if not may_emit(resource, edge_id, made):
+            if resource is not None and not may_emit(resource, edge_id, made):
                 errors.append(f"{name}: states edge {edge_id}, which it does not write")
-            if any(
+            if resource is not None and any(
                 view.relation_is_data_driven and step_may_write(view, edge_id)
                 for view in iter_edge_steps(resource.pipeline)
             ):
@@ -260,7 +270,11 @@ def _maintained_errors(
                 )
 
         for edge_id in sorted(declared, key=str):
-            if edge_id in own_edges | edge_roots or declared[edge_id].derived:
+            if (
+                resource is None
+                or edge_id in own_edges | edge_roots
+                or declared[edge_id].derived
+            ):
                 continue
             if may_emit(resource, edge_id, made):
                 errors.append(
@@ -268,27 +282,16 @@ def _maintained_errors(
                     "edges nor derived"
                 )
 
-    from graflo.architecture.contract.origins import CONTAINER, container_aggregate
-
-    for root in sorted(containers):
-        for entry in container_aggregate(core_schema, root).edges:
-            if entry.edge_id in edge_writers:
-                errors.append(
-                    f"{edge_writers[entry.edge_id]}: states edge {entry.edge_id}, "
-                    f"which the container writer of {root!r} writes"
-                )
-            else:
-                edge_writers[entry.edge_id] = CONTAINER
     for member, root in sorted(members.items()):
-        if root in containers or member in member_writers:
+        if member in member_writers:
             continue
         errors.append(
-            f"member {member!r} of {root!r}: no resource states its via edge "
+            f"member {member!r} of {root!r}: no writer states its via edge "
             f"{via_edges[member]}"
         )
     for edge_id, edge in sorted(declared.items(), key=lambda item: str(item[0])):
         writer = edge_writers.get(edge_id)
-        if writer is None or writer == CONTAINER:
+        if writer is None:
             continue
         for end in (edge.source, edge.target):
             if end not in members or edge_id == via_edges[end]:
@@ -303,6 +306,19 @@ def _maintained_errors(
                 )
                 break
     return errors
+
+
+def _container_made(
+    block: ResourceAggregate, via_edges: Mapping[str, EdgeId]
+) -> set[str]:
+    """The vertex types a container writer writes: its roots, the members its
+    via edges reach and the ends of its edges."""
+    own = {entry.edge_id for entry in block.edges}
+    return (
+        set(block.root_types)
+        | {member for member, via in via_edges.items() if via in own}
+        | {end for edge_id in own for end in edge_id[:2]}
+    )
 
 
 def _outside_reason(
@@ -417,6 +433,7 @@ def _drift_errors(
     core_schema: CoreSchema,
     resources: Sequence[ResourceConfig],
     inferred: AggregateInference,
+    container_writers: Sequence[ContainerWriter],
 ) -> list[str]:
     """Where the declarations differ from what the ingestion model writes.
 
@@ -444,7 +461,9 @@ def _drift_errors(
                     f"{name}: declares {label} {have}, but its ingestion model "
                     f"writes {want}"
                 )
-    drift = member_mark_drift(core_schema.vertex_config, inferred.member_of)
+    drift = member_mark_drift(
+        core_schema.vertex_config, inferred.member_of, container_writers
+    )
     for vertex, (have, want) in sorted(drift.items()):
         errors.append(
             f"{vertex!r} is declared {_placement(have)}, but its ingestion model "

@@ -26,20 +26,16 @@ LABEL = "Unit-runs-Release"
 
 
 def _maintained(derived: bool) -> Schema:
-    """The fleet schema, lifted, with ``runs`` marked derived (or a Unit writer)."""
+    """The fleet schema, lifted, with ``runs`` marked derived (or another edge)."""
     config: dict[str, Any] = GraphManifest(graph_schema=_schema()).to_dict()
     config["maintained"] = True
     core = config["schema"]["core_schema"]
-    if derived:
-        runs = next(
-            e
-            for e in core["edge_config"]["edges"]
-            if (e["source"], e["target"], e.get("relation")) == RUNS
-        )
-        runs["derived"] = True
-    else:
-        unit = next(v for v in core["vertex_config"]["vertices"] if v["name"] == "Unit")
-        unit["writer"] = "container"
+    marked = next(
+        e
+        for e in core["edge_config"]["edges"]
+        if ((e["source"], e["target"], e.get("relation")) == RUNS) == derived
+    )
+    marked["derived"] = True
     manifest = GraphManifest.from_config(config)
     manifest.finish_init()
     return manifest.require_schema()

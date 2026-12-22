@@ -80,8 +80,8 @@ def _config() -> dict[str, Any]:
                         _vertex(
                             "SourceRecord",
                             "source_record_id",
+                            "text",
                             identity=["source_record_id"],
-                            writer="container",
                         ),
                     ]
                 },
@@ -121,6 +121,14 @@ def _config() -> dict[str, Any]:
                         "defines": [{"type": "Work", "properties": ["cited_by_count"]}],
                     },
                 },
+            ],
+            "container_writers": [
+                {
+                    "name": "landing",
+                    "aggregate": {
+                        "defines": [{"type": "SourceRecord", "properties": ["text"]}]
+                    },
+                }
             ],
         },
     }
@@ -167,7 +175,7 @@ def test_maintained_enters_the_canonical_form_only_when_true() -> None:
 
 def _plain_schema(schema: dict[str, Any]) -> dict[str, Any]:
     for vertex in schema["core_schema"]["vertex_config"]["vertices"]:
-        for mark in ("member_of", "derived", "writer"):
+        for mark in ("member_of", "derived"):
             vertex.pop(mark, None)
     for edge in schema["core_schema"]["edge_config"]["edges"]:
         edge.pop("derived", None)
@@ -197,13 +205,18 @@ def _drop_block(config: dict[str, Any]) -> None:
         ),
         pytest.param(
             _plain,
-            "member_of, derived and writer need a maintained manifest",
+            "member_of and derived need a maintained manifest",
             id="plain-with-marks",
         ),
         pytest.param(
             _drop_block,
             "metrics: a maintained manifest needs an aggregate block",
             id="maintained-without-block",
+        ),
+        pytest.param(
+            _plain,
+            "landing: a container writer needs a maintained manifest",
+            id="plain-with-container-writer",
         ),
     ],
 )
@@ -289,8 +302,7 @@ def _derived_edge_to_member(config: dict[str, Any]) -> None:
                 identity=[],
                 hash_identity_properties=["source_record_id"],
             ),
-            "'SourceRecord' is defined by a container writer, so its key must be one "
-            "the writer carries; its identity is hash",
+            "landing: defines 'SourceRecord', whose identity is hash",
             id="minted-container-root",
         ),
         pytest.param(
@@ -310,8 +322,8 @@ def test_the_schema_refuses_marks_that_contradict_it(
 
 def test_a_type_has_one_aggregate_role() -> None:
     config = _config()
-    _vertex_entry(config, "Concept")["writer"] = "container"
-    assert "derived and writer are mutually exclusive" in _refusal(config)
+    _vertex_entry(config, "Location")["derived"] = True
+    assert "member_of and derived are mutually exclusive" in _refusal(config)
 
 
 def _aggregate(resource: str, **fields: Any) -> Callable[[dict[str, Any]], None]:
@@ -359,11 +371,6 @@ def _authored_elsewhere(config: dict[str, Any]) -> None:
             _defines("Concept"),
             "metrics: defines 'Concept', which is derived",
             id="defines-derived",
-        ),
-        pytest.param(
-            _defines("SourceRecord"),
-            "metrics: defines 'SourceRecord', which a container writer defines",
-            id="defines-container-root",
         ),
         pytest.param(
             _defines("Author"),
@@ -438,7 +445,7 @@ def _edges(*edges: dict[str, Any]) -> Callable[[dict[str, Any]], None]:
         ),
         pytest.param(
             _edges(AUTHORED),
-            "member 'Location' of 'Work': no resource states its via edge",
+            "member 'Location' of 'Work': no writer states its via edge",
             id="member-without-via",
         ),
         pytest.param(
@@ -499,7 +506,20 @@ def test_an_edge_of_another_root_of_the_same_writer_cannot_reach_a_member() -> N
     ) in _refusal(config)
 
 
-def test_a_resource_cannot_state_an_edge_the_container_writer_writes() -> None:
+def _landing(config: dict[str, Any]) -> dict[str, Any]:
+    (writer,) = config["ingestion_model"]["container_writers"]
+    return writer["aggregate"]
+
+
+def test_a_container_writer_and_a_resource_define_one_root() -> None:
+    config = _config()
+    _landing(config)["defines"].append({"type": "Work", "properties": []})
+    manifest = GraphManifest.from_config(config)
+    manifest.finish_init()
+    manifest.validate()
+
+
+def test_a_resource_cannot_state_an_edge_a_container_writer_states() -> None:
     config = _config()
     cited = {"source": "Author", "target": "SourceRecord", "relation": "CITED_IN"}
     config["schema"]["core_schema"]["edge_config"]["edges"].append(dict(cited))
@@ -509,41 +529,82 @@ def test_a_resource_cannot_state_an_edge_the_container_writer_writes() -> None:
         {"edge": {"from": "Author", "to": "SourceRecord", "relation": "CITED_IN"}},
     ]
     works["aggregate"]["edges"].append(dict(cited))
+    _landing(config)["edges"] = [dict(cited)]
     assert (
-        "works: states edge ('Author', 'SourceRecord', 'CITED_IN'), which the "
-        "container writer of 'SourceRecord' writes"
+        "landing: states edge ('Author', 'SourceRecord', 'CITED_IN'), already "
+        "stated by 'works'"
     ) in _refusal(config)
+
+
+def test_a_container_writer_and_a_resource_cannot_share_a_property() -> None:
+    config = _config()
+    _landing(config)["defines"].append({"type": "Work", "properties": ["year"]})
+    assert "landing: property Work.year is already in the group of 'works'" in (
+        _refusal(config)
+    )
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        pytest.param({"deleted": "gone"}, "takes no deleted", id="deleted"),
+        pytest.param({"version": "at"}, "takes no version", id="version"),
+        pytest.param(
+            {"edges": [{**AUTHORED, "owner_property": "aid"}]},
+            "takes no owner_property",
+            id="owner-property",
+        ),
+        pytest.param(
+            {"defines": [{"edge": dict(AUTHORED)}]},
+            "takes no edge root",
+            id="edge-root",
+        ),
+    ],
+)
+def test_a_container_writer_reads_no_records(
+    fields: dict[str, Any], expected: str
+) -> None:
+    config = _config()
+    _landing(config).update(fields)
+    assert expected in _refusal(config)
+
+
+def test_a_container_writer_and_a_resource_have_distinct_names() -> None:
+    config = _config()
+    config["ingestion_model"]["container_writers"][0]["name"] = "works"
+    assert "works names both a resource and a container writer" in _refusal(config)
 
 
 def test_a_maintained_manifest_written_by_a_container_writer_needs_no_resource() -> (
     None
 ):
     config = _config()
-    del config["ingestion_model"]
+    via = {
+        "source": "Assertion",
+        "target": "SourceRecord",
+        "relation": "wasDerivedFrom",
+    }
+    config["ingestion_model"] = {
+        "container_writers": [
+            {
+                "name": "landing",
+                "aggregate": {
+                    "defines": [{"type": "SourceRecord", "properties": []}],
+                    "edges": [dict(via)],
+                },
+            }
+        ]
+    }
     config["schema"]["core_schema"]["vertex_config"]["vertices"] = [
-        _vertex(
-            "SourceRecord",
-            "source_record_id",
-            identity=["source_record_id"],
-            writer="container",
-        ),
+        _vertex("SourceRecord", "source_record_id", identity=["source_record_id"]),
         _vertex(
             "Assertion",
             "text",
             hash_identity_properties=["text"],
-            member_of={
-                "type": "SourceRecord",
-                "via": {
-                    "source": "Assertion",
-                    "target": "SourceRecord",
-                    "relation": "wasDerivedFrom",
-                },
-            },
+            member_of={"type": "SourceRecord", "via": dict(via)},
         ),
     ]
-    config["schema"]["core_schema"]["edge_config"]["edges"] = [
-        {"source": "Assertion", "target": "SourceRecord", "relation": "wasDerivedFrom"}
-    ]
+    config["schema"]["core_schema"]["edge_config"]["edges"] = [dict(via)]
     manifest = GraphManifest.from_config(config)
     manifest.finish_init()
     manifest.validate()

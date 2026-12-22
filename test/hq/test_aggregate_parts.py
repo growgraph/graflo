@@ -40,7 +40,7 @@ from graflo.connections.bulk import BulkConfig
 from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.data_source.factory import DataSourceFactory
 from graflo.data_source.registry import DataSourceRegistry
-from graflo.hq.container_write import write_container
+from graflo.hq.container_write import write_container_parts
 from graflo.hq.derived_write import write_derived
 from graflo.hq.graph_engine import GraphEngine
 from graflo.hq.ingestion_parameters import IngestionParams
@@ -1006,7 +1006,7 @@ ZONED = {
 
 
 def every_writer_config() -> dict[str, Any]:
-    """The library lifted with four resources, a container root added; every edge zoned.
+    """The library lifted with four resources, a container writer added; every edge zoned.
 
     Works also cast a derived Topic and a derived Work-Topic edge, staged as
     supports.
@@ -1059,7 +1059,6 @@ def every_writer_config() -> dict[str, Any]:
                 ZONED,
             ],
             "identity": ["uid"],
-            "writer": "container",
         },
         {
             "name": "Assertion",
@@ -1090,6 +1089,18 @@ def every_writer_config() -> dict[str, Any]:
     works["pipeline"].append(
         {"descend": {"key": "topics", "pipeline": [{"vertex": "Topic"}]}}
     )
+    out["ingestion_model"]["container_writers"] = [
+        {
+            "name": "landing",
+            "aggregate": {
+                "defines": [{"type": "SourceRecord", "properties": ["text"]}],
+                "edges": [
+                    dict(zip(("source", "target", "relation"), edge_id))
+                    for edge_id in (DERIVED_FROM, ABOUT)
+                ],
+            },
+        }
+    ]
     return out
 
 
@@ -1348,8 +1359,8 @@ class TestSupports:
 
         with pytest.raises(PartError, match="reconcile writes"):
             asyncio.run(
-                write_container(
-                    store.manifest.require_schema(),
+                write_container_parts(
+                    store.manifest,
                     GraphContainer(
                         vertices={
                             "SourceRecord": [{"uid": "r1"}],
@@ -1357,7 +1368,7 @@ class TestSupports:
                         }
                     ),
                     store.conf,
-                    defines="SourceRecord",
+                    writer="landing",
                     stamp={"access_zones": ["eu"]},
                 )
             )

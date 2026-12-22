@@ -150,16 +150,17 @@ After any other op on a maintained manifest, what each block places (its
 property groups, member edges and edge roots) and the member marks of `hash`
 and `blank` types are read again from what the resources write. The author's
 choices stay: `deleted`, `version`, `owner_property`, the edge roots beside a
-vertex root, the member marks of other types, and the `derived` and `writer`
-marks. So `replace_resources` moves a property from one resource to another,
+vertex root, the member marks of other types, the `derived` marks and the
+container writers. So `replace_resources` moves a property from one resource to another,
 and an op that leaves one property or edge with two writers is refused.
 `diff_manifests` emits the ops below for what that leaves different.
 
 | Op | What it does | Undo |
 |---|---|---|
-| `set_maintained` | With `maintained: true`, sets the `aggregate` block of every resource (`aggregates`), the member marks (`member_of`) and the `derived` and `writer` marks (`marks`); with `false`, removes them. | yes |
-| `set_type_marks` | On a maintained manifest, sets the `derived` and `writer` marks of the named vertex types (`vertices`) and the `derived` mark of the named edge types (`edges`), whole. | yes |
+| `set_maintained` | With `maintained: true`, sets the `aggregate` block of every resource (`aggregates`), the member marks (`member_of`), the `derived` marks (`marks`) and the container writers (`container_writers`); with `false`, removes them. | yes |
+| `set_type_marks` | On a maintained manifest, sets the `derived` mark of the named vertex types (`vertices`) and edge types (`edges`), whole. | yes |
 | `set_resource_aggregates` | On a maintained manifest, replaces the `aggregate` block of resources. | yes |
+| `set_container_writers` | On a maintained manifest, adds or replaces container writers by name (`writers`); `null` removes one. | yes |
 
 ### Grounding and descriptions
 
@@ -350,8 +351,8 @@ phases before it produce, so every op meets the state it runs on:
 4. resources: appended transforms, added and replaced resources; an edit to
    the `aggregate` block alone is left to phase 6;
 5. vertex type removals;
-6. aggregate declarations: `set_type_marks` and
-   `set_resource_aggregates` for what the ops above left different, then one
+6. aggregate declarations: `set_type_marks`, `set_resource_aggregates` and
+   `set_container_writers` for what the ops above left different, then one
    `set_maintained` stating every declaration when a minted type's member mark
    still differs; or one `set_maintained` when the target is maintained and the
    base is not;

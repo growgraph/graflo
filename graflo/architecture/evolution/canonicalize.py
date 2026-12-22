@@ -145,6 +145,8 @@ LIST_ORDER: dict[tuple[str, str], ListOrder] = {
     ("IngestionModel", "resources"): PRESERVED,
     # A registry, resolved by name.
     ("IngestionModel", "transforms"): SORTED,
+    # Writers without a pipeline: each writes only when called, by name.
+    ("IngestionModel", "container_writers"): SORTED,
     # An ordered actor program. The single most order-significant field in the
     # contract, and the reason a pipeline is one indivisible slot to three-way
     # merge as well.

@@ -187,7 +187,7 @@ def plan_lift(
         _then(plan_access(lifted, vertices=spec.access_for, edges=spec.access_edges))
 
     if AGGREGATE in chosen:
-        _then(plan_aggregate(lifted, spec.aggregate))
+        _then(plan_aggregate(lifted, spec.aggregate, spec.container_writers))
 
     if state is not None:
         ops += state.retire

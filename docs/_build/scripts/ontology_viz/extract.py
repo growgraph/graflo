@@ -18,6 +18,7 @@ from collections import deque
 from typing import Any
 
 from rdflib import Graph, URIRef
+from rdflib.collection import Collection
 from rdflib.namespace import OWL, RDF, RDFS, SKOS
 
 from graflo.rdf.namespace import GF_BASE, GF_ONTOLOGY_IRI, GF_VERSION
@@ -127,21 +128,35 @@ def find_universal_root(parents: dict[str, list[str]]) -> str | None:
     return next(iter(common))
 
 
+def _classes(graph: Graph, node: Any) -> list[str]:
+    """The named classes *node* stands for: itself, or the members of its ``owl:unionOf``."""
+    if isinstance(node, URIRef):
+        return [str(node)]
+    members = graph.value(node, OWL.unionOf) if node is not None else None
+    if members is None:
+        return []
+    return [str(m) for m in Collection(graph, members) if isinstance(m, URIRef)]
+
+
 def _object_property_links(
     graph: Graph, class_uris: set[str]
 ) -> list[tuple[str, str, URIRef]]:
-    """(domain, range, property) triples where both ends are rendered classes."""
+    """(domain, range, property) triples where both ends are rendered classes.
+
+    A union domain or range gives one triple per member class.
+    """
     links: list[tuple[str, str, URIRef]] = []
     for prop in graph.subjects(RDF.type, OWL.ObjectProperty):
         if not isinstance(prop, URIRef) or not _is_gf(str(prop)):
             continue
-        domain = graph.value(prop, RDFS.domain)
-        range_ = graph.value(prop, RDFS.range)
-        if not isinstance(domain, URIRef) or not isinstance(range_, URIRef):
-            continue
-        if str(domain) not in class_uris or str(range_) not in class_uris:
-            continue
-        links.append((str(domain), str(range_), prop))
+        domains = _classes(graph, graph.value(prop, RDFS.domain))
+        ranges = _classes(graph, graph.value(prop, RDFS.range))
+        links += [
+            (domain, range_, prop)
+            for domain in domains
+            for range_ in ranges
+            if domain in class_uris and range_ in class_uris
+        ]
     return sorted(links, key=lambda item: (item[0], item[1], str(item[2])))
 
 
@@ -387,7 +402,7 @@ def extract_ontology_graph(graph: Graph | None = None) -> dict[str, Any]:
     for domain_uri, range_uri, prop in links:
         edges.append(
             {
-                "id": f"prop:{prop}",
+                "id": f"prop:{prop}:{domain_uri}->{range_uri}",
                 "source": domain_uri,
                 "target": range_uri,
                 "kind": "objectProperty",

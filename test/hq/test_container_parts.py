@@ -1,9 +1,9 @@
-"""A container that defines a root type replaces the container writer's parts.
+"""A container writer's container replaces the writer's parts.
 
-On a maintained manifest a root type marked ``writer: container`` is written
-by ``write_container(defines=...)``: each root the container holds replaces
-its part, the roots named as removed lose it, and what no part can hold is
-refused before anything is written.
+On a maintained manifest a container is written by a container writer the
+ingestion model declares (``write_container_parts``): each root the container
+holds replaces the writer's part, the roots named as removed lose it, and what
+no part can hold is refused before anything is written.
 """
 
 from __future__ import annotations
@@ -21,7 +21,11 @@ from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.pipeline.runtime.parts import PartError
 from graflo.connections.grafeo import GrafeoConfig
 from graflo.connections.graph_tables import GraphTablesConfig
-from graflo.hq.container_write import ContainerWriteReport, write_container
+from graflo.hq.container_write import (
+    ContainerWriteReport,
+    write_container,
+    write_container_parts,
+)
 from graflo.hq.graph_engine import GraphEngine
 from graflo.hq.tables.store import TablesStore
 from test.hq.test_aggregate_parts import _Store
@@ -51,7 +55,6 @@ CONFIG: dict[str, Any] = {
                             },
                         ],
                         "identity": ["uid"],
-                        "writer": "container",
                     },
                     {
                         "name": "Assertion",
@@ -93,7 +96,19 @@ CONFIG: dict[str, Any] = {
                     "defines": [{"type": "Concept", "properties": ["label"]}]
                 },
             }
-        ]
+        ],
+        "container_writers": [
+            {
+                "name": "landing",
+                "aggregate": {
+                    "defines": [{"type": "SourceRecord", "properties": ["text"]}],
+                    "edges": [
+                        {"source": a, "target": b, "relation": r}
+                        for a, b, r in (DERIVED_FROM, MENTIONS, CITES)
+                    ],
+                },
+            }
+        ],
     },
 }
 
@@ -140,13 +155,12 @@ def _container(
 def _write(
     store: _Store, container: GraphContainer, **kwargs: Any
 ) -> ContainerWriteReport:
-    schema = store.manifest.require_schema()
     return asyncio.run(
-        write_container(
-            schema,
+        write_container_parts(
+            store.manifest,
             container,
             store.conf,
-            defines=kwargs.pop("defines", "SourceRecord"),
+            writer=kwargs.pop("writer", "landing"),
             stamp=kwargs.pop("stamp", ZONES),
             **kwargs,
         )
@@ -175,7 +189,7 @@ class TestReplace:
         assert report.parts is not None
         assert report.parts.written == {"SourceRecord": 2}
         parts = store.parts("SourceRecord")
-        assert {(k, w) for k, w in parts} == {(k, "container") for k, _ in parts}
+        assert {(k, w) for k, w in parts} == {(k, "landing") for k, _ in parts}
         by_root = {p.key: p for p in parts.values()}
         assert sorted(len(p.members) for p in by_root.values()) == [1, 2]
         assert _claims(store) == {"a", "b", "c"}
@@ -207,7 +221,9 @@ class TestReplace:
 
     def test_a_removed_root_loses_its_part_and_members(self, store: _Store) -> None:
         _write(store, _container({"r1": ["a"], "r2": ["b"]}))
-        report = _write(store, _container({}), removed=[{"uid": "r1"}])
+        report = _write(
+            store, _container({}), removed={"SourceRecord": [{"uid": "r1"}]}
+        )
         assert report.parts is not None
         assert report.parts.removed == {"SourceRecord": 1}
         assert set(store.vertices("SourceRecord")) == {("r2",)}
@@ -217,7 +233,7 @@ class TestReplace:
         self, store: _Store
     ) -> None:
         _write(store, _container({"r1": ["a"], "r2": ["b"]}, cites=[("r2", "r1")]))
-        _write(store, _container({}), removed=[{"uid": "r1"}])
+        _write(store, _container({}), removed={"SourceRecord": [{"uid": "r1"}]})
         assert store.vertices("SourceRecord")[("r1",)].get("text") is None
         assert _claims(store) == {"b"}
 
@@ -225,7 +241,7 @@ class TestReplace:
         self, store: _Store
     ) -> None:
         _write(store, _container({"r1": ["a"]}, mentions={"a": "x"}))
-        _write(store, _container({}), removed=[{"uid": "r1"}])
+        _write(store, _container({}), removed={"SourceRecord": [{"uid": "r1"}]})
         assert store.vertices("Concept") == {}
 
     def test_a_resource_and_the_container_write_one_store(self, store: _Store) -> None:
@@ -242,6 +258,39 @@ class TestReplace:
         assert set(store.parts("Concept")) == {
             (k, "concepts") for k, _ in store.parts("Concept")
         }
+
+    def test_a_container_writer_and_a_resource_share_a_root(
+        self, tmp_path: Path
+    ) -> None:
+        config = copy.deepcopy(CONFIG)
+        record = config["schema"]["core_schema"]["vertex_config"]["vertices"][0]
+        record["properties"].append({"name": "title", "type": "STRING"})
+        config["ingestion_model"]["resources"].append(
+            {
+                "name": "titles",
+                "pipeline": [
+                    {
+                        "vertex": "SourceRecord",
+                        "from": {"uid": "uid", "title": "title"},
+                        "extraction_scope": "mapped_only",
+                    }
+                ],
+                "aggregate": {
+                    "defines": [{"type": "SourceRecord", "properties": ["title"]}]
+                },
+            }
+        )
+        manifest = GraphManifest.from_config(config)
+        manifest.finish_init()
+        store = _Store(tmp_path, manifest)
+        store.write(titles=[{"uid": "r1", "title": "T", "zones": ["eu"]}])
+        _write(store, _container({"r1": ["a"]}))
+        _write(store, _container({"r1": ["b"]}))
+
+        record_doc = store.vertices("SourceRecord")[("r1",)]
+        assert (record_doc["title"], record_doc["text"]) == ("T", "text of r1")
+        assert {w for _, w in store.parts("SourceRecord")} == {"titles", "landing"}
+        assert _claims(store) == {"b"}
 
 
 class TestRefusals:
@@ -347,48 +396,64 @@ class TestRefusals:
         self, store: _Store
     ) -> None:
         with pytest.raises(PartError, match="writes SourceRecord r1 and removes it"):
-            _write(store, _container({"r1": ["a"]}), removed=[{"uid": "r1"}])
+            _write(
+                store,
+                _container({"r1": ["a"]}),
+                removed={"SourceRecord": [{"uid": "r1"}]},
+            )
 
     def test_removed_names_roots_by_key_only(self, store: _Store) -> None:
         with pytest.raises(PartError, match="by key"):
-            _write(store, _container({}), removed=[{"uid": "r1", "text": "t"}])
+            _write(
+                store,
+                _container({}),
+                removed={"SourceRecord": [{"uid": "r1", "text": "t"}]},
+            )
 
-    def test_a_maintained_schema_needs_defines(self, store: _Store) -> None:
-        with pytest.raises(ValueError, match="name the root type"):
-            _write(store, _container({"r1": []}), defines=None)
+    def test_removed_names_a_root_type_the_writer_defines(self, store: _Store) -> None:
+        with pytest.raises(PartError, match="does not define"):
+            _write(store, _container({}), removed={"Concept": [{"name": "x"}]})
 
-    def test_removed_needs_defines(self, tmp_path: Path) -> None:
-        schema = _manifest().require_schema()
-        with pytest.raises(ValueError, match="give it"):
+    def test_an_undeclared_writer_is_refused(self, store: _Store) -> None:
+        with pytest.raises(ValueError, match="declares no container writer"):
+            _write(store, _container({}), writer="concepts")
+
+    def test_a_plain_manifest_has_no_container_writers(self, tmp_path: Path) -> None:
+        manifest = _manifest().model_copy(update={"maintained": False})
+        with pytest.raises(ValueError, match="plain manifest"):
             asyncio.run(
-                write_container(
-                    schema,
+                write_container_parts(
+                    manifest,
                     GraphContainer(),
                     GraphTablesConfig(root=tmp_path / "s"),
-                    removed=[{"uid": "r1"}],
+                    writer="landing",
                 )
             )
 
-    def test_defines_names_a_type_marked_writer_container(self, store: _Store) -> None:
-        with pytest.raises(ValueError, match="does not mark writer: container"):
-            _write(store, _container({}), defines="Concept")
-
-    def test_defines_writes_into_graph_tables_only(self) -> None:
-        schema = _manifest().require_schema()
+    def test_parts_are_written_into_graph_tables_only(self) -> None:
         with pytest.raises(ValueError, match="kept by graph tables only"):
             asyncio.run(
-                write_container(
-                    schema,
+                write_container_parts(
+                    _manifest(),
                     GraphContainer(),
                     GrafeoConfig(database="gf_unused"),
-                    defines="SourceRecord",
+                    writer="landing",
+                )
+            )
+
+    def test_the_plain_upsert_refuses_a_maintained_schema(self, tmp_path: Path) -> None:
+        with pytest.raises(ValueError, match="write_container_parts"):
+            asyncio.run(
+                write_container(
+                    _manifest().require_schema(),
+                    GraphContainer(),
+                    GraphTablesConfig(root=tmp_path / "s"),
                 )
             )
 
     def test_a_container_without_marks_is_a_plain_upsert(self, tmp_path: Path) -> None:
         config = copy.deepcopy(CONFIG)
         vertices = config["schema"]["core_schema"]["vertex_config"]["vertices"]
-        del vertices[0]["writer"]
         del vertices[1]["member_of"]
         del config["maintained"]
         del config["ingestion_model"]

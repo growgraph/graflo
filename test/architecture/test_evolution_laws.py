@@ -234,6 +234,7 @@ KINDS = [
     "set_maintained",
     "set_type_marks",
     "set_resource_aggregates",
+    "set_container_writers",
     # whole structure
     "canonicalize",
     "canonicalize:merge",
@@ -483,6 +484,7 @@ NEEDS: dict[str, Need] = {
     # They edit a maintained manifest and refuse on a plain one.
     "set_type_marks": "maintained",
     "set_resource_aggregates": "maintained",
+    "set_container_writers": "maintained",
 }
 
 
@@ -800,15 +802,28 @@ def _element_payloads(manifest: GraphManifest) -> Payloads:
         lift = _lift_ops(manifest) or []
         declared += [op_to_dict(op) for op in lift if isinstance(op, SetMaintainedOp)]
     out["set_maintained"] = st.sampled_from(declared)
-    vertex_marks = st.tuples(vertex, st.booleans(), st.booleans()).map(
-        lambda t: {
-            "op": "set_type_marks",
-            "vertices": {
-                t[0]: {"derived": t[1], "writer": "container" if t[2] else None}
-            },
-        }
+    vertex_marks = st.tuples(vertex, st.booleans()).map(
+        lambda t: {"op": "set_type_marks", "vertices": {t[0]: {"derived": t[1]}}}
     )
     out["set_type_marks"] = vertex_marks
+    # A new writer of a type, rarely loadable, or a held writer dropped.
+    model = manifest.ingestion_model
+    held_writers = sorted(w.name for w in (model.container_writers if model else []))
+    writer_ops: list[st.SearchStrategy[dict[str, Any]]] = [
+        st.sampled_from(present).map(
+            lambda v: {
+                "op": "set_container_writers",
+                "writers": {"landing": {"defines": [{"type": v}]}},
+            }
+        )
+    ]
+    if held_writers:
+        writer_ops.append(
+            st.sampled_from(held_writers).map(
+                lambda n: {"op": "set_container_writers", "writers": {n: None}}
+            )
+        )
+    out["set_container_writers"] = st.one_of(*writer_ops)
     out["add_edges"] = st.tuples(vertex, vertex, st.sampled_from(RELATION_POOL)).map(
         lambda t: {
             "op": "add_edges",

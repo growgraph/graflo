@@ -141,6 +141,45 @@ class ResourceAggregate(ConfigBaseModel):
         return None
 
 
+class ContainerWriter(ConfigBaseModel):
+    """A writer without a pipeline: a caller hands it graphs to write.
+
+    Its ``aggregate`` block declares what it owns, as a resource's does. It has
+    no records to read a tombstone or a version from, so ``deleted``,
+    ``version`` and ``owner_property`` are refused; it removes roots by key
+    (``write_container_parts``), so it defines vertex roots only.
+    """
+
+    name: str = PydanticField(
+        ..., description="The writer's name, unique among writers."
+    )
+    aggregate: ResourceAggregate = PydanticField(
+        ..., description="The roots it defines and the member edges it states."
+    )
+
+    @model_validator(mode="after")
+    def _no_record_fields(self) -> ContainerWriter:
+        block = self.aggregate
+        found = [
+            *(["deleted"] if block.deleted is not None else []),
+            *(["version"] if block.version is not None else []),
+            *(
+                f"owner_property of {e.edge_id}"
+                for e in block.edges
+                if e.owner_property is not None
+            ),
+            *(f"edge root {r.edge_id}" for r in block.edge_roots),
+        ]
+        if found:
+            raise ValueError(
+                f"container writer {self.name!r} reads no records, so its block "
+                f"takes no {', '.join(found)}"
+            )
+        if not block.vertex_roots:
+            raise ValueError(f"container writer {self.name!r} defines no root type")
+        return self
+
+
 class AggregateChoices(ConfigBaseModel):
     """The part of a resource's aggregate block its ingestion model cannot show.
 
@@ -178,10 +217,24 @@ class AggregateChoices(ConfigBaseModel):
         return self
 
 
+class ContainerWriterChoices(ConfigBaseModel):
+    """The roots a container writer defines, as the lift's spec names them.
+
+    The lift completes the block: each root's property group, its edges and
+    the member marks of its members.
+    """
+
+    defines: list[str] = PydanticField(
+        ..., min_length=1, description="The root vertex types it defines."
+    )
+
+
 __all__ = [
     "AggregateChoices",
     "AggregateEdge",
     "AggregateEdgeRoot",
     "AggregateRoot",
+    "ContainerWriter",
+    "ContainerWriterChoices",
     "ResourceAggregate",
 ]

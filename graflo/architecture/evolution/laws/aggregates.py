@@ -9,14 +9,18 @@ After any other op on a maintained manifest, :func:`reinfer_declarations`
 re-reads the property groups, member edges, edge roots and the member marks of
 ``hash`` and ``blank`` types from what the resources write, keeping the
 author's choices (``deleted``, ``version``, ``owner_property``, edge roots
-beside a vertex root, natural member marks, ``derived`` and ``writer``).
+beside a vertex root, natural member marks, ``derived``, and the container
+writers, whose blocks are declared, never read off a pipeline).
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
 
-from graflo.architecture.contract.ingestion.aggregate import ResourceAggregate
+from graflo.architecture.contract.ingestion.aggregate import (
+    ContainerWriter,
+    ResourceAggregate,
+)
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.refusal import OpRefusal
 from graflo.architecture.schema.vertex import MemberOf
@@ -34,6 +38,7 @@ from ..footprint import (
 from ..ops import (
     EdgeMarks,
     ManifestOp,
+    SetContainerWritersOp,
     SetMaintainedOp,
     SetResourceAggregatesOp,
     SetTypeMarksOp,
@@ -49,8 +54,19 @@ MAINTAINED: Slot = ("maintained",)
 #: Under a vertex's slot, its member mark.
 MEMBER_OF = "member_of"
 
-#: Under a vertex's or an edge's slot, its ``derived`` and ``writer`` marks.
+#: Under a vertex's or an edge's slot, its ``derived`` mark.
 MARKS = "marks"
+
+
+def writer_slot(name: str) -> Slot:
+    """A container writer's slot: its name and its block."""
+    return ("container-writer", name)
+
+
+def _writer_names(manifest: GraphManifest | None) -> list[str]:
+    if manifest is None or manifest.ingestion_model is None:
+        return []
+    return [w.name for w in manifest.ingestion_model.container_writers]
 
 
 def _resource_names(manifest: GraphManifest | None) -> list[str]:
@@ -103,15 +119,15 @@ def _marks_reads(vertices: Iterable[str], edges: Iterable[EdgeMarks]) -> set[Slo
 
 
 def held_marks(manifest: GraphManifest) -> TypeMarks:
-    """The ``derived`` and ``writer`` marks *manifest* holds, marked types only."""
+    """The ``derived`` marks *manifest* holds, marked types only."""
     if manifest.graph_schema is None:
         return TypeMarks()
     core = manifest.graph_schema.core_schema
     return TypeMarks(
         vertices={
-            v.name: VertexMarks(derived=v.derived, writer=v.writer)
+            v.name: VertexMarks(derived=True)
             for v in core.vertex_config.vertices
-            if v.derived or v.writer
+            if v.derived
         },
         edges=[
             EdgeMarks(source=s, target=t, relation=r, derived=True)
@@ -164,7 +180,6 @@ def _set_marks(
         if marks is None and not whole:
             continue
         vertex.derived = marks.derived if marks is not None else False
-        vertex.writer = marks.writer if marks is not None else None
     for edge_id, edge in core.edge_config.items():
         entry = by_edge.get(edge_id)
         if entry is None and not whole:
@@ -204,9 +219,11 @@ def _refuse_unless_maintained(manifest: GraphManifest, op_name: str) -> None:
 def _set_maintained_writes(
     op: SetMaintainedOp, base: GraphManifest | None
 ) -> set[Slot]:
-    # On or off, the op sets every resource's block and every type's marks.
+    # On or off, the op sets every resource's block, every container writer
+    # and every type's marks.
     return {
         MAINTAINED,
+        ("container-writer",),
         *(resource_slot(name) for name in _resource_names(base)),
         *((*vertex_slot(name), MEMBER_OF) for name in _vertex_names(base)),
         *_type_marks_slots(base),
@@ -224,6 +241,7 @@ def _set_maintained_reads(
     return (
         reads
         | _block_reads(op.aggregates.values())
+        | _block_reads(w.aggregate for w in op.container_writers)
         | _mark_reads(op.member_of.values())
         | _marks_reads(op.marks.vertices, op.marks.edges)
     )
@@ -251,6 +269,9 @@ def _invert_set_maintained(op: SetMaintainedOp, manifest: GraphManifest) -> Mani
             if v.member_of is not None
         },
         marks=held_marks(manifest),
+        container_writers=[
+            w.model_copy(deep=True) for w in (model.container_writers if model else [])
+        ],
     )
 
 
@@ -281,6 +302,9 @@ def apply_set_maintained(manifest: GraphManifest, op: SetMaintainedOp) -> None:
         )
     manifest.maintained = op.maintained
     if manifest.ingestion_model is not None:
+        manifest.ingestion_model.container_writers = [
+            w.model_copy(deep=True) for w in op.container_writers
+        ]
         for resource in manifest.ingestion_model.resources:
             block = op.aggregates.get(resource.name)
             resource.aggregate = (
@@ -321,9 +345,7 @@ def _invert_set_type_marks(
         return None
     return SetTypeMarksOp(
         vertices={
-            name: VertexMarks(
-                derived=vertex_config[name].derived, writer=vertex_config[name].writer
-            )
+            name: VertexMarks(derived=vertex_config[name].derived)
             for name in op.vertices
         },
         edges=[
@@ -339,7 +361,7 @@ def _invert_set_type_marks(
 
 
 def apply_set_type_marks(manifest: GraphManifest, op: SetTypeMarksOp) -> None:
-    """Set the ``derived`` and ``writer`` marks of the named types of a maintained manifest."""
+    """Set the ``derived`` marks of the named types of a maintained manifest."""
     _refuse_unless_maintained(manifest, "set_type_marks")
     _refuse_unknown_types(manifest, "set_type_marks", op.vertices, op.edges)
     _set_marks(manifest, op.vertices, op.edges, whole=False)
@@ -397,6 +419,70 @@ def apply_set_resource_aggregates(
         if resource.name in op.aggregates:
             resource.aggregate = op.aggregates[resource.name].model_copy(deep=True)
     _refuse_unless_loads(manifest, "set_resource_aggregates", op.aggregates)
+
+
+def _set_container_writers_writes(
+    op: SetContainerWritersOp, base: GraphManifest | None
+) -> set[Slot]:
+    return {writer_slot(name) for name in op.writers}
+
+
+def _set_container_writers_reads(
+    op: SetContainerWritersOp,
+    base: GraphManifest | None,
+    aliases: RelationAliases | None,
+) -> set[Slot]:
+    blocks = [b for b in op.writers.values() if b is not None]
+    return {MAINTAINED, ("resource-name",)} | _block_reads(blocks)
+
+
+def _invert_set_container_writers(
+    op: SetContainerWritersOp, manifest: GraphManifest
+) -> ManifestOp:
+    """Restore each named writer's prior block, or its absence."""
+    model = manifest.ingestion_model
+    held = {w.name: w.aggregate for w in (model.container_writers if model else [])}
+    return SetContainerWritersOp(
+        writers={
+            name: (held[name].model_copy(deep=True) if name in held else None)
+            for name in op.writers
+        }
+    )
+
+
+def apply_set_container_writers(
+    manifest: GraphManifest, op: SetContainerWritersOp
+) -> None:
+    """Add, replace or remove container writers of a maintained manifest.
+
+    A new writer goes after the others, a replaced one keeps its place.
+    """
+    _refuse_unless_maintained(manifest, "set_container_writers")
+    model = manifest.ingestion_model
+    if model is None:
+        raise OpRefusal(
+            "set_container_writers: the manifest has no ingestion model",
+            check="not-applicable",
+            subjects=names(op.writers),
+        )
+    try:
+        given = {
+            name: ContainerWriter(name=name, aggregate=block.model_copy(deep=True))
+            for name, block in op.writers.items()
+            if block is not None
+        }
+    except ValueError as exc:
+        raise OpRefusal(
+            f"set_container_writers: {exc}",
+            check="invalid-result",
+            subjects=names(op.writers),
+        ) from exc
+    dropped = {name for name, block in op.writers.items() if block is None}
+    kept = [
+        given.pop(w.name, w) for w in model.container_writers if w.name not in dropped
+    ]
+    model.container_writers = [*kept, *given.values()]
+    _refuse_unless_loads(manifest, "set_container_writers", op.writers)
 
 
 def reinfer_declarations(manifest: GraphManifest, op_name: str) -> None:
@@ -458,7 +544,7 @@ def reinfer_declarations(manifest: GraphManifest, op_name: str) -> None:
             resource.aggregate = implied
             changed = True
     for vertex, (_, want) in member_mark_drift(
-        core.vertex_config, inferred.member_of
+        core.vertex_config, inferred.member_of, model.container_writers
     ).items():
         core.vertex_config[vertex].member_of = want
         changed = True
@@ -503,6 +589,18 @@ register(
     reads=_set_resource_aggregates_reads,
     invert=_invert_set_resource_aggregates,
     split=(("aggregates", "keys"),),
+    rewrites_ingestion=True,
+    states_declarations=True,
+)
+
+
+register(
+    ops.SetContainerWritersOp,
+    apply=apply_set_container_writers,
+    writes=_set_container_writers_writes,
+    reads=_set_container_writers_reads,
+    invert=_invert_set_container_writers,
+    split=(("writers", "keys"),),
     rewrites_ingestion=True,
     states_declarations=True,
 )

@@ -283,7 +283,7 @@ def test_marking_a_type_derived_without_its_edge_is_refused() -> None:
 
 
 def test_the_marks_ops_refuse_a_plain_manifest() -> None:
-    op = SetTypeMarksOp(vertices={"Work": VertexMarks(writer="container")})
+    op = SetTypeMarksOp(vertices={"Work": VertexMarks(derived=True)})
     with pytest.raises(OpRefusal, match="edits a maintained manifest"):
         apply_evolution(_manifest(), [op], bump_version=False)
 
@@ -367,7 +367,7 @@ def test_an_op_that_changes_no_declaration_builds_and_infers_once(
 
 
 def _claims(via: str) -> GraphManifest:
-    """A container root; the minted ``Claim`` is its member through edge *via*."""
+    """A container writer's root; the minted ``Claim`` is its member through *via*."""
     return _manifest(
         {
             "maintained": True,
@@ -380,7 +380,6 @@ def _claims(via: str) -> GraphManifest:
                                 "name": "SourceRecord",
                                 "properties": ["uid"],
                                 "identity": ["uid"],
-                                "writer": "container",
                             },
                             {
                                 "name": "Claim",
@@ -404,6 +403,23 @@ def _claims(via: str) -> GraphManifest:
                         ]
                     },
                 },
+            },
+            "ingestion_model": {
+                "container_writers": [
+                    {
+                        "name": "landing",
+                        "aggregate": {
+                            "defines": [{"type": "SourceRecord"}],
+                            "edges": [
+                                {
+                                    "source": "Claim",
+                                    "target": "SourceRecord",
+                                    "relation": via,
+                                }
+                            ],
+                        },
+                    }
+                ]
             },
         }
     )

@@ -96,7 +96,17 @@ def test_marks_are_carried_through_a_merge() -> None:
     vc = merged.require_schema().core_schema.vertex_config
     assert vc["Location"].member_of is not None
     assert vc["Topic"].derived
-    assert vc["SourceRecord"].writer == "container"
+    (landing,) = merged.require_ingestion_model().container_writers
+    assert landing.aggregate.root_types == ["SourceRecord"]
+
+
+def test_one_container_writer_declared_differently_on_two_sides_is_refused() -> None:
+    right = every_writer_config()
+    (landing,) = right["ingestion_model"]["container_writers"]
+    landing["aggregate"]["defines"][0]["properties"] = []
+
+    with pytest.raises(ValueError, match="landing"):
+        merge_manifests(_load(every_writer_config()), _load(right), UNION)
 
 
 def test_vertices_disagreeing_on_a_mark_are_refused() -> None:

@@ -1,6 +1,6 @@
 {
   "canon": "gstl/canon@1",
-  "generated_by": "GraFlo 2.2.0",
+  "generated_by": "GraFlo 2.2.1",
   "subject": "operation",
   "vectors": [
     {
@@ -867,6 +867,40 @@
       "section": "8.1"
     },
     {
+      "canonical": "{\"op\":\"set_container_writers\",\"writers\":{\"archive\":null,\"landing\":{\"defines\":[{\"properties\":[\"text\"],\"type\":\"SourceRecord\"}],\"edges\":[{\"relation\":\"mentions\",\"source\":\"Assertion\",\"target\":\"Concept\"},{\"relation\":\"wasDerivedFrom\",\"source\":\"Assertion\",\"target\":\"SourceRecord\"}]}}}",
+      "hash": "390a248284a4f903b04f2b7ec3de83a1a27fcdf6d23b6f9f05ec20abbed757de",
+      "id": "op/set_container_writers",
+      "input": {
+        "op": "set_container_writers",
+        "writers": {
+          "archive": null,
+          "landing": {
+            "defines": [
+              {
+                "properties": [
+                  "text"
+                ],
+                "type": "SourceRecord"
+              }
+            ],
+            "edges": [
+              {
+                "relation": "wasDerivedFrom",
+                "source": "Assertion",
+                "target": "SourceRecord"
+              },
+              {
+                "relation": "mentions",
+                "source": "Assertion",
+                "target": "Concept"
+              }
+            ]
+          }
+        }
+      },
+      "section": "8.1"
+    },
+    {
       "canonical": "{\"op\":\"set_db_profile\",\"profile\":{}}",
       "hash": "1016ddf161af3af1bba83c8f6c2406cfefedcaa6222a631c927b7c22ec9d5bea",
       "id": "op/set_db_profile",
@@ -1134,8 +1168,8 @@
       "section": "8.1"
     },
     {
-      "canonical": "{\"edges\":[{\"derived\":true,\"relation\":\"ABOUT\",\"source\":\"Work\",\"target\":\"Topic\"}],\"op\":\"set_type_marks\",\"vertices\":{\"Note\":{},\"SourceRecord\":{\"writer\":\"container\"},\"Topic\":{\"derived\":true}}}",
-      "hash": "c17eea9ef26284b66dbd95a913e8517ac0fc599abc3d9ca4d9b6dd5548522bd3",
+      "canonical": "{\"edges\":[{\"derived\":true,\"relation\":\"ABOUT\",\"source\":\"Work\",\"target\":\"Topic\"}],\"op\":\"set_type_marks\",\"vertices\":{\"Note\":{},\"Topic\":{\"derived\":true}}}",
+      "hash": "44ba5e60b16761bb028431796fda10c09e5199961dac0430a8d8c30e9c6c01f3",
       "id": "op/set_type_marks",
       "input": {
         "edges": [
@@ -1149,9 +1183,6 @@
         "op": "set_type_marks",
         "vertices": {
           "Note": {},
-          "SourceRecord": {
-            "writer": "container"
-          },
           "Topic": {
             "derived": true
           }

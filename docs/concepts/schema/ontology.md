@@ -207,9 +207,8 @@ A maintained manifest (`maintained: true`) carries `gf:maintained true` on its `
 |----------|-----|
 | `member_of: {type, via}` on a vertex | `gf:memberOf` → the root's `gf:Vertex` node, `gf:memberVia` → the via `gf:Edge` node |
 | `derived: true` on a vertex / an edge | `gf:vertexDerived true` / `gf:edgeDerived true` |
-| `writer: container` on a vertex | `gf:vertexWriter "container"` |
 
-A resource's `aggregate` block travels in `gf:resourcePayload` with the rest of the resource. For queries, the serializer also links the resource to what the block names: `gf:aggregateRoot` to each root type (a vertex or an edge type), `gf:aggregateProperty` to each property of its property groups, and `gf:aggregateEdge` to each member edge type. These links are derived from the block and never read back.
+A resource's `aggregate` block travels in `gf:resourcePayload` with the rest of the resource. A container writer is a `gf:ContainerWriter` node, linked from the ingestion model by `gf:hasContainerWriter`, with its `gf:name` and its block in `gf:aggregatePayload`. For queries, the serializer also links each resource and container writer to what its block names: `gf:aggregateRoot` to each root type (a vertex or an edge type), `gf:aggregateProperty` to each property of its property groups, and `gf:aggregateEdge` to each member edge type. These links are derived from the block and never read back.
 
 **References**
 

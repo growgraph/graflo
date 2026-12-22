@@ -60,9 +60,9 @@ class TestOrigins:
             kind="member", writers={"works": []}, root="Work"
         )
         assert found["SourceRecord"].kind == "root"
-        assert set(found["SourceRecord"].writers) == {"container"}
+        assert found["SourceRecord"].writers == {"landing": ["text"]}
         assert found["Assertion"] == VertexOrigin(
-            kind="member", writers={"container": []}, root="SourceRecord"
+            kind="member", writers={"landing": []}, root="SourceRecord"
         )
         assert found["Topic"] == VertexOrigin(kind="derived")
         assert found["Author"].writers == {"authorship": ["name"]}
@@ -78,8 +78,8 @@ class TestOrigins:
         assert kind(("Work", "Location", "LOCATED_AT")) == ("member_edge", "works")
         assert kind(("Author", "Work", "AUTHORED")) == ("edge_root", "authorship")
         assert kind(("Work", "Work", "CITES")) == ("edge_root", "citations")
-        assert kind(DERIVED_FROM) == ("member_edge", "container")
-        assert kind(ABOUT) == ("member_edge", "container")
+        assert kind(DERIVED_FROM) == ("member_edge", "landing")
+        assert kind(ABOUT) == ("member_edge", "landing")
         assert kind(HAS_TOPIC) == ("derived", None)
 
     def test_a_plain_manifest_declares_no_origins(self) -> None:
@@ -98,7 +98,7 @@ class TestConnectorOwnership:
     def test_a_type_a_fed_resource_names_by_key_is_not_owned(self) -> None:
         assert connector_owned_types(_bound("citations")) == frozenset()
 
-    def test_container_roots_and_derived_types_are_never_owned(self) -> None:
+    def test_container_writer_types_and_derived_types_are_never_owned(self) -> None:
         owned = connector_owned_types(_bound("works", "metrics", "citations"))
 
         assert not owned & {"SourceRecord", "Assertion", "Topic"}
@@ -140,9 +140,13 @@ class TestUnionRefused:
             plan_lift(_manifest(config), LiftSpec(), aspects=["aggregate"])
 
 
-def test_a_manifest_written_only_by_a_container_has_origins() -> None:
+def test_a_manifest_written_only_by_a_container_writer_has_origins() -> None:
     config = every_writer_config()
-    del config["ingestion_model"]
+    (landing,) = config["ingestion_model"]["container_writers"]
+    landing["aggregate"]["edges"] = [
+        dict(zip(("source", "target", "relation"), DERIVED_FROM))
+    ]
+    config["ingestion_model"] = {"container_writers": [landing]}
     core = config["schema"]["core_schema"]
     core["vertex_config"]["vertices"] = [
         v
@@ -158,10 +162,10 @@ def test_a_manifest_written_only_by_a_container_has_origins() -> None:
     read = origins(_manifest(config))
 
     assert read.vertices["SourceRecord"].kind == "root"
-    assert list(read.vertices["SourceRecord"].writers) == ["container"]
+    assert list(read.vertices["SourceRecord"].writers) == ["landing"]
     assert read.vertices["Assertion"] == VertexOrigin(
-        kind="member", writers={"container": []}, root="SourceRecord"
+        kind="member", writers={"landing": []}, root="SourceRecord"
     )
     assert [(e.edge_id, e.kind, e.writer) for e in read.edges] == [
-        (DERIVED_FROM, "member_edge", "container")
+        (DERIVED_FROM, "member_edge", "landing")
     ]

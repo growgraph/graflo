@@ -32,12 +32,10 @@ from graflo.architecture.contract.ingestion.aggregate import (
     AggregateEdge,
     AggregateEdgeRoot,
     AggregateRoot,
+    ContainerWriter,
     ResourceAggregate,
 )
-from graflo.architecture.schema.aggregate import (
-    container_root_types,
-    derived_vertex_types,
-)
+from graflo.architecture.schema.aggregate import derived_vertex_types
 from graflo.architecture.schema.edge_ref import EdgeRef
 from graflo.architecture.schema.vertex import MemberOf
 
@@ -97,7 +95,6 @@ def infer_aggregates(
         if not edge.derived
     }
     derived = derived_vertex_types(vertex_config)
-    containers = container_root_types(vertex_config)
     problems: list[str] = []
     member_of: dict[str, MemberOf] = {}
     member_writer: dict[str, str] = {}
@@ -128,12 +125,7 @@ def infer_aggregates(
             if not props and vertex in touched:
                 # Key only, beside an edge: a reference.
                 continue
-            if vertex in containers:
-                problems.append(
-                    f"{name}: defines {vertex!r}, which a container writer "
-                    "defines (writer: container)"
-                )
-            elif mode == "natural":
+            if mode == "natural":
                 roots[vertex] = props
         for vertex in sorted(writes):
             mode = vertex_config[vertex].identity_mode
@@ -256,21 +248,23 @@ def compared_parts(block: ResourceAggregate) -> dict[str, object]:
 
 
 def member_mark_drift(
-    vertex_config: VertexConfig, inferred: Mapping[str, MemberOf]
+    vertex_config: VertexConfig,
+    inferred: Mapping[str, MemberOf],
+    container_writers: Sequence[ContainerWriter] = (),
 ) -> dict[str, tuple[MemberOf | None, MemberOf | None]]:
     """Each minted type whose member mark differs from *inferred*: ``(declared, implied)``.
 
-    A container writer places the members of its roots, so a mark under a
-    container root that no resource implies is the author's.
+    A container writer places the members whose via edge it states, so such a
+    mark, which no resource implies, is declared by its block.
     """
-    containers = container_root_types(vertex_config)
+    stated = {e.edge_id for w in container_writers for e in w.aggregate.edges}
     drift: dict[str, tuple[MemberOf | None, MemberOf | None]] = {}
     for vertex in vertex_config.vertices:
         if vertex.identity_mode not in MINTED:
             continue
         have = vertex.member_of
         want = inferred.get(vertex.name)
-        if want is None and have is not None and have.type in containers:
+        if want is None and have is not None and have.via.edge_id in stated:
             continue
         if have != want:
             drift[vertex.name] = (have, want)

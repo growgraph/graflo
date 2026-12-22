@@ -53,10 +53,16 @@ OP_PAYLOADS: dict[str, dict] = {
         },
     },
     "set_type_marks": {
-        "vertices": {"line": {"derived": True}, "order": {"writer": "container"}},
+        "vertices": {"line": {"derived": True}},
         "edges": [
             {"source": "order", "target": "line", "relation": "has", "derived": True}
         ],
+    },
+    "set_container_writers": {
+        "writers": {
+            "landing": {"defines": [{"type": "order", "properties": ["total"]}]},
+            "gone": None,
+        }
     },
     "set_resource_aggregates": {
         "aggregates": {
@@ -730,8 +736,8 @@ class TestUnionCoverage:
             if name.endswith("Op")
             and hasattr(getattr(ops_module, name), "model_fields")
         }
-        assert len(exported) == 54
-        assert len(_union_members()) == 53  # 54 minus the binary merge op
+        assert len(exported) == 55
+        assert len(_union_members()) == 54  # 55 minus the binary merge op
 
     def test_every_op_is_reversible_or_says_why_not(self) -> None:
         """The split quoted wherever the vocabulary is described; update both."""
@@ -743,7 +749,7 @@ class TestUnionCoverage:
         }
         assert set(INVERTERS) | set(IRREVERSIBLE) == names
         assert not set(INVERTERS) & set(IRREVERSIBLE)
-        assert (len(INVERTERS), len(IRREVERSIBLE)) == (46, 8)
+        assert (len(INVERTERS), len(IRREVERSIBLE)) == (47, 8)
 
 
 class TestRoundTrip:

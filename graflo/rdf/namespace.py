@@ -56,6 +56,7 @@ IdentityFunnel = GF.IdentityFunnel
 IdentityBranch = GF.IdentityBranch
 IngestionModel = GF.IngestionModel
 Resource = GF.Resource
+ContainerWriter = GF.ContainerWriter
 EdgeInferSpec = GF.EdgeInferSpec
 ProtoTransform = GF.ProtoTransform
 Transform = GF.Transform
@@ -108,6 +109,7 @@ refersTo = GF.refersTo
 edgeSource = GF.edgeSource
 edgeTarget = GF.edgeTarget
 hasResource = GF.hasResource
+hasContainerWriter = GF.hasContainerWriter
 hasTransform = GF.hasTransform
 hasActor = GF.hasActor
 targetsVertex = GF.targetsVertex
@@ -197,6 +199,7 @@ keySelectionName = GF.keySelectionName
 boundSourceKind = GF.boundSourceKind
 connectorPayload = GF.connectorPayload
 resourcePayload = GF.resourcePayload
+aggregatePayload = GF.aggregatePayload
 profilePayload = GF.profilePayload
 edgePayload = GF.edgePayload
 vertexPayload = GF.vertexPayload
@@ -232,13 +235,12 @@ edgeExtension = GF.edgeExtension
 nativeInverseRelation = GF.nativeInverseRelation
 
 # Maintained manifests: the flag and the type marks round-trip; the aggregate
-# links are an index derived from each resource's aggregate block, never read.
+# links are an index derived from each writer's aggregate block, never read.
 maintained = GF.maintained
 memberOf = GF.memberOf
 memberVia = GF.memberVia
 vertexDerived = GF.vertexDerived
 edgeDerived = GF.edgeDerived
-vertexWriter = GF.vertexWriter
 aggregateRoot = GF.aggregateRoot
 aggregateProperty = GF.aggregateProperty
 aggregateEdge = GF.aggregateEdge

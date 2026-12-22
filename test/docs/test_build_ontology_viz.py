@@ -205,7 +205,20 @@ def test_a_reference_never_places_a_class(extract, ontology, payload) -> None:
 
     assert blocks(extract.extract_ontology_graph(stripped)) == blocks(payload)
     drawn = {edge["id"] for edge in payload["edges"]}
-    assert f"prop:{GF_BASE}aggregateProperty" in drawn
+    assert f"prop:{GF_BASE}aggregateProperty:{GF_BASE}Resource->{GF_BASE}Property" in (
+        drawn
+    )
+
+
+def test_a_union_domain_draws_one_edge_per_member_class(payload) -> None:
+    ids = [edge["id"] for edge in payload["edges"]]
+    assert len(ids) == len(set(ids))
+    writers = {
+        edge["source"]
+        for edge in payload["edges"]
+        if edge["id"].startswith(f"prop:{GF_BASE}aggregateEdge:")
+    }
+    assert writers == {f"{GF_BASE}Resource", f"{GF_BASE}ContainerWriter"}
 
 
 def test_extract_is_deterministic(extract) -> None:

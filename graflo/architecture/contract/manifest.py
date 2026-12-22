@@ -215,6 +215,11 @@ class GraphManifest(ConfigBaseModel):
                 if self.ingestion_model is not None
                 else {}
             ),
+            container_writers=(
+                self.ingestion_model.container_writers
+                if self.ingestion_model is not None
+                else []
+            ),
         )
         if errors:
             raise ValueError("aggregate: " + "; ".join(errors))

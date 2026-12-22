@@ -103,9 +103,25 @@ anything is touched.
 
 ## Writers other than records
 
-- A root type marked `writer: container` is written by `write_container(...,
-  defines=<type>)` rather than by a resource: each root in the container
-  replaces the container's part.
+- A **container writer** writes graphs a program assembles, such as the
+  statements an extractor read from a document. The ingestion model declares it
+  with the aggregate block of what it owns:
+
+    ```yaml
+    ingestion_model:
+        container_writers:
+        -   name: landing
+            aggregate:
+                defines: [{type: SourceRecord, properties: [text]}]
+                edges: [{source: Assertion, target: SourceRecord, relation: wasDerivedFrom}]
+    ```
+
+    `write_container_parts(manifest, container, store, writer="landing",
+    removed={"SourceRecord": [{"uid": ...}]})` replaces the writer's part of
+    each root in the container and removes the parts of the roots `removed`
+    names. A root type can have resources and container writers as writers,
+    each with its own properties. The lift writes the block when its spec names
+    the roots: `container_writers: {landing: {defines: [SourceRecord]}}`.
 - A type or edge marked `derived` is written by reconcile only, through
   `write_derived`. A record's output of a derived type is kept as a
   **support** of its root, replaced by the root's next record and removed by

@@ -4,8 +4,8 @@ Every vertex type is a root (its writers each set a property group), a member
 (written with its root by the writer that states its via edge), derived
 (written by reconcile only) or a reference (named by key, written by no one).
 Every edge type a writer states is a member edge or an edge root of exactly one
-writer, or derived. A writer is a resource, or :data:`CONTAINER` for a root
-type marked ``writer: container``.
+writer, or derived. A writer is a resource or a container writer, each named
+by its ``aggregate`` block.
 """
 
 from __future__ import annotations
@@ -16,16 +16,10 @@ from pydantic import Field
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.contract.ingestion.aggregate import (
-    AggregateEdge,
-    AggregateRoot,
     ResourceAggregate,
 )
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types.identifiers import EdgeId
-from graflo.architecture.schema import CoreSchema
-
-#: The writer name of the roots a container writes.
-CONTAINER = "container"
 
 VertexKind = Literal["root", "member", "derived", "reference"]
 EdgeKind = Literal["member_edge", "edge_root", "derived"]
@@ -78,42 +72,12 @@ class Origins(ConfigBaseModel):
         return next((e for e in self.edges if e.edge_id == edge_id), None)
 
 
-def container_aggregate(core: CoreSchema, root: str) -> ResourceAggregate:
-    """The aggregate block of the container writer of *root*.
-
-    Its group is every property of *root* but its identity, reserved and
-    derived ones; its edges, every declared edge at *root* or one of its
-    member types that is not derived.
-    """
-    vc = core.vertex_config
-    identity = set(vc.identity_properties(root))
-    group = [
-        p.name
-        for p in vc.properties(root)
-        if p.name not in identity and not p.reserved and p.derived is None
-    ]
-    owned = {root} | {
-        v.name
-        for v in vc.vertices
-        if v.member_of is not None and v.member_of.type == root
-    }
-    edges = [
-        AggregateEdge(source=e.source, target=e.target, relation=e.relation)
-        for _, e in core.edge_config.items()
-        if not e.derived and {e.source, e.target} & owned
-    ]
-    return ResourceAggregate(
-        defines=[AggregateRoot(type=root, properties=group)], edges=edges
-    )
-
-
 def origins(manifest: GraphManifest) -> Origins:
     """The origins of every vertex and edge type of *manifest*.
 
     Raises:
         ValueError: The manifest is plain, or has no schema: only a maintained
-            manifest declares origins. One without an ingestion model has only
-            container writers.
+            manifest declares origins.
     """
     if not manifest.maintained:
         raise ValueError("a plain manifest declares no origins (maintained: false)")
@@ -127,11 +91,8 @@ def origins(manifest: GraphManifest) -> Origins:
     for resource in resources:
         assert resource.aggregate is not None  # a maintained manifest holds one
         writes.append((resource.name, resource.aggregate))
-    writes += [
-        (CONTAINER, container_aggregate(core, vertex.name))
-        for vertex in vc.vertices
-        if vertex.writer == CONTAINER
-    ]
+    if model is not None:
+        writes += [(w.name, w.aggregate) for w in model.container_writers]
 
     groups: dict[str, dict[str, list[str]]] = {}
     edges: dict[EdgeId, EdgeOrigin] = {}
@@ -186,10 +147,8 @@ def _edge(edge_id: EdgeId, kind: EdgeKind, writer: str | None) -> EdgeOrigin:
 
 
 __all__ = [
-    "CONTAINER",
     "EdgeOrigin",
     "Origins",
     "VertexOrigin",
-    "container_aggregate",
     "origins",
 ]

@@ -1036,13 +1036,6 @@ class Vertex(ConfigBaseModel):
             "they are computed from what the records state."
         ),
     )
-    writer: Literal["container"] | None = PydanticField(
-        default=None,
-        description=(
-            "On a maintained manifest: ``container`` when a writer other than a "
-            "resource defines this type's vertices."
-        ),
-    )
 
     @field_validator("properties", mode="before")
     @classmethod
@@ -1123,14 +1116,13 @@ class Vertex(ConfigBaseModel):
             for name, held in (
                 ("member_of", self.member_of is not None),
                 ("derived", self.derived),
-                ("writer", self.writer is not None),
             )
             if held
         ]
         if len(roles) > 1:
             raise ValueError(
                 f"Vertex '{self.name}': {' and '.join(roles)} are mutually "
-                "exclusive — a type is a member, derived, or defined by one writer"
+                "exclusive — a member is written with its root, a derived type by reconcile"
             )
         return self
 

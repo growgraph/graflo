@@ -1611,7 +1611,7 @@ def _union_transforms(
 
 
 def _writes(manifest: GraphManifest) -> dict[tuple[str, str | None], str]:
-    """What each resource of a maintained *manifest* writes: (class, property) -> resource.
+    """What each writer of a maintained *manifest* writes: (class, property) -> writer.
 
     A root's group property is keyed by its type and the property; a member
     edge or an edge root by ``source-relation-target`` and ``None``.
@@ -1619,18 +1619,21 @@ def _writes(manifest: GraphManifest) -> dict[tuple[str, str | None], str]:
     if manifest.ingestion_model is None:
         return {}
     out: dict[tuple[str, str | None], str] = {}
-    for resource in manifest.ingestion_model.resources:
-        block = resource.aggregate
+    model = manifest.ingestion_model
+    writers = [(r.name, r.aggregate) for r in model.resources] + [
+        (w.name, w.aggregate) for w in model.container_writers
+    ]
+    for name, block in writers:
         if block is None:
             continue
         for root in block.vertex_roots:
             for prop in root.properties:
-                out[root.type, prop] = resource.name
+                out[root.type, prop] = name
         edge_ids = [e.edge_id for e in block.edges] + [
             r.edge_id for r in block.edge_roots
         ]
         for source, target, relation in edge_ids:
-            out[f"{source}-{relation or ''}-{target}", None] = resource.name
+            out[f"{source}-{relation or ''}-{target}", None] = name
     return out
 
 
@@ -1695,6 +1698,7 @@ def _concat_ingestion(
         r for r in right.resources if r.name not in left_by_name
     ]
     transforms = _union_transforms(left, right)
+    writers = _union_container_writers(left, right)
     # The model-level write policy follows the left manifest, as merge treats
     # it as the base being extended.
     endpoints_on_ambiguous = left.endpoints_on_ambiguous
@@ -1703,8 +1707,25 @@ def _concat_ingestion(
             "endpoints_on_ambiguous": endpoints_on_ambiguous,
             "resources": [r.to_dict(skip_defaults=False) for r in resources],
             "transforms": [t.to_dict(skip_defaults=False) for t in transforms],
+            "container_writers": [w.to_dict(skip_defaults=False) for w in writers],
         }
     )
+
+
+def _union_container_writers(left: IngestionModel, right: IngestionModel) -> list[Any]:
+    """Both sides' container writers by name; one name on both sides must be alike."""
+    held = {w.name: w for w in left.container_writers}
+    out = list(left.container_writers)
+    for writer in right.container_writers:
+        same = held.get(writer.name)
+        if same is None:
+            out.append(writer)
+        elif canonical_payload(same) != canonical_payload(writer):
+            raise ValueError(
+                f"merge_manifests: container writer {writer.name!r} differs between "
+                "the two sides; rename one or align their blocks"
+            )
+    return out
 
 
 def _connector_name(connector: Any) -> str | None:
