@@ -11,7 +11,7 @@ authors:
   given-names: Alexander
   orcid: https://orcid.org/0000-0002-5649-0913
 cff-version: 1.2.0
-date-released: '2026-12-21'
+date-released: '2026-12-22'
 doi: 10.5281/zenodo.20601697
 identifiers:
 - type: doi
@@ -22,4 +22,4 @@ message: If you use this software, please cite it using the metadata from this f
 repository-code: https://github.com/growgraph/graflo
 title: GraFlo — Graph Schema & Transformation Language (GSTL)
 type: software
-version: 2.2.0
+version: 2.2.1

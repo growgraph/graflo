@@ -205,34 +205,64 @@ def _canonical_scalar(value: Any, scalar: ScalarType) -> Any:
     return value.astimezone(dt.UTC)
 
 
+def _kind(value: Any) -> str:
+    """The kind of a scalar, as column inference tells kinds apart."""
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, int):
+        return "int"
+    if isinstance(value, float):
+        return "float"
+    if isinstance(value, str | UUID):
+        return "str"
+    if isinstance(value, dt.datetime):
+        return "datetime"
+    return type(value).__name__
+
+
 class _Kinds:
-    """What the values of one column have been seen to be."""
+    """How many values of one column were seen of each kind, and of each integer range.
+
+    Counts, not flags, so a value taken back (:meth:`remove`) leaves the
+    inference as if it had never been seen.
+    """
 
     def __init__(self) -> None:
-        self.kinds: set[str] = set()
-        self.int_min = 0
-        self.int_max = 0
-        self.seen_int = False
+        self.counts: dict[str, int] = {}
+        # Integers by the ranges :meth:`scalar` tells apart.
+        self.below_int64 = 0
+        self.negative = 0
+        self.above_int64 = 0
+        self.above_uint64 = 0
+        self.inexact_in_double = 0
+
+    @property
+    def kinds(self) -> set[str]:
+        return {kind for kind, count in self.counts.items() if count}
+
+    @property
+    def seen_int(self) -> bool:
+        return bool(self.counts.get("int"))
 
     def add(self, value: Any) -> None:
-        if isinstance(value, bool):
-            self.kinds.add("bool")
-        elif isinstance(value, int):
-            self.kinds.add("int")
-            if self.seen_int:
-                self.int_min = min(self.int_min, value)
-                self.int_max = max(self.int_max, value)
-            else:
-                self.int_min = self.int_max = value
-                self.seen_int = True
-        elif isinstance(value, float):
-            self.kinds.add("float")
-        elif isinstance(value, str | UUID):
-            self.kinds.add("str")
-        elif isinstance(value, dt.datetime):
-            self.kinds.add("datetime")
-        else:
-            self.kinds.add(type(value).__name__)
+        self._count(value, 1)
+
+    def remove(self, value: Any) -> None:
+        """Take back a value :meth:`add` took."""
+        self._count(value, -1)
+
+    def _count(self, value: Any, step: int) -> None:
+        kind = _kind(value)
+        self.counts[kind] = self.counts.get(kind, 0) + step
+        if self.counts[kind] < 0:
+            raise ValueError(f"a {kind} value was taken back more often than seen")
+        if kind != "int":
+            return
+        self.below_int64 += step * (value < _INT64_MIN)
+        self.negative += step * (value < 0)
+        self.above_int64 += step * (value > _INT64_MAX)
+        self.above_uint64 += step * (value > _UINT64_MAX)
+        self.inexact_in_double += step * (abs(value) > _EXACT_IN_DOUBLE)
 
     def scalar(self, field: str) -> ScalarType | None:
         """The scalar type the values agree on; None if there were none."""
@@ -246,16 +276,16 @@ class _Kinds:
         if kinds == {"datetime"}:
             return ScalarType.TIMESTAMP
         if kinds == {"int"}:
-            if _INT64_MIN <= self.int_min and self.int_max <= _INT64_MAX:
+            if not self.below_int64 and not self.above_int64:
                 return ScalarType.INT64
-            if self.int_min >= 0 and self.int_max <= _UINT64_MAX:
+            if not self.negative and not self.above_uint64:
                 return ScalarType.UINT64
             raise ColumnTypeConflict(
                 f"field {field!r} holds integers outside the INT64 and UINT64 "
                 "ranges; declare its type"
             )
         if kinds <= {"int", "float"}:
-            if self.seen_int and max(-self.int_min, self.int_max) > _EXACT_IN_DOUBLE:
+            if self.inexact_in_double:
                 raise ColumnTypeConflict(
                     f"field {field!r} mixes floats with integers too large for "
                     "a double to hold exactly; declare its type"
@@ -271,14 +301,15 @@ class ColumnInference:
     """The column type of an untyped field, inferred from values given one by one.
 
     :func:`infer_column_type` states the rule; this accumulates it, so one pass
-    over a table infers every untyped column at once.
+    over a table infers every untyped column at once. A value can be taken
+    back (:meth:`remove`), so the inference can follow a table whose rows change.
     """
 
     def __init__(self, field: str) -> None:
         self.field = field
         self._scalars = _Kinds()
         self._members = _Kinds()
-        self._lists = False
+        self._lists = 0
 
     def add(self, value: Any) -> None:
         """Take *value* into account; null is ignored.
@@ -289,18 +320,32 @@ class ColumnInference:
         if value is None:
             return
         if isinstance(value, list | tuple):
-            self._lists = True
             for member in value:
-                if member is None:
-                    continue
                 if isinstance(member, list | tuple | dict):
                     raise ColumnTypeConflict(
                         f"field {self.field!r} holds nested lists or objects; "
                         "graph tables hold lists of scalars only"
                     )
-                self._members.add(member)
+            self._lists += 1
+            for member in value:
+                if member is not None:
+                    self._members.add(member)
         else:
             self._scalars.add(value)
+
+    def remove(self, value: Any) -> None:
+        """Take back a value :meth:`add` took; null is ignored."""
+        if value is None:
+            return
+        if isinstance(value, list | tuple):
+            if self._lists <= 0:
+                raise ValueError("a list was taken back more often than seen")
+            self._lists -= 1
+            for member in value:
+                if member is not None:
+                    self._members.remove(member)
+        else:
+            self._scalars.remove(value)
 
     def result(self) -> str | None:
         """The column type every value seen fits; None if all were null.

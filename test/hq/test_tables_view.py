@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import shutil
 from pathlib import Path
@@ -27,6 +28,24 @@ EDGE = ("Person", "City", "lives_in")
 REGISTERED = ("Person", "City", "registered_in")
 SCHEMA = manifest(REPLACE_MANIFEST).require_schema()
 
+
+def _with_untyped_fields() -> dict[str, Any]:
+    """The replace manifest, plus a Person ``score`` and a ``lives_in`` ``weight`` the parent never holds."""
+    config = copy.deepcopy(REPLACE_MANIFEST)
+    core = config["schema"]["core_schema"]
+    for vertex in core["vertex_config"]["vertices"]:
+        if vertex["name"] == "Person":
+            vertex["properties"].append("score")
+    for edge in core["edge_config"]["edges"]:
+        if edge.get("relation") == "lives_in":
+            edge["properties"].append("weight")
+    return config
+
+
+#: :data:`SCHEMA` with two fields whose type the run infers: ints and floats mixed.
+INFERRED = manifest(_with_untyped_fields()).require_schema()
+_number = st.one_of(st.integers(0, 3), st.sampled_from([0.5, 2.0]))
+
 _pid = st.sampled_from(["p1", "p2", "p3", "p4"])
 _cid = st.sampled_from(["c1", "c2", "c3"])
 _person = st.fixed_dictionaries(
@@ -35,6 +54,7 @@ _person = st.fixed_dictionaries(
         "name": st.sampled_from(["Ann", "Bo", "Cy"]),
         "nick": st.sampled_from(["a", "b"]),
         "tags": st.lists(st.sampled_from(["x", "y", "z"]), max_size=2),
+        "score": _number,
     },
 )
 _city = st.fixed_dictionaries(
@@ -45,7 +65,7 @@ _edge = st.tuples(
     _cid,
     st.fixed_dictionaries(
         {"role": st.sampled_from(["home", "work"])},
-        optional={"since": st.integers(1990, 2030)},
+        optional={"since": st.integers(1990, 2030), "weight": _number},
     ),
 )
 _ops = st.lists(
@@ -67,9 +87,10 @@ _ops = st.lists(
             st.just("drop registrations"),
             st.lists(st.tuples(_pid, _cid), min_size=1, max_size=2),
         ),
+        st.tuples(st.just("rolled back"), st.lists(_person, min_size=1, max_size=2)),
     ),
     min_size=1,
-    max_size=5,
+    max_size=10,
 )
 
 PARENT = GraphContainer(
@@ -114,10 +135,23 @@ def _apply(writer: VersionWriter, op: tuple[str, Any]) -> None:
         writer.stage(GraphContainer(edges={REGISTERED: rows}))
     elif kind == "drop registrations":
         writer.delete_edges(REGISTERED, [({"pid": p}, {"cid": c}) for p, c in items])
+    elif kind == "rolled back":
+        try:
+            with writer.group():
+                writer.stage(
+                    GraphContainer(vertices={"Person": [dict(p) for p in items]})
+                )
+                raise _RolledBack
+        except _RolledBack:
+            pass
     else:
         writer.delete_edge_rows(
             EDGE, [({"pid": p}, {"cid": c}, dict(props)) for p, c, props in items]
         )
+
+
+class _RolledBack(Exception):
+    """Raised inside a group, so the group drops what it staged."""
 
 
 def _graph(view: VersionView) -> dict[str, list[str]]:
@@ -158,50 +192,128 @@ def _ends_scanned(view: Any) -> list[list[str]]:
     ]
 
 
-@given(ops=_ops)
-@example(ops=[("drop edges", [("p1", "c1", {"role": "home"})])])
-@example(ops=[("drop pairs", [("p1", "c2")])])
-@example(ops=[("drop people", ["p1"]), ("people", [{"pid": "p1", "name": "Z"}])])
-@example(ops=[("edges", [("p4", "c3", {"role": "home"})])])
-@example(ops=[("people", [{"pid": "p1", "tags": ["z"]}]), ("cities", [{"cid": "c3"}])])
+@given(ops=_ops, reads=st.lists(st.booleans(), min_size=10, max_size=10))
+@example(ops=[("drop edges", [("p1", "c1", {"role": "home"})])], reads=[True] * 10)
+@example(ops=[("drop pairs", [("p1", "c2")])], reads=[True] * 10)
+@example(
+    ops=[("drop people", ["p1"]), ("people", [{"pid": "p1", "name": "Z"}])],
+    reads=[True] * 10,
+)
+@example(ops=[("edges", [("p4", "c3", {"role": "home"})])], reads=[True] * 10)
+@example(
+    ops=[("people", [{"pid": "p1", "tags": ["z"]}]), ("cities", [{"cid": "c3"}])],
+    reads=[True] * 10,
+)
 # p1's new city replaces its parent one; then the new one is dropped too.
 @example(
     ops=[
         ("registrations", [("p1", "c2"), ("p3", "c3"), ("p3", "c1")]),
         ("drop registrations", [("p1", "c2")]),
-    ]
+    ],
+    reads=[True] * 10,
+)
+# The only float is replaced: the field types as integers again.
+@example(
+    ops=[
+        ("people", [{"pid": "p1", "score": 0.5}, {"pid": "p2", "score": 1}]),
+        ("people", [{"pid": "p1", "score": 3}]),
+    ],
+    reads=[True] * 10,
+)
+# The only float goes with its source vertex.
+@example(
+    ops=[
+        (
+            "edges",
+            [
+                ("p1", "c1", {"role": "home", "weight": 0.5}),
+                ("p2", "c1", {"role": "home", "weight": 1}),
+            ],
+        ),
+        ("drop people", ["p1"]),
+    ],
+    reads=[True] * 10,
 )
 @settings(max_examples=examples(40), deadline=None)
+@pytest.mark.heavy
 def test_after_every_write_a_runs_view_is_the_version_it_would_commit(
-    tmp_path_factory: Any, ops: list[tuple[str, Any]]
+    tmp_path_factory: Any, ops: list[tuple[str, Any]], reads: list[bool]
 ) -> None:
+    """Read after some writes and always after the last, so a layer can span several writes."""
     base = tmp_path_factory.mktemp("view")
     pristine = base / "pristine"
-    seed(pristine, SCHEMA, PARENT)
+    seed(pristine, INFERRED, PARENT)
     shutil.copytree(pristine, base / "store")
     writer = VersionWriter(
-        TablesStore(base / "store"), SCHEMA, staging_dir=base / "runs"
+        TablesStore(base / "store"), INFERRED, staging_dir=base / "runs"
     )
     try:
         for step, op in enumerate(ops):
             _apply(writer, op)
+            if not reads[step] and step < len(ops) - 1:
+                continue
             seen = _graph(writer.view())
             assert _ends_found(writer.view()) == _ends_scanned(writer.view())
 
-            copy = base / f"copy-{step}"
-            shutil.copytree(pristine, copy)
+            copy_dir = base / f"copy-{step}"
+            shutil.copytree(pristine, copy_dir)
             replay = VersionWriter(
-                TablesStore(copy), SCHEMA, staging_dir=base / "replay"
+                TablesStore(copy_dir), INFERRED, staging_dir=base / "replay"
             )
             for earlier in ops[: step + 1]:
                 _apply(replay, earlier)
             committed = replay.commit()
-            version = VersionView(TablesStore(copy), committed.id, None)
+            version = VersionView(TablesStore(copy_dir), committed.id, None)
             expected = _graph(version)
 
             assert seen == expected, (step, op)
             assert committed.edges[edge_table_name(EDGE)].by_target
             assert _ends_found(version) == _ends_scanned(version), (step, op)
+    finally:
+        writer.abort()
+
+
+def test_a_read_after_a_write_folds_only_what_was_staged_since_the_previous_read(
+    tmp_path: Path,
+) -> None:
+    store_path = tmp_path / "store"
+    seed(store_path, SCHEMA, PARENT)
+    writer = VersionWriter(
+        TablesStore(store_path), SCHEMA, staging_dir=tmp_path / "runs"
+    )
+    try:
+        many = [{"pid": f"q{i}", "name": "N"} for i in range(500)]
+        writer.stage(GraphContainer(vertices={"Person": many}))
+        writer.view()
+        assert writer.view_fold_rows >= 500
+
+        for name in ("A", "B", "C"):
+            writer.stage(
+                GraphContainer(vertices={"Person": [{"pid": "p1", "name": name}]})
+            )
+            person = {d["pid"]: d for d in writer.view().vertex_records("Person")}
+            # The new row and p1 as the view held it; nothing of the 500.
+            assert writer.view_fold_rows == 2
+            assert person["p1"]["name"] == name
+            assert len(person) == 503
+    finally:
+        writer.abort()
+
+
+def test_the_layers_of_a_run_that_reads_after_every_write_stay_few(
+    tmp_path: Path,
+) -> None:
+    store_path = tmp_path / "store"
+    seed(store_path, SCHEMA, PARENT)
+    writer = VersionWriter(
+        TablesStore(store_path), SCHEMA, staging_dir=tmp_path / "runs"
+    )
+    try:
+        for i in range(64):
+            writer.stage(GraphContainer(vertices={"Person": [{"pid": f"q{i}"}]}))
+            writer.view()
+            assert len(writer._layers) <= (i + 1).bit_length() + 1
+        assert len(list(writer.view().vertex_records("Person"))) == 3 + 64
     finally:
         writer.abort()
 
@@ -335,3 +447,60 @@ def test_edges_are_read_by_a_composite_or_timestamp_address(tmp_path: Path) -> N
         s["site"] for s, _, _ in view.edge_records(edge, targets=[typed_key([2])])
     )
     assert into_2 == ["a", "b"]
+
+
+def test_a_run_whose_untyped_key_holds_timestamps_refolds_each_read(
+    tmp_path: Path,
+) -> None:
+    """A stored timestamp is in UTC, so an edge's endpoint key read back differs from the staged one."""
+    import datetime as dt
+
+    from graflo.architecture.schema.document import Schema
+
+    schema = Schema.model_validate(
+        {
+            "metadata": {"name": "visits", "version": "1.0.0"},
+            "core_schema": {
+                "vertex_config": {
+                    "vertices": [
+                        {
+                            "name": "Visit",
+                            "properties": ["site", "at"],
+                            "identity": ["site", "at"],
+                        },
+                        {"name": "Room", "properties": ["rid"], "identity": ["rid"]},
+                    ]
+                },
+                "edge_config": {
+                    "edges": [
+                        {
+                            "source": "Visit",
+                            "target": "Room",
+                            "relation": "IN",
+                            "properties": ["note"],
+                        }
+                    ]
+                },
+            },
+        }
+    )
+    edge = ("Visit", "Room", "IN")
+    visit = {
+        "site": "x",
+        "at": dt.datetime(2026, 12, 1, 9, tzinfo=dt.timezone(dt.timedelta(hours=2))),
+    }
+    steps = [
+        GraphContainer(
+            vertices={"Visit": [visit], "Room": [{"rid": "r1"}]},
+            edges={edge: [(visit, {"rid": "r1"}, {"note": "a"})]},
+        ),
+        GraphContainer(edges={edge: [(visit, {"rid": "r1"}, {"note": "b"})]}),
+        GraphContainer(vertices={"Room": [{"rid": "r2"}]}),
+    ]
+    store = TablesStore(tmp_path / "store")
+    with VersionWriter(store, schema, rebuild=True) as writer:
+        for note, step in zip("abb", steps, strict=True):
+            writer.stage(step)
+            notes = [d["note"] for _, _, d in writer.view().edge_records(edge)]
+            assert notes == [note]
+        assert writer._viewed_through is None
