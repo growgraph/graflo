@@ -67,11 +67,16 @@ Condition = tuple[str, list[Any]]
 
 @dataclass
 class Tombstones:
-    """What a run deleted: vertex keys per type, edge keys and endpoint pairs per edge."""
+    """What a run deleted: vertex keys per type, edge keys and endpoint pairs per edge.
+
+    Per ``merge: replace`` edge, also the sources it wrote: their parent rows
+    to other targets went with the write.
+    """
 
     vertices: dict[str, set[str]] = field(default_factory=dict)
     edge_keys: dict[EdgeId, set[str]] = field(default_factory=dict)
     pairs: dict[EdgeId, set[tuple[str, str]]] = field(default_factory=dict)
+    replaced: dict[EdgeId, set[str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -79,7 +84,8 @@ class Delta:
     """A run's writes, as files under its staging directory's ``view/``.
 
     Per table, the folded rows of the keys the run touched and their columns;
-    per vertex type and edge, the keys (and endpoint pairs) it deleted.
+    per vertex type and edge, the keys (and endpoint pairs) it deleted; per
+    ``merge: replace`` edge, the sources whose parent rows it replaced.
     """
 
     vertices: dict[str, tuple[Path, dict[str, str]]] = field(default_factory=dict)
@@ -87,6 +93,7 @@ class Delta:
     deleted: dict[str, Path] = field(default_factory=dict)
     deleted_edges: dict[EdgeId, Path] = field(default_factory=dict)
     deleted_pairs: dict[EdgeId, Path] = field(default_factory=dict)
+    replaced_sources: dict[EdgeId, Path] = field(default_factory=dict)
 
 
 def touched_keys(staging_dir: Path) -> tuple[TouchedKeys, Tombstones]:
@@ -120,6 +127,8 @@ def touched_keys(staging_dir: Path) -> tuple[TouchedKeys, Tombstones]:
             if kind == "key":
                 deleted.edge_keys.setdefault(edge_id, set()).add(row["key"])
                 continue
+            if run.single_valued:
+                deleted.replaced.setdefault(edge_id, set()).add(row["skey"])
             touched.vertices.setdefault(source, set()).add(row["skey"])
             touched.vertices.setdefault(target, set()).add(row["tkey"])
     return touched, deleted
@@ -169,6 +178,10 @@ def write_delta(
         for position, (edge_id, keys) in enumerate(deleted.edge_keys.items()):
             delta.deleted_edges[edge_id] = _keys_file(
                 con, root / f"del-e{position}.parquet", keys
+            )
+        for position, (edge_id, sources) in enumerate(deleted.replaced.items()):
+            delta.replaced_sources[edge_id] = _keys_file(
+                con, root / f"rep-e{position}.parquet", sources
             )
         for position, (edge_id, pairs) in enumerate(deleted.pairs.items()):
             path = root / f"del-p{position}.parquet"
@@ -283,8 +296,14 @@ class VersionView:
         if (path := self.delta.deleted_edges.get(edge_id)) is not None:
             excluded.append(_not_in(key, path, "key"))
         source, target, _ = edge_id
-        for position, vertex in ((0, source), (1, target)):
-            if (path := self.delta.deleted.get(vertex)) is not None:
+        ends = [
+            (0, self.delta.deleted.get(source)),
+            (1, self.delta.deleted.get(target)),
+            # A replace edge's parent rows of a source the run wrote gave way to it.
+            (0, self.delta.replaced_sources.get(edge_id)),
+        ]
+        for position, path in ends:
+            if path is not None:
                 excluded.append(
                     f"json_extract({key}, '$[{position}]') NOT IN "
                     f"(SELECT json(key) FROM read_parquet({sql_literal(str(path))}))"

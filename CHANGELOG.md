@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on an empty store joins the run's version.
 - Ontology 2.2.0: maintained manifests round-trip through RDF (`gf:maintained`, the member, derived
   and writer marks); `gf:refersTo` is the super-property of links to a node held elsewhere.
+- `ConnectionCapability.FOLDED_REPLACE` (`supports_folded_replace`): the target's fold keeps one
+  target per source of a `merge: replace` edge; graph tables declare it.
 - `run-tests.sh --offline` runs every test that needs no service and logs the output; `--quick`
   skips tests marked `heavy`.
 
@@ -57,6 +59,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   failure.
 - A maintained manifest's hash covers `maintained: true`; a plain manifest's hash is unchanged.
 - A maintained resource is cast by `DocumentCaster.cast_batch`, whose result carries its parts.
+- **Breaking:** `graflo.hq.db_writer.single_valued` is renamed `reads_targets`; it is false for a non-exclusive
+  `merge: replace` edge on a target that folds it.
 - The `strict_references` warning and the `state_core` deprecations name graflo 3.0, not 2.0.
 
 ### Removed
@@ -71,6 +75,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Graph tables: an upsert of a `merge: replace` edge no longer rebuilds the run's view for each batch.
+- Bulk keeps one target per source of a `merge: replace` edge, as an upsert does, and refuses
+  `exclusive` edges.
 - The JSON-LD context maps `Property`, `hasProperty`, `propertyType` and `indexProperty`, the terms
   ontology 2.0.0 renamed, in place of the `Field` terms it removed.
 

@@ -167,6 +167,7 @@ class ConnectionCapability(Enum):
     QUERY_TIMEOUT = "supports_query_timeout"
     EDGE_TARGET_READ = "supports_edge_target_read"
     UNION_REPLACE = "supports_union_replace"
+    FOLDED_REPLACE = "supports_folded_replace"
 
     @property
     def label(self) -> str:
@@ -190,6 +191,9 @@ class ConnectionCapability(Enum):
             ),
             ConnectionCapability.UNION_REPLACE: (
                 "replacing a union-merged field on upsert"
+            ),
+            ConnectionCapability.FOLDED_REPLACE: (
+                "keeping one target per source of an edge as it folds its writes"
             ),
         }[self]
 
@@ -349,6 +353,9 @@ class Connection(abc.ABC):
     #: An upsert replaces a ``merge: union`` field the call leaves out of
     #: ``union_properties``, so a union field can shrink (a relabel).
     supports_union_replace: ClassVar[bool] = False
+    #: Keeps each source's latest target of a ``merge: replace`` edge as it
+    #: folds its writes, so a writer sends such rows as cast, with no read.
+    supports_folded_replace: ClassVar[bool] = False
     #: Most vertices or edges a writer sends in one statement; a larger write
     #: is sent as consecutive statements. Lower it where the store has a limit.
     elements_per_statement: ClassVar[int] = 10_000

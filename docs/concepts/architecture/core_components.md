@@ -197,8 +197,10 @@ edges:
 
   The writer keeps both. Within a batch the last target per source wins (the
   first, for `exclusive`). A database target reads each source's stored targets
-  and deletes the others before the insert. A target that cannot (NebulaGraph,
-  TigerGraph) refuses the write before anything is stored. An `exclusive` edge whose source already holds another target is not
+  and deletes the others before the insert. Graph tables read nothing for a
+  `replace` edge: the fold keeps each source's latest target. A target that
+  can do neither (NebulaGraph, TigerGraph) refuses the write before anything is
+  stored. An `exclusive` edge whose source already holds another target is not
   written: the stored target stays, the rest of the batch is written, and the
   write raises `WriteRefusal` with check `exclusive-conflict`, one subject per
   refused edge.

@@ -307,8 +307,9 @@ def test_reconcile_on_a_graph_that_cannot_delete_refuses_a_replace_edge(
     conf = GraphTablesConfig(root=tmp_path)
     schema = _schema()
     _write(conf, schema, [])
-    # Without deleting, a target cannot keep a replace edge single-valued.
+    # Without deleting or folding, a target cannot keep a replace edge single-valued.
     monkeypatch.setattr(GraphTablesConnection, "supports_instance_delete", False)
+    monkeypatch.setattr(GraphTablesConnection, "supports_folded_replace", False)
     # The corrected 3.1 and the pending 3.2 are stored; 3.0 is not.
     _stored_runs(monkeypatch, ["R-3.1", "R-3.2", "R-9.9"])
     with pytest.raises(ValueError, match="merge 'replace' holds one target"):

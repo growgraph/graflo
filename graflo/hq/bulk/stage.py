@@ -73,6 +73,8 @@ class RunType(BaseModel):
     name: str | None = None
     edge_id: tuple[str, str, str | None] | None = None
     union: list[str] = []
+    single_valued: bool = False
+    """An edge of ``merge: replace``: the fold keeps each source's latest target."""
 
     @property
     def label(self) -> str:
@@ -509,6 +511,7 @@ class Stager:
             kind="edge",
             edge_id=(source_type, target_type, relation),
             union=edge_union_properties(edge),
+            single_valued=edge.merge == "replace",
         )
 
     def write_run(self, run: RunType, name: str, rows: Iterable[bytes]) -> int:

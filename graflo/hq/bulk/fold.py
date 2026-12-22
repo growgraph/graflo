@@ -8,6 +8,9 @@ The rules are the upsert's, applied once to the whole load:
   once, nulls dropped, from the latest row whose ``replace`` names the field
   (the row's members replace the earlier ones), or from the first;
 - an edge's endpoint documents fold the same way as its properties;
+- a row of a ``merge: replace`` edge drops the rows of its source staged before
+  it that point at another target, so each source keeps its latest target,
+  whether or not a later delete then drops that row;
 - a staged delete (``deleted``: ``key``, or ``pair`` for every edge between
   two endpoints) drops the rows it covers staged before it, and a deleted
   vertex drops its edges staged before it; rows staged after a delete stand.
@@ -236,7 +239,10 @@ def _fold_edges(
     }
     staged = _load(con, root, slot, columns)
     assert run.edge_id is not None
-    deleted = staged - _drop_deleted_edges(con, run.edge_id, delete_tables)
+    if run.single_valued:
+        _drop_replaced_targets(con)
+    kept = _count(con, "r")
+    deleted = kept - _drop_deleted_edges(con, run.edge_id, delete_tables)
     _fold_table(con, ["source", "target", "doc"], run.union, extra=["skey", "tkey"])
     source_type, target_type, _ = run.edge_id
     src = key_tables.get(source_type)
@@ -288,6 +294,22 @@ def _fold_edges(
         rejected=_staged_rejects(con, root, slot) + missing,
         deleted=deleted,
         buckets=edge_buckets or None,
+    )
+
+
+def _drop_replaced_targets(con: Any) -> None:
+    """Drop the edge rows of table ``r`` a later row of their source replaced.
+
+    A row is replaced by a later written row (not a delete) of the same source
+    with another target. Deletes stay for :func:`_drop_deleted_edges`.
+    """
+    con.execute(
+        """CREATE OR REPLACE TABLE r AS SELECT r.* FROM r
+        WHERE r.deleted IS NOT NULL OR NOT EXISTS (
+            SELECT 1 FROM r AS later
+            WHERE later.deleted IS NULL AND later.skey = r.skey
+                AND later.tkey <> r.tkey AND later.seq > r.seq
+        )"""
     )
 
 

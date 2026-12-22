@@ -18,12 +18,14 @@ from graflo.hq.tables.store import TablesStore
 from graflo.hq.tables.view import VersionView
 from graflo.hq.tables.writer import VersionWriter
 from graflo.util.typed_values import typed_key
-from test.bulk.contract import manifest
+from test.bulk.contract import REPLACE_MANIFEST, manifest
 from test.hypothesis_budget import examples
 from test.tables_seed import seed
 
 EDGE = ("Person", "City", "lives_in")
-SCHEMA = manifest().require_schema()
+#: A ``merge: replace`` edge: each person keeps its latest city.
+REGISTERED = ("Person", "City", "registered_in")
+SCHEMA = manifest(REPLACE_MANIFEST).require_schema()
 
 _pid = st.sampled_from(["p1", "p2", "p3", "p4"])
 _cid = st.sampled_from(["c1", "c2", "c3"])
@@ -57,6 +59,14 @@ _ops = st.lists(
             st.lists(st.tuples(_pid, _cid), min_size=1, max_size=2),
         ),
         st.tuples(st.just("drop edges"), st.lists(_edge, min_size=1, max_size=2)),
+        st.tuples(
+            st.just("registrations"),
+            st.lists(st.tuples(_pid, _cid), min_size=1, max_size=3),
+        ),
+        st.tuples(
+            st.just("drop registrations"),
+            st.lists(st.tuples(_pid, _cid), min_size=1, max_size=2),
+        ),
     ),
     min_size=1,
     max_size=5,
@@ -77,7 +87,11 @@ PARENT = GraphContainer(
             ({"pid": "p1"}, {"cid": "c2"}, {"role": "work", "since": 2010}),
             ({"pid": "p2"}, {"cid": "c1"}, {"role": "home"}),
             ({"pid": "p3"}, {"cid": "c2"}, {"role": "home", "since": 1999}),
-        ]
+        ],
+        REGISTERED: [
+            ({"pid": "p1"}, {"cid": "c1"}, {"since": 2001}),
+            ({"pid": "p2"}, {"cid": "c2"}, {}),
+        ],
     },
 )
 
@@ -95,6 +109,11 @@ def _apply(writer: VersionWriter, op: tuple[str, Any]) -> None:
         writer.delete_vertices("Person", [{"pid": p} for p in items])
     elif kind == "drop pairs":
         writer.delete_edges(EDGE, [({"pid": p}, {"cid": c}) for p, c in items])
+    elif kind == "registrations":
+        rows = [({"pid": p}, {"cid": c}, {}) for p, c in items]
+        writer.stage(GraphContainer(edges={REGISTERED: rows}))
+    elif kind == "drop registrations":
+        writer.delete_edges(REGISTERED, [({"pid": p}, {"cid": c}) for p, c in items])
     else:
         writer.delete_edge_rows(
             EDGE, [({"pid": p}, {"cid": c}, dict(props)) for p, c, props in items]
@@ -145,6 +164,13 @@ def _ends_scanned(view: Any) -> list[list[str]]:
 @example(ops=[("drop people", ["p1"]), ("people", [{"pid": "p1", "name": "Z"}])])
 @example(ops=[("edges", [("p4", "c3", {"role": "home"})])])
 @example(ops=[("people", [{"pid": "p1", "tags": ["z"]}]), ("cities", [{"cid": "c3"}])])
+# p1's new city replaces its parent one; then the new one is dropped too.
+@example(
+    ops=[
+        ("registrations", [("p1", "c2"), ("p3", "c3"), ("p3", "c1")]),
+        ("drop registrations", [("p1", "c2")]),
+    ]
+)
 @settings(max_examples=examples(40), deadline=None)
 def test_after_every_write_a_runs_view_is_the_version_it_would_commit(
     tmp_path_factory: Any, ops: list[tuple[str, Any]]

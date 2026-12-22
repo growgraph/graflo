@@ -132,8 +132,10 @@ class GraphTablesConnection(Connection):
     supports_union_replace = True
     supports_membership_read = True
     supports_bulk_load = True
-    #: A ``merge: replace`` edge keeps one target per source: the writer reads
-    #: the stored targets (:meth:`fetch_edge_targets`) and deletes the stale ones.
+    #: The fold keeps each source's latest target of a ``merge: replace`` edge;
+    #: an ``exclusive`` edge's writer still reads the stored targets
+    #: (:meth:`fetch_edge_targets`) to refuse a second one.
+    supports_folded_replace = True
     supports_edge_target_read = True
     supports_instance_delete = True
     supports_scoped_delete = True

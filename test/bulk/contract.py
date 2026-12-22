@@ -168,6 +168,35 @@ def _with_data_relation() -> dict[str, Any]:
     return out
 
 
+def _with_replace_edge() -> dict[str, Any]:
+    out = copy.deepcopy(MANIFEST)
+    out["schema"]["core_schema"]["edge_config"]["edges"].append(
+        {
+            "source": "Person",
+            "target": "City",
+            "relation": "registered_in",
+            "properties": ["since"],
+            "merge": "replace",
+        }
+    )
+    out["ingestion_model"]["resources"][0]["pipeline"].append(
+        {
+            "edge": {
+                "from": "Person",
+                "to": "City",
+                "relation": "registered_in",
+                "properties": ["since"],
+            }
+        }
+    )
+    return out
+
+
+#: :data:`MANIFEST` plus ``registered_in``, a ``merge: replace`` edge: each
+#: person keeps the city of its latest row.
+REPLACE_MANIFEST: dict[str, Any] = _with_replace_edge()
+
+
 #: :data:`MANIFEST` plus an edge between the same types whose relation is read
 #: from each record's ``kind``, beside the declared ``lives_in``.
 DATA_RELATION_MANIFEST: dict[str, Any] = _with_data_relation()
@@ -392,7 +421,11 @@ def assert_apply_equals_load(
 
 
 def assert_bulk_equals_upsert(
-    fresh_target: Callable[[str], DBConfig], staging_dir: Path, *, batch_size: int = 2
+    fresh_target: Callable[[str], DBConfig],
+    staging_dir: Path,
+    *,
+    batch_size: int = 2,
+    config: dict[str, Any] | None = None,
 ) -> dict[str, list[str]]:
     """Ingest the input in both modes into fresh targets; return the common graph.
 
@@ -403,16 +436,18 @@ def assert_bulk_equals_upsert(
         fresh_target: Returns a new, empty target for the given label.
         staging_dir: A new directory for the bulk run.
         batch_size: Source rows per batch; small, so repeats span batches.
+        config: The manifest, :data:`MANIFEST` when ``None``.
     """
     upsert_conf = fresh_target("upsert")
-    ingest(upsert_conf, IngestionParams(batch_size=batch_size))
-    upserted = export(upsert_conf)
+    ingest(upsert_conf, IngestionParams(batch_size=batch_size), config=config)
+    upserted = export(upsert_conf, config)
     bulk_conf = fresh_target("bulk")
     ingest(
         bulk_conf,
         IngestionParams(mode="bulk", staging_dir=staging_dir, batch_size=batch_size),
+        config=config,
     )
-    assert export(bulk_conf) == upserted
+    assert export(bulk_conf, config) == upserted
     return upserted
 
 

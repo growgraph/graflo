@@ -1,12 +1,15 @@
 """What a bulk run cannot load: steps that read the target while ingesting.
 
 The target of a bulk run is empty, so a read during the run finds nothing; such
-steps are refused before anything is staged, by resource and step.
+steps are refused before anything is staged, by resource and step. An
+``exclusive`` edge is refused too: whether a row of it stands depends on what
+was held when it was written, which the fold cannot rebuild across deletes.
 """
 
 from __future__ import annotations
 
 from graflo.architecture.contract.ingestion import IngestionModel
+from graflo.architecture.contract.ingestion.emits import may_emit
 from graflo.architecture.pipeline.runtime.actor.vertex import VertexActor
 from graflo.architecture.pipeline.runtime.actor.vertex_router import VertexRouterActor
 from graflo.architecture.schema import Schema
@@ -20,6 +23,7 @@ def bulk_refusals(
     An empty list means every one can.
     """
     reasons: list[str] = []
+    exclusive = [e for e in schema.core_schema.edge_config.edges if e.exclusive]
     for config in ingestion_model.resources:
         name = config.name
         if resources is not None and name not in resources:
@@ -48,6 +52,12 @@ def bulk_refusals(
             reasons.append(
                 f"{name}: an edge matches its endpoints by a secondary identity"
             )
+        produced = runtime.collect_vertex_names()
+        reasons += [
+            f"{name}: edge {edge.edge_id} is exclusive"
+            for edge in exclusive
+            if may_emit(config, edge.edge_id, produced)
+        ]
     return reasons
 
 

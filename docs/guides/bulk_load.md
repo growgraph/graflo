@@ -66,9 +66,12 @@ starts, since an empty target has nothing to find:
 
 - `find` and `lookup_only` vertex steps;
 - `extra_weights`;
-- edges whose endpoints match by a secondary identity.
+- edges whose endpoints match by a secondary identity;
+- `exclusive` edges, whose conflicts depend on what the target held when each
+  row was written.
 
-A `merge: union` field is refused on a backend whose upsert refuses one, so a
+A `merge: replace` edge keeps one target per source, the latest written, as an
+upsert does. A `merge: union` field is refused on a backend whose upsert refuses one, so a
 later upsert can always extend the loaded graph.
 
 ## Which databases support it?
