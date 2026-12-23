@@ -7,8 +7,10 @@ was landed, and the graph points at it. ``lake_key`` is the opaque address of
 the landed payload (:mod:`graflo.lake`), ``lake_pointer`` a JSON pointer into
 it, ``""`` for the whole payload. ``Agent`` is who or what produced the
 record. ``Activity`` is the run that produced a record -- a pull from a
-source, an upload -- and ``wasGeneratedBy`` points a record at it: a record
-folds its versions, so the edge names the run that produced the current one.
+source, an upload -- or read statements from it, a cast, which also carries the
+``model`` and the ``slice_digest``. ``wasGeneratedBy`` points a record or an
+assertion at it: a record folds its versions, so the edge names the run that
+produced the current one.
 All three are ``prov:`` types; ``wasDerivedFrom``, ``wasAttributedTo`` and
 ``wasGeneratedBy`` are the PROV-O relations. ``mentions`` says a record names an entity, which holds
 whether or not the entity's facts were read from that record.
@@ -32,6 +34,7 @@ an assertion is a member of its record, keyed under it.
 
 from __future__ import annotations
 
+from graflo.architecture.graph_types.identifiers import EdgeId
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.semantics import PropertySemantics, Semantics
 from graflo.architecture.schema.vertex import (
@@ -93,6 +96,8 @@ SUBJECT_TYPE = "subject_type"
 SUBJECT_KEY = "subject_key"
 OBJECT_TYPE = "object_type"
 RECORD_HASH = "record_hash"
+MODEL = "model"
+SLICE_DIGEST = "slice_digest"
 PREDICATE = "predicate"
 VALUE = "value"
 POLARITY = "polarity"
@@ -114,6 +119,12 @@ ASSERTION_KEYED_BY = (
     SPAN_START,
 )
 """The fields an ``Assertion``'s ``assertion_id`` digests."""
+
+MEMBER_VIA: dict[str, EdgeId] = {ASSERTION: (ASSERTION, SOURCE_RECORD, DERIVED_FROM)}
+"""The edge each member type of the vocabulary is reached by from its root.
+
+``Statement.id`` is keyed by it, so a lift places the type nowhere else.
+"""
 
 
 def source_record_vertex() -> Vertex:
@@ -169,12 +180,13 @@ def agent_vertex() -> Vertex:
 
 
 def activity_vertex() -> Vertex:
-    """A run that produced records: a pull from a source, an upload."""
+    """A run that produced records or assertions: a pull, an upload, a cast."""
     return Vertex(
         name=ACTIVITY,
         description=(
-            "A run that produced records: a pull from a source, an upload. "
-            "When it started and, once it is over, when it ended."
+            "A run that produced records or assertions: a pull from a source, an "
+            "upload, a cast of records by a model. When it started and, once it "
+            "is over, when it ended."
         ),
         semantics=Semantics(iri=PROV_ACTIVITY, exact_match=[PROV_ACTIVITY]),
         properties=[
@@ -191,6 +203,10 @@ def activity_vertex() -> Vertex:
                 type=PropertyType.DATETIME,
                 semantics=PropertySemantics(iri=PROV_ENDED_AT),
             ),
+            # Of a cast: the model that read the records, and the digest of the
+            # schema slice it was given.
+            Property(name=MODEL, type=PropertyType.STRING),
+            Property(name=SLICE_DIGEST, type=PropertyType.STRING),
         ],
         identity=[ACTIVITY_ID],
     )
@@ -305,6 +321,22 @@ def generated_by_edge() -> Edge:
     )
 
 
+def stated_by_edge() -> Edge:
+    """``Assertion -wasGeneratedBy-> Activity``: the cast that read the statement.
+
+    One target per assertion (``merge: replace``): a cast that reads the same
+    statement again takes it over.
+    """
+    return grounded_edge(
+        ASSERTION,
+        ACTIVITY,
+        GENERATED_BY,
+        PROV_WAS_GENERATED_BY,
+        "The run that read this statement from its record.",
+        merge="replace",
+    )
+
+
 def mentions_edge(target: str) -> Edge:
     """``SourceRecord -mentions-> <target>``."""
     return grounded_edge(
@@ -365,8 +397,10 @@ __all__ = [
     "GENERATED_BY",
     "GRANULARITY",
     "MEDIA_TYPE",
+    "MEMBER_VIA",
     "MENTIONS",
     "MODALITY",
+    "MODEL",
     "OBJECT",
     "OBJECT_TYPE",
     "POLARITY",
@@ -375,6 +409,7 @@ __all__ = [
     "RECORD_HASH",
     "RETRIEVED_AT",
     "ROLE",
+    "SLICE_DIGEST",
     "SOURCE_RECORD",
     "SOURCE_RECORD_ID",
     "SOURCE_URI",
@@ -398,5 +433,6 @@ __all__ = [
     "mentions_edge",
     "object_edge",
     "source_record_vertex",
+    "stated_by_edge",
     "subject_edge",
 ]

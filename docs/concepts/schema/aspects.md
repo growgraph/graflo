@@ -127,7 +127,7 @@ Four types and their edges:
 |---|---|---|---|
 | `SourceRecord` | `source_record_id` | `source_uri`, `media_type`, `content_hash`, `written_at`, `retrieved_at`, `lake_key`, `lake_pointer` | `prov:Entity` |
 | `Agent` | `agent_id` | `label`, `agent_kind` | `prov:Agent`, `sosa:Sensor` |
-| `Activity` | `activity_id` | `activity_kind`, `started_at` (`prov:startedAtTime`), `ended_at` (`prov:endedAtTime`) | `prov:Activity` |
+| `Activity` | `activity_id` | `activity_kind`, `started_at` (`prov:startedAtTime`), `ended_at` (`prov:endedAtTime`), `model`, `slice_digest` | `prov:Activity` |
 | `Assertion` | `assertion_id`, a hash | `subject_type`, `subject_key`, `predicate` (`rdf:predicate`), `value`, `object_type`, `polarity`, `modality`, `valid_from` (`time:hasBeginning`), `valid_to` (`time:hasEnd`), `granularity`, `quote`, `span_start`, `span_end`, `basis`, `record_hash` | `rdf:Statement` |
 
 | Edge | Properties | Grounded as |
@@ -137,6 +137,7 @@ Four types and their edges:
 | `SourceRecord -wasGeneratedBy-> Activity` (`merge: replace`) | — | `prov:wasGeneratedBy` |
 | `SourceRecord -mentions-> <Type>` | — | `schema:mentions` |
 | `Assertion -wasDerivedFrom-> SourceRecord` | — | `prov:wasDerivedFrom` |
+| `Assertion -wasGeneratedBy-> Activity` (`merge: replace`) | — | `prov:wasGeneratedBy` |
 | `Assertion -subject-> <Type>` | — | `rdf:subject` |
 | `Assertion -object-> <Type>` | — | `rdf:object` |
 
@@ -153,7 +154,9 @@ a team, a sensor, a system. `role` says how, such as `author` or `reporter`.
 An `Activity` is the run that produced records: a pull from a source, an
 upload. `ended_at` stays unset while the run is open. A record folds its
 versions, so its one `wasGeneratedBy` edge names the run behind its current
-version; earlier runs are in the history of the store.
+version; earlier runs are in the history of the store. A cast, the run in which
+a model read statements from records, is an `Activity` too: `model` names the
+model and `slice_digest` the part of the schema it was given.
 
 Which types gain `wasDerivedFrom`:
 
@@ -188,6 +191,11 @@ now, and are what a read follows. An assertion with a record is keyed under that
 record, as a member of it is, so its id is the same on a
 [maintained manifest](../../guides/maintained_graph.md), where a container writer
 that defines `SourceRecord` replaces a record's assertions with the record.
+
+Its lineage is in three places: `wasDerivedFrom` names the record, `record_hash`
+is that record's `content_hash` when it was read, and `wasGeneratedBy` names the
+cast that read it last. On a `Statement` these are `record`, `record_hash` and
+`activity`.
 
 `mentions` says a record names an entity, for the types in the spec's
 `mentions_for`. It answers "which records name this?" in one hop for any type,
@@ -505,7 +513,7 @@ The spec declares that. The `state` and `access` aspects require one;
 | `access_for` | access | vertex types whose zones merge by `union` rather than `replace`: `{Alias: union}`; plain manifests only |
 | `access_edges` | access | edge relations whose zones merge by `union` rather than `replace`: `{aliasOf: union}`; plain manifests only |
 | `aggregate` | aggregate | per resource, `deleted`, `version`, `owner_properties` (edges with the `owner_property` naming their root) and `edge_roots` (a link table's edges) |
-| `container_writers` | aggregate | per container writer, the root types it defines: `{landing: {defines: [SourceRecord]}}` |
+| `container_writers` | aggregate | per container writer, the root types it defines: `{landing: {defines: [SourceRecord, Activity]}}` |
 
 ## Which parts a lift added
 

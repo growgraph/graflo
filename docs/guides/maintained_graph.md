@@ -121,7 +121,15 @@ anything is touched.
     each root in the container and removes the parts of the roots `removed`
     names. A root type can have resources and container writers as writers,
     each with its own properties. The lift writes the block when its spec names
-    the roots: `container_writers: {landing: {defines: [SourceRecord]}}`.
+    the roots: `container_writers: {landing: {defines: [SourceRecord]}}`. A
+    hash type that one edge joins to those roots becomes a member; one that
+    several edges join is refused, except an `Assertion`, which is always a
+    member of its `SourceRecord`.
+
+    A writer that defines both `SourceRecord` and `Activity` lands a cast in one
+    call: the records, their assertions and the run that read them. An edge from
+    a member to another root, such as `Assertion -wasGeneratedBy-> Activity`,
+    belongs to the member's root and is replaced with it.
 - A type or edge marked `derived` is written by reconcile only, through
   `write_derived`. A record's output of a derived type is kept as a
   **support** of its root, replaced by the root's next record and removed by

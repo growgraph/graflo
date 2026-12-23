@@ -484,8 +484,8 @@ def test_an_edge_from_outside_cannot_reach_a_member() -> None:
     ) in _refusal(config)
 
 
-def test_an_edge_of_another_root_of_the_same_writer_cannot_reach_a_member() -> None:
-    """A resource defining Work and Author places Author→Location in Author's part."""
+def test_a_resource_cannot_join_a_member_to_two_of_its_roots() -> None:
+    """Location is read off the pipeline, which does not say whose member it is."""
     config = _config()
     uploaded = {"source": "Author", "target": "Location", "relation": "UPLOADED"}
     config["schema"]["core_schema"]["edge_config"]["edges"].append(dict(uploaded))
@@ -500,10 +500,85 @@ def test_an_edge_of_another_root_of_the_same_writer_cannot_reach_a_member() -> N
     works["aggregate"]["defines"].append({"type": "Author", "properties": ["name"]})
     works["aggregate"]["edges"].append(dict(uploaded))
     assert (
-        "edge ('Author', 'Location', 'UPLOADED') touches 'Location', a member of "
-        "'Work', from outside its aggregate: 'works' places it in the part of "
-        "'Author'"
+        "works: writes 'Location', a hash type, which several edges join to its roots"
     ) in _refusal(config)
+
+
+def _two_rooted() -> dict[str, Any]:
+    """A container writer defines SourceRecord and Batch; Assertion is SourceRecord's."""
+    config = _config()
+    core = config["schema"]["core_schema"]
+    core["vertex_config"]["vertices"] = [
+        _vertex("SourceRecord", "source_record_id", identity=["source_record_id"]),
+        _vertex("Batch", "bid", identity=["bid"]),
+        _vertex(
+            "Assertion",
+            "claim",
+            hash_identity_properties=["claim"],
+            member_of={"type": "SourceRecord", "via": dict(CLAIMED_IN)},
+        ),
+    ]
+    core["edge_config"]["edges"] = [dict(CLAIMED_IN), dict(LOADED_BY)]
+    config["ingestion_model"] = {
+        "container_writers": [
+            {
+                "name": "landing",
+                "aggregate": {
+                    "defines": [
+                        {"type": "SourceRecord", "properties": []},
+                        {"type": "Batch", "properties": []},
+                    ],
+                    "edges": [dict(CLAIMED_IN), dict(LOADED_BY)],
+                },
+            }
+        ]
+    }
+    return config
+
+
+@pytest.mark.parametrize("member_end", ["source", "target"])
+def test_an_edge_between_a_member_and_another_root_goes_with_the_member(
+    member_end: str,
+) -> None:
+    config = _two_rooted()
+    loaded = dict(LOADED_BY)
+    if member_end == "target":
+        loaded |= {"source": "Batch", "target": "Assertion"}
+    config["schema"]["core_schema"]["edge_config"]["edges"][1] = dict(loaded)
+    _landing(config)["edges"][1] = dict(loaded)
+    manifest = GraphManifest.from_config(config)
+    manifest.finish_init()
+
+    (writer,) = manifest.require_ingestion_model().container_writers
+    assert writer.aggregate.owner_side(
+        writer.aggregate.edges[1], {"Assertion": "SourceRecord"}
+    ) == ("SourceRecord", member_end)
+
+
+def test_an_edge_between_members_of_two_roots_is_refused() -> None:
+    config = _two_rooted()
+    core = config["schema"]["core_schema"]
+    line = {"source": "Line", "target": "Batch", "relation": "LINE_OF"}
+    cites = {"source": "Assertion", "target": "Line", "relation": "CITES"}
+    core["vertex_config"]["vertices"].append(
+        _vertex(
+            "Line",
+            "text",
+            hash_identity_properties=["text"],
+            member_of={"type": "Batch", "via": dict(line)},
+        )
+    )
+    core["edge_config"]["edges"] += [dict(line), dict(cites)]
+    _landing(config)["edges"] += [dict(line), dict(cites)]
+    assert (
+        "edge ('Assertion', 'Line', 'CITES') touches 'Line', a member of 'Batch', "
+        "from outside its aggregate: 'landing' places it in the part of "
+        "'SourceRecord'"
+    ) in _refusal(config)
+
+
+CLAIMED_IN = {"source": "Assertion", "target": "SourceRecord", "relation": "FROM"}
+LOADED_BY = {"source": "Assertion", "target": "Batch", "relation": "LOADED_BY"}
 
 
 def _landing(config: dict[str, Any]) -> dict[str, Any]:

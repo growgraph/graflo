@@ -296,6 +296,7 @@ def _provenance_edges(read: _Reader, moved: set[str]) -> list[_Row]:
         elif edge.source == vocab.ASSERTION and edge.relation in (
             vocab.SUBJECT,
             vocab.OBJECT,
+            vocab.GENERATED_BY,
         ):
             end = None
         else:

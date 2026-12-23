@@ -470,7 +470,8 @@ def test_a_written_value_is_visible_where_its_statements_are(
     ]
 
 
-def test_a_relation_whose_target_a_guard_hides_is_left_out(tmp_path) -> None:
+def test_a_guard_hides_a_relation_with_its_target_and_a_run_alone(tmp_path) -> None:
+    """Without its target a relation is left out; without its run it is still read."""
     conf = GraphTablesConfig(root=tmp_path)
     manifest = GraphManifest(graph_schema=_schema())
     manifest.finish_init()
@@ -489,16 +490,17 @@ def test_a_relation_whose_target_a_guard_hides_is_left_out(tmp_path) -> None:
         ),
     ).require_schema()
     hidden = GraphContainer(vertices={"Release": [{"rid": "R-3.1"}]})
+    run = GraphContainer(vertices={"Activity": [{"activity_id": "c1"}]})
     shown = GraphContainer(
         vertices={"Unit": [{"serial": "U-1"}], "SourceRecord": RECORDS}
     )
-    stated = statement_container(schema, STATEMENTS[:1])
-    for zone, graph in ((9, hidden), (1, shown), (1, stated)):
+    stated = statement_container(schema, _cast("c1", STATEMENTS[:1]))
+    for zone, graph in ((9, hidden), (8, run), (1, shown), (1, stated)):
         asyncio.run(
             write_container(schema, graph, conf, stamp={"access_zones": [zone]})
         )
 
-    def seen(*zones: int) -> list[str]:
+    def seen(*zones: int) -> list[tuple[str, str | None]]:
         guard = FilterExpression(
             kind="leaf",
             property="access_zones",
@@ -510,58 +512,139 @@ def test_a_relation_whose_target_a_guard_hides_is_left_out(tmp_path) -> None:
             about = read_statements(
                 conn, schema, about=("Unit", {"serial": "U-1"}), guard=guard
             )
-        assert [s.id for s in whole.statements] == [s.id for s in about.statements]
-        return [s.id for s in whole.statements]
+        assert whole.statements == about.statements
+        return [(s.id, s.activity) for s in whole.statements]
 
-    assert seen(1, 9) == [STATEMENTS[0].id]
-    assert seen(1) == []
+    assert seen(1, 8, 9) == [(STATEMENTS[0].id, "c1")]
+    assert seen(1, 9) == [(STATEMENTS[0].id, None)]
+    assert seen(1, 8) == []
 
 
-def test_a_landing_replaces_a_records_statements(tmp_path) -> None:
-    """The lift makes an assertion a member of its record; a landing re-lands records."""
-    conf = GraphTablesConfig(root=tmp_path)
+def _landed(*roots: str) -> GraphManifest:
+    """The schema maintained, with a container writer ``landing`` of *roots*."""
     plain = GraphManifest(graph_schema=_schema())
     plain.finish_init()
     spec = LiftSpec.model_validate(
-        {"container_writers": {"landing": {"defines": ["SourceRecord"]}}}
+        {"container_writers": {"landing": {"defines": list(roots)}}}
     )
     manifest = apply_evolution(plain, plan_lift(plain, spec, aspects=["aggregate"]))
     manifest.finish_init()
-    schema = manifest.require_schema()
-    member_of = schema.core_schema.vertex_config["Assertion"].member_of
-    assert member_of is not None and member_of.type == "SourceRecord"
+    return manifest
 
-    def land(statements: list[Statement], *records: str) -> None:
-        graph = statement_container(schema, statements)
+
+def _cast(run: str, statements: list[Statement]) -> list[Statement]:
+    """*statements* as cast *run* read them, each from its record's version ``<run>-hash``."""
+    return [
+        s.model_copy(update={"activity": run, "record_hash": f"{run}-hash"})
+        for s in statements
+    ]
+
+
+class _Landing:
+    """Casts landed whole through ``landing``: records, their statements, the run."""
+
+    def __init__(self, conf: GraphTablesConfig) -> None:
+        self.conf = conf
+        self.manifest = _landed("SourceRecord", "Activity")
+
+    def land(self, run: str, statements: list[Statement], *records: str, **kw: Any):
+        graph = statement_container(
+            self.manifest.require_schema(), _cast(run, statements)
+        )
         graph.vertices["SourceRecord"] = [
             r for r in RECORDS if r["source_record_id"] in records
         ]
-        asyncio.run(write_container_parts(manifest, graph, conf, writer="landing"))
+        graph.vertices["Activity"] = [
+            {
+                "activity_id": run,
+                "activity_kind": "cast",
+                "model": "m",
+                "slice_digest": "d",
+            }
+        ]
+        return asyncio.run(
+            write_container_parts(
+                self.manifest, graph, self.conf, writer="landing", **kw
+            )
+        )
 
-    def stored() -> set[str]:
-        with ConnectionManager(connection_config=conf) as conn:
-            return {s.id for s in read_statements(conn, schema).statements}
+    def statements(self) -> dict[str, Statement]:
+        with ConnectionManager(connection_config=self.conf) as conn:
+            found = read_statements(conn, self.manifest.require_schema())
+        return {s.id: s for s in found.statements}
 
-    land(STATEMENTS, "m1", "m2", "m3", "doc")
-    assert stored() == {s.id for s in STATEMENTS}
-    # m2 states one thing less; the other records keep theirs.
-    land([STATEMENTS[2]], "m2")
-    assert stored() == {s.id for s in STATEMENTS} - {STATEMENTS[1].id}
+    def docs(self, storage: str) -> list[dict[str, Any]]:
+        with ConnectionManager(connection_config=self.conf) as conn:
+            return conn.fetch_all_docs(storage)
+
+
+def test_a_re_cast_replaces_a_records_statements_and_names_its_run(tmp_path) -> None:
+    landing = _Landing(GraphTablesConfig(root=tmp_path))
+    landing.land("c1", STATEMENTS, "m1", "m2", "m3", "doc")
+    before = len(TablesStore(tmp_path).versions())
+    first = landing.statements()
+    assert set(first) == {s.id for s in STATEMENTS}
+    assert {(s.activity, s.record_hash) for s in first.values()} == {("c1", "c1-hash")}
+
+    # The second cast reads one thing less in m2; the other records keep theirs.
+    landing.land("c2", [STATEMENTS[2]], "m2")
+    assert len(TablesStore(tmp_path).versions()) == before + 1, "one commit"
+    second = landing.statements()
+    assert set(second) == set(first) - {STATEMENTS[1].id}
+    assert {i: s.activity for i, s in second.items() if s.record == "m2"} == {
+        STATEMENTS[2].id: "c2"
+    }
+    assert {s.activity for s in second.values() if s.record != "m2"} == {"c1"}
+    # The first run is a root of its own and keeps what it was written with.
+    runs = {d["activity_id"]: d["model"] for d in landing.docs("Activity")}
+    assert runs == {"c1": "m", "c2": "m"}
+
+
+def test_a_removed_record_loses_its_statements(tmp_path) -> None:
+    landing = _Landing(GraphTablesConfig(root=tmp_path))
+    landing.land("c1", STATEMENTS, "m1", "m2", "m3", "doc")
+    landing.land("c2", [], removed={"SourceRecord": [{"source_record_id": "m2"}]})
+    assert set(landing.statements()) == {s.id for s in STATEMENTS if s.record != "m2"}
+    assert "m2" not in {d["source_record_id"] for d in landing.docs("SourceRecord")}
 
 
 def test_a_statement_of_no_record_cannot_be_landed(tmp_path) -> None:
     conf = GraphTablesConfig(root=tmp_path)
-    plain = GraphManifest(graph_schema=_schema())
-    plain.finish_init()
-    spec = LiftSpec.model_validate(
-        {"container_writers": {"landing": {"defines": ["SourceRecord"]}}}
-    )
-    manifest = apply_evolution(plain, plan_lift(plain, spec, aspects=["aggregate"]))
-    manifest.finish_init()
+    manifest = _landed("SourceRecord")
     loose = Statement(vertex_type="Unit", key=UNIT, slot="serial", value="U-1")
     graph = statement_container(manifest.require_schema(), [loose])
     with pytest.raises(PartError, match="reached from no 'SourceRecord'"):
         asyncio.run(write_container_parts(manifest, graph, conf, writer="landing"))
+
+
+def test_a_statement_names_its_run_by_key_only() -> None:
+    schema = _schema()
+    cast = _cast("c1", STATEMENTS[:1])
+    built = statement_container(schema, cast)
+    assert set(built.vertices) == {"Assertion"}
+    assert built.vertices["Assertion"][0]["record_hash"] == "c1-hash"
+    assert built.edges["Assertion", "Activity", "wasGeneratedBy"] == [
+        ({"assertion_id": cast[0].id}, {"activity_id": "c1"}, {})
+    ]
+    assert cast[0].id == STATEMENTS[0].id, "the run does not move the id"
+
+
+def test_a_plain_re_cast_moves_a_statement_to_the_new_run(tmp_path) -> None:
+    conf = GraphTablesConfig(root=tmp_path)
+    schema = _schema()
+    _write(conf, schema, [])
+    for run in ("c1", "c2"):
+        graph = statement_container(schema, _cast(run, STATEMENTS))
+        graph.vertices["Activity"] = [{"activity_id": run}]
+        asyncio.run(write_container(schema, graph, conf))
+    with ConnectionManager(connection_config=conf) as conn:
+        whole = read_statements(conn, schema)
+        about = read_statements(conn, schema, about=("Unit", {"serial": "U-1"}))
+    assert {s.activity for s in whole.statements} == {"c2"}
+    assert len(about.statements) == 4
+    assert {(s.activity, s.record_hash) for s in about.statements} == {
+        ("c2", "c2-hash")
+    }
 
 
 def test_an_exclusive_value_the_stored_graph_refuses_is_reported(tmp_path) -> None:

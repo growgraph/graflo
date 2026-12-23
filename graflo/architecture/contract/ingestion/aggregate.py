@@ -124,20 +124,22 @@ class ResourceAggregate(ConfigBaseModel):
     ) -> tuple[str, str] | None:
         """The root *edge* belongs to and the end it is read from, or None for ``owner_property``.
 
-        The source end wins when both qualify. An end that is a member of a root
-        the resource defines makes the edge that root's.
+        A member end comes first: the edge goes with the member, whose root may be
+        replaced without the other end's. Then an end that is a root. The source
+        end wins when both qualify.
 
         Args:
             edge: One of :attr:`edges`.
             members: Each member type of the schema, mapped to its root type.
         """
         defined = set(self.root_types)
-        for end, side in ((edge.source, "source"), (edge.target, "target")):
-            if end in defined:
-                return end, side
-        for end, side in ((edge.source, "source"), (edge.target, "target")):
+        ends = ((edge.source, "source"), (edge.target, "target"))
+        for end, side in ends:
             if members.get(end) in defined:
                 return members[end], side
+        for end, side in ends:
+            if end in defined:
+                return end, side
         return None
 
 

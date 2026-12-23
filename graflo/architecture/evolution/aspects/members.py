@@ -4,7 +4,7 @@ Derived from the schema, not recorded on it. Each relation an aspect lifts has
 a fixed shape -- a relation name, its two ends, and the IRI it is grounded in --
 built by the aspect's vocabulary. A relation counts as the aspect's when it has
 exactly the shape the vocabulary would build for its ends, and a type when the
-vocabulary builds it (``SourceRecord``, ``Agent``) or names it after a type it
+vocabulary builds it (``SourceRecord``, ``Agent``, ``Activity``) or names it after a type it
 specialises (``<Type>State``, ``<Type>Observation``). The IRI alone is not
 enough: a domain type or relation may be grounded in a PROV term too.
 
@@ -29,13 +29,16 @@ from .provenance.vocabulary import (
     OBJECT,
     SOURCE_RECORD,
     SUBJECT,
+    activity_vertex,
     agent_vertex,
     assertion_vertex,
     attributed_to_edge,
     derived_from_edge,
+    generated_by_edge,
     mentions_edge,
     object_edge,
     source_record_vertex,
+    stated_by_edge,
     subject_edge,
 )
 from .state.vocabulary import (
@@ -105,8 +108,12 @@ def _lifted(edge: Edge) -> tuple[str, str | None, str | None] | None:
         and _same_shape(edge, object_edge(edge.target))
     ):
         return PROVENANCE, ASSERTION, edge.target
-    if _same_shape(edge, attributed_to_edge()):
+    if _same_shape(edge, attributed_to_edge()) or _same_shape(
+        edge, generated_by_edge()
+    ):
         return PROVENANCE, SOURCE_RECORD, None
+    if _same_shape(edge, stated_by_edge()):
+        return PROVENANCE, ASSERTION, None
     if edge.source == state_type_name(edge.target) and _same_shape(
         edge, specialization_edge(edge.target)
     ):
@@ -131,7 +138,12 @@ def aspect_members(schema: Schema) -> AspectMembers:
     core = schema.core_schema
     vertices = {v.name: v for v in core.vertex_config.vertices}
     types: dict[str, str] = {}
-    for built in (source_record_vertex(), agent_vertex(), assertion_vertex()):
+    for built in (
+        source_record_vertex(),
+        agent_vertex(),
+        activity_vertex(),
+        assertion_vertex(),
+    ):
         found = vertices.get(built.name)
         if found is not None and _iri(found) == _iri(built):
             types[built.name] = PROVENANCE

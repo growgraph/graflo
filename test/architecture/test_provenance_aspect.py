@@ -88,6 +88,8 @@ def test_a_record_names_the_one_run_behind_its_current_version() -> None:
         "activity_kind": None,
         "started_at": f"{PROV}startedAtTime",
         "ended_at": f"{PROV}endedAtTime",
+        "model": None,
+        "slice_digest": None,
     }
     (edge,) = [e for e in schema.edge_config.edges if e.relation == "wasGeneratedBy"]
     assert edge.merge == "replace"
@@ -182,9 +184,18 @@ def test_a_type_records_can_name_is_one_they_can_state_things_about() -> None:
         "http://www.w3.org/1999/02/22-rdf-syntax-ns#predicate"
     )
     triples = {(e.source, e.relation, e.target) for e in core.edge_config.edges}
-    assert {("Assertion", "subject", "Ticket"), ("Assertion", "object", "Ticket")} <= (
-        triples
-    )
+    assert {
+        ("Assertion", "subject", "Ticket"),
+        ("Assertion", "object", "Ticket"),
+        ("Assertion", "wasGeneratedBy", "Activity"),
+    } <= triples
+    # A statement names the one cast that read it last.
+    (cast,) = [
+        e
+        for e in core.edge_config.edges
+        if (e.source, e.relation) == ("Assertion", "wasGeneratedBy")
+    ]
+    assert cast.merge == "replace"
 
 
 @pytest.mark.parametrize(

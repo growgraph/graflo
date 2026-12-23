@@ -46,6 +46,7 @@ def test_provenance_types_relations_and_the_types_it_was_lifted_onto() -> None:
     assert members.types == {
         "SourceRecord": "provenance",
         "Agent": "provenance",
+        "Activity": "provenance",
         "Assertion": "provenance",
     }
     assert {(e.source, e.relation, e.target) for e in members.edges} == {
@@ -53,7 +54,9 @@ def test_provenance_types_relations_and_the_types_it_was_lifted_onto() -> None:
         ("Ticket", "wasDerivedFrom", "SourceRecord"),
         ("SourceRecord", "mentions", "Ticket"),
         ("SourceRecord", "wasAttributedTo", "Agent"),
+        ("SourceRecord", "wasGeneratedBy", "Activity"),
         ("Assertion", "wasDerivedFrom", "SourceRecord"),
+        ("Assertion", "wasGeneratedBy", "Activity"),
         ("Assertion", "subject", "Ticket"),
         ("Assertion", "object", "Ticket"),
     }

@@ -56,6 +56,7 @@ from ...ops import (
 )
 from ...pipeline_fold import revised
 from ..base import LiftError
+from ..provenance.vocabulary import MEMBER_VIA
 
 
 def plan_aggregate(
@@ -122,17 +123,27 @@ def plan_aggregate(
     implied = {name: canonical_payload(b) for name, b in inferred.blocks.items()}
     writers = writers or {}
     held_container = list(model.container_writers) if model is not None else []
+    kept = [w for w in held_container if w.name not in writers]
+    placed = _container_members(
+        schema.core_schema,
+        {
+            *(root for w in kept for root in w.aggregate.root_types),
+            *(root for choice in writers.values() for root in choice.defines),
+        },
+        inferred.member_of,
+    )
     container = [
-        *(w for w in held_container if w.name not in writers),
+        *kept,
         *(
             ContainerWriter(
                 name=name,
-                aggregate=_writer_block(schema.core_schema, inferred, name, choice),
+                aggregate=_writer_block(
+                    schema.core_schema, inferred, name, choice, placed
+                ),
             )
             for name, choice in sorted(writers.items())
         ),
     ]
-    placed = _container_members(schema.core_schema, container, inferred.member_of)
     drift = member_mark_drift(vertex_config, inferred.member_of, container)
     marks = {v.name: v.member_of for v in vertex_config.vertices}
     marks.update({vertex: want for vertex, (_, want) in drift.items()})
@@ -165,64 +176,52 @@ def plan_aggregate(
     return ops
 
 
-def _members_of(
-    core: CoreSchema, root: str, resource_members: Collection[str]
+def _container_members(
+    core: CoreSchema,
+    roots: Collection[str],
+    resource_members: Mapping[str, MemberOf],
 ) -> dict[str, MemberOf]:
-    """The member marks a container writer's *root* takes.
+    """The member marks the container writers' *roots* take, over all writers.
 
-    A ``hash`` or ``blank`` type no resource writes as a member, joined to the
-    root by exactly one declared, non-derived edge, is a member through it; a
-    type already marked under the root keeps its mark.
+    A ``hash`` or ``blank`` type no resource writes as a member is a member
+    through the one declared, non-derived edge that joins it to a root, or
+    through the edge an aspect's vocabulary names for it. A type already marked
+    under one of the roots keeps its mark.
 
     Raises:
-        LiftError: Such a type joined to the root by several edges.
+        LiftError: Several edges join such a type to the roots.
     """
-    vc = core.vertex_config
     out: dict[str, MemberOf] = {}
-    for vertex in vc.vertices:
-        if vertex.member_of is not None and vertex.member_of.type == root:
-            out[vertex.name] = vertex.member_of
+    for vertex in core.vertex_config.vertices:
+        if vertex.member_of is not None:
+            if vertex.member_of.type in roots:
+                out[vertex.name] = vertex.member_of
             continue
         if (
             vertex.identity_mode not in MINTED
-            or vertex.member_of is not None
             or vertex.name in resource_members
             or vertex.derived
         ):
             continue
-        joins = sorted(
-            (
-                edge_id
-                for edge_id, edge in core.edge_config.items()
-                if not edge.derived
-                and {edge.source, edge.target} == {vertex.name, root}
-            ),
-            key=str,
-        )
+        joins = {
+            edge_id: root
+            for edge_id, edge in core.edge_config.items()
+            for root in roots
+            if not edge.derived and {edge.source, edge.target} == {vertex.name, root}
+        }
+        named = MEMBER_VIA.get(vertex.name)
+        if named is not None and any(e == named for e, _ in core.edge_config.items()):
+            joins = {e: root for e, root in joins.items() if e == named}
         if len(joins) > 1:
             raise LiftError(
-                f"{vertex.name!r} joins container root {root!r} by several edges "
-                f"{[str(e) for e in joins]}; mark its member_of before lifting"
+                f"{vertex.name!r} joins the container writers' roots by several "
+                f"edges {sorted(str(e) for e in joins)}, and a member has one via "
+                "edge; declare its member_of and the writers in the manifest"
             )
-        if joins:
-            source, target, relation = joins[0]
+        for (source, target, relation), root in joins.items():
             out[vertex.name] = MemberOf(
                 type=root, via=EdgeRef(source=source, target=target, relation=relation)
             )
-    return out
-
-
-def _container_members(
-    core: CoreSchema,
-    writers: Sequence[ContainerWriter],
-    resource_members: Mapping[str, MemberOf],
-) -> dict[str, MemberOf]:
-    """The member marks the container writers' roots take."""
-    out: dict[str, MemberOf] = {}
-    for writer in writers:
-        for root in writer.aggregate.root_types:
-            if root in core.vertex_config.vertex_set:
-                out.update(_members_of(core, root, resource_members))
     return out
 
 
@@ -231,12 +230,14 @@ def _writer_block(
     inferred: AggregateInference,
     name: str,
     choice: ContainerWriterChoices,
+    placed: Mapping[str, MemberOf],
 ) -> ResourceAggregate:
     """A container writer's block, from what the resources leave of its roots.
 
     Each root's group is every property but its identity, reserved and derived
     ones and those a resource's group names; its edges are the declared,
-    non-derived edges at a root or one of its members that no resource states.
+    non-derived edges at a root or one of its members (*placed*) that no resource
+    states, but those at a member of another writer's root.
 
     Raises:
         LiftError: A root the schema does not declare.
@@ -252,7 +253,10 @@ def _writer_block(
     taken = {(r.type, p) for b in blocks for r in b.vertex_roots for p in r.properties}
     stated = {e.edge_id for b in blocks for e in [*b.edges, *b.edge_roots]}
     roots = []
-    owned = set(choice.defines)
+    owned = set(choice.defines) | {
+        name for name, mark in placed.items() if mark.type in choice.defines
+    }
+    elsewhere = (set(placed) | set(inferred.member_of)) - owned
     for root in choice.defines:
         identity = set(vc.identity_properties(root))
         roots.append(
@@ -268,11 +272,13 @@ def _writer_block(
                 ],
             )
         )
-        owned |= set(_members_of(core, root, inferred.member_of))
     edges = [
         AggregateEdge(source=s, target=t, relation=r)
         for (s, t, r), edge in sorted(core.edge_config.items(), key=lambda i: str(i[0]))
-        if not edge.derived and {s, t} & owned and (s, t, r) not in stated
+        if not edge.derived
+        and {s, t} & owned
+        and not {s, t} & elsewhere
+        and (s, t, r) not in stated
     ]
     return ResourceAggregate(defines=list(roots), edges=edges)
 

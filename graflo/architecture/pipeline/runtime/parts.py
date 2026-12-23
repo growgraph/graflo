@@ -225,8 +225,8 @@ class PartSplit:
         """The parts of a container that defines every root it holds, one per root.
 
         Each vertex of a root type is a root. A member belongs to the root its
-        via edge comes from, and an edge joins the part of the root (or the
-        member's root) at one of its ends. A vertex of any other type is a
+        via edge comes from. An edge joins the part of the member's root at one
+        of its ends, or else of the root at one. A vertex of any other type is a
         reference: an edge of a part names it, by its key only.
 
         Raises:
@@ -302,14 +302,10 @@ class PartSplit:
             for row in rows:
                 ends = ((row[0], edge_id[0]), (row[1], edge_id[1]))
                 keys = [self._required_key(vertex, end) for end, vertex in ends]
+                at = [(edge_id[0], keys[0]), (edge_id[1], keys[1])]
                 owner = next(
-                    (
-                        address
-                        for (_, vertex), key in zip(ends, keys, strict=True)
-                        if (address := owner_of.get((vertex, key), (vertex, key)))
-                        in parts
-                    ),
-                    None,
+                    (owner_of[address] for address in at if address in owner_of),
+                    next((address for address in at if address in parts), None),
                 )
                 if owner is None:
                     raise PartError(
@@ -412,16 +408,13 @@ class PartSplit:
     def _owner(
         self, edge_id: EdgeId, row: EdgeRow, root_keys: Mapping[str, str]
     ) -> str:
-        """The root type whose part holds member edge *row*.
+        """The root type whose part holds member edge *row*: a member's root first.
 
         Raises:
             PartError: The edge touches no root of the record.
         """
         source, target, _ = edge_id
         ends = ((row[0], source), (row[1], target))
-        for end, vertex in ends:
-            if vertex in root_keys and self.key(vertex, end) == root_keys[vertex]:
-                return vertex
         for i, (_, vertex) in enumerate(ends):
             owner = self.member_root.get(vertex)
             if owner is None:
@@ -432,6 +425,9 @@ class PartSplit:
                 owner
             ):
                 return owner
+        for end, vertex in ends:
+            if vertex in root_keys and self.key(vertex, end) == root_keys[vertex]:
+                return vertex
         if edge_id in self.owned_by_property and len(self.groups) == 1:
             return next(iter(self.groups))
         raise PartError(

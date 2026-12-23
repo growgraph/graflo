@@ -15,13 +15,17 @@ schema:
                     type: DATETIME
                     semantics:
                         iri: http://www.w3.org/ns/prov#endedAtTime
+                -   name: model
+                    type: STRING
+                -   name: slice_digest
+                    type: STRING
                 -   name: started_at
                     type: DATETIME
                     semantics:
                         iri: http://www.w3.org/ns/prov#startedAtTime
                 identity:
                 -   activity_id
-                description: 'A run that produced records: a pull from a source, an upload. When it started and, once it is over, when it ended.'
+                description: 'A run that produced records or assertions: a pull from a source, an upload, a cast of records by a model. When it started and, once it is over, when it ended.'
                 semantics:
                     iri: http://www.w3.org/ns/prov#Activity
                     exact_match:

@@ -45,7 +45,8 @@ def plan_provenance(
             exists or is added by the same change set.
         mentions: vertex type names ``SourceRecord`` gains a ``mentions`` edge to,
             in this order, on the same terms. When there are any, ``Assertion``
-            is added too, with ``subject`` and ``object`` edges to each.
+            is added too, with ``subject`` and ``object`` edges to each and a
+            ``wasGeneratedBy`` edge to ``Activity``.
 
     Raises:
         LiftError: the manifest has no schema, or declares part of the
@@ -60,7 +61,7 @@ def plan_provenance(
     named = list(mentions)
     # A type a record can name is a type a record can state something about.
     statements = (
-        [vocab.derived_from_edge(vocab.ASSERTION)]
+        [vocab.derived_from_edge(vocab.ASSERTION), vocab.stated_by_edge()]
         + [vocab.subject_edge(name) for name in named]
         + [vocab.object_edge(name) for name in named]
         if named

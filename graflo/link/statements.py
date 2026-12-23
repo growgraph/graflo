@@ -105,6 +105,13 @@ class Statement(ConfigBaseModel):
     )
     basis: Basis = Basis.EXTRACTED
     record: str | None = Field(default=None, description="The record it was read from.")
+    record_hash: str | None = Field(
+        default=None,
+        description="The record's ``content_hash`` when the statement was read.",
+    )
+    activity: str | None = Field(
+        default=None, description="The ``Activity`` that read it: a cast's id."
+    )
     thread: str | None = Field(
         default=None, description="The conversation the record belongs to."
     )

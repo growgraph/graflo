@@ -17,6 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ingestion block when it is absent.
 - `Assertion` gains `subject_type`, `subject_key`, `object_type` and `record_hash`; a relation's
   `value` is its target's key. The aggregate lift makes it a member of `SourceRecord`.
+- `Assertion -wasGeneratedBy-> Activity` names the cast that read a statement; `Activity` gains
+  `model` and `slice_digest`, and `Statement` gains `record_hash` and `activity`.
+- `aspect_members` reports `Activity` and the `wasGeneratedBy` edges.
+
+### Changed
+
+- An edge between a member and another root of the same writer belongs to the member's root; such a
+  container writer was refused.
+- The aggregate lift refuses a hash type that several edges join to its container writers' roots.
 
 ### Breaking
 

@@ -33,6 +33,9 @@ from graflo.architecture.evolution.aspects import (
     LiftSpec,
     plan_lift,
 )
+from graflo.architecture.evolution.aspects.provenance.vocabulary import (
+    source_record_vertex,
+)
 from graflo.architecture.evolution.autogenerate import diff_manifests
 from graflo.architecture.evolution.canonicalize import canonical_payload
 from graflo.architecture.evolution.ops import (
@@ -741,8 +744,21 @@ def test_a_container_writer_of_a_resource_root_takes_what_the_resources_leave() 
                 {**DERIVED_FROM, "relation": "QUOTED_IN"}
             ),
             LANDING,
-            "'Assertion' joins container root 'SourceRecord' by several edges",
+            "'Assertion' joins the container writers' roots by several edges",
             id="two-joins",
+        ),
+        pytest.param(
+            lambda config: config["schema"]["graph"]["edge_config"]["edges"].append(
+                {"source": "Assertion", "target": "Work", "relation": "ABOUT"}
+            ),
+            LiftSpec(
+                container_writers={
+                    "landing": {"defines": ["SourceRecord"]},
+                    "works": {"defines": ["Work"]},
+                }
+            ),
+            "'Assertion' joins the container writers' roots by several edges",
+            id="joins-to-two-writers-roots",
         ),
     ],
 )
@@ -753,6 +769,35 @@ def test_a_container_writer_the_lift_cannot_complete_is_refused(
     edit(config)
     with pytest.raises(LiftError, match=re.escape(message)):
         plan_lift(_manifest(config), spec, aspects=["aggregate"])
+
+
+@pytest.mark.parametrize(
+    "roots", [["SourceRecord", "Activity"], ["Activity", "SourceRecord"]]
+)
+def test_the_provenance_vocabulary_places_an_assertion_under_its_record(
+    roots: list[str],
+) -> None:
+    """Also joined to Activity, and to SourceRecord as a type it can be about."""
+    config = {"schema": _config()["schema"]}
+    config["schema"]["graph"]["vertex_config"]["vertices"].append(
+        source_record_vertex().to_dict()
+    )
+    spec = LiftSpec(
+        mentions_for=["Work", "SourceRecord"],
+        container_writers={"landing": {"defines": roots}},
+    )
+    manifest = _manifest(config)
+    ops = plan_lift(manifest, spec, aspects=["provenance", "aggregate"])
+    lifted = apply_evolution(manifest, ops)
+    lifted.finish_init()
+
+    member_of = lifted.require_schema().core_schema.vertex_config["Assertion"].member_of
+    assert member_of is not None and member_of.type == "SourceRecord"
+    assert member_of.via.edge_id == ("Assertion", "SourceRecord", "wasDerivedFrom")
+    (writer,) = lifted.require_ingestion_model().container_writers
+    stated = {e.edge_id for e in writer.aggregate.edges}
+    assert ("Assertion", "Activity", "wasGeneratedBy") in stated
+    assert plan_lift(lifted, spec, aspects=["provenance", "aggregate"]) == []
 
 
 def test_set_container_writers_edits_a_writer_and_inverts() -> None:
