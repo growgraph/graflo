@@ -33,6 +33,7 @@ from graflo.architecture.evolution.aspects import (
     LiftSpec,
     plan_lift,
 )
+from graflo.architecture.evolution.autogenerate import diff_manifests
 from graflo.architecture.evolution.canonicalize import canonical_payload
 from graflo.architecture.evolution.ops import (
     ReplaceResourcesOp,
@@ -774,6 +775,57 @@ def test_set_container_writers_edits_a_writer_and_inverts() -> None:
     assert not blockers
     restored = apply_evolution(edited, undo, bump_version=False)
     assert canonical_payload(restored) == canonical_payload(landed)
+
+
+def _schema_only() -> GraphManifest:
+    config = _landed_config()
+    return _manifest({"schema": config["schema"]})
+
+
+def test_a_manifest_without_resources_lifts_to_its_container_writer() -> None:
+    manifest = _schema_only()
+    ops = plan_lift(manifest, LANDING, aspects=["aggregate"])
+    lifted = apply_evolution(manifest, ops, bump_version=False)
+    model = lifted.require_ingestion_model()
+    assert [w.name for w in model.container_writers] == ["landing"]
+    assert plan_lift(lifted, LANDING, aspects=["aggregate"]) == []
+
+    undo, blockers = invert_ops(ops, manifest=manifest)
+    assert not blockers
+    restored = apply_evolution(lifted, undo, bump_version=False)
+    assert restored.ingestion_model is None
+    assert canonical_payload(restored) == canonical_payload(manifest)
+
+
+def test_set_container_writers_creates_and_drops_the_ingestion_block() -> None:
+    config = _landed_config()
+    vertices = config["schema"]["graph"]["vertex_config"]["vertices"]
+    config["schema"]["graph"]["vertex_config"]["vertices"] = [
+        v for v in vertices if v["name"] == "SourceRecord"
+    ]
+    config["schema"]["graph"]["edge_config"]["edges"] = []
+    manifest = _manifest({"schema": config["schema"], "maintained": True})
+    op = SetContainerWritersOp(
+        writers={
+            "landing": ResourceAggregate(
+                defines=[{"type": "SourceRecord", "properties": ["text"]}]
+            )
+        }
+    )
+    written = apply_evolution(manifest, [op], bump_version=False)
+    model = written.require_ingestion_model()
+    assert [w.name for w in model.container_writers] == ["landing"]
+
+    undo, blockers = invert_ops([op], manifest=manifest)
+    assert not blockers
+    restored = apply_evolution(written, undo, bump_version=False)
+    assert canonical_payload(restored) == canonical_payload(manifest)
+
+    for base, target in ((manifest, written), (written, manifest)):
+        ops, warnings = diff_manifests(base, target)
+        assert not warnings
+        reached = apply_evolution(base, ops, bump_version=False)
+        assert canonical_payload(reached) == canonical_payload(target)
 
 
 def test_set_container_writers_refuses_a_manifest_that_no_longer_loads() -> None:

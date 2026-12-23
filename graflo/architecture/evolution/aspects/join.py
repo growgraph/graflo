@@ -28,7 +28,12 @@ from typing import TypeVar
 from graflo.architecture.schema.core import CoreSchema
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.semantics import PropertySemantics, Semantics
-from graflo.architecture.schema.vertex import Property, SuperClass, Vertex
+from graflo.architecture.schema.vertex import (
+    SYNTHETIC_ID_FIELD,
+    Property,
+    SuperClass,
+    Vertex,
+)
 
 from ..ops import (
     AddEdgePropertiesOp,
@@ -57,15 +62,25 @@ _S = TypeVar("_S", Semantics, PropertySemantics)
 def _key(vertex: Vertex) -> tuple[object, ...]:
     """What *vertex* is keyed by, as declared.
 
-    A hash or blank identity is filled in when the schema is finished, so the
-    declaration, not the filled-in ``identity``, is what two types compare by.
+    A hash identity left out is stored in the synthetic ``id``, which finishing
+    the schema fills in, so both spellings compare alike.
     """
     mode = vertex.identity_mode
     if mode == "natural":
         return (mode, tuple(vertex.identity))
     if mode == "hash":
-        return (mode, tuple(vertex.hash_identity_properties), vertex.identity_funnel)
+        return (
+            mode,
+            frozenset(vertex.hash_identity_properties),
+            vertex.identity_funnel,
+            _stored_in(vertex),
+        )
     return (mode,)
+
+
+def _stored_in(vertex: Vertex) -> tuple[str, ...]:
+    """The property a hash identity's digest is stored in."""
+    return tuple(vertex.identity) or (SYNTHETIC_ID_FIELD,)
 
 
 def _describe_key(vertex: Vertex) -> str:
@@ -73,7 +88,10 @@ def _describe_key(vertex: Vertex) -> str:
     if mode == "natural":
         return str(list(vertex.identity))
     if mode == "hash":
-        return f"a hash of {list(vertex.hash_identity_properties)}"
+        return (
+            f"a hash of {list(vertex.hash_identity_properties)} in "
+            f"{_stored_in(vertex)[0]!r}"
+        )
     return f"a {mode} key"
 
 

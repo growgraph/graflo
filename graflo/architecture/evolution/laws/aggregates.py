@@ -21,6 +21,7 @@ from graflo.architecture.contract.ingestion.aggregate import (
     ContainerWriter,
     ResourceAggregate,
 )
+from graflo.architecture.contract.ingestion.model import IngestionModel
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.refusal import OpRefusal
 from graflo.architecture.schema.vertex import MemberOf
@@ -276,7 +277,10 @@ def _invert_set_maintained(op: SetMaintainedOp, manifest: GraphManifest) -> Mani
 
 
 def apply_set_maintained(manifest: GraphManifest, op: SetMaintainedOp) -> None:
-    """Set ``maintained`` and replace every aggregate block, member mark and type mark."""
+    """Set ``maintained`` and replace every aggregate block, member mark and type mark.
+
+    Container writers create the ingestion block if absent.
+    """
     present = set(_resource_names(manifest))
     if op.maintained:
         unknown = sorted(set(op.aggregates) - present)
@@ -301,15 +305,13 @@ def apply_set_maintained(manifest: GraphManifest, op: SetMaintainedOp) -> None:
             op.marks.edges,
         )
     manifest.maintained = op.maintained
-    if manifest.ingestion_model is not None:
-        manifest.ingestion_model.container_writers = [
-            w.model_copy(deep=True) for w in op.container_writers
-        ]
-        for resource in manifest.ingestion_model.resources:
-            block = op.aggregates.get(resource.name)
-            resource.aggregate = (
-                block.model_copy(deep=True) if block is not None else None
-            )
+    model = manifest.ingestion_model or IngestionModel()
+    model.container_writers = [w.model_copy(deep=True) for w in op.container_writers]
+    for resource in model.resources:
+        block = op.aggregates.get(resource.name)
+        resource.aggregate = block.model_copy(deep=True) if block is not None else None
+    # Assigned once filled: a block holding nothing normalizes to no block.
+    manifest.ingestion_model = model
     if manifest.graph_schema is not None:
         for vertex in manifest.graph_schema.core_schema.vertex_config.vertices:
             mark = op.member_of.get(vertex.name)
@@ -455,16 +457,11 @@ def apply_set_container_writers(
 ) -> None:
     """Add, replace or remove container writers of a maintained manifest.
 
-    A new writer goes after the others, a replaced one keeps its place.
+    A new writer goes after the others, a replaced one keeps its place. The
+    ingestion block is created if absent.
     """
     _refuse_unless_maintained(manifest, "set_container_writers")
-    model = manifest.ingestion_model
-    if model is None:
-        raise OpRefusal(
-            "set_container_writers: the manifest has no ingestion model",
-            check="not-applicable",
-            subjects=names(op.writers),
-        )
+    model = manifest.ingestion_model or IngestionModel()
     try:
         given = {
             name: ContainerWriter(name=name, aggregate=block.model_copy(deep=True))
@@ -482,6 +479,7 @@ def apply_set_container_writers(
         given.pop(w.name, w) for w in model.container_writers if w.name not in dropped
     ]
     model.container_writers = [*kept, *given.values()]
+    manifest.ingestion_model = model
     _refuse_unless_loads(manifest, "set_container_writers", op.writers)
 
 

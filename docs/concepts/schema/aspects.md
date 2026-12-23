@@ -128,7 +128,7 @@ Four types and their edges:
 | `SourceRecord` | `source_record_id` | `source_uri`, `media_type`, `content_hash`, `written_at`, `retrieved_at`, `lake_key`, `lake_pointer` | `prov:Entity` |
 | `Agent` | `agent_id` | `label`, `agent_kind` | `prov:Agent`, `sosa:Sensor` |
 | `Activity` | `activity_id` | `activity_kind`, `started_at` (`prov:startedAtTime`), `ended_at` (`prov:endedAtTime`) | `prov:Activity` |
-| `Assertion` | `assertion_id` | `predicate` (`rdf:predicate`), `value`, `polarity`, `modality`, `valid_from` (`time:hasBeginning`), `valid_to` (`time:hasEnd`), `granularity`, `quote`, `span_start`, `span_end`, `basis` | `rdf:Statement` |
+| `Assertion` | `assertion_id`, a hash | `subject_type`, `subject_key`, `predicate` (`rdf:predicate`), `value`, `object_type`, `polarity`, `modality`, `valid_from` (`time:hasBeginning`), `valid_to` (`time:hasEnd`), `granularity`, `quote`, `span_start`, `span_end`, `basis`, `record_hash` | `rdf:Statement` |
 
 | Edge | Properties | Grounded as |
 |---|---|---|
@@ -179,6 +179,15 @@ reads them, and `graflo.link.reconcile` keeps the stored relations to what they
 resolve to. The lift adds `Assertion` when `mentions_for` names any type, with
 `subject` and `object` edges to each: a type a record can name is one it can
 state something about.
+
+`assertion_id` is a hash of `subject_type`, `subject_key`, `predicate`, `value`,
+`object_type` and `span_start`. For a relation, `value` is the target's key and
+`object_type` its type; a property leaves `object_type` empty. These fields keep
+the ends as they were stated; the edges name the entities as they are stored
+now, and are what a read follows. An assertion with a record is keyed under that
+record, as a member of it is, so its id is the same on a
+[maintained manifest](../../guides/maintained_graph.md), where a container writer
+that defines `SourceRecord` replaces a record's assertions with the record.
 
 `mentions` says a record names an entity, for the types in the spec's
 `mentions_for`. It answers "which records name this?" in one hop for any type,

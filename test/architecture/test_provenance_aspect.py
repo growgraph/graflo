@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import re
 
 import pytest
 
@@ -10,6 +11,10 @@ from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import apply_evolution, invert_ops
 from graflo.architecture.evolution.aspects import LiftError, LiftSpec, plan_lift
 from graflo.architecture.evolution.aspects.provenance import plan_provenance
+from graflo.architecture.evolution.aspects.provenance.vocabulary import (
+    ASSERTION_KEYED_BY,
+    assertion_vertex,
+)
 
 PROV = "http://www.w3.org/ns/prov#"
 
@@ -153,9 +158,18 @@ def test_a_type_records_can_name_is_one_they_can_state_things_about() -> None:
     )
     core = apply_evolution(_manifest(), ops).require_schema().core_schema
     assertion = core.vertex_config["Assertion"]
+    # Keyed by what it states and where, digested into its id.
     assert assertion.identity == ["assertion_id"]
-    # One triple: the subject and object are edges, the predicate and a
-    # property's value are fields.
+    assert assertion.identity_mode == "hash"
+    assert set(assertion.hash_identity_properties) == {
+        "subject_type",
+        "subject_key",
+        "predicate",
+        "value",
+        "object_type",
+        "span_start",
+    }
+    assert "record_hash" in assertion.property_names
     assert {"predicate", "value", "quote", "polarity", "modality", "basis"} <= set(
         assertion.property_names
     )
@@ -171,6 +185,38 @@ def test_a_type_records_can_name_is_one_they_can_state_things_about() -> None:
     assert {("Assertion", "subject", "Ticket"), ("Assertion", "object", "Ticket")} <= (
         triples
     )
+
+
+@pytest.mark.parametrize(
+    ("key", "described"),
+    [
+        ({"identity": ["assertion_id"]}, "keyed by ['assertion_id']"),
+        ({"hash_identity_properties": list(ASSERTION_KEYED_BY)}, "in 'id', not"),
+    ],
+    ids=["natural", "digest-stored-elsewhere"],
+)
+def test_an_assertion_keyed_otherwise_is_a_conflict(
+    key: dict[str, list[str]], described: str
+) -> None:
+    config = _manifest().to_dict()
+    vertex = assertion_vertex().to_dict()
+    for field in ("identity", "hash_identity_properties"):
+        vertex.pop(field, None)
+    vertices = config["schema"]["core_schema"]["vertex_config"]["vertices"]
+    vertices.append({**vertex, **key})
+    manifest = GraphManifest.from_config(config)
+    manifest.finish_init()
+    with pytest.raises(LiftError, match=re.escape(described)):
+        plan_lift(manifest, LiftSpec(mentions_for=["Ticket"]), aspects=["provenance"])
+
+
+def test_a_second_lift_of_the_statements_is_empty() -> None:
+    spec = LiftSpec(mentions_for=["Ticket"])
+    lifted = apply_evolution(
+        _manifest(), plan_lift(_manifest(), spec, aspects=["provenance"])
+    )
+    lifted.finish_init()
+    assert plan_lift(lifted, spec, aspects=["provenance"]) == []
 
 
 def test_no_named_type_lifts_no_statements() -> None:

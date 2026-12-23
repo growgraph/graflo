@@ -21,6 +21,13 @@ statement says it holds, whether it reports something done, planned or
 uncertain, whether it denies it, and how it was obtained (``basis``). A fact's
 current value is resolved from its assertions; the assertions are never
 overwritten.
+
+An assertion is keyed by a hash of what it states and where: the entity's type
+and key, the predicate, the value (a relation's target key), the target's type
+and the start of the quote. A digest reads a vertex's own fields only, so
+``subject_type``, ``subject_key``, ``object_type`` and a relation's ``value``
+repeat as fields what the edges say, as it was stated. On a maintained manifest
+an assertion is a member of its record, keyed under it.
 """
 
 from __future__ import annotations
@@ -82,6 +89,10 @@ SUBJECT = "subject"
 OBJECT = "object"
 
 ASSERTION_ID = "assertion_id"
+SUBJECT_TYPE = "subject_type"
+SUBJECT_KEY = "subject_key"
+OBJECT_TYPE = "object_type"
+RECORD_HASH = "record_hash"
 PREDICATE = "predicate"
 VALUE = "value"
 POLARITY = "polarity"
@@ -93,6 +104,16 @@ QUOTE = "quote"
 SPAN_START = "span_start"
 SPAN_END = "span_end"
 BASIS = "basis"
+
+ASSERTION_KEYED_BY = (
+    SUBJECT_TYPE,
+    SUBJECT_KEY,
+    PREDICATE,
+    VALUE,
+    OBJECT_TYPE,
+    SPAN_START,
+)
+"""The fields an ``Assertion``'s ``assertion_id`` digests."""
 
 
 def source_record_vertex() -> Vertex:
@@ -191,14 +212,19 @@ def assertion_vertex() -> Vertex:
         semantics=Semantics(iri=RDF_STATEMENT, exact_match=[RDF_STATEMENT]),
         properties=[
             Property(name=ASSERTION_ID, type=string),
+            # The entity's type and key as stated; the `subject` edge names it.
+            Property(name=SUBJECT_TYPE, type=string),
+            Property(name=SUBJECT_KEY, type=string),
             Property(
                 name=PREDICATE,
                 type=string,
                 semantics=PropertySemantics(iri=RDF_PREDICATE),
             ),
             # A property's value as text, read back as the property's type; a
-            # relation's target is its `object` edge instead.
+            # relation's target key as stated, whose vertex the `object` edge names.
             Property(name=VALUE, type=string),
+            # A relation's target type; absent on a property.
+            Property(name=OBJECT_TYPE, type=string),
             # `stated` or `denied`.
             Property(name=POLARITY, type=string),
             # `actual`, `planned` or `hedged`.
@@ -221,8 +247,11 @@ def assertion_vertex() -> Vertex:
             # `extracted` (read from text by a model), `confirmed` (by a
             # person) or `recorded` (by a system of record).
             Property(name=BASIS, type=string),
+            # The `content_hash` of the record's version it was read from.
+            Property(name=RECORD_HASH, type=string),
         ],
         identity=[ASSERTION_ID],
+        hash_identity_properties=list(ASSERTION_KEYED_BY),
     )
 
 
@@ -328,6 +357,7 @@ __all__ = [
     "AGENT",
     "ASSERTION",
     "ASSERTION_ID",
+    "ASSERTION_KEYED_BY",
     "BASIS",
     "CONTENT_HASH",
     "DERIVED_FROM",
@@ -338,9 +368,11 @@ __all__ = [
     "MENTIONS",
     "MODALITY",
     "OBJECT",
+    "OBJECT_TYPE",
     "POLARITY",
     "PREDICATE",
     "QUOTE",
+    "RECORD_HASH",
     "RETRIEVED_AT",
     "ROLE",
     "SOURCE_RECORD",
@@ -350,6 +382,8 @@ __all__ = [
     "SPAN_START",
     "STARTED_AT",
     "SUBJECT",
+    "SUBJECT_KEY",
+    "SUBJECT_TYPE",
     "VALID_FROM",
     "VALID_TO",
     "VALUE",

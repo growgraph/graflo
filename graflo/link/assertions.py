@@ -8,13 +8,16 @@ One ``Assertion`` is one :class:`~graflo.link.statements.Statement`, one triple
 - for a property, ``value``: the stated value as text, read back as the
   property's declared type; for a relation, ``Assertion -object-> <Type>``: the
   target;
+- ``subject_type``, ``subject_key``, ``object_type`` and, for a relation,
+  ``value``: the ends as they were stated, which the assertion is keyed by;
 - ``polarity``, ``modality``, ``valid_from`` / ``valid_to``, ``granularity``,
   ``quote``, ``span_start`` / ``span_end`` and ``basis``, as on the statement;
 - ``Assertion -wasDerivedFrom-> SourceRecord``: the record it was read from, whose
   ``written_at`` is when it was said.
 
-Whether a statement states a property or a relation follows from whether it has
-an ``object`` edge; the entity's type, from its ``subject`` edge.
+``object_type`` says whether a statement states a relation. The ends are read
+from the edges, which name the entities as they are stored now; a statement
+with an end that cannot be read is left out.
 :func:`statement_container` writes statements in this shape and
 :func:`read_statements` reads them back, about one entity or all of them;
 :func:`graph_time` is the newest time a record was written.
@@ -43,7 +46,7 @@ from graflo.architecture.schema.physical_keys import PhysicalKeys
 from graflo.architecture.schema.vertex import PropertyType
 from graflo.db.conn import Connection
 from graflo.filter.onto import FilterExpression
-from graflo.link.statements import Basis, Statement, entity_key
+from graflo.link.statements import Basis, Statement, entity_key, keyed_fields
 from graflo.onto import AggregationType
 
 ENDS = (vocab.SUBJECT, vocab.OBJECT)
@@ -91,11 +94,6 @@ def _key_doc(text: str) -> dict[str, Any]:
     return json.loads(text)
 
 
-def _text(value: Any) -> str:
-    """A stated value as the text ``value`` stores: strings as they are, else JSON."""
-    return value if isinstance(value, str) else json.dumps(value, default=str)
-
-
 def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value is not None else None
 
@@ -104,15 +102,13 @@ def assertion_doc(statement: Statement) -> dict[str, Any]:
     """The ``Assertion`` document for one statement, without its edges."""
     doc: dict[str, Any] = {
         vocab.ASSERTION_ID: statement.id,
-        vocab.PREDICATE: statement.slot,
-        vocab.VALUE: None if statement.kind == "relation" else _text(statement.value),
+        **keyed_fields(statement),
         vocab.POLARITY: statement.polarity,
         vocab.MODALITY: statement.modality,
         vocab.VALID_FROM: _iso(statement.valid_from),
         vocab.VALID_TO: _iso(statement.valid_to),
         vocab.GRANULARITY: statement.granularity,
         vocab.QUOTE: statement.quote,
-        vocab.SPAN_START: statement.span_start,
         vocab.SPAN_END: statement.span_end,
         vocab.BASIS: Basis(statement.basis).name.lower(),
     }
@@ -230,16 +226,21 @@ class _Decoder:
             return text
 
     def evidence(self) -> Evidence:
-        """Every assertion read with its subject, as statements."""
+        """Every assertion read with each end it states, as statements."""
         found = Evidence(truncated=self.truncated)
         for aid, doc in sorted(self.assertions.items()):
             ends = self.ends.get(aid, {})
-            if vocab.SUBJECT not in ends or not doc.get(vocab.PREDICATE):
+            relation = bool(doc.get(vocab.OBJECT_TYPE))
+            if (
+                vocab.SUBJECT not in ends
+                or relation != (vocab.OBJECT in ends)
+                or not doc.get(vocab.PREDICATE)
+            ):
                 continue
             s_type, s_doc = ends[vocab.SUBJECT]
             s_key = entity_key(s_doc, _identity(self._schema, s_type))
             slot = str(doc[vocab.PREDICATE])
-            if vocab.OBJECT in ends:
+            if relation:
                 o_type, o_doc = ends[vocab.OBJECT]
                 value: Any = entity_key(o_doc, _identity(self._schema, o_type))
                 kind, target = "relation", o_type

@@ -56,7 +56,7 @@ ASPECTS: dict[str, Aspect] = {
             "where a fact came from and who produced it (PROV-O)."
         ),
         needs_spec=False,
-        version=1,
+        version=2,
     ),
     STATE: Aspect(
         name=STATE,

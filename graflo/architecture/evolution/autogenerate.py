@@ -1838,7 +1838,7 @@ def _warn_unexpressed(
         base.ingestion_model is not None
         and target.ingestion_model is None
         and any(
-            key != "resources"
+            key not in ("resources", "container_writers")
             for key in base.ingestion_model.to_minimal_canonical_dict()
         )
     ):

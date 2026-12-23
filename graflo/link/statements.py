@@ -38,20 +38,23 @@ single-valued, exclusive or stateful is read from a schema by
 
 from __future__ import annotations
 
-import hashlib
 import json
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, timedelta
 from enum import IntEnum
+from functools import cache
 from itertools import pairwise
 from typing import Any, Literal
 
 from pydantic import Field, model_validator
 
 from graflo.architecture.base import ConfigBaseModel
+from graflo.architecture.evolution.aspects.provenance import vocabulary as vocab
 from graflo.architecture.schema.document import Schema
-from graflo.architecture.schema.vertex import PropertyType
+from graflo.architecture.schema.identity_digest import DigestPlan
+from graflo.architecture.schema.identity_member import root_ref
+from graflo.architecture.schema.vertex import PropertyType, Vertex
 
 Polarity = Literal["stated", "denied"]
 Modality = Literal["actual", "planned", "hedged"]
@@ -78,8 +81,9 @@ def entity_key(doc: Mapping[str, Any], fields: Iterable[str]) -> str:
 class Statement(ConfigBaseModel):
     """One source's statement about one slot.
 
-    ``id`` left empty is minted from the record, the quote's start, the entity,
-    the slot and the value, so re-reading the same record gives the same ids.
+    ``id`` left empty is the key of the ``Assertion`` that stores the statement:
+    the digest of :func:`keyed_fields`, under its record when it names one (a
+    member's key), so re-reading the same record gives the same ids.
     """
 
     id: str = Field(default="", description="Stable id: the stored assertion's key.")
@@ -115,25 +119,44 @@ class Statement(ConfigBaseModel):
             if value is not None and value.tzinfo is None:
                 object.__setattr__(self, name, value.replace(tzinfo=UTC))
         if not self.id:
-            object.__setattr__(self, "id", _mint(self))
+            object.__setattr__(self, "id", _assertion_id(self))
         return self
 
 
-def _mint(statement: Statement) -> str:
-    material = json.dumps(
-        [
-            statement.record,
-            statement.span_start,
-            statement.vertex_type,
-            statement.key,
-            statement.slot,
-            statement.kind,
-            statement.target_type,
-            statement.value,
-        ],
-        default=str,
+def _text(value: Any) -> str:
+    """A stated value as the text an ``Assertion`` stores: a string as it is, else JSON."""
+    return value if isinstance(value, str) else json.dumps(value, default=str)
+
+
+def keyed_fields(statement: Statement) -> dict[str, Any]:
+    """The ``Assertion`` fields *statement* is keyed by: what it states, and where."""
+    relation = statement.kind == "relation"
+    return {
+        vocab.SUBJECT_TYPE: statement.vertex_type,
+        vocab.SUBJECT_KEY: statement.key,
+        vocab.PREDICATE: statement.slot,
+        vocab.VALUE: _text(statement.value),
+        vocab.OBJECT_TYPE: statement.target_type if relation else None,
+        vocab.SPAN_START: statement.span_start,
+    }
+
+
+@cache
+def _keying() -> tuple[DigestPlan, Vertex]:
+    """The digest plan of ``Assertion`` and its root type, as the vocabulary has them."""
+    return DigestPlan(vocab.assertion_vertex()), vocab.source_record_vertex()
+
+
+def _assertion_id(statement: Statement) -> str:
+    plan, record = _keying()
+    root = (
+        None
+        if statement.record is None
+        else root_ref(record, {vocab.SOURCE_RECORD_ID: statement.record})
     )
-    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+    found = plan.identity(keyed_fields(statement), root=root)
+    assert found is not None  # a statement always names its entity's type
+    return found
 
 
 class SlotRule(ConfigBaseModel):
@@ -503,6 +526,7 @@ __all__ = [
     "Statement",
     "Withdrawal",
     "entity_key",
+    "keyed_fields",
     "resolve",
     "slot_rules",
 ]

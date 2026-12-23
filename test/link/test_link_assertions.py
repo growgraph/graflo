@@ -12,15 +12,22 @@ from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import apply_evolution
 from graflo.architecture.evolution.aspects import LiftSpec, plan_lift
 from graflo.architecture.graph_types.container import GraphContainer
+from graflo.architecture.pipeline.runtime.parts import PartError
 from graflo.architecture.schema.document import Schema
+from graflo.architecture.schema.identity_digest import compute_vertex_identity
 from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.db.graph_tables.connection import GraphTablesConnection
 from graflo.db.manager import ConnectionManager, write_run
 from graflo.filter.onto import ComparisonOperator, FilterExpression
-from graflo.hq.container_write import define_schema, write_container
+from graflo.hq.container_write import (
+    define_schema,
+    write_container,
+    write_container_parts,
+)
 from graflo.hq.tables.store import TablesStore
 from graflo.link import reconcile as reconcile_module
 from graflo.link.assertions import (
+    assertion_doc,
     graph_time,
     read_statements,
     stated_types,
@@ -166,11 +173,42 @@ def _write(conf: GraphTablesConfig, schema: Schema, runs: list[str]) -> None:
     asyncio.run(write_container(schema, statement_container(schema, STATEMENTS), conf))
 
 
-def test_an_id_is_minted_from_the_record_the_span_and_the_triple() -> None:
+def test_an_id_digests_the_record_the_span_and_the_triple() -> None:
     one = _runs("R-3.0", "m2")
     assert one.id == _runs("R-3.0", "m2").id
     assert one.id != _runs("R-3.0", "m3").id
     assert one.id != _runs("R-3.1", "m2").id
+
+
+def test_one_sentence_about_two_entities_makes_two_statements() -> None:
+    one, other = (
+        Statement(
+            vertex_type="Unit",
+            key=entity_key({"serial": serial}, ["serial"]),
+            slot="status",
+            value="down",
+            record="m1",
+            span_start=0,
+        )
+        for serial in ("U-1", "U-2")
+    )
+    assert one.id != other.id
+
+
+@pytest.mark.parametrize("statement", STATEMENTS)
+def test_an_id_is_the_member_key_of_the_stored_row(statement: Statement) -> None:
+    """The row alone gives the id, by the rule a cast keys a member with."""
+    vertex = _schema().core_schema.vertex_config["Assertion"]
+    row = assertion_doc(statement)
+    stated = row.pop("assertion_id")
+    root = {"type": "SourceRecord", "key": [statement.record]}
+    assert compute_vertex_identity(row, vertex, root=root) == stated == statement.id
+
+
+def test_a_statement_without_a_record_is_keyed_without_a_root() -> None:
+    vertex = _schema().core_schema.vertex_config["Assertion"]
+    loose = Statement(vertex_type="Unit", key=UNIT, slot="status", value="down")
+    assert compute_vertex_identity(assertion_doc(loose), vertex) == loose.id
 
 
 def test_one_assertion_is_one_triple() -> None:
@@ -180,7 +218,11 @@ def test_one_assertion_is_one_triple() -> None:
     docs = {d["assertion_id"]: d for d in built.vertices["Assertion"]}
     relation = docs[STATEMENTS[0].id]
     assert relation["predicate"] == "runs"
-    assert "value" not in relation
+    assert (relation["subject_type"], relation["subject_key"]) == ("Unit", UNIT)
+    assert (relation["object_type"], relation["value"]) == (
+        "Release",
+        _release("R-3.1"),
+    )
     assert relation["basis"] == "extracted"
     prop = docs[STATEMENTS[4].id]
     assert (prop["predicate"], prop["value"], prop["modality"]) == (
@@ -188,6 +230,7 @@ def test_one_assertion_is_one_triple() -> None:
         "2026-10-19",
         "planned",
     )
+    assert "object_type" not in prop
     assert docs[STATEMENTS[5].id]["value"] == "42"
     assert len(built.edges["Assertion", "Unit", "subject"]) == 4
     assert len(built.edges["Assertion", "Release", "object"]) == 4
@@ -425,6 +468,100 @@ def test_a_written_value_is_visible_where_its_statements_are(
     assert [(row[1]["rid"], row[2].get("access_zones")) for row in rows] == [
         ("R-3.0", [2])
     ]
+
+
+def test_a_relation_whose_target_a_guard_hides_is_left_out(tmp_path) -> None:
+    conf = GraphTablesConfig(root=tmp_path)
+    manifest = GraphManifest(graph_schema=_schema())
+    manifest.finish_init()
+    names = ("Unit", "Release", "SourceRecord", "Assertion")
+    schema = apply_evolution(
+        manifest,
+        plan_lift(
+            manifest,
+            LiftSpec(
+                access_for=dict.fromkeys(names, "replace"),
+                access_edges=dict.fromkeys(
+                    ("subject", "object", "wasDerivedFrom"), "replace"
+                ),
+            ),
+            aspects=["access"],
+        ),
+    ).require_schema()
+    hidden = GraphContainer(vertices={"Release": [{"rid": "R-3.1"}]})
+    shown = GraphContainer(
+        vertices={"Unit": [{"serial": "U-1"}], "SourceRecord": RECORDS}
+    )
+    stated = statement_container(schema, STATEMENTS[:1])
+    for zone, graph in ((9, hidden), (1, shown), (1, stated)):
+        asyncio.run(
+            write_container(schema, graph, conf, stamp={"access_zones": [zone]})
+        )
+
+    def seen(*zones: int) -> list[str]:
+        guard = FilterExpression(
+            kind="leaf",
+            property="access_zones",
+            cmp_operator=ComparisonOperator.ANY_IN,
+            value=list(zones),
+        )
+        with ConnectionManager(connection_config=conf) as conn:
+            whole = read_statements(conn, schema, guard=guard)
+            about = read_statements(
+                conn, schema, about=("Unit", {"serial": "U-1"}), guard=guard
+            )
+        assert [s.id for s in whole.statements] == [s.id for s in about.statements]
+        return [s.id for s in whole.statements]
+
+    assert seen(1, 9) == [STATEMENTS[0].id]
+    assert seen(1) == []
+
+
+def test_a_landing_replaces_a_records_statements(tmp_path) -> None:
+    """The lift makes an assertion a member of its record; a landing re-lands records."""
+    conf = GraphTablesConfig(root=tmp_path)
+    plain = GraphManifest(graph_schema=_schema())
+    plain.finish_init()
+    spec = LiftSpec.model_validate(
+        {"container_writers": {"landing": {"defines": ["SourceRecord"]}}}
+    )
+    manifest = apply_evolution(plain, plan_lift(plain, spec, aspects=["aggregate"]))
+    manifest.finish_init()
+    schema = manifest.require_schema()
+    member_of = schema.core_schema.vertex_config["Assertion"].member_of
+    assert member_of is not None and member_of.type == "SourceRecord"
+
+    def land(statements: list[Statement], *records: str) -> None:
+        graph = statement_container(schema, statements)
+        graph.vertices["SourceRecord"] = [
+            r for r in RECORDS if r["source_record_id"] in records
+        ]
+        asyncio.run(write_container_parts(manifest, graph, conf, writer="landing"))
+
+    def stored() -> set[str]:
+        with ConnectionManager(connection_config=conf) as conn:
+            return {s.id for s in read_statements(conn, schema).statements}
+
+    land(STATEMENTS, "m1", "m2", "m3", "doc")
+    assert stored() == {s.id for s in STATEMENTS}
+    # m2 states one thing less; the other records keep theirs.
+    land([STATEMENTS[2]], "m2")
+    assert stored() == {s.id for s in STATEMENTS} - {STATEMENTS[1].id}
+
+
+def test_a_statement_of_no_record_cannot_be_landed(tmp_path) -> None:
+    conf = GraphTablesConfig(root=tmp_path)
+    plain = GraphManifest(graph_schema=_schema())
+    plain.finish_init()
+    spec = LiftSpec.model_validate(
+        {"container_writers": {"landing": {"defines": ["SourceRecord"]}}}
+    )
+    manifest = apply_evolution(plain, plan_lift(plain, spec, aspects=["aggregate"]))
+    manifest.finish_init()
+    loose = Statement(vertex_type="Unit", key=UNIT, slot="serial", value="U-1")
+    graph = statement_container(manifest.require_schema(), [loose])
+    with pytest.raises(PartError, match="reached from no 'SourceRecord'"):
+        asyncio.run(write_container_parts(manifest, graph, conf, writer="landing"))
 
 
 def test_an_exclusive_value_the_stored_graph_refuses_is_reported(tmp_path) -> None:

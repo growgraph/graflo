@@ -28,7 +28,11 @@ from graflo.architecture.schema.identity_blank import (
 )
 from graflo.architecture.schema.identity_digest import DigestPlans
 from graflo.architecture.schema.record_root import RecordRootError, record_root
-from graflo.architecture.schema.vertex import SYNTHETIC_ID_FIELD, VertexConfig
+from graflo.architecture.schema.vertex import (
+    SYNTHETIC_ID_FIELD,
+    Vertex,
+    VertexConfig,
+)
 
 AccVertex = Mapping[str, Mapping[LocationIndex, list[VertexRep]]]
 
@@ -83,10 +87,15 @@ def member_root(
             f"the record casts {member!r}, a member of {root!r}, and defines no "
             f"{root!r}; a member is keyed by its record's root"
         )
-    doc = found[0]
+    return root_ref(vertex, found[0])
+
+
+def root_ref(root: Vertex, doc: Mapping[str, Any]) -> dict[str, Any]:
+    """``{"type", "key"}`` of the *root* vertex *doc*, as a member's key digests it."""
+    props = {p.name: p for p in root.properties}
     return {
-        "type": root,
-        "key": [identity_value_text(doc.get(f), props.get(f)) for f in vertex.identity],
+        "type": root.name,
+        "key": [identity_value_text(doc.get(f), props.get(f)) for f in root.identity],
     }
 
 
