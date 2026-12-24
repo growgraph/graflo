@@ -491,4 +491,4 @@ The store has no index and no query language. Reads run in DuckDB: a vertex
 is looked up by its identity, an edge by an endpoint's, and a filter runs in
 SQL unless one of its values does not fit its field's type, when it is matched
 row by row. A read during a run sees the run's writes, at a cost that grows
-with what the run wrote rather than with the store.
+with what the run wrote to the table read rather than with the store.

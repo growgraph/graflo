@@ -384,6 +384,7 @@ class TypeInference:
         self._edges = schema.core_schema.edge_config
         self.vertices: dict[str, dict[str, ColumnInference]] = {}
         self.edges: dict[EdgeId, dict[str, ColumnInference]] = {}
+        self._pinned: tuple[Schema, Pins, Schema] | None = None
 
     def untyped_vertex(self, name: str) -> list[str]:
         """The untyped fields of vertex type *name*."""
@@ -446,6 +447,9 @@ class TypeInference:
     def pinned(self, schema: Schema) -> tuple[Pins, Schema]:
         """The types inferred, and *schema* with them pinned.
 
+        While neither changes, the schema returned is the same object: do not
+        change it.
+
         Raises:
             ColumnTypeConflict: A field's values agree on no type, naming it.
         """
@@ -461,8 +465,13 @@ class TypeInference:
                 if (types := _results(acc))
             ],
         )
+        if self._pinned is not None:
+            of, held, pinned = self._pinned
+            if of is schema and held == pins:
+                return pins, pinned
         pinned = pin_types(schema, pins.vertices, pins.edge_map())
         pinned.finish_init()
+        self._pinned = (schema, pins, pinned)
         return pins, pinned
 
 

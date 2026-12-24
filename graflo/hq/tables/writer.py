@@ -25,13 +25,13 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 import shutil
 import tempfile
 import threading
 from collections.abc import Collection, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
+from functools import cache, partial
 from pathlib import Path
 from typing import Any, Literal, Protocol, Self
 from uuid import uuid4
@@ -40,7 +40,11 @@ from graflo.architecture.graph_types import EdgeId, GraphContainer
 from graflo.architecture.schema.core import CoreSchema
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.tables.aggregates import Part, Support
-from graflo.architecture.tables.contract import NEUTRAL_FLAVOR
+from graflo.architecture.tables.contract import (
+    NEUTRAL_FLAVOR,
+    TablesContract,
+    tables_contract,
+)
 from graflo.architecture.tables.manifest import RunScope, SnapshotManifest
 from graflo.architecture.tables.version import OtherTablesError, VersionSchema
 from graflo.connections.bulk import BulkConfig
@@ -49,7 +53,16 @@ from graflo.hq.bulk.encode import RowBuffer
 from graflo.hq.bulk.fold import FoldCounts, fold
 from graflo.hq.bulk.ledger import Phase
 from graflo.hq.bulk.run import fold_staged, open_staging
-from graflo.hq.bulk.stage import REJECTS, STAGE, TYPE_FILE, Stager
+from graflo.hq.bulk.stage import (
+    DELETES_SUFFIX,
+    REJECTS,
+    STAGE,
+    TYPE_FILE,
+    RunType,
+    Stager,
+    slot_for,
+    staged_runs,
+)
 from graflo.hq.tables.aggregates import (
     AGGREGATES_STAGE,
     SUPPORTS,
@@ -73,8 +86,10 @@ from graflo.hq.tables.store import TablesStore
 from graflo.hq.tables.view import (
     VIEW_DIR,
     Delta,
+    RunView,
     VersionView,
     dangling_edges,
+    link_file,
     merge_layers,
     stage_base,
     take_back_dropped_edges,
@@ -91,8 +106,6 @@ RUNS_DIR = "runs"
 BATCHES_FILE = "batches.json"
 #: The file of one batch the writer staged by call: ``seq = (0, 0, batch, 0)``.
 _CALL_BATCH_RE = re.compile(r"^r00000-s0000000-b(\d{10})-p\d{5}(?:\.del)?\.jsonl\.zst$")
-#: The files of call batch ``n``, by slot.
-_CALL_BATCH_GLOB = "r00000-s0000000-b{:010d}-p*.jsonl.zst"
 
 RunKind = Literal["bulk", "export", "upsert"]
 
@@ -239,7 +252,10 @@ class VersionWriter:
             self.staging_dir,
             version=True,
         )
-        self._layered = True
+        self._contract: TablesContract | None = None
+        # Files a source staged in an earlier process are of its own naming.
+        self._layered = not self.resumed or self._recorded
+        self._refold = False
 
     def _run_schema(self) -> Schema:
         """The source schema with the column types of the version it stages on pinned."""
@@ -320,10 +336,7 @@ class VersionWriter:
                     self._next_batch = first
                     self.aggregates.forget()
                     self.supports.forget()
-                    if (
-                        self._viewed_through is not None
-                        and first < self._viewed_through
-                    ):
+                    if any(folded > first for folded in self._folded_to.values()):
                         self._reset_view()  # the layers hold batches just dropped
                     self._view = None
                 raise
@@ -541,110 +554,210 @@ class VersionWriter:
     # -- reads ------------------------------------------------------------------
 
     def view(self) -> VersionView:
-        """The parent version with the run's writes over it.
+        """The parent version with the writes the run made so far over it.
 
-        The batches staged since the previous view are folded over it, at the
-        keys they touch (:func:`~graflo.hq.tables.view.touched_keys`), into a
-        new layer (:func:`~graflo.hq.tables.view.stage_base`), so a read after
-        a write costs what was staged since the last read. The first view
-        folds every staged batch with the parent rows they touch; the commit
-        still folds whole tables.
+        Nothing is folded until a table is read. A read then folds the batches
+        staged to that table since it was last read, at the keys they touch
+        (:func:`~graflo.hq.tables.view.touched_keys`), over what the view held
+        there (:func:`~graflo.hq.tables.view.stage_base`), as a new layer; the
+        commit still folds whole tables. The view stays as it is when the run
+        writes on; one taken later is read instead of it.
 
-        Raises:
-            ValueError: A staged row does not fit the tables, as the commit
-                would refuse it.
+        Reading a table raises ``ValueError`` when a row staged to it does not
+        fit, as the commit does.
         """
         with self._lock:
             self._check_open()
             if self._view is None:
-                self._view = self._fold_view()
+                self.view_fold_rows = 0
+                self._drop_retired()
+                if not self._layered:
+                    self._view = self._full_view()
+                    return self._view
+                if self._buffer is not None:
+                    self._buffer.flush()
+                through = self._next_batch
+                self._view = RunView(
+                    self._base_view(),
+                    partial(self._folded_view, through=through),
+                    partial(self._staged_edges, through),
+                )
             return self._view
 
     def _reset_view(self) -> None:
-        """Forget the view's layers: the next view folds every staged batch."""
+        """Forget the view's layers: the next reads fold every batch of their tables."""
         self._view = None
+        self._folded: VersionView | None = None
         self._layers: list[Delta] = []
         self._inference: TypeInference | None = None
-        self._typed: Schema | None = None
-        self._viewed_through: int | None = None
         self._layer_seq = 0
+        # Per slot, the first batch no layer holds.
+        self._folded_to: dict[str, int] = {}
+        # Merged layers' directories, a read may still be open on them.
+        self._retired: list[Path] = []
         # Folded edges the view leaves out for a missing endpoint, by edge and key.
         self._dangling: dict[EdgeId, dict[str, dict[str, Any]]] = {}
-        #: Rows the last view folded: the batches staged since the view before it, and their base.
+        #: Rows the reads of the latest view folded: batches staged, and their base.
         self.view_fold_rows = 0
 
-    def _fold_view(self) -> VersionView:
-        with self._unbuffered():
-            try:
-                if self._viewed_through is None:
-                    return self._full_view()
-                return self._layer_view()
-            except BaseException:
-                self._reset_view()
-                raise
+    def _base_view(self) -> VersionView:
+        """The parent version, typed by the run's schema."""
+        if self._folded is None:
+            self._folded = VersionView(self.store, self.plan.parent, self.schema)
+        return self._folded.over(self.schema, self._schema_contract, ())
+
+    @property
+    def _schema_contract(self) -> TablesContract:
+        if self._contract is None:
+            self._contract = tables_contract(self.schema.model_copy(deep=True))
+        return self._contract
 
     def _full_view(self) -> VersionView:
-        """Fold every staged batch with the parent rows they touch, as the view's one layer."""
-        shutil.rmtree(self.staging_dir / VIEW_DIR, ignore_errors=True)
-        self._layer_seq = 0
-        touched, deleted = touched_keys(self.staging_dir)
-        stage_parent(self.stager, self.store, self.plan, self.staging_dir, touched)
-        counts = fold(self.staging_dir, self.database)
-        inference = TypeInference(self.schema)
-        inference.add_folded(self.staging_dir, counts)
-        _, typed = inference.pinned(self.schema)
-        layer = write_delta(
-            self.store,
-            typed,
-            self.staging_dir,
-            counts,
-            deleted,
-            into=self._layer_dir(),
-            inference=inference,
-        )
-        self._layers = [layer]
-        self._inference = inference
-        self._typed = typed
-        self._dangling = dangling_edges(self.staging_dir, counts)
-        # A layer finds its base by the keys its rows were staged under.
-        layered = self._layered and not inference.keys_hold_timestamps()
-        self._viewed_through = self._next_batch if layered else None
-        self.view_fold_rows = sum(run.staged for run in counts.runs)
-        return VersionView(self.store, self.plan.parent, typed, self._layers)
+        """Fold every staged file with the parent rows they touch, as the view's one layer."""
+        with self._unbuffered():
+            shutil.rmtree(self.staging_dir / VIEW_DIR, ignore_errors=True)
+            touched, deleted = touched_keys(self.staging_dir)
+            stage_parent(self.stager, self.store, self.plan, self.staging_dir, touched)
+            counts = fold(self.staging_dir, self.database)
+            inference = TypeInference(self.schema)
+            inference.add_folded(self.staging_dir, counts)
+            _, typed = inference.pinned(self.schema)
+            layer = write_delta(
+                self.store,
+                typed,
+                self.staging_dir,
+                counts,
+                deleted,
+                inference=inference,
+            )
+            self.view_fold_rows = sum(run.staged for run in counts.runs)
+            return VersionView(self.store, self.plan.parent, typed, [layer])
 
-    def _layer_view(self) -> VersionView:
-        """Fold the batches staged since the last view over it, as a new layer."""
-        assert self._inference is not None and self._typed is not None
-        previous = VersionView(self.store, self.plan.parent, self._typed, self._layers)
-        new = self._batches_since(self._viewed_through or 0)
-        self._viewed_through = self._next_batch
-        if not new:
-            self.view_fold_rows = 0
-            return previous
-        stage_dir = self.staging_dir / VIEW_DIR / "stage"
+    # -- folding what a read asks for -------------------------------------------
+
+    def _folded_view(self, table: str | EdgeId, *, through: int) -> VersionView:
+        """The view that holds *table* (a vertex type or an edge) up to batch *through*."""
+        with self._lock:
+            self._check_open()
+            base = self._base_view()
+            batches = self._unfolded(table, through)
+            if batches:
+                try:
+                    self._fold_batches(base, batches, through)
+                except BaseException:
+                    self._reset_view()
+                    raise
+            assert self._folded is not None
+            return self._folded
+
+    def _unfolded(self, table: str | EdgeId, through: int) -> dict[str, list[Path]]:
+        """By slot, the batches before *through* a read of *table* must fold.
+
+        An edge's rows depend on its endpoint types. A vertex delete takes the
+        edges staged before it and leaves those staged after it, so the edges
+        of a type with deletes are folded in the same layer.
+        """
+        found: dict[str, list[Path]] = {}
+        queue: list[str | EdgeId] = [table]
+        if isinstance(table, tuple):
+            queue += table[:2]
+        while queue:
+            name = queue.pop()
+            slot = _slot(name)
+            if slot in found or not (files := self._batches(slot, through)):
+                continue
+            found[slot] = files
+            if isinstance(name, tuple):
+                queue += name[:2]
+            elif any(path.name.endswith(DELETES_SUFFIX) for path in files):
+                queue += [e for e in self._staged_edges(through) if name in e[:2]]
+        if found and self._refold:
+            found = self._from_the_first(found, through)
+        return found
+
+    def _from_the_first(
+        self, batches: dict[str, list[Path]], through: int
+    ) -> dict[str, list[Path]]:
+        """Every batch before *through* of the slots of *batches* and of the layers, which are dropped."""
+        slots = batches.keys() | self._folded_to.keys()
+        self._drop_layers()
+        return {
+            slot: files for slot in slots if (files := self._batches(slot, through))
+        }
+
+    def _batches(self, slot: str, through: int) -> list[Path]:
+        """The files of *slot* staged by call before batch *through* that no layer holds."""
+        first = self._folded_to.get(slot, 0)
+        if first > through:
+            raise RuntimeError(
+                f"this view of graph-tables run {self.id} is older than one read "
+                "since; read the later one"
+            )
+        return [
+            path
+            for path, batch in _call_batches(self.staging_dir / STAGE / slot)
+            if first <= batch < through
+        ]
+
+    def _staged_edges(self, through: int) -> set[EdgeId]:
+        """The edges written to before batch *through*."""
+        found: set[EdgeId] = set()
+        for slot, run in staged_runs(self.staging_dir):
+            if run.edge_id is not None and any(
+                batch < through
+                for _, batch in _call_batches(self.staging_dir / STAGE / slot)
+            ):
+                found.add(run.edge_id)
+        return found
+
+    def _fold_batches(
+        self, base: VersionView, batches: dict[str, list[Path]], through: int
+    ) -> None:
+        """Fold *batches*, by slot, over the layers, as a new layer."""
+        inference = self._inference = self._inference or TypeInference(self.schema)
+        previous = base
+        if self._layers:
+            assert self._folded is not None
+            previous = self._folded
+        stage_dir = self.staging_dir / VIEW_DIR / STAGE
         shutil.rmtree(stage_dir, ignore_errors=True)
-        for path in new:
-            slot_dir = stage_dir / STAGE / path.parent.name
-            if not slot_dir.is_dir():
-                slot_dir.mkdir(parents=True)
-                shutil.copyfile(path.parent / TYPE_FILE, slot_dir / TYPE_FILE)
-            _link(path, slot_dir / path.name)
+        for slot, files in batches.items():
+            slot_dir = stage_dir / STAGE / slot
+            slot_dir.mkdir(parents=True)
+            shutil.copyfile(
+                self.staging_dir / STAGE / slot / TYPE_FILE, slot_dir / TYPE_FILE
+            )
+            for path in files:
+                link_file(path, slot_dir / path.name)
+        written = {run.name for _, run in staged_runs(stage_dir)}
         touched, deleted = touched_keys(stage_dir)
         stager = Stager(self.schema, self.stager.ctx, stage_dir, version=True)
-        inference = self._inference
         take_back_dropped_edges(previous, touched, deleted, inference)
         dangling = take_dangling(self._dangling, touched, deleted)
+        # An endpoint type nothing was written to is asked only for its keys.
+        present = {
+            name: previous.present(name, touched.vertices.pop(name))
+            for name in sorted(touched.vertices.keys() - written)
+        }
         stage_base(stager, previous, touched, inference, dangling)
-        counts = fold(stage_dir, self.database)
+        counts = fold(stage_dir, self.database, present=present)
         for edge_id, rows in dangling_edges(stage_dir, counts).items():
             self._dangling.setdefault(edge_id, {}).update(rows)
         inference.add_folded(stage_dir, counts)
+        if inference.keys_hold_timestamps() and not self._refold:
+            # Keys staged and stored may differ: a layer cannot find its base by
+            # them, so every fold starts over from the first batch.
+            self._refold = True
+            if self._layers:
+                batches = self._from_the_first(batches, through)
+                self._fold_batches(base, batches, through)
+                return
         _, typed = inference.pinned(self.schema)
-        if inference.keys_hold_timestamps():
-            # Keys staged and stored may now differ: fold whole from here on.
-            shutil.rmtree(stage_dir, ignore_errors=True)
-            self._reset_view()
-            return self._full_view()
+        if self._folded is None or self._folded.schema is not typed:
+            contract = tables_contract(typed.model_copy(deep=True))
+        else:
+            contract = self._folded.contract
+        assert contract is not None
         layer = write_delta(
             self.store,
             typed,
@@ -653,44 +766,41 @@ class VersionWriter:
             deleted,
             into=self._layer_dir(),
             inference=inference,
+            contract=contract,
         )
         shutil.rmtree(stage_dir, ignore_errors=True)
         self._layers.append(layer)
-        self._merge_layers(typed)
-        self._typed = typed
-        self.view_fold_rows = sum(run.staged for run in counts.runs)
-        return VersionView(self.store, self.plan.parent, typed, self._layers)
+        self._merge_layers(base.over(typed, contract, ()))
+        self._folded = base.over(typed, contract, self._layers)
+        for slot, files in batches.items():
+            self._folded_to[slot] = max(_batch(path) for path in files) + 1
+        self.view_fold_rows += sum(run.staged for run in counts.runs)
 
-    def _merge_layers(self, typed: Schema) -> None:
+    def _drop_layers(self) -> None:
+        self._retired += [layer.root for layer in self._layers if layer.root]
+        self._layers = []
+        self._folded_to = {}
+        self._inference = None
+        self._dangling = {}
+
+    def _merge_layers(self, base: VersionView) -> None:
         """Merge the top two layers while the upper is at least as large: the stack stays logarithmic."""
         layers = self._layers
         while len(layers) >= 2 and layers[-1].rows >= layers[-2].rows:
             newer = layers.pop()
             older = layers.pop()
-            layers.append(
-                merge_layers(self.store, typed, older, newer, self._layer_dir())
-            )
-            for done in (older, newer):
-                if done.root is not None:
-                    shutil.rmtree(done.root, ignore_errors=True)
+            layers.append(merge_layers(base, older, newer, self._layer_dir()))
+            self._retired += [d.root for d in (older, newer) if d.root is not None]
+
+    def _drop_retired(self) -> None:
+        for path in self._retired:
+            shutil.rmtree(path, ignore_errors=True)
+        self._retired = []
 
     def _layer_dir(self) -> Path:
         path = self.staging_dir / VIEW_DIR / f"L{self._layer_seq}"
         self._layer_seq += 1
         return path
-
-    def _batches_since(self, first: int) -> list[Path]:
-        """The files of the batches staged by call from *first* on."""
-        root = self.staging_dir / STAGE
-        if not root.is_dir():
-            return []
-        slots = sorted(p for p in root.iterdir() if p.is_dir())
-        return [
-            path
-            for batch in range(first, self._next_batch)
-            for slot in slots
-            for path in sorted(slot.glob(_CALL_BATCH_GLOB.format(batch)))
-        ]
 
     # -- versions ---------------------------------------------------------------
 
@@ -872,14 +982,6 @@ def discard_moved_on(store: TablesStore, staging_dir: Path) -> bool:
     return True
 
 
-def _link(source: Path, target: Path) -> None:
-    """*target* as a hard link to *source*, or a copy where links fail."""
-    try:
-        os.link(source, target)
-    except OSError:
-        shutil.copyfile(source, target)
-
-
 def _finished_batches(staging_dir: Path) -> int | None:
     """The first batch staged by call that a stop may have cut short; ``None`` when none was staged."""
     path = Path(staging_dir) / BATCHES_FILE
@@ -893,6 +995,31 @@ def _write_finished(staging_dir: Path, finished: int) -> None:
     tmp = path.with_name(BATCHES_FILE + ".tmp")
     tmp.write_text(json.dumps({"finished": finished}))
     tmp.replace(path)
+
+
+@cache
+def _slot(table: str | EdgeId) -> str:
+    """The staging directory of a vertex type's or an edge's rows."""
+    if isinstance(table, tuple):
+        return slot_for(RunType(kind="edge", edge_id=table))
+    return slot_for(RunType(kind="vertex", name=table))
+
+
+def _batch(path: Path) -> int:
+    match = _CALL_BATCH_RE.fullmatch(path.name)
+    assert match is not None, path
+    return int(match.group(1))
+
+
+def _call_batches(slot_dir: Path) -> list[tuple[Path, int]]:
+    """The files of *slot_dir* staged by call, each with its batch."""
+    if not slot_dir.is_dir():
+        return []
+    return [
+        (path, int(match.group(1)))
+        for path in sorted(slot_dir.iterdir())
+        if (match := _CALL_BATCH_RE.fullmatch(path.name)) is not None
+    ]
 
 
 def _drop_batches(staging_dir: Path, first: int) -> None:

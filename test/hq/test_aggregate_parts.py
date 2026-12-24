@@ -1179,20 +1179,17 @@ class TestZones:
             citations=[{"citing": "w1", "cited": "w2", "context": "x"}],
         )
         counts = {"views": 0, "writes": 0}
-        fold_view, write_parts = (
-            VersionWriter._fold_view,
-            GraphTablesConnection.write_parts,
-        )
+        view, write_parts = VersionWriter.view, GraphTablesConnection.write_parts
 
         def counted_view(self: Any) -> Any:
             counts["views"] += 1
-            return fold_view(self)
+            return view(self)
 
         def counted_write(self: Any, *args: Any, **kwargs: Any) -> Any:
             counts["writes"] += 1
             return write_parts(self, *args, **kwargs)
 
-        monkeypatch.setattr(VersionWriter, "_fold_view", counted_view)
+        monkeypatch.setattr(VersionWriter, "view", counted_view)
         monkeypatch.setattr(GraphTablesConnection, "write_parts", counted_write)
 
         # A release, its root's collection and a reference's zones, in one batch each.

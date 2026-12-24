@@ -52,6 +52,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   container writer was refused.
 - The aggregate lift refuses a hash type that several edges join to its container writers' roots.
 - Graph tables: a version read again is no longer parsed again.
+- Graph tables: a read during a run folds only the writes to the table it reads. A row that does not
+  fit its table is refused when that table is read, no longer by a read of another one.
 - The lake index declares its own columns instead of taking them from the provenance aspect.
 
 ### Removed
