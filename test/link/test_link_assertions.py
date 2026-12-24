@@ -562,6 +562,9 @@ class _Landing:
                 "slice_digest": "d",
             }
         ]
+        return self.write(graph, **kw)
+
+    def write(self, graph: GraphContainer, **kw: Any):
         return asyncio.run(
             write_container_parts(
                 self.manifest, graph, self.conf, writer="landing", **kw
@@ -598,6 +601,28 @@ def test_a_re_cast_replaces_a_records_statements_and_names_its_run(tmp_path) -> 
     # The first run is a root of its own and keeps what it was written with.
     runs = {d["activity_id"]: d["model"] for d in landing.docs("Activity")}
     assert runs == {"c1": "m", "c2": "m"}
+
+
+def test_a_record_and_the_run_it_names_are_replaced_apart(tmp_path) -> None:
+    landing = _Landing(GraphTablesConfig(root=tmp_path))
+    landing.land("c1", STATEMENTS[:1], "m1")
+
+    # A landing that names the run by its key only leaves the run as it is.
+    schema = landing.manifest.require_schema()
+    named = statement_container(schema, _cast("c1", STATEMENTS[1:3]))
+    named.vertices["SourceRecord"] = [RECORDS[1]]
+    landing.write(named)
+    (run,) = landing.docs("Activity")
+    assert (run["activity_id"], run["model"]) == ("c1", "m")
+
+    # The run written again, alone: its part is replaced, the statements stay.
+    again = GraphContainer(vertices={"Activity": [{"activity_id": "c1"}]})
+    landing.write(again)
+    (run,) = landing.docs("Activity")
+    assert run.get("model") is None
+    found = landing.statements()
+    assert set(found) == {s.id for s in STATEMENTS[:3]}
+    assert {s.activity for s in found.values()} == {"c1"}
 
 
 def test_a_removed_record_loses_its_statements(tmp_path) -> None:

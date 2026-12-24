@@ -126,14 +126,60 @@ anything is touched.
     several edges join is refused, except an `Assertion`, which is always a
     member of its `SourceRecord`.
 
-    A writer that defines both `SourceRecord` and `Activity` lands a cast in one
-    call: the records, their assertions and the run that read them. An edge from
-    a member to another root, such as `Assertion -wasGeneratedBy-> Activity`,
-    belongs to the member's root and is replaced with it.
+    An edge from a member to another root, such as `Assertion -wasGeneratedBy->
+    Activity`, belongs to the member's root and is replaced with it.
 - A type or edge marked `derived` is written by reconcile only, through
   `write_derived`. A record's output of a derived type is kept as a
   **support** of its root, replaced by the root's next record and removed by
   its tombstone.
+
+### Landing what a model read from a document
+
+A cast gives statements about records. Lift the schema with `provenance`, which
+declares `SourceRecord`, `Assertion` and `Activity`, and with `aggregate`, naming
+one writer for the records and the run:
+
+```yaml
+mentions_for: [Machine]
+container_writers:
+    landing: {defines: [SourceRecord, Activity]}
+```
+
+```python
+import asyncio
+
+from graflo.hq.container_write import write_container_parts
+from graflo.link.assertions import statement_container
+from graflo.link.statements import Statement, entity_key
+
+statement = Statement(
+    vertex_type="Machine",
+    key=entity_key({"machine_id": "M-1"}, ["machine_id"]),
+    slot="status",
+    value="down",
+    record="report-7",
+    record_hash="sha256:...",
+    activity="cast-1",
+    quote="M-1 is down",
+    span_start=0,
+)
+container = statement_container(manifest.require_schema(), [statement])
+container.vertices["SourceRecord"] = [{"source_record_id": "report-7"}]
+container.vertices["Activity"] = [
+    {"activity_id": "cast-1", "activity_kind": "cast", "model": "...", "slice_digest": "..."}
+]
+asyncio.run(write_container_parts(manifest, container, store, writer="landing"))
+```
+
+The records, their assertions and the run are committed as one version. Casting
+`report-7` again replaces its assertions: those the new cast does not make are
+gone, and the others name the new run.
+
+- Give every statement of a record in one write; a write replaces the record's
+  part whole.
+- A `SourceRecord` or `Activity` in the container replaces its properties too, so
+  carry all of them. To refer to a run already written, leave its vertex out: the
+  statements name it by key.
 
 ## See also
 
