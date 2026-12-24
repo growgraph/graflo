@@ -74,6 +74,7 @@ REVERSE_READ = {
 CAPABILITIES = {
     "Read back whole": ConnectionCapability.GRAPH_EXPORT,
     "Migration DDL": ConnectionCapability.SCHEMA_DDL,
+    "Extend schema": ConnectionCapability.SCHEMA_EXTEND,
     "Delete": ConnectionCapability.INSTANCE_DELETE,
     "Delete a scope": ConnectionCapability.SCOPED_DELETE,
     "Read guard": ConnectionCapability.READ_GUARD,

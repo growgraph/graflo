@@ -15,9 +15,6 @@ from typing import Literal
 from pydantic import Field
 
 from graflo.architecture.base import ConfigBaseModel
-from graflo.architecture.contract.ingestion.aggregate import (
-    ResourceAggregate,
-)
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types.identifiers import EdgeId
 
@@ -86,17 +83,10 @@ def origins(manifest: GraphManifest) -> Origins:
     core = manifest.graph_schema.core_schema
     vc = core.vertex_config
     model = manifest.ingestion_model
-    resources = model.resources if model is not None else []
-    writes: list[tuple[str, ResourceAggregate]] = []
-    for resource in resources:
-        assert resource.aggregate is not None  # a maintained manifest holds one
-        writes.append((resource.name, resource.aggregate))
-    if model is not None:
-        writes += [(w.name, w.aggregate) for w in model.container_writers]
 
     groups: dict[str, dict[str, list[str]]] = {}
     edges: dict[EdgeId, EdgeOrigin] = {}
-    for writer, block in writes:
+    for writer, block in (model.writers() if model is not None else {}).items():
         for root in block.vertex_roots:
             groups.setdefault(root.type, {})[writer] = list(root.properties)
         for entry in block.edges:
@@ -125,6 +115,7 @@ def origins(manifest: GraphManifest) -> Origins:
         else:
             vertices[name] = VertexOrigin(kind="reference")
     bindings = manifest.bindings
+    resources = model.resources if model is not None else []
     fed = (
         []
         if bindings is None

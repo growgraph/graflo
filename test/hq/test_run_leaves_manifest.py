@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 from uuid import uuid4
 
+from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution.hashing import manifest_hash
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.connections.grafeo import GrafeoConfig
@@ -70,8 +71,8 @@ def test_write_container_leaves_the_schema_unchanged(tmp_path: Path) -> None:
     conf = GraphTablesConfig(root=tmp_path / "db")
     container = GraphContainer(vertices={"Person": [{"pid": "p1"}]}, edges={})
 
-    asyncio.run(write_container(schema, container, conf))
-    asyncio.run(write_container(schema, container, conf))
+    asyncio.run(write_container(GraphManifest(graph_schema=schema), container, conf))
+    asyncio.run(write_container(GraphManifest(graph_schema=schema), container, conf))
 
     assert schema.to_yaml_str() == text
 

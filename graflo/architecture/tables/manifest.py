@@ -389,11 +389,22 @@ class TargetIdentity(StoredModel):
 
 
 class TargetWatermark(StoredModel):
-    """``targets/<target-id>.yaml``: the version a database holds after a load or an export."""
+    """``targets/<target-id>.yaml``: the version a database holds, and the one being written to it."""
 
     format: FormatId = FORMAT
     target: TargetIdentity
-    snapshot: str
+    snapshot: str | None = PydanticField(
+        default=None,
+        description="The version held whole; None while an empty target is filled.",
+    )
+    applying: str | None = PydanticField(
+        default=None,
+        description=(
+            "The version being written over ``snapshot``, recorded before the "
+            "first write. Still set after a stop: the target then holds part of "
+            "both, and the next apply finishes this version first."
+        ),
+    )
     mode: Literal["bulk", "upsert", "apply", "export"] = PydanticField(
         ...,
         description=(
@@ -410,10 +421,26 @@ class TargetWatermark(StoredModel):
         ),
     )
 
-    @field_validator("snapshot")
+    @field_validator("snapshot", "applying")
     @classmethod
-    def _snapshot(cls, value: str) -> str:
-        return check_snapshot_id(value)
+    def _snapshot(cls, value: str | None) -> str | None:
+        return None if value is None else check_snapshot_id(value)
+
+    @model_validator(mode="after")
+    def _names_a_version(self) -> TargetWatermark:
+        if self.snapshot is None and self.applying is None:
+            raise ValueError("a watermark names the version held or being applied")
+        return self
+
+    @property
+    def versions(self) -> list[str]:
+        """The versions an apply to the target reads: the one held, then the one being applied."""
+        return [v for v in (self.snapshot, self.applying) if v is not None]
+
+    @property
+    def written_under(self) -> str:
+        """The version whose schema the target was last written under."""
+        return self.versions[-1]
 
     @field_validator("loaded_at")
     @classmethod
@@ -450,15 +477,17 @@ class VersionDiff(StoredModel):
     """``diff.yaml``: what changed from version *a* to version *b*, per table."""
 
     format: FormatId = FORMAT
-    a: str
+    a: str | None = PydanticField(
+        default=None, description="None when *b* was written to an empty database."
+    )
     b: str
     vertices: dict[str, TableChanges] = PydanticField(default_factory=dict)
     edges: dict[str, TableChanges] = PydanticField(default_factory=dict)
 
     @field_validator("a", "b")
     @classmethod
-    def _snapshot(cls, value: str) -> str:
-        return check_snapshot_id(value)
+    def _snapshot(cls, value: str | None) -> str | None:
+        return None if value is None else check_snapshot_id(value)
 
     @property
     def changed(self) -> int:

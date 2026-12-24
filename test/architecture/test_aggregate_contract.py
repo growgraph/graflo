@@ -594,6 +594,15 @@ def test_a_container_writer_and_a_resource_define_one_root() -> None:
     manifest.validate()
 
 
+def test_the_writers_are_the_resources_then_the_container_writers() -> None:
+    manifest = GraphManifest.from_config(_config())
+    model = manifest.require_ingestion_model()
+    assert list(model.writers()) == [
+        *(r.name for r in model.resources),
+        *(w.name for w in model.container_writers),
+    ]
+
+
 def test_a_resource_cannot_state_an_edge_a_container_writer_states() -> None:
     config = _config()
     cited = {"source": "Author", "target": "SourceRecord", "relation": "CITED_IN"}

@@ -37,7 +37,6 @@ from graflo.architecture.pipeline.runtime.parts import PartError, PartSplit
 from graflo.architecture.pipeline.runtime.stored_values import StoredForms
 from graflo.architecture.pipeline.runtime.tombstone import Tombstone
 from graflo.architecture.refusal import WriteRefusal
-from graflo.architecture.schema.aggregate import has_aggregate_marks
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.physical_keys import PhysicalKeys
 from graflo.connections.onto import DBConfig
@@ -204,7 +203,7 @@ def _resolve_pending(
 
 
 async def write_container(
-    schema: Schema,
+    manifest: GraphManifest,
     container: GraphContainer,
     conn_conf: DBConfig,
     *,
@@ -214,13 +213,13 @@ async def write_container(
     stamp: Mapping[str, Any] | None = None,
     guard: FilterExpression | None = None,
 ) -> ContainerWriteReport:
-    """Define *schema* on the target and upsert *container* by identity.
+    """Define a plain *manifest*'s schema on the target and upsert *container* by identity.
 
-    A plain manifest's write; a maintained manifest's container is written by
-    :func:`write_container_parts`.
+    A maintained manifest's container is written by :func:`write_container_parts`.
 
     Args:
-        schema: The schema every document conforms to. Never mutated.
+        manifest: A plain manifest, whose schema every document conforms to.
+            Never mutated.
         container: Vertices and edges keyed by primary identity. Never mutated.
         conn_conf: The target database.
         pending: Edges with an endpoint known only by a secondary identity;
@@ -244,20 +243,18 @@ async def write_container(
     Raises:
         ValueError: *container* holds ``attached`` or ``linear`` rows, which
             this write does not carry; refused before anything is written
-            rather than dropped. Or the schema carries aggregate marks: it is
-            a maintained manifest's.
+            rather than dropped. Or *manifest* is maintained.
         PropertyValueError: A value does not fit its field's declared type;
             refused before anything is written. Typed values are written in
             their stored form (:mod:`graflo.architecture.pipeline.runtime.stored_values`).
     """
     _refuse_carried(container)
-    core = schema.core_schema
-    if has_aggregate_marks(core.vertex_config, core.edge_config):
+    if manifest.maintained:
         raise ValueError(
-            "the schema is maintained (it carries aggregate marks): write the "
-            "container through one of its container writers (write_container_parts)"
+            "the manifest is maintained: write the container through one of its "
+            "container writers (write_container_parts)"
         )
-    schema = schema.model_copy(deep=True)
+    schema = manifest.require_schema().model_copy(deep=True)
     to_write = _stored(schema, container)
     defined = await asyncio.to_thread(define_schema, schema, conn_conf, recreate_schema)
 
@@ -393,15 +390,13 @@ async def write_container_parts(
         PropertyValueError: A value does not fit its field's declared type.
     """
     declared = container_writer(manifest, writer)
-    if manifest.graph_schema is None:
-        raise ValueError("a container write needs the manifest's schema")
     if conn_conf.connection_type != DBType.GRAPH_TABLES:
         raise ValueError(
             f"a container writer writes parts, kept by graph tables only; the "
             f"target is {conn_conf.connection_type}"
         )
     _refuse_carried(container)
-    schema = manifest.graph_schema.model_copy(deep=True)
+    schema = manifest.require_schema().model_copy(deep=True)
     core = schema.core_schema
     aggregate = declared.aggregate
     split = PartSplit(aggregate, core.vertex_config, core.edge_config)

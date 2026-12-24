@@ -158,6 +158,7 @@ class ConnectionCapability(Enum):
     GRAPH_EXPORT = "supports_graph_export"
     SCHEMA_INTROSPECTION = "supports_schema_introspection"
     SCHEMA_DDL = "supports_schema_ddl"
+    SCHEMA_EXTEND = "supports_schema_extend"
     INSTANCE_DELETE = "supports_instance_delete"
     READ_GUARD = "supports_read_guard"
     UNION_MERGE = "supports_union_merge"
@@ -177,6 +178,9 @@ class ConnectionCapability(Enum):
             ConnectionCapability.GRAPH_EXPORT: "bulk graph export",
             ConnectionCapability.SCHEMA_INTROSPECTION: "schema introspection",
             ConnectionCapability.SCHEMA_DDL: "schema migration DDL",
+            ConnectionCapability.SCHEMA_EXTEND: (
+                "adding types and properties to a populated graph"
+            ),
             ConnectionCapability.INSTANCE_DELETE: "deleting vertices and edges",
             ConnectionCapability.READ_GUARD: "a read guard on every element read",
             ConnectionCapability.UNION_MERGE: "union-merged list properties",
@@ -319,6 +323,9 @@ class Connection(abc.ABC):
     #: (it does not, on any backend: the emitters' DDL meets the first-write
     #: guard, which refuses a populated target).
     supports_schema_ddl: ClassVar[bool] = False
+    #: Implements :meth:`extend_schema`. The default suits a backend whose
+    #: definitions leave what exists as it is.
+    supports_schema_extend: ClassVar[bool] = False
     #: Whether :meth:`introspect_graph_schema` samples rows rather than reading a
     #: catalogue. Sampling recovers a *lower bound* — a property present on no
     #: sampled row is simply absent from the result — so a consumer needs this to
@@ -504,6 +511,27 @@ class Connection(abc.ABC):
                 this during recreate to decide if the graph/db shell may be dropped.
         """
 
+    def extend_schema(self, schema: Schema) -> None:
+        """Define what *schema* declares and the target, which may hold a graph, lacks.
+
+        Nothing is dropped or retyped, and no row changes. *schema* must add
+        types, edges and properties only to the one the target has; a caller
+        checks that first. Running it again changes nothing.
+
+        Args:
+            schema: The whole schema, as :meth:`apply_target_schema` takes it.
+
+        Raises:
+            NotImplementedError: On a backend that does not declare
+                ``supports_schema_extend``.
+        """
+        if not self.supports_schema_extend:
+            raise NotImplementedError(
+                f"{type(self).__name__} does not support extending a schema"
+            )
+        self.define_schema(schema)
+        self.define_indexes(schema)
+
     # -- runs ------------------------------------------------------------------
 
     def begin_run(
@@ -530,11 +558,13 @@ class Connection(abc.ABC):
         """
 
     def checkpoint_run(self) -> str | None:
-        """Commit the open run's writes so far and go on; the version committed, if any."""
+        """Commit the open run's writes so far and go on; the version that holds them, if any."""
         return None
 
     def end_run(self, *, commit: bool) -> str | None:
-        """Finish the run :meth:`begin_run` started; the version it committed, if any.
+        """Finish the run :meth:`begin_run` started; the version that holds its writes, if any.
+
+        A run that wrote nothing commits no version and gives the one it started from.
 
         Args:
             commit: Keep the run's writes; ``False`` drops them (the run failed).

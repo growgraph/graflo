@@ -25,7 +25,7 @@ A written edge carries the reserved properties its statements' assertions carry 
 list property takes the union), so it is visible where they are; a value whose
 assertions do not all carry them is left unwritten and counted.
 
-On a maintained schema the stated edges are derived types: reconcile writes and
+On a maintained manifest the stated edges are derived types: reconcile writes and
 deletes them in one version through
 :func:`~graflo.hq.derived_write.write_derived_groups`, which refuses an edge not
 marked ``derived``.
@@ -43,9 +43,9 @@ from pydantic import Field
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.contract.ingestion import IngestionModel
+from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution.aspects.provenance.vocabulary import ASSERTION
 from graflo.architecture.graph_types.container import GraphContainer
-from graflo.architecture.schema.aggregate import has_aggregate_marks
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.vertex import PropertyType
@@ -171,7 +171,7 @@ def _read(
 
 
 async def reconcile(
-    schema: Schema,
+    manifest: GraphManifest,
     conn_conf: DBConfig,
     *,
     as_of: datetime | None = None,
@@ -180,11 +180,12 @@ async def reconcile(
     """Delete stated edges that do not hold and write those that do but are missing.
 
     Args:
-        schema: The graph's logical schema, lifted with ``Assertion``.
+        manifest: The graph's manifest, lifted with ``Assertion``.
         conn_conf: The graph's database.
         as_of: When to resolve at; the graph's own time when left out.
         thread_field: As for :func:`~graflo.link.assertions.read_statements`.
     """
+    schema = manifest.require_schema()
     if ASSERTION not in schema.core_schema.vertex_config.vertex_set:
         return ReconcileReport()
     edges = {
@@ -241,8 +242,7 @@ async def reconcile(
             )
             _count(report.written, relation, 1)
 
-    core = schema.core_schema
-    if has_aggregate_marks(core.vertex_config, core.edge_config):
+    if manifest.maintained:
         if deletes or to_write:
             # One version: a stop leaves the store as it was.
             await write_derived_groups(
@@ -264,7 +264,7 @@ async def reconcile(
         await asyncio.to_thread(_delete, schema, conn_conf, deletes)
     for label, rows in sorted(to_write.items()):
         written = await write_container(
-            schema,
+            manifest,
             GraphContainer(edges=dict(rows)),
             conn_conf,
             stamp=stamps[label],

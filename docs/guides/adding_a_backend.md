@@ -114,6 +114,7 @@ class MyConnection(Connection):
     supports_schema_introspection = True  # a real introspect_graph_schema
     schema_introspection_is_sampled = False  # False only with a real catalog
     supports_schema_ddl = False  # True only with a migration emitter (step 3)
+    supports_schema_extend = True  # extend_schema adds to a populated graph
     supports_instance_delete = True  # delete_vertices and delete_edges
     supports_scoped_delete = True  # delete_scoped_vertices and delete_scoped_edges
     supports_membership_read = False  # True only if fetch_docs takes an ANY_IN filter
@@ -121,6 +122,10 @@ class MyConnection(Connection):
         False  # True only if the database cancels a read at timeout_s
     )
 ```
+
+`extend_schema` defines everything the schema declares again by default, so set
+`supports_schema_extend` only if your DDL skips what exists, and override it if
+a new property needs a statement of its own (`ALTER TABLE … ADD COLUMN`).
 
 With `supports_query_timeout`, every bounded read hands its `timeout_s` to the
 database or driver and turns the driver's timeout error into

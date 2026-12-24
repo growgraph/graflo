@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.identity_digest import compute_vertex_identity
@@ -81,7 +82,7 @@ def test_a_secondary_identity_on_a_derived_field_is_read_from_its_source(
     conf = GraphTablesConfig(root=tmp_path)
     asyncio.run(
         write_container(
-            schema,
+            GraphManifest(graph_schema=schema),
             GraphContainer(vertices={"Maker": [{"code": "M-1", "label": "Acme Ltd"}]}),
             conf,
         )

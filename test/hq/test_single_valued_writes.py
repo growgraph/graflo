@@ -604,7 +604,7 @@ def test_a_container_write_reports_a_refusal_and_goes_on(file_target) -> None:
 
     report = asyncio.run(
         write_container(
-            _schema(),
+            GraphManifest(graph_schema=_schema()),
             _container({MODEL: [("U1", "M2", {})], OWNS: [("U2", "P2", {})]}),
             conn_conf,
             pending=pending,

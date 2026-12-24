@@ -418,6 +418,7 @@ class ArangoConnection(Connection):
 
     flavor = DBType.ARANGO
     supports_instance_delete = True
+    supports_schema_extend = True
     supports_edge_target_read = True
     supports_graph_export = True
     # A migration emitter is registered for this backend

@@ -1,4 +1,4 @@
-"""On a maintained schema, reconcile writes and deletes stated edges as derived types."""
+"""On a maintained manifest, reconcile writes and deletes stated edges as derived types."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ import pytest
 
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types.container import GraphContainer
-from graflo.architecture.schema.document import Schema
 from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.db.graph_tables.connection import GraphTablesConnection
 from graflo.hq.container_write import define_schema
@@ -25,20 +24,21 @@ RUNS = ("Unit", "Release", "runs")
 LABEL = "Unit-runs-Release"
 
 
-def _maintained(derived: bool) -> Schema:
-    """The fleet schema, lifted, with ``runs`` marked derived (or another edge)."""
+def _maintained(derived: bool | None) -> GraphManifest:
+    """The fleet manifest, lifted, with ``runs`` marked derived, another edge, or none (``None``)."""
     config: dict[str, Any] = GraphManifest(graph_schema=_schema()).to_dict()
     config["maintained"] = True
     core = config["schema"]["core_schema"]
-    marked = next(
-        e
-        for e in core["edge_config"]["edges"]
-        if ((e["source"], e["target"], e.get("relation")) == RUNS) == derived
-    )
-    marked["derived"] = True
+    if derived is not None:
+        marked = next(
+            e
+            for e in core["edge_config"]["edges"]
+            if ((e["source"], e["target"], e.get("relation")) == RUNS) == derived
+        )
+        marked["derived"] = True
     manifest = GraphManifest.from_config(config)
     manifest.finish_init()
-    return manifest.require_schema()
+    return manifest
 
 
 def _key(field: str, value: str) -> str:
@@ -81,7 +81,7 @@ def _patched(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
         calls.append({"groups": groups, **kwargs})
 
     async def write_container(*args: Any, **kwargs: Any) -> Any:
-        raise AssertionError("a maintained schema is never written as a container")
+        raise AssertionError("a maintained manifest is never written as a container")
 
     monkeypatch.setattr(reconcile_module, "_read", _read)
     monkeypatch.setattr(reconcile_module, "write_derived_groups", write_derived_groups)
@@ -135,9 +135,9 @@ def _two_stamps(*_: Any) -> _Read:
 def test_a_failure_mid_reconcile_leaves_the_store_as_it_was(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    schema = _maintained(derived=True)
+    manifest = _maintained(derived=True)
     conf = GraphTablesConfig(root=tmp_path)
-    define_schema(schema, conf, False)
+    define_schema(manifest.require_schema(), conf, False)
     before = TablesStore(tmp_path).latest()
     monkeypatch.setattr(reconcile_module, "_read", _two_stamps)
     calls: list[int] = []
@@ -152,18 +152,19 @@ def test_a_failure_mid_reconcile_leaves_the_store_as_it_was(
     monkeypatch.setattr(GraphTablesConnection, "write_derived", failing)
 
     with pytest.raises(RuntimeError, match="stopped mid-reconcile"):
-        asyncio.run(reconcile(schema, conf))
+        asyncio.run(reconcile(manifest, conf))
 
     assert len(calls) == 3
     assert TablesStore(tmp_path).latest() == before
 
 
+@pytest.mark.parametrize("derived", [False, None], ids=["another edge", "no edge"])
 def test_a_stated_edge_not_marked_derived_is_refused(
-    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+    derived: bool | None, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(reconcile_module, "_read", _read)
 
     with pytest.raises(DerivedWriteError, match="runs"):
         asyncio.run(
-            reconcile(_maintained(derived=False), GraphTablesConfig(root=tmp_path))
+            reconcile(_maintained(derived=derived), GraphTablesConfig(root=tmp_path))
         )

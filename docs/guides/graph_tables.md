@@ -66,14 +66,16 @@ edges go with it.
 To make several writes one version, hold a run around them. Every write inside
 the block joins it, from any connection to the store: container writes,
 statements, `resolve`, `reconcile`. Each read sees the writes made before it.
-The block commits one version, and an exception drops it:
+The block commits one version, and an exception drops it. An exception caught
+inside the block that left a nested run also drops it, and the block then raises
+`RunDroppedError`. A run that writes nothing commits no version:
 
 ```python
 from graflo.db.manager import write_run
 
 with write_run(store, schema):
-    await write_container(schema, statements, store)
-    await reconcile(schema, store)
+    await write_container(manifest, statements, store)
+    await reconcile(manifest, store)
 ```
 
 On an empty store, a schema defined inside the run (as `write_container`
@@ -89,8 +91,9 @@ accumulate). Tables the run does not touch keep the parent's files, and so
 do the vertex tables a run read only to find the endpoints of the edges it
 wrote. `--rebuild` (`rebuild=True`) writes a version with no parent, holding
 this run alone. A run whose schema gives other tables than the head's
-(another field, type or identity) needs it; a change to how a database stores
-them, such as an index, does not.
+(another field, type or identity) is refused: [extend the
+store](#how-do-i-add-a-type-or-a-property) if the schema only adds, or rebuild.
+A change to how a database stores the tables, such as an index, needs neither.
 
 ```
 /data/graph/
@@ -184,6 +187,22 @@ Nothing expires by itself: versions go only when you drop them.
 A store written by an earlier GraFlo as a directory of JSON Lines chunks
 (with an `INDEX.json`) is refused; ingest the source again into a new store.
 
+## How do I add a type or a property?
+
+```bash
+uv run graflo tables extend /data/graph --schema-path manifest.yaml
+```
+
+Extend commits the head's rows again under the manifest's schema, which may add
+vertex types, edges and properties. No file is rewritten, and an added property
+is null in the rows held. Runs under that manifest then write on the new
+version, and `graflo tables apply` extends each database before it writes to it.
+From Python: `GraphEngine().tables("/data/graph").extend(schema)`.
+
+Any other change (a type or property removed, retyped or keyed otherwise) is
+refused by name and needs a rebuild. So does a reserved property on a type the
+store holds, since only a run stamps one.
+
 ## How do I load a version into a database?
 
 ```bash
@@ -214,7 +233,8 @@ When a load completes, the store records which version the database holds in
 `targets/<target-id>.yaml`, naming the database by its connection without
 credentials, with the database profile it was written under. An upsert load
 into a database that already held a graph records no version: the database
-then holds the version and its earlier graph together. A load or an apply
+then holds the version and its earlier graph together. An upsert load that
+stopped is finished by running it again, or by an apply. A load or an apply
 reads an existing store and never creates one at a mistyped root.
 
 ## How do I bring a database up to a newer version?
@@ -229,11 +249,21 @@ inserted and updated rows as the new version holds them, then deletes the
 edges and vertices the new version lacks. A field the new version clears is
 cleared in the database, and a `merge: union` list is written whole. The store
 then records the new version as held. An interrupted apply is safe to run
-again.
+again; asked for another version, it first finishes the one it was writing.
 
-The target must support deleting vertices and edges, and both versions must
-give the same tables. The apply's schema must have the database profile the
-database was loaded with, or it would write other names. If the database was
+An empty database is filled with the whole version, after its schema is defined
+if it has none. One that holds a graph the store has no record of is refused.
+
+Where the new version [adds types or
+properties](#how-do-i-add-a-type-or-a-property), the database's schema is extended
+first; TigerGraph and NebulaGraph cannot do that, so the apply is refused there.
+Versions whose tables differ in another way are refused: apply the new one to an
+empty database.
+
+A target that holds a version must support deleting vertices and edges. The
+apply's schema must keep the database profile the database was loaded with, or
+it would write other names; what the profile says of added types and properties
+is free. If the database was
 written outside GraFlo's loads and applies, name the version it holds with
 `--assume-holds ID`; `--from ID` instead checks that the store's record
 agrees. A database written outside them is not detected: export it to a new

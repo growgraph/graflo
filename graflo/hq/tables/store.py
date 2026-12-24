@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import threading
 from datetime import UTC, datetime
+from functools import lru_cache
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -47,6 +48,18 @@ if TYPE_CHECKING:
 
 #: The index of the removed JSON Lines file form, refused by name.
 _OLD_FORM_INDEX = "INDEX.json"
+
+
+# Keyed by the file's text, so what they return is always what the file says.
+# A caller takes a copy: the parsed value is shared.
+@lru_cache(maxsize=64)
+def _parse_snapshot(text: str) -> SnapshotManifest:
+    return SnapshotManifest.loads(text)
+
+
+@lru_cache(maxsize=64)
+def _parse_schema(text: str) -> Schema:
+    return Schema.from_dict(yaml.load(text, Loader=yaml_loader))
 
 
 class TablesStore:
@@ -231,7 +244,7 @@ class TablesStore:
         text = self.files.read_text(self.layout.snapshot_file(snapshot_id))
         if text is None:
             raise FileNotFoundError(f"no version {snapshot_id!r} in {self.root}")
-        return SnapshotManifest.loads(text)
+        return _parse_snapshot(text).model_copy(deep=True)
 
     def version_schema(self, snapshot_id: str) -> VersionSchema:
         """The schema of a committed version: its ``schema.yaml`` and its column types.
@@ -245,9 +258,7 @@ class TablesStore:
             raise FileNotFoundError(
                 f"no schema of version {snapshot_id!r} in {self.root}"
             )
-        return VersionSchema(
-            Schema.from_dict(yaml.load(text, Loader=yaml_loader)), snapshot
-        )
+        return VersionSchema(_parse_schema(text).model_copy(deep=True), snapshot)
 
     def watermarks(self) -> list[TargetWatermark]:
         """Every target the store records a version for."""
@@ -267,11 +278,18 @@ class TablesStore:
     def record_holds(
         self,
         target: TargetIdentity,
-        snapshot_id: str,
+        snapshot_id: str | None,
         mode: Literal["bulk", "upsert", "apply", "export"],
         schema: Schema,
+        *,
+        applying: str | None = None,
+        written: Schema | None = None,
     ) -> TargetWatermark:
         """Record that *target* holds version *snapshot_id*, written in *mode* or exported from it.
+
+        With *applying*, recorded before the first write of that version:
+        *target* holds *snapshot_id* (None: nothing) until it is written whole.
+        *written* is the schema of the version written, where *schema* adds to it.
 
         *schema* is the schema the target was written or read under; the
         digest of its profile (:func:`profile_digest`) is recorded too.
@@ -279,9 +297,10 @@ class TablesStore:
         mark = TargetWatermark(
             target=target,
             snapshot=snapshot_id,
+            applying=applying,
             mode=mode,
             loaded_at=datetime.now(UTC).replace(microsecond=0),
-            profile=profile_digest(schema, DBType(target.db_type)),
+            profile=profile_digest(schema, DBType(target.db_type), held=written),
         )
         self.upgrade_format()
         self.write_text(self.layout.target_file(target.target_id()), mark.dumps())
@@ -338,16 +357,22 @@ def _without_credentials(uri: str | None) -> str | None:
     return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
 
 
-def profile_digest(schema: Schema, flavor: DBType) -> str:
+def profile_digest(schema: Schema, flavor: DBType, held: Schema | None = None) -> str:
     """Digest of *schema*'s database profile for *flavor*: how a target stores its elements.
 
     Two schemas with one digest write a target under the same names, whatever
-    types their versions pinned.
+    types their versions pinned. With *held*, a schema *schema* adds to, the
+    digest covers *held*'s elements only: a target written under *held* stores
+    nothing yet of the added ones.
     """
     from graflo.architecture.evolution.canonicalize import canonical_payload
+    from graflo.architecture.evolution.db_profile import db_profile_of
     from graflo.architecture.evolution.hashing import stable_hash
 
-    profile = schema.db_profile.model_copy(deep=True)
+    core = schema.core_schema
+    profile = db_profile_of(
+        schema.db_profile, core, core if held is None else held.core_schema
+    )
     profile.db_flavor = flavor
     return stable_hash(canonical_payload(profile))
 

@@ -446,6 +446,15 @@ def vertex_table_ddl(schema: str, vertex: Vertex) -> tuple[str, str]:
     )
 
 
+def add_columns_ddl(schema: str, table: str, columns: Sequence[tuple[str, str]]) -> str:
+    """``ALTER TABLE`` adding each ``(column, type)`` *table* lacks."""
+    added = ", ".join(
+        f"ADD COLUMN IF NOT EXISTS {_quote_ident(name)} {kind}"
+        for name, kind in columns
+    )
+    return f"ALTER TABLE {_quote_ident(schema)}.{_quote_ident(table)} {added}"
+
+
 def vertex_key_ddl(schema: str, vertex: Vertex) -> str:
     """``ALTER TABLE ... ADD PRIMARY KEY``: the key :func:`vertex_table_ddl` defers."""
     qualified = f"{_quote_ident(schema)}.{_quote_ident(vertex_table_name(vertex.name))}"
@@ -941,6 +950,7 @@ class PostgresTargetWriteMixin:
     # reports in full; nothing here is sampled.
     schema_introspection_is_sampled = False
     supports_instance_delete = True
+    supports_schema_extend = True
     supports_edge_target_read = True
     config: Any
     conn: _Psycopg2Conn
@@ -1093,6 +1103,28 @@ class PostgresTargetWriteMixin:
         if create_namespace and not self._pg_schema_exists(pg_schema):
             self.create_database(pg_schema)
         self.define_schema(schema)
+        self.define_indexes(schema)
+
+    def extend_schema(self, schema: Schema) -> None:
+        """Create the missing tables, add the missing columns, then the missing indexes."""
+        self.define_schema(schema)
+        pg_schema = _pg_schema_name(self.config)
+        core = schema.core_schema
+        tables = [
+            (vertex_table_name(v.name), list(vertex_table_columns(v).items()))
+            for v in core.vertex_config.vertices
+        ] + [
+            (edge_table_name(e.source, e.target, e.relation), edge_table_properties(e))
+            for e in core.edge_config.values()
+        ]
+        # One transaction per table, as they are created.
+        for table, columns in tables:
+            if not columns:
+                continue
+            with self.conn.cursor() as cursor:
+                cursor.execute(add_columns_ddl(pg_schema, table, columns))
+            self.conn.commit()
+        _forget_edge_table_columns(self)
         self.define_indexes(schema)
 
     def _guard_first_write(self, schema: Schema, *, recreate: bool) -> None:

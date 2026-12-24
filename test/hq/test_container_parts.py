@@ -441,12 +441,38 @@ class TestRefusals:
                 )
             )
 
-    def test_the_plain_upsert_refuses_a_maintained_schema(self, tmp_path: Path) -> None:
+    def test_the_plain_upsert_refuses_a_maintained_manifest(
+        self, tmp_path: Path
+    ) -> None:
         with pytest.raises(ValueError, match="write_container_parts"):
             asyncio.run(
                 write_container(
-                    _manifest().require_schema(),
+                    _manifest(),
                     GraphContainer(),
+                    GraphTablesConfig(root=tmp_path / "s"),
+                )
+            )
+
+    def test_a_maintained_manifest_without_marks_is_refused_too(
+        self, tmp_path: Path
+    ) -> None:
+        """``maintained`` decides: a schema need hold no member and no derived type."""
+        config = copy.deepcopy(CONFIG)
+        core = config["schema"]["core_schema"]
+        core["vertex_config"]["vertices"] = [
+            v for v in core["vertex_config"]["vertices"] if v["name"] != "Assertion"
+        ]
+        cites = [dict(zip(("source", "target", "relation"), CITES, strict=True))]
+        core["edge_config"]["edges"] = cites
+        writer = config["ingestion_model"]["container_writers"][0]
+        writer["aggregate"]["edges"] = cites
+        manifest = GraphManifest.from_config(config)
+        manifest.finish_init()
+        with pytest.raises(ValueError, match="write_container_parts"):
+            asyncio.run(
+                write_container(
+                    manifest,
+                    GraphContainer(vertices={"Concept": [{"name": "c"}]}),
                     GraphTablesConfig(root=tmp_path / "s"),
                 )
             )
@@ -463,7 +489,7 @@ class TestRefusals:
         GraphEngine().define_schema(manifest, conf)
         report = asyncio.run(
             write_container(
-                manifest.require_schema(),
+                manifest,
                 _container({"r1": ["a"]}),
                 conf,
                 stamp=ZONES,

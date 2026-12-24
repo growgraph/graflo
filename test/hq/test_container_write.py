@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.graph_types.pending import EdgeEndpoint, PendingEdge
 from graflo.architecture.schema.document import Schema
@@ -65,7 +66,9 @@ def test_a_container_is_defined_and_written(tmp_path):
     schema, container = _schema(), _container()
     before = (schema.to_dict(), container.vertices, container.edges)
 
-    report = asyncio.run(write_container(schema, container, conf))
+    report = asyncio.run(
+        write_container(GraphManifest(graph_schema=schema), container, conf)
+    )
 
     assert report.schema_defined
     assert report.vertices == {"Person": 1, "Machine": 2}
@@ -78,14 +81,20 @@ def test_a_container_is_defined_and_written(tmp_path):
 
 def test_a_second_write_reuses_the_definition(tmp_path):
     conf = GraphTablesConfig(root=tmp_path)
-    asyncio.run(write_container(_schema(), _container(), conf))
-    report = asyncio.run(write_container(_schema(), _container(), conf))
+    asyncio.run(
+        write_container(GraphManifest(graph_schema=_schema()), _container(), conf)
+    )
+    report = asyncio.run(
+        write_container(GraphManifest(graph_schema=_schema()), _container(), conf)
+    )
     assert not report.schema_defined
 
 
 def test_a_pending_edge_is_looked_up_by_its_secondary_identity(tmp_path):
     conf = GraphTablesConfig(root=tmp_path)
-    asyncio.run(write_container(_schema(), _container(), conf))
+    asyncio.run(
+        write_container(GraphManifest(graph_schema=_schema()), _container(), conf)
+    )
     pending = [
         PendingEdge(
             edge_id=OPERATES,
@@ -99,7 +108,12 @@ def test_a_pending_edge_is_looked_up_by_its_secondary_identity(tmp_path):
         ),
     ]
     report = asyncio.run(
-        write_container(_schema(), GraphContainer(), conf, pending=pending)
+        write_container(
+            GraphManifest(graph_schema=_schema()),
+            GraphContainer(),
+            conf,
+            pending=pending,
+        )
     )
     assert (report.lookups_resolved, report.lookups_unresolved) == (1, 1)
     with ConnectionManager(connection_config=conf) as conn:
@@ -117,7 +131,9 @@ def test_a_pending_edge_finds_a_vertex_of_the_same_container(tmp_path):
         )
     ]
     report = asyncio.run(
-        write_container(_schema(), _container(), conf, pending=pending)
+        write_container(
+            GraphManifest(graph_schema=_schema()), _container(), conf, pending=pending
+        )
     )
     assert (report.lookups_resolved, report.lookups_unresolved) == (1, 0)
     assert report.edges == {"Person-OPERATES-Machine": 2}
@@ -140,7 +156,13 @@ def test_a_guard_on_a_backend_without_read_guards_is_refused(tmp_path, monkeypat
 
     with pytest.raises(NotImplementedError):
         asyncio.run(
-            write_container(_schema(), _container(), conf, pending=pending, guard=guard)
+            write_container(
+                GraphManifest(graph_schema=_schema()),
+                _container(),
+                conf,
+                pending=pending,
+                guard=guard,
+            )
         )
 
 
@@ -159,7 +181,10 @@ def test_a_stamped_write_leaves_the_callers_edges_as_they_were(tmp_path):
 
     asyncio.run(
         write_container(
-            Schema.model_validate(raw), container, conf, stamp={"access_zones": [7]}
+            GraphManifest(graph_schema=Schema.model_validate(raw)),
+            container,
+            conf,
+            stamp={"access_zones": [7]},
         )
     )
 
@@ -177,7 +202,9 @@ def test_rows_the_write_does_not_carry_are_refused_not_dropped(tmp_path, part):
         container.linear = [defaultdict(list, {"Machine": [{"serial": "S-7"}]})]
 
     with pytest.raises(ValueError, match=f"holds {part} rows"):
-        asyncio.run(write_container(_schema(), container, conf))
+        asyncio.run(
+            write_container(GraphManifest(graph_schema=_schema()), container, conf)
+        )
     assert not any(tmp_path.iterdir())
 
 
@@ -189,7 +216,9 @@ def test_a_container_written_inside_a_run_on_an_empty_store_defines_its_schema_t
 
     conf = GraphTablesConfig(root=tmp_path)
     with write_run(conf, _schema()):
-        report = asyncio.run(write_container(_schema(), _container(), conf))
+        report = asyncio.run(
+            write_container(GraphManifest(graph_schema=_schema()), _container(), conf)
+        )
 
     assert report.schema_defined
     store = TablesStore(tmp_path).open()
@@ -202,11 +231,18 @@ def test_recreating_the_schema_inside_a_run_on_a_version_is_refused(tmp_path):
     from graflo.db.manager import write_run
 
     conf = GraphTablesConfig(root=tmp_path)
-    asyncio.run(write_container(_schema(), _container(), conf))
+    asyncio.run(
+        write_container(GraphManifest(graph_schema=_schema()), _container(), conf)
+    )
     with (
         pytest.raises(ValueError, match="before begin_run or after end_run"),
         write_run(conf, _schema()),
     ):
         asyncio.run(
-            write_container(_schema(), _container(), conf, recreate_schema=True)
+            write_container(
+                GraphManifest(graph_schema=_schema()),
+                _container(),
+                conf,
+                recreate_schema=True,
+            )
         )

@@ -11,8 +11,8 @@ tombstone without a root) is refused when they are written.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING
+from collections.abc import Callable, Mapping, Sequence
+from typing import TYPE_CHECKING, NamedTuple
 
 from graflo.architecture.contract.ingestion.aggregate import (
     AggregateEdge,
@@ -107,15 +107,59 @@ def _plain_errors(
     return errors
 
 
+class _Writer(NamedTuple):
+    """A resource or a container writer, as the contract checks it."""
+
+    name: str
+    block: ResourceAggregate
+    made: set[str]
+    """The vertex types it writes."""
+    may_emit: Callable[[EdgeId], bool]
+    """Whether it can write an edge type."""
+    reads_relation: Callable[[EdgeId], bool]
+    """Whether it can write an edge type under a relation read from the data."""
+
+
+def _resource_writer(resource: ResourceConfig, made: set[str]) -> _Writer:
+    from graflo.architecture.contract.ingestion.emits import may_emit, step_may_write
+    from graflo.architecture.contract.ingestion.steps.ref import iter_edge_steps
+
+    assert resource.aggregate is not None  # aggregate_errors refused it
+    return _Writer(
+        name=resource.name,
+        block=resource.aggregate,
+        made=made,
+        may_emit=lambda edge_id: may_emit(resource, edge_id, made),
+        reads_relation=lambda edge_id: any(
+            view.relation_is_data_driven and step_may_write(view, edge_id)
+            for view in iter_edge_steps(resource.pipeline)
+        ),
+    )
+
+
+def _container_writer(
+    writer: ContainerWriter, via_edges: Mapping[str, EdgeId]
+) -> _Writer:
+    """A container writer writes what it declares: its roots, the members its
+    via edges reach, its edges and their ends."""
+    own = {entry.edge_id for entry in writer.aggregate.edges}
+    return _Writer(
+        name=writer.name,
+        block=writer.aggregate,
+        made=set(writer.aggregate.root_types)
+        | {member for member, via in via_edges.items() if via in own}
+        | {end for edge_id in own for end in edge_id[:2]},
+        may_emit=own.__contains__,
+        reads_relation=lambda _: False,
+    )
+
+
 def _maintained_errors(
     core_schema: CoreSchema,
     resources: Sequence[ResourceConfig],
     produced: Mapping[str, set[str]],
     container_writers: Sequence[ContainerWriter],
 ) -> list[str]:
-    from graflo.architecture.contract.ingestion.emits import may_emit, step_may_write
-    from graflo.architecture.contract.ingestion.steps.ref import iter_edge_steps
-
     vertex_config = core_schema.vertex_config
     vertices = vertex_config.vertex_set
     declared = dict(core_schema.edge_config.items())
@@ -132,19 +176,11 @@ def _maintained_errors(
     edge_writers: dict[EdgeId, str] = {}
     edge_entries: dict[EdgeId, tuple[ResourceAggregate, AggregateEdge | None]] = {}
     member_writers: dict[str, str] = {}
-    writers: list[tuple[str, ResourceAggregate, ResourceConfig | None]] = []
-    for resource in resources:
-        assert resource.aggregate is not None  # aggregate_errors refused it
-        writers.append((resource.name, resource.aggregate, resource))
-    writers += [(w.name, w.aggregate, None) for w in container_writers]
-    for name, block, resource in writers:
-        # A container writer writes what it declares: its roots, the members
-        # its via edges reach and the ends of its edges.
-        made = (
-            produced[name]
-            if resource is not None
-            else _container_made(block, via_edges)
-        )
+    writers = [
+        *(_resource_writer(r, produced[r.name]) for r in resources),
+        *(_container_writer(w, via_edges) for w in container_writers),
+    ]
+    for name, block, made, may_emit, reads_relation in writers:
         defined = set(block.root_types)
         own_edges = {entry.edge_id for entry in block.edges}
         edge_roots = {root.edge_id for root in block.edge_roots}
@@ -226,12 +262,9 @@ def _maintained_errors(
                     f"{name}: states edge {edge_id}, whose end {end!r} is derived; "
                     "such an edge is derived too"
                 )
-            if resource is not None and not may_emit(resource, edge_id, made):
+            if not may_emit(edge_id):
                 errors.append(f"{name}: states edge {edge_id}, which it does not write")
-            if resource is not None and any(
-                view.relation_is_data_driven and step_may_write(view, edge_id)
-                for view in iter_edge_steps(resource.pipeline)
-            ):
+            if reads_relation(edge_id):
                 # Its edges are deleted by type, which must be known here.
                 errors.append(
                     f"{name}: states edge {edge_id}, whose relation a step reads "
@@ -270,13 +303,9 @@ def _maintained_errors(
                 )
 
         for edge_id in sorted(declared, key=str):
-            if (
-                resource is None
-                or edge_id in own_edges | edge_roots
-                or declared[edge_id].derived
-            ):
+            if edge_id in own_edges | edge_roots or declared[edge_id].derived:
                 continue
-            if may_emit(resource, edge_id, made):
+            if may_emit(edge_id):
                 errors.append(
                     f"{name}: writes edge {edge_id}, which is neither among its "
                     "edges nor derived"
@@ -306,19 +335,6 @@ def _maintained_errors(
                 )
                 break
     return errors
-
-
-def _container_made(
-    block: ResourceAggregate, via_edges: Mapping[str, EdgeId]
-) -> set[str]:
-    """The vertex types a container writer writes: its roots, the members its
-    via edges reach and the ends of its edges."""
-    own = {entry.edge_id for entry in block.edges}
-    return (
-        set(block.root_types)
-        | {member for member, via in via_edges.items() if via in own}
-        | {end for edge_id in own for end in edge_id[:2]}
-    )
 
 
 def _outside_reason(

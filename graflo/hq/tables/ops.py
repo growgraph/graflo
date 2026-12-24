@@ -73,7 +73,8 @@ def drop_versions(
     marks = store.watermarks()
     held: dict[str, list[str]] = {}
     for mark in marks:
-        held.setdefault(mark.snapshot, []).append(mark.target.target_id())
+        for version in mark.versions:
+            held.setdefault(version, []).append(mark.target.target_id())
     result = DropResult()
 
     def decide(current: CatalogEntry) -> CatalogEntry | None:
@@ -113,7 +114,7 @@ def drop_versions(
     catalog.append(store, decide)
     if forget_targets:
         for mark in marks:
-            if mark.snapshot in result.dropped:
+            if set(mark.versions) & set(result.dropped):
                 store.forget_holds(mark.target)
                 result.forgotten_targets.append(mark.target.target_id())
     return result
@@ -218,13 +219,14 @@ def verify_store(store: TablesStore, *, digests: bool = False) -> list[Finding]:
         con.close()
     live = set(current.versions)
     for mark in store.watermarks():
-        if mark.snapshot not in live:
-            findings.append(
-                Finding(
-                    where=f"targets/{mark.target.target_id()}.yaml",
-                    problem=f"names version {mark.snapshot}, which is not live",
-                )
+        findings += [
+            Finding(
+                where=f"targets/{mark.target.target_id()}.yaml",
+                problem=f"names version {version}, which is not live",
             )
+            for version in mark.versions
+            if version not in live
+        ]
     return findings
 
 

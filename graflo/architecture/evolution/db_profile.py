@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from graflo.architecture.graph_types import EdgeId, EdgePhysicalKey, Index
 from graflo.architecture.refusal import OpRefusal
@@ -18,6 +18,9 @@ from graflo.architecture.schema.database_features import (
 from graflo.architecture.schema.edge_ref import EdgeRef
 
 from .refusal_subjects import edge_subject, prop_subject
+
+if TYPE_CHECKING:
+    from graflo.architecture.schema.core import CoreSchema
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +78,100 @@ def apply_vertex_removal_to_db_profile(
         for s in profile.edge_specs
         if s.source not in removed and s.target not in removed
     ]
+
+
+def db_profile_of(
+    profile: DatabaseProfile, declares: CoreSchema, core: CoreSchema
+) -> DatabaseProfile:
+    """A copy of *profile* with only what it says of *core*'s elements.
+
+    *declares* is the profile's own schema: *core*, or one that adds to it. What
+    names an added type, edge or property goes, an index over one whole, since
+    it is no index of *core*'s properties alone. An entry that says nothing goes
+    too, so two profiles that store *core* alike are equal.
+    """
+    out = profile.model_copy(deep=True)
+    vertices = {v.name: v for v in core.vertex_config.vertices}
+    apply_vertex_removal_to_db_profile(
+        out, declares.vertex_config.vertex_set - vertices.keys()
+    )
+    kept_edges = {e.edge_id: e for e in core.edge_config.values()}
+    apply_edge_id_removal_to_db_profile(
+        out,
+        {e.edge_id for e in declares.edge_config.values()} - kept_edges.keys(),
+    )
+    retain_native_inverses(out, {r for _, _, r in kept_edges if r is not None})
+
+    def added(grown: Any, held: Any) -> set[str]:
+        return {f.name for f in grown.properties} - {f.name for f in held.properties}
+
+    new_fields = {
+        v.name: added(v, vertices[v.name])
+        for v in declares.vertex_config.vertices
+        if v.name in vertices
+    }
+    new_edge_fields = {
+        e.edge_id: added(e, kept_edges[e.edge_id])
+        for e in declares.edge_config.values()
+        if e.edge_id in kept_edges
+    }
+
+    def without(entries: Mapping[str, Any], names: set[str]) -> dict[str, Any]:
+        return {name: value for name, value in entries.items() if name not in names}
+
+    def indexes(entries: list[Index], names: set[str]) -> list[Index]:
+        return [index for index in entries if not names & set(index.properties)]
+
+    out.vertex_indexes = {
+        name: kept
+        for name, entries in out.vertex_indexes.items()
+        if (kept := indexes(entries, new_fields.get(name, set())))
+    }
+    out.vertex_property_names = {
+        name: kept
+        for name, entries in out.vertex_property_names.items()
+        if (kept := without(entries, new_fields.get(name, set())))
+    }
+    specs = [
+        spec.model_copy(
+            update={
+                "indexes": indexes(
+                    spec.indexes, new_edge_fields.get(spec.edge_id, set())
+                ),
+                "property_names": without(
+                    spec.property_names, new_edge_fields.get(spec.edge_id, set())
+                ),
+            }
+        )
+        for spec in out.edge_specs
+    ]
+    out.edge_specs = [
+        spec
+        for spec in specs
+        if spec
+        != EdgePhysicalSpec(
+            source=spec.source, target=spec.target, relation=spec.relation
+        )
+    ]
+    if (defaults := out.default_property_values) is not None:
+        by_vertex = {
+            name: kept
+            for name, values in defaults.vertices.items()
+            if (kept := without(values, new_fields.get(name, set())))
+        }
+        by_edge = [
+            entry.model_copy(update={"values": kept})
+            for entry in defaults.edges
+            if (
+                kept := without(entry.values, new_edge_fields.get(entry.edge_id, set()))
+            )
+        ]
+        out.default_property_values = (
+            DefaultPropertyValues(vertices=by_vertex, edges=by_edge)
+            if by_vertex or by_edge
+            else None
+        )
+    return out
 
 
 def apply_vertex_merge_to_db_profile(

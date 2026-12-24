@@ -7,6 +7,7 @@ from typing import Any, Self
 
 from psycopg2 import sql
 
+from graflo.architecture.schema.document import Schema
 from graflo.db.postgres.target_write import (
     PostgresTargetWriteMixin,
     edge_table_comment,
@@ -261,3 +262,75 @@ def test_rows_whose_keys_one_text_column_holds_alike_fuse() -> None:
         {"k": "true", "a": 1, "b": 2},
         {"k": "1", "c": 3, "d": 4},
     ]
+
+
+def test_extending_a_schema_adds_every_column_a_table_lacks() -> None:
+    """``CREATE TABLE IF NOT EXISTS`` leaves an existing table without a new column."""
+    from graflo.db.postgres.target_write import (
+        add_columns_ddl,
+        edge_table_properties,
+        vertex_table_columns,
+    )
+
+    schema = Schema.model_validate(
+        {
+            "metadata": {"name": "grown", "version": "1.0.0"},
+            "core_schema": {
+                "vertex_config": {
+                    "vertices": [
+                        {
+                            "name": "person",
+                            "properties": [
+                                "pid",
+                                {"name": "ages", "type": "LIST", "item_type": "INT"},
+                            ],
+                            "identity": ["pid"],
+                        }
+                    ]
+                },
+                "edge_config": {
+                    "edges": [
+                        {
+                            "source": "person",
+                            "target": "person",
+                            "relation": "knows",
+                            "properties": ["since"],
+                        }
+                    ]
+                },
+            },
+        }
+    )
+    schema.finish_init()
+    (person,) = schema.core_schema.vertex_config.vertices
+    (knows,) = schema.core_schema.edge_config.values()
+
+    assert add_columns_ddl(
+        "s", "person", list(vertex_table_columns(person).items())
+    ) == (
+        'ALTER TABLE "s"."person" ADD COLUMN IF NOT EXISTS "pid" TEXT, '
+        'ADD COLUMN IF NOT EXISTS "ages" BIGINT[]'
+    )
+    assert add_columns_ddl("s", "e", edge_table_properties(knows)) == (
+        'ALTER TABLE "s"."e" ADD COLUMN IF NOT EXISTS "since" TEXT'
+    )
+
+    calls: list[str] = []
+
+    class _Extended(_Target):
+        def define_schema(self, schema: Schema) -> None:
+            calls.append("tables")
+
+        def define_indexes(self, schema: Schema) -> None:
+            calls.append("indexes")
+
+    target = _Extended([])
+    target.__dict__["_edge_table_column_cache"] = {"person_person_knows_edges": {}}
+    target.extend_schema(schema)
+    assert calls == ["tables", "indexes"]
+    altered = [q.split(" ADD COLUMN")[0] for q in target._fake.executed]
+    assert altered == [
+        'ALTER TABLE "gf_test"."person"',
+        'ALTER TABLE "gf_test"."person_person_knows_edges"',
+    ]
+    assert "_edge_table_column_cache" not in target.__dict__

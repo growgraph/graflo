@@ -18,6 +18,7 @@ from graflo.architecture.schema.document import Schema
 from graflo.architecture.tables.contract import (
     SOURCE_PREFIX,
     TARGET_PREFIX,
+    TableDifference,
     TablesContract,
     contract_differences,
     pin_types,
@@ -25,6 +26,19 @@ from graflo.architecture.tables.contract import (
 )
 from graflo.architecture.tables.manifest import SnapshotManifest
 from graflo.onto import DBType
+
+
+class OtherTablesError(ValueError):
+    """A schema that gives other tables than the version it was to read."""
+
+    def __init__(self, differences: list[TableDifference]) -> None:
+        super().__init__("; ".join(map(str, differences)))
+        self.differences = differences
+
+    @property
+    def only_adds(self) -> bool:
+        """Whether the version can be extended to the schema."""
+        return all(d.adds for d in self.differences)
 
 
 class VersionSchema:
@@ -85,21 +99,23 @@ class VersionSchema:
                     out[name] = found
         return out
 
-    def read_with(self, schema: Schema) -> VersionSchema:
+    def read_with(self, schema: Schema, *, extend: bool = False) -> VersionSchema:
         """*schema* reading this version, once its tables are checked equal to the version's.
 
         How a database stores the tables (the ``db_profile``) does not count.
+        With *extend*, *schema* may also add tables and properties: the
+        version holds no row or value of them.
 
         Raises:
-            ValueError: *schema* gives other tables, listing how.
+            OtherTablesError: *schema* gives other tables, listing how.
         """
         other = VersionSchema(schema, self.snapshot)
         differences = other.differences(self)
-        if differences:
-            raise ValueError("; ".join(differences))
+        if not all(extend and d.adds for d in differences):
+            raise OtherTablesError(differences)
         return other
 
-    def differences(self, other: VersionSchema) -> list[str]:
+    def differences(self, other: VersionSchema) -> list[TableDifference]:
         """How the tables of this schema differ from *other*'s; empty when they agree.
 
         A column one side leaves untyped takes the other's type for it: a
@@ -164,4 +180,4 @@ def _typed_like(untyped: TablesContract, typed: TablesContract) -> TablesContrac
     )
 
 
-__all__ = ["VersionSchema"]
+__all__ = ["OtherTablesError", "VersionSchema"]

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-24
+
 ### Added
 
 - Container writers (`ingestion_model.container_writers`, each a `name` and an aggregate block): a
@@ -20,25 +22,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Assertion -wasGeneratedBy-> Activity` names the cast that read a statement; `Activity` gains
   `model` and `slice_digest`, and `Statement` gains `record_hash` and `activity`.
 - `aspect_members` reports `Activity` and the `wasGeneratedBy` edges.
+- Ontology 2.3.0: `gf:ContainerWriter`, `gf:hasContainerWriter` and `gf:aggregatePayload`; a
+  container writer round-trips through RDF.
+- `graflo tables extend` (`GraphTables.extend`) adds types, edges and properties to a graph-tables
+  store and keeps its rows.
+- `Connection.extend_schema` and `ConnectionCapability.SCHEMA_EXTEND`: `graflo tables apply` adds what
+  a version's schema adds to a populated database first (not on TigerGraph or NebulaGraph).
+- `graflo tables apply` fills an empty database, defining its schema when it has none.
+- `graflo.lake.text`: `read_text` and `read_texts` resolve a `SourceRecord`'s `lake_key` and
+  `lake_pointer` and check its `content_hash`.
+- `IngestionModel.writers()`: every resource and container writer with an aggregate block, by name.
+- `Aspect.member_via`: an aspect can fix the edge that makes one of its types a member.
 
 ### Changed
 
+- **Breaking:** `write_container`, `write_record_graphs` and `reconcile` take the manifest instead of
+  its schema. `write_container` refuses a maintained one and loses `defines` and `removed`; use
+  `write_container_parts`.
+- **Breaking:** `contract_differences` and `VersionSchema.differences` return `TableDifference`
+  objects; `TargetWatermark.snapshot` and `VersionDiff.a` may be `None`.
+- **Breaking:** `Assertion` has a hash identity stored in `assertion_id`, and `Statement.id` is that
+  hash, so every assertion id changes. The provenance aspect is version 2. Remove `Assertion` from
+  a manifest lifted before and lift it again, then write its statements again.
+- **Breaking:** `read_statements` leaves out a relation whose target cannot be read, instead of
+  returning it as a property without a value.
+- **Breaking:** a lift refuses a type whose hash identity is stored in another field than the
+  aspect's.
 - An edge between a member and another root of the same writer belongs to the member's root; such a
   container writer was refused.
 - The aggregate lift refuses a hash type that several edges join to its container writers' roots.
+- Graph tables: a version read again is no longer parsed again.
+- The lake index declares its own columns instead of taking them from the provenance aspect.
 
-### Breaking
+### Removed
 
-- The vertex mark `writer: container` and `VertexMarks.writer` are removed; declare a container
-  writer instead.
-- `write_container` loses `defines` and `removed` and refuses a schema with aggregate marks; use
-  `write_container_parts`.
-- `Assertion` has a hash identity stored in `assertion_id`, and `Statement.id` is that hash, so every
-  assertion id changes. Remove `Assertion` from a manifest lifted before and lift it again, then
-  write its statements again.
-- `read_statements` leaves out a relation whose target cannot be read, instead of returning it as a
-  property without a value.
-- A lift refuses a type whose hash identity is stored in another field than the aspect's.
+- **Breaking:** the vertex mark `writer: container`, `VertexMarks.writer` and the ontology term
+  `gf:vertexWriter`; declare a container writer instead.
+
+### Fixed
+
+- The `world-model` profile recognises the `rdf:` namespace and reports an IRI declared both as `iri`
+  and `exact_match` once.
+- A graph-tables run or checkpoint that wrote nothing no longer commits a version.
+- An apply asked for a newer version after one that stopped finishes the stopped one first; rows only
+  that version held used to stay.
+- A stopped upsert load into an empty database can be finished by another load or an apply.
+- A maintained manifest without aggregate marks is refused by `write_container`, and `reconcile`
+  writes it as maintained.
+- A `write_run` block that catches an exception from a nested run raises `RunDroppedError`; it used
+  to end without an error and without a version.
 
 ## [2.2.1] - 2026-12-22
 

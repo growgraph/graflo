@@ -102,6 +102,32 @@ def test_a_writer_adds_its_own_columns(tmp_path: Path) -> None:
         index_manifest(entry=[Property(name="lake_key", type=PropertyType.STRING)])
 
 
+def test_the_base_columns_are_the_stores_format() -> None:
+    """Stores on disk hold these columns: another list refuses to open them."""
+    vertices = index_manifest().require_schema().core_schema.vertex_config
+
+    assert {
+        v.name: {p.name: str(p.type) for p in v.properties} for v in vertices.vertices
+    } == {
+        "SourceRecord": {
+            "source_record_id": "STRING",
+            "source_uri": "STRING",
+            "media_type": "STRING",
+            "content_hash": "STRING",
+            "written_at": "DATETIME",
+            "retrieved_at": "DATETIME",
+            "lake_key": "STRING",
+            "lake_pointer": "STRING",
+        },
+        "Activity": {
+            "activity_id": "STRING",
+            "activity_kind": "STRING",
+            "started_at": "DATETIME",
+            "ended_at": "DATETIME",
+        },
+    }
+
+
 def test_a_rewrite_is_remapped_without_moving_provenance(tmp_path: Path) -> None:
     lake = MemoryLake()
     addresses = lake.put_batch("data/x", [b"one", b"two", b"three"])

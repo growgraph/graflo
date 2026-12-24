@@ -138,6 +138,7 @@ class GraphTablesConnection(Connection):
     supports_folded_replace = True
     supports_edge_target_read = True
     supports_instance_delete = True
+    supports_schema_extend = True
     supports_scoped_delete = True
     supports_query_timeout = False
 
@@ -304,6 +305,15 @@ class GraphTablesConnection(Connection):
         if _runs().define_in_run(self._key, schema):
             return
         self._commit_empty(schema)
+
+    def extend_schema(self, schema: Schema) -> None:
+        """Commit the latest version again under *schema*, which adds to its tables."""
+        _runs().extend(
+            self.store,
+            schema,
+            staging_dir=self.config.staging_dir,
+            lease_seconds=self.config.lease_seconds,
+        )
 
     def init_db(
         self,

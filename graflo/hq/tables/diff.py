@@ -211,9 +211,12 @@ class TableJoin:
         )
 
 
-def table_joins(store: TablesStore, a: str, b: str) -> list[TableJoin]:
-    """Every table of versions *a* and *b*: vertex tables first, then edge tables."""
-    snap_a, snap_b = store.snapshot(a), store.snapshot(b)
+def table_joins(store: TablesStore, a: str | None, b: str) -> list[TableJoin]:
+    """Every table of versions *a* and *b*: vertex tables first, then edge tables.
+
+    With no *a*, every row of *b* is an insert.
+    """
+    snap_a, snap_b = None if a is None else store.snapshot(a), store.snapshot(b)
 
     def source(entry: TableEntry | None) -> str | None:
         if entry is None or not entry.files:
@@ -222,8 +225,8 @@ def table_joins(store: TablesStore, a: str, b: str) -> list[TableJoin]:
 
     joins: list[TableJoin] = []
     for kind, tables_a, tables_b in (
-        ("vertex", snap_a.vertices, snap_b.vertices),
-        ("edge", snap_a.edges, snap_b.edges),
+        ("vertex", snap_a.vertices if snap_a else {}, snap_b.vertices),
+        ("edge", snap_a.edges if snap_a else {}, snap_b.edges),
     ):
         names = [*tables_b, *(n for n in tables_a if n not in tables_b)]
         for name in names:

@@ -68,7 +68,6 @@ from graflo.architecture.tables.types import (
     canonical_value,
     duckdb_type,
 )
-from graflo.architecture.tables.version import VersionSchema
 from graflo.hq.bulk.database import RunDatabase
 from graflo.hq.bulk.encode import dumps, encode, read_rows, typed_key, write_rows
 from graflo.hq.bulk.fold import FoldCounts, folded_path
@@ -185,26 +184,16 @@ def _save_plan(staging_dir: Path, plan: EmitPlan) -> None:
     tmp.replace(path)
 
 
-def run_schema(schema: Schema, store: TablesStore, plan: EmitPlan) -> Schema:
-    """*schema* with its parent's column types pinned, ready to stage under.
+def written_schema(base: Schema) -> Schema:
+    """*base* as a version's ``schema.yaml`` keeps it: as authored, under the neutral flavor."""
+    written = base.model_copy(deep=True)
+    written.db_profile.db_flavor = NEUTRAL_FLAVOR
+    return written
 
-    The parent's tables must be the ones *schema* gives
-    (:meth:`~graflo.architecture.tables.version.VersionSchema.read_with`); a
-    change to how a database stores them (the ``db_profile``) does not count.
 
-    Raises:
-        ValueError: *schema* gives other tables than the parent's, so the run
-            needs ``--rebuild``.
-    """
-    if plan.parent is None:
-        return VersionSchema(schema).pinned()
-    try:
-        return store.version_schema(plan.parent).read_with(schema).pinned()
-    except ValueError as exc:
-        raise ValueError(
-            f"the schema is not the one parent version {plan.parent} was written "
-            f"under ({exc}); give --rebuild to write a version with no parent"
-        ) from None
+def written_schema_hash(base: Schema) -> str:
+    """The ``schema_hash`` of a version written under *base*."""
+    return version_schema_hash(written_schema(base))
 
 
 # -- the parent's rows ----------------------------------------------------------
@@ -900,8 +889,7 @@ def commit_version(
         con.close()
     vertices = dict(sorted(vertices.items()))
     edges = dict(sorted(edges.items()))
-    written = base.model_copy(deep=True)
-    written.db_profile.db_flavor = NEUTRAL_FLAVOR
+    written = written_schema(base)
     manifest = SnapshotManifest(
         id=plan.snapshot_id,
         parent=plan.parent,
@@ -1032,9 +1020,10 @@ __all__ = [
     "emit_version",
     "infer_types",
     "plan_emit",
-    "run_schema",
     "stage_parent",
     "write_aggregates",
     "write_run_table",
     "write_tables",
+    "written_schema",
+    "written_schema_hash",
 ]

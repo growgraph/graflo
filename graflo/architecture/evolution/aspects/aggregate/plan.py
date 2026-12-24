@@ -56,7 +56,7 @@ from ...ops import (
 )
 from ...pipeline_fold import revised
 from ..base import LiftError
-from ..provenance.vocabulary import MEMBER_VIA
+from ..registry import member_via
 
 
 def plan_aggregate(
@@ -209,7 +209,7 @@ def _container_members(
             for root in roots
             if not edge.derived and {edge.source, edge.target} == {vertex.name, root}
         }
-        named = MEMBER_VIA.get(vertex.name)
+        named = member_via(vertex.name)
         if named is not None and any(e == named for e, _ in core.edge_config.items()):
             joins = {e: root for e, root in joins.items() if e == named}
         if len(joins) > 1:

@@ -169,8 +169,14 @@ def _write(conf: GraphTablesConfig, schema: Schema, runs: list[str]) -> None:
             ]
         },
     )
-    asyncio.run(write_container(schema, graph, conf))
-    asyncio.run(write_container(schema, statement_container(schema, STATEMENTS), conf))
+    asyncio.run(write_container(GraphManifest(graph_schema=schema), graph, conf))
+    asyncio.run(
+        write_container(
+            GraphManifest(graph_schema=schema),
+            statement_container(schema, STATEMENTS),
+            conf,
+        )
+    )
 
 
 def test_an_id_digests_the_record_the_span_and_the_triple() -> None:
@@ -307,7 +313,11 @@ def test_a_whole_graph_read_has_no_cap(tmp_path) -> None:
     schema = _schema()
     _write(conf, schema, ["R-3.1"])
     many = _builds(1200)
-    asyncio.run(write_container(schema, statement_container(schema, many), conf))
+    asyncio.run(
+        write_container(
+            GraphManifest(graph_schema=schema), statement_container(schema, many), conf
+        )
+    )
     with ConnectionManager(connection_config=conf) as conn:
         everything = read_statements(conn, schema)
 
@@ -319,7 +329,13 @@ def test_an_about_read_that_hits_its_cap_says_so(tmp_path) -> None:
     conf = GraphTablesConfig(root=tmp_path)
     schema = _schema()
     _write(conf, schema, ["R-3.1"])
-    asyncio.run(write_container(schema, statement_container(schema, _builds(20)), conf))
+    asyncio.run(
+        write_container(
+            GraphManifest(graph_schema=schema),
+            statement_container(schema, _builds(20)),
+            conf,
+        )
+    )
     with ConnectionManager(connection_config=conf) as conn:
         capped = read_statements(
             conn, schema, about=("Release", {"rid": "R-3.2"}), limit=5
@@ -356,7 +372,7 @@ def test_reconcile_on_a_graph_that_cannot_delete_refuses_a_replace_edge(
     # The corrected 3.1 and the pending 3.2 are stored; 3.0 is not.
     _stored_runs(monkeypatch, ["R-3.1", "R-3.2", "R-9.9"])
     with pytest.raises(ValueError, match="merge 'replace' holds one target"):
-        asyncio.run(reconcile(schema, conf))
+        asyncio.run(reconcile(GraphManifest(graph_schema=schema), conf))
     with ConnectionManager(connection_config=conf) as conn:
         assert conn.fetch_all_edges("Unit", "Release", "runs") == []
 
@@ -378,7 +394,7 @@ def test_reconcile_deletes_what_does_not_hold_and_restores_a_due_plan(
     monkeypatch.setattr(GraphTablesConnection, "supports_instance_delete", True)
     monkeypatch.setattr(reconcile_module, "_delete", _delete)
     _stored_runs(monkeypatch, ["R-3.1", "R-3.0", "R-3.2", "R-9.9"])
-    report = asyncio.run(reconcile(schema, conf))
+    report = asyncio.run(reconcile(GraphManifest(graph_schema=schema), conf))
     # R-9.9 no statement backs: never deleted.
     assert deleted == [("runs", sorted([_release("R-3.1"), _release("R-3.2")]))]
     assert (report.removed, report.kept, report.written) == ({"runs": 2}, {}, {})
@@ -386,7 +402,7 @@ def test_reconcile_deletes_what_does_not_hold_and_restores_a_due_plan(
     # Once the plan is due, 3.2 holds; deleted while pending, it is written back.
     deleted.clear()
     _stored_runs(monkeypatch, ["R-3.0", "R-9.9"])
-    due = asyncio.run(reconcile(schema, conf, as_of=_t(17)))
+    due = asyncio.run(reconcile(GraphManifest(graph_schema=schema), conf, as_of=_t(17)))
     assert deleted == [("runs", [_release("R-3.0")])]
     assert (due.removed, due.written) == ({"runs": 1}, {"runs": 1})
 
@@ -423,12 +439,16 @@ def test_a_written_value_is_visible_where_its_statements_are(
             "SourceRecord": RECORDS,
         }
     )
-    asyncio.run(write_container(schema, graph, conf, stamp={"access_zones": [1]}))
+    asyncio.run(
+        write_container(
+            GraphManifest(graph_schema=schema), graph, conf, stamp={"access_zones": [1]}
+        )
+    )
     first, rest = STATEMENTS[:2], STATEMENTS[2:]
     for zone, part in ((1, first), (2, rest)):
         asyncio.run(
             write_container(
-                schema,
+                GraphManifest(graph_schema=schema),
                 statement_container(schema, part),
                 conf,
                 stamp={"access_zones": [zone]},
@@ -461,7 +481,7 @@ def test_a_written_value_is_visible_where_its_statements_are(
     assert {s.id for s in everything.statements} == {s.id for s in first}
 
     _stored_runs(monkeypatch, ["R-3.1"])
-    report = asyncio.run(reconcile(schema, conf))
+    report = asyncio.run(reconcile(GraphManifest(graph_schema=schema), conf))
     assert report.written == {"runs": 1}
     with ConnectionManager(connection_config=conf) as conn:
         rows = conn.fetch_all_edges("Unit", "Release", "runs")
@@ -497,7 +517,12 @@ def test_a_guard_hides_a_relation_with_its_target_and_a_run_alone(tmp_path) -> N
     stated = statement_container(schema, _cast("c1", STATEMENTS[:1]))
     for zone, graph in ((9, hidden), (8, run), (1, shown), (1, stated)):
         asyncio.run(
-            write_container(schema, graph, conf, stamp={"access_zones": [zone]})
+            write_container(
+                GraphManifest(graph_schema=schema),
+                graph,
+                conf,
+                stamp={"access_zones": [zone]},
+            )
         )
 
     def seen(*zones: int) -> list[tuple[str, str | None]]:
@@ -661,7 +686,7 @@ def test_a_plain_re_cast_moves_a_statement_to_the_new_run(tmp_path) -> None:
     for run in ("c1", "c2"):
         graph = statement_container(schema, _cast(run, STATEMENTS))
         graph.vertices["Activity"] = [{"activity_id": run}]
-        asyncio.run(write_container(schema, graph, conf))
+        asyncio.run(write_container(GraphManifest(graph_schema=schema), graph, conf))
     with ConnectionManager(connection_config=conf) as conn:
         whole = read_statements(conn, schema)
         about = read_statements(conn, schema, about=("Unit", {"serial": "U-1"}))
@@ -730,7 +755,7 @@ def test_an_exclusive_value_the_stored_graph_refuses_is_reported(tmp_path) -> No
             ]
         },
     )
-    asyncio.run(write_container(schema, graph, conf))
+    asyncio.run(write_container(GraphManifest(graph_schema=schema), graph, conf))
     stated = Statement(
         vertex_type="Unit",
         key=UNIT,
@@ -740,9 +765,15 @@ def test_an_exclusive_value_the_stored_graph_refuses_is_reported(tmp_path) -> No
         target_type="Product",
         record="m1",
     )
-    asyncio.run(write_container(schema, statement_container(schema, [stated]), conf))
+    asyncio.run(
+        write_container(
+            GraphManifest(graph_schema=schema),
+            statement_container(schema, [stated]),
+            conf,
+        )
+    )
 
-    report = asyncio.run(reconcile(schema, conf))
+    report = asyncio.run(reconcile(GraphManifest(graph_schema=schema), conf))
     assert report.written == {"instanceOf": 1}
     (line,) = report.refused
     assert "holds Product" in line and "SD-150" in line and "refused" in line
@@ -772,13 +803,17 @@ def test_a_schema_without_statements_reads_and_reconciles_nothing(tmp_path) -> N
     )
     asyncio.run(
         write_container(
-            plain, GraphContainer(vertices={"Unit": [{"serial": "U-1"}]}), conf
+            GraphManifest(graph_schema=plain),
+            GraphContainer(vertices={"Unit": [{"serial": "U-1"}]}),
+            conf,
         )
     )
     assert statement_container(plain, []).vertices == {}
     with ConnectionManager(connection_config=conf) as conn:
         assert read_statements(conn, plain).statements == []
-    assert asyncio.run(reconcile(plain, conf)).statements == 0
+    assert (
+        asyncio.run(reconcile(GraphManifest(graph_schema=plain), conf)).statements == 0
+    )
 
 
 def _define(conf: GraphTablesConfig, schema: Schema) -> None:
@@ -825,7 +860,7 @@ def test_statements_resolve_and_reconcile_in_one_run_commit_one_version(
             _release("R-3.0")
         ]
 
-        report = asyncio.run(reconcile(schema, conf))
+        report = asyncio.run(reconcile(GraphManifest(graph_schema=schema), conf))
         assert (report.removed, report.written) == ({"runs": 1}, {"runs": 1})
         assert _runs_targets(conn) == ["R-3.0"]
         assert _versions(conf) == defined
@@ -836,7 +871,7 @@ def test_statements_resolve_and_reconcile_in_one_run_commit_one_version(
         assert _runs_targets(conn) == ["R-3.0"]
         assert len(read_statements(conn, schema).statements) == len(STATEMENTS)
     # Reconciling the committed version again changes nothing.
-    again = asyncio.run(reconcile(schema, conf))
+    again = asyncio.run(reconcile(GraphManifest(graph_schema=schema), conf))
     assert (again.removed, again.written) == ({}, {})
 
 
@@ -850,7 +885,7 @@ def test_a_run_that_fails_after_reconcile_leaves_no_version(tmp_path) -> None:
         write_run(conf, schema),
     ):
         _write(conf, schema, ["R-3.1"])
-        asyncio.run(reconcile(schema, conf))
+        asyncio.run(reconcile(GraphManifest(graph_schema=schema), conf))
         raise RuntimeError("after reconcile")
     assert _versions(conf) == defined
     with ConnectionManager(connection_config=conf) as conn:

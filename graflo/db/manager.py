@@ -262,6 +262,9 @@ def write_run(
     store commits the block's writes, from every connection, as one version,
     collected in *resume_in* when given, so that a stopped run resumes there.
     Yields an open connection to *conn_conf*.
+
+    Raises:
+        RunDroppedError: The block ended, but a run nested in it had failed.
     """
     with ConnectionManager(connection_config=conn_conf) as db:
         db.begin_run(schema, rebuild=rebuild, scope=scope, resume_in=resume_in)

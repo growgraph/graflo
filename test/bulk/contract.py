@@ -201,6 +201,45 @@ REPLACE_MANIFEST: dict[str, Any] = _with_replace_edge()
 #: from each record's ``kind``, beside the declared ``lives_in``.
 DATA_RELATION_MANIFEST: dict[str, Any] = _with_data_relation()
 
+
+def grown(config: dict[str, Any]) -> dict[str, Any]:
+    """*config* with a property more on each type and on its edge, one more type and edge."""
+    out = copy.deepcopy(config)
+    core = out["schema"]["core_schema"]
+    person, city = core["vertex_config"]["vertices"]
+    person["properties"].append({"name": "seen", "type": "INT"})
+    city["properties"].append("region")
+    core["vertex_config"]["vertices"].append(
+        {"name": "Team", "properties": ["tid", "motto"], "identity": ["tid"]}
+    )
+    core["edge_config"]["edges"][0]["properties"].append("until")
+    core["edge_config"]["edges"].append(
+        {"source": "Person", "target": "Team", "relation": "plays_for"}
+    )
+    people = out["ingestion_model"]["resources"][0]["pipeline"]
+    people[0]["from"]["seen"] = "seen"
+    people[1]["from"]["region"] = "region"
+    people[2]["edge"]["properties"].append("until")
+    people += [
+        {"vertex": "Team", "from": {"tid": "tid", "motto": "motto"}},
+        {"edge": {"from": "Person", "to": "Team", "relation": "plays_for"}},
+    ]
+    return out
+
+
+#: :data:`MANIFEST`, grown.
+GROWN_MANIFEST: dict[str, Any] = grown(MANIFEST)
+
+#: Rows for :data:`GROWN_MANIFEST`: ``p1`` and ``c1``, held already, gain the
+#: added properties; ``p5`` is new.
+ROWS_GROWN: list[dict[str, Any]] = [
+    {"pid": "p1", "seen": 3, "cid": "c1", "region": "North", "role": "home",
+     "until": 2030, "tid": "t1", "motto": "go"},
+    {"pid": "p5", "name": "Eve", "seen": 1, "cid": "c1", "region": "North",
+     "role": "work", "tid": "t1", "motto": "go"},
+]  # fmt: skip
+
+
 #: :data:`ROWS`, each with a ``kind``: two relations, one of them on two rows
 #: that share endpoints.
 ROWS_KIND: list[dict[str, Any]] = [
@@ -638,3 +677,53 @@ def assert_typed_paths_agree(
     persons = [json.loads(doc) for doc in upserted["Person"]]
     assert sorted(doc["pid"] for doc in persons) == ["p1", "p2", "p3"]
     return upserted
+
+
+def assert_apply_reaches_a_grown_version(
+    fresh_target: Callable[[str], DBConfig],
+    work: Path,
+    *,
+    batch_size: int = 2,
+) -> None:
+    """An apply fills an empty target, and extends the schema of a populated one.
+
+    A store holds :data:`ROWS`, is extended to :data:`MANIFEST` :func:`grown` and takes
+    :data:`ROWS_GROWN`. The oracle is an apply of the grown version to an empty
+    target, which must hold what a load of it gives; a target that held the
+    first version and is brought to the grown one must hold the same.
+
+    Args:
+        fresh_target: As for :func:`assert_apply_equals_load`.
+        work: A new directory for the store and the staging directories.
+        batch_size: Rows per batch.
+    """
+    config = grown(MANIFEST)
+    store = work / "store"
+    first = emit_version(store, work / "emit-first", batch_size=batch_size)
+    engine = GraphEngine()
+    tables = engine.tables(store)
+    tables.extend(manifest(config).require_schema())
+    head = emit_version(
+        store,
+        work / "emit-grown",
+        batch_size=batch_size,
+        rows=ROWS_GROWN,
+        config=config,
+    )
+
+    conf = fresh_target("grown-load")
+    engine.define_schema(manifest(config), conf)
+    tables.load(conf, head, batch_size=batch_size)
+    loaded = without_nulls(export(conf, config))
+    assert loaded["Team"] and any("region" in city for city in loaded["City"])
+
+    conf = fresh_target("grown-fill")
+    diff = tables.apply(conf, head, batch_size=batch_size)
+    assert diff.a is None and diff.changed
+    assert without_nulls(export(conf, config)) == loaded
+
+    conf = fresh_target("grown-apply")
+    tables.apply(conf, first, batch_size=batch_size)
+    diff = tables.apply(conf, head, batch_size=batch_size)
+    assert (diff.a, diff.b) == (first, head)
+    assert without_nulls(export(conf, config)) == loaded

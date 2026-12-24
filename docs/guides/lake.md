@@ -110,3 +110,19 @@ with open_index(config, manifest) as index:
 ```
 
 A column the base already has raises `ValueError`.
+
+## How do I read a record's text back?
+
+A `SourceRecord` names its text by `lake_key`, an address, and `lake_pointer`, a
+JSON pointer into the payload there. An empty pointer names the whole payload.
+`read_text` resolves both and checks the text against `content_hash`:
+
+```python
+from graflo.lake.text import TextRef, read_text, read_texts
+
+text = read_text(lake, TextRef.of(record))
+texts = read_texts(lake, [TextRef.of(r) for r in records])  # each segment read once
+```
+
+Write `content_hash` with `text_hash(text)`. A payload that holds no text at the
+pointer, or another text, raises `TextIntegrityError`.

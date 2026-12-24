@@ -1619,13 +1619,7 @@ def _writes(manifest: GraphManifest) -> dict[tuple[str, str | None], str]:
     if manifest.ingestion_model is None:
         return {}
     out: dict[tuple[str, str | None], str] = {}
-    model = manifest.ingestion_model
-    writers = [(r.name, r.aggregate) for r in model.resources] + [
-        (w.name, w.aggregate) for w in model.container_writers
-    ]
-    for name, block in writers:
-        if block is None:
-            continue
+    for name, block in manifest.ingestion_model.writers().items():
         for root in block.vertex_roots:
             for prop in root.properties:
                 out[root.type, prop] = name

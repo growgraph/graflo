@@ -28,6 +28,16 @@ from graflo.hq.tables.store import TablesStore
 from graflo.hq.tables.writer import VersionWriter, discard_moved_on
 
 
+class RunDroppedError(RuntimeError):
+    """A run was to be kept, but a run nested in it failed, so nothing was committed."""
+
+    def __init__(self, root: str) -> None:
+        super().__init__(
+            f"the run on graph-tables store {root} wrote no version: a nested run "
+            "on it failed, and its writes cannot be told apart from the others"
+        )
+
+
 @dataclass
 class _Active:
     """The open run of one store."""
@@ -99,7 +109,13 @@ class RunRegistry:
     def end(self, root: str, *, commit: bool) -> str | None:
         """End one level of the run on *root*; the outermost commits it or drops it.
 
-        The version committed, if any. A run any level of which failed is dropped.
+        The version that holds the run's writes: the one committed, or the one
+        the run started from when it wrote nothing. ``None`` when it is dropped,
+        as a run any level of which failed is, or when a level remains open.
+
+        Raises:
+            RunDroppedError: The outermost level was to commit a run that a
+                nested one failed.
         """
         with self._lock:
             active = self._runs.get(root)
@@ -110,12 +126,24 @@ class RunRegistry:
             if active.depth > 0:
                 return None
             del self._runs[root]
-        return _finish(active)
+        version = _finish(active)
+        if commit and active.failed:
+            raise RunDroppedError(root)
+        return version
 
     def checkpoint(self, root: str) -> str | None:
-        """Commit the open run's writes so far and go on; the version committed."""
-        writer = self.current(root)
-        return None if writer is None else writer.checkpoint().id
+        """Commit the open run's writes so far and go on; the version committed.
+
+        Raises:
+            RunDroppedError: A run nested in it failed.
+        """
+        with self._lock:
+            active = self._runs.get(root)
+        if active is None:
+            return None
+        if active.failed:
+            raise RunDroppedError(root)
+        return active.writer.checkpoint().id
 
     def writer(
         self,
@@ -261,6 +289,34 @@ class RunRegistry:
         )
         return writer.commit().id
 
+    def extend(
+        self,
+        store: TablesStore,
+        schema: Schema,
+        *,
+        staging_dir: Path | None = None,
+        lease_seconds: float = LEASE_SECONDS,
+    ) -> str:
+        """Commit the head's rows again under *schema*, which adds to its tables.
+
+        The version keeps the head's files. The head is returned when its
+        schema is *schema* already.
+
+        Raises:
+            ValueError: An explicit run is open; *schema* does more than add
+                tables and properties; or it adds a reserved property to a
+                type the head has, whose rows no run stamped with it.
+        """
+        self.end_implicit(store.root)
+        writer = VersionWriter(
+            store,
+            schema,
+            extend=True,
+            staging_dir=staging_dir,
+            lease_seconds=lease_seconds,
+        )
+        return writer.commit().id
+
 
 def _finish(active: _Active) -> str | None:
     if active.failed:
@@ -317,4 +373,4 @@ def _widen(held: RunScope, joined: RunScope) -> RunScope:
 #: The runs of this process.
 RUNS = RunRegistry()
 
-__all__ = ["RUNS", "RunRegistry"]
+__all__ = ["RUNS", "RunDroppedError", "RunRegistry"]

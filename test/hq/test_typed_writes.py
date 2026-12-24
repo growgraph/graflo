@@ -18,6 +18,7 @@ from uuid import uuid4
 
 import pytest
 
+from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.pipeline.runtime.stored_values import (
     PropertyValueError,
@@ -98,7 +99,9 @@ def test_a_container_with_a_value_that_does_not_fit_is_refused_before_writing(
     )
 
     with pytest.raises(PropertyValueError, match="vertex 'Person', property 'born'"):
-        asyncio.run(write_container(schema, container, conf))
+        asyncio.run(
+            write_container(GraphManifest(graph_schema=schema), container, conf)
+        )
     assert not (tmp_path / "db").exists()
     assert container.vertices["Person"] == [{"pid": "p1", "born": "yesterday"}]
 

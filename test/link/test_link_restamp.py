@@ -80,7 +80,11 @@ def _schema() -> Schema:
 
 
 def _write(conf: GraphTablesConfig, schema: Schema, gc: GraphContainer, zone: int):
-    asyncio.run(write_container(schema, gc, conf, stamp={ZONE: [zone]}))
+    asyncio.run(
+        write_container(
+            GraphManifest(graph_schema=schema), gc, conf, stamp={ZONE: [zone]}
+        )
+    )
 
 
 def _derived(vertex: str, key: dict[str, Any], record: str) -> GraphContainer:
@@ -143,7 +147,9 @@ def _world(tmp_path) -> tuple[GraphTablesConfig, Schema]:
     cast = GraphContainer(vertices={"Activity": [{"activity_id": "cast-1"}]})
     _write(conf, schema, cast, 1)
     _write(conf, schema, statement_container(schema, [runs]), 1)
-    assert asyncio.run(reconcile(schema, conf)).written == {"runs": 1}
+    assert asyncio.run(reconcile(GraphManifest(graph_schema=schema), conf)).written == {
+        "runs": 1
+    }
     return conf, schema
 
 

@@ -8,7 +8,13 @@ from typing import Any
 import pytest
 
 from graflo.architecture.schema.document import Schema
-from graflo.architecture.tables import SnapshotManifest, VersionSchema
+from graflo.architecture.tables import (
+    OtherTablesError,
+    SnapshotManifest,
+    TablesContract,
+    VersionSchema,
+    contract_differences,
+)
 from graflo.architecture.tables.contract import NEUTRAL_FLAVOR, tables_contract
 from graflo.onto import DBType
 
@@ -176,3 +182,46 @@ def test_a_column_one_version_never_typed_is_no_difference() -> None:
 
     assert typed.differences(untyped) == []
     assert untyped.differences(typed) == []
+
+
+def test_added_tables_and_properties_extend_a_version() -> None:
+    authored = _schema()
+    held = VersionSchema(authored, _snapshot(authored, {EDGE: {"since": "int64"}}))
+    grown = _schema().model_dump(mode="json", exclude_none=True)
+    core = grown["core_schema"]
+    core["vertex_config"]["vertices"][0]["properties"].append({"name": "nick"})
+    core["vertex_config"]["vertices"].append(
+        {"name": "Team", "properties": ["tid"], "identity": ["tid"]}
+    )
+    schema = Schema.model_validate(grown)
+    schema.finish_init()
+
+    with pytest.raises(OtherTablesError, match="nick") as refused:
+        held.read_with(schema)
+    assert refused.value.only_adds
+    assert _field_types(held.read_with(schema, extend=True).pinned())["since"] == "INT"
+
+    # The other way round, the version holds what the schema lacks.
+    with pytest.raises(OtherTablesError, match="missing") as refused:
+        VersionSchema(schema, held.snapshot).read_with(authored, extend=True)
+    assert not refused.value.only_adds
+
+
+def test_declaring_a_relation_read_from_the_data_adds_no_table() -> None:
+    """The version may hold its rows already, keyed as the edge that read them says."""
+
+    def contract(*relations: str | None) -> TablesContract:
+        payload = _schema().model_dump(mode="json", exclude_none=True)
+        payload["core_schema"]["edge_config"] = {
+            "edges": [
+                {"source": "Person", "target": "Org"} | ({"relation": r} if r else {})
+                for r in relations
+            ]
+        }
+        schema = Schema.model_validate(payload)
+        schema.finish_init()
+        return tables_contract(schema)
+
+    (over_data,) = contract_differences(contract(None, "leads"), contract(None))
+    (beside,) = contract_differences(contract("runs", "leads"), contract("runs"))
+    assert (over_data.adds, beside.adds) == (False, True)

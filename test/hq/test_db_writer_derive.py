@@ -6,6 +6,7 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
+from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.schema.document import Schema
 from graflo.connections.graph_tables import GraphTablesConfig
@@ -70,7 +71,11 @@ def test_a_stated_derived_value_is_overwritten_and_one_alias_per_normal_form(
             ],
         }
     )
-    asyncio.run(write_container(Schema.model_validate(SCHEMA), container, conf))
+    asyncio.run(
+        write_container(
+            GraphManifest(graph_schema=Schema.model_validate(SCHEMA)), container, conf
+        )
+    )
 
     with ConnectionManager(connection_config=conf) as db:
         (unit,) = db.fetch_docs("Unit")

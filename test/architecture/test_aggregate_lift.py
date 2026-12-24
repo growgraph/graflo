@@ -771,6 +771,34 @@ def test_a_container_writer_the_lift_cannot_complete_is_refused(
         plan_lift(_manifest(config), spec, aspects=["aggregate"])
 
 
+def test_any_aspect_can_fix_the_edge_that_places_its_member(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = _landed_config()
+    config["schema"]["graph"]["edge_config"]["edges"].append(
+        {**DERIVED_FROM, "relation": "QUOTED_IN"}
+    )
+    quoted = ("Assertion", "SourceRecord", "QUOTED_IN")
+    declaring = ASPECTS["state"].model_copy(
+        update={"member_via": {"Assertion": quoted}}
+    )
+    monkeypatch.setitem(
+        ASPECTS,
+        "provenance",
+        ASPECTS["provenance"].model_copy(update={"member_via": {}}),
+    )
+    monkeypatch.setitem(ASPECTS, "state", declaring)
+
+    manifest = _manifest(config)
+    lifted = apply_evolution(
+        manifest, plan_lift(manifest, LANDING, aspects=["aggregate"])
+    )
+    lifted.finish_init()
+
+    member_of = lifted.require_schema().core_schema.vertex_config["Assertion"].member_of
+    assert member_of is not None and member_of.via.edge_id == quoted
+
+
 @pytest.mark.parametrize(
     "roots", [["SourceRecord", "Activity"], ["Activity", "SourceRecord"]]
 )

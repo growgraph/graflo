@@ -26,6 +26,7 @@ from graflo.db.conn import NamespaceNotFoundError, SchemaExistsError
 from graflo.db.graph_tables.connection import GraphTablesConnection
 from graflo.db.manager import ConnectionManager, write_run
 from graflo.hq.graph_engine import GraphEngine
+from graflo.hq.tables.runs import RunDroppedError
 from graflo.hq.tables.store import TablesStore
 from graflo.onto import AggregationType, DBType
 from test.tables_seed import seed
@@ -132,6 +133,52 @@ class TestRuns:
         assert len(store.versions()) == before + 1
         assert _ids(conf) == {"1", "2"}
 
+    def test_a_run_that_writes_nothing_leaves_the_version_it_started_from(
+        self, conf: GraphTablesConfig
+    ) -> None:
+        store = TablesStore(conf.root)
+        before = store.versions()
+        with ConnectionManager(connection_config=conf) as conn:
+            conn.begin_run(_schema())
+            assert conn.fetch_all_docs("person") == []
+            assert conn.checkpoint_run() == before[-1]
+            assert conn.end_run(commit=True) == before[-1]
+        assert store.versions() == before
+
+    def test_a_checkpoint_after_nothing_new_writes_no_second_version(
+        self, conf: GraphTablesConfig
+    ) -> None:
+        store = TablesStore(conf.root)
+        before = len(store.versions())
+        with write_run(conf, _schema()) as conn:
+            conn.upsert_docs_batch([{"id": "1"}], "person", ["id"])
+            first = conn.checkpoint_run()
+            assert conn.checkpoint_run() == first
+            conn.upsert_docs_batch([{"id": "2"}], "person", ["id"])
+        assert len(store.versions()) == before + 2
+        assert _ids(conf) == {"1", "2"}
+
+    def test_a_run_that_only_deletes_writes_a_version(
+        self, conf: GraphTablesConfig
+    ) -> None:
+        with write_run(conf, _schema()) as conn:
+            conn.upsert_docs_batch([{"id": "1"}], "person", ["id"])
+        store = TablesStore(conf.root)
+        before = len(store.versions())
+        with write_run(conf, _schema()) as conn:
+            conn.delete_vertices("person", [{"id": "1"}], ["id"])
+        assert len(store.versions()) == before + 1
+        assert _ids(conf) == set()
+
+    def test_a_rebuild_that_writes_nothing_is_an_empty_version(
+        self, conf: GraphTablesConfig
+    ) -> None:
+        with write_run(conf, _schema()) as conn:
+            conn.upsert_docs_batch([{"id": "1"}], "person", ["id"])
+        with write_run(conf, _schema(), rebuild=True):
+            pass
+        assert _ids(conf) == set()
+
     def test_a_failed_run_writes_no_version(self, conf: GraphTablesConfig) -> None:
         store = TablesStore(conf.root)
         before = store.versions()
@@ -144,6 +191,54 @@ class TestRuns:
 
         assert store.versions() == before
         assert _ids(conf) == set()
+
+    def test_a_run_dropped_for_a_nested_failure_says_so(
+        self, conf: GraphTablesConfig
+    ) -> None:
+        """A caught nested failure still drops the run: its block must not end quietly."""
+        store = TablesStore(conf.root)
+        before = store.versions()
+        with (
+            pytest.raises(RunDroppedError, match="a nested run on it failed"),
+            write_run(conf, _schema()) as db,
+        ):
+            db.upsert_docs_batch([{"id": "1"}], "person", ["id"])
+            with (
+                pytest.raises(RuntimeError, match="boom"),
+                write_run(conf, _schema()),
+            ):
+                raise RuntimeError("boom")
+
+        assert store.versions() == before
+        with write_run(conf, _schema()) as db:
+            db.upsert_docs_batch([{"id": "2"}], "person", ["id"])
+        assert _ids(conf) == {"2"}
+
+    def test_a_nested_failure_that_goes_on_is_raised_as_it_is(
+        self, conf: GraphTablesConfig
+    ) -> None:
+        with (
+            pytest.raises(RuntimeError, match="boom"),
+            write_run(conf, _schema()),
+            write_run(conf, _schema()),
+        ):
+            raise RuntimeError("boom")
+
+    def test_a_checkpoint_commits_nothing_of_a_run_that_failed(
+        self, conf: GraphTablesConfig
+    ) -> None:
+        store = TablesStore(conf.root)
+        before = store.versions()
+        with (
+            pytest.raises(RunDroppedError, match="a nested run on it failed"),
+            write_run(conf, _schema()) as db,
+        ):
+            with pytest.raises(RuntimeError, match="boom"), write_run(conf, _schema()):
+                db.upsert_docs_batch([{"id": "1"}], "person", ["id"])
+                raise RuntimeError("boom")
+            db.checkpoint_run()
+
+        assert store.versions() == before
 
     def test_writes_outside_a_run_are_dropped_when_their_block_raises(
         self, conf: GraphTablesConfig
@@ -766,7 +861,7 @@ def test_a_profile_that_renames_is_kept_but_the_store_holds_logical_names(
 
     asyncio.run(
         write_container(
-            schema,
+            GraphManifest(graph_schema=schema),
             GraphContainer(vertices={"person": [{"id": "a", "name": "A"}]}),
             conf,
         )

@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.identity_uuid import mint_uuid
@@ -231,7 +232,7 @@ def test_resolution_is_deterministic(schema):
 def _seed(conf, schema):
     asyncio.run(
         write_container(
-            schema,
+            GraphManifest(graph_schema=schema),
             GraphContainer(
                 vertices={
                     "Customer": [{"account": "ACC-1", "email": "jo@x.com"}],
@@ -281,7 +282,9 @@ def test_write_record_graphs_resolves_then_writes(schema, tmp_path):
         ],
         [_r(RAISED, "c", "t")],
     )
-    resolution, report = asyncio.run(write_record_graphs(schema, [graph], conf))
+    resolution, report = asyncio.run(
+        write_record_graphs(GraphManifest(graph_schema=schema), [graph], conf)
+    )
     assert not report.schema_defined
     assert resolution.staged.records == []
     with ConnectionManager(connection_config=conf) as db:
@@ -321,7 +324,11 @@ def test_a_write_into_a_reserved_field_needs_a_stamp(tmp_path):
     graph = _g("chat-1", [_m("t", "Ticket", number="HD-7")])
 
     with pytest.raises(ValueError, match="access_zones"):
-        asyncio.run(write_record_graphs(_zoned_schema(), [graph], conf))
+        asyncio.run(
+            write_record_graphs(
+                GraphManifest(graph_schema=_zoned_schema()), [graph], conf
+            )
+        )
 
 
 def test_the_stamp_reaches_what_a_record_graph_writes(tmp_path):
@@ -329,7 +336,12 @@ def test_the_stamp_reaches_what_a_record_graph_writes(tmp_path):
     graph = _g("chat-1", [_m("t", "Ticket", number="HD-7")])
 
     asyncio.run(
-        write_record_graphs(_zoned_schema(), [graph], conf, stamp={"access_zones": [7]})
+        write_record_graphs(
+            GraphManifest(graph_schema=_zoned_schema()),
+            [graph],
+            conf,
+            stamp={"access_zones": [7]},
+        )
     )
 
     with ConnectionManager(connection_config=conf) as db:
@@ -352,7 +364,7 @@ def test_the_guard_reaches_every_lookup(tmp_path, monkeypatch, guarded_backend):
     schema = _zoned_schema()
     asyncio.run(
         write_container(
-            schema,
+            GraphManifest(graph_schema=schema),
             GraphContainer(
                 vertices={
                     "Customer": [{"account": "ACC-1", "email": "jo@x.com"}],
@@ -371,7 +383,11 @@ def test_the_guard_reaches_every_lookup(tmp_path, monkeypatch, guarded_backend):
 
     asyncio.run(
         write_record_graphs(
-            schema, [graph], conf, guard=guard, stamp={"access_zones": [1]}
+            GraphManifest(graph_schema=schema),
+            [graph],
+            conf,
+            guard=guard,
+            stamp={"access_zones": [1]},
         )
     )
 
@@ -383,7 +399,7 @@ def test_the_guard_reaches_every_lookup(tmp_path, monkeypatch, guarded_backend):
 def _zoned_ticket(conf, number, zones, merge="replace"):
     asyncio.run(
         write_container(
-            _zoned_schema(merge),
+            GraphManifest(graph_schema=_zoned_schema(merge)),
             GraphContainer(vertices={"Ticket": [{"number": number}]}),
             conf,
             stamp={"access_zones": zones},
@@ -444,7 +460,7 @@ def test_a_stated_key_joins_a_hidden_entity_whose_guard_field_merges_by_union(
 
     asyncio.run(
         write_record_graphs(
-            schema,
+            GraphManifest(graph_schema=schema),
             [graph],
             conf,
             stamp={"access_zones": [1]},
@@ -730,7 +746,9 @@ def test_a_picked_key_naming_the_related_records_entity_is_dropped(schema, tmp_p
     conf = GraphTablesConfig(root=tmp_path)
     asyncio.run(
         write_container(
-            schema, GraphContainer(vertices={"Ticket": [{"number": "HD-42"}]}), conf
+            GraphManifest(graph_schema=schema),
+            GraphContainer(vertices={"Ticket": [{"number": "HD-42"}]}),
+            conf,
         )
     )
     # A pick restates the record with its candidate's key.
@@ -742,7 +760,9 @@ def test_a_picked_key_naming_the_related_records_entity_is_dropped(schema, tmp_p
         ],
         [_r(DUPLICATES, "v1", "v2")],
     )
-    resolution, _ = asyncio.run(write_record_graphs(schema, [graph], conf))
+    resolution, _ = asyncio.run(
+        write_record_graphs(GraphManifest(graph_schema=schema), [graph], conf)
+    )
     assert [d.reason for d in resolution.dropped] == ["same_entity"]
     with ConnectionManager(connection_config=conf) as db:
         assert db.fetch_all_edges("Ticket", "Ticket", "DUPLICATES") == []

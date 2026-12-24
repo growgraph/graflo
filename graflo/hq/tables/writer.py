@@ -37,11 +37,12 @@ from typing import Any, Literal, Protocol, Self
 from uuid import uuid4
 
 from graflo.architecture.graph_types import EdgeId, GraphContainer
+from graflo.architecture.schema.core import CoreSchema
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.tables.aggregates import Part, Support
 from graflo.architecture.tables.contract import NEUTRAL_FLAVOR
 from graflo.architecture.tables.manifest import RunScope, SnapshotManifest
-from graflo.architecture.tables.version import VersionSchema
+from graflo.architecture.tables.version import OtherTablesError, VersionSchema
 from graflo.connections.bulk import BulkConfig
 from graflo.hq.bulk.database import RunDatabase
 from graflo.hq.bulk.encode import RowBuffer
@@ -65,6 +66,7 @@ from graflo.hq.tables.emit import (
     emit_version,
     plan_emit,
     stage_parent,
+    written_schema_hash,
 )
 from graflo.hq.tables.lock import LEASE_SECONDS, Lease
 from graflo.hq.tables.store import TablesStore
@@ -120,6 +122,8 @@ class VersionWriter:
         kind: The run, as ``snapshot.yaml`` records it.
         scope: What the run covers, unless :meth:`commit` is given one.
         bulk: Fold settings.
+        extend: Let *schema* add tables and properties to the parent's; the
+            version is then written even when the run stages nothing.
         types_from: The version whose column types the run stages under,
             when it is not the parent (an export of a database that a version
             was loaded into); its tables must be the ones *schema* gives.
@@ -130,7 +134,7 @@ class VersionWriter:
         StoreLockedError: Another run holds the store's lease.
         ValueError: The store moved on since a resumed run chose its parent;
             or *schema* gives other tables than the parent's, so the run needs
-            *rebuild*.
+            *rebuild*, or *extend* where it only adds.
     """
 
     def __init__(
@@ -145,6 +149,7 @@ class VersionWriter:
         kind: RunKind = "upsert",
         scope: RunScope | None = None,
         bulk: BulkConfig | None = None,
+        extend: bool = False,
         types_from: str | None = None,
         lease_seconds: float = LEASE_SECONDS,
     ) -> None:
@@ -157,6 +162,7 @@ class VersionWriter:
         self.kind: RunKind = kind
         self.scope = scope
         self.bulk = bulk or BulkConfig()
+        self._extend = extend
         self._types_from = types_from
         if resumable:
             assert staging_dir is not None
@@ -240,15 +246,26 @@ class VersionWriter:
         on = self._types_from if self._types_from is not None else self.plan.parent
         if on is None:
             return VersionSchema(self.source_schema).pinned()
+        held = self.store.version_schema(on)
         try:
-            return self.store.version_schema(on).read_with(self.source_schema).pinned()
-        except ValueError as exc:
+            read = held.read_with(self.source_schema, extend=self._extend)
+        except OtherTablesError as exc:
             if self._types_from is not None:
                 raise
             raise ValueError(
                 f"the schema is not the one parent version {on} was written "
-                f"under ({exc}); give --rebuild to write a version with no parent"
+                f"under ({exc}); "
+                + (
+                    "extend the store to it first (GraphTables.extend, `graflo "
+                    "tables extend`), or "
+                    if exc.only_adds
+                    else ""
+                )
+                + "give --rebuild to write a version with no parent"
             ) from None
+        if self._extend:
+            _refuse_unstamped(held.authored, self.source_schema)
+        return read.pinned()
 
     # -- filling ----------------------------------------------------------------
 
@@ -712,8 +729,22 @@ class VersionWriter:
         )
         return manifest
 
+    def _unchanged(self) -> SnapshotManifest | None:
+        """The parent version, when the run staged nothing over it; else ``None``."""
+        if self.plan.parent is None or self.ledger.has(Phase.STAGED):
+            return None
+        parent = self.store.snapshot(self.plan.parent)
+        if self._extend and parent.schema_hash != written_schema_hash(self.authored):
+            return None
+        staged = (STAGE, AGGREGATES_STAGE, SUPPORTS_STAGE)
+        if any(any((self.staging_dir / d).glob("*/*.jsonl.zst")) for d in staged):
+            return None
+        return parent
+
     def checkpoint(self, scope: RunScope | None = None) -> SnapshotManifest:
         """Commit what the run staged so far and go on, on the version committed.
+
+        With nothing staged since the last version, that version is returned.
 
         The lease passes to the run's next segment with no gap, so no other run
         writes in between. A checkpoint that fails ends the run.
@@ -728,6 +759,9 @@ class VersionWriter:
                 raise ValueError(
                     "a resumable run writes one version; it has no checkpoint"
                 )
+            unchanged = self._unchanged()
+            if unchanged is not None:
+                return unchanged
             committed = self.id
             try:
                 manifest = self._write_version(scope)
@@ -744,12 +778,13 @@ class VersionWriter:
     def commit(self, scope: RunScope | None = None) -> SnapshotManifest:
         """Write the run's version and end the run; a resumed run already committed returns its version.
 
-        The run ends whether or not the version is written.
+        A run that staged nothing over its parent writes no version and
+        returns the parent. The run ends whether or not the version is written.
         """
         with self._lock:
             self._check_open()
             try:
-                return self._write_version(scope)
+                return self._unchanged() or self._write_version(scope)
             finally:
                 self._close()
 
@@ -777,6 +812,38 @@ class VersionWriter:
     def _check_open(self) -> None:
         if self.closed:
             raise RuntimeError(f"graph-tables run {self.id} has ended")
+
+
+def _refuse_unstamped(held: Schema, schema: Schema) -> None:
+    """Refuse a reserved property *schema* adds to a type or edge *held* declares.
+
+    A reserved property is stamped by the run that writes a row; the rows
+    held would carry none.
+    """
+
+    def reserved(core: CoreSchema) -> dict[str, set[str]]:
+        elements = [
+            *((v.name, v) for v in core.vertex_config.vertices),
+            *((str(e.edge_id), e) for e in core.edge_config.values()),
+        ]
+        return {
+            name: {f.name for f in element.properties if f.reserved}
+            for name, element in elements
+        }
+
+    before = reserved(held.core_schema)
+    added = [
+        f"{name}.{field}"
+        for name, fields in reserved(schema.core_schema).items()
+        if name in before
+        for field in sorted(fields - before[name])
+    ]
+    if added:
+        raise ValueError(
+            f"the schema adds reserved properties to types the store holds "
+            f"({', '.join(added)}), which the rows held were not stamped with; "
+            "write the graph again with a rebuild"
+        )
 
 
 def discard_moved_on(store: TablesStore, staging_dir: Path) -> bool:

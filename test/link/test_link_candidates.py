@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.schema.document import Schema
 from graflo.connections.graph_tables import GraphTablesConfig
@@ -142,7 +143,7 @@ def _g(source_id: str, records: list[PartialRecord], relations=()) -> RecordGrap
 def _seed(conf: GraphTablesConfig) -> None:
     asyncio.run(
         write_container(
-            _schema(),
+            GraphManifest(graph_schema=_schema()),
             GraphContainer(
                 vertices={
                     "Customer": CUSTOMERS,
@@ -579,7 +580,7 @@ def zoned(tmp_path: Path) -> Iterator[Any]:
     for zone, customers in ((1, [CUSTOMERS[1]]), (2, [CUSTOMERS[5]])):
         asyncio.run(
             write_container(
-                _zoned_schema(),
+                GraphManifest(graph_schema=_zoned_schema()),
                 GraphContainer(vertices={"Customer": customers}),
                 conf,
                 stamp={"access_zones": [zone]},

@@ -30,10 +30,13 @@ from graflo.hq.tables.api import TargetsNotApplied
 from graflo.hq.tables.diff import diff_versions
 from graflo.hq.tables.store import TablesStore, target_identity
 from test.bulk.contract import (
+    GROWN_MANIFEST,
     MANIFEST,
     ROWS_B,
+    ROWS_GROWN,
     _registry,
     assert_apply_equals_load,
+    assert_apply_reaches_a_grown_version,
     emit_version,
     export,
     manifest,
@@ -60,6 +63,27 @@ def _versions(tmp_path: Path) -> tuple[Path, str, str]:
 def versions(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, str, str]:
     """A store holding versions A and B, which no test using it changes."""
     return _versions(tmp_path_factory.mktemp("versions"))
+
+
+def _unrecorded(store: Path, version: str, label: str = "unrecorded") -> GrafeoConfig:
+    """A target holding *version* that the store has no record of."""
+    conf = _loaded(store, version, label)
+    TablesStore(store).forget_holds(target_identity(conf))
+    return conf
+
+
+def _stop_after(monkeypatch: pytest.MonkeyPatch, writes: int) -> None:
+    """Make the copy writer raise once it has written *writes* batches."""
+    write, done = DBWriter._write_trusted_copy, 0
+
+    async def stopping(self: DBWriter, gc: Any, conn_conf: Any) -> None:
+        nonlocal done
+        if done == writes:
+            raise RuntimeError("stopped")
+        done += 1
+        await write(self, gc, conn_conf)
+
+    monkeypatch.setattr(DBWriter, "_write_trusted_copy", stopping)
 
 
 def _loaded(store: Path, version: str, label: str = "target") -> GrafeoConfig:
@@ -268,15 +292,154 @@ def test_apply_records_the_version_the_target_then_holds(tmp_path: Path) -> None
     assert mark is not None and (mark.snapshot, mark.mode) == (b, "apply")
 
 
-def test_an_apply_with_no_recorded_version_is_refused(
-    tmp_path: Path,
+def test_an_apply_to_a_graph_with_no_recorded_version_is_refused(
     versions: tuple[Path, str, str],
 ) -> None:
-    store, _, b = versions
-    conf = _grafeo("unrecorded")
-    GraphEngine().define_schema(manifest(), conf)
+    store, a, b = versions
+    conf = _unrecorded(store, a)
     with pytest.raises(ValueError, match="records no version"):
         GraphEngine().tables(store).apply(conf, b)
+
+
+@pytest.mark.parametrize("defined", [False, True])
+def test_an_apply_fills_an_empty_target(
+    versions: tuple[Path, str, str], defined: bool
+) -> None:
+    store, _, b = versions
+    conf = _grafeo("empty")
+    if defined:
+        GraphEngine().define_schema(manifest(), conf)
+    diff = GraphEngine().tables(store).apply(conf, b, batch_size=2)
+    assert (diff.a, diff.b) == (None, b)
+    assert VersionDiff.loads(diff.dumps()) == diff
+    assert without_nulls(export(conf)) == without_nulls(
+        export(_loaded(store, b, "whole"))
+    )
+    assert _held(store, conf) == b
+
+
+def test_an_empty_target_said_to_hold_a_version_is_refused(
+    versions: tuple[Path, str, str],
+) -> None:
+    store, a, b = versions
+    with pytest.raises(ValueError, match="records no version"):
+        GraphEngine().tables(store).apply(_grafeo("claimed"), b, base=a)
+
+
+@pytest.mark.parametrize("by", ["apply", "load"])
+def test_a_fill_that_stopped_is_finished_by_the_next_apply(
+    versions: tuple[Path, str, str], monkeypatch: pytest.MonkeyPatch, by: str
+) -> None:
+    store, a, b = versions
+    conf = _grafeo("stopped")
+    tables = GraphEngine().tables(store)
+    GraphEngine().define_schema(manifest(), conf)
+    with monkeypatch.context() as stopping:
+        _stop_after(stopping, 2)
+        with pytest.raises(RuntimeError, match="stopped"):
+            getattr(tables, by)(conf, a, batch_size=1)
+    mark = TablesStore(store).watermark(target_identity(conf))
+    assert mark is not None and (mark.snapshot, mark.applying) == (None, a)
+
+    tables.apply(conf, b)
+
+    assert without_nulls(export(conf)) == without_nulls(
+        export(_loaded(store, b, "whole"))
+    )
+
+
+def test_an_upsert_load_that_stopped_is_finished_by_another(
+    versions: tuple[Path, str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, a, _ = versions
+    conf = _grafeo("load_again")
+    tables = GraphEngine().tables(store)
+    GraphEngine().define_schema(manifest(), conf)
+    with monkeypatch.context() as stopping:
+        _stop_after(stopping, 2)
+        with pytest.raises(RuntimeError, match="stopped"):
+            tables.load(conf, a, batch_size=1)
+    tables.load(conf, a)
+    assert _held(store, conf) == a
+
+
+def test_a_stopped_apply_leaves_no_row_of_its_version_behind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``p4`` is in B alone: a diff from A to C, which hold the same rows, misses it."""
+    store, a, b = _versions(tmp_path)
+    conf = _loaded(store, a)
+    tables = GraphEngine().tables(store)
+    with monkeypatch.context() as stopping:
+        _stop_after(stopping, 4)
+        with pytest.raises(RuntimeError, match="stopped"):
+            tables.apply(conf, b, batch_size=1)
+    assert any('"p4"' in person for person in export(conf)["Person"])
+    c = emit_version(store, tmp_path / "emit-c", rebuild=True)
+
+    diff = tables.apply(conf, c)
+
+    assert (diff.a, diff.b) == (b, c)
+    assert without_nulls(export(conf)) == without_nulls(
+        export(_loaded(store, c, "whole"))
+    )
+    assert _held(store, conf) == c
+
+
+def test_an_apply_reaches_a_version_whose_schema_grew(tmp_path: Path) -> None:
+    assert_apply_reaches_a_grown_version(_grafeo, tmp_path / "work")
+
+
+def test_an_apply_extends_a_graph_tables_target(tmp_path: Path) -> None:
+    assert_apply_reaches_a_grown_version(
+        lambda label: GraphTablesConfig(root=tmp_path / f"db-{label}"),
+        tmp_path / "work",
+    )
+
+
+def _grown_store(tmp_path: Path) -> str:
+    """The store of :func:`_versions` extended from its head to the grown schema; the new head."""
+    return (
+        GraphEngine()
+        .tables(tmp_path / "store")
+        .extend(manifest(GROWN_MANIFEST).require_schema())
+    )
+
+
+def test_a_target_that_cannot_extend_its_schema_is_refused_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from graflo.db.grafeo.conn import GrafeoConnection
+
+    store, a, _ = _versions(tmp_path)
+    conf = _loaded(store, a)
+    head = _grown_store(tmp_path)
+    monkeypatch.setattr(GrafeoConnection, "supports_schema_extend", False)
+    with pytest.raises(ValueError, match="adding types and properties"):
+        GraphEngine().tables(store).apply(conf, head)
+    mark = TablesStore(store).watermark(target_identity(conf))
+    assert mark is not None and mark.versions == [a]
+
+
+@pytest.mark.parametrize(("indexed", "refused"), [("region", False), ("label", True)])
+def test_only_what_the_profile_says_of_held_properties_must_match(
+    tmp_path: Path, indexed: str, refused: bool
+) -> None:
+    """An index over an added property is new to the target; one over a held one is not."""
+    store, a, _ = _versions(tmp_path)
+    conf = _loaded(store, a)
+    grown = json.loads(json.dumps(GROWN_MANIFEST))
+    grown["schema"]["db_profile"] = {
+        "vertex_indexes": {"City": [{"properties": [indexed]}]}
+    }
+    tables = GraphEngine().tables(store)
+    tables.extend(manifest(grown).require_schema())
+    if refused:
+        with pytest.raises(ValueError, match="another database profile"):
+            tables.apply(conf)
+        return
+    tables.apply(conf)
+    assert _held(store, conf) == tables.head()
 
 
 def test_an_apply_from_another_version_names_both(
@@ -309,7 +472,11 @@ def test_versions_that_give_other_tables_are_refused(tmp_path: Path) -> None:
     store, a, _ = _versions(tmp_path)
     config = json.loads(json.dumps(MANIFEST))
     city = config["schema"]["core_schema"]["vertex_config"]["vertices"][1]
-    city["properties"].append("region")
+    city["properties"] = ["cid", "title"]
+    config["ingestion_model"]["resources"][0]["pipeline"][1]["from"] = {
+        "cid": "cid",
+        "title": "label",
+    }
     other = GraphManifest.from_config(config)
     other.finish_init()
     params = IngestionParams(mode="bulk", staging_dir=tmp_path / "c", rebuild=True)
@@ -321,6 +488,36 @@ def test_versions_that_give_other_tables_are_refused(tmp_path: Path) -> None:
     conf = _loaded(store, a)
     with pytest.raises(ValueError, match="other tables"):
         GraphEngine().tables(store).apply(conf, c)
+
+
+def test_an_apply_stopped_twice_on_its_way_past_a_version_is_finished(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The record made while finishing B speaks of B's elements, not of those C adds."""
+    store, a, _ = _versions(tmp_path)
+    conf = _loaded(store, a)
+    tables = GraphEngine().tables(store)
+    tables.extend(manifest(GROWN_MANIFEST).require_schema())
+    b = emit_version(store, tmp_path / "b", rows=ROWS_GROWN, config=GROWN_MANIFEST)
+    further = json.loads(json.dumps(GROWN_MANIFEST))
+    city = further["schema"]["core_schema"]["vertex_config"]["vertices"][1]
+    city["properties"].append("zip")
+    further["schema"]["db_profile"] = {
+        "vertex_indexes": {"City": [{"properties": ["zip"]}]}
+    }
+    c = tables.extend(manifest(further).require_schema())
+    for version in (b, c):
+        with monkeypatch.context() as stopping:
+            _stop_after(stopping, 1)
+            with pytest.raises(RuntimeError, match="stopped"):
+                tables.apply(conf, version, batch_size=1)
+
+    tables.apply(conf, c)
+
+    assert _held(store, conf) == c
+    whole = _grafeo("whole")
+    tables.apply(whole, c)
+    assert without_nulls(export(conf, further)) == without_nulls(export(whole, further))
 
 
 # -- the CLI ----------------------------------------------------------------------
@@ -417,8 +614,7 @@ def test_a_failing_target_keeps_its_version_and_the_others_go_on(
 
     store, a, b = _versions(tmp_path)
     first, broken, last = (_loaded(store, a, n) for n in ("first", "broken", "last"))
-    unloaded = _grafeo("unloaded")
-    GraphEngine().define_schema(manifest(), unloaded)
+    unloaded = _unrecorded(store, a, "unloaded")
     real = apply_module.apply_diff
 
     def apply_diff(schema, s, x, y, conn_conf, **kw):
@@ -455,8 +651,7 @@ def test_the_cli_applies_to_several_targets_and_reports_a_failure(
 ) -> None:
     store, a, b = versions
     loaded = _loaded(store, a, "cli-loaded")
-    unloaded = _grafeo("cli-unloaded")
-    GraphEngine().define_schema(manifest(), unloaded)
+    unloaded = _unrecorded(store, a, "cli-unloaded")
     paths = []
     for conf in (loaded, unloaded):
         path = tmp_path / f"{conf.database}.yaml"
@@ -477,3 +672,17 @@ def test_the_cli_applies_to_several_targets_and_reports_a_failure(
 
     both = runner.invoke(graflo_cli, [*args, "--from", a])
     assert both.exit_code == 2 and "one target" in both.output
+
+
+def test_the_cli_fills_an_empty_target(
+    tmp_path: Path, versions: tuple[Path, str, str]
+) -> None:
+    store, _, b = versions
+    path = tmp_path / "empty.yaml"
+    conf = _grafeo("cli-empty")
+    path.write_text(yaml.safe_dump({"db_type": "grafeo", "database": conf.database}))
+    result = CliRunner().invoke(
+        graflo_cli, ["tables", "apply", str(store), "--target-path", str(path)]
+    )
+    assert result.exit_code == 0, result.output
+    assert f"{path}: filled with version {b}" in result.output

@@ -5,7 +5,8 @@
 the store. ``load`` writes a version into a database: by upsert by default,
 or with ``--bulk`` into an empty target through its bulk writer. ``diff``
 counts what changed between two versions. ``apply`` brings databases from
-the versions they hold to another, writing only what changed. ``export`` writes
+the versions they hold to another, writing only what changed. ``extend``
+adds types and properties to the store's schema. ``export`` writes
 what a database holds as a version. ``ddl`` prints the SQL/PGQ statements
 that mount a version as a property graph in DuckDB or BigQuery; ``bundle``
 writes a version as files a database's importer reads.
@@ -33,6 +34,7 @@ from graflo.connections.abilities import ConnectionAbility
 from graflo.connections.onto import DBConfig
 
 if TYPE_CHECKING:
+    from graflo.architecture.tables.manifest import VersionDiff
     from graflo.connections.sources import FilesConnConfig
     from graflo.hq.tables.api import GraphTables
     from graflo.hq.tables.bundles import BundleTarget
@@ -128,6 +130,36 @@ def drop(
         click.echo(f"kept {snapshot_id}: held by {', '.join(targets)}")
     for target in result.forgotten_targets:
         click.echo(f"forgot what target {target} holds")
+
+
+@tables.command()
+@_store_argument
+@click.option(
+    "--schema-path",
+    type=click.Path(exists=True, path_type=pathlib.Path),
+    required=True,
+    help="The manifest whose schema the store is extended to.",
+)
+def extend(
+    root: str, schema_path: pathlib.Path, storage_path: pathlib.Path | None
+) -> None:
+    """Add types and properties to the store ROOT, keeping its rows.
+
+    Commits the latest version's rows under the schema of --schema-path, which
+    may only add vertex types, edges and properties. A run under that schema
+    then writes on the new version, and `graflo tables apply` extends each
+    target's schema before it writes.
+
+    Example:
+        graflo tables extend /data/graph --schema-path manifest.yaml
+    """
+    schema = _schema(schema_path)
+    assert schema is not None
+    try:
+        version = _tables(root, storage_path).extend(schema)
+    except _REFUSED as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(version)
 
 
 @tables.command()
@@ -405,7 +437,7 @@ def apply(
 
     Writes only what changed between the two versions, then records that the
     target holds SNAPSHOT_ID. The version a target holds is the one the store
-    recorded at its last load or apply into it. With several targets, one
+    recorded at its last load or apply into it; an empty target is filled. With several targets, one
     that fails keeps its version and is reported, the others go on, and the
     command exits with an error.
 
@@ -437,7 +469,7 @@ def apply(
         except _REFUSED as exc:
             raise click.ClickException(str(exc)) from exc
         click.echo(result.dumps(), nl=False)
-        click.echo(f"applied version {result.a} -> {result.b}")
+        click.echo(_applied(result))
         return
     failed: TargetsNotApplied | None = None
     try:
@@ -453,7 +485,7 @@ def apply(
             click.echo(f"{path}: not applied: {applied.error}", err=True)
             continue
         click.echo(applied.diff.dumps(), nl=False)
-        click.echo(f"{path}: applied version {applied.diff.a} -> {applied.diff.b}")
+        click.echo(f"{path}: {_applied(applied.diff)}")
     if failed is not None:
         raise click.ClickException(failed.message) from failed
 
@@ -608,6 +640,12 @@ def unlock(root: str, run: str, storage_path: pathlib.Path | None) -> None:
     click.echo(
         f"cleared the lease of run {cleared.run} (host {cleared.host}, pid {cleared.pid})"
     )
+
+
+def _applied(diff: VersionDiff) -> str:
+    if diff.a is None:
+        return f"filled with version {diff.b}"
+    return f"applied version {diff.a} -> {diff.b}"
 
 
 def _target(path: pathlib.Path) -> DBConfig:
