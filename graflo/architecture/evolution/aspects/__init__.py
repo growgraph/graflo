@@ -46,7 +46,7 @@ from .recipe import (
     recorded_spec,
 )
 from .registry import ASPECTS, DEFAULT_ASPECTS
-from .spec import EdgeGrounding, Grounding, LiftSpec
+from .spec import DerivedTypes, EdgeGrounding, Grounding, LiftSpec
 from .state.plan import StatePlan, plan_state
 
 
@@ -78,7 +78,8 @@ def plan_lift(
             ``state`` and ``access`` aspects; the ``provenance`` aspect reads
             only ``provenance_for``, ``mentions_for`` and ``provenance`` from it,
             the ``access`` aspect only ``access_for`` and ``access_edges``, the
-            ``aggregate`` aspect only ``aggregate``.
+            ``aggregate`` aspect only ``aggregate``, ``container_writers`` and
+            ``derived``.
         aspects: which aspects to lift, by name. The ``state`` aspect's
             scaffolds are attached to ``SourceRecord`` when both are named.
         authored: the manifest as written, when available; see
@@ -144,7 +145,9 @@ def plan_lift(
         _then(plan_access(lifted, vertices=spec.access_for, edges=spec.access_edges))
 
     if AGGREGATE in chosen:
-        _then(plan_aggregate(lifted, spec.aggregate, spec.container_writers))
+        _then(
+            plan_aggregate(lifted, spec.aggregate, spec.container_writers, spec.derived)
+        )
 
     if state is not None:
         ops += state.retire
@@ -161,6 +164,7 @@ __all__ = [
     "Aspect",
     "AspectEdge",
     "AspectMembers",
+    "DerivedTypes",
     "EdgeGrounding",
     "Grounding",
     "LiftError",

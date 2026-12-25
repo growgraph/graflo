@@ -186,7 +186,7 @@ class _Writer(NamedTuple):
     may_emit: Callable[[EdgeId], bool]
     """Whether it can write an edge type."""
     reads_relation: Callable[[EdgeId], bool]
-    """Whether it can write an edge type under a relation read from the data."""
+    """Whether it can write an edge type under a relation only the data names."""
 
 
 def _resource_writer(resource: ResourceConfig, made: set[str]) -> _Writer:
@@ -200,7 +200,7 @@ def _resource_writer(resource: ResourceConfig, made: set[str]) -> _Writer:
         made=made,
         may_emit=lambda edge_id: may_emit(resource, edge_id, made),
         reads_relation=lambda edge_id: any(
-            view.relation_is_data_driven and step_may_write(view, edge_id)
+            view.relations_written() is None and step_may_write(view, edge_id)
             for view in iter_edge_steps(resource.pipeline)
         ),
     )
@@ -234,6 +234,7 @@ def _maintained_errors(
     declared = dict(core_schema.edge_config.items())
     members = member_types(vertex_config)
     derived = derived_vertex_types(vertex_config)
+    derived_edges = {edge_id for edge_id, edge in declared.items() if edge.derived}
     via_edges = {
         v.name: v.member_of.via.edge_id
         for v in vertex_config.vertices
@@ -353,8 +354,13 @@ def _maintained_errors(
                         "whose via edge it does not state"
                     )
                 continue
-            # A reference: key only, and it exists while an edge touches it.
-            if not any(vertex in e[:2] for e in own_edges | edge_roots):
+            # A reference: key only, and it exists while an edge touches it. An
+            # end of a derived edge is named by the record's support of the edge.
+            if not any(
+                vertex in e[:2]
+                for e in {*own_edges, *edge_roots, *derived_edges}
+                if e in own_edges | edge_roots or may_emit(e)
+            ):
                 errors.append(
                     f"{name}: writes {vertex!r} as a reference, which none of its "
                     "edges touches"

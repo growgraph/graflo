@@ -1,7 +1,8 @@
 """Planning the aggregate aspect: declarations from the ingestion model, then ``maintained``.
 
-Before reading what each resource writes, the lift narrows the steps that only
-seem to write a type: where several resources write one vertex type, a step
+Before reading what each resource writes, the lift turns the lookups that name a
+vertex by its primary key into references (:mod:`.lookups`) and narrows the
+steps that only seem to write a type: where several resources write one vertex type, a step
 whose ``from`` maps the type's key, and which copies the record's same-named
 fields as the first step of its level, gets ``extraction_scope: mapped_only``.
 What the model then writes is read by
@@ -57,12 +58,15 @@ from ...ops import (
 from ...pipeline_fold import revised
 from ..base import LiftError
 from ..registry import member_via
+from ..spec import DerivedTypes
+from .lookups import lookups_as_references
 
 
 def plan_aggregate(
     manifest: GraphManifest,
     choices: Mapping[str, AggregateChoices] | None = None,
     writers: Mapping[str, ContainerWriterChoices] | None = None,
+    derived: DerivedTypes | None = None,
 ) -> list[ManifestOp]:
     """The ops that make *manifest* maintained.
 
@@ -73,11 +77,13 @@ def plan_aggregate(
         writers: The spec's ``container_writers`` section: each writer's
             block is written from its roots. A writer the manifest holds and
             the spec leaves out is kept as declared.
+        derived: The spec's ``derived`` section, added to the marks held.
 
     Raises:
-        LiftError: no schema, a choice for no resource, a ``merge: union``
-            property, or an element the lift cannot place; and any refusal of
-            the lifted manifest at load.
+        LiftError: no schema, a choice for no resource, an unknown derived
+            type, a ``merge: union`` property, a lookup that needs a read, or
+            an element the lift cannot place; and any refusal of the lifted
+            manifest at load.
     """
     from ...apply import apply_evolution
 
@@ -96,22 +102,25 @@ def plan_aggregate(
             "or set merge: replace"
         )
 
-    vertex_config = schema.core_schema.vertex_config
+    core = _with_derived(schema.core_schema, derived or DerivedTypes())
+    vertex_config = core.vertex_config
     transforms = {t.name: t for t in model.transforms if t.name} if model else {}
     produced = model.produced_vertex_names() if model is not None else {}
-    narrowed = _narrow_foreign_keys(resources, vertex_config, transforms, produced)
-    lifted = [narrowed.get(r.name, r) for r in resources]
+    changed = _narrow_foreign_keys(resources, vertex_config, transforms, produced)
+    referenced, reads = lookups_as_references(
+        [changed.get(r.name, r) for r in resources], vertex_config, transforms
+    )
+    changed |= referenced
+    lifted = [changed.get(r.name, r) for r in resources]
     inferred = infer_aggregates(
-        schema.core_schema,
+        core,
         lifted,
         produced=produced,
         transforms=transforms,
         choices=_merged_choices(declared_choices(resources), choices or {}),
     )
-    if inferred.problems:
-        raise LiftError(
-            "the aggregate aspect cannot place: " + "; ".join(inferred.problems)
-        )
+    if problems := [*reads, *inferred.problems]:
+        raise LiftError("the aggregate aspect cannot place: " + "; ".join(problems))
 
     for name, choice in sorted((choices or {}).items()):
         block = inferred.blocks.get(name) or ResourceAggregate()
@@ -122,8 +131,12 @@ def plan_aggregate(
             )
 
     ops: list[ManifestOp] = []
-    if narrowed:
-        ops.append(ReplaceResourcesOp(resources=list(narrowed.values())))
+    if changed:
+        ops.append(
+            ReplaceResourcesOp(
+                resources=[changed[r.name] for r in resources if r.name in changed]
+            )
+        )
     held = {
         r.name: canonical_payload(r.aggregate) if r.aggregate is not None else None
         for r in resources
@@ -133,7 +146,7 @@ def plan_aggregate(
     held_container = list(model.container_writers) if model is not None else []
     kept = [w for w in held_container if w.name not in writers]
     placed = _container_members(
-        schema.core_schema,
+        core,
         {
             *(root for w in kept for root in w.aggregate.root_types),
             *(root for choice in writers.values() for root in choice.defines),
@@ -145,9 +158,7 @@ def plan_aggregate(
         *(
             ContainerWriter(
                 name=name,
-                aggregate=_writer_block(
-                    schema.core_schema, inferred, name, choice, placed
-                ),
+                aggregate=_writer_block(core, inferred, name, choice, placed),
             )
             for name, choice in sorted(writers.items())
         ),
@@ -157,13 +168,14 @@ def plan_aggregate(
     marks.update({vertex: want for vertex, (_, want) in drift.items()})
     marks.update(placed)
     held_writers = [canonical_payload(w) for w in held_container]
+    type_marks = held_marks(core)
     # One op carries every declaration, so no op in the list leaves a
-    # manifest that is half declared; the derived marks are the author's and
-    # ride along unchanged.
+    # manifest that is half declared.
     if (
         not manifest.maintained
         or drift
         or held != implied
+        or type_marks != held_marks(schema.core_schema)
         or held_writers != [canonical_payload(w) for w in container]
         or any(vertex_config[v].member_of != m for v, m in placed.items())
     ):
@@ -172,7 +184,7 @@ def plan_aggregate(
                 maintained=True,
                 aggregates=dict(inferred.blocks),
                 member_of={v: m for v, m in sorted(marks.items()) if m is not None},
-                marks=held_marks(manifest),
+                marks=type_marks,
                 container_writers=container,
             )
         )
@@ -182,6 +194,31 @@ def plan_aggregate(
         except ValueError as exc:
             raise LiftError(f"the lifted manifest does not load: {exc}") from exc
     return ops
+
+
+def _with_derived(core: CoreSchema, derived: DerivedTypes) -> CoreSchema:
+    """*core* with the types *derived* names marked; *core* itself when none is.
+
+    Raises:
+        LiftError: A type *core* does not declare.
+    """
+    if not derived.vertices and not derived.edges:
+        return core
+    marked = core.model_copy(deep=True)
+    edges = dict(marked.edge_config.items())
+    if unknown := sorted(set(derived.vertices) - marked.vertex_config.vertex_set):
+        raise LiftError(
+            f"the spec's derived section names no type of the schema: {unknown}"
+        )
+    if missing := [e.edge_id for e in derived.edges if e.edge_id not in edges]:
+        raise LiftError(
+            f"the spec's derived section names no edge of the schema: {missing}"
+        )
+    for vertex in derived.vertices:
+        marked.vertex_config[vertex].derived = True
+    for edge in derived.edges:
+        edges[edge.edge_id].derived = True
+    return marked
 
 
 def _container_members(

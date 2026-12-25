@@ -1428,7 +1428,9 @@ def _maintained_ops(current: GraphManifest, target: GraphManifest) -> list[Manif
             maintained=True,
             aggregates={r.name: r.aggregate for r in resources if r.aggregate},
             member_of={v.name: v.member_of for v in vertices if v.member_of},
-            marks=held_marks(target),
+            marks=held_marks(
+                target.graph_schema.core_schema if target.graph_schema else None
+            ),
             container_writers=(
                 list(target.ingestion_model.container_writers)
                 if target.ingestion_model

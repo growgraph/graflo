@@ -6,7 +6,8 @@ manifest's load check compares its declarations with them. Per resource:
 - each vertex type it writes under a natural identity, with properties or
   touched by none of its edges, is a root it defines, and the properties it
   writes are its property group; one written by key beside an edge is a
-  reference;
+  reference. An edge reconcile writes counts, unless the resource would define
+  nothing: its record then needs a root to hold what it says as supports;
 - a ``hash`` or ``blank`` type it writes is a member of the one root it defines
   that an edge it writes joins to it, that edge being the via edge;
 - a resource that defines a vertex root states each edge it writes as a member
@@ -66,6 +67,15 @@ class AggregateInference(ConfigBaseModel):
     )
 
 
+def _roots_beside(
+    writes: Mapping[str, frozenset[str]], edges: Sequence[EdgeId]
+) -> dict[str, frozenset[str]]:
+    """The types of *writes* a resource defines: one written by key only beside
+    one of *edges* is a reference."""
+    touched = {end for edge_id in edges for end in edge_id[:2]}
+    return {v: props for v, props in writes.items() if props or v not in touched}
+
+
 def infer_aggregates(
     core_schema: CoreSchema,
     resources: Sequence[ResourceConfig],
@@ -90,11 +100,7 @@ def infer_aggregates(
 
     choices = choices or {}
     vertex_config = core_schema.vertex_config
-    declared = {
-        edge_id: edge
-        for edge_id, edge in core_schema.edge_config.items()
-        if not edge.derived
-    }
+    edge_types = dict(core_schema.edge_config.items())
     derived = derived_vertex_types(vertex_config)
     problems: list[str] = []
     member_of: dict[str, MemberOf] = {}
@@ -111,21 +117,20 @@ def infer_aggregates(
             ).items()
             if vertex in made
         }
-        emitted = sorted(
-            (edge_id for edge_id in declared if may_emit(resource, edge_id, made)),
+        written = sorted(
+            (edge_id for edge_id in edge_types if may_emit(resource, edge_id, made)),
             key=str,
         )
-        touched = {end for edge_id in emitted for end in edge_id[:2]}
-        roots: dict[str, frozenset[str]] = {}
-        for vertex, props in sorted(writes.items()):
-            mode = vertex_config[vertex].identity_mode
-            if vertex in derived:
-                continue
-            if not props and vertex in touched:
-                # Key only, beside an edge: a reference.
-                continue
-            if mode == "natural":
-                roots[vertex] = props
+        emitted = [e for e in written if not edge_types[e].derived]
+        natural = {
+            vertex: props
+            for vertex, props in sorted(writes.items())
+            if vertex not in derived
+            and vertex_config[vertex].identity_mode == "natural"
+        }
+        roots = _roots_beside(natural, written)
+        if not roots and not emitted:
+            roots = natural
         for vertex in sorted(writes):
             mode = vertex_config[vertex].identity_mode
             if vertex in derived or mode == "natural":

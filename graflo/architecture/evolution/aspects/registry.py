@@ -49,7 +49,7 @@ ASPECTS: dict[str, Aspect] = {
             "it wrote."
         ),
         needs_spec=False,
-        version=1,
+        version=2,
     ),
 }
 

@@ -38,6 +38,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Alternative writers: writers that mark a root type `alternative: true` in their aggregate block may
   write the same properties, members and edges of it, each for its own roots. A write of a root
   another one holds raises `AlternativeWriterError`. The aggregate lift takes the marks from its spec.
+- The lift spec's `derived` section names the vertex and edge types the aggregate lift marks `derived`.
+- The aggregate lift turns a `lookup_only` step that maps the whole primary key into a key-only
+  reference, and refuses every other lookup by name.
 - `Aspect.member_via`: an aspect can fix the edge that makes one of its types a member.
 
 ### Changed
@@ -58,6 +61,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `EdgeOrigin.writers` (a list) replaces `EdgeOrigin.writer`; `VertexOrigin` gains
   `alternatives`.
 - An aggregate block that lists one root type twice is refused.
+- A maintained manifest accepts an edge whose relation is read through a closed `relation_map`
+  (`relation_map_only: true`).
+- A vertex a maintained resource writes by key beside a `derived` edge is a reference, no longer a
+  root without properties.
 - An edge between a member and another root of the same writer belongs to the member's root; such a
   container writer was refused.
 - A graph-tables store holds the graph of one kind of manifest: a plain write of a maintained graph,

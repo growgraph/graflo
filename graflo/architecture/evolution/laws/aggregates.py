@@ -24,6 +24,7 @@ from graflo.architecture.contract.ingestion.aggregate import (
 from graflo.architecture.contract.ingestion.model import IngestionModel
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.refusal import OpRefusal
+from graflo.architecture.schema import CoreSchema
 from graflo.architecture.schema.vertex import MemberOf
 
 from .. import ops
@@ -119,11 +120,10 @@ def _marks_reads(vertices: Iterable[str], edges: Iterable[EdgeMarks]) -> set[Slo
     return reads
 
 
-def held_marks(manifest: GraphManifest) -> TypeMarks:
-    """The ``derived`` marks *manifest* holds, marked types only."""
-    if manifest.graph_schema is None:
+def held_marks(core: CoreSchema | None) -> TypeMarks:
+    """The ``derived`` marks *core* holds, marked types only."""
+    if core is None:
         return TypeMarks()
-    core = manifest.graph_schema.core_schema
     return TypeMarks(
         vertices={
             v.name: VertexMarks(derived=True)
@@ -269,7 +269,9 @@ def _invert_set_maintained(op: SetMaintainedOp, manifest: GraphManifest) -> Mani
             for v in vertices
             if v.member_of is not None
         },
-        marks=held_marks(manifest),
+        marks=held_marks(
+            manifest.graph_schema.core_schema if manifest.graph_schema else None
+        ),
         container_writers=[
             w.model_copy(deep=True) for w in (model.container_writers if model else [])
         ],

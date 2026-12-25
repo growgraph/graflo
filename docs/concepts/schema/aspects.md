@@ -390,6 +390,12 @@ graflo lift manifest.yaml --aspect aggregate -o lifted.yaml
 - A type a resource writes with properties is a root of that resource, with
   those properties. A type it writes only by key, beside an edge, is a
   reference.
+- A `lookup_only` step whose `from` maps the type's whole primary key becomes a
+  reference: it writes the key only, and nothing for a record without one. Any
+  other lookup reads the stored graph and is refused, by name.
+- An edge step with a `relation_map` and `relation_map_only: true` writes the
+  relations the map lists; one that takes any relation from the data is refused.
+- The types the spec's `derived` section names are marked `derived`.
 - A `hash` or `blank` type joined by one edge to a root of the same resource is
   a member of that root, via that edge.
 - A resource that defines no vertex root defines each edge it emits as an edge
@@ -400,8 +406,8 @@ graflo lift manifest.yaml --aspect aggregate -o lifted.yaml
   and which copies the record's same-named fields gets
   `extraction_scope: mapped_only`, so it writes only what `from` lists.
 
-The plan is a `replace_resources` for those steps, then one `set_maintained`
-with every block and member mark. What the model cannot show, `deleted`,
+The plan is a `replace_resources` for the changed steps, then one
+`set_maintained` with every block, member mark and `derived` mark. What the model cannot show, `deleted`,
 `version`, an edge's `owner_property`, the edge roots of a link table and the
 `alternative` marks, comes from the spec's `aggregate` section, and a value a
 block already holds is kept.
@@ -530,6 +536,7 @@ The spec declares that. The `state` and `access` aspects require one;
 | `access_edges` | access | edge relations whose zones merge by `union` rather than `replace`: `{aliasOf: union}`; plain manifests only |
 | `aggregate` | aggregate | per resource, `deleted`, `version`, `owner_properties` (edges with the `owner_property` naming their root), `edge_roots` (a link table's edges) and `alternative` (the root types it is an alternative writer of) |
 | `container_writers` | aggregate | per container writer, the root types it defines: `{landing: {defines: [SourceRecord, Activity]}}` |
+| `derived` | aggregate | the types reconcile alone writes: `{vertices: [Topic], edges: [{source: Work, target: Topic, relation: about}]}`, added to those already marked |
 
 ## Which parts a lift added
 
@@ -567,8 +574,10 @@ when:
 - a type relies on the identity fallback and the spec gives it no `identity`;
 - `access_for` or `access_edges` names a type or relation the manifest lacks;
 - for `aggregate`: the spec names a resource the manifest lacks, two resources write one property or edge, a `hash` or `blank`
-  type is joined to no root, or the lifted manifest does not load (an edge
-  whose relation a step reads from the data, for one).
+  type is joined to no root, a step reads the stored graph (`find`, or a lookup
+  that does not map the primary key), `derived` names an unknown type, or the
+  lifted manifest does not load (an edge whose relation only the data names,
+  for one).
 
 ## See also
 

@@ -931,3 +931,230 @@ def test_set_container_writers_refuses_a_manifest_that_no_longer_loads() -> None
     op = SetContainerWritersOp(writers={"landing": None})
     with pytest.raises(OpRefusal, match="no writer states its via edge"):
         apply_evolution(_landed(), [op], bump_version=False)
+
+
+# ── lookups become references ───────────────────────────────────────────────
+
+BY_CODE = {"name": "code", "properties": ["code"]}
+
+
+def _lookup_config(*steps: dict[str, Any], **work: Any) -> dict[str, Any]:
+    """The library with a ``reviews`` resource: an author's review of a looked-up work."""
+    config = _config()
+    vertices = config["schema"]["graph"]["vertex_config"]["vertices"]
+    vertices[0].update(work)
+    vertices.append(
+        {"name": "Review", "properties": ["rid", "text"], "identity": ["rid"]}
+    )
+    config["schema"]["graph"]["edge_config"]["edges"].append(
+        {"source": "Review", "target": "Work", "relation": "OF"}
+    )
+    config["ingestion_model"]["resources"].append(
+        {
+            "name": "reviews",
+            "infer_edges": False,
+            "pipeline": [
+                *steps,
+                {"edge": {"from": "Review", "to": "Work", "relation": "OF"}},
+            ],
+        }
+    )
+    return config
+
+
+def _lift(config: dict[str, Any], spec: LiftSpec = SPEC) -> GraphManifest:
+    manifest = _manifest(config)
+    lifted = apply_evolution(manifest, plan_lift(manifest, spec, aspects=["aggregate"]))
+    lifted.finish_init()
+    return lifted
+
+
+def _vertex_steps(manifest: GraphManifest, resource: str) -> list[VertexActorConfig]:
+    model = manifest.require_ingestion_model()
+    pipeline = next(r for r in model.resources if r.name == resource).pipeline
+    return [step for step in pipeline if isinstance(step, VertexActorConfig)]
+
+
+def test_a_lookup_by_the_primary_key_becomes_a_key_only_reference() -> None:
+    lookup = {
+        "vertex": "Work",
+        "from": {"id": "work_id", "title": "work_title"},
+        "lookup_only": True,
+    }
+    lifted = _lift(_lookup_config({"vertex": "Review"}, lookup))
+
+    _, work = _vertex_steps(lifted, "reviews")
+    assert not work.lookup_only
+    assert work.from_doc == {"id": "work_id"}
+    assert work.extraction_scope == "mapped_only"
+    # A record without the key still writes neither the vertex nor its edge.
+    assert work.identity_optional
+    block = _block(lifted, "reviews")
+    assert block.root_types == ["Review"]
+    assert [e.edge_id for e in block.edges] == [("Review", "Work", "OF")]
+    assert plan_lift(lifted, SPEC, aspects=["aggregate"]) == []
+
+
+def test_a_lookup_ahead_of_the_records_subject_leaves_its_scope() -> None:
+    lookup = {"vertex": "Work", "from": {"id": "work_id"}, "lookup_only": True}
+    review = {"vertex": "Review", "from": {"rid": "review_id"}}
+    lifted = _lift(_lookup_config(lookup, review))
+
+    _, subject = _vertex_steps(lifted, "reviews")
+    # Review copies the record's own fields; as the second step it would not.
+    assert subject.extraction_scope == "full"
+    assert _block(lifted, "reviews").vertex_roots[0].properties == ["text"]
+
+
+@pytest.mark.parametrize(
+    ("config", "expected"),
+    [
+        pytest.param(
+            _lookup_config(
+                {"vertex": "Review"},
+                {
+                    "vertex": "Work",
+                    "from": {"code": "work_code"},
+                    "find": "code",
+                    "lookup_only": True,
+                },
+                properties=["id", "title", "year", "code"],
+                secondary_identities=[BY_CODE],
+            ),
+            "reviews: finds 'Work' by 'code'",
+            id="secondary-identity",
+        ),
+        pytest.param(
+            _lookup_config(
+                {"vertex": "Review"}, {"vertex": "Work", "lookup_only": True}
+            ),
+            "reviews: looks 'Work' up, and its from does not map ['id']",
+            id="key-not-mapped",
+        ),
+        pytest.param(
+            _lookup_config(
+                {"vertex": "Review"},
+                {"transform": {"rename": {"work_year": "year"}}},
+                {"vertex": "Work", "from": {"id": "work_id"}, "lookup_only": True},
+            ),
+            "reviews: looks 'Work' up, and the transforms beside it write its ['year']",
+            id="filled-by-a-transform",
+        ),
+        pytest.param(
+            _lookup_config(
+                {"vertex": "Review"},
+                {
+                    "vertex_router": {
+                        "type_field": "kind",
+                        "type_map": {"work": "Work"},
+                        "type_map_only": True,
+                        "lookup_only": True,
+                    }
+                },
+            ),
+            "reviews: a vertex_router looks its records up",
+            id="router",
+        ),
+    ],
+)
+def test_a_lookup_that_names_no_key_is_refused(
+    config: dict[str, Any], expected: str
+) -> None:
+    with pytest.raises(LiftError) as raised:
+        plan_lift(_manifest(config), SPEC, aspects=["aggregate"])
+    assert expected in str(raised.value)
+
+
+# ── derived types the spec names ────────────────────────────────────────────
+
+DERIVED = {"vertices": ["Author"], "edges": [dict(AUTHORED)]}
+
+
+def test_the_spec_names_the_derived_types() -> None:
+    spec = LiftSpec.model_validate({"aggregate": SPEC.aggregate, "derived": DERIVED})
+    config = _config()
+    # An authorship row then holds only supports: its work carries them.
+    lifted = _lift(config, spec)
+
+    core = lifted.require_schema().core_schema
+    assert core.vertex_config["Author"].derived
+    assert [e for e, edge in core.edge_config.items() if edge.derived] == [
+        ("Author", "Work", "AUTHORED")
+    ]
+    block = _block(lifted, "authorship")
+    assert [(r.type, r.properties) for r in block.vertex_roots] == [("Work", [])]
+    assert block.edges == []
+    assert plan_lift(lifted, spec, aspects=["aggregate"]) == []
+    # The marks stay with a re-lift whose spec names none.
+    assert plan_lift(lifted, SPEC, aspects=["aggregate"]) == []
+
+
+def test_an_end_of_a_derived_edge_is_a_reference_beside_a_root() -> None:
+    config = _lookup_config(
+        {"vertex": "Review"}, {"vertex": "Work", "from": {"id": "work_id"}}
+    )
+    of = {"source": "Review", "target": "Work", "relation": "OF"}
+    spec = LiftSpec.model_validate(
+        {"aggregate": SPEC.aggregate, "derived": {"edges": [of]}}
+    )
+    block = _block(_lift(config, spec), "reviews")
+    assert block.root_types == ["Review"]
+    assert block.edges == []
+
+
+@pytest.mark.parametrize(
+    ("derived", "expected"),
+    [
+        ({"vertices": ["Ghost"]}, "names no type of the schema: ['Ghost']"),
+        (
+            {"edges": [{**AUTHORED, "relation": "WROTE"}]},
+            "names no edge of the schema: [('Author', 'Work', 'WROTE')]",
+        ),
+    ],
+)
+def test_an_unknown_derived_type_is_refused(
+    derived: dict[str, Any], expected: str
+) -> None:
+    spec = LiftSpec.model_validate({"derived": derived})
+    with pytest.raises(LiftError, match=re.escape(expected)):
+        plan_lift(_manifest(), spec, aspects=["aggregate"])
+
+
+def test_a_derived_type_is_named_once() -> None:
+    with pytest.raises(ValueError, match="more than once"):
+        LiftSpec.model_validate({"derived": {"vertices": ["Author", "Author"]}})
+
+
+# ── a relation read through a closed map ────────────────────────────────────
+
+
+@pytest.mark.parametrize("closed", [True, False])
+def test_a_relation_read_through_a_closed_map_is_its_listed_edges(closed: bool) -> None:
+    config = _config()
+    edges = config["schema"]["graph"]["edge_config"]["edges"]
+    edges.append({"source": "Work", "target": "Work", "relation": "EXTENDS"})
+    _resource(config, "citations").update(
+        infer_edges=False,
+        pipeline=[
+            {"vertex": "Work", "from": {"id": "citing"}},
+            {"vertex": "Work", "from": {"id": "cited"}},
+            {
+                "edge": {
+                    "from": "Work",
+                    "to": "Work",
+                    "relation_field": "kind",
+                    "relation_map": {"cites": "CITES", "extends": "EXTENDS"},
+                    "relation_map_only": closed,
+                }
+            },
+        ],
+    )
+    if not closed:
+        with pytest.raises(LiftError, match="whose relation a step reads"):
+            _lift(config)
+        return
+    block = _block(_lift(config), "citations")
+    assert [r.edge_id for r in block.edge_roots] == [
+        ("Work", "Work", "CITES"),
+        ("Work", "Work", "EXTENDS"),
+    ]

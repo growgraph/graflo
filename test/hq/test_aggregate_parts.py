@@ -51,7 +51,7 @@ from graflo.hq.tables.read import iter_version, parquet_source, sql_ident
 from graflo.hq.tables.store import TablesStore
 from graflo.util.typed_values import typed_key
 from test.architecture.test_aggregate_lift import _config as _library_config
-from test.architecture.test_aggregate_lift import _linked
+from test.architecture.test_aggregate_lift import _linked, _lookup_config
 
 LOCATED_AT = ("Work", "Location", "LOCATED_AT")
 
@@ -881,6 +881,56 @@ class TestReferences:
         assert (source["id"], target["id"]) == ("W1", "W3")
         # W2 holds no part and no edge touches it any more.
         assert set(store.vertices("work")) == {("W1",), ("W3",)}
+
+
+def _reviews(**derived: Any) -> GraphManifest:
+    """Reviews of works looked up by their primary key, made maintained by the lift."""
+    lookup = {"vertex": "Work", "from": {"id": "work_id"}, "lookup_only": True}
+    manifest = GraphManifest.from_config(_lookup_config({"vertex": "Review"}, lookup))
+    manifest.finish_init()
+    spec = LiftSpec.model_validate({"derived": derived})
+    lifted = apply_evolution(manifest, plan_lift(manifest, spec, aspects=["aggregate"]))
+    lifted.finish_init()
+    return lifted
+
+
+REVIEW_OF = ("Review", "Work", "OF")
+REVIEWS: list[dict[str, Any]] = [
+    {"rid": "r1", "text": "fine", "work_id": "w1"},
+    {"rid": "r2", "text": "lost its work", "work_id": None},
+]
+
+
+class TestLookups:
+    def test_a_lookup_the_lift_made_a_reference_names_its_vertex_by_key(
+        self, tmp_path: Path
+    ) -> None:
+        store = _Store(tmp_path, _reviews())
+        store.write(reviews=REVIEWS)
+        bulk = _Store(tmp_path, _reviews(), name="bulk")
+        bulk.write("bulk", reviews=REVIEWS)
+
+        [(source, target)] = store.edges(REVIEW_OF)
+        assert (source["rid"], target["id"]) == ("r1", "w1")
+        assert store.vertices("Review").keys() == {("r1",), ("r2",)}
+        assert store.vertices("Work").keys() == {("w1",)}
+        assert bulk.state() == store.state()
+
+    def test_a_reference_of_a_derived_edge_is_held_by_its_support(
+        self, tmp_path: Path
+    ) -> None:
+        of = {"source": "Review", "target": "Work", "relation": "OF"}
+        store = _Store(tmp_path, _reviews(edges=[of]))
+        store.write(reviews=REVIEWS)
+        bulk = _Store(tmp_path, _reviews(edges=[of]), name="bulk")
+        bulk.write("bulk", reviews=REVIEWS)
+
+        assert store.edges(REVIEW_OF) == []
+        # Reconcile writes the edge, and with it the end it names.
+        assert store.vertices("Work") == {}
+        [support] = store.supports(edge_table_name(REVIEW_OF))
+        assert support.value() == [{"rid": "r1"}, {"id": "w1"}, {}]
+        assert bulk.state() == store.state()
 
 
 def _library() -> GraphManifest:
