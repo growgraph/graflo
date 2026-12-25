@@ -9,7 +9,10 @@ repeats.
 
 1. Upsert of the stream, bulk of it and sync from a prefix of it reach one
    version: the same graph, the same parts and the same supports.
-2. A database brought to the last version by a load then applies along any
+2. Two alternative writers of Work: a write of a root the other holds is
+   refused, and only that; an accepted stream reaches one version in every mode,
+   and a staged one is refused exactly when both writers' last records write a root.
+3. A database brought to the last version by a load then applies along any
    chain of the stream's versions holds what a load of that version gives.
 """
 
@@ -26,6 +29,7 @@ from hypothesis import strategies as st
 
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types.container import GraphContainer
+from graflo.architecture.tables.aggregates import AlternativeWriterError
 from graflo.connections.grafeo import GrafeoConfig
 from graflo.hq.container_write import write_container_parts
 from graflo.hq.derived_write import write_derived
@@ -38,6 +42,7 @@ from test.hq.test_aggregate_parts import (
     HAS_TOPIC,
     MENTIONS,
     _Store,
+    alternatives_config,
     tagging_config,
 )
 from test.hypothesis_budget import examples
@@ -378,6 +383,81 @@ def test_upsert_bulk_and_sync_of_a_stream_reach_one_version(
     expected = upserted.state()
     assert bulk.state() == expected
     assert synced.state() == expected
+
+
+_alternatives = st.lists(
+    st.tuples(
+        st.sampled_from(["works", "imports"]),
+        _work_id,
+        st.none() | st.lists(st.sampled_from("abc"), unique=True, max_size=2),
+    ),
+    min_size=1,
+    max_size=6,
+)
+
+
+def _alternative_rows(events: list[tuple[str, str, Any]]) -> dict[str, Any]:
+    """Each writer's records, in order; one without files is a tombstone."""
+    rows: dict[str, Any] = {}
+    for n, (writer, wid, files) in enumerate(events):
+        record: dict[str, Any] = {"id": wid, "updated": n}
+        if files is None:
+            record["withdrawn"] = True
+        else:
+            record |= {"title": f"{writer} {n}", "files": [{"url": u} for u in files]}
+        rows.setdefault(writer, []).append(record)
+    return rows
+
+
+def _refused(store: _Store, mode: Any, rows: dict[str, Any]) -> bool:
+    try:
+        store.write(mode, **rows)
+    except AlternativeWriterError:
+        return True
+    return False
+
+
+@settings(_SETTINGS, max_examples=examples(30, floor=8))
+@given(events=_alternatives, cut=st.integers(0, 6))
+# The writer sorting last lets go, the one sorting first takes over.
+@example(
+    events=[("works", "w1", ["a"]), ("works", "w1", None), ("imports", "w1", ["b"])],
+    cut=1,
+)
+def test_a_root_holds_the_part_of_one_alternative_writer(
+    tmp_path_factory: Any, events: list[tuple[str, str, Any]], cut: int
+) -> None:
+    work = tmp_path_factory.mktemp("alternatives")
+    manifest = GraphManifest.from_config(alternatives_config())
+    manifest.finish_init()
+    rows = _alternative_rows(events)
+
+    upserted, synced = (_Store(work, manifest, name=n) for n in ("upsert", "sync"))
+    holder: dict[str, str] = {}
+    accepted = True
+    for n, (writer, wid, files) in enumerate(events):
+        event = _alternative_rows([("", "", None)] * n + [events[n]])
+        event.pop("", None)
+        refused = _refused(upserted, "upsert", event)
+        assert refused == (files is not None and holder.get(wid, writer) != writer)
+        if refused:
+            accepted = False
+            break
+        if n < cut:
+            synced.write(**event)
+        if files is not None:
+            holder[wid] = writer
+        elif holder.get(wid) == writer:
+            del holder[wid]
+
+    last = {(writer, wid): files is not None for writer, wid, files in events}
+    both = any(last.get(("works", wid)) and last.get(("imports", wid)) for wid in WORKS)
+    bulk = _Store(work, manifest, name="bulk")
+    assert _refused(bulk, "bulk", rows) == both
+    assert _refused(synced, "sync", rows) == both
+    if accepted:
+        assert not both
+        assert bulk.state() == synced.state() == upserted.state()
 
 
 def _grafeo() -> GrafeoConfig:

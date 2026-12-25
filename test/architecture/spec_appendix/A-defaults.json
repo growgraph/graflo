@@ -60,6 +60,7 @@
       "edge": "required"
     },
     "AggregateRoot": {
+      "alternative": false,
       "properties": [],
       "type": "required"
     },

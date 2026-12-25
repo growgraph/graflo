@@ -13,10 +13,16 @@ from typing import Any
 
 import pytest
 
+from graflo.architecture.contract.ingestion.aggregate import alternative_writers
 from graflo.architecture.contract.manifest import GraphManifest
-from graflo.architecture.evolution import apply_evolution
+from graflo.architecture.evolution import apply_evolution, invert_ops
+from graflo.architecture.evolution.autogenerate import diff_manifests
 from graflo.architecture.evolution.canonicalize import canonical_payload
-from graflo.architecture.evolution.ops import RenameVertexPropertiesOp, RenameVerticesOp
+from graflo.architecture.evolution.ops import (
+    RenameVertexPropertiesOp,
+    RenameVerticesOp,
+    SetResourceAggregatesOp,
+)
 
 LOCATED_AT = {"source": "Work", "target": "Location", "relation": "LOCATED_AT"}
 AUTHORED = {"source": "Author", "target": "Work", "relation": "AUTHORED"}
@@ -389,7 +395,7 @@ def _authored_elsewhere(config: dict[str, Any]) -> None:
         ),
         pytest.param(
             _defines(group=["title", "cited_by_count"]),
-            "metrics: property Work.title is already in the group of 'works'",
+            "property Work.title is written by ['works', 'metrics']",
             id="groups-overlap",
         ),
     ],
@@ -411,8 +417,7 @@ def _edges(*edges: dict[str, Any]) -> Callable[[dict[str, Any]], None]:
     [
         pytest.param(
             _authored_elsewhere,
-            "metrics: states edge ('Author', 'Work', 'AUTHORED'), already stated by "
-            "'works'",
+            "edge ('Author', 'Work', 'AUTHORED') is written by ['works', 'metrics']",
             id="edge-twice",
         ),
         pytest.param(
@@ -615,17 +620,14 @@ def test_a_resource_cannot_state_an_edge_a_container_writer_states() -> None:
     works["aggregate"]["edges"].append(dict(cited))
     _landing(config)["edges"] = [dict(cited)]
     assert (
-        "landing: states edge ('Author', 'SourceRecord', 'CITED_IN'), already "
-        "stated by 'works'"
+        "edge ('Author', 'SourceRecord', 'CITED_IN') is written by ['works', 'landing']"
     ) in _refusal(config)
 
 
 def test_a_container_writer_and_a_resource_cannot_share_a_property() -> None:
     config = _config()
     _landing(config)["defines"].append({"type": "Work", "properties": ["year"]})
-    assert "landing: property Work.year is already in the group of 'works'" in (
-        _refusal(config)
-    )
+    assert "property Work.year is written by ['works', 'landing']" in (_refusal(config))
 
 
 @pytest.mark.parametrize(
@@ -882,3 +884,123 @@ def test_each_remaining_refusal_names_its_element(
     config = _config()
     edit(config)
     assert expected in _refusal(config)
+
+
+# ── alternative writers ─────────────────────────────────────────────────────
+
+
+def _alternatives(*marked: str) -> dict[str, Any]:
+    """``imports`` writes what ``works`` does; the roots of *marked* are alternative."""
+    config = _config()
+    imports = copy.deepcopy(_resource(config, "works"))
+    imports["name"] = "imports"
+    config["ingestion_model"]["resources"].append(imports)
+    for name in marked:
+        _resource(config, name)["aggregate"]["defines"][0]["alternative"] = True
+    return config
+
+
+def test_alternative_writers_share_a_property_group_members_and_edges() -> None:
+    manifest = GraphManifest.from_config(_alternatives("works", "imports"))
+    manifest.finish_init()
+    manifest.validate()
+
+    assert alternative_writers(manifest.require_ingestion_model().writers()) == {
+        "Work": {"works", "imports"}
+    }
+
+
+def test_the_mark_is_left_out_of_the_canonical_form_when_false() -> None:
+    config = _config()
+    _resource(config, "works")["aggregate"]["defines"][0]["alternative"] = False
+    assert canonical_payload(GraphManifest.from_config(config)) == canonical_payload(
+        GraphManifest.from_config(_config())
+    )
+
+
+@pytest.mark.parametrize("marked", ["works", "imports"])
+def test_a_mark_missing_on_one_side_is_refused_naming_it(marked: str) -> None:
+    (other,) = {"works", "imports"} - {marked}
+    refusal = _refusal(_alternatives(marked))
+    for element in (
+        "property Work.title",
+        "edge ('Work', 'Location', 'LOCATED_AT')",
+        "edge ('Author', 'Work', 'AUTHORED')",
+    ):
+        assert (
+            f"{element} is written by ['works', 'imports']; {other!r} does not mark "
+            "'Work' alternative"
+        ) in refusal
+
+
+def test_a_writer_that_is_no_alternative_shares_nothing_with_one() -> None:
+    config = _alternatives("works", "imports")
+    _defines(group=["title", "cited_by_count"])(config)
+    assert (
+        "property Work.title is written by ['works', 'metrics', 'imports']; 'metrics' "
+        "does not mark 'Work' alternative"
+    ) in _refusal(config)
+
+
+def test_an_edge_two_alternatives_place_under_different_roots_is_refused() -> None:
+    """Works puts AUTHORED under Work; imports defines its Author too, and puts it there."""
+    config = _alternatives("works", "imports")
+    author = _vertex_entry(config, "Author")
+    author["properties"].append({"name": "name", "type": "STRING"})
+    for name in ("works", "imports"):
+        step = _resource(config, name)["pipeline"][3]["descend"]["pipeline"][0]
+        step["extraction_scope"] = "mapped_only"
+    step["from"]["name"] = "name"
+    imports = _resource(config, "imports")
+    imports["aggregate"]["defines"].append(
+        {"type": "Author", "properties": ["name"], "alternative": True}
+    )
+    assert _refusal(config) == (
+        "aggregate: edge ('Author', 'Work', 'AUTHORED') is written by "
+        "['works', 'imports']"
+    )
+
+
+def test_an_alternative_root_beside_an_edge_root_is_refused() -> None:
+    config = _alternatives("works", "imports")
+    block = _resource(config, "works")["aggregate"]
+    block["edges"] = [dict(LOCATED_AT)]
+    block["defines"].append({"edge": dict(AUTHORED)})
+    assert "works: marks 'Work' alternative beside edge roots" in _refusal(config)
+
+
+def test_a_root_listed_twice_is_refused() -> None:
+    config = _config()
+    _landing(config)["defines"] *= 2
+    assert "landing: defines 'SourceRecord' more than once" in _refusal(config)
+
+
+def test_an_alternative_mark_is_diffed_and_undone() -> None:
+    config = _config()
+    plain = GraphManifest.from_config(copy.deepcopy(config))
+    _resource(config, "works")["aggregate"]["defines"][0]["alternative"] = True
+    marked = GraphManifest.from_config(config)
+    for manifest in (plain, marked):
+        manifest.finish_init()
+
+    ops, _ = diff_manifests(plain, marked)
+    assert [type(op) for op in ops] == [SetResourceAggregatesOp]
+    applied = apply_evolution(plain, ops, bump_version=False)
+    assert canonical_payload(applied) == canonical_payload(marked)
+
+    undo, blockers = invert_ops(ops, manifest=plain)
+    assert not blockers
+    restored = apply_evolution(applied, undo, bump_version=False)
+    assert canonical_payload(restored) == canonical_payload(plain)
+
+
+def test_an_op_on_the_model_keeps_the_alternative_marks() -> None:
+    manifest = GraphManifest.from_config(_alternatives("works", "imports"))
+    manifest.finish_init()
+    ops = [
+        RenameVerticesOp(renames={"Work": "Paper"}),
+        RenameVertexPropertiesOp(renames={"Paper": {"title": "name"}}),
+    ]
+    blocks = apply_evolution(manifest, ops).require_ingestion_model().writers()
+    assert alternative_writers(blocks) == {"Paper": {"works", "imports"}}
+    assert blocks["imports"].vertex_roots[0].properties == ["name", "year"]

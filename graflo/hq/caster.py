@@ -56,7 +56,6 @@ from graflo.onto import DBType
 from graflo.util.data_normalize import normalize_rows
 
 if TYPE_CHECKING:
-    from graflo.architecture.contract.ingestion.aggregate import ResourceAggregate
     from graflo.architecture.tables.manifest import RunScope
     from graflo.connections.graph_tables import GraphTablesConfig
     from graflo.hq.bulk.stage import Stager
@@ -440,13 +439,12 @@ class Caster:
             if not parts and not result.tombstones:
                 _log_nothing_cast(runtime.name)
             else:
-                aggregate = runtime.config.aggregate
-                assert aggregate is not None  # a part split reads the block
+                aggregates = self.ingestion_model.writers()
 
                 def write() -> PartsReport:
                     with ConnectionManager(connection_config=conn_conf) as db:
                         return db.write_parts(
-                            runtime.name, aggregate, parts, result.tombstones
+                            runtime.name, aggregates, parts, result.tombstones
                         )
 
                 self.parts_report.add(await asyncio.to_thread(write))
@@ -1229,17 +1227,7 @@ class Caster:
                 allowed_resource_names,
             ),
         )
-        self._sync_parts(conn_conf, staging_dir, ledger, cfg, allowed_resource_names)
-
-    def _aggregates(
-        self, allowed_resource_names: set[str] | None
-    ) -> dict[str, ResourceAggregate]:
-        """The aggregate block of each maintained resource in scope."""
-        return {
-            r.name: r.aggregate
-            for r in self._in_scope(allowed_resource_names)
-            if r.aggregate is not None
-        }
+        self._sync_parts(conn_conf, staging_dir, ledger, cfg)
 
     def _sync_parts(
         self,
@@ -1247,7 +1235,6 @@ class Caster:
         staging_dir: Path,
         ledger: Any,
         cfg: BulkConfig,
-        allowed_resource_names: set[str] | None,
     ) -> None:
         """Fold the run's staged parts and apply the winners to the store's run.
 
@@ -1259,7 +1246,7 @@ class Caster:
         from graflo.hq.bulk.ledger import ChunkState, Phase
         from graflo.hq.tables.part_stage import fold_parts, parts_chunks
 
-        aggregates = self._aggregates(allowed_resource_names)
+        aggregates = self.ingestion_model.writers()
         with ConnectionManager(connection_config=conn_conf) as db:
             resumed = db.run_resumed
         if ledger.has(Phase.BEGUN) and not resumed:
@@ -1270,7 +1257,7 @@ class Caster:
             RunDatabase.for_staging(staging_dir, cfg) as database,
             database.session() as con,
         ):
-            if fold_parts(con, staging_dir):
+            if fold_parts(con, staging_dir, aggregates):
                 for chunk_id, writer, writes, tombstones in parts_chunks(
                     con, cfg.chunk_size
                 ):
@@ -1279,9 +1266,7 @@ class Caster:
                     ledger.started(chunk_id)
                     with ConnectionManager(connection_config=conn_conf) as db:
                         self.parts_report.add(
-                            db.write_parts(
-                                writer, aggregates[writer], writes, tombstones
-                            )
+                            db.write_parts(writer, aggregates, writes, tombstones)
                         )
                     ledger.committed(chunk_id)
         ledger.mark(Phase.FINISHED)
@@ -1344,7 +1329,7 @@ class Caster:
                 self.parts_report.add(
                     expand_parts(
                         writer,
-                        self._aggregates(allowed_resource_names),
+                        self.ingestion_model.writers(),
                         chunk_size=cfg.chunk_size,
                     )
                 )

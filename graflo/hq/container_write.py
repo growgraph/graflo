@@ -387,9 +387,12 @@ async def write_container_parts(
             (:meth:`PartSplit.split_container`), or *removed* names a type the
             writer does not define, a document that is not a key, or a root
             the container also writes.
+        AlternativeWriterError: A root holds the part of another alternative
+            writer of its type.
         PropertyValueError: A value does not fit its field's declared type.
     """
     declared = container_writer(manifest, writer)
+    blocks = manifest.require_ingestion_model().writers()
     if conn_conf.connection_type != DBType.GRAPH_TABLES:
         raise ValueError(
             f"a container writer writes parts, kept by graph tables only; the "
@@ -437,7 +440,7 @@ async def write_container_parts(
 
     def write() -> PartsReport:
         with write_run(conn_conf, schema) as db:
-            return db.write_parts(writer, aggregate, parts, tombstones)
+            return db.write_parts(writer, blocks, parts, tombstones)
 
     report = await asyncio.to_thread(write)
     return ContainerWriteReport(

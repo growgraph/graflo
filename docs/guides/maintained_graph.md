@@ -70,7 +70,10 @@ edge touches it.
 
 Two resources can write one root, each its own properties: a `works` feed the
 title and year, a `metrics` feed `cited_by`. Each replaces only its own part.
-Two resources writing one property or one edge are refused.
+Two resources writing one property or one edge are refused, unless both mark the
+root `alternative: true`: several sources then describe one type with the same
+properties, each its own records. A record of a root the other source holds is
+refused.
 
 ## Choose the write mode
 

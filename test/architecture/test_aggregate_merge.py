@@ -21,7 +21,11 @@ from graflo.architecture.evolution.ops.merge import MergeManifestsOp
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.vertex import Vertex
 from test.architecture.test_aggregate_lift import _config as _library_config
-from test.hq.test_aggregate_parts import CONFIG, every_writer_config
+from test.hq.test_aggregate_parts import (
+    CONFIG,
+    alternatives_config,
+    every_writer_config,
+)
 
 UNION = MergeManifestsOp(name_conflict="union_right")
 
@@ -75,6 +79,33 @@ def test_a_property_written_on_both_sides_is_refused() -> None:
         merge_manifests(_load(_works()), _load(_metrics("title")), UNION)
 
     assert caught.value.check == "two-writers"
+    assert caught.value.subjects == ("left:Work.title", "right:Work.title")
+
+
+def _side(kept: str, *, alternative: bool = True) -> GraphManifest:
+    """The library with *kept* of its two alternative writers, and no metrics."""
+    config = alternatives_config()
+    model = config["ingestion_model"]
+    model["resources"] = [r for r in model["resources"] if r["name"] == kept]
+    if not alternative:
+        del model["resources"][0]["aggregate"]["defines"][0]["alternative"]
+    return _load(config)
+
+
+def test_alternative_writers_on_the_two_sides_merge() -> None:
+    merged = merge_manifests(_side("works"), _side("imports"), UNION)
+    merged.finish_init()
+
+    found = origins(merged)
+    assert found.vertices["Work"].alternatives == ["imports", "works"]
+    located = found.edge(("Work", "Location", "LOCATED_AT"))
+    assert located is not None and located.writers == ["imports", "works"]
+
+
+def test_a_side_whose_writer_is_no_alternative_is_refused() -> None:
+    with pytest.raises(MergeAggregateError, match="alternative in both") as caught:
+        merge_manifests(_side("works"), _side("imports", alternative=False), UNION)
+
     assert caught.value.subjects == ("left:Work.title", "right:Work.title")
 
 

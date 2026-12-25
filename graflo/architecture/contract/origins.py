@@ -3,9 +3,10 @@
 Every vertex type is a root (its writers each set a property group), a member
 (written with its root by the writer that states its via edge), derived
 (written by reconcile only) or a reference (named by key, written by no one).
-Every edge type a writer states is a member edge or an edge root of exactly one
-writer, or derived. A writer is a resource or a container writer, each named
-by its ``aggregate`` block.
+Every edge type a writer states is a member edge or an edge root of one writer,
+or derived. Only the alternative writers of a root type share its properties,
+members and member edges. A writer is a resource or a container writer, each
+named by its ``aggregate`` block.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from typing import Literal
 from pydantic import Field
 
 from graflo.architecture.base import ConfigBaseModel
+from graflo.architecture.contract.ingestion.aggregate import alternative_writers
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types.identifiers import EdgeId
 
@@ -30,8 +32,13 @@ class VertexOrigin(ConfigBaseModel):
         default_factory=dict,
         description=(
             "Per writer, the properties it sets: a root's property group; empty "
-            "for a member's writer. No writer for a derived type or a reference."
+            "for a member's writers. No writer for a derived type or a reference."
         ),
+    )
+    alternatives: list[str] = Field(
+        default_factory=list,
+        description="A root's alternative writers, sorted: a root holds the part "
+        "of one of them.",
     )
     root: str | None = Field(default=None, description="A member's root type.")
 
@@ -43,8 +50,10 @@ class EdgeOrigin(ConfigBaseModel):
     target: str
     relation: str | None = None
     kind: EdgeKind
-    writer: str | None = Field(
-        default=None, description="The one writer that states it; none when derived."
+    writers: list[str] = Field(
+        default_factory=list,
+        description="The writers that state it, sorted: one, several when they are "
+        "alternative writers of its root type, none when derived.",
     )
 
     @property
@@ -85,17 +94,21 @@ def origins(manifest: GraphManifest) -> Origins:
     model = manifest.ingestion_model
 
     groups: dict[str, dict[str, list[str]]] = {}
+    blocks = model.writers() if model is not None else {}
+    alternatives = alternative_writers(blocks)
     edges: dict[EdgeId, EdgeOrigin] = {}
-    for writer, block in (model.writers() if model is not None else {}).items():
+    for writer, block in sorted(blocks.items()):
         for root in block.vertex_roots:
             groups.setdefault(root.type, {})[writer] = list(root.properties)
         for entry in block.edges:
-            edges[entry.edge_id] = _edge(entry.edge_id, "member_edge", writer)
+            edges.setdefault(
+                entry.edge_id, _edge(entry.edge_id, "member_edge")
+            ).writers.append(writer)
         for edge_root in block.edge_roots:
             edges[edge_root.edge_id] = _edge(edge_root.edge_id, "edge_root", writer)
     for edge_id, edge in core.edge_config.items():
         if edge.derived:
-            edges[edge_id] = _edge(edge_id, "derived", None)
+            edges[edge_id] = _edge(edge_id, "derived")
 
     vertices: dict[str, VertexOrigin] = {}
     for vertex in vc.vertices:
@@ -104,13 +117,16 @@ def origins(manifest: GraphManifest) -> Origins:
             vertices[name] = VertexOrigin(kind="derived")
         elif vertex.member_of is not None:
             via = edges.get(vertex.member_of.via.edge_id)
-            writers = {via.writer: []} if via is not None and via.writer else {}
             vertices[name] = VertexOrigin(
-                kind="member", writers=writers, root=vertex.member_of.type
+                kind="member",
+                writers={writer: [] for writer in (via.writers if via else [])},
+                root=vertex.member_of.type,
             )
         elif name in groups:
             vertices[name] = VertexOrigin(
-                kind="root", writers=dict(sorted(groups[name].items()))
+                kind="root",
+                writers=groups[name],
+                alternatives=sorted(alternatives.get(name, ())),
             )
         else:
             vertices[name] = VertexOrigin(kind="reference")
@@ -130,10 +146,10 @@ def origins(manifest: GraphManifest) -> Origins:
     )
 
 
-def _edge(edge_id: EdgeId, kind: EdgeKind, writer: str | None) -> EdgeOrigin:
+def _edge(edge_id: EdgeId, kind: EdgeKind, *writers: str) -> EdgeOrigin:
     source, target, relation = edge_id
     return EdgeOrigin(
-        source=source, target=target, relation=relation, kind=kind, writer=writer
+        source=source, target=target, relation=relation, kind=kind, writers=[*writers]
     )
 
 

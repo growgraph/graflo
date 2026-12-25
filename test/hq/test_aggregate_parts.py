@@ -31,6 +31,7 @@ from graflo.architecture.pipeline.runtime.tombstone import TombstoneCast
 from graflo.architecture.schema.edge_ref import EdgeRef
 from graflo.architecture.tables.aggregates import (
     AGGREGATE_COLUMNS,
+    AlternativeWriterError,
     Part,
     Support,
     VersionError,
@@ -142,7 +143,22 @@ CONFIG: dict[str, Any] = {
     },
 }
 
-ZONES = {"works": ["eu"], "metrics": ["us"], "authorship": ["ap"], "citations": ["us"]}
+ZONES = {
+    "works": ["eu"],
+    "metrics": ["us"],
+    "authorship": ["ap"],
+    "citations": ["us"],
+    "imports": ["ap"],
+}
+
+
+def alternatives_config() -> dict[str, Any]:
+    """The library where ``works`` and ``imports`` are alternative writers of Work."""
+    config = copy.deepcopy(CONFIG)
+    resources = config["ingestion_model"]["resources"]
+    resources[0]["aggregate"]["defines"][0]["alternative"] = True
+    resources.append({**copy.deepcopy(resources[0]), "name": "imports"})
+    return config
 
 
 def _manifest(config: dict[str, Any] | None = None) -> GraphManifest:
@@ -623,6 +639,121 @@ class TestTwoWriters:
 
         work = store.work("w1")
         assert (work["cited_by"], work["access_zones"]) == (2, ["x"])
+
+
+GONE = {"id": "w1", "withdrawn": True, "updated": 9}
+
+
+class TestAlternativeWriters:
+    """Two writers with one property group: a root holds the part of one of them."""
+
+    def _store(self, tmp_path: Path, **kwargs: Any) -> _Store:
+        return _Store(tmp_path, _manifest(alternatives_config()), **kwargs)
+
+    def test_each_writes_its_own_roots_beside_another_writer_s_group(
+        self, tmp_path: Path
+    ) -> None:
+        store = self._store(tmp_path)
+
+        store.write(
+            works=[_work("w1", 1, "a")],
+            imports=[_work("w2", 1, "a", "b")],
+            metrics=[{"id": "w2", "cited_by": 3}],
+        )
+
+        assert set(store.parts("Work")) == {
+            (typed_key(["w1"]), "works"),
+            (typed_key(["w2"]), "imports"),
+            (typed_key(["w2"]), "metrics"),
+        }
+        assert store.work("w2") | {"access_zones": None} == {
+            "id": "w2",
+            "title": "w2 v1",
+            "year": 2020,
+            "cited_by": 3,
+            "access_zones": None,
+        }
+        assert len(store.edges(LOCATED_AT)) == 3
+
+    @pytest.mark.parametrize("first", ["works", "imports"])
+    @pytest.mark.parametrize("mode", ["upsert", "sync"])
+    def test_a_root_the_other_holds_is_refused_naming_both(
+        self, tmp_path: Path, first: str, mode: Literal["upsert", "sync"]
+    ) -> None:
+        (second,) = {"works", "imports"} - {first}
+        store = self._store(tmp_path)
+        rows: dict[str, Any] = {first: [_work("w1", 1, "a")]}
+        store.write(**rows)
+        before = store.state()
+
+        with pytest.raises(AlternativeWriterError) as raised:
+            rows = {second: [_work("w1", 5, "b")]}
+            store.write(mode, **rows)
+
+        assert f"holds the part of {first!r}, and {second!r} writes it" in str(
+            raised.value
+        )
+        assert store.state() == before
+
+    @pytest.mark.parametrize("mode", ["upsert", "bulk", "sync"])
+    def test_a_root_both_write_in_one_run_is_refused(
+        self, tmp_path: Path, mode: Literal["upsert", "bulk", "sync"]
+    ) -> None:
+        store = self._store(tmp_path)
+
+        with pytest.raises(
+            AlternativeWriterError, match="'imports'.*'works'|'works'.*'imports'"
+        ):
+            store.write(mode, works=[_work("w1", 1)], imports=[_work("w1", 1)])
+
+    @pytest.mark.parametrize("chunk_size", [None, 1], ids=["one-chunk", "per-root"])
+    @pytest.mark.parametrize("first", ["works", "imports"])
+    def test_a_root_one_let_go_is_the_other_s_to_write(
+        self, tmp_path: Path, first: str, chunk_size: int | None
+    ) -> None:
+        (second,) = {"works", "imports"} - {first}
+        held: dict[str, Any] = {first: [_work("w1", 1, "a")]}
+        gone: dict[str, Any] = {first: [*held[first], GONE]}
+        taken: dict[str, Any] = {second: [_work("w1", 2, "b")]}
+        passed = {**gone, **taken}
+        upserted = self._store(tmp_path, name="upsert")
+        upserted.write(**gone)
+        upserted.write(**taken)
+        bulk = self._store(tmp_path, name="bulk", chunk_size=chunk_size)
+        bulk.write("bulk", **passed)
+        synced = self._store(tmp_path, name="sync", chunk_size=chunk_size)
+        synced.write(**held)
+        synced.write("sync", **passed)
+
+        assert set(upserted.parts("Work")) == {(typed_key(["w1"]), second)}
+        assert _urls(upserted) == {"b"}
+        assert bulk.state() == upserted.state()
+        assert synced.state() == upserted.state()
+
+    def test_a_container_writer_can_be_an_alternative(self, tmp_path: Path) -> None:
+        config = alternatives_config()
+        model = config["ingestion_model"]
+        block = model["resources"].pop()["aggregate"]
+        del block["deleted"], block["version"]
+        model["container_writers"] = [{"name": "imports", "aggregate": block}]
+        store = _Store(tmp_path, _manifest(config))
+        store.write(works=[_work("w1", 1, "a")])
+
+        def land(wid: str) -> None:
+            asyncio.run(
+                write_container_parts(
+                    store.manifest,
+                    GraphContainer(vertices={"Work": [{"id": wid, "title": "T"}]}),
+                    store.conf,
+                    writer="imports",
+                    stamp={"access_zones": ["ap"]},
+                )
+            )
+
+        land("w2")
+        assert store.work("w2")["title"] == "T"
+        with pytest.raises(AlternativeWriterError, match="'works', and 'imports'"):
+            land("w1")
 
 
 class TestRefusals:

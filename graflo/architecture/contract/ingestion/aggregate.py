@@ -11,6 +11,8 @@ one row per edge).
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from pydantic import Field as PydanticField
 from pydantic import model_validator
 
@@ -48,7 +50,16 @@ class AggregateRoot(ConfigBaseModel):
         description=(
             "The resource's property group: the properties its records set, "
             "identity excluded. The groups of one root type are disjoint across "
-            "writers."
+            "writers, alternative ones excepted."
+        ),
+    )
+    alternative: bool = PydanticField(
+        default=False,
+        description=(
+            "Whether the writer is one of the type's alternative writers, which "
+            "may name the same properties of it and the same edges at it. A root "
+            "holds the part of one of them only: a write of a root another holds "
+            "is refused."
         ),
     )
 
@@ -142,6 +153,19 @@ class ResourceAggregate(ConfigBaseModel):
                 return end, side
         return None
 
+    def owner_root(
+        self, edge: AggregateEdge, members: dict[str, str]
+    ) -> AggregateRoot | None:
+        """The root *edge* belongs to, or None when the block does not tell.
+
+        The one :meth:`owner_side` finds, else, for an edge that touches none, the
+        only vertex root of the block: its ``owner_property`` holds that root's key.
+        """
+        side = self.owner_side(edge, members)
+        if side is not None:
+            return next(root for root in self.vertex_roots if root.type == side[0])
+        return self.vertex_roots[0] if len(self.vertex_roots) == 1 else None
+
 
 class ContainerWriter(ConfigBaseModel):
     """A writer without a pipeline: a caller hands it graphs to write.
@@ -182,6 +206,22 @@ class ContainerWriter(ConfigBaseModel):
         return self
 
 
+def alternative_writers(
+    blocks: Mapping[str, ResourceAggregate],
+) -> dict[str, frozenset[str]]:
+    """The alternative writers of each root type that has any, by type.
+
+    Args:
+        blocks: Every writer's block, by name.
+    """
+    found: dict[str, set[str]] = {}
+    for writer, block in blocks.items():
+        for root in block.vertex_roots:
+            if root.alternative:
+                found.setdefault(root.type, set()).add(writer)
+    return {root: frozenset(writers) for root, writers in found.items()}
+
+
 class AggregateChoices(ConfigBaseModel):
     """The part of a resource's aggregate block its ingestion model cannot show.
 
@@ -206,6 +246,13 @@ class AggregateChoices(ConfigBaseModel):
         description=(
             "Edges of a resource that defines a vertex root whose records are one "
             "edge each (a link table): each is an edge root, not a member edge."
+        ),
+    )
+    alternative: list[str] = PydanticField(
+        default_factory=list,
+        description=(
+            "The root types the resource is an alternative writer of: other "
+            "writers so marked may write the same properties and edges of them."
         ),
     )
 
@@ -239,4 +286,5 @@ __all__ = [
     "ContainerWriter",
     "ContainerWriterChoices",
     "ResourceAggregate",
+    "alternative_writers",
 ]

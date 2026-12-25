@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from graflo.architecture.contract.ingestion.aggregate import (
     AggregateEdge,
+    AggregateRoot,
     ContainerWriter,
     ResourceAggregate,
 )
@@ -107,6 +108,74 @@ def _plain_errors(
     return errors
 
 
+class Contested(NamedTuple):
+    """A property or an edge type with writers that may not share it."""
+
+    name: str | EdgeId
+    """The root type, or the edge type."""
+    attr: str | None
+    """The property; none for an edge."""
+    writers: list[str]
+    unmarked: dict[str, str]
+    """Where another writer marks the element's root type ``alternative``, those
+    that define it without the mark: writer to root type."""
+
+    def __str__(self) -> str:
+        element = f"edge {self.name}"
+        if self.attr is not None:
+            element = f"property {self.name}.{self.attr}"
+        missing = "".join(
+            f"; {writer!r} does not mark {root!r} alternative"
+            for writer, root in self.unmarked.items()
+        )
+        return f"{element} is written by {self.writers}{missing}"
+
+
+def contested(
+    blocks: Mapping[str, ResourceAggregate], members: Mapping[str, str]
+) -> list[Contested]:
+    """Every property and edge type with several writers that are not alternatives.
+
+    Each has one writer, except that the alternative writers of a root type may
+    share its properties and the member edges that belong to it: a root holds one
+    of their parts, so no property and no edge is written twice.
+
+    Args:
+        blocks: Every writer's block, by name.
+        members: Each member type, mapped to its root type.
+    """
+    claims: dict[
+        tuple[str | EdgeId, str | None], list[tuple[str, AggregateRoot | None]]
+    ] = {}
+    by_type = dict(members)
+    for writer, block in blocks.items():
+        for root in block.vertex_roots:
+            for prop in root.properties:
+                claims.setdefault((root.type, prop), []).append((writer, root))
+        for entry in block.edges:
+            owner = block.owner_root(entry, by_type)
+            claims.setdefault((entry.edge_id, None), []).append((writer, owner))
+        for edge_root in block.edge_roots:
+            claims.setdefault((edge_root.edge_id, None), []).append((writer, None))
+    out = []
+    for (name, attr), held in claims.items():
+        writers = [writer for writer, _ in held]
+        roots = [root for _, root in held if root is not None]
+        same = len(roots) == len(held) and len({root.type for root in roots}) == 1
+        marked = {root.alternative for root in roots}
+        if len(held) == 1 or (
+            same and marked == {True} and len(set(writers)) == len(writers)
+        ):
+            continue
+        unmarked = {
+            writer: root.type
+            for writer, root in held
+            if same and True in marked and root is not None and not root.alternative
+        }
+        out.append(Contested(name, attr, writers, unmarked))
+    return sorted(out, key=lambda c: (c.attr is None, str(c.name), c.attr or ""))
+
+
 class _Writer(NamedTuple):
     """A resource or a container writer, as the contract checks it."""
 
@@ -172,10 +241,10 @@ def _maintained_errors(
     }
 
     errors: list[str] = []
-    group_writers: dict[tuple[str, str], str] = {}
-    edge_writers: dict[EdgeId, str] = {}
-    edge_entries: dict[EdgeId, tuple[ResourceAggregate, AggregateEdge | None]] = {}
-    member_writers: dict[str, str] = {}
+    edge_entries: dict[
+        EdgeId, list[tuple[str, ResourceAggregate, AggregateEdge | None]]
+    ] = {}
+    member_writers: dict[str, set[str]] = {}
     writers = [
         *(_resource_writer(r, produced[r.name]) for r in resources),
         *(_container_writer(w, via_edges) for w in container_writers),
@@ -189,6 +258,9 @@ def _maintained_errors(
                 f"{name}: edge {edge_id} is both an edge root and a member edge"
             )
 
+        for root in sorted(defined):
+            if block.root_types.count(root) > 1:
+                errors.append(f"{name}: defines {root!r} more than once")
         for part in block.vertex_roots:
             root = part.type
             if root not in vertices:
@@ -212,6 +284,12 @@ def _maintained_errors(
                 )
             if root not in made:
                 errors.append(f"{name}: defines {root!r}, which it does not produce")
+            if part.alternative and edge_roots:
+                errors.append(
+                    f"{name}: marks {root!r} alternative beside edge roots; its part "
+                    "of a root goes with the last of its edges, so which writer "
+                    "holds a root would depend on the order of the rows"
+                )
             known = set(vertex_config.property_names(root))
             identity = set(vertex_config.identity_properties(root))
             for prop in part.properties:
@@ -225,26 +303,11 @@ def _maintained_errors(
                         f"{name}: property group of {root!r} names {prop!r}, an "
                         "identity property, which belongs to every group"
                     )
-                elif (root, prop) in group_writers:
-                    errors.append(
-                        f"{name}: property {root}.{prop} is already in the group of "
-                        f"{group_writers[root, prop]!r}"
-                    )
-                else:
-                    group_writers[root, prop] = name
 
         for entry in [*block.edges, *block.edge_roots]:
             edge_id = entry.edge_id
-            if edge_id in edge_writers:
-                errors.append(
-                    f"{name}: states edge {edge_id}, already stated by "
-                    f"{edge_writers[edge_id]!r}"
-                )
-                continue
-            edge_writers[edge_id] = name
-            edge_entries[edge_id] = (
-                block,
-                entry if isinstance(entry, AggregateEdge) else None,
+            edge_entries.setdefault(edge_id, []).append(
+                (name, block, entry if isinstance(entry, AggregateEdge) else None)
             )
             edge = declared.get(edge_id)
             if edge is None:
@@ -278,13 +341,13 @@ def _maintained_errors(
                     f"{name}: states the via edge of {member!r} without defining "
                     f"its root {root!r}"
                 )
-            member_writers[member] = name
+            member_writers.setdefault(member, set()).add(name)
 
         for vertex in sorted(made):
             if vertex in defined or vertex in derived:
                 continue
             if vertex in members:
-                if member_writers.get(vertex) != name:
+                if name not in member_writers.get(vertex, ()):
                     errors.append(
                         f"{name}: writes {vertex!r}, a member of {members[vertex]!r} "
                         "whose via edge it does not state"
@@ -306,6 +369,7 @@ def _maintained_errors(
                     "edges nor derived"
                 )
 
+    errors += map(str, contested({w.name: w.block for w in writers}, members))
     for member, root in sorted(members.items()):
         if member in member_writers:
             continue
@@ -314,50 +378,39 @@ def _maintained_errors(
             f"{via_edges[member]}"
         )
     for edge_id, edge in sorted(declared.items(), key=lambda item: str(item[0])):
-        writer = edge_writers.get(edge_id)
-        if writer is None:
-            continue
-        for end in (edge.source, edge.target):
-            if end not in members or edge_id == via_edges[end]:
-                continue
-            reason = _outside_reason(
-                edge_entries[edge_id], end, members, writer, member_writers
-            )
-            if reason is not None:
-                errors.append(
-                    f"edge {edge_id} touches {end!r}, a member of {members[end]!r}, "
-                    f"from outside its aggregate: {reason}"
-                )
-                break
+        for stated in edge_entries.get(edge_id, ()):
+            for end in (edge.source, edge.target):
+                if end not in members or edge_id == via_edges[end]:
+                    continue
+                reason = _outside_reason(stated, end, members, member_writers)
+                if reason is not None:
+                    errors.append(
+                        f"edge {edge_id} touches {end!r}, a member of "
+                        f"{members[end]!r}, from outside its aggregate: {reason}"
+                    )
+                    break
     return errors
 
 
 def _outside_reason(
-    stated: tuple[ResourceAggregate, AggregateEdge | None],
+    stated: tuple[str, ResourceAggregate, AggregateEdge | None],
     end: str,
     members: Mapping[str, str],
-    writer: str,
-    member_writers: Mapping[str, str],
+    member_writers: Mapping[str, set[str]],
 ) -> str | None:
-    """Why an edge *writer* states at the member *end* lies outside its root's part.
+    """Why an edge a writer states at the member *end* lies outside its root's part.
 
     The edge must be a member edge of the part that holds the member: stated by
-    the member's writer, and belonging to the member's root.
+    a writer of the member, and belonging to the member's root.
     """
-    block, entry = stated
-    if member_writers.get(end) != writer:
+    writer, block, entry = stated
+    if writer not in member_writers.get(end, ()):
         return f"{writer!r} states it"
     if entry is None:
         return f"it is an edge root of {writer!r}, whose ends are references"
-    owner = block.owner_side(entry, dict(members))
-    if owner is not None:
-        root = owner[0]
-    elif len(block.vertex_roots) == 1:
-        root = block.vertex_roots[0].type
-    else:
-        return None  # _owner_error refuses it already
-    if root != members[end]:
-        return f"{writer!r} places it in the part of {root!r}"
+    root = block.owner_root(entry, dict(members))
+    if root is not None and root.type != members[end]:  # none: _owner_error refuses it
+        return f"{writer!r} places it in the part of {root.type!r}"
     return None
 
 
@@ -489,4 +542,4 @@ def _placement(member_of: MemberOf | None) -> str:
     return f"a member of {member_of.type!r} via {member_of.via.edge_id}"
 
 
-__all__ = ["aggregate_errors", "union_fields"]
+__all__ = ["Contested", "aggregate_errors", "contested", "union_fields"]

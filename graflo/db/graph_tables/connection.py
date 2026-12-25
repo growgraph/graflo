@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import logging
 import shutil
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -441,7 +441,7 @@ class GraphTablesConnection(Connection):
     def write_parts(
         self,
         writer: str,
-        aggregate: ResourceAggregate,
+        aggregates: Mapping[str, ResourceAggregate],
         writes: Sequence[PartWrite],
         tombstones: Sequence[Tombstone] = (),
     ) -> PartsReport:
@@ -451,7 +451,7 @@ class GraphTablesConnection(Connection):
         """
         from graflo.hq.tables.parts import apply_parts
 
-        return apply_parts(self._run(), writer, aggregate, writes, tombstones)
+        return apply_parts(self._run(), writer, aggregates, writes, tombstones)
 
     def write_derived(self, container: GraphContainer, removed: GraphContainer) -> None:
         """Write and remove elements of derived types, in the run.

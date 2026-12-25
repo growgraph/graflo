@@ -21,6 +21,7 @@ from test.hq.test_aggregate_parts import (
     CONFIG,
     DERIVED_FROM,
     HAS_TOPIC,
+    alternatives_config,
     every_writer_config,
 )
 
@@ -70,17 +71,33 @@ class TestOrigins:
     def test_every_stated_edge_has_one_writer_or_is_derived(self) -> None:
         found = origins(_manifest(every_writer_config()))
 
-        def kind(edge_id: Any) -> tuple[str, str | None]:
+        def kind(edge_id: Any) -> tuple[str, *tuple[str, ...]]:
             origin = found.edge(edge_id)
             assert isinstance(origin, EdgeOrigin)
-            return origin.kind, origin.writer
+            return origin.kind, *origin.writers
 
         assert kind(("Work", "Location", "LOCATED_AT")) == ("member_edge", "works")
         assert kind(("Author", "Work", "AUTHORED")) == ("edge_root", "authorship")
         assert kind(("Work", "Work", "CITES")) == ("edge_root", "citations")
         assert kind(DERIVED_FROM) == ("member_edge", "landing")
         assert kind(ABOUT) == ("member_edge", "landing")
-        assert kind(HAS_TOPIC) == ("derived", None)
+        assert kind(HAS_TOPIC) == ("derived",)
+
+    def test_alternative_writers_are_all_origins_of_what_they_share(self) -> None:
+        found = origins(_manifest(alternatives_config()))
+
+        assert found.vertices["Work"] == VertexOrigin(
+            kind="root",
+            writers={
+                "imports": ["title", "year"],
+                "metrics": ["cited_by"],
+                "works": ["title", "year"],
+            },
+            alternatives=["imports", "works"],
+        )
+        assert found.vertices["Location"].writers == {"imports": [], "works": []}
+        located = found.edge(("Work", "Location", "LOCATED_AT"))
+        assert located is not None and located.writers == ["imports", "works"]
 
     def test_a_plain_manifest_declares_no_origins(self) -> None:
         with pytest.raises(ValueError, match="plain manifest"):
@@ -166,6 +183,6 @@ def test_a_manifest_written_only_by_a_container_writer_has_origins() -> None:
     assert read.vertices["Assertion"] == VertexOrigin(
         kind="member", writers={"landing": []}, root="SourceRecord"
     )
-    assert [(e.edge_id, e.kind, e.writer) for e in read.edges] == [
-        (DERIVED_FROM, "member_edge", "landing")
+    assert [(e.edge_id, e.kind, e.writers) for e in read.edges] == [
+        (DERIVED_FROM, "member_edge", ["landing"])
     ]

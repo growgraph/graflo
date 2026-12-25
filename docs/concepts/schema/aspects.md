@@ -402,8 +402,9 @@ graflo lift manifest.yaml --aspect aggregate -o lifted.yaml
 
 The plan is a `replace_resources` for those steps, then one `set_maintained`
 with every block and member mark. What the model cannot show, `deleted`,
-`version`, an edge's `owner_property` and the edge roots of a link table, comes
-from the spec's `aggregate` section, and a value a block already holds is kept.
+`version`, an edge's `owner_property`, the edge roots of a link table and the
+`alternative` marks, comes from the spec's `aggregate` section, and a value a
+block already holds is kept.
 
 On a maintained manifest:
 
@@ -411,6 +412,15 @@ On a maintained manifest:
   property group, its members and its member edges. Writing the part replaces
   what the resource last wrote for that root; a property the record leaves out
   is cleared. Another resource's part of the same root is untouched.
+- A property, a member type and an edge type have one writer, except among
+  **alternative writers**: writers whose entry for a root type carries
+  `alternative: true` (`defines: [{type: Work, properties: [...], alternative:
+  true}]`) may name the same properties of it, the same members and the same
+  member edges. Use it where several sources describe one type and never the same
+  record. A root holds the part of one of them: a write of a root another one
+  holds is refused (`AlternativeWriterError`), naming both, until that one's part
+  is removed. Writers of the type that are not marked keep their own properties.
+  A root type defined beside edge roots cannot be marked.
 - A record's root is the vertex of the root type that carries a property of the
   resource's group; vertices of that type cast by key only are references. Two
   such vertices in one record are a document failure: cast the ones the record
@@ -445,7 +455,9 @@ On a maintained manifest:
   version, so it needs a store that holds no graph, or `rebuild`. The three
   reach the same version from the same records, except that a removed part
   keeps no version: a record older than the tombstone that removed it is
-  written again by a later run.
+  written again by a later run. A root passes from one alternative writer to
+  another within a `sync` or `bulk` run in any order of their records; an
+  `upsert` must remove it from the first before the second writes it.
 - A container writer (`ingestion_model.container_writers`, each a `name` and
   an `aggregate` block) is a writer without a pipeline. Its block names vertex
   roots only and takes no `deleted`, `version` or `owner_property`; what it
@@ -484,7 +496,7 @@ On a maintained manifest:
 - `origins(manifest)` (`graflo.architecture.contract.origins`) reads who writes
   each type from the declarations: a vertex type is a root (with each writer's
   property group), a member (with its root and writer), derived or a reference;
-  an edge type is a member edge or an edge root of one writer, or derived.
+  an edge type is a member edge or an edge root of its writers, or derived.
   `connector_owned_types` is the roots and members that connector-fed resources
   define, so a type a connector names only by key is not owned.
 - Two maintained manifests merge into a maintained one, as long as no element
@@ -514,7 +526,7 @@ The spec declares that. The `state` and `access` aspects require one;
 | `provenance` | provenance | `false` leaves the aspect out, like not naming it |
 | `access_for` | access | vertex types whose zones merge by `union` rather than `replace`: `{Alias: union}`; plain manifests only |
 | `access_edges` | access | edge relations whose zones merge by `union` rather than `replace`: `{aliasOf: union}`; plain manifests only |
-| `aggregate` | aggregate | per resource, `deleted`, `version`, `owner_properties` (edges with the `owner_property` naming their root) and `edge_roots` (a link table's edges) |
+| `aggregate` | aggregate | per resource, `deleted`, `version`, `owner_properties` (edges with the `owner_property` naming their root), `edge_roots` (a link table's edges) and `alternative` (the root types it is an alternative writer of) |
 | `container_writers` | aggregate | per container writer, the root types it defines: `{landing: {defines: [SourceRecord, Activity]}}` |
 
 ## Which parts a lift added

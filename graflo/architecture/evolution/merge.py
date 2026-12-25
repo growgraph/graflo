@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
+from graflo.architecture.contract.aggregate import contested
 from graflo.architecture.contract.bindings import Bindings
 from graflo.architecture.contract.ingestion import IngestionModel
 from graflo.architecture.contract.ingestion.resource import (
@@ -17,6 +18,7 @@ from graflo.architecture.contract.ingestion.resource import (
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.contract.provenance import ManifestMetadata
 from graflo.architecture.graph_types import EdgeId
+from graflo.architecture.schema.aggregate import member_types
 from graflo.architecture.schema.core import CoreSchema
 from graflo.architecture.schema.database_features import (
     DatabaseProfile,
@@ -1610,45 +1612,35 @@ def _union_transforms(
     return out
 
 
-def _writes(manifest: GraphManifest) -> dict[tuple[str, str | None], str]:
-    """What each writer of a maintained *manifest* writes: (class, property) -> writer.
+def _refuse_two_writers(
+    left: GraphManifest, right: GraphManifest, schema: Schema | None
+) -> None:
+    """Refuse an element a writer on each side writes, unless they may share it.
 
-    A root's group property is keyed by its type and the property; a member
-    edge or an edge root by ``source-relation-target`` and ``None``.
-    """
-    if manifest.ingestion_model is None:
-        return {}
-    out: dict[tuple[str, str | None], str] = {}
-    for name, block in manifest.ingestion_model.writers().items():
-        for root in block.vertex_roots:
-            for prop in root.properties:
-                out[root.type, prop] = name
-        edge_ids = [e.edge_id for e in block.edges] + [
-            r.edge_id for r in block.edge_roots
-        ]
-        for source, target, relation in edge_ids:
-            out[f"{source}-{relation or ''}-{target}", None] = name
-    return out
-
-
-def _refuse_two_writers(left: GraphManifest, right: GraphManifest) -> None:
-    """Refuse an element a resource on each side writes, unless it is one resource kept once.
+    One writer kept once for both sides is one writer; the alternative writers of
+    a root type share its elements (:func:`~graflo.architecture.contract.aggregate.contested`).
 
     Raises:
-        MergeAggregateError: Naming the first such element and both resources.
+        MergeAggregateError: Naming the first such element and both writers.
     """
-    left_writes = _writes(left)
-    for (name, attr), writer in sorted(
-        _writes(right).items(), key=lambda item: (item[0][0], item[0][1] or "")
-    ):
-        held = left_writes.get((name, attr))
-        if held is None or held == writer:
+    left_blocks = left.ingestion_model.writers() if left.ingestion_model else {}
+    right_blocks = right.ingestion_model.writers() if right.ingestion_model else {}
+    members = member_types(schema.core_schema.vertex_config) if schema else {}
+    for element in contested(left_blocks | right_blocks, members):
+        held = next((w for w in element.writers if w in left_blocks), None)
+        writer = next((w for w in element.writers if w not in left_blocks), None)
+        if held is None or writer is None:
             continue
-        element = name if attr is None else f"{name}.{attr}"
+        name, attr = element.name, element.attr
+        if isinstance(name, tuple):
+            source, target, relation = name
+            name = f"{source}-{relation or ''}-{target}"
         raise MergeAggregateError(
-            f"merge_manifests: {element} is written by {held!r} on the left and "
-            f"by {writer!r} on the right; one element has one writer, so drop it "
-            "from one side's resource before merging",
+            f"merge_manifests: {name if attr is None else f'{name}.{attr}'} is "
+            f"written by {held!r} on the left and by {writer!r} on the right; one "
+            "element has one writer, so drop it from one side's writer before "
+            "merging, or mark its root type alternative in both when they never "
+            "write the same root",
             check="two-writers",
             subjects=(subject("left", name, attr), subject("right", name, attr)),
         )
@@ -2105,7 +2097,7 @@ def _merge_manifests(
     if composed_schema is not None:
         _assert_no_canonical_split(composed_schema)
     if left.maintained:
-        _refuse_two_writers(out_left, out_right)
+        _refuse_two_writers(out_left, out_right, composed_schema)
     composed_ingestion = _concat_ingestion(
         out_left.ingestion_model,
         out_right.ingestion_model,

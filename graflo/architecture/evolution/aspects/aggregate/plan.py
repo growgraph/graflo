@@ -113,6 +113,14 @@ def plan_aggregate(
             "the aggregate aspect cannot place: " + "; ".join(inferred.problems)
         )
 
+    for name, choice in sorted((choices or {}).items()):
+        block = inferred.blocks.get(name) or ResourceAggregate()
+        if others := sorted(set(choice.alternative) - set(block.root_types)):
+            raise LiftError(
+                f"{name}: the spec marks {others} alternative, which it does not "
+                f"define; it defines {block.root_types}"
+            )
+
     ops: list[ManifestOp] = []
     if narrowed:
         ops.append(ReplaceResourcesOp(resources=list(narrowed.values())))
@@ -343,6 +351,7 @@ def _merged_choices(
             version=have.version or want.version,
             owner_properties=[owners[k] for k in sorted(owners, key=str)],
             edge_roots=[rows[k] for k in sorted(rows, key=str)],
+            alternative=sorted({*have.alternative, *want.alternative}),
         )
     return out
 

@@ -143,8 +143,9 @@ class LiftSpec(ConfigBaseModel):
         default_factory=dict,
         description=(
             "Per resource, what the ``aggregate`` aspect cannot read from its "
-            "pipeline: the tombstone field, the version field, and the "
-            "``owner_property`` of each edge touching none of its roots. A "
+            "pipeline: the tombstone field, the version field, the "
+            "``owner_property`` of each edge touching none of its roots, its edge "
+            "roots and the root types it is an alternative writer of. A "
             "re-lift of a maintained manifest keeps what its blocks hold."
         ),
     )

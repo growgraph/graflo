@@ -341,6 +341,32 @@ def test_a_lift_refused_for_two_writers_names_every_such_element() -> None:
         assert expected in message
 
 
+def test_the_spec_names_alternative_writers_and_a_block_keeps_the_mark() -> None:
+    config = _config()
+    _second_title_writer(config)
+    marked = AggregateChoices(alternative=["Work"])
+    works = SPEC.aggregate["works"].model_copy(update={"alternative": ["Work"]})
+    spec = LiftSpec(aggregate={"works": works, "titles": marked})
+    plain = _manifest(config)
+
+    lifted = apply_evolution(plain, plan_lift(plain, spec, aspects=["aggregate"]))
+    lifted.finish_init()
+
+    for resource in ("works", "titles"):
+        assert _block(lifted, resource).vertex_roots[0].alternative
+    # Nothing is marked by itself, and a re-lift without the spec keeps the marks.
+    assert plan_lift(lifted, aspects=["aggregate"]) == []
+
+
+@pytest.mark.parametrize("named", ["Author", "Location"])
+def test_an_alternative_type_the_resource_does_not_define_is_refused(
+    named: str,
+) -> None:
+    spec = LiftSpec(aggregate={"works": AggregateChoices(alternative=[named])})
+    with pytest.raises(LiftError, match=rf"works: the spec marks \['{named}'\]"):
+        plan_lift(_manifest(), spec, aspects=["aggregate"])
+
+
 def test_a_choice_needs_its_owner_property() -> None:
     with pytest.raises(ValueError, match="without owner_property"):
         AggregateChoices.model_validate({"owner_properties": [dict(AUTHORED)]})

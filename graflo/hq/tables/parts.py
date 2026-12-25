@@ -13,6 +13,9 @@ goes, so a vertex a record no longer names is not left behind. Where the writer'
 vertex root (a link table), a tombstone removes the edge, and the writer's part
 of a root goes once none of the writer's edge roots touches it.
 
+A root holds the part of one alternative writer of its type at most: a write of
+a root another one holds is refused.
+
 Within a batch the later record of a root wins, or the higher version where
 the resource names one. A write older than the stored part is skipped, and so
 is one whose hash equals the stored part's (only a newer version is recorded).
@@ -39,6 +42,7 @@ from typing import TYPE_CHECKING, Any
 import suthing
 from pydantic import BaseModel
 
+from graflo.architecture.contract.ingestion.aggregate import alternative_writers
 from graflo.architecture.evolution.aspects.access.plan import ACCESS_ZONES
 from graflo.architecture.graph_types import EdgeId, GraphContainer
 from graflo.architecture.graph_types.identifiers import (
@@ -48,6 +52,7 @@ from graflo.architecture.graph_types.identifiers import (
 from graflo.architecture.graph_types.part import PartWrite
 from graflo.architecture.pipeline.runtime.tombstone import Tombstone
 from graflo.architecture.tables.aggregates import (
+    AlternativeWriterError,
     Part,
     Support,
     support_doc,
@@ -252,7 +257,7 @@ class _Item:
 def apply_parts(
     run: VersionWriter,
     writer: str,
-    aggregate: ResourceAggregate,
+    aggregates: Mapping[str, ResourceAggregate],
     writes: Sequence[PartWrite],
     tombstones: Sequence[Tombstone] = (),
 ) -> PartsReport:
@@ -261,14 +266,22 @@ def apply_parts(
     Args:
         run: An open run of a graph-tables store.
         writer: The resource (or container writer) the parts belong to.
-        aggregate: The writer's aggregate block: its roots, property groups and
-            edge roots.
+        aggregates: Every writer's aggregate block by name, *writer*'s with its
+            roots, property groups and edge roots.
         writes: The parts of a batch's records, stamped.
         tombstones: The batch's tombstones.
 
     Raises:
         VersionError: Two versions of one root are of different kinds.
+        AlternativeWriterError: A write of a root that holds the part of another
+            alternative writer of its type.
     """
+    aggregate = aggregates[writer]
+    rivals = {
+        root: writers - {writer}
+        for root, writers in alternative_writers(aggregates).items()
+        if writer in writers
+    }
     groups = {root.type: tuple(root.properties) for root in aggregate.vertex_roots}
     report = PartsReport()
     with run.group():
@@ -288,6 +301,7 @@ def apply_parts(
                     run,
                     writer,
                     groups,
+                    rivals.get(table, frozenset()),
                     item,
                     stored.get(item.key, {}),
                     report,
@@ -420,6 +434,7 @@ def _apply(
     run: VersionWriter,
     writer: str,
     groups: Mapping[str, Sequence[str]],
+    rivals: frozenset[str],
     item: _Item,
     stored: Mapping[str, Part],
     report: PartsReport,
@@ -429,7 +444,8 @@ def _apply(
 ) -> bool:
     """Write, skip or remove *item*'s part; whether it is a tombstone not older than the part.
 
-    *stored* holds the parts of the item's root key, by writer. Such a
+    *stored* holds the parts of the item's root key, by writer; a write is
+    refused when one of them is of *rivals*, the other alternative writers. Such a
     tombstone releases its edge's ends even when no part was held: the edge it
     removes may have been written earlier in the batch. The ends of the edges
     it deletes are added to *loose*, those of the edges it writes to *written*.
@@ -458,6 +474,8 @@ def _apply(
             run.delete_parts(item.table, [(item.key, writer)])
         report.count("removed", item.table)
         return True
+    for rival in sorted(rivals & stored.keys()):
+        raise AlternativeWriterError(item.table, item.key, rival, writer)
     part = item.part
     assert part is not None
     zones = part_zones(part)

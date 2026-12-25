@@ -14,8 +14,8 @@ manifest's load check compares its declarations with them. Per resource:
   defines each edge it writes as an edge root.
 
 ``deleted``, ``version``, the ``owner_property`` of an edge touching none of
-its resource's roots and the edge roots beside a vertex root cannot be read
-from the model; they are the author's
+its resource's roots, the edge roots beside a vertex root and the
+``alternative`` marks cannot be read from the model; they are the author's
 :class:`~graflo.architecture.contract.ingestion.aggregate.AggregateChoices`.
 """
 
@@ -84,6 +84,7 @@ def infer_aggregates(
         transforms: The named transforms a ``call.use`` step references.
         choices: The author's choices, by resource name.
     """
+    from graflo.architecture.contract.aggregate import contested
     from graflo.architecture.contract.ingestion.emits import may_emit
     from graflo.architecture.contract.ingestion.writes import vertex_writes
 
@@ -98,8 +99,6 @@ def infer_aggregates(
     problems: list[str] = []
     member_of: dict[str, MemberOf] = {}
     member_writer: dict[str, str] = {}
-    property_writers: dict[tuple[str, str], list[str]] = {}
-    edge_writers: dict[EdgeId, list[str]] = {}
     plans: list[tuple[ResourceConfig, dict[str, frozenset[str]], list[EdgeId]]] = []
 
     for resource in resources:
@@ -168,19 +167,7 @@ def infer_aggregates(
                 continue
             member_of[vertex] = mark
             member_writer[vertex] = name
-        for vertex, props in roots.items():
-            for prop in props:
-                property_writers.setdefault((vertex, prop), []).append(name)
-        for edge_id in emitted:
-            edge_writers.setdefault(edge_id, []).append(name)
         plans.append((resource, roots, emitted))
-
-    for (vertex, prop), writers in sorted(property_writers.items()):
-        if len(writers) > 1:
-            problems.append(f"property {vertex}.{prop} is written by {writers}")
-    for edge_id, writers in sorted(edge_writers.items(), key=lambda kv: str(kv[0])):
-        if len(writers) > 1:
-            problems.append(f"edge {edge_id} is written by {writers}")
 
     members = {v: mark.type for v, mark in member_of.items()}
     vias = {mark.via.edge_id for mark in member_of.values()}
@@ -192,7 +179,11 @@ def infer_aggregates(
             entry.edge_id: entry.owner_property for entry in chosen.owner_properties
         }
         defines: list[AggregateRoot | AggregateEdgeRoot] = [
-            AggregateRoot(type=vertex, properties=sorted(props))
+            AggregateRoot(
+                type=vertex,
+                properties=sorted(props),
+                alternative=vertex in chosen.alternative,
+            )
             for vertex, props in sorted(roots.items())
         ]
         edges: list[AggregateEdge] = []
@@ -231,14 +222,15 @@ def infer_aggregates(
             deleted=chosen.deleted,
             version=chosen.version,
         )
+    problems += map(str, contested(blocks, members))
     return AggregateInference(blocks=blocks, member_of=member_of, problems=problems)
 
 
 def compared_parts(block: ResourceAggregate) -> dict[str, object]:
     """The parts of *block* the ingestion model fixes, order aside.
 
-    Property groups, edge roots and member edges; ``deleted``, ``version`` and
-    ``owner_property`` are the author's.
+    Property groups, edge roots and member edges; ``deleted``, ``version``,
+    ``owner_property`` and ``alternative`` are the author's.
     """
     return {
         "property groups": {r.type: sorted(r.properties) for r in block.vertex_roots},
@@ -287,6 +279,7 @@ def declared_choices(
             # Kept even without a vertex root: a resource that gains one keeps
             # its edge roots rather than turning them into member edges.
             edge_roots=[r.edge for r in block.edge_roots],
+            alternative=[r.type for r in block.vertex_roots if r.alternative],
         )
     return out
 

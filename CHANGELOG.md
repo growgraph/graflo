@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `IngestionModel.writers()`: every resource and container writer with an aggregate block, by name.
 - A maintained writer's edge may end at a `derived` type: it names the vertex by its key, and
   reconcile alone writes the vertex. Such an edge was refused at load.
+- Alternative writers: writers that mark a root type `alternative: true` in their aggregate block may
+  write the same properties, members and edges of it, each for its own roots. A write of a root
+  another one holds raises `AlternativeWriterError`. The aggregate lift takes the marks from its spec.
 - `Aspect.member_via`: an aspect can fix the edge that makes one of its types a member.
 
 ### Changed
@@ -50,6 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   returning it as a property without a value.
 - **Breaking:** a lift refuses a type whose hash identity is stored in another field than the
   aspect's.
+- **Breaking:** `EdgeOrigin.writers` (a list) replaces `EdgeOrigin.writer`; `VertexOrigin` gains
+  `alternatives`.
+- An aggregate block that lists one root type twice is refused.
 - An edge between a member and another root of the same writer belongs to the member's root; such a
   container writer was refused.
 - A derived vertex reconcile wrote holds a part in the graph-tables store. One written by an earlier

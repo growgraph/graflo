@@ -1162,7 +1162,8 @@ one, and two plain ones into a plain one. The union refuses:
   (`mark-disagreement`);
 - a property group entry, member edge or edge root written by a resource on
   each side (`two-writers`): one element has one writer, so drop it from one
-  side's resource.
+  side's resource. [Alternative writers](aspects.md#the-aggregate-aspect) of a
+  root type on the two sides may share its elements.
 - a container writer whose block differs between the two sides; one with the
   same block on both sides is kept once.
 

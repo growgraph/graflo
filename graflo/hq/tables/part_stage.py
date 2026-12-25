@@ -5,8 +5,8 @@ directory (:func:`stage_parts`). The fold keeps one item per root and writer:
 the item with the highest version among those after the writer's last item
 without one, the later on a tie, or that last item itself; with no versions,
 the latest. A winning tombstone writes nothing. Two versions of different kinds
-of one root are refused. The winner's zones are the part's, as its other fields
-are.
+of one root are refused, and so are two alternative writers' winners of one
+root. The winner's zones are the part's, as its other fields are.
 
 A bulk run, into an empty version, expands the winners into the version
 (:func:`expand_parts`): cut-off members are never staged, and a root's zones are
@@ -22,12 +22,18 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from graflo.architecture.contract.ingestion.aggregate import alternative_writers
 from graflo.architecture.evolution.aspects.access.plan import ACCESS_ZONES
 from graflo.architecture.graph_types import EdgeId, GraphContainer
 from graflo.architecture.graph_types.identifiers import serialize_edge_key
 from graflo.architecture.graph_types.part import PartWrite
 from graflo.architecture.pipeline.runtime.tombstone import Tombstone
-from graflo.architecture.tables.aggregates import Part, Support, VersionError
+from graflo.architecture.tables.aggregates import (
+    AlternativeWriterError,
+    Part,
+    Support,
+    VersionError,
+)
 from graflo.architecture.tables.layout import edge_table_name
 from graflo.hq.bulk.encode import decode, dumps, encode, write_rows
 from graflo.hq.bulk.stage import batch_name
@@ -229,11 +235,15 @@ def _tombstone(payload: Mapping[str, Any], version: str | None) -> Tombstone:
 # -- the fold ---------------------------------------------------------------------
 
 
-def fold_parts(con: Any, staging_dir: Path) -> bool:
+def fold_parts(
+    con: Any, staging_dir: Path, aggregates: Mapping[str, ResourceAggregate]
+) -> bool:
     """Fold the staged parts into table ``winners`` of *con*; whether any were staged.
 
     Raises:
         VersionError: Two versions of one root are of different kinds.
+        AlternativeWriterError: Two alternative writers of a type (as *aggregates*,
+            every writer's block, marks them) each have a winning write of one root.
     """
     directory = Path(staging_dir) / PARTS_STAGE
     if not any(directory.glob("*.jsonl.zst")):
@@ -267,6 +277,15 @@ def fold_parts(con: Any, staging_dir: Path) -> bool:
             ORDER BY version IS NOT NULL DESC, version DESC, seq DESC
         ) = 1"""
     )
+    for root, writers in sorted(alternative_writers(aggregates).items()):
+        both = con.execute(
+            """SELECT key, list_sort(list(writer)) FROM winners
+            WHERE NOT tombstone AND tbl = ? AND list_contains(?::VARCHAR[], writer)
+            GROUP BY key HAVING count(*) > 1 ORDER BY key LIMIT 1""",
+            [root, sorted(writers)],
+        ).fetchone()
+        if both is not None:
+            raise AlternativeWriterError(root, both[0], *both[1][:2])
     return True
 
 
@@ -328,7 +347,7 @@ def expand_parts(
     # The references go to a session of their own: a statement on *con* would
     # end the winners' read.
     with writer.database.session() as con, writer.database.session() as named:
-        if not fold_parts(con, writer.staging_dir):
+        if not fold_parts(con, writer.staging_dir, aggregates):
             return report
         _release(con, aggregates)
         con.execute(
@@ -501,39 +520,43 @@ def parts_chunks(
 ) -> Iterator[tuple[str, str, list[PartWrite], list[Tombstone]]]:
     """The folded winners in ``(chunk id, writer, writes, tombstones)`` chunks.
 
-    Per writer, vertex roots come first, then edge roots written, then edge
-    roots removed, so a root a link writer's tombstones leave without an edge
-    is released only once every edge of the run is written.
+    Every writer's removed vertex roots come first, so a root passes from one
+    alternative writer to another. Then, per writer, vertex roots written, edge
+    roots written and edge roots removed, so a root a link writer's tombstones
+    leave without an edge is released only once every edge of the run is written.
     """
     cursor = con.execute(
-        """SELECT writer, tombstone, version, payload,
+        """SELECT writer, tombstone, version, payload, tombstone AND NOT edge AS first,
             CASE WHEN NOT edge THEN 0 WHEN NOT tombstone THEN 1 ELSE 2 END AS phase
-        FROM winners ORDER BY writer, phase, tbl, key"""
+        FROM winners ORDER BY first DESC, writer, phase, tbl, key"""
     )
-    writer: str | None = None
+    held: tuple[bool, str] | None = None
     index = 0
     writes: list[PartWrite] = []
     tombstones: list[Tombstone] = []
 
     def flush() -> tuple[str, str, list[PartWrite], list[Tombstone]]:
-        assert writer is not None
-        return f"parts:{writer}:{index}", writer, writes, tombstones
+        assert held is not None
+        first, writer = held
+        stage = "removed" if first else "parts"
+        return f"{stage}:{writer}:{index}", writer, writes, tombstones
 
     while rows := cursor.fetchmany(chunk_size):
-        for name, tombstone, version, payload, _ in rows:
-            if writer is not None and (
-                name != writer or len(writes) + len(tombstones) >= chunk_size
+        for name, tombstone, version, payload, first, _ in rows:
+            group = (first, name)
+            if held is not None and (
+                group != held or len(writes) + len(tombstones) >= chunk_size
             ):
                 yield flush()
-                index = 0 if name != writer else index + 1
+                index = 0 if group != held else index + 1
                 writes, tombstones = [], []
-            writer = name
+            held = group
             data = json.loads(payload)
             if tombstone:
                 tombstones.append(_tombstone(data, version))
             else:
                 writes.append(_part(data, version))
-    if writer is not None and (writes or tombstones):
+    if held is not None and (writes or tombstones):
         yield flush()
 
 

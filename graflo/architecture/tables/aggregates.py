@@ -239,6 +239,16 @@ class VersionError(ValueError):
     """A version value that cannot be ordered, or two versions of different kinds."""
 
 
+class AlternativeWriterError(ValueError):
+    """A root written by two alternative writers of its type."""
+
+    def __init__(self, root: str, key: str, held: str, writer: str) -> None:
+        super().__init__(
+            f"{root} {key} holds the part of {held!r}, and {writer!r} writes it: they "
+            "are alternative writers of the type, so a root is written by one of them"
+        )
+
+
 #: Exponent offset of a number's text: adjusted exponents in (-50000, 50000).
 _EXP = 50_000
 
@@ -317,6 +327,7 @@ __all__ = [
     "ROOT_KEY",
     "SUPPORT_COLUMNS",
     "WRITER",
+    "AlternativeWriterError",
     "Part",
     "Support",
     "VersionError",

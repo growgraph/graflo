@@ -976,7 +976,7 @@ gf:aggregateProperty a owl:ObjectProperty ;
     rdfs:subPropertyOf gf:refersTo ;
     rdfs:domain [ a owl:Class ; owl:unionOf ( gf:Resource gf:ContainerWriter ) ] ;
     rdfs:range gf:Property ;
-    rdfs:comment "A property of a root vertex type in the writer's property group: the writer sets it, and no other writer does. Derived from the writer's aggregate block; not read."@en .
+    rdfs:comment "A property of a root vertex type in the writer's property group: the writer sets it, and no other writer does, alternative writers of the type excepted. Derived from the writer's aggregate block; not read."@en .
 
 gf:aggregateEdge a owl:ObjectProperty ;
     rdfs:subPropertyOf gf:refersTo ;
