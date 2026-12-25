@@ -257,11 +257,6 @@ def _maintained_errors(
                     f"{name}: states edge {edge_id}, which is derived; reconcile "
                     "writes it"
                 )
-            for end in sorted({edge_id[0], edge_id[1]} & derived):
-                errors.append(
-                    f"{name}: states edge {edge_id}, whose end {end!r} is derived; "
-                    "such an edge is derived too"
-                )
             if not may_emit(edge_id):
                 errors.append(f"{name}: states edge {edge_id}, which it does not write")
             if reads_relation(edge_id):

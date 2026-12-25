@@ -24,7 +24,9 @@ the edges it wrote or deleted; a reference is never stamped.
 The elements of derived types a record cast ride with its part as supports, in
 a support table per derived type: written with the part, deleted when the part
 is replaced or removed, and read by reconcile, the only writer of derived facts
-(:func:`apply_derived`).
+(:func:`apply_derived`). A derived vertex it writes holds one part, of the
+writer :data:`DERIVED_WRITER`; one that only edges name holds none, and is a
+reference like any other.
 """
 
 from __future__ import annotations
@@ -62,6 +64,10 @@ if TYPE_CHECKING:
     from graflo.hq.tables.writer import VersionWriter
 
 logger = logging.getLogger(__name__)
+
+#: The writer of the part a derived vertex holds once reconcile wrote it. No
+#: resource or container writer holds a part of a derived type.
+DERIVED_WRITER = "reconcile"
 
 
 class PartsReport(BaseModel):
@@ -631,12 +637,11 @@ def _add_partless(
 ) -> None:
     """Add to *orphans* each vertex of *loose* that holds no part.
 
-    A member goes with its root's part, and a derived vertex is reconcile's,
-    so neither is collected here.
+    A member goes with its root's part, so none is collected here.
     """
     vc = run.schema.core_schema.vertex_config
     for vertex, keys in loose.items():
-        if vertex not in vc.vertex_set or vc[vertex].member_of or vc[vertex].derived:
+        if vertex not in vc.vertex_set or vc[vertex].member_of:
             continue
         held = {key for key, _ in run.parts(vertex, keys)}
         if partless := keys - held:
@@ -650,8 +655,8 @@ def zone_labels(
 
     Each is the union of the zones of the edges touching it, null when none
     carries one; a vertex no edge touches is left out, and so are members
-    (their root's part stamps them), derived vertices, and types without
-    zones. Returned as documents of the identity and the zones, to stage.
+    (their root's part stamps them) and types without zones. Returned as
+    documents of the identity and the zones, to stage.
     The edges are read from *edges* (a view), else from a view built once if
     needed.
     """
@@ -663,7 +668,6 @@ def zone_labels(
             not keys
             or vertex not in vc.vertex_set
             or vc[vertex].member_of
-            or vc[vertex].derived
             or not _has_zones(run, vertex)
         ):
             continue
@@ -799,13 +803,13 @@ def apply_derived(
     """Write *container*'s derived elements and remove *removed*'s, as one group of the run.
 
     A vertex is written whole: each property it leaves out but its identity,
-    reserved and derived ones is cleared. An edge replaces the edge at its key
-    and names its ends by key only, as a reference. A removed edge (``(source, target)`` key documents) takes every edge of its
-    id between them; a removed vertex (a key document) keeps only its key while
-    an edge touches it, with the zones of those edges, and goes otherwise. The
-    ends of the edges written or removed are then collected and their zones
-    recomputed, as a part's are (:func:`apply_parts`); a derived vertex is
-    removed only when named.
+    reserved and derived ones is cleared; it holds a part until it is removed.
+    An edge replaces the edge at its key and names its ends by key only, as a
+    reference. A removed edge (``(source, target)`` key documents) takes every
+    edge of its id between them; a removed vertex (a key document) loses its
+    part and its properties. The vertices left without a part, and the ends of
+    the edges written or removed, are then collected and their zones recomputed,
+    as a part's are (:func:`apply_parts`).
 
     Raises:
         DerivedWriteError: A type not marked ``derived``, or one vertex
@@ -815,6 +819,7 @@ def apply_derived(
     vc = run.schema.core_schema.vertex_config
     loose: dict[str, set[str]] = {}
     written: dict[str, set[str]] = {}
+    orphans: dict[str, set[str]] = {}
     with run.group():
         for edge_id, pairs in removed.edges.items():
             run.delete_edges(edge_id, [(row[0], row[1]) for row in pairs])
@@ -833,16 +838,16 @@ def apply_derived(
                     f"the write writes and removes {vertex} {sorted(both)}"
                 )
             _retire(run, vertex, keys)
+            orphans.setdefault(vertex, set()).update(keys)
         for vertex, docs in container.vertices.items():
             cleared = {
                 p.name: None
                 for p in vc.properties(vertex)
                 if not p.reserved and p.derived is None
             }
-            run.stage(
-                GraphContainer(vertices={vertex: [{**cleared, **doc} for doc in docs]}),
-                unioned={vertex: ()},
-            )
+            whole = [{**cleared, **doc} for doc in docs]
+            run.stage(GraphContainer(vertices={vertex: whole}), unioned={vertex: ()})
+            run.stage_parts(vertex, _derived_parts(run, vertex, whole))
         ends: dict[str, list[dict[str, Any]]] = {}
         for edge_id, rows in container.edges.items():
             for row in rows:
@@ -860,7 +865,6 @@ def apply_derived(
             run.stage(
                 GraphContainer(edges={edge_id: list(rows)}), unioned={edge_id: ()}
             )
-        orphans: dict[str, set[str]] = {}
         edges = _Edges(run)
         _add_partless(run, loose, orphans)
         _collect_orphans(run, orphans, edges)
@@ -869,30 +873,32 @@ def apply_derived(
             run.stage(labels, unioned={name: () for name in labels.vertices})
 
 
+def _derived_parts(
+    run: VersionWriter, vertex: str, docs: Iterable[Mapping[str, Any]]
+) -> list[Part]:
+    """The part each of *docs*, derived vertices of *vertex* written whole, holds."""
+    return [
+        Part(key, DERIVED_WRITER, _digest(doc, []), zones=doc.get(ACCESS_ZONES) or ())
+        for doc in docs
+        if (key := _key_or_none(run.vertex_key, vertex, doc)) is not None
+    ]
+
+
 def _retire(run: VersionWriter, vertex: str, keys: set[str]) -> None:
-    """Remove the derived vertices of *vertex* at *keys*: key-only while an edge touches one."""
-    view = run.view()
-    touched = _touched(view, vertex, keys, view.edge_ids())
-    run.delete_vertex_keys(vertex, sorted(keys - touched))
-    if not touched:
-        return
+    """Take the part and the properties of the derived vertices of *vertex* at *keys*."""
     vc = run.schema.core_schema.vertex_config
     identity = vc.identity_properties(vertex)
-    zones = _edge_zones(view, vertex, touched) if _has_zones(run, vertex) else {}
-    docs = []
-    for key in sorted(touched):
-        doc: dict[str, Any] = dict(zip(identity, key_values(key), strict=True))
-        doc.update(
-            {
-                p.name: None
-                for p in vc.properties(vertex)
-                if p.name not in identity and p.derived is None
-            }
-        )
-        if _has_zones(run, vertex):
-            doc[ACCESS_ZONES] = sorted(zones.get(key, ())) or None
-        docs.append(doc)
+    cleared = {
+        p.name: None
+        for p in vc.properties(vertex)
+        if p.name not in identity and p.derived is None
+    }
+    docs = [
+        {**dict(zip(identity, key_values(key), strict=True)), **cleared}
+        for key in sorted(keys)
+    ]
     run.stage(GraphContainer(vertices={vertex: docs}), unioned={vertex: ()})
+    run.delete_parts(vertex, [(key, DERIVED_WRITER) for key in sorted(keys)])
 
 
 def _stage_cleared(

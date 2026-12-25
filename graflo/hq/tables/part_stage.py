@@ -482,7 +482,6 @@ def _labelled(writer: VersionWriter, vertex: str) -> bool:
     return (
         vertex in vc.vertex_set
         and not vc[vertex].member_of
-        and not vc[vertex].derived
         and _has_zones(writer, vertex)
     )
 

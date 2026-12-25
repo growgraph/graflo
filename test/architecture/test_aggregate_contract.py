@@ -734,10 +734,8 @@ def _relation_from_data(config: dict[str, Any]) -> None:
     }
 
 
-def _edge_root(edge: dict[str, Any], *, declare: bool = False) -> Callable[..., None]:
+def _edge_root(edge: dict[str, Any]) -> Callable[..., None]:
     def edit(config: dict[str, Any]) -> None:
-        if declare:
-            config["schema"]["core_schema"]["edge_config"]["edges"].append(dict(edge))
         _resource(config, "metrics")["aggregate"]["defines"].append(
             {"edge": dict(edge)}
         )
@@ -810,6 +808,21 @@ def _sync_block(config: dict[str, Any]) -> None:
 MENTIONS = {"source": "Work", "target": "Concept", "relation": "MENTIONS"}
 
 
+def test_a_writer_states_an_edge_at_a_derived_type() -> None:
+    config = _config()
+    config["schema"]["core_schema"]["edge_config"]["edges"].append(dict(MENTIONS))
+    works = _resource(config, "works")
+    works["pipeline"].append(
+        {"edge": {"from": "Work", "to": "Concept", "relation": "MENTIONS"}}
+    )
+    works["aggregate"]["edges"].append(dict(MENTIONS))
+
+    manifest = GraphManifest.from_config(config)
+    manifest.finish_init()
+
+    assert manifest.maintained
+
+
 @pytest.mark.parametrize(
     ("edit", "expected"),
     [
@@ -829,12 +842,6 @@ MENTIONS = {"source": "Work", "target": "Concept", "relation": "MENTIONS"}
             _edge_root(ABOUT),
             "metrics: states edge ('Work', 'Concept', 'ABOUT'), which is derived",
             id="derived-edge-root",
-        ),
-        pytest.param(
-            _edge_root(MENTIONS, declare=True),
-            "metrics: states edge ('Work', 'Concept', 'MENTIONS'), whose end "
-            "'Concept' is derived",
-            id="edge-root-with-derived-end",
         ),
         pytest.param(
             _venue_edge(),

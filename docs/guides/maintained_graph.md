@@ -131,7 +131,8 @@ anything is touched.
 - A type or edge marked `derived` is written by reconcile only, through
   `write_derived`. A record's output of a derived type is kept as a
   **support** of its root, replaced by the root's next record and removed by
-  its tombstone.
+  its tombstone. An edge of the record may end at a derived type: it names the
+  vertex by its key and leaves its properties to reconcile.
 
 ### Landing what a model read from a document
 

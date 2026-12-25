@@ -453,9 +453,9 @@ On a maintained manifest:
   edges. `write_container_parts(manifest, container, store, writer=<name>,
   removed={type: [key, ...]})` replaces the writer's part of each root in the
   container and removes the parts of the roots `removed` names. Any other
-  vertex is named by its key only. A member carries its key, since only a cast
-  forms it. A container holding a derived type is refused, and so is a plain
-  `write_container` of a maintained manifest.
+  vertex, a derived one included, is named by its key only. A member carries its
+  key, since only a cast forms it. A container holding a derived edge is refused,
+  and so is a plain `write_container` of a maintained manifest.
 - The lift completes a container writer the spec names by its roots: each
   root's group is every property no resource's group names (identity, reserved
   and derived properties excepted), its edges are those at a root or a member
@@ -466,9 +466,11 @@ On a maintained manifest:
   `write_derived(schema, container, store, removed=..., stamp=...)`, which
   refuses any other type by name. It writes each element whole by its key, names
   an edge's ends by key, and removes the vertices and `(source, target)` edges
-  `removed` holds; a removed vertex keeps its key while an edge touches it. On a
-  maintained manifest `reconcile` writes and deletes its stated edges this way, so
-  they must be marked `derived`.
+  `removed` holds; a removed vertex keeps its key while an edge touches it.
+  A writer's own edge may end at a derived type: it names the vertex by its key,
+  sets none of its properties, and creates the key when reconcile has not written
+  the vertex. On a maintained manifest `reconcile` writes and deletes its stated
+  edges through `write_derived`, so they must be marked `derived`.
 - A record's vertices and edges of derived types are staged as **supports**,
   never as facts: they ride with the record's vertex root whose type name sorts
   first (or its first edge root), so its next version replaces them and its tombstone

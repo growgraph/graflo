@@ -1349,12 +1349,12 @@ class TestSupports:
         with pytest.raises(PartError, match="defines no root"):
             split.split({"Topic": [{"name": "t1"}]}, None)
 
-    def test_a_container_holding_a_derived_type_is_refused(
+    def test_a_container_writing_a_derived_vertex_is_refused(
         self, tmp_path: Path
     ) -> None:
         store = _every_writer(tmp_path)
 
-        with pytest.raises(PartError, match="reconcile writes"):
+        with pytest.raises(PartError, match="no edge of a root it defines reaches"):
             asyncio.run(
                 write_container_parts(
                     store.manifest,
@@ -1442,6 +1442,186 @@ class TestDerivedWrite:
 
         assert store.vertices("Topic") == {("t1",): {"name": "t1"}}
         assert len(store.edges(HAS_TOPIC)) == 1
+
+
+TAGGED = ("Work", "Topic", "TAGGED")
+MENTIONS = ("SourceRecord", "Topic", "mentions")
+T1 = {"name": "t1"}
+
+
+def tagging_config() -> dict[str, Any]:
+    """The library where works tag, and the landing mentions, the derived Topic by key."""
+    config = every_writer_config()
+    core = config["schema"]["core_schema"]
+    topic = next(v for v in core["vertex_config"]["vertices"] if v["name"] == "Topic")
+    topic["properties"].append(ZONED)
+    ref = ("source", "target", "relation")
+    core["edge_config"]["edges"] += [
+        {**dict(zip(ref, edge_id)), "properties": [ZONED]}
+        for edge_id in (TAGGED, MENTIONS)
+    ]
+    model = config["ingestion_model"]
+    works = next(r for r in model["resources"] if r["name"] == "works")
+    works["pipeline"].append(
+        {"edge": {"from": "Work", "to": "Topic", "relation": "TAGGED"}}
+    )
+    works["aggregate"]["edges"].append(dict(zip(ref, TAGGED)))
+    model["container_writers"][0]["aggregate"]["edges"].append(dict(zip(ref, MENTIONS)))
+    return config
+
+
+def _tagging_store(tmp_path: Path, **kwargs: Any) -> _Store:
+    return _Store(tmp_path, _manifest(tagging_config()), **kwargs)
+
+
+def _land(
+    store: _Store,
+    uid: str,
+    *topics: str,
+    removed: bool = False,
+    vertices: dict[str, Any] | None = None,
+) -> None:
+    """Land source record *uid* mentioning *topics*, or remove it."""
+    record = {"uid": uid}
+    container = GraphContainer(
+        vertices={"SourceRecord": [record], **(vertices or {})},
+        edges={MENTIONS: [(record, {"name": n}, {}) for n in topics]},
+    )
+    asyncio.run(
+        write_container_parts(
+            store.manifest,
+            GraphContainer() if removed else container,
+            store.conf,
+            writer="landing",
+            removed={"SourceRecord": [record]} if removed else None,
+            stamp={"access_zones": ["eu"]},
+        )
+    )
+
+
+class TestEdgesAtADerivedType:
+    """A writer's edge names a derived vertex by key; reconcile still owns the vertex."""
+
+    def test_an_edge_creates_the_vertex_by_key_with_its_edges_zones(
+        self, tmp_path: Path
+    ) -> None:
+        store = _tagging_store(tmp_path)
+
+        _land(store, "r1", "t1")
+
+        assert store.edges(MENTIONS) == [({"uid": "r1"}, T1)]
+        assert store.vertices("Topic") == {("t1",): {**T1, "access_zones": ["eu"]}}
+        assert store.parts("Topic") == {}
+
+    def test_a_vertex_only_edges_name_goes_with_the_last_of_them(
+        self, tmp_path: Path
+    ) -> None:
+        store = _tagging_store(tmp_path)
+        _land(store, "r1", "t1", "t2")
+        _land(store, "r2", "t1")
+
+        _land(store, "r1", "t3")
+        assert set(store.vertices("Topic")) == {("t1",), ("t3",)}
+
+        _land(store, "r2", removed=True)
+        assert set(store.vertices("Topic")) == {("t3",)}
+
+    def test_an_edge_leaves_what_reconcile_wrote_alone(self, tmp_path: Path) -> None:
+        store = _tagging_store(tmp_path)
+        written = {"name": "t1", "label": "L", "access_zones": ["us"]}
+        _derive(
+            store,
+            GraphContainer(vertices={"Topic": [{"name": "t1", "label": "L"}]}),
+            stamp={"access_zones": ["us"]},
+        )
+
+        _land(store, "r1", "t1")
+        assert store.vertices("Topic") == {("t1",): written}
+
+        _land(store, "r1", removed=True)
+        assert store.vertices("Topic") == {("t1",): written}
+
+    def test_a_vertex_reconcile_writes_after_the_edge_stays_without_it(
+        self, tmp_path: Path
+    ) -> None:
+        store = _tagging_store(tmp_path)
+        _land(store, "r1", "t1")
+
+        # The key alone: nothing in the row tells it from the edge's reference.
+        _derive(
+            store,
+            GraphContainer(vertices={"Topic": [T1]}),
+            stamp={"access_zones": ["us"]},
+        )
+        _land(store, "r1", removed=True)
+
+        assert store.vertices("Topic") == {("t1",): {**T1, "access_zones": ["us"]}}
+
+    @pytest.mark.parametrize("edge_first", [True, False])
+    def test_a_vertex_goes_once_reconcile_and_every_edge_let_go(
+        self, tmp_path: Path, edge_first: bool
+    ) -> None:
+        store = _tagging_store(tmp_path)
+        _land(store, "r1", "t1")
+        _derive(
+            store,
+            GraphContainer(vertices={"Topic": [{"name": "t1", "label": "L"}]}),
+            stamp={"access_zones": ["us"]},
+        )
+
+        def retire() -> None:
+            _derive(
+                store,
+                GraphContainer(),
+                removed=GraphContainer(vertices={"Topic": [T1]}),
+            )
+
+        if edge_first:
+            _land(store, "r1", removed=True)
+            assert ("t1",) in store.vertices("Topic")
+            retire()
+        else:
+            retire()
+            assert store.vertices("Topic") == {("t1",): {**T1, "access_zones": ["eu"]}}
+            _land(store, "r1", removed=True)
+
+        assert store.vertices("Topic") == {}
+        assert store.parts("Topic") == {}
+
+    def test_a_container_names_a_derived_vertex_by_its_key_only(
+        self, tmp_path: Path
+    ) -> None:
+        store = _tagging_store(tmp_path)
+
+        _land(store, "r1", "t1", vertices={"Topic": [T1]})
+        assert ("t1",) in store.vertices("Topic")
+
+        with pytest.raises(PartError, match=r"sets \['label'\] of 'Topic'"):
+            _land(store, "r1", "t1", vertices={"Topic": [{**T1, "label": "L"}]})
+
+    @pytest.mark.parametrize("chunk_size", [None, 1], ids=["one-chunk", "per-key"])
+    def test_bulk_and_sync_write_the_edges_upsert_does(
+        self, tmp_path: Path, chunk_size: int | None
+    ) -> None:
+        rows: dict[str, Any] = {
+            "works": [
+                _topics("w1", 1, "t1", "t2"),
+                _topics("w2", 1, "t1"),
+                _topics("w1", 2, "t3"),
+            ],
+        }
+        upserted = _tagging_store(tmp_path, name="upsert")
+        upserted.write(**rows)
+        bulk = _tagging_store(tmp_path, name="bulk", chunk_size=chunk_size)
+        bulk.write("bulk", **rows)
+        synced = _tagging_store(tmp_path, name="sync", chunk_size=chunk_size)
+        synced.write(works=[_topics("w2", 0, "t4")])
+        synced.write("sync", **rows)
+
+        assert set(upserted.vertices("Topic")) == {("t1",), ("t3",)}
+        assert upserted.vertices("Topic")[("t1",)]["access_zones"] == ["eu"]
+        assert bulk.state() == upserted.state()
+        assert synced.state() == upserted.state()
 
 
 class _Stop(RuntimeError):

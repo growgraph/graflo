@@ -276,10 +276,14 @@ def test_marking_a_type_and_its_edge_derived_takes_them_out_of_the_block() -> No
     assert manifest_hash(restored) == manifest_hash(lifted)
 
 
-def test_marking_a_type_derived_without_its_edge_is_refused() -> None:
+def test_marking_a_type_derived_leaves_its_edge_with_the_writer() -> None:
     op = SetTypeMarksOp(vertices={"Author": VertexMarks(derived=True)})
-    with pytest.raises(OpRefusal, match="is derived; such an edge is derived too"):
-        apply_evolution(_lifted(), [op], bump_version=False)
+    out = apply_evolution(_lifted(), [op], bump_version=False)
+    authorship = _block(out, "authorship")
+    # Both of its ends are references now, so the edge is its root.
+    assert [e.edge_id for e in authorship.edge_roots] == [
+        ("Author", "Work", "AUTHORED")
+    ]
 
 
 def test_the_marks_ops_refuse_a_plain_manifest() -> None:

@@ -9,7 +9,8 @@ reference and carries its key only. A resource that defines edge roots makes
 each edge it casts a part of its own. The record's vertices and edges of
 derived types join, as supports, the part of the vertex root whose type name
 sorts first, or else of the edge root that sorts first; they never name an
-endpoint.
+endpoint. A member edge or edge root may end at a derived type, and names it as
+a reference.
 
 Anything no part can hold is refused, naming it: properties of a vertex the
 record does not define, an edge that is not a member edge, a member edge that
@@ -226,24 +227,22 @@ class PartSplit:
 
         Each vertex of a root type is a root. A member belongs to the root its
         via edge comes from. An edge joins the part of the member's root at one
-        of its ends, or else of the root at one. A vertex of any other type is a
-        reference: an edge of a part names it, by its key only.
+        of its ends, or else of the root at one. A vertex of any other type, a
+        derived one included, is a reference: an edge of a part names it, by its
+        key only.
 
         Raises:
             PartError: A root or member without its key, a root twice, a member
                 reached from no root or from two, an edge touching no root, a
                 reference with properties or reached by no edge, a member of a
                 root type the container does not define.
-                Or a derived type: reconcile writes it.
+                Or a derived edge: reconcile writes it.
         """
         vertices = {k: v for k, v in vertices.items() if v}
         edges = {k: v for k, v in edges.items() if v}
-        derived = sorted(set(vertices) & self.derived_vertices) + sorted(
-            str(e) for e in set(edges) & self.derived_edges
-        )
-        if derived:
+        if derived := sorted(str(e) for e in set(edges) & self.derived_edges):
             raise PartError(
-                f"the container holds derived types {derived}; reconcile writes "
+                f"the container holds derived edges {derived}; reconcile writes "
                 "them (write_derived)"
             )
         parts: dict[tuple[str, str], PartWrite] = {}

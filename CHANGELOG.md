@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `graflo.lake.text`: `read_text` and `read_texts` resolve a `SourceRecord`'s `lake_key` and
   `lake_pointer` and check its `content_hash`.
 - `IngestionModel.writers()`: every resource and container writer with an aggregate block, by name.
+- A maintained writer's edge may end at a `derived` type: it names the vertex by its key, and
+  reconcile alone writes the vertex. Such an edge was refused at load.
 - `Aspect.member_via`: an aspect can fix the edge that makes one of its types a member.
 
 ### Changed
@@ -50,6 +52,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   aspect's.
 - An edge between a member and another root of the same writer belongs to the member's root; such a
   container writer was refused.
+- A derived vertex reconcile wrote holds a part in the graph-tables store. One written by an earlier
+  release holds none and goes with its last edge; write it again with `write_derived`.
 - The aggregate lift refuses a hash type that several edges join to its container writers' roots.
 - Graph tables: a version read again is no longer parsed again.
 - Graph tables: a read during a run folds only the writes to the table it reads. A row that does not
