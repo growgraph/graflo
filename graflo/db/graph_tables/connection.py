@@ -158,6 +158,7 @@ class GraphTablesConnection(Connection):
         schema: Schema,
         *,
         rebuild: bool = False,
+        maintained: bool | None = None,
         scope: RunScope | None = None,
         resume_in: Path | None = None,
     ) -> None:
@@ -165,6 +166,7 @@ class GraphTablesConnection(Connection):
             self.store,
             schema,
             rebuild=rebuild,
+            maintained=maintained,
             scope=scope,
             staging_dir=resume_in or self.config.staging_dir,
             resumable=resume_in is not None,

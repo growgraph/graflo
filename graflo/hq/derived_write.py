@@ -127,7 +127,7 @@ async def write_derived_groups(
     defined = await asyncio.to_thread(define_schema, schema, conn_conf, recreate_schema)
 
     def write() -> None:
-        with write_run(conn_conf, schema) as db:
+        with write_run(conn_conf, schema, maintained=True) as db:
             if to_remove.vertices or to_remove.edges or not to_write:
                 db.write_derived(GraphContainer(), to_remove)
             for written in to_write:

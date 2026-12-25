@@ -623,6 +623,31 @@ class TestTwoWriters:
         assert [p.zones for p in store.parts("Work").values()] == [tuple(expected[1])]
 
     @pytest.mark.parametrize("mode", ["upsert", "bulk", "sync"])
+    def test_integer_zones_are_joined_as_integers(
+        self, tmp_path: Path, mode: Literal["upsert", "bulk", "sync"]
+    ) -> None:
+        """As the access aspect declares them; their order as text differs."""
+        config = copy.deepcopy(CONFIG)
+        work = config["schema"]["core_schema"]["vertex_config"]["vertices"][0]
+        work["properties"][-1]["item_type"] = "INT"
+        store = _Store(tmp_path, _manifest(config))
+
+        store.write(
+            mode,
+            works=[_work("w1", 1, "a") | {"zones": [10]}],
+            metrics=[{"id": "w1", "cited_by": 7, "zones": [9]}],
+        )
+        assert store.work("w1")["access_zones"] == [9, 10]
+
+        store.write(works=[_work("w1", 1, "a") | {"zones": [10]}])
+        store.write(metrics=[{"id": "w1", "cited_by": 8, "zones": [11]}])
+        assert store.work("w1")["access_zones"] == [10, 11]
+
+        store.write(metrics=[{"id": "w1", "gone": True}])
+        assert store.work("w1")["access_zones"] == [10]
+        assert [p.zones for p in store.parts("Work").values()] == [("10",)]
+
+    @pytest.mark.parametrize("mode", ["upsert", "bulk", "sync"])
     def test_a_root_written_again_after_its_tombstone_takes_the_new_zones(
         self, tmp_path: Path, mode: Literal["upsert", "bulk", "sync"]
     ) -> None:

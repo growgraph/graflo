@@ -481,8 +481,10 @@ On a maintained manifest:
   `removed` holds; a removed vertex keeps its key while an edge touches it.
   A writer's own edge may end at a derived type: it names the vertex by its key,
   sets none of its properties, and creates the key when reconcile has not written
-  the vertex. On a maintained manifest `reconcile` writes and deletes its stated
-  edges through `write_derived`, so they must be marked `derived`.
+  the vertex. On a maintained manifest `reconcile` writes its stated edges as
+  derived types, so they must be marked `derived`. It deletes a derived edge no
+  statement gives any more, and writes one again when the zones of its
+  statements change.
 - A record's vertices and edges of derived types are staged as **supports**,
   never as facts: they ride with the record's vertex root whose type name sorts
   first (or its first edge root), so its next version replaces them and its tombstone

@@ -13,7 +13,7 @@ relation slot:
   ``merge: replace`` edge replaces its source's other target. A planned value
   deleted while pending comes back once it is due.
 
-An edge no statement backs is never deleted here; writing a replace edge may
+On a plain manifest an edge no statement backs is never deleted here; writing a replace edge may
 still displace it, as the edge declares. On a connection that cannot delete
 edges the stale ones stay and are counted as ``kept``; a ``merge: replace``
 edge cannot be kept single-valued there, so the writer refuses to write it.
@@ -25,8 +25,10 @@ A written edge carries the reserved properties its statements' assertions carry 
 list property takes the union), so it is visible where they are; a value whose
 assertions do not all carry them is left unwritten and counted.
 
-On a maintained manifest the stated edges are derived types: reconcile writes and
-deletes them in one version through
+On a maintained manifest the stated edges are derived types, which reconcile alone
+writes, so a ``derived`` edge is what the statements give now: one that no statement
+gives any more is deleted, and one whose statements' reserved properties changed is
+written again. All of it goes in one version through
 :func:`~graflo.hq.derived_write.write_derived_groups`, which refuses an edge not
 marked ``derived``.
 """
@@ -51,7 +53,7 @@ from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.vertex import PropertyType
 from graflo.connections.onto import DBConfig
 from graflo.db.conn import ConnectionCapability
-from graflo.db.manager import ConnectionManager
+from graflo.db.manager import ConnectionManager, write_run
 from graflo.hq.container_write import edge_label, write_container
 from graflo.hq.db_writer import DBWriter
 from graflo.hq.derived_write import write_derived_groups
@@ -124,13 +126,23 @@ def _stamp(edge: Edge, supports: list[str], found: Evidence) -> dict[str, Any] |
     return stamp
 
 
+def _carries(reserved: dict[str, Any], stamp: dict[str, Any]) -> bool:
+    """Whether a stored edge's *reserved* properties are those of *stamp*."""
+    return {
+        name: sorted(value) if isinstance(value, list) else value
+        for name, value in reserved.items()
+    } == stamp
+
+
 class _Read(ConfigBaseModel):
-    """What reconcile read in one connection: statements, stored pairs, capability."""
+    """What reconcile read in one connection: statements, stored edges, capability."""
 
     found: Evidence
     when: datetime | None
     stated: dict[str, set[Pair]]
-    stored: dict[str, set[Pair]]
+    stored: dict[str, dict[Pair, dict[str, Any]]] = Field(
+        description="The reserved properties of each stored edge."
+    )
     deletes: bool
 
 
@@ -142,9 +154,11 @@ def _read(
     schema: Schema,
     conn_conf: DBConfig,
     edges: dict[tuple[str, str, str], Edge],
+    owned: set[str],
     as_of: datetime | None,
     thread_field: str | None,
 ) -> _Read:
+    """Read the statements, and every stored edge of the types they state or *owned* names."""
     with ConnectionManager(connection_config=conn_conf) as conn:
         found = read_statements(conn, schema, thread_field=thread_field)
         when = as_of or graph_time(conn, schema)
@@ -159,10 +173,10 @@ def _read(
                 (
                     entity_key(source, _identity(schema, by_key[key].source)),
                     entity_key(target, _identity(schema, by_key[key].target)),
-                )
-                for source, target in stored_edges(conn, schema, by_key[key])
+                ): reserved
+                for source, target, reserved in stored_edges(conn, schema, by_key[key])
             }
-            for key in stated
+            for key in stated.keys() | owned
         }
         deletes = bool(getattr(conn, ConnectionCapability.INSTANCE_DELETE.value, False))
     return _Read(
@@ -195,7 +209,13 @@ async def reconcile(
     }
     by_key = {_edge_key(edge): edge for edge in edges.values()}
     rules = slot_rules(schema)
-    read = await asyncio.to_thread(_read, schema, conn_conf, edges, as_of, thread_field)
+    # Reconcile alone writes a derived type: every edge of one is its to keep or delete.
+    owned = {
+        key for key, edge in by_key.items() if manifest.maintained and edge.derived
+    }
+    read = await asyncio.to_thread(
+        _read, schema, conn_conf, edges, owned, as_of, thread_field
+    )
     relations = [s for s in read.found.statements if s.kind == "relation"]
     result = resolve(relations, rules, as_of=read.when)
     report = ReconcileReport(
@@ -210,12 +230,19 @@ async def reconcile(
     deletes: list[tuple[Edge, list[Pair]]] = []
     to_write: dict[str, dict[Any, list[Any]]] = defaultdict(lambda: defaultdict(list))
     stamps: dict[str, dict[str, Any] | None] = {}
-    for key, pairs in sorted(read.stated.items()):
+    for key in sorted(read.stated.keys() | owned):
         edge = by_key[key]
         relation = str(edge.relation)
-        holds = current.get(key, {})
-        stored = read.stored.get(key, set())
-        stale = sorted((stored & pairs) - set(holds))
+        holds = {
+            pair: _stamp(edge, supports, read.found)
+            for pair, supports in current.get(key, {}).items()
+        }
+        stored = read.stored.get(key, {})
+        if key in owned:
+            # An edge whose statements give no reserved properties is shown to no one.
+            stale = sorted(pair for pair in stored if holds.get(pair) is None)
+        else:
+            stale = sorted((stored.keys() & read.stated[key]) - holds.keys())
         if stale and read.deletes:
             deletes.append((edge, stale))
             _count(report.removed, relation, len(stale))
@@ -228,12 +255,18 @@ async def reconcile(
             if not read.deletes and rule is not None and rule.single
             else set()
         )
-        for (source, target), supports in sorted(holds.items()):
-            if (source, target) in stored and source not in again:
-                continue
-            stamp = _stamp(edge, supports, read.found)
+        for source, target in sorted(holds):
+            stamp = holds[source, target]
+            found = stored.get((source, target))
             if stamp is None:
-                _count(report.unwritten, relation, 1)
+                if found is None or key in owned or source in again:
+                    _count(report.unwritten, relation, 1)
+                continue
+            if (
+                found is not None
+                and source not in again
+                and (key not in owned or _carries(found, stamp))
+            ):
                 continue
             label = json.dumps(stamp, sort_keys=True, default=str)
             stamps[label] = stamp or None
@@ -284,12 +317,13 @@ def _delete(
     ingestion.finish_init(flavored.core_schema)
     writer = DBWriter(schema=flavored, ingestion_model=ingestion)
     try:
-        for edge, stale in deletes:
-            writer.delete_edges(
-                conn_conf,
-                edge.edge_id,
-                [(json.loads(s), json.loads(t)) for s, t in stale],
-            )
+        with write_run(conn_conf, schema, maintained=False):
+            for edge, stale in deletes:
+                writer.delete_edges(
+                    conn_conf,
+                    edge.edge_id,
+                    [(json.loads(s), json.loads(t)) for s, t in stale],
+                )
     finally:
         writer.close()
 

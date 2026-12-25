@@ -330,8 +330,10 @@ class _Stored:
         )
         return [self._keys.logical_vertex_doc(vertex_type, d) for d in rows or []]
 
-    def edges(self, edge: Edge) -> list[tuple[dict[str, Any], dict[str, Any]]]:
-        """``(source, target)`` identity documents of every stored *edge*."""
+    def edges(
+        self, edge: Edge
+    ) -> list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]:
+        """Every stored *edge*: its ends' identity documents and its reserved properties."""
         vc = self._db_aware.vertex_config
         ec = self._db_aware.edge_config
         source, target = edge.source, edge.target
@@ -348,10 +350,23 @@ class _Stored:
             collection_name=ec.runtime(edge).storage_name(),
         )
         guard = self._guard
+        reserved = [f.name for f in edge.properties if f.reserved]
+        names = list(
+            zip(
+                reserved,
+                self._keys.edge_properties(edge.edge_id, reserved),
+                strict=True,
+            )
+        )
         return [
             (
                 self._keys.logical_vertex_doc(source, row[0]),
                 self._keys.logical_vertex_doc(target, row[1]),
+                {
+                    name: row[2][stored]
+                    for name, stored in (names if len(row) > 2 else ())
+                    if row[2].get(stored) is not None
+                },
             )
             for row in rows or []
             if guard is None or guard.matches(row[2] if len(row) > 2 else {})
@@ -378,8 +393,11 @@ def stored_edges(
     edge: Edge,
     *,
     guard: FilterExpression | None = None,
-) -> list[tuple[dict[str, Any], dict[str, Any]]]:
-    """Every stored *edge* as ``(source, target)`` identity documents, in logical names."""
+) -> list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]:
+    """Every stored *edge* as ``(source, target, reserved)``, in logical names.
+
+    The ends are identity documents; *reserved* holds the edge's reserved properties.
+    """
     return _Stored(conn, schema, guard).edges(edge)
 
 
@@ -448,7 +466,7 @@ def _read_all(
                 entity_key(doc, _identity(schema, edge.target))
                 for doc in stored.docs(edge.target)
             }
-        for source, target in stored.edges(edge):
+        for source, target, _ in stored.edges(edge):
             aid = str(source.get(vocab.ASSERTION_ID))
             end = entity_key(target, _identity(schema, edge.target))
             if guard is not None and end not in admitted[edge.target]:

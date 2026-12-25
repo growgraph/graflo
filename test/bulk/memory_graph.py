@@ -44,6 +44,7 @@ class MemoryGraph:
         schema: Any,
         *,
         rebuild: bool = False,
+        maintained: bool | None = None,
         scope: Any = None,
         resume_in: Any = None,
     ) -> None:

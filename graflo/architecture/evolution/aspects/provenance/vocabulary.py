@@ -110,6 +110,9 @@ SPAN_START = "span_start"
 SPAN_END = "span_end"
 BASIS = "basis"
 
+TYPE = "rdf:type"
+"""The ``predicate`` of a statement that says its subject exists: ``value`` is its type."""
+
 ASSERTION_KEYED_BY = (
     SUBJECT_TYPE,
     SUBJECT_KEY,
@@ -419,6 +422,7 @@ __all__ = [
     "SUBJECT",
     "SUBJECT_KEY",
     "SUBJECT_TYPE",
+    "TYPE",
     "VALID_FROM",
     "VALID_TO",
     "VALUE",

@@ -253,6 +253,7 @@ def write_run(
     schema: Schema,
     *,
     rebuild: bool = False,
+    maintained: bool | None = None,
     scope: RunScope | None = None,
     resume_in: Path | None = None,
 ) -> Generator[Any]:
@@ -261,13 +262,20 @@ def write_run(
     A database writes as it goes, so this does nothing there; a graph-tables
     store commits the block's writes, from every connection, as one version,
     collected in *resume_in* when given, so that a stopped run resumes there.
-    Yields an open connection to *conn_conf*.
+    Yields an open connection to *conn_conf*. *maintained* is as for
+    :meth:`~graflo.db.conn.Connection.begin_run`.
 
     Raises:
         RunDroppedError: The block ended, but a run nested in it had failed.
     """
     with ConnectionManager(connection_config=conn_conf) as db:
-        db.begin_run(schema, rebuild=rebuild, scope=scope, resume_in=resume_in)
+        db.begin_run(
+            schema,
+            rebuild=rebuild,
+            maintained=maintained,
+            scope=scope,
+            resume_in=resume_in,
+        )
         kept = False
         try:
             yield db

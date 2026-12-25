@@ -70,6 +70,7 @@ class RunRegistry:
         schema: Schema,
         *,
         rebuild: bool = False,
+        maintained: bool | None = None,
         scope: RunScope | None = None,
         staging_dir: Path | None = None,
         bulk: BulkConfig | None = None,
@@ -83,12 +84,15 @@ class RunRegistry:
         run begun again on it after a stop resumes there.
 
         Raises:
-            ValueError: The open run cannot be joined (:func:`_check_joins`).
+            ValueError: The open run cannot be joined (:func:`_check_joins`), or
+                the other kind of manifest writes the graph
+                (:meth:`VersionWriter.claim`).
         """
         with self._lock:
             active = self._runs.get(store.root)
             if active is not None:
                 _check_joins(active.writer, schema, rebuild=rebuild, scope=scope)
+                active.writer.claim(maintained)
                 active.depth += 1
                 return
             if resumable:
@@ -98,6 +102,7 @@ class RunRegistry:
                 store,
                 schema,
                 rebuild=rebuild,
+                maintained=maintained,
                 staging_dir=staging_dir,
                 resumable=resumable,
                 scope=scope,

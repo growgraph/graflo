@@ -539,6 +539,7 @@ class Connection(abc.ABC):
         schema: Schema,
         *,
         rebuild: bool = False,
+        maintained: bool | None = None,
         scope: "RunScope | None" = None,
         resume_in: "Path | None" = None,
     ) -> None:
@@ -552,6 +553,9 @@ class Connection(abc.ABC):
         Args:
             schema: The schema the run writes under, as authored.
             rebuild: The run writes the whole graph, on no earlier version.
+            maintained: Whether a maintained manifest writes the run, or a plain
+                one. A backend that keeps versions refuses a graph the other kind
+                wrote; ``None`` checks nothing.
             scope: What the run covers, which a version records.
             resume_in: A directory the run keeps what it collects in, so that
                 a run begun again on it after a stop goes on from there.

@@ -172,10 +172,7 @@ def _holds_graph(store: Any, version: str | None) -> bool:
     """Whether *version* of graph-tables *store* holds a row or a part."""
     if version is None:
         return False
-    snapshot = store.snapshot(version)
-    tables = [*snapshot.vertices.values(), *snapshot.edges.values()]
-    books = [*snapshot.aggregates.values(), *snapshot.supports.values()]
-    return any(t.rows for t in [*tables, *books])
+    return store.version_schema(version).maintained is not None
 
 
 def _not_empty(store: Any, head: str) -> ValueError:
@@ -1145,6 +1142,7 @@ class Caster:
             conn_conf,
             self._authored_schema,
             rebuild=ingestion_params.rebuild,
+            maintained=self.maintained,
             scope=scope,
             resume_in=resume_in,
         ) as db:
@@ -1312,6 +1310,7 @@ class Caster:
             staging_dir=cast(Path, ingestion_params.staging_dir),
             resumable=True,
             rebuild=rebuild,
+            maintained=self.maintained,
             kind="bulk",
             scope=_run_scope(registry, in_scope),
             bulk=conn_conf.bulk,

@@ -264,7 +264,7 @@ async def write_container(
     resolved_count = unresolved_count = 0
     writer = DBWriter(schema=schema, ingestion_model=ingestion_model)
     refusals: list[WriteRefusal] = []
-    with write_run(conn_conf, schema):
+    with write_run(conn_conf, schema, maintained=False):
         try:
             refusals += await writer.write(
                 gc=to_write,
@@ -439,7 +439,7 @@ async def write_container_parts(
     defined = await asyncio.to_thread(define_schema, schema, conn_conf, recreate_schema)
 
     def write() -> PartsReport:
-        with write_run(conn_conf, schema) as db:
+        with write_run(conn_conf, schema, maintained=True) as db:
             return db.write_parts(writer, blocks, parts, tombstones)
 
     report = await asyncio.to_thread(write)

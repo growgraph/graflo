@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Assertion -wasGeneratedBy-> Activity` names the cast that read a statement; `Activity` gains
   `model` and `slice_digest`, and `Statement` gains `record_hash` and `activity`.
 - `aspect_members` reports `Activity` and the `wasGeneratedBy` edges.
+- `vocabulary.TYPE` (`rdf:type`): the predicate of a statement that its subject exists.
 - Ontology 2.3.0: `gf:ContainerWriter`, `gf:hasContainerWriter` and `gf:aggregatePayload`; a
   container writer round-trips through RDF.
 - `graflo tables extend` (`GraphTables.extend`) adds types, edges and properties to a graph-tables
@@ -53,11 +54,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   returning it as a property without a value.
 - **Breaking:** a lift refuses a type whose hash identity is stored in another field than the
   aspect's.
+- **Breaking:** `stored_edges` returns `(source, target, reserved)` for each edge.
 - **Breaking:** `EdgeOrigin.writers` (a list) replaces `EdgeOrigin.writer`; `VertexOrigin` gains
   `alternatives`.
 - An aggregate block that lists one root type twice is refused.
 - An edge between a member and another root of the same writer belongs to the member's root; such a
   container writer was refused.
+- A graph-tables store holds the graph of one kind of manifest: a plain write of a maintained graph,
+  or a maintained write of a plain one, is refused in every mode. `begin_run` and `write_run` take
+  `maintained`, and `VersionSchema.maintained` tells a version's kind.
 - A derived vertex reconcile wrote holds a part in the graph-tables store. One written by an earlier
   release holds none and goes with its last edge; write it again with `write_derived`.
 - The aggregate lift refuses a hash type that several edges join to its container writers' roots.
@@ -83,6 +88,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   writes it as maintained.
 - A `write_run` block that catches an exception from a nested run raises `RunDroppedError`; it used
   to end without an error and without a version.
+- A maintained root with two writers takes `access_zones` of integers, as the access aspect declares
+  them; the second write failed.
+- On a maintained manifest `reconcile` deletes a `derived` edge once no statement gives it, and
+  writes it again when its statements' reserved properties change.
 
 ## [2.2.1] - 2026-12-22
 

@@ -67,6 +67,29 @@ class VersionSchema:
         out.finish_init()
         return out
 
+    @property
+    def maintained(self) -> bool | None:
+        """Whether a maintained manifest wrote the graph; ``None`` when it holds nothing.
+
+        A maintained manifest's rows come with parts or supports, except what
+        only ``derived`` edges and the vertices they join bring.
+        """
+        if self.snapshot is None:
+            return None
+        books = (*self.snapshot.aggregates.values(), *self.snapshot.supports.values())
+        if any(book.rows for book in books):
+            return True
+        edges = [table for table in self.snapshot.edges.values() if table.rows]
+        if not edges:
+            held = any(table.rows for table in self.snapshot.vertices.values())
+            return False if held else None
+        declared = self.authored.core_schema.edge_config
+        return all(
+            (edge := declared.declared((t.source, t.target, t.relation))) is not None
+            and edge.derived
+            for t in edges
+        )
+
     @cached_property
     def contract(self) -> TablesContract:
         """The tables the pinned schema gives."""

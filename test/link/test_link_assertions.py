@@ -355,7 +355,7 @@ def _stored_runs(monkeypatch, rids: list[str]) -> None:
     def stored(conn, schema, edge, **kw):
         if edge.relation != "runs":
             return real(conn, schema, edge, **kw)
-        return [({"serial": "U-1"}, {"rid": rid}) for rid in rids]
+        return [({"serial": "U-1"}, {"rid": rid}, {}) for rid in rids]
 
     monkeypatch.setattr(reconcile_module, "stored_edges", stored)
 

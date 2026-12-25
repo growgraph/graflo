@@ -85,6 +85,10 @@ The three modes reach the same version from the same records:
 | `--sync --staging-dir DIR` | a run carries many records per root; only the latest of each root per resource is applied, and a stopped run resumes |
 | `--bulk --staging-dir DIR` | the first load, into a store that holds no graph (or with `--rebuild`) |
 
+A store holds the graph of one kind of manifest. A plain manifest cannot write
+a store a maintained one wrote, nor the other way round: rebuild the store
+(`--rebuild`), or write a new one.
+
 A run reads a finite input: a stream is read to what is present when the run
 starts.
 
@@ -132,7 +136,8 @@ anything is touched.
     An edge from a member to another root, such as `Assertion -wasGeneratedBy->
     Activity`, belongs to the member's root and is replaced with it.
 - A type or edge marked `derived` is written by reconcile only, through
-  `write_derived`. A record's output of a derived type is kept as a
+  `write_derived`. `reconcile` deletes a derived edge once no statement gives it.
+  A record's output of a derived type is kept as a
   **support** of its root, replaced by the root's next record and removed by
   its tombstone. An edge of the record may end at a derived type: it names the
   vertex by its key and leaves its properties to reconcile.

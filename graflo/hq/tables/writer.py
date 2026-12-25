@@ -37,6 +37,7 @@ from typing import Any, Literal, Protocol, Self
 from uuid import uuid4
 
 from graflo.architecture.graph_types import EdgeId, GraphContainer
+from graflo.architecture.schema.aggregate import has_aggregate_marks
 from graflo.architecture.schema.core import CoreSchema
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.tables.aggregates import Part, Support
@@ -140,6 +141,9 @@ class VersionWriter:
         types_from: The version whose column types the run stages under,
             when it is not the parent (an export of a database that a version
             was loaded into); its tables must be the ones *schema* gives.
+        maintained: Whether a maintained manifest or a plain one writes the run
+            (:meth:`claim`); ``None`` leaves it to the marks of *schema*, which
+            only a maintained manifest has, else to a run that joins.
         lease_seconds: The term of the run's lease on the store, renewed
             every third of it while the run is open.
 
@@ -147,7 +151,8 @@ class VersionWriter:
         StoreLockedError: Another run holds the store's lease.
         ValueError: The store moved on since a resumed run chose its parent;
             or *schema* gives other tables than the parent's, so the run needs
-            *rebuild*, or *extend* where it only adds.
+            *rebuild*, or *extend* where it only adds; or the other kind of
+            manifest wrote the parent.
     """
 
     def __init__(
@@ -164,6 +169,7 @@ class VersionWriter:
         bulk: BulkConfig | None = None,
         extend: bool = False,
         types_from: str | None = None,
+        maintained: bool | None = None,
         lease_seconds: float = LEASE_SECONDS,
     ) -> None:
         if resumable and staging_dir is None:
@@ -212,9 +218,38 @@ class VersionWriter:
                     + (" with a new staging directory" if resumable else "")
                 )
             self._pin_schema()
+            parent = self.plan.parent
+            self._maintained = (
+                None if parent is None else self.store.version_schema(parent).maintained
+            )
+            core = schema.core_schema
+            marked = has_aggregate_marks(core.vertex_config, core.edge_config)
+            self.claim(True if marked else maintained)
         except BaseException:
             self._close()
             raise
+
+    def claim(self, maintained: bool | None) -> None:
+        """Settle that a maintained manifest, or a plain one, writes the run.
+
+        What one kind wrote, the other never removes, so a graph has one kind of
+        writer: the parent's, or, over an empty one, the first to claim the run.
+
+        Raises:
+            ValueError: The run, or the graph it starts from, is of the other kind.
+        """
+        if maintained is None:
+            return
+        if self._maintained is None:
+            self._maintained = maintained
+        elif self._maintained != maintained:
+            names = {True: "a maintained", False: "a plain"}
+            raise ValueError(
+                f"graph-tables store {self.store.root} holds the graph of "
+                f"{names[self._maintained]} manifest, which {names[maintained]} one "
+                "cannot write: neither removes what the other wrote. Rebuild it, or "
+                "write a new store"
+            )
 
     # -- segments ---------------------------------------------------------------
 

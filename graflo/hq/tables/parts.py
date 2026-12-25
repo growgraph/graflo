@@ -51,12 +51,14 @@ from graflo.architecture.graph_types.identifiers import (
 )
 from graflo.architecture.graph_types.part import PartWrite
 from graflo.architecture.pipeline.runtime.tombstone import Tombstone
+from graflo.architecture.schema.vertex import PropertyType
 from graflo.architecture.tables.aggregates import (
     AlternativeWriterError,
     Part,
     Support,
     support_doc,
     version_older,
+    zone_texts,
 )
 from graflo.architecture.tables.layout import edge_table_name
 from graflo.hq.bulk.stage import key_values
@@ -214,9 +216,9 @@ def _value(name: str | EdgeId, item: Any) -> Any:
 
 
 def part_zones(part: PartWrite) -> tuple[str, ...]:
-    """The zones *part*'s root (or edge) is stamped with."""
+    """The zones *part*'s root (or edge) is stamped with, as a part keeps them."""
     doc = _props(part.doc) if isinstance(part.doc, tuple) else part.doc
-    return tuple(sorted(set(doc.get(ACCESS_ZONES) or ())))
+    return zone_texts(doc.get(ACCESS_ZONES) or ())
 
 
 class _Item:
@@ -750,7 +752,7 @@ def _write(
     assert isinstance(root, str) and isinstance(part.doc, dict)
     doc = dict(part.doc)
     if _has_zones(run, root):
-        doc[ACCESS_ZONES] = _label(part_zones(part), others)
+        doc[ACCESS_ZONES] = _label(run, root, part_zones(part), others)
     gc = GraphContainer(
         vertices={root: [doc], **{m: list(docs) for m, docs in part.members.items()}},
         edges={edge_id: list(rows) for edge_id, rows in part.edges.items()},
@@ -931,7 +933,7 @@ def _stage_cleared(
     doc: dict[str, Any] = dict(zip(identity, key_values(key), strict=True))
     doc.update({field: None for field in group})
     if _has_zones(run, root):
-        doc[ACCESS_ZONES] = _label((), others) or None
+        doc[ACCESS_ZONES] = _label(run, root, (), others) or None
     run.stage(GraphContainer(vertices={root: [doc]}), unioned={root: ()})
 
 
@@ -960,8 +962,19 @@ def _collect_orphans(
         run.delete_vertex_keys(root, sorted(keys - touched))
 
 
-def _label(zones: Iterable[str], others: Sequence[Part]) -> list[str]:
-    return sorted(set(zones).union(*(set(p.zones) for p in others)))
+def _label(
+    run: VersionWriter, root: str, zones: Iterable[str], others: Sequence[Part]
+) -> list[Any]:
+    """The zones of *root*: *zones* and those of the *others*' parts."""
+    return zone_values(run, root, set(zones).union(*(p.zones for p in others)))
+
+
+def zone_values(run: VersionWriter, root: str, zones: Iterable[str]) -> list[Any]:
+    """*zones* of parts in the type *root* declares its zones in, sorted."""
+    fields = run.schema.core_schema.vertex_config.properties(root)
+    declared = next(f.item_type for f in fields if f.name == ACCESS_ZONES)
+    whole = declared in (PropertyType.INT, PropertyType.UINT)
+    return sorted(int(zone) if whole else zone for zone in zones)
 
 
 def _has_zones(run: VersionWriter, root: str) -> bool:

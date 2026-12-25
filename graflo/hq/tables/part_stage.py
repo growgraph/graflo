@@ -43,6 +43,7 @@ from graflo.hq.tables.parts import (
     part_supports,
     part_zones,
     zone_labels,
+    zone_values,
 )
 from graflo.util.typed_values import IdentityKeyError
 
@@ -433,7 +434,7 @@ def _stage_chunk(
             assert isinstance(root, str) and isinstance(part.doc, dict)
             doc = dict(part.doc)
             if _has_zones(writer, root):
-                doc[ACCESS_ZONES] = list(label)
+                doc[ACCESS_ZONES] = zone_values(writer, root, label)
             gc.vertices.setdefault(root, []).append(doc)
             replace.setdefault(root, _union(writer, root))
             for member, docs in part.members.items():
