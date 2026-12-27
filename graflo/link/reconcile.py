@@ -1,19 +1,20 @@
-"""Keep a graph's stated relations to what its statements resolve to.
+"""Keep what a graph's statements give in line with them.
 
-A producer may write each affirmed relation as an edge when it states it, or
-leave every stated edge to reconcile; either way :func:`reconcile` reads every
-relation statement (:func:`~graflo.link.assertions.read_statements`), resolves
-them under the schema's slot rules (:func:`~graflo.link.statements.resolve`)
-``as_of`` a time, by default the graph's own
-(:func:`~graflo.link.assertions.graph_time`), and materialises each resolved
-relation slot:
+Both functions read every statement
+(:func:`~graflo.link.assertions.read_statements`) and resolve them under the
+schema's slot rules (:func:`~graflo.link.statements.resolve`) ``as_of`` a time,
+by default the graph's own (:func:`~graflo.link.assertions.graph_time`).
+
+:func:`reconcile` keeps the stated relations of a plain manifest. A producer may
+write each affirmed relation as an edge when it states it, or leave every stated
+edge to reconcile; either way each resolved relation slot is materialised:
 
 - a stored edge that statements back but that does not hold is deleted;
 - a value that holds and is not stored is written, through the writer, so a
   ``merge: replace`` edge replaces its source's other target. A planned value
   deleted while pending comes back once it is due.
 
-On a plain manifest an edge no statement backs is never deleted here; writing a replace edge may
+An edge no statement backs is never deleted here; writing a replace edge may
 still displace it, as the edge declares. On a connection that cannot delete
 edges the stale ones stay and are counted as ``kept``; a ``merge: replace``
 edge cannot be kept single-valued there, so the writer refuses to write it.
@@ -25,15 +26,12 @@ A written edge carries the reserved properties its statements' assertions carry 
 list property takes the union), so it is visible where they are; a value whose
 assertions do not all carry them is left unwritten and counted.
 
-On a maintained manifest reconcile alone writes the ``derived`` types: their
-entities, properties and edges are what the graph's statements and its rows'
-supports give together (:func:`~graflo.link.facts.derive_facts`). It writes what
-is missing or changed and deletes what nothing gives any more, in one version
-(:func:`~graflo.hq.derived_write.write_derived_groups`). A statement about a type
-that is not derived is evidence only: its writer keeps the fact. The reserved
-properties come from ``labels``, and rows that disagree are ordered by ``prefer``.
-``check`` reports what would change and writes nothing: a graph whose derived
-types are what its statements and rows give reports nothing written or removed.
+:func:`reconcile_derived` alone writes the ``derived`` types of a maintained
+manifest: their entities, properties and edges are what the graph's statements and
+its rows' supports give together (:func:`~graflo.link.facts.derive_facts`). It
+writes what is missing or changed and deletes what nothing gives any more, in one
+version (:func:`~graflo.hq.derived_write.write_derived_groups`). A statement about
+a type that is not derived is evidence only: its writer keeps the fact.
 """
 
 from __future__ import annotations
@@ -80,42 +78,11 @@ from graflo.util.typed_values import encode, typed_key
 
 
 class ReconcileReport(ConfigBaseModel):
-    """What one reconcile weighed, removed and wrote.
-
-    Counts are per relation, and on a maintained manifest per derived vertex type
-    too; ``type.property`` and ``type.relation`` name a slot. With ``check``,
-    ``written`` and ``removed`` are what a run would write and remove.
-    """
+    """What one :func:`reconcile` weighed, removed and wrote; counts are per relation."""
 
     as_of: datetime | None = None
     statements: int = 0
-    rows: int = Field(
-        default=0, description="Elements of derived types that records gave."
-    )
     conflicts: int = 0
-    contested: dict[str, int] = Field(
-        default_factory=dict,
-        description="Per slot, those left empty because nothing orders their values.",
-    )
-    withheld: dict[str, int] = Field(
-        default_factory=dict,
-        description=(
-            "Per slot, those with a value left out because some reader of the "
-            "element may not see its source."
-        ),
-    )
-    evidence: dict[str, int] = Field(
-        default_factory=dict,
-        description="Per slot, the statements about what a writer owns.",
-    )
-    unused: dict[str, int] = Field(
-        default_factory=dict,
-        description=(
-            "Per slot, the statements that give a derived type nothing: an "
-            "undeclared property, a value of another type, or a property of an "
-            "entity that is not written."
-        ),
-    )
     removed: dict[str, int] = Field(default_factory=dict)
     kept: dict[str, int] = Field(
         default_factory=dict,
@@ -128,8 +95,8 @@ class ReconcileReport(ConfigBaseModel):
     unwritten: dict[str, int] = Field(
         default_factory=dict,
         description=(
-            "Values and elements that hold but whose sources carry no reserved "
-            "properties to write them with."
+            "Values that hold but whose statements carry no reserved properties "
+            "to write them with."
         ),
     )
     refused: list[str] = Field(
@@ -137,6 +104,54 @@ class ReconcileReport(ConfigBaseModel):
         description=(
             "Values of an exclusive relation the stored graph refused, one line "
             "each: the source holds another target, which stays."
+        ),
+    )
+
+
+class DerivedReport(ConfigBaseModel):
+    """What one :func:`reconcile_derived` weighed, removed and wrote.
+
+    ``removed`` and ``written`` count per vertex type and relation; the others per
+    slot, ``type.property`` or ``type.relation``. With ``check``, ``removed`` and
+    ``written`` are what a run would remove and write.
+    """
+
+    as_of: datetime | None = None
+    statements: int = 0
+    rows: int = Field(
+        default=0, description="Elements of derived types that records gave."
+    )
+    conflicts: int = 0
+    contested: dict[str, int] = Field(
+        default_factory=dict,
+        description="Slots left empty because nothing orders their values.",
+    )
+    withheld: dict[str, int] = Field(
+        default_factory=dict,
+        description=(
+            "Slots with a value left out because some reader of the element may "
+            "not see its source."
+        ),
+    )
+    evidence: dict[str, int] = Field(
+        default_factory=dict,
+        description="Statements about what a writer owns.",
+    )
+    unused: dict[str, int] = Field(
+        default_factory=dict,
+        description=(
+            "Statements that give a derived type nothing: an undeclared property, "
+            "a value of another type, or a property of an entity that is not "
+            "written."
+        ),
+    )
+    removed: dict[str, int] = Field(default_factory=dict)
+    written: dict[str, int] = Field(default_factory=dict)
+    unwritten: dict[str, int] = Field(
+        default_factory=dict,
+        description=(
+            "Elements that hold but whose sources carry no reserved properties to "
+            "write them with."
         ),
     )
 
@@ -225,43 +240,22 @@ async def reconcile(
     *,
     as_of: datetime | None = None,
     thread_field: str | None = None,
-    labels: Labels | None = None,
-    prefer: Mapping[str, Sequence[str]] | None = None,
-    check: bool = False,
 ) -> ReconcileReport:
-    """Write what the graph's statements give and is missing, and delete what they do not.
+    """Write the stated relations that hold and are missing, and delete those that do not.
 
     Args:
-        manifest: The graph's manifest, lifted with ``Assertion``.
+        manifest: The graph's plain manifest, lifted with ``Assertion``.
         conn_conf: The graph's database.
         as_of: When to resolve at; the graph's own time when left out.
         thread_field: As for :func:`~graflo.link.assertions.read_statements`.
-        labels: Computes a derived element's reserved properties from those of
-            what gives it; :class:`~graflo.link.labels.UnionLabels` when left out.
-        prefer: Per vertex type, the resources to believe first where rows
-            disagree, as for :func:`~graflo.link.facts.derive_facts`.
-        check: Report what would change and write nothing.
 
     Raises:
-        ValueError: ``labels``, ``prefer`` or ``check`` with a manifest that is
-            not maintained; a type or resource ``prefer`` names that the
-            manifest lacks; or a maintained manifest whose store is not graph
-            tables.
+        ValueError: *manifest* is maintained.
     """
     if manifest.maintained:
-        return await _maintain(
-            manifest,
-            conn_conf,
-            as_of=as_of,
-            thread_field=thread_field,
-            labels=labels or UnionLabels(),
-            prefer=prefer or {},
-            check=check,
-        )
-    if labels is not None or prefer or check:
         raise ValueError(
-            "labels, prefer and check are for derived types, which only a "
-            "maintained manifest has"
+            "the manifest is maintained: its derived types are kept by "
+            "reconcile_derived"
         )
     schema = manifest.require_schema()
     if ASSERTION not in schema.core_schema.vertex_config.vertex_set:
@@ -368,8 +362,8 @@ def _read_held(
     with ConnectionManager(connection_config=conn_conf) as conn:
         if not isinstance(conn, GraphTablesConnection):
             raise ValueError(
-                "reconcile keeps the derived types of a maintained manifest in "
-                f"graph tables; the target is {conn_conf.connection_type}"
+                "derived types are kept in graph tables only; the target is "
+                f"{conn_conf.connection_type}"
             )
         rows: dict[str | EdgeId, list[Support]] = {n: conn.supports(n) for n in names}
         rows.update((edge.edge_id, conn.supports(edge.edge_id)) for edge in derived)
@@ -392,17 +386,39 @@ def _check_prefer(manifest: GraphManifest, prefer: Mapping[str, Sequence[str]]) 
         raise ValueError(f"prefer names no type or resource of the manifest: {unknown}")
 
 
-async def _maintain(
+async def reconcile_derived(
     manifest: GraphManifest,
     conn_conf: DBConfig,
     *,
-    as_of: datetime | None,
-    thread_field: str | None,
-    labels: Labels,
-    prefer: Mapping[str, Sequence[str]],
-    check: bool,
-) -> ReconcileReport:
-    """Keep the derived types of a maintained store to what its statements and rows give."""
+    as_of: datetime | None = None,
+    thread_field: str | None = None,
+    labels: Labels | None = None,
+    prefer: Mapping[str, Sequence[str]] | None = None,
+    check: bool = False,
+) -> DerivedReport:
+    """Keep the ``derived`` types to what the graph's statements and rows give.
+
+    Args:
+        manifest: The graph's maintained manifest.
+        conn_conf: The graph-tables store.
+        as_of: When to resolve at; the graph's own time when left out.
+        thread_field: As for :func:`~graflo.link.assertions.read_statements`.
+        labels: Computes an element's reserved properties from those of what
+            gives it; :class:`~graflo.link.labels.UnionLabels` when left out.
+        prefer: Per vertex type, the resources to believe first where rows
+            disagree, as for :func:`~graflo.link.facts.derive_facts`.
+        check: Report what would change and write nothing.
+
+    Raises:
+        ValueError: *manifest* is plain, *prefer* names a type or resource it
+            lacks, or the target is not graph tables.
+    """
+    if not manifest.maintained:
+        raise ValueError(
+            "a plain manifest has no derived types (maintained: false): its stated "
+            "relations are kept by reconcile"
+        )
+    prefer = prefer or {}
     _check_prefer(manifest, prefer)
     schema = manifest.require_schema()
     held = await asyncio.to_thread(_read_held, schema, conn_conf, as_of, thread_field)
@@ -411,12 +427,12 @@ async def _maintain(
         held.found.statements,
         held.found.reserved,
         held.rows,
-        labels=labels,
+        labels=labels or UnionLabels(),
         prefer=prefer,
         as_of=held.when,
     )
     groups = _Groups()
-    report = ReconcileReport(
+    report = DerivedReport(
         as_of=held.when,
         statements=len(held.found.statements),
         rows=sum(len(supports) for supports in held.rows.values()),
@@ -518,4 +534,4 @@ def _delete(
         writer.close()
 
 
-__all__ = ["ReconcileReport", "reconcile"]
+__all__ = ["DerivedReport", "ReconcileReport", "reconcile", "reconcile_derived"]

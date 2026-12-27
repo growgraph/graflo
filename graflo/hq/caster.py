@@ -172,7 +172,7 @@ def _holds_graph(store: Any, version: str | None) -> bool:
     """Whether *version* of graph-tables *store* holds a row or a part."""
     if version is None:
         return False
-    return store.version_schema(version).maintained is not None
+    return store.snapshot(version).holds_rows
 
 
 def _not_empty(store: Any, head: str) -> ValueError:

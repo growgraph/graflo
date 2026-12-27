@@ -136,8 +136,8 @@ anything is touched.
     An edge from a member to another root, such as `Assertion -wasGeneratedBy->
     Activity`, belongs to the member's root and is replaced with it.
 - A type or edge marked `derived` is written by reconcile only, through
-  `write_derived`. `reconcile` computes them from the graph's statements and its
-  records' supports, and deletes what nothing gives any more.
+  `write_derived`. `reconcile_derived` computes them from the graph's statements
+  and its records' supports, and deletes what nothing gives any more.
   A record's output of a derived type is kept as a
   **support** of its root, replaced by the root's next record and removed by
   its tombstone. An edge of the record may end at a derived type: it names the
@@ -176,7 +176,7 @@ statement = Statement(
 container = statement_container(manifest.require_schema(), [statement])
 container.vertices["SourceRecord"] = [{"source_record_id": "report-7"}]
 container.vertices["Activity"] = [
-    {"activity_id": "cast-1", "activity_kind": "cast", "model": "...", "slice_digest": "..."}
+    {"activity_id": "cast-1", "activity_kind": "cast"}
 ]
 asyncio.run(write_container_parts(manifest, container, store, writer="landing"))
 ```

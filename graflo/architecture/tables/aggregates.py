@@ -23,6 +23,7 @@ from collections.abc import Iterable, Mapping
 from decimal import Decimal
 from typing import Any
 
+from graflo.architecture.schema.vertex import Property, PropertyType
 from graflo.util.typed_values import decode, encode
 
 KEY = "_key"
@@ -60,6 +61,12 @@ SUPPORT_COLUMNS: dict[str, str] = {
 def zone_texts(zones: Iterable[Any]) -> tuple[str, ...]:
     """*zones* as a part keeps them: as text, whatever type the schema declares, sorted."""
     return tuple(sorted({str(zone) for zone in zones}))
+
+
+def typed_zones(zones: Iterable[str], field: Property) -> list[Any]:
+    """:func:`zone_texts` undone: *zones* as members of the list *field* declares, sorted."""
+    whole = field.item_type in (PropertyType.INT, PropertyType.UINT)
+    return sorted(int(zone) if whole else zone for zone in zones)
 
 
 class Part:
@@ -337,6 +344,7 @@ __all__ = [
     "Support",
     "VersionError",
     "support_doc",
+    "typed_zones",
     "version_kind",
     "version_older",
     "version_text",

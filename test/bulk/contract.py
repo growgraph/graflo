@@ -31,7 +31,7 @@ from graflo.data_source.registry import DataSourceRegistry
 from graflo.db.manager import ConnectionManager
 from graflo.hq.graph_engine import GraphEngine
 from graflo.hq.ingestion_parameters import IngestionParams
-from graflo.hq.tables.store import TablesStore
+from graflo.hq.tables.store import TablesStore, target_identity
 from graflo.hq.write_prepare import WriteContext, project_edges
 from graflo.onto import DBType
 
@@ -711,18 +711,25 @@ def assert_apply_reaches_a_grown_version(
         config=config,
     )
 
-    conf = fresh_target("grown-load")
+    def emptied(label: str) -> DBConfig:
+        # A backend with one database hands the same one out each time: what
+        # the store recorded of it went with its rows.
+        conf = fresh_target(label)
+        TablesStore(store).forget_holds(target_identity(conf))
+        return conf
+
+    conf = emptied("grown-load")
     engine.define_schema(manifest(config), conf)
     tables.load(conf, head, batch_size=batch_size)
     loaded = without_nulls(export(conf, config))
     assert loaded["Team"] and any("region" in city for city in loaded["City"])
 
-    conf = fresh_target("grown-fill")
+    conf = emptied("grown-fill")
     diff = tables.apply(conf, head, batch_size=batch_size)
     assert diff.a is None and diff.changed
     assert without_nulls(export(conf, config)) == loaded
 
-    conf = fresh_target("grown-apply")
+    conf = emptied("grown-apply")
     tables.apply(conf, first, batch_size=batch_size)
     diff = tables.apply(conf, head, batch_size=batch_size)
     assert (diff.a, diff.b) == (first, head)

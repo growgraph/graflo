@@ -1,4 +1,4 @@
-"""On a maintained manifest, reconcile keeps the derived types to what gives them."""
+"""reconcile_derived keeps the derived types of a maintained manifest to what gives them."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from graflo.hq.tables.store import TablesStore
 from graflo.link import reconcile as reconcile_module
 from graflo.link.assertions import Evidence
 from graflo.link.facts import rows_about
-from graflo.link.reconcile import ReconcileReport, reconcile
+from graflo.link.reconcile import DerivedReport, reconcile, reconcile_derived
 from graflo.link.statements import Statement
 from graflo.util.typed_values import typed_key
 from test.link.test_link_facts import (
@@ -75,8 +75,8 @@ class _Desk:
             reserved={s.id: {ZONE: list(zones)} for s in statements},
         )
 
-    def reconcile(self, **kwargs: Any) -> ReconcileReport:
-        return asyncio.run(reconcile(self.manifest, self.conf, **kwargs))
+    def reconcile(self, **kwargs: Any) -> DerivedReport:
+        return asyncio.run(reconcile_derived(self.manifest, self.conf, **kwargs))
 
     @property
     def version(self) -> Any:
@@ -275,9 +275,9 @@ def test_reconcile_reads_the_open_run(store: _Desk) -> None:
     schema = store.manifest.require_schema()
     before = store.version
 
-    async def ingest_and_reconcile() -> ReconcileReport:
-        await reconcile(store.manifest, store.conf)
-        return await reconcile(store.manifest, store.conf)
+    async def ingest_and_reconcile() -> DerivedReport:
+        await reconcile_derived(store.manifest, store.conf)
+        return await reconcile_derived(store.manifest, store.conf)
 
     store.write(accounts=[{"id": "a1", "person": ANN}])
     with write_run(store.conf, schema, maintained=True):
@@ -354,10 +354,7 @@ def test_a_failure_mid_reconcile_leaves_the_store_as_it_was(
     assert len(calls) == 2 and store.version == before
 
 
-@pytest.mark.parametrize("option", [{"check": True}, {"prefer": {"Person": []}}])
-def test_a_plain_manifest_refuses_the_options_of_derived_types(
-    tmp_path: Any, option: dict[str, Any]
-) -> None:
+def test_each_kind_of_manifest_has_its_own_reconcile(store: _Desk) -> None:
     config = copy.deepcopy(CONFIG)
     config["maintained"] = False
     core = config["schema"]["core_schema"]
@@ -368,8 +365,10 @@ def test_a_plain_manifest_refuses_the_options_of_derived_types(
     manifest = GraphManifest.from_config(config)
     manifest.finish_init()
 
-    with pytest.raises(ValueError, match="only a maintained manifest has"):
-        asyncio.run(reconcile(manifest, GraphTablesConfig(root=tmp_path), **option))
+    with pytest.raises(ValueError, match="kept by reconcile$"):
+        asyncio.run(reconcile_derived(manifest, store.conf))
+    with pytest.raises(ValueError, match="kept by reconcile_derived$"):
+        asyncio.run(reconcile(store.manifest, store.conf))
 
 
 def test_the_rows_about_one_vertex_are_its_own_and_those_of_its_edges(

@@ -71,24 +71,13 @@ class VersionSchema:
     def maintained(self) -> bool | None:
         """Whether a maintained manifest wrote the graph; ``None`` when it holds nothing.
 
-        A maintained manifest's rows come with parts or supports, except what
-        only ``derived`` edges and the vertices they join bring.
+        The kind that claimed the version; of one that none claimed, whether it
+        holds parts.
         """
-        if self.snapshot is None:
+        held = self.snapshot
+        if held is None or not held.holds_rows:
             return None
-        books = (*self.snapshot.aggregates.values(), *self.snapshot.supports.values())
-        if any(book.rows for book in books):
-            return True
-        edges = [table for table in self.snapshot.edges.values() if table.rows]
-        if not edges:
-            held = any(table.rows for table in self.snapshot.vertices.values())
-            return False if held else None
-        declared = self.authored.core_schema.edge_config
-        return all(
-            (edge := declared.declared((t.source, t.target, t.relation))) is not None
-            and edge.derived
-            for t in edges
-        )
+        return held.holds_parts if held.maintained is None else held.maintained
 
     @cached_property
     def contract(self) -> TablesContract:

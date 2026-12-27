@@ -32,12 +32,12 @@ import json
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from pydantic import Field
 
 from graflo.architecture.base import ConfigBaseModel
-from graflo.architecture.evolution.aspects.access.plan import ACCESS_ZONES
+from graflo.architecture.evolution.aspects.access.plan import ACCESS_ZONES, zone_field
 from graflo.architecture.evolution.aspects.provenance.vocabulary import TYPE
 from graflo.architecture.graph_types.identifiers import EdgeId
 from graflo.architecture.pipeline.runtime.stored_values import (
@@ -47,14 +47,17 @@ from graflo.architecture.pipeline.runtime.stored_values import (
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.vertex import Property, PropertyType
-from graflo.architecture.tables.aggregates import Support
+from graflo.architecture.tables.aggregates import Support, typed_zones
 from graflo.db.graph_tables.connection import GraphTablesConnection
 from graflo.hq.bulk.stage import key_values
 from graflo.hq.container_write import edge_label
 from graflo.link.labels import Labels, Stamp, UnionLabels
 from graflo.link.statements import (
     Basis,
+    Modality,
+    Polarity,
     Resolution,
+    SlotKind,
     SlotRule,
     Statement,
     entity_key,
@@ -125,7 +128,7 @@ def slot_name(edge: Edge) -> str:
 class _Owner:
     """What the slots of one derived type or edge hold."""
 
-    __slots__ = ("identity", "name", "reserved", "slots")
+    __slots__ = ("identity", "name", "reserved", "slots", "zones")
 
     def __init__(
         self,
@@ -136,6 +139,7 @@ class _Owner:
         properties, key = list(properties), set(key)
         self.name = name
         self.reserved = [p for p in properties if p.reserved]
+        self.zones = zone_field(self.reserved)
         self.slots = {
             p.name: p
             for p in properties
@@ -148,25 +152,74 @@ class _Owner:
         return field.type == PropertyType.LIST and field.merge == "union"
 
 
-class _Inputs:
-    """The statements that fill one kind of slot, with each one's stamp and row."""
+class _RowValue:
+    """One slot's value that a row gives: :class:`Stated` as recorded, without a time."""
 
-    __slots__ = ("members", "rows", "stamps", "statements")
+    __slots__ = (
+        "id",
+        "key",
+        "kind",
+        "slot",
+        "support",
+        "target_type",
+        "value",
+        "vertex_type",
+    )
+
+    polarity: ClassVar[Polarity] = "stated"
+    modality: ClassVar[Modality] = "actual"
+    basis = Basis.RECORDED
+    valid_from = valid_to = granularity = said_at = record = thread = None
+
+    def __init__(
+        self,
+        id: str,
+        support: Support,
+        vertex_type: str,
+        key: str,
+        slot: str,
+        value: Any,
+        *,
+        kind: SlotKind = "property",
+        target_type: str | None = None,
+    ) -> None:
+        self.id = id
+        self.support = support
+        self.vertex_type = vertex_type
+        self.key = key
+        self.slot = slot
+        self.value = value
+        self.kind: SlotKind = kind
+        self.target_type = target_type
+
+    def statement(self) -> Statement:
+        """The same as a :class:`Statement`, to hand out."""
+        return Statement(
+            id=self.id,
+            vertex_type=self.vertex_type,
+            key=self.key,
+            slot=self.slot,
+            kind=self.kind,
+            value=self.value,
+            target_type=self.target_type,
+            basis=self.basis,
+        )
+
+
+class _Inputs:
+    """The statements and row values that fill one kind of slot, with each one's stamp."""
+
+    __slots__ = ("members", "stamps", "statements")
 
     def __init__(self) -> None:
         self.members: dict[str, str] = {}
         """Per member of a list one statement gives, by id, that statement's id."""
-        self.statements: list[Statement] = []
+        self.statements: list[Statement | _RowValue] = []
         self.stamps: dict[str, Mapping[str, Any]] = {}
-        self.rows: dict[str, Support] = {}
 
-    def add(
-        self, statement: Statement, stamp: Mapping[str, Any], row: Support | None
-    ) -> None:
-        self.statements.append(statement)
-        self.stamps[statement.id] = stamp
-        if row is not None:
-            self.rows[statement.id] = row
+    def add(self, stated: Statement | _RowValue, stamp: Mapping[str, Any]) -> None:
+        self.statements.append(stated)
+        self.stamps[stated.id] = stamp
 
 
 class _Deriver:
@@ -227,14 +280,14 @@ class _Deriver:
             elif not edge.derived:
                 self.facts.evidence[slot] += 1
             else:
-                self._relations.add(statement, stamp, None)
+                self._relations.add(statement, stamp)
                 return True
             return False
         owner = self._vertices.get(statement.vertex_type)
         if owner is None:
             self.facts.evidence[slot] += 1
         elif statement.slot == TYPE:
-            self._types.add(statement, stamp, None)
+            self._types.add(statement, stamp)
             return True
         elif statement.slot in owner.identity:
             return False
@@ -247,9 +300,14 @@ class _Deriver:
             except PropertyValueError:
                 self.facts.unused[slot] += 1
                 return False
-            self._fill(
-                self._properties, owner, statement, doc[statement.slot], stamp, None
-            )
+            stored = statement.model_copy(update={"value": doc[statement.slot]})
+            if not owner.many(statement.slot):
+                self._properties.add(stored, stamp)
+                return True
+            for i, member in enumerate(stored.value):
+                one = {"id": f"{statement.id} {i}", "value": member}
+                self._properties.add(stored.model_copy(update=one), stamp)
+                self._properties.members[one["id"]] = statement.id
             return True
         return False
 
@@ -266,28 +324,34 @@ class _Deriver:
                 if (value := doc.get(slot)) is not None
             }
             if given or not owner.slots:
-                defines = _recorded(f"{at} {TYPE}", name, key, TYPE, name)
-                self._types.add(defines, stamp, support)
-            for slot, value in given.items():
-                stated = _recorded(f"{at} {slot}", name, key, slot, value)
-                self._fill(self._properties, owner, stated, value, stamp, support)
+                defines = _RowValue(f"{at} {TYPE}", support, name, key, TYPE, name)
+                self._types.add(defines, stamp)
+            self._fill(self._properties, owner, at, support, key, given, stamp)
             return
         owner = self._edges[name]
         edge = self._by_slot[name[0], str(name[2] or ""), name[1]]
         source, target, properties = support.value()
         stamp = _zones(owner, support)
         ends = (self._key(name[0], source), self._key(name[1], target))
-        relation = _recorded(at, name[0], ends[0], slot_name(edge), ends[1])
-        relation = relation.model_copy(
-            update={"kind": "relation", "target_type": name[1]}
+        relation = _RowValue(
+            at,
+            support,
+            name[0],
+            ends[0],
+            slot_name(edge),
+            ends[1],
+            kind="relation",
+            target_type=name[1],
         )
-        self._relations.add(relation, stamp, support)
-        for slot in owner.slots:
-            if (value := (properties or {}).get(slot)) is not None:
-                stated = _recorded(
-                    f"{at} {slot}", owner.name, json.dumps(ends), slot, value
-                )
-                self._fill(self._edge_properties, owner, stated, value, stamp, support)
+        self._relations.add(relation, stamp)
+        given = {
+            slot: value
+            for slot in owner.slots
+            if (value := (properties or {}).get(slot)) is not None
+        }
+        self._fill(
+            self._edge_properties, owner, at, support, json.dumps(ends), given, stamp
+        )
 
     def _key(self, vertex_type: str, doc: Mapping[str, Any]) -> str:
         return entity_key(doc, self._vc.identity_properties(vertex_type))
@@ -296,27 +360,24 @@ class _Deriver:
         self,
         inputs: _Inputs,
         owner: _Owner,
-        statement: Statement,
-        value: Any,
+        at: str,
+        support: Support,
+        key: str,
+        given: Mapping[str, Any],
         stamp: Mapping[str, Any],
-        row: Support | None,
     ) -> None:
-        """Add *statement* with its stored *value*: one per member where the slot holds many."""
-        if not owner.many(statement.slot):
-            inputs.add(statement.model_copy(update={"value": value}), stamp, row)
-            return
-        for i, member in enumerate(value):
-            one = {"id": f"{statement.id} {i}", "value": member}
-            inputs.add(statement.model_copy(update=one), stamp, row)
-            if row is None:
-                inputs.members[one["id"]] = statement.id
+        """Add what a row at *at* gives each slot: one value per member where it holds many."""
+        for slot, value in given.items():
+            many = owner.many(slot)
+            for i, one in enumerate(value if many else (value,)):
+                sid = f"{at} {slot} {i}" if many else f"{at} {slot}"
+                inputs.add(_RowValue(sid, support, owner.name, key, slot, one), stamp)
 
     def slots(self) -> _Inputs:
         """What fills the slots of vertices: their types, properties and relations."""
         out = _Inputs()
         for given in (self._types, self._properties, self._relations):
             out.statements += given.statements
-            out.rows |= given.rows
             out.members |= given.members
         return out
 
@@ -379,16 +440,18 @@ class _Deriver:
 
     def trusted(
         self, inputs: _Inputs, rules: Mapping[tuple[str, str], SlotRule]
-    ) -> list[Statement]:
+    ) -> list[Statement | _RowValue]:
         ranks: dict[str, int] = {}
         best: dict[tuple[str, str, str], int] = {}
         for s in inputs.statements:
             order = self._orders.get(s.vertex_type)
             rule = rules.get((s.vertex_type, s.slot))
-            row = inputs.rows.get(s.id)
-            if not order or rule is None or not rule.single or row is None:
+            if not order or rule is None or not rule.single:
                 continue
-            rank = order.index(row.writer) if row.writer in order else len(order)
+            if not isinstance(s, _RowValue):
+                continue
+            writer = s.support.writer
+            rank = order.index(writer) if writer in order else len(order)
             ranks[s.id] = rank
             slot = (s.vertex_type, s.key, s.slot)
             best[slot] = min(rank, best.get(slot, rank))
@@ -431,7 +494,7 @@ class _Deriver:
         for s in inputs.statements:
             element = elements[s.vertex_type].get(s.key)
             if element is None:
-                if s.id not in inputs.rows:
+                if not isinstance(s, _RowValue):
                     self.facts.unused[f"{s.vertex_type}.{s.slot}"] += 1
                 continue
             owner = owners[s.vertex_type]
@@ -441,7 +504,7 @@ class _Deriver:
             ):
                 withheld.add((s.vertex_type, s.key, s.slot))
                 continue
-            shown.add(s, inputs.stamps[s.id], inputs.rows.get(s.id))
+            shown.add(s, inputs.stamps[s.id])
         self.facts.withheld.update(f"{name}.{slot}" for name, _, slot in withheld)
         many: dict[tuple[str, str, str], list[Any]] = defaultdict(list)
         for fact in self._resolve(shown, rules).current:
@@ -456,24 +519,11 @@ class _Deriver:
             )
 
 
-def _recorded(sid: str, vertex_type: str, key: str, slot: str, value: Any) -> Statement:
-    return Statement(
-        id=sid,
-        vertex_type=vertex_type,
-        key=key,
-        slot=slot,
-        value=value,
-        basis=Basis.RECORDED,
-    )
-
-
 def _zones(owner: _Owner, support: Support) -> dict[str, Any]:
     """The zones *support* was stamped with, in the type *owner* declares them."""
-    for field in owner.reserved:
-        if field.name == ACCESS_ZONES and support.zones:
-            whole = field.item_type in (PropertyType.INT, PropertyType.UINT)
-            return {ACCESS_ZONES: [int(z) if whole else z for z in support.zones]}
-    return {}
+    if owner.zones is None or not support.zones:
+        return {}
+    return {ACCESS_ZONES: typed_zones(support.zones, owner.zones)}
 
 
 def _stamp(owner: _Owner, given: Mapping[str, Any]) -> Stamp | None:
@@ -601,19 +651,19 @@ def weigh(
         fact.supports = list(dict.fromkeys(whole))
     stated = [
         RowStatement(
-            statement=s,
-            resource=row.writer,
-            root=row.root,
+            statement=s.statement(),
+            resource=s.support.writer,
+            root=s.support.root,
             root_key=dict(
                 zip(
-                    vc.identity_properties(row.root),
-                    key_values(row.root_key),
+                    vc.identity_properties(s.support.root),
+                    key_values(s.support.root_key),
                     strict=True,
                 )
             ),
         )
         for s in inputs.statements
-        if (row := inputs.rows.get(s.id)) is not None
+        if isinstance(s, _RowValue)
     ]
     return Weighed(resolution=result, rows=stated)
 

@@ -890,6 +890,7 @@ class VersionWriter:
             self.schema,
             self.database,
             kind=self.kind,
+            maintained=self._maintained,
         )
         logger.info(
             "Wrote graph-tables version %s (parent %s) to %s",

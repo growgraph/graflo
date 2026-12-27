@@ -310,6 +310,11 @@ class SnapshotManifest(StoredModel):
         default_factory=dict,
         description="Per derived type (vertex type or edge table), its support table.",
     )
+    maintained: bool | None = PydanticField(
+        default=None,
+        description="Whether a maintained manifest, or a plain one, claimed the run "
+        "or the version it was built on; none when neither did.",
+    )
     counts: RunCounts | None = None
 
     @field_validator("id")
@@ -342,6 +347,21 @@ class SnapshotManifest(StoredModel):
                     f"edge table {name!r} must be named {expected!r} after its edge"
                 )
         return self
+
+    @property
+    def holds_rows(self) -> bool:
+        """Whether the version holds a row, a part or a support."""
+        tables: list[TableEntry | AggregateTable] = [
+            *self.vertices.values(),
+            *self.edges.values(),
+        ]
+        return self.holds_parts or any(table.rows for table in tables)
+
+    @property
+    def holds_parts(self) -> bool:
+        """Whether the version holds a part or a support, which only a maintained manifest writes."""
+        books = (*self.aggregates.values(), *self.supports.values())
+        return any(book.rows for book in books)
 
     def dumps(self) -> str:
         """The YAML text of ``snapshot.yaml``."""

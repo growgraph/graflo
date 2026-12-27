@@ -88,8 +88,6 @@ def test_a_record_names_the_one_run_behind_its_current_version() -> None:
         "activity_kind": None,
         "started_at": f"{PROV}startedAtTime",
         "ended_at": f"{PROV}endedAtTime",
-        "model": None,
-        "slice_digest": None,
     }
     (edge,) = [e for e in schema.edge_config.edges if e.relation == "wasGeneratedBy"]
     assert edge.merge == "replace"

@@ -15,6 +15,7 @@ import pytest
 
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types.container import GraphContainer
+from graflo.architecture.tables.version import VersionSchema
 from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.data_source.memory import InMemoryDataSource
 from graflo.data_source.registry import DataSourceRegistry
@@ -233,6 +234,38 @@ def test_a_graph_of_derived_edges_alone_is_a_maintained_one(
         asyncio.run(write_container(plain, _unit("c"), conf))
     asyncio.run(write_container_parts(maintained, _unit("c"), conf, writer="landing"))
     assert _units(conf) == ["a", "b", "c"]
+
+
+def test_a_plain_graph_of_edges_declared_derived_is_a_plain_one(
+    conf: GraphTablesConfig,
+) -> None:
+    """The run's claim says the kind, not what the rows look like."""
+    schema = _manifest(True, near=True).require_schema()
+    core = schema.core_schema
+    assert core.edge_config.edges[0].derived
+    plain = _manifest(False, near=True)
+    asyncio.run(write_container(plain, _unit("a"), conf))
+    asyncio.run(write_container(plain, _unit("b"), conf))
+    asyncio.run(write_container(plain, NEAR, conf))
+    store = TablesStore(conf.root)
+    head = store.latest()
+    assert head is not None
+    snapshot = store.snapshot(head)
+    assert snapshot.maintained is False
+    assert VersionSchema(schema, snapshot).maintained is False
+
+
+@pytest.mark.parametrize(("write", "kind"), [(_parts, True), (_plain_container, False)])
+def test_a_version_that_records_no_kind_is_told_by_its_parts(
+    conf: GraphTablesConfig, write: Write, kind: bool
+) -> None:
+    write(conf, "a")
+    store = TablesStore(conf.root)
+    head = store.latest()
+    assert head is not None and store.snapshot(head).maintained is kind
+    unrecorded = store.snapshot(head).model_copy(update={"maintained": None})
+    schema = store.version_schema(head).authored
+    assert VersionSchema(schema, unrecorded).maintained is kind
 
 
 def test_a_plain_graph_does_not_become_maintained_by_extending_it(

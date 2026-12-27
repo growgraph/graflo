@@ -19,8 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ingestion block when it is absent.
 - `Assertion` gains `subject_type`, `subject_key`, `object_type` and `record_hash`; a relation's
   `value` is its target's key. The aggregate lift makes it a member of `SourceRecord`.
-- `Assertion -wasGeneratedBy-> Activity` names the cast that read a statement; `Activity` gains
-  `model` and `slice_digest`, and `Statement` gains `record_hash` and `activity`.
+- `Assertion -wasGeneratedBy-> Activity` names the cast that read a statement; `Statement` gains
+  `record_hash` and `activity`.
 - `Assertion -wasAttributedTo-> Agent` names who confirmed a statement; `Statement` gains `agent`,
   the agent's key.
 - `aspect_members` reports `Activity`, the `wasGeneratedBy` edges and the assertion's
@@ -38,11 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `IngestionModel.writers()`: every resource and container writer with an aggregate block, by name.
 - A maintained writer's edge may end at a `derived` type: it names the vertex by its key, and
   reconcile alone writes the vertex. Such an edge was refused at load.
-- On a maintained manifest `reconcile` writes the entities and properties of `derived` types, besides
-  their edges, from the graph's statements and its records' supports, and deletes those nothing gives
-  any more. `labels` computes their reserved properties (`graflo.link.labels.Labels`), `prefer` orders
-  resources that disagree, and `check` reports what would change without writing.
-- `ReconcileReport` gains `rows`, `contested`, `withheld`, `evidence` and `unused`.
+- `graflo.link.reconcile.reconcile_derived` writes the `derived` types of a maintained manifest, their
+  entities, properties and edges, from the graph's statements and its records' supports, and deletes
+  those nothing gives any more. `labels` computes their reserved properties
+  (`graflo.link.labels.Labels`), `prefer` orders resources that disagree, and `check` reports what
+  would change without writing. It returns a `DerivedReport`.
 - `graflo.link.facts`: `rows_about` reads the rows' supports about one vertex
   (`GraphTablesConnection.supports(about=)`), and `weigh` resolves them with statements as reconcile
   does, naming the rows behind each fact.
@@ -59,7 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** `write_container`, `write_record_graphs` and `reconcile` take the manifest instead of
   its schema. `write_container` refuses a maintained one and loses `defines` and `removed`; use
-  `write_container_parts`.
+  `write_container_parts`. `reconcile` refuses one too; use `reconcile_derived`.
 - **Breaking:** `contract_differences` and `VersionSchema.differences` return `TableDifference`
   objects; `TargetWatermark.snapshot` and `VersionDiff.a` may be `None`.
 - **Breaking:** `Assertion` has a hash identity stored in `assertion_id`, and `Statement.id` is that
@@ -70,8 +70,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** a lift refuses a type whose hash identity is stored in another field than the
   aspect's.
 - **Breaking:** `stored_edges` returns `(source, target, properties)` for each edge.
-- **Breaking:** on a maintained manifest `reconcile` counts a statement about a type or edge that is
-  not `derived` instead of trying to write it, which was refused.
+- On a maintained manifest a statement about a type or edge that is not `derived` is counted by
+  reconcile, no longer refused.
 - A list property of a `derived` type may declare `merge: union` on a maintained manifest. A `derived`
   edge that declares `identities` is refused.
 - An element given by a source without reserved properties and one with them takes those of the
@@ -87,7 +87,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   container writer was refused.
 - A graph-tables store holds the graph of one kind of manifest: a plain write of a maintained graph,
   or a maintained write of a plain one, is refused in every mode. `begin_run` and `write_run` take
-  `maintained`, and `VersionSchema.maintained` tells a version's kind.
+  `maintained`; `snapshot.yaml` records it and `VersionSchema.maintained` tells it.
 - A derived vertex reconcile wrote holds a part in the graph-tables store. One written by an earlier
   release holds none and goes with its last edge; write it again with `write_derived`.
 - The aggregate lift refuses a hash type that several edges join to its container writers' roots.
@@ -109,8 +109,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An apply asked for a newer version after one that stopped finishes the stopped one first; rows only
   that version held used to stay.
 - A stopped upsert load into an empty database can be finished by another load or an apply.
-- A maintained manifest without aggregate marks is refused by `write_container`, and `reconcile`
-  writes it as maintained.
+- A maintained manifest without aggregate marks is refused by `write_container`.
 - A `write_run` block that catches an exception from a nested run raises `RunDroppedError`; it used
   to end without an error and without a version.
 - A maintained root with two writers takes `access_zones` of integers, as the access aspect declares
@@ -118,7 +117,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Clearing a property clears the ones computed from it; a cleared `label` used to keep its normal form.
 - `resolve` tells apart the targets of one relation that share a key but not a type.
 - Writing a derived vertex with a computed property again, unchanged, no longer changes its part.
-- On a maintained manifest `reconcile` deletes a `derived` edge once no statement gives it, and
+- On a maintained manifest reconcile deletes a `derived` edge once no statement gives it, and
   writes it again when its statements' reserved properties change.
 - `graflo schema-to-owl`: a term shared by several vertices or edges (one `semantics.iri`) had several
   `rdfs:domain` or `rdfs:range` axioms, which hold together. Such a side is now written with

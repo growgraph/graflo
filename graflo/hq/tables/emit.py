@@ -818,6 +818,7 @@ def commit_version(
     *,
     checked_at: int,
     kind: Literal["bulk", "export", "upsert"] = "bulk",
+    maintained: bool | None = None,
 ) -> SnapshotManifest:
     """Write ``schema.yaml`` and ``snapshot.yaml``, then commit the version to the catalog.
 
@@ -830,6 +831,7 @@ def commit_version(
         schema: The schema the tables were written under, every type pinned.
         checked_at: The catalog entry after which :func:`write_tables` found
             every part of the run in the store.
+        maintained: The kind of manifest that claimed the run, if one did.
 
     Raises:
         ValueError: The run no longer holds the lease.
@@ -910,6 +912,7 @@ def commit_version(
         edges=edges,
         aggregates=dict(sorted(aggregates.items())),
         supports=dict(sorted(supports.items())),
+        maintained=maintained,
         counts=RunCounts(
             staged=sum(r.staged for r in counts.runs) - (plan.parent_rows or 0),
             folded=sum(r.folded for r in counts.runs),
@@ -984,13 +987,14 @@ def emit_version(
     database: RunDatabase,
     *,
     kind: Literal["bulk", "export", "upsert"] = "bulk",
+    maintained: bool | None = None,
 ) -> SnapshotManifest:
     """Infer, write the tables and commit the version of a folded run.
 
     *schema* is the schema the run staged under (the parent's types pinned);
     the tables are written in the run's *database*. *kind* names the run, a
-    bulk ingestion or a database export. A finished run returns the version
-    it committed.
+    bulk ingestion or a database export; *maintained* the kind of manifest that
+    claimed it, if one did. A finished run returns the version it committed.
     """
     current = store.catalog()
     if plan.snapshot_id in current.versions:
@@ -1016,6 +1020,7 @@ def emit_version(
         staging_dir,
         checked_at=current.seq,
         kind=kind,
+        maintained=maintained,
     )
     ledger.mark(Phase.TABLED)
     return manifest

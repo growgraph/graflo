@@ -15,8 +15,7 @@ One ``Assertion`` is one :class:`~graflo.link.statements.Statement`, one triple
 - ``Assertion -wasDerivedFrom-> SourceRecord``: the record it was read from, whose
   ``written_at`` is when it was said, and ``record_hash``, that record's
   ``content_hash`` when it was read;
-- ``Assertion -wasGeneratedBy-> Activity``: the cast that read it, which names
-  the model and the schema slice;
+- ``Assertion -wasGeneratedBy-> Activity``: the cast that read it;
 - ``Assertion -wasAttributedTo-> Agent``: who confirmed it.
 
 ``object_type`` says whether a statement states a relation. The ends are read

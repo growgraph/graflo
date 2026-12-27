@@ -21,9 +21,9 @@ entities:
   them back, about one entity or all, and ``graph_time`` is the newest time a
   record was written;
 - ``reconcile`` -- ``reconcile`` keeps a graph's stated relations to what their
-  statements resolve to: it deletes what does not hold and writes what does. On
-  a maintained manifest it keeps every derived type, its entities and properties
-  included;
+  statements resolve to: it deletes what does not hold and writes what does.
+  ``reconcile_derived`` keeps the derived types of a maintained manifest,
+  entities and properties included;
 - ``facts`` -- ``derive_facts``: the derived elements that statements and rows
   give together;
 - ``labels`` -- ``Labels``: who may see a fact, from who may see its sources;

@@ -116,7 +116,8 @@ lists the live versions in the order they were committed; the last is the
 head. A `snapshot.yaml` no entry lists was left by a run that never committed.
 
 `snapshot.yaml` lists each table's files, row count and column types, its key
-columns, the parent version, and what the run covered. A vertex table's `key`
+columns, the parent version, what the run covered, and whether a maintained
+manifest wrote it. A vertex table's `key`
 names its identity columns; an edge table's `source_key` and `target_key`
 name the columns that hold its endpoints' keys, in the order of their
 tables' `key`, and its `key` adds the edge's own identity properties; its

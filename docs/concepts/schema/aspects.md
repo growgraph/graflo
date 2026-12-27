@@ -127,7 +127,7 @@ Four types and their edges:
 |---|---|---|---|
 | `SourceRecord` | `source_record_id` | `source_uri`, `media_type`, `content_hash`, `written_at`, `retrieved_at`, `lake_key`, `lake_pointer` | `prov:Entity` |
 | `Agent` | `agent_id` | `label`, `agent_kind` | `prov:Agent`, `sosa:Sensor` |
-| `Activity` | `activity_id` | `activity_kind`, `started_at` (`prov:startedAtTime`), `ended_at` (`prov:endedAtTime`), `model`, `slice_digest` | `prov:Activity` |
+| `Activity` | `activity_id` | `activity_kind`, `started_at` (`prov:startedAtTime`), `ended_at` (`prov:endedAtTime`) | `prov:Activity` |
 | `Assertion` | `assertion_id`, a hash | `subject_type`, `subject_key`, `predicate` (`rdf:predicate`), `value`, `object_type`, `polarity`, `modality`, `valid_from` (`time:hasBeginning`), `valid_to` (`time:hasEnd`), `granularity`, `quote`, `span_start`, `span_end`, `basis`, `record_hash` | `rdf:Statement` |
 
 | Edge | Properties | Grounded as |
@@ -156,8 +156,9 @@ An `Activity` is the run that produced records: a pull from a source, an
 upload. `ended_at` stays unset while the run is open. A record folds its
 versions, so its one `wasGeneratedBy` edge names the run behind its current
 version; earlier runs are in the history of the store. A cast, the run in which
-a model read statements from records, is an `Activity` too: `model` names the
-model and `slice_digest` the part of the schema it was given.
+statements were read from records, is an `Activity` too. To record more of a
+run, such as the model that read the records, declare your own properties on
+`Activity` before you lift.
 
 Which types gain `wasDerivedFrom`:
 
@@ -180,8 +181,8 @@ obtained: `extracted` (read from text by a model), `confirmed` (by a person) or
 `recorded` (by a system of record). A fact's current value is resolved from its
 assertions, which are never overwritten; `graflo.link.assertions` writes and
 reads them, and `graflo.link.reconcile` keeps the stored relations to what they
-resolve to; on a maintained manifest, the entities and properties of derived types
-too. The lift adds `Assertion` when `mentions_for` names any type, with
+resolve to (`reconcile`), or the derived types of a maintained manifest
+(`reconcile_derived`). The lift adds `Assertion` when `mentions_for` names any type, with
 `subject` and `object` edges to each: a type a record can name is one it can
 state something about.
 
@@ -494,9 +495,9 @@ On a maintained manifest:
   A writer's own edge may end at a derived type: it names the vertex by its key,
   sets none of its properties, and creates the key when reconcile has not written
   the vertex. A derived edge declares no `identities`: its ends are its key.
-- `graflo.link.reconcile.reconcile(manifest, store)` computes the derived types
-  from the graph's statements and its records' supports: it writes what is missing
-  or changed and deletes what nothing gives any more, in one version. An entity
+- `graflo.link.reconcile.reconcile_derived(manifest, store)` computes the derived
+  types from the graph's statements and its records' supports: it writes what is
+  missing or changed and deletes what nothing gives any more, in one version. An entity
   exists while a statement of its `rdf:type` holds or a record gives more than its
   key; a record that gives the key alone refers to it. A property holds what its
   slot resolves to, a record's value counting as `recorded`. A list property of a
@@ -505,12 +506,12 @@ On a maintained manifest:
   leaves the property empty and is reported. `prefer={type: [resource, ...]}`
   names the resources to believe first.
 - A statement about a type or edge that is not derived is evidence only.
-  `reconcile` counts it and leaves the fact to its writer.
+  `reconcile_derived` counts it and leaves the fact to its writer.
 - An element takes its reserved properties from what gives it, as the
   [`Labels`](../../reference/link/labels.md) passed as `labels` compute
   them; by default a list takes the union. A property whose source is not visible
   to every reader of the element is left out and counted under `withheld`.
-- `reconcile(..., check=True)` reports what a run would write and delete, and
+- `reconcile_derived(..., check=True)` reports what a run would write and delete, and
   writes nothing.
 - A record's vertices and edges of derived types are staged as **supports**,
   never as facts: they ride with the record's vertex root whose type name sorts

@@ -3,7 +3,7 @@
 Reserved properties, such as access zones, say who sees an element. A derived
 fact takes them from its inputs: the statements and rows that give it. A
 :class:`Labels` decides how; the caller of
-:func:`~graflo.link.reconcile.reconcile` supplies one that knows how its zones
+:func:`~graflo.link.reconcile.reconcile_derived` supplies one that knows how its zones
 nest, and :class:`UnionLabels` compares the values alone.
 """
 

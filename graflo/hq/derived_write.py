@@ -1,6 +1,7 @@
-"""Write the elements of derived types: reconcile's entry point on a maintained manifest.
+"""Write the elements of derived types.
 
-A type marked ``derived`` is written by reconcile only; every other write path
+A type marked ``derived`` is written by reconcile
+(:func:`~graflo.link.reconcile.reconcile_derived`) only; every other write path
 refuses it. This write takes vertices and edges of derived types and nothing
 else, writes each whole by its key, and removes the ones it names, in the
 graph-tables store (:func:`~graflo.hq.tables.parts.apply_derived`). The records

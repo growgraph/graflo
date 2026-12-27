@@ -43,7 +43,7 @@ import suthing
 from pydantic import BaseModel
 
 from graflo.architecture.contract.ingestion.aggregate import alternative_writers
-from graflo.architecture.evolution.aspects.access.plan import ACCESS_ZONES
+from graflo.architecture.evolution.aspects.access.plan import ACCESS_ZONES, zone_field
 from graflo.architecture.graph_types import EdgeId, GraphContainer
 from graflo.architecture.graph_types.identifiers import (
     deserialize_edge_key,
@@ -51,12 +51,12 @@ from graflo.architecture.graph_types.identifiers import (
 )
 from graflo.architecture.graph_types.part import PartWrite
 from graflo.architecture.pipeline.runtime.tombstone import Tombstone
-from graflo.architecture.schema.vertex import PropertyType
 from graflo.architecture.tables.aggregates import (
     AlternativeWriterError,
     Part,
     Support,
     support_doc,
+    typed_zones,
     version_older,
     zone_texts,
 )
@@ -68,7 +68,7 @@ from graflo.util.typed_values import IdentityKeyError, edge_ends, encode
 if TYPE_CHECKING:
     from graflo.architecture.contract.ingestion.aggregate import ResourceAggregate
     from graflo.architecture.schema import Schema
-    from graflo.architecture.schema.vertex import VertexConfig
+    from graflo.architecture.schema.vertex import Property, VertexConfig
     from graflo.hq.tables.writer import VersionWriter
 
 logger = logging.getLogger(__name__)
@@ -701,7 +701,7 @@ def zone_labels(
             not keys
             or vertex not in vc.vertex_set
             or vc[vertex].member_of
-            or not _has_zones(run, vertex)
+            or declared_zones(run, vertex) is None
         ):
             continue
         held = {key for key, _ in run.parts(vertex, keys)}
@@ -764,8 +764,8 @@ def _write(
     root = part.root
     assert isinstance(root, str) and isinstance(part.doc, dict)
     doc = dict(part.doc)
-    if _has_zones(run, root):
-        doc[ACCESS_ZONES] = _label(run, root, part_zones(part), others)
+    if (field := declared_zones(run, root)) is not None:
+        doc[ACCESS_ZONES] = _label(field, part_zones(part), others)
     gc = GraphContainer(
         vertices={root: [doc], **{m: list(docs) for m, docs in part.members.items()}},
         edges={edge_id: list(rows) for edge_id, rows in part.edges.items()},
@@ -957,8 +957,8 @@ def _stage_cleared(
     identity = run.schema.core_schema.vertex_config.identity_properties(root)
     doc: dict[str, Any] = dict(zip(identity, key_values(key), strict=True))
     doc.update({field: None for field in group})
-    if _has_zones(run, root):
-        doc[ACCESS_ZONES] = _label(run, root, (), others) or None
+    if (field := declared_zones(run, root)) is not None:
+        doc[ACCESS_ZONES] = _label(field, (), others) or None
     run.stage(GraphContainer(vertices={root: [doc]}), unioned={root: ()})
 
 
@@ -987,26 +987,14 @@ def _collect_orphans(
         run.delete_vertex_keys(root, sorted(keys - touched))
 
 
-def _label(
-    run: VersionWriter, root: str, zones: Iterable[str], others: Sequence[Part]
-) -> list[Any]:
-    """The zones of *root*: *zones* and those of the *others*' parts."""
-    return zone_values(run, root, set(zones).union(*(p.zones for p in others)))
+def _label(field: Property, zones: Iterable[str], others: Sequence[Part]) -> list[Any]:
+    """The zones of a root, as its *field* holds them: *zones* and those of the *others*' parts."""
+    return typed_zones(set(zones).union(*(p.zones for p in others)), field)
 
 
-def zone_values(run: VersionWriter, root: str, zones: Iterable[str]) -> list[Any]:
-    """*zones* of parts in the type *root* declares its zones in, sorted."""
-    fields = run.schema.core_schema.vertex_config.properties(root)
-    declared = next(f.item_type for f in fields if f.name == ACCESS_ZONES)
-    whole = declared in (PropertyType.INT, PropertyType.UINT)
-    return sorted(int(zone) if whole else zone for zone in zones)
-
-
-def _has_zones(run: VersionWriter, root: str) -> bool:
-    return any(
-        f.name == ACCESS_ZONES
-        for f in run.schema.core_schema.vertex_config.properties(root)
-    )
+def declared_zones(run: VersionWriter, vertex: str) -> Property | None:
+    """The zones property *vertex* declares, if it does."""
+    return zone_field(run.schema.core_schema.vertex_config.properties(vertex))
 
 
 def _key_or_none(fn: Any, name: Any, doc: Any) -> str | None:

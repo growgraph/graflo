@@ -33,17 +33,18 @@ from graflo.architecture.tables.aggregates import (
     Part,
     Support,
     VersionError,
+    typed_zones,
 )
 from graflo.architecture.tables.layout import edge_table_name
 from graflo.hq.bulk.encode import decode, dumps, encode, write_rows
 from graflo.hq.bulk.stage import batch_name
 from graflo.hq.tables.parts import (
     PartsReport,
+    declared_zones,
     part_hash,
     part_supports,
     part_zones,
     zone_labels,
-    zone_values,
 )
 from graflo.util.typed_values import IdentityKeyError
 
@@ -433,8 +434,8 @@ def _stage_chunk(
             root = part.root
             assert isinstance(root, str) and isinstance(part.doc, dict)
             doc = dict(part.doc)
-            if _has_zones(writer, root):
-                doc[ACCESS_ZONES] = zone_values(writer, root, label)
+            if (field := declared_zones(writer, root)) is not None:
+                doc[ACCESS_ZONES] = typed_zones(label, field)
             gc.vertices.setdefault(root, []).append(doc)
             replace.setdefault(root, _union(writer, root))
             for member, docs in part.members.items():
@@ -502,14 +503,7 @@ def _labelled(writer: VersionWriter, vertex: str) -> bool:
     return (
         vertex in vc.vertex_set
         and not vc[vertex].member_of
-        and _has_zones(writer, vertex)
-    )
-
-
-def _has_zones(writer: VersionWriter, root: str) -> bool:
-    return any(
-        f.name == ACCESS_ZONES
-        for f in writer.schema.core_schema.vertex_config.properties(root)
+        and declared_zones(writer, vertex) is not None
     )
 
 

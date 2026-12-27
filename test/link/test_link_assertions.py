@@ -33,7 +33,7 @@ from graflo.link.assertions import (
     stated_types,
     statement_container,
 )
-from graflo.link.reconcile import reconcile
+from graflo.link.reconcile import reconcile, reconcile_derived
 from graflo.link.statements import (
     Basis,
     Statement,
@@ -585,14 +585,7 @@ class _Landing:
         graph.vertices["SourceRecord"] = [
             r for r in RECORDS if r["source_record_id"] in records
         ]
-        graph.vertices["Activity"] = [
-            {
-                "activity_id": run,
-                "activity_kind": "cast",
-                "model": "m",
-                "slice_digest": "d",
-            }
-        ]
+        graph.vertices["Activity"] = [{"activity_id": run, "activity_kind": "cast"}]
         return self.write(graph, **kw)
 
     def write(self, graph: GraphContainer, **kw: Any):
@@ -630,8 +623,8 @@ def test_a_re_cast_replaces_a_records_statements_and_names_its_run(tmp_path) -> 
     }
     assert {s.activity for s in second.values() if s.record != "m2"} == {"c1"}
     # The first run is a root of its own and keeps what it was written with.
-    runs = {d["activity_id"]: d["model"] for d in landing.docs("Activity")}
-    assert runs == {"c1": "m", "c2": "m"}
+    runs = {d["activity_id"]: d["activity_kind"] for d in landing.docs("Activity")}
+    assert runs == {"c1": "cast", "c2": "cast"}
 
 
 def test_a_record_and_the_run_it_names_are_replaced_apart(tmp_path) -> None:
@@ -644,13 +637,13 @@ def test_a_record_and_the_run_it_names_are_replaced_apart(tmp_path) -> None:
     named.vertices["SourceRecord"] = [RECORDS[1]]
     landing.write(named)
     (run,) = landing.docs("Activity")
-    assert (run["activity_id"], run["model"]) == ("c1", "m")
+    assert (run["activity_id"], run["activity_kind"]) == ("c1", "cast")
 
     # The run written again, alone: its part is replaced, the statements stay.
     again = GraphContainer(vertices={"Activity": [{"activity_id": "c1"}]})
     landing.write(again)
     (run,) = landing.docs("Activity")
-    assert run.get("model") is None
+    assert run.get("activity_kind") is None
     found = landing.statements()
     assert set(found) == {s.id for s in STATEMENTS[:3]}
     assert {s.activity for s in found.values()} == {"c1"}
@@ -812,7 +805,7 @@ def test_a_derived_agent_is_named_by_key_while_a_statement_names_it(tmp_path) ->
         graph = statement_container(schema, [statement])
         graph.vertices["SourceRecord"] = [RECORDS[0]]
         landing.write(graph)
-        asyncio.run(reconcile(landing.manifest, landing.conf))
+        asyncio.run(reconcile_derived(landing.manifest, landing.conf))
         return [d["agent_id"] for d in landing.docs("Agent")]
 
     assert land(_confirmed(STATEMENTS[0], "ann")) == ["ann"]
