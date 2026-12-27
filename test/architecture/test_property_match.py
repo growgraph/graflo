@@ -425,3 +425,28 @@ def test_a_stored_normal_form_still_addresses_its_vertex():
     by_normal = identify(schema, "Alias", {"normalized_label": "berlin pump"})
     assert by_normal.outcome == "identified"
     assert by_normal.identity == by_label.identity
+
+
+@pytest.mark.parametrize("empty", [None, "", "--"])
+def test_clearing_a_source_clears_what_was_computed_from_it(empty: Any) -> None:
+    vertex = Vertex(
+        name="Alias",
+        properties=[
+            Property(name="id", type="STRING"),
+            Property(name="label", type="STRING", match=LABEL),
+            Property(
+                name="normal",
+                type="STRING",
+                derived={"source": "label", "form": "normal"},
+            ),
+        ],
+        identity=["id"],
+    )
+
+    assert derive_properties(vertex, {"id": "a", "label": empty}) == {
+        "id": "a",
+        "label": empty,
+        "normal": None,
+    }
+    # A document that leaves the source out says nothing about either.
+    assert derive_properties(vertex, {"id": "a", "normal": "x"}) == {"id": "a"}

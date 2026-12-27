@@ -112,6 +112,12 @@ class Statement(ConfigBaseModel):
     activity: str | None = Field(
         default=None, description="The ``Activity`` that read it: a cast's id."
     )
+    agent: str | None = Field(
+        default=None,
+        description=(
+            "The ``Agent`` who confirmed it: its key, as :func:`entity_key` gives it."
+        ),
+    )
     thread: str | None = Field(
         default=None, description="The conversation the record belongs to."
     )
@@ -300,7 +306,7 @@ def _resolve_slot(
     withdrawn: set[str] = set()
     for affirmation in (s for s in group if s.polarity == "stated"):
         for denial in denials:
-            if denial.value != affirmation.value:
+            if _value_key(denial) != _value_key(affirmation):
                 continue
             verdict = _denial_withdraws(denial, affirmation)
             if verdict is True:
@@ -422,12 +428,13 @@ def _period_end(statement: Statement) -> datetime | None:
 def _by_value(statements: list[Statement]) -> dict[str, list[Statement]]:
     values: dict[str, list[Statement]] = {}
     for statement in statements:
-        values.setdefault(_value_key(statement.value), []).append(statement)
+        values.setdefault(_value_key(statement), []).append(statement)
     return values
 
 
-def _value_key(value: Any) -> str:
-    return repr(value)
+def _value_key(statement: Statement) -> str:
+    """What *statement* states: its value, and for a relation its target's type."""
+    return repr((statement.target_type, statement.value))
 
 
 def _when(supports: list[Statement]) -> tuple[datetime | None, datetime | None, int]:

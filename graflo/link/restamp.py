@@ -297,6 +297,7 @@ def _provenance_edges(read: _Reader, moved: set[str]) -> list[_Row]:
             vocab.SUBJECT,
             vocab.OBJECT,
             vocab.GENERATED_BY,
+            vocab.ATTRIBUTED_TO,
         ):
             end = None
         else:

@@ -67,7 +67,7 @@ def aggregate_errors(
     if core_schema is None or errors:
         return errors
     errors = _maintained_errors(core_schema, resources, produced, container_writers)
-    errors += _union_errors(core_schema)
+    errors += _union_errors(core_schema) + _derived_key_errors(core_schema)
     if errors:
         return errors
     if inferred is None:
@@ -421,24 +421,28 @@ def _outside_reason(
 
 
 def union_fields(core_schema: CoreSchema) -> list[str]:
-    """Every ``merge: union`` property, as ``type.field`` or ``edge id.field``, sorted.
+    """The ``merge: union`` properties a maintained manifest refuses, sorted.
 
-    A maintained manifest holds none: every write replaces, and a root's zones
-    are the union of its writers' parts.
+    Each as ``type.field`` or ``edge id.field``. Every write replaces, and a
+    root's zones are the union of its writers' parts. On a ``derived`` type an
+    unreserved one is allowed: it holds many values, which reconcile computes
+    from the element's supports each time.
     """
-    return sorted(
-        [
-            f"{vertex.name}.{p.name}"
-            for vertex in core_schema.vertex_config.vertices
-            for p in vertex.properties
-            if p.merge == "union"
-        ]
-        + [
-            f"{edge_id}.{p.name}"
+    owners = [
+        *(
+            (v.name, v.derived, v.properties)
+            for v in core_schema.vertex_config.vertices
+        ),
+        *(
+            (str(edge_id), edge.derived, edge.properties)
             for edge_id, edge in core_schema.edge_config.items()
-            for p in edge.properties
-            if p.merge == "union"
-        ]
+        ),
+    ]
+    return sorted(
+        f"{owner}.{p.name}"
+        for owner, derived, properties in owners
+        for p in properties
+        if p.merge == "union" and (p.reserved or not derived)
     )
 
 
@@ -447,6 +451,15 @@ def _union_errors(core_schema: CoreSchema) -> list[str]:
         f"{field} merges by union; on a maintained manifest every write replaces, "
         "and a root's zones are the union of its writers' (set merge: replace)"
         for field in union_fields(core_schema)
+    ]
+
+
+def _derived_key_errors(core_schema: CoreSchema) -> list[str]:
+    return [
+        f"edge {edge_id} is derived and declares identities {edge.identities}; "
+        "reconcile keys a derived edge by its ends"
+        for edge_id, edge in core_schema.edge_config.items()
+        if edge.derived and edge.identities
     ]
 
 

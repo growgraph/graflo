@@ -188,14 +188,16 @@ def test_a_type_records_can_name_is_one_they_can_state_things_about() -> None:
         ("Assertion", "subject", "Ticket"),
         ("Assertion", "object", "Ticket"),
         ("Assertion", "wasGeneratedBy", "Activity"),
+        ("Assertion", "wasAttributedTo", "Agent"),
     } <= triples
-    # A statement names the one cast that read it last.
-    (cast,) = [
+    # A statement names the one cast that read it last, and the one agent behind it.
+    lineage = [
         e
         for e in core.edge_config.edges
-        if (e.source, e.relation) == ("Assertion", "wasGeneratedBy")
+        if e.source == "Assertion"
+        and e.relation in ("wasGeneratedBy", "wasAttributedTo")
     ]
-    assert cast.merge == "replace"
+    assert [e.merge for e in lineage] == ["replace", "replace"]
 
 
 @pytest.mark.parametrize(

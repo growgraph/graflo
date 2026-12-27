@@ -16,7 +16,8 @@ One ``Assertion`` is one :class:`~graflo.link.statements.Statement`, one triple
   ``written_at`` is when it was said, and ``record_hash``, that record's
   ``content_hash`` when it was read;
 - ``Assertion -wasGeneratedBy-> Activity``: the cast that read it, which names
-  the model and the schema slice.
+  the model and the schema slice;
+- ``Assertion -wasAttributedTo-> Agent``: who confirmed it.
 
 ``object_type`` says whether a statement states a relation. The ends are read
 from the edges, which name the entities as they are stored now; a statement
@@ -54,6 +55,13 @@ from graflo.onto import AggregationType
 
 ENDS = (vocab.SUBJECT, vocab.OBJECT)
 """The relations an ``Assertion`` names its subject and its object by."""
+
+LINEAGE = (
+    (vocab.DERIVED_FROM, vocab.SOURCE_RECORD),
+    (vocab.GENERATED_BY, vocab.ACTIVITY),
+    (vocab.ATTRIBUTED_TO, vocab.AGENT),
+)
+"""The relations, with their target types, that say where an ``Assertion`` comes from."""
 
 
 class Evidence(ConfigBaseModel):
@@ -125,15 +133,15 @@ def statement_container(
     """The ``Assertion`` documents and their edges for *statements*, ready to write.
 
     Each statement gives one ``Assertion``, its ``subject`` edge, its ``object``
-    edge for a relation, its ``wasDerivedFrom`` edge when it names a record and
-    its ``wasGeneratedBy`` edge when it names an activity. Records and activities
-    are named by key; the caller writes them. A statement given twice is written
-    once.
+    edge for a relation, its ``wasDerivedFrom`` edge when it names a record, its
+    ``wasGeneratedBy`` edge when it names an activity and its ``wasAttributedTo``
+    edge when it names an agent. Records, activities and agents are named by key;
+    the caller writes them. A statement given twice is written once.
 
     Raises:
         ValueError: *schema* has no ``Assertion``, a statement is about a type
             it declares no ``subject`` (or ``object``) edge to, or names an
-            activity and it declares no ``wasGeneratedBy`` edge.
+            activity or an agent and it declares no edge to one.
     """
     core = schema.core_schema
     statements = list(statements)
@@ -159,6 +167,8 @@ def statement_container(
         if statement.activity is not None:
             activity = json.dumps({vocab.ACTIVITY_ID: statement.activity})
             ends.append((vocab.GENERATED_BY, vocab.ACTIVITY, activity))
+        if statement.agent is not None:
+            ends.append((vocab.ATTRIBUTED_TO, vocab.AGENT, statement.agent))
         for relation, vertex_type, _ in ends:
             if (vertex_type, relation) not in declared:
                 raise ValueError(
@@ -219,7 +229,19 @@ class _Decoder:
         self.records: dict[str, dict[str, Any]] = {}
         self.record_of: dict[str, str] = {}
         self.activity_of: dict[str, str] = {}
+        self.agent_of: dict[str, str] = {}
         self.truncated = False
+
+    def link(self, aid: str, relation: str, target: str, doc: dict[str, Any]) -> None:
+        """Take the edge *relation* from assertion *aid* to the *target* vertex *doc*."""
+        if relation in ENDS:
+            self.ends[aid][relation] = (target, doc)
+        elif relation == vocab.DERIVED_FROM:
+            self.record_of[aid] = str(doc.get(vocab.SOURCE_RECORD_ID))
+        elif relation == vocab.GENERATED_BY:
+            self.activity_of[aid] = str(doc.get(vocab.ACTIVITY_ID))
+        elif relation == vocab.ATTRIBUTED_TO:
+            self.agent_of[aid] = entity_key(doc, _identity(self._schema, target))
 
     def _value(self, vertex_type: str, slot: str, text: Any) -> Any:
         field = self._fields.get(vertex_type, {}).get(slot)
@@ -279,6 +301,7 @@ class _Decoder:
                     record=self.record_of.get(aid),
                     record_hash=doc.get(vocab.RECORD_HASH) or None,
                     activity=self.activity_of.get(aid),
+                    agent=self.agent_of.get(aid),
                     thread=None if thread is None else str(thread),
                     quote=doc.get(vocab.QUOTE),
                     span_start=doc.get(vocab.SPAN_START),
@@ -294,16 +317,16 @@ class _Decoder:
         return found
 
 
+def _read_through(relation: str | None, target: str) -> bool:
+    """Whether a statement is read through ``Assertion -relation-> target``."""
+    return relation in ENDS or (relation, target) in LINEAGE
+
+
 def _assertion_edges(schema: Schema) -> list[Edge]:
-    lineage = {
-        (vocab.DERIVED_FROM, vocab.SOURCE_RECORD),
-        (vocab.GENERATED_BY, vocab.ACTIVITY),
-    }
     return [
         edge
         for edge in schema.core_schema.edge_config.values()
-        if edge.source == vocab.ASSERTION
-        and (edge.relation in ENDS or (edge.relation, edge.target) in lineage)
+        if edge.source == vocab.ASSERTION and _read_through(edge.relation, edge.target)
     ]
 
 
@@ -333,7 +356,7 @@ class _Stored:
     def edges(
         self, edge: Edge
     ) -> list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]:
-        """Every stored *edge*: its ends' identity documents and its reserved properties."""
+        """Every stored *edge*: its ends' identity documents and its properties."""
         vc = self._db_aware.vertex_config
         ec = self._db_aware.edge_config
         source, target = edge.source, edge.target
@@ -350,11 +373,11 @@ class _Stored:
             collection_name=ec.runtime(edge).storage_name(),
         )
         guard = self._guard
-        reserved = [f.name for f in edge.properties if f.reserved]
+        declared = [f.name for f in edge.properties]
         names = list(
             zip(
-                reserved,
-                self._keys.edge_properties(edge.edge_id, reserved),
+                declared,
+                self._keys.edge_properties(edge.edge_id, declared),
                 strict=True,
             )
         )
@@ -394,9 +417,9 @@ def stored_edges(
     *,
     guard: FilterExpression | None = None,
 ) -> list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]:
-    """Every stored *edge* as ``(source, target, reserved)``, in logical names.
+    """Every stored *edge* as ``(source, target, properties)``, in logical names.
 
-    The ends are identity documents; *reserved* holds the edge's reserved properties.
+    The ends are identity documents; *properties* holds the declared ones that have a value.
     """
     return _Stored(conn, schema, guard).edges(edge)
 
@@ -471,12 +494,7 @@ def _read_all(
             end = entity_key(target, _identity(schema, edge.target))
             if guard is not None and end not in admitted[edge.target]:
                 continue
-            if edge.relation == vocab.DERIVED_FROM:
-                decoder.record_of[aid] = str(target.get(vocab.SOURCE_RECORD_ID))
-            elif edge.relation == vocab.GENERATED_BY:
-                decoder.activity_of[aid] = str(target.get(vocab.ACTIVITY_ID))
-            else:
-                decoder.ends[aid][str(edge.relation)] = (edge.target, target)
+            decoder.link(aid, str(edge.relation), edge.target, target)
 
 
 def _read_about(
@@ -489,7 +507,7 @@ def _read_about(
     limit: int,
     timeout_s: float | None,
 ) -> None:
-    """The anchor's assertions, then each one's ends, record and activity."""
+    """The anchor's assertions, then each one's ends, record, activity and agent."""
     if vertex_type not in stated_types(schema):
         return
     traverse_kwargs: dict[str, Any] = {"limit": limit}
@@ -517,7 +535,7 @@ def _read_about(
     decoder.truncated = _reached(first, limit, "target")
     if not ids:
         return
-    # Step 2: from each assertion, its subject, object, record and activity.
+    # Step 2: from each assertion, its subject, object, record, activity and agent.
     second = conn.traverse(
         TraverseQuery(
             seeds=[
@@ -549,7 +567,7 @@ def _read_about(
                 if address is not None:
                     by_address[name][address] = doc
     for (source, target, relation), rows in second.edges.items():
-        if source != vocab.ASSERTION:
+        if source != vocab.ASSERTION or not _read_through(relation, target):
             continue
         for row in rows:
             assertion = by_address[vocab.ASSERTION].get(str(row.get("source")))
@@ -557,14 +575,9 @@ def _read_about(
             if assertion is None or other is None:
                 continue
             aid = str(assertion[vocab.ASSERTION_ID])
-            if relation == vocab.DERIVED_FROM and target == vocab.SOURCE_RECORD:
-                rid = str(other.get(vocab.SOURCE_RECORD_ID))
-                decoder.record_of[aid] = rid
-                decoder.records[rid] = other
-            elif relation == vocab.GENERATED_BY and target == vocab.ACTIVITY:
-                decoder.activity_of[aid] = str(other.get(vocab.ACTIVITY_ID))
-            elif relation in ENDS:
-                decoder.ends[aid][str(relation)] = (target, other)
+            decoder.link(aid, str(relation), target, other)
+            if target == vocab.SOURCE_RECORD and relation == vocab.DERIVED_FROM:
+                decoder.records[decoder.record_of[aid]] = other
 
 
 def _reached(

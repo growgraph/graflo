@@ -95,14 +95,13 @@ def plan_aggregate(
     unknown = sorted(set(choices or ()) - {r.name for r in resources})
     if unknown:
         raise LiftError(f"the spec's aggregate section names no resource: {unknown}")
-    if union := union_fields(schema.core_schema):
+    core = _with_derived(schema.core_schema, derived or DerivedTypes())
+    if union := union_fields(core):
         raise LiftError(
             f"fields {union} merge by union; a maintained manifest replaces every "
             "write, so lift access without union in access_for or access_edges, "
             "or set merge: replace"
         )
-
-    core = _with_derived(schema.core_schema, derived or DerivedTypes())
     vertex_config = core.vertex_config
     transforms = {t.name: t for t in model.transforms if t.name} if model else {}
     produced = model.produced_vertex_names() if model is not None else {}

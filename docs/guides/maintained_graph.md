@@ -136,7 +136,8 @@ anything is touched.
     An edge from a member to another root, such as `Assertion -wasGeneratedBy->
     Activity`, belongs to the member's root and is replaced with it.
 - A type or edge marked `derived` is written by reconcile only, through
-  `write_derived`. `reconcile` deletes a derived edge once no statement gives it.
+  `write_derived`. `reconcile` computes them from the graph's statements and its
+  records' supports, and deletes what nothing gives any more.
   A record's output of a derived type is kept as a
   **support** of its root, replaced by the root's next record and removed by
   its tombstone. An edge of the record may end at a derived type: it names the
@@ -189,6 +190,9 @@ gone, and the others name the new run.
 - A `SourceRecord` or `Activity` in the container replaces its properties too, so
   carry all of them. To refer to a run already written, leave its vertex out: the
   statements name it by key.
+- For a statement a person confirmed, set `basis=Basis.CONFIRMED` and
+  `agent=entity_key({"agent_id": ...}, ["agent_id"])`. The container names the
+  agent by its key.
 
 ## See also
 

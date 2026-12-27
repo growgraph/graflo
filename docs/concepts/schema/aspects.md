@@ -112,7 +112,7 @@ from graflo.architecture.evolution.aspects import plan_relift, recipe_drift
 from graflo.architecture.evolution.lift_commit import lift_recipe_of
 
 recipe = lift_recipe_of(commit)
-recipe_drift(recipe)  # aspects whose version moved: {"provenance": (1, 2)}
+recipe_drift(recipe)  # aspects whose version moved: {"provenance": (1, 3)}
 ops = plan_relift(recipe, manifest)
 ```
 
@@ -138,6 +138,7 @@ Four types and their edges:
 | `SourceRecord -mentions-> <Type>` | — | `schema:mentions` |
 | `Assertion -wasDerivedFrom-> SourceRecord` | — | `prov:wasDerivedFrom` |
 | `Assertion -wasGeneratedBy-> Activity` (`merge: replace`) | — | `prov:wasGeneratedBy` |
+| `Assertion -wasAttributedTo-> Agent` (`merge: replace`) | — | `prov:wasAttributedTo` |
 | `Assertion -subject-> <Type>` | — | `rdf:subject` |
 | `Assertion -object-> <Type>` | — | `rdf:object` |
 
@@ -179,7 +180,8 @@ obtained: `extracted` (read from text by a model), `confirmed` (by a person) or
 `recorded` (by a system of record). A fact's current value is resolved from its
 assertions, which are never overwritten; `graflo.link.assertions` writes and
 reads them, and `graflo.link.reconcile` keeps the stored relations to what they
-resolve to. The lift adds `Assertion` when `mentions_for` names any type, with
+resolve to; on a maintained manifest, the entities and properties of derived types
+too. The lift adds `Assertion` when `mentions_for` names any type, with
 `subject` and `object` edges to each: a type a record can name is one it can
 state something about.
 
@@ -196,6 +198,10 @@ Its lineage is in three places: `wasDerivedFrom` names the record, `record_hash`
 is that record's `content_hash` when it was read, and `wasGeneratedBy` names the
 cast that read it last. On a `Statement` these are `record`, `record_hash` and
 `activity`.
+
+When a person confirms a statement, its `basis` is `confirmed` and
+`wasAttributedTo` names that person's `Agent`. On a `Statement` this is `agent`,
+the agent's key as `entity_key` gives it.
 
 `mentions` says a record names an entity, for the types in the spec's
 `mentions_for`. It answers "which records name this?" in one hop for any type,
@@ -487,10 +493,25 @@ On a maintained manifest:
   `removed` holds; a removed vertex keeps its key while an edge touches it.
   A writer's own edge may end at a derived type: it names the vertex by its key,
   sets none of its properties, and creates the key when reconcile has not written
-  the vertex. On a maintained manifest `reconcile` writes its stated edges as
-  derived types, so they must be marked `derived`. It deletes a derived edge no
-  statement gives any more, and writes one again when the zones of its
-  statements change.
+  the vertex. A derived edge declares no `identities`: its ends are its key.
+- `graflo.link.reconcile.reconcile(manifest, store)` computes the derived types
+  from the graph's statements and its records' supports: it writes what is missing
+  or changed and deletes what nothing gives any more, in one version. An entity
+  exists while a statement of its `rdf:type` holds or a record gives more than its
+  key; a record that gives the key alone refers to it. A property holds what its
+  slot resolves to, a record's value counting as `recorded`. A list property of a
+  derived type may declare `merge: union`: it then holds every value given.
+- Two records that give a derived type different values are a conflict, which
+  leaves the property empty and is reported. `prefer={type: [resource, ...]}`
+  names the resources to believe first.
+- A statement about a type or edge that is not derived is evidence only.
+  `reconcile` counts it and leaves the fact to its writer.
+- An element takes its reserved properties from what gives it, as the
+  [`Labels`](../../reference/link/labels.md) passed as `labels` compute
+  them; by default a list takes the union. A property whose source is not visible
+  to every reader of the element is left out and counted under `withheld`.
+- `reconcile(..., check=True)` reports what a run would write and delete, and
+  writes nothing.
 - A record's vertices and edges of derived types are staged as **supports**,
   never as facts: they ride with the record's vertex root whose type name sorts
   first (or its first edge root), so its next version replaces them and its tombstone
@@ -500,7 +521,8 @@ On a maintained manifest:
 - Lookups, `extra_weights`, `dynamic_edges`, attached records and a vertex
   filter are refused by the run, since a maintained write reads nothing stored
   and merges nothing. A `merge: union` property, the access zones included, is
-  refused when the manifest loads, and by the aggregate lift.
+  refused when the manifest loads, and by the aggregate lift, except a list
+  property of a derived type.
 - `origins(manifest)` (`graflo.architecture.contract.origins`) reads who writes
   each type from the declarations: a vertex type is a root (with each writer's
   property group), a member (with its root and writer), derived or a reference;

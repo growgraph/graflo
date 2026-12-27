@@ -57,6 +57,7 @@ def test_provenance_types_relations_and_the_types_it_was_lifted_onto() -> None:
         ("SourceRecord", "wasGeneratedBy", "Activity"),
         ("Assertion", "wasDerivedFrom", "SourceRecord"),
         ("Assertion", "wasGeneratedBy", "Activity"),
+        ("Assertion", "wasAttributedTo", "Agent"),
         ("Assertion", "subject", "Ticket"),
         ("Assertion", "object", "Ticket"),
     }

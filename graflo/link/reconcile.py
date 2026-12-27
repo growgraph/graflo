@@ -25,12 +25,15 @@ A written edge carries the reserved properties its statements' assertions carry 
 list property takes the union), so it is visible where they are; a value whose
 assertions do not all carry them is left unwritten and counted.
 
-On a maintained manifest the stated edges are derived types, which reconcile alone
-writes, so a ``derived`` edge is what the statements give now: one that no statement
-gives any more is deleted, and one whose statements' reserved properties changed is
-written again. All of it goes in one version through
-:func:`~graflo.hq.derived_write.write_derived_groups`, which refuses an edge not
-marked ``derived``.
+On a maintained manifest reconcile alone writes the ``derived`` types: their
+entities, properties and edges are what the graph's statements and its rows'
+supports give together (:func:`~graflo.link.facts.derive_facts`). It writes what
+is missing or changed and deletes what nothing gives any more, in one version
+(:func:`~graflo.hq.derived_write.write_derived_groups`). A statement about a type
+that is not derived is evidence only: its writer keeps the fact. The reserved
+properties come from ``labels``, and rows that disagree are ordered by ``prefer``.
+``check`` reports what would change and writes nothing: a graph whose derived
+types are what its statements and rows give reports nothing written or removed.
 """
 
 from __future__ import annotations
@@ -38,6 +41,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
@@ -48,33 +52,70 @@ from graflo.architecture.contract.ingestion import IngestionModel
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution.aspects.provenance.vocabulary import ASSERTION
 from graflo.architecture.graph_types.container import GraphContainer
+from graflo.architecture.graph_types.identifiers import EdgeId
+from graflo.architecture.pipeline.runtime.stored_values import StoredForms
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.vertex import PropertyType
+from graflo.architecture.tables.aggregates import Support
 from graflo.connections.onto import DBConfig
-from graflo.db.conn import ConnectionCapability
+from graflo.db.conn import Connection, ConnectionCapability
+from graflo.db.graph_tables.connection import GraphTablesConnection
 from graflo.db.manager import ConnectionManager, write_run
+from graflo.hq.bulk.stage import key_values
 from graflo.hq.container_write import edge_label, write_container
 from graflo.hq.db_writer import DBWriter
 from graflo.hq.derived_write import write_derived_groups
+from graflo.hq.tables.parts import derived_hash
 from graflo.link.assertions import (
     Evidence,
     graph_time,
     read_statements,
     stored_edges,
 )
+from graflo.link.facts import Pair, derive_facts
+from graflo.link.labels import Labels, Stamp, UnionLabels
 from graflo.link.statements import entity_key, resolve, slot_rules
-
-Pair = tuple[str, str]
-"""``(source key, target key)``, each as :func:`entity_key` gives it."""
+from graflo.util.typed_values import encode, typed_key
 
 
 class ReconcileReport(ConfigBaseModel):
-    """What one reconcile weighed, removed and wrote, per relation."""
+    """What one reconcile weighed, removed and wrote.
+
+    Counts are per relation, and on a maintained manifest per derived vertex type
+    too; ``type.property`` and ``type.relation`` name a slot. With ``check``,
+    ``written`` and ``removed`` are what a run would write and remove.
+    """
 
     as_of: datetime | None = None
     statements: int = 0
+    rows: int = Field(
+        default=0, description="Elements of derived types that records gave."
+    )
     conflicts: int = 0
+    contested: dict[str, int] = Field(
+        default_factory=dict,
+        description="Per slot, those left empty because nothing orders their values.",
+    )
+    withheld: dict[str, int] = Field(
+        default_factory=dict,
+        description=(
+            "Per slot, those with a value left out because some reader of the "
+            "element may not see its source."
+        ),
+    )
+    evidence: dict[str, int] = Field(
+        default_factory=dict,
+        description="Per slot, the statements about what a writer owns.",
+    )
+    unused: dict[str, int] = Field(
+        default_factory=dict,
+        description=(
+            "Per slot, the statements that give a derived type nothing: an "
+            "undeclared property, a value of another type, or a property of an "
+            "entity that is not written."
+        ),
+    )
     removed: dict[str, int] = Field(default_factory=dict)
     kept: dict[str, int] = Field(
         default_factory=dict,
@@ -86,7 +127,10 @@ class ReconcileReport(ConfigBaseModel):
     )
     unwritten: dict[str, int] = Field(
         default_factory=dict,
-        description="Values that hold but whose statements carry no reserved properties to write them with.",
+        description=(
+            "Values and elements that hold but whose sources carry no reserved "
+            "properties to write them with."
+        ),
     )
     refused: list[str] = Field(
         default_factory=list,
@@ -126,23 +170,13 @@ def _stamp(edge: Edge, supports: list[str], found: Evidence) -> dict[str, Any] |
     return stamp
 
 
-def _carries(reserved: dict[str, Any], stamp: dict[str, Any]) -> bool:
-    """Whether a stored edge's *reserved* properties are those of *stamp*."""
-    return {
-        name: sorted(value) if isinstance(value, list) else value
-        for name, value in reserved.items()
-    } == stamp
-
-
 class _Read(ConfigBaseModel):
     """What reconcile read in one connection: statements, stored edges, capability."""
 
     found: Evidence
     when: datetime | None
     stated: dict[str, set[Pair]]
-    stored: dict[str, dict[Pair, dict[str, Any]]] = Field(
-        description="The reserved properties of each stored edge."
-    )
+    stored: dict[str, set[Pair]]
     deletes: bool
 
 
@@ -154,11 +188,10 @@ def _read(
     schema: Schema,
     conn_conf: DBConfig,
     edges: dict[tuple[str, str, str], Edge],
-    owned: set[str],
     as_of: datetime | None,
     thread_field: str | None,
 ) -> _Read:
-    """Read the statements, and every stored edge of the types they state or *owned* names."""
+    """Read the statements, and every stored edge of the types they state."""
     with ConnectionManager(connection_config=conn_conf) as conn:
         found = read_statements(conn, schema, thread_field=thread_field)
         when = as_of or graph_time(conn, schema)
@@ -168,20 +201,22 @@ def _read(
             if s.kind == "relation" and edge is not None:
                 stated[_edge_key(edge)].add((s.key, str(s.value)))
         by_key = {_edge_key(edge): edge for edge in edges.values()}
-        stored = {
-            key: {
-                (
-                    entity_key(source, _identity(schema, by_key[key].source)),
-                    entity_key(target, _identity(schema, by_key[key].target)),
-                ): reserved
-                for source, target, reserved in stored_edges(conn, schema, by_key[key])
-            }
-            for key in stated.keys() | owned
-        }
+        stored = {key: set(_stored(conn, schema, by_key[key])) for key in stated}
         deletes = bool(getattr(conn, ConnectionCapability.INSTANCE_DELETE.value, False))
     return _Read(
         found=found, when=when, stated=dict(stated), stored=stored, deletes=deletes
     )
+
+
+def _stored(conn: Connection, schema: Schema, edge: Edge) -> dict[Pair, dict[str, Any]]:
+    """The properties of every stored *edge*, by its ends."""
+    return {
+        (
+            entity_key(source, _identity(schema, edge.source)),
+            entity_key(target, _identity(schema, edge.target)),
+        ): properties
+        for source, target, properties in stored_edges(conn, schema, edge)
+    }
 
 
 async def reconcile(
@@ -190,15 +225,44 @@ async def reconcile(
     *,
     as_of: datetime | None = None,
     thread_field: str | None = None,
+    labels: Labels | None = None,
+    prefer: Mapping[str, Sequence[str]] | None = None,
+    check: bool = False,
 ) -> ReconcileReport:
-    """Delete stated edges that do not hold and write those that do but are missing.
+    """Write what the graph's statements give and is missing, and delete what they do not.
 
     Args:
         manifest: The graph's manifest, lifted with ``Assertion``.
         conn_conf: The graph's database.
         as_of: When to resolve at; the graph's own time when left out.
         thread_field: As for :func:`~graflo.link.assertions.read_statements`.
+        labels: Computes a derived element's reserved properties from those of
+            what gives it; :class:`~graflo.link.labels.UnionLabels` when left out.
+        prefer: Per vertex type, the resources to believe first where rows
+            disagree, as for :func:`~graflo.link.facts.derive_facts`.
+        check: Report what would change and write nothing.
+
+    Raises:
+        ValueError: ``labels``, ``prefer`` or ``check`` with a manifest that is
+            not maintained; a type or resource ``prefer`` names that the
+            manifest lacks; or a maintained manifest whose store is not graph
+            tables.
     """
+    if manifest.maintained:
+        return await _maintain(
+            manifest,
+            conn_conf,
+            as_of=as_of,
+            thread_field=thread_field,
+            labels=labels or UnionLabels(),
+            prefer=prefer or {},
+            check=check,
+        )
+    if labels is not None or prefer or check:
+        raise ValueError(
+            "labels, prefer and check are for derived types, which only a "
+            "maintained manifest has"
+        )
     schema = manifest.require_schema()
     if ASSERTION not in schema.core_schema.vertex_config.vertex_set:
         return ReconcileReport()
@@ -209,13 +273,7 @@ async def reconcile(
     }
     by_key = {_edge_key(edge): edge for edge in edges.values()}
     rules = slot_rules(schema)
-    # Reconcile alone writes a derived type: every edge of one is its to keep or delete.
-    owned = {
-        key for key, edge in by_key.items() if manifest.maintained and edge.derived
-    }
-    read = await asyncio.to_thread(
-        _read, schema, conn_conf, edges, owned, as_of, thread_field
-    )
+    read = await asyncio.to_thread(_read, schema, conn_conf, edges, as_of, thread_field)
     relations = [s for s in read.found.statements if s.kind == "relation"]
     result = resolve(relations, rules, as_of=read.when)
     report = ReconcileReport(
@@ -230,19 +288,15 @@ async def reconcile(
     deletes: list[tuple[Edge, list[Pair]]] = []
     to_write: dict[str, dict[Any, list[Any]]] = defaultdict(lambda: defaultdict(list))
     stamps: dict[str, dict[str, Any] | None] = {}
-    for key in sorted(read.stated.keys() | owned):
+    for key in sorted(read.stated):
         edge = by_key[key]
         relation = str(edge.relation)
         holds = {
             pair: _stamp(edge, supports, read.found)
             for pair, supports in current.get(key, {}).items()
         }
-        stored = read.stored.get(key, {})
-        if key in owned:
-            # An edge whose statements give no reserved properties is shown to no one.
-            stale = sorted(pair for pair in stored if holds.get(pair) is None)
-        else:
-            stale = sorted((stored.keys() & read.stated[key]) - holds.keys())
+        stored = read.stored.get(key, set())
+        stale = sorted((stored & read.stated[key]) - holds.keys())
         if stale and read.deletes:
             deletes.append((edge, stale))
             _count(report.removed, relation, len(stale))
@@ -256,17 +310,11 @@ async def reconcile(
             else set()
         )
         for source, target in sorted(holds):
-            stamp = holds[source, target]
-            found = stored.get((source, target))
-            if stamp is None:
-                if found is None or key in owned or source in again:
-                    _count(report.unwritten, relation, 1)
+            if (source, target) in stored and source not in again:
                 continue
-            if (
-                found is not None
-                and source not in again
-                and (key not in owned or _carries(found, stamp))
-            ):
+            stamp = holds[source, target]
+            if stamp is None:
+                _count(report.unwritten, relation, 1)
                 continue
             label = json.dumps(stamp, sort_keys=True, default=str)
             stamps[label] = stamp or None
@@ -275,24 +323,6 @@ async def reconcile(
             )
             _count(report.written, relation, 1)
 
-    if manifest.maintained:
-        if deletes or to_write:
-            # One version: a stop leaves the store as it was.
-            await write_derived_groups(
-                schema,
-                [
-                    (GraphContainer(edges=dict(rows)), stamps[label])
-                    for label, rows in sorted(to_write.items())
-                ],
-                conn_conf,
-                removed=GraphContainer(
-                    edges={
-                        edge.edge_id: [(json.loads(s), json.loads(t)) for s, t in stale]
-                        for edge, stale in deletes
-                    }
-                ),
-            )
-        return report
     if deletes:
         await asyncio.to_thread(_delete, schema, conn_conf, deletes)
     for label, rows in sorted(to_write.items()):
@@ -304,6 +334,166 @@ async def reconcile(
         )
         report.refused.extend(written.refused)
     return report
+
+
+class _Held:
+    """What a maintained store holds: what gives its derived types, and those written."""
+
+    __slots__ = ("edges", "found", "hashes", "rows", "when")
+
+    def __init__(
+        self,
+        found: Evidence,
+        when: datetime | None,
+        rows: dict[str | EdgeId, list[Support]],
+        hashes: dict[str, dict[str, str]],
+        edges: dict[EdgeId, dict[Pair, dict[str, Any]]],
+    ) -> None:
+        self.found = found
+        self.when = when
+        self.rows = rows
+        self.hashes = hashes
+        self.edges = edges
+
+
+def _read_held(
+    schema: Schema,
+    conn_conf: DBConfig,
+    as_of: datetime | None,
+    thread_field: str | None,
+) -> _Held:
+    core = schema.core_schema
+    names = [v.name for v in core.vertex_config.vertices if v.derived]
+    derived = [edge for edge in core.edge_config.values() if edge.derived]
+    with ConnectionManager(connection_config=conn_conf) as conn:
+        if not isinstance(conn, GraphTablesConnection):
+            raise ValueError(
+                "reconcile keeps the derived types of a maintained manifest in "
+                f"graph tables; the target is {conn_conf.connection_type}"
+            )
+        rows: dict[str | EdgeId, list[Support]] = {n: conn.supports(n) for n in names}
+        rows.update((edge.edge_id, conn.supports(edge.edge_id)) for edge in derived)
+        return _Held(
+            found=read_statements(conn, schema, thread_field=thread_field),
+            when=as_of or graph_time(conn, schema),
+            rows=rows,
+            hashes={name: conn.derived_hashes(name) for name in names},
+            edges={edge.edge_id: _stored(conn, schema, edge) for edge in derived},
+        )
+
+
+def _check_prefer(manifest: GraphManifest, prefer: Mapping[str, Sequence[str]]) -> None:
+    types = manifest.require_schema().core_schema.vertex_config.vertex_set
+    model = manifest.ingestion_model
+    resources = {r.name for r in model.resources} if model is not None else set()
+    unknown = sorted(set(prefer) - types)
+    unknown += sorted({name for order in prefer.values() for name in order} - resources)
+    if unknown:
+        raise ValueError(f"prefer names no type or resource of the manifest: {unknown}")
+
+
+async def _maintain(
+    manifest: GraphManifest,
+    conn_conf: DBConfig,
+    *,
+    as_of: datetime | None,
+    thread_field: str | None,
+    labels: Labels,
+    prefer: Mapping[str, Sequence[str]],
+    check: bool,
+) -> ReconcileReport:
+    """Keep the derived types of a maintained store to what its statements and rows give."""
+    _check_prefer(manifest, prefer)
+    schema = manifest.require_schema()
+    held = await asyncio.to_thread(_read_held, schema, conn_conf, as_of, thread_field)
+    facts = derive_facts(
+        schema,
+        held.found.statements,
+        held.found.reserved,
+        held.rows,
+        labels=labels,
+        prefer=prefer,
+        as_of=held.when,
+    )
+    groups = _Groups()
+    report = ReconcileReport(
+        as_of=held.when,
+        statements=len(held.found.statements),
+        rows=sum(len(supports) for supports in held.rows.values()),
+        conflicts=facts.conflicts,
+        contested=dict(facts.contested),
+        withheld=dict(facts.withheld),
+        evidence=dict(facts.evidence),
+        unused=dict(facts.unused),
+        unwritten=dict(facts.unlabelled),
+    )
+    removed = GraphContainer()
+    forms = StoredForms(
+        schema.core_schema.vertex_config, schema.core_schema.edge_config
+    )
+    for name, hashes in held.hashes.items():
+        identity = _identity(schema, name)
+        kept: set[str] = set()
+        for key, element in facts.vertices.get(name, {}).items():
+            doc = {**json.loads(key), **element.properties}
+            forms.store_vertex(name, doc)
+            stored_key = typed_key(doc.get(f) for f in identity)
+            kept.add(stored_key)
+            stamped = {**doc, **element.stamp}
+            if hashes.get(stored_key) != derived_hash(schema, name, stamped):
+                groups.at(element.stamp).vertices.setdefault(name, []).append(doc)
+                _count(report.written, name, 1)
+        if gone := sorted(hashes.keys() - kept):
+            removed.vertices[name] = [
+                dict(zip(identity, key_values(key), strict=True)) for key in gone
+            ]
+            _count(report.removed, name, len(gone))
+    for edge_id, stored in held.edges.items():
+        relation = str(edge_id[2] or edge_label(edge_id))
+        given = facts.edges.get(edge_id, {})
+        for pair, element in given.items():
+            found = stored.get(pair)
+            if found is None or _plain(found) != _plain(
+                {**element.properties, **element.stamp}
+            ):
+                row = (*map(json.loads, pair), dict(element.properties))
+                groups.at(element.stamp).edges.setdefault(edge_id, []).append(row)
+                _count(report.written, relation, 1)
+        if gone_pairs := sorted(stored.keys() - given.keys()):
+            removed.edges[edge_id] = [
+                (json.loads(s), json.loads(t)) for s, t in gone_pairs
+            ]
+            _count(report.removed, relation, len(gone_pairs))
+    if not check and (groups.by_stamp or removed.vertices or removed.edges):
+        # One version: a stop leaves the store as it was.
+        await write_derived_groups(
+            schema,
+            [groups.by_stamp[label] for label in sorted(groups.by_stamp)],
+            conn_conf,
+            removed=removed,
+        )
+    return report
+
+
+class _Groups:
+    """What to write, one container per stamp."""
+
+    __slots__ = ("by_stamp",)
+
+    def __init__(self) -> None:
+        self.by_stamp: dict[str, tuple[GraphContainer, dict[str, Any] | None]] = {}
+
+    def at(self, stamp: Stamp) -> GraphContainer:
+        label = json.dumps(stamp, sort_keys=True, default=str)
+        held = self.by_stamp.get(label)
+        if held is None:
+            held = self.by_stamp[label] = (GraphContainer(), dict(stamp) or None)
+        return held[0]
+
+
+def _plain(properties: Mapping[str, Any]) -> dict[str, Any]:
+    """*properties* as a comparable value, without those that have none."""
+    return {name: encode(v) for name, v in properties.items() if v is not None}
 
 
 def _delete(

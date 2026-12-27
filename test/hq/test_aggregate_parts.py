@@ -1476,6 +1476,29 @@ class TestSupports:
         )
         assert topics == [("t1", W2), ("t2", W1)]
 
+    def test_a_record_that_states_an_element_twice_joins_its_many_values(
+        self, tmp_path: Path
+    ) -> None:
+        config = every_writer_config()
+        vertices = config["schema"]["core_schema"]["vertex_config"]["vertices"]
+        topic = next(v for v in vertices if v["name"] == "Topic")
+        topic["properties"].append(
+            {"name": "tags", "type": "LIST", "item_type": "STRING", "merge": "union"}
+        )
+        manifest = GraphManifest.from_config(config)
+        manifest.finish_init()
+        store = _Store(tmp_path, manifest)
+        work = _topics("w1", 1)
+        work["topics"] = [
+            {"name": "t1", "tags": ["a", "b"]},
+            {"name": "t1", "tags": ["b", "c"]},
+        ]
+
+        store.write(works=[work])
+
+        [support] = store.supports("Topic")
+        assert support.value()["tags"] == ["a", "b", "c"]
+
     def test_a_tombstone_removes_its_supports(self, tmp_path: Path) -> None:
         store = _every_writer(tmp_path)
         store.write(works=[_topics("w1", 1, "t1")])

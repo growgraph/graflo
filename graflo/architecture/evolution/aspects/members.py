@@ -33,6 +33,7 @@ from .provenance.vocabulary import (
     agent_vertex,
     assertion_vertex,
     attributed_to_edge,
+    confirmed_by_edge,
     derived_from_edge,
     generated_by_edge,
     mentions_edge,
@@ -112,7 +113,7 @@ def _lifted(edge: Edge) -> tuple[str, str | None, str | None] | None:
         edge, generated_by_edge()
     ):
         return PROVENANCE, SOURCE_RECORD, None
-    if _same_shape(edge, stated_by_edge()):
+    if _same_shape(edge, stated_by_edge()) or _same_shape(edge, confirmed_by_edge()):
         return PROVENANCE, ASSERTION, None
     if edge.source == state_type_name(edge.target) and _same_shape(
         edge, specialization_edge(edge.target)

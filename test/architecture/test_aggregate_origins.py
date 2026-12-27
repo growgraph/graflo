@@ -140,6 +140,46 @@ class TestUnionRefused:
         with pytest.raises(ValueError, match=r"Work\.tags merges by union"):
             _manifest(config)
 
+    def _derived(self, *properties: dict[str, Any], **edge: Any) -> dict[str, Any]:
+        config = copy.deepcopy(CONFIG)
+        core = config["schema"]["core_schema"]
+        core["vertex_config"]["vertices"].append(
+            {
+                "name": "Topic",
+                "properties": [{"name": "name", "type": "STRING"}, *properties],
+                "identity": ["name"],
+                "derived": True,
+            }
+        )
+        core["edge_config"]["edges"].append(
+            {
+                "source": "Work",
+                "target": "Topic",
+                "relation": "about",
+                "derived": True,
+                **edge,
+            }
+        )
+        return config
+
+    def test_a_derived_type_may_hold_many_values(self) -> None:
+        tags = {"name": "tags", "type": "LIST", "item_type": "STRING", "merge": "union"}
+
+        manifest = _manifest(self._derived(tags, properties=[tags]))
+
+        core = manifest.require_schema().core_schema
+        assert core.vertex_config["Topic"].properties[1].merge == "union"
+
+    def test_a_derived_type_refuses_union_zones(self) -> None:
+        with pytest.raises(ValueError, match=r"Topic\.access_zones merges by union"):
+            _manifest(self._derived(UNION_ZONES))
+
+    def test_a_derived_edge_refuses_identities(self) -> None:
+        config = self._derived(properties=["role"], identities=[["role"]])
+
+        with pytest.raises(ValueError, match="keys a derived edge by its ends"):
+            _manifest(config)
+
     def test_the_access_lift_refuses_union_on_a_maintained_manifest(self) -> None:
         manifest = _manifest(CONFIG)
 

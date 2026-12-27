@@ -831,7 +831,7 @@ def test_any_aspect_can_fix_the_edge_that_places_its_member(
 def test_the_provenance_vocabulary_places_an_assertion_under_its_record(
     roots: list[str],
 ) -> None:
-    """Also joined to Activity, and to SourceRecord as a type it can be about."""
+    """Also joined to Activity and Agent, and to SourceRecord as a type it can be about."""
     config = {"schema": _config()["schema"]}
     config["schema"]["graph"]["vertex_config"]["vertices"].append(
         source_record_vertex().to_dict()
@@ -851,6 +851,7 @@ def test_the_provenance_vocabulary_places_an_assertion_under_its_record(
     (writer,) = lifted.require_ingestion_model().container_writers
     stated = {e.edge_id for e in writer.aggregate.edges}
     assert ("Assertion", "Activity", "wasGeneratedBy") in stated
+    assert ("Assertion", "Agent", "wasAttributedTo") in stated
     assert plan_lift(lifted, spec, aspects=["provenance", "aggregate"]) == []
 
 

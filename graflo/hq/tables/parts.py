@@ -68,6 +68,7 @@ from graflo.util.typed_values import IdentityKeyError, edge_ends, encode
 if TYPE_CHECKING:
     from graflo.architecture.contract.ingestion.aggregate import ResourceAggregate
     from graflo.architecture.schema import Schema
+    from graflo.architecture.schema.vertex import VertexConfig
     from graflo.hq.tables.writer import VersionWriter
 
 logger = logging.getLogger(__name__)
@@ -197,9 +198,21 @@ def part_supports(
                     held[key] = _value(name, row)
         else:
             held = found.setdefault(name, {})
+            many = [
+                p.name
+                for p in run.schema.core_schema.vertex_config.properties(name)
+                if p.merge == "union"
+            ]
             for doc in items:
                 if (key := _key_or_none(run.vertex_key, name, doc)) is not None:
-                    held[key] = {**held.get(key, {}), **doc}
+                    before = held.get(key, {})
+                    held[key] = {**before, **doc}
+                    for field in many:
+                        if before.get(field) and doc.get(field):
+                            joined = [*before[field], *doc[field]]
+                            held[key][field] = [
+                                v for i, v in enumerate(joined) if v not in joined[:i]
+                            ]
     return {
         support_table: [
             Support(key, writer, table, root_key, support_doc(value), zones=zones)
@@ -860,14 +873,11 @@ def apply_derived(
             _retire(run, vertex, keys)
             orphans.setdefault(vertex, set()).update(keys)
         for vertex, docs in container.vertices.items():
-            cleared = {
-                p.name: None
-                for p in vc.properties(vertex)
-                if not p.reserved and p.derived is None
-            }
-            whole = [{**cleared, **doc} for doc in docs]
+            whole = [_whole(vc, vertex, doc) for doc in docs]
+            # Before staging, which adds the computed properties to each document.
+            parts = _derived_parts(run, vertex, whole)
             run.stage(GraphContainer(vertices={vertex: whole}), unioned={vertex: ()})
-            run.stage_parts(vertex, _derived_parts(run, vertex, whole))
+            run.stage_parts(vertex, parts)
         ends: dict[str, list[dict[str, Any]]] = {}
         for edge_id, rows in container.edges.items():
             for row in rows:
@@ -891,6 +901,21 @@ def apply_derived(
         labels = zone_labels(run, _merged(loose, written, orphans), edges)
         if labels.vertices:
             run.stage(labels, unioned={name: () for name in labels.vertices})
+
+
+def _whole(vc: VertexConfig, vertex: str, doc: Mapping[str, Any]) -> dict[str, Any]:
+    """*doc* with each property it leaves out set to null, reserved and computed ones excepted."""
+    cleared = {
+        p.name: None
+        for p in vc.properties(vertex)
+        if not p.reserved and p.derived is None
+    }
+    return {**cleared, **doc}
+
+
+def derived_hash(schema: Schema, vertex: str, doc: Mapping[str, Any]) -> str:
+    """The hash of the part *doc*, a stamped derived vertex in stored form, is kept with."""
+    return _digest(_whole(schema.core_schema.vertex_config, vertex, doc), [])
 
 
 def _derived_parts(
@@ -1009,6 +1034,7 @@ __all__ = [
     "apply_derived",
     "apply_parts",
     "check_derived",
+    "derived_hash",
     "part_hash",
     "part_zones",
 ]

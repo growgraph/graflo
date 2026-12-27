@@ -204,9 +204,9 @@ def read_parts(
     con: Any,
     store: TablesStore,
     table: AggregateTable | None,
-    keys: Collection[str],
+    keys: Collection[str] | None = None,
 ) -> Iterator[Part]:
-    """The parts *table* holds for the root keys *keys*."""
+    """The parts *table* holds for the root keys *keys*, or every part."""
     for row in _read(con, store, PARTS, table, keys):
         assert isinstance(row, Part)
         yield row

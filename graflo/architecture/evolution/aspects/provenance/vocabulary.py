@@ -20,7 +20,8 @@ its ``subject`` edge names the entity, ``predicate`` the property or relation
 stated, and the stated value is a literal ``value`` for a property or an
 ``object`` edge for a relation. It carries the quote it was read from, when the
 statement says it holds, whether it reports something done, planned or
-uncertain, whether it denies it, and how it was obtained (``basis``). A fact's
+uncertain, whether it denies it, and how it was obtained (``basis``). When a
+person confirmed it, ``wasAttributedTo`` names that ``Agent``. A fact's
 current value is resolved from its assertions; the assertions are never
 overwritten.
 
@@ -88,6 +89,7 @@ ENDED_AT = "ended_at"
 MENTIONS = "mentions"
 DERIVED_FROM = "wasDerivedFrom"
 GENERATED_BY = "wasGeneratedBy"
+ATTRIBUTED_TO = "wasAttributedTo"
 SUBJECT = "subject"
 OBJECT = "object"
 
@@ -340,6 +342,22 @@ def stated_by_edge() -> Edge:
     )
 
 
+def confirmed_by_edge() -> Edge:
+    """``Assertion -wasAttributedTo-> Agent``: who confirmed the statement.
+
+    One target per assertion (``merge: replace``): a later confirmation takes
+    it over.
+    """
+    return grounded_edge(
+        ASSERTION,
+        AGENT,
+        ATTRIBUTED_TO,
+        PROV_WAS_ATTRIBUTED_TO,
+        "Who confirmed this statement.",
+        merge="replace",
+    )
+
+
 def mentions_edge(target: str) -> Edge:
     """``SourceRecord -mentions-> <target>``."""
     return grounded_edge(
@@ -378,7 +396,7 @@ def attributed_to_edge() -> Edge:
     return grounded_edge(
         SOURCE_RECORD,
         AGENT,
-        "wasAttributedTo",
+        ATTRIBUTED_TO,
         PROV_WAS_ATTRIBUTED_TO,
         "Who or what produced this record, and in which role.",
         properties=[Property(name=ROLE, type=PropertyType.STRING)],
@@ -393,6 +411,7 @@ __all__ = [
     "ASSERTION",
     "ASSERTION_ID",
     "ASSERTION_KEYED_BY",
+    "ATTRIBUTED_TO",
     "BASIS",
     "CONTENT_HASH",
     "DERIVED_FROM",
@@ -431,6 +450,7 @@ __all__ = [
     "agent_vertex",
     "assertion_vertex",
     "attributed_to_edge",
+    "confirmed_by_edge",
     "derived_from_edge",
     "generated_by_edge",
     "grounded_edge",

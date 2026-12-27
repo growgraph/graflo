@@ -21,7 +21,12 @@ entities:
   them back, about one entity or all, and ``graph_time`` is the newest time a
   record was written;
 - ``reconcile`` -- ``reconcile`` keeps a graph's stated relations to what their
-  statements resolve to: it deletes what does not hold and writes what does;
+  statements resolve to: it deletes what does not hold and writes what does. On
+  a maintained manifest it keeps every derived type, its entities and properties
+  included;
+- ``facts`` -- ``derive_facts``: the derived elements that statements and rows
+  give together;
+- ``labels`` -- ``Labels``: who may see a fact, from who may see its sources;
 - ``restamp`` -- ``restamp_derived`` keeps reserved values (access zones) on what
   records reach in line with lineage when a record is about to be written
   with another stamp.
@@ -33,12 +38,14 @@ minting, ownership and the write.
 It is not exported from any ``graflo`` façade; import its modules directly
 (``graflo.link.records``, ``graflo.link.resolve``, ``graflo.link.candidates``,
 ``graflo.link.statements``, ``graflo.link.assertions``, ``graflo.link.reconcile``,
-``graflo.link.restamp``).
+``graflo.link.facts``, ``graflo.link.labels``, ``graflo.link.restamp``).
 """
 
 __all__ = [
     "assertions",
     "candidates",
+    "facts",
+    "labels",
     "reconcile",
     "records",
     "resolve",

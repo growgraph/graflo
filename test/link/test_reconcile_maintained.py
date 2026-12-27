@@ -1,256 +1,370 @@
-"""On a maintained manifest, reconcile writes and deletes stated edges as derived types."""
+"""On a maintained manifest, reconcile keeps the derived types to what gives them."""
 
 from __future__ import annotations
 
 import asyncio
+import copy
+from collections.abc import Sequence
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
 
 from graflo.architecture.contract.manifest import GraphManifest
-from graflo.architecture.graph_types.container import GraphContainer
 from graflo.connections.graph_tables import GraphTablesConfig
+from graflo.data_source.factory import DataSourceFactory
+from graflo.data_source.registry import DataSourceRegistry
 from graflo.db.graph_tables.connection import GraphTablesConnection
-from graflo.db.manager import ConnectionManager
-from graflo.hq.container_write import define_schema
-from graflo.hq.tables.parts import DerivedWriteError
+from graflo.db.manager import ConnectionManager, write_run
+from graflo.hq.graph_engine import GraphEngine
+from graflo.hq.ingestion_parameters import IngestionParams
 from graflo.hq.tables.store import TablesStore
 from graflo.link import reconcile as reconcile_module
 from graflo.link.assertions import Evidence
-from graflo.link.reconcile import _Read, reconcile
-from graflo.link.statements import Statement, entity_key
-from test.link.test_link_restamp import ZONE, _schema
+from graflo.link.reconcile import ReconcileReport, reconcile
+from graflo.link.statements import Statement
+from test.link.test_link_facts import (
+    CONFIG,
+    REPORTED,
+    ZONE,
+    desk,
+    related,
+    reported,
+    stated,
+    ticket,
+)
 
-RUNS = ("Unit", "Release", "runs")
-LABEL = "Unit-runs-Release"
 
+class _Desk:
+    """The help desk's store, its rows, and the statements reconcile reads."""
 
-def _maintained(derived: bool | None) -> GraphManifest:
-    """The fleet manifest, lifted, with ``runs`` marked derived, another edge, or none (``None``)."""
-    config: dict[str, Any] = GraphManifest(graph_schema=_schema()).to_dict()
-    config["maintained"] = True
-    core = config["schema"]["core_schema"]
-    if derived is not None:
-        marked = next(
-            e
-            for e in core["edge_config"]["edges"]
-            if ((e["source"], e["target"], e.get("relation")) == RUNS) == derived
+    def __init__(self, tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.manifest = desk()
+        self.conf = GraphTablesConfig(root=tmp_path / "store")
+        self.engine = GraphEngine()
+        self.engine.define_schema(self.manifest, self.conf)
+        self.found = Evidence()
+        monkeypatch.setattr(
+            reconcile_module, "read_statements", lambda *_, **__: self.found
         )
-        marked["derived"] = True
-    manifest = GraphManifest.from_config(config)
-    manifest.finish_init()
-    return manifest
+
+    def write(self, zones: Sequence[int] = (1,), **rows: list[dict[str, Any]]) -> None:
+        registry = DataSourceRegistry()
+        for resource, records in rows.items():
+            registry.register(
+                DataSourceFactory.create_in_memory_data_source(
+                    data=copy.deepcopy(records)
+                ),
+                resource_name=resource,
+            )
+        self.engine.ingest(
+            self.manifest,
+            self.conf,
+            IngestionParams(
+                stamp_for=lambda *_: {ZONE: list(zones)}, mode="upsert", n_cores=1
+            ),
+            data_source_registry=registry,
+        )
+
+    def state(self, *statements: Statement, zones: Sequence[int] = (1,)) -> None:
+        """Make *statements* the graph's, each in *zones*."""
+        self.found = Evidence(
+            statements=list(statements),
+            reserved={s.id: {ZONE: list(zones)} for s in statements},
+        )
+
+    def reconcile(self, **kwargs: Any) -> ReconcileReport:
+        return asyncio.run(reconcile(self.manifest, self.conf, **kwargs))
+
+    @property
+    def version(self) -> Any:
+        return TablesStore(self.conf.root).latest()
+
+    def people(self) -> dict[str, dict[str, Any]]:
+        """Each stored person by email, without the properties that have no value."""
+        with ConnectionManager(connection_config=self.conf) as conn:
+            docs = conn.fetch_all_docs("Person")
+        return {
+            d["email"]: {
+                k: v
+                for k, v in d.items()
+                if v not in (None, []) and not k.startswith("_") and k != "email"
+            }
+            for d in docs
+        }
+
+    def edges(self, relation: str, target: str) -> list[tuple[Any, dict[str, Any]]]:
+        with ConnectionManager(connection_config=self.conf) as conn:
+            rows = conn.fetch_all_edges("Ticket", target, relation)
+        key = {"Person": "email", "Fault": "code"}[target]
+        return sorted((r[1][key], r[2]) for r in rows)
 
 
-def _key(field: str, value: str) -> str:
-    return entity_key({field: value}, [field])
+@pytest.fixture
+def store(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> _Desk:
+    return _Desk(tmp_path, monkeypatch)
 
 
-def _read(*_: Any) -> _Read:
-    """U-1 runs R-2 now; the stored U-1 runs R-1 is stated too, and no longer holds."""
-    statement = Statement(
-        id="s1",
-        vertex_type="Unit",
-        key=_key("serial", "U-1"),
-        slot="runs",
-        kind="relation",
-        value=_key("rid", "R-2"),
-        target_type="Release",
-        record="m1",
+ANN = {"email": "ann@x", "name": "Ann Lee", "since": "2020-03-01", "teams": ["b", "a"]}
+
+
+def test_rows_give_people_their_properties_and_relations(store: _Desk) -> None:
+    store.write(
+        accounts=[{"id": "a1", "person": ANN}],
+        tickets=[{"id": "T-1", "title": "Leak", "reporter": {"email": "ann@x"}}],
     )
-    stale = (_key("serial", "U-1"), _key("rid", "R-1"))
-    return _Read(
-        found=Evidence(
-            statements=[statement], reserved={"s1": {"access_zones": ["eu"]}}
-        ),
-        when=None,
-        stated={LABEL: {stale, (statement.key, str(statement.value))}},
-        stored={LABEL: {stale: {"access_zones": ["eu"]}}},
-        deletes=True,
+    assert store.people() == {}
+
+    report = store.reconcile()
+
+    assert report.written == {"Person": 1, "reported_by": 1} and report.removed == {}
+    assert store.people() == {
+        "ann@x": {
+            "name": "Ann Lee",
+            "name_normal": "ann lee",
+            "since": "2020-03-01",
+            "teams": ["a", "b"],
+            ZONE: [1],
+        }
+    }
+    assert [email for email, _ in store.edges("reported_by", "Person")] == ["ann@x"]
+
+
+def test_a_second_run_changes_nothing(store: _Desk) -> None:
+    store.write(
+        accounts=[{"id": "a1", "person": {**ANN, "since": date(2020, 3, 1)}}],
+        tickets=[{"id": "T-1", "reporter": {"email": "ann@x"}}],
     )
+    store.state(
+        related("s1", "E1"),
+        stated("s2", "teams", ["c"]),
+        stated("s3", "since", "2020-03-01"),
+    )
+    assert store.reconcile().conflicts == 0
+    before = store.version
+
+    report = store.reconcile()
+
+    assert report.written == {} and report.removed == {}
+    assert store.version == before
 
 
-def _patched(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    calls: list[dict[str, Any]] = []
-
-    async def write_derived_groups(
-        schema: Any,
-        groups: list[tuple[GraphContainer, Any]],
-        conn_conf: Any,
-        **kwargs: Any,
-    ) -> None:
-        calls.append({"groups": groups, **kwargs})
-
-    async def write_container(*args: Any, **kwargs: Any) -> Any:
-        raise AssertionError("a maintained manifest is never written as a container")
-
-    monkeypatch.setattr(reconcile_module, "_read", _read)
-    monkeypatch.setattr(reconcile_module, "write_derived_groups", write_derived_groups)
-    monkeypatch.setattr(reconcile_module, "write_container", write_container)
-    return calls
-
-
-def test_stated_edges_go_through_the_derived_write(
-    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+def test_an_edge_property_with_a_time_is_not_written_again(
+    store: _Desk, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    calls = _patched(monkeypatch)
-
-    report = asyncio.run(
-        reconcile(_maintained(derived=True), GraphTablesConfig(root=tmp_path))
+    given = reported("tickets", "ann@x", at=datetime(2026, 1, 2, 3, tzinfo=UTC))
+    monkeypatch.setattr(
+        GraphTablesConnection,
+        "supports",
+        lambda _, name: [given] if name == REPORTED else [],
     )
+    assert store.reconcile().written == {"reported_by": 1}
 
-    assert report.removed == {"runs": 1} and report.written == {"runs": 1}
-    (call,) = calls
-    assert call["removed"] == GraphContainer(
-        edges={RUNS: [({"serial": "U-1"}, {"rid": "R-1"})]}
-    )
-    assert call["groups"] == [
-        (
-            GraphContainer(edges={RUNS: [({"serial": "U-1"}, {"rid": "R-2"}, {})]}),
-            {"access_zones": ["eu"]},
-        )
-    ]
+    assert store.reconcile().written == {}
+    given = reported("tickets", "ann@x", at=datetime(2026, 1, 3, tzinfo=UTC))
+    assert store.reconcile().written == {"reported_by": 1}
+    assert store.reconcile().written == {}
 
 
-def _two_stamps(*_: Any) -> _Read:
-    """Two units run releases under two zones: two groups, besides a stale edge."""
-    read = _read()
-    other = Statement(
-        id="s2",
-        vertex_type="Unit",
-        key=_key("serial", "U-2"),
-        slot="runs",
-        kind="relation",
-        value=_key("rid", "R-3"),
-        target_type="Release",
-        record="m2",
+def test_a_value_its_row_no_longer_gives_is_cleared(store: _Desk) -> None:
+    store.write(accounts=[{"id": "a1", "person": ANN}])
+    store.reconcile()
+
+    store.write(accounts=[{"id": "a1", "person": {"email": "ann@x", "name": "Ann"}}])
+    store.reconcile()
+
+    assert store.people() == {"ann@x": {"name": "Ann", "name_normal": "ann", ZONE: [1]}}
+
+
+def test_an_element_nothing_gives_any_more_is_deleted(store: _Desk) -> None:
+    store.write(
+        accounts=[{"id": "a1", "person": ANN}],
+        tickets=[{"id": "T-1", "reporter": {"email": "ann@x"}}],
     )
-    read.found.statements.append(other)
-    read.found.reserved.update(
-        {"s1": {"access_zones": [1]}, "s2": {"access_zones": [2]}}
+    store.reconcile()
+
+    store.write(accounts=[{"id": "a1", "gone": True}])
+    report = store.reconcile()
+
+    assert report.removed == {"Person": 1} and report.written == {}
+    # The ticket still names her: her key stays, in the ticket's zones.
+    assert store.people() == {"ann@x": {ZONE: [1]}}
+
+    store.write(tickets=[{"id": "T-1", "gone": True}])
+    assert store.reconcile().removed == {"reported_by": 1}
+    assert store.people() == {}
+
+
+def test_a_derived_edge_goes_with_its_last_statement(store: _Desk) -> None:
+    store.write(tickets=[{"id": "T-1"}])
+    store.state(related("s1", "E1"), related("s2", "E1"))
+    store.reconcile()
+    store.state(related("s2", "E1"))
+    assert store.reconcile().removed == {}
+
+    store.state()
+    report = store.reconcile()
+
+    assert report.removed == {"has": 1} and store.edges("has", "Fault") == []
+
+
+def test_an_element_takes_the_zones_its_sources_have_now(store: _Desk) -> None:
+    store.write(accounts=[{"id": "a1", "person": ANN}], tickets=[{"id": "T-1"}])
+    store.state(related("s1", "E1"))
+    store.reconcile()
+
+    store.write(zones=(3,), accounts=[{"id": "a1", "person": ANN}])
+    store.state(related("s1", "E1"), zones=(2, 3))
+    report = store.reconcile()
+
+    assert report.written == {"Person": 1, "has": 1} and report.removed == {}
+    assert store.people()["ann@x"][ZONE] == [3]
+    assert store.edges("has", "Fault") == [("E1", {ZONE: [2, 3]})]
+
+
+def test_an_element_whose_sources_lose_their_zones_is_deleted(store: _Desk) -> None:
+    store.write(tickets=[{"id": "T-1"}])
+    store.state(related("s1", "E1"))
+    store.reconcile()
+
+    store.state(related("s1", "E1"), zones=())
+    report = store.reconcile()
+
+    assert report.removed == {"has": 1} and report.unwritten == {"has": 1}
+    assert store.edges("has", "Fault") == []
+
+
+def test_a_statement_about_what_a_writer_owns_changes_nothing(store: _Desk) -> None:
+    store.write(tickets=[{"id": "T-1", "title": "Leak"}, {"id": "T-2"}])
+    before = store.version
+    store.state(
+        stated("s1", "title", "Burst", key=ticket("T-1"), vertex_type="Ticket"),
+        stated(
+            "s2",
+            "duplicates",
+            ticket("T-2"),
+            key=ticket("T-1"),
+            vertex_type="Ticket",
+            kind="relation",
+            target_type="Ticket",
+        ),
     )
-    read.stated[LABEL].add((other.key, str(other.value)))
-    return read
+
+    report = store.reconcile()
+
+    assert report.evidence == {"Ticket.title": 1, "Ticket.duplicates": 1}
+    assert store.version == before
+
+
+def test_check_reports_what_a_run_would_change(store: _Desk) -> None:
+    store.write(accounts=[{"id": "a1", "person": ANN}])
+    before = store.version
+
+    checked = store.reconcile(check=True)
+
+    assert store.version == before and store.people() == {}
+    assert checked == store.reconcile()
+    assert checked.written == {"Person": 1}
+    after = store.reconcile(check=True)
+    assert after.written == {} and after.removed == {}
+
+
+def test_reconcile_reads_the_open_run(store: _Desk) -> None:
+    schema = store.manifest.require_schema()
+    before = store.version
+
+    async def ingest_and_reconcile() -> ReconcileReport:
+        await reconcile(store.manifest, store.conf)
+        return await reconcile(store.manifest, store.conf)
+
+    store.write(accounts=[{"id": "a1", "person": ANN}])
+    with write_run(store.conf, schema, maintained=True):
+        second = asyncio.run(ingest_and_reconcile())
+
+    assert second.written == {} and store.version != before
+    assert store.people()["ann@x"]["name"] == "Ann Lee"
+
+
+def test_prefer_orders_the_resources(store: _Desk) -> None:
+    store.write(
+        accounts=[{"id": "a1", "person": ANN}],
+        badges=[{"id": "b1", "person": {"email": "ann@x", "name": "A. Lee"}}],
+    )
+    assert store.reconcile().contested == {"Person.name": 1}
+    assert "name" not in store.people()["ann@x"]
+
+    store.reconcile(prefer={"Person": ["badges", "accounts"]})
+
+    assert store.people()["ann@x"]["name"] == "A. Lee"
+
+
+@pytest.mark.parametrize("prefer", [{"Persn": ["accounts"]}, {"Person": ["account"]}])
+def test_prefer_refuses_a_name_the_manifest_lacks(
+    store: _Desk, prefer: dict[str, list[str]]
+) -> None:
+    with pytest.raises(ValueError, match="prefer names no type or resource"):
+        store.reconcile(prefer=prefer)
+
+
+def test_the_callers_labels_decide_who_sees_an_element(store: _Desk) -> None:
+    class Highest:
+        """Zone n opens every zone below it: one zone stands for them all."""
+
+        def label(self, derivations: Any) -> Any:
+            return {ZONE: [min(max(s[ZONE]) for inputs in derivations for s in inputs)]}
+
+        def admits(self, label: Any, support: Any) -> bool:
+            return min(label[ZONE]) >= min(support[ZONE])
+
+    store.write(zones=(2,), accounts=[{"id": "a1", "person": ANN}])
+    store.state(
+        stated("t", "rdf:type", "Person"), stated("s", "teams", ["c"]), zones=(5,)
+    )
+
+    report = store.reconcile(labels=Highest())
+
+    assert report.withheld == {"Person.teams": 1}
+    ann = store.people()["ann@x"]
+    assert (ann[ZONE], ann["teams"]) == ([2], ["a", "b"])
 
 
 def test_a_failure_mid_reconcile_leaves_the_store_as_it_was(
-    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+    store: _Desk, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    manifest = _maintained(derived=True)
-    conf = GraphTablesConfig(root=tmp_path)
-    define_schema(manifest.require_schema(), conf, False)
-    before = TablesStore(tmp_path).latest()
-    monkeypatch.setattr(reconcile_module, "_read", _two_stamps)
+    store.write(tickets=[{"id": "T-1"}])
+    store.state(related("s1", "E1"), related("s2", "E2"))
+    store.found.reserved["s2"] = {ZONE: [2]}
+    before = store.version
     calls: list[int] = []
     write = GraphTablesConnection.write_derived
 
     def failing(self: Any, container: Any, removed: Any) -> None:
         calls.append(1)
-        if len(calls) == 3:
+        if len(calls) == 2:
             raise RuntimeError("stopped mid-reconcile")
         write(self, container, removed)
 
     monkeypatch.setattr(GraphTablesConnection, "write_derived", failing)
 
     with pytest.raises(RuntimeError, match="stopped mid-reconcile"):
-        asyncio.run(reconcile(manifest, conf))
+        store.reconcile()
 
-    assert len(calls) == 3
-    assert TablesStore(tmp_path).latest() == before
+    assert len(calls) == 2 and store.version == before
 
 
-@pytest.mark.parametrize("derived", [False, None], ids=["another edge", "no edge"])
-def test_a_stated_edge_not_marked_derived_is_refused(
-    derived: bool | None, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("option", [{"check": True}, {"prefer": {"Person": []}}])
+def test_a_plain_manifest_refuses_the_options_of_derived_types(
+    tmp_path: Any, option: dict[str, Any]
 ) -> None:
-    monkeypatch.setattr(reconcile_module, "_read", _read)
+    config = copy.deepcopy(CONFIG)
+    config["maintained"] = False
+    core = config["schema"]["core_schema"]
+    for owner in (*core["vertex_config"]["vertices"], *core["edge_config"]["edges"]):
+        owner.pop("derived", None)
+    for resource in config["ingestion_model"]["resources"]:
+        del resource["aggregate"]
+    manifest = GraphManifest.from_config(config)
+    manifest.finish_init()
 
-    with pytest.raises(DerivedWriteError, match="runs"):
-        asyncio.run(
-            reconcile(_maintained(derived=derived), GraphTablesConfig(root=tmp_path))
-        )
-
-
-def _stating(
-    monkeypatch: pytest.MonkeyPatch, **given: tuple[str, dict[str, Any]]
-) -> None:
-    """The graph's statements: each id's release run by U-1, and its reserved properties."""
-    found = Evidence(
-        statements=[
-            Statement(
-                id=sid,
-                vertex_type="Unit",
-                key=_key("serial", "U-1"),
-                slot="runs",
-                kind="relation",
-                value=_key("rid", rid),
-                target_type="Release",
-                record=f"m-{sid}",
-            )
-            for sid, (rid, _) in given.items()
-        ],
-        reserved={sid: reserved for sid, (_, reserved) in given.items()},
-    )
-    monkeypatch.setattr(reconcile_module, "read_statements", lambda *_, **__: found)
-
-
-def _stored(conf: GraphTablesConfig) -> dict[str, list[int]]:
-    """The zones of each release U-1 runs, as stored."""
-    with ConnectionManager(connection_config=conf) as conn:
-        rows = conn.fetch_all_edges("Unit", "Release", "runs")
-    return {row[1]["rid"]: sorted(row[2][ZONE]) for row in rows}
-
-
-def _zone(*zones: int) -> dict[str, Any]:
-    return {ZONE: list(zones)}
-
-
-def test_a_derived_edge_goes_with_its_last_statement(
-    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    manifest, conf = _maintained(derived=True), GraphTablesConfig(root=tmp_path)
-    define_schema(manifest.require_schema(), conf, False)
-    _stating(monkeypatch, s1=("R-1", _zone(1)), s2=("R-1", _zone(1)))
-    asyncio.run(reconcile(manifest, conf))
-    _stating(monkeypatch, s2=("R-1", _zone(1)))
-    assert asyncio.run(reconcile(manifest, conf)).removed == {}
-    assert _stored(conf) == {"R-1": [1]}
-
-    _stating(monkeypatch)
-    report = asyncio.run(reconcile(manifest, conf))
-
-    assert report.removed == {"runs": 1} and _stored(conf) == {}
-
-
-def test_a_derived_edge_takes_the_zones_its_statements_have_now(
-    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    manifest, conf = _maintained(derived=True), GraphTablesConfig(root=tmp_path)
-    define_schema(manifest.require_schema(), conf, False)
-    _stating(monkeypatch, s1=("R-1", _zone(1)), s2=("R-1", _zone(2)))
-    asyncio.run(reconcile(manifest, conf))
-    assert _stored(conf) == {"R-1": [1, 2]}
-    before = TablesStore(tmp_path).latest()
-    assert asyncio.run(reconcile(manifest, conf)).written == {}
-    assert TablesStore(tmp_path).latest() == before
-
-    _stating(monkeypatch, s2=("R-1", _zone(3)))
-    report = asyncio.run(reconcile(manifest, conf))
-
-    assert report.written == {"runs": 1} and report.removed == {}
-    assert _stored(conf) == {"R-1": [3]}
-
-
-def test_a_derived_edge_whose_statements_have_no_zones_is_deleted(
-    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    manifest, conf = _maintained(derived=True), GraphTablesConfig(root=tmp_path)
-    define_schema(manifest.require_schema(), conf, False)
-    _stating(monkeypatch, s1=("R-1", _zone(1)))
-    asyncio.run(reconcile(manifest, conf))
-
-    _stating(monkeypatch, s1=("R-1", {}))
-    report = asyncio.run(reconcile(manifest, conf))
-
-    assert report.removed == {"runs": 1} and report.unwritten == {"runs": 1}
-    assert _stored(conf) == {}
+    with pytest.raises(ValueError, match="only a maintained manifest has"):
+        asyncio.run(reconcile(manifest, GraphTablesConfig(root=tmp_path), **option))

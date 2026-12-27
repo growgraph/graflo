@@ -490,8 +490,10 @@ def test_a_written_value_is_visible_where_its_statements_are(
     ]
 
 
-def test_a_guard_hides_a_relation_with_its_target_and_a_run_alone(tmp_path) -> None:
-    """Without its target a relation is left out; without its run it is still read."""
+def test_a_guard_hides_a_relation_with_its_target_its_run_and_agent_alone(
+    tmp_path,
+) -> None:
+    """Without its target a relation is left out; without its run or agent it is read."""
     conf = GraphTablesConfig(root=tmp_path)
     manifest = GraphManifest(graph_schema=_schema())
     manifest.finish_init()
@@ -501,7 +503,7 @@ def test_a_guard_hides_a_relation_with_its_target_and_a_run_alone(tmp_path) -> N
         plan_lift(
             manifest,
             LiftSpec(
-                access_for=dict.fromkeys(names, "replace"),
+                access_for=dict.fromkeys((*names, "Agent"), "replace"),
                 access_edges=dict.fromkeys(
                     ("subject", "object", "wasDerivedFrom"), "replace"
                 ),
@@ -511,11 +513,14 @@ def test_a_guard_hides_a_relation_with_its_target_and_a_run_alone(tmp_path) -> N
     ).require_schema()
     hidden = GraphContainer(vertices={"Release": [{"rid": "R-3.1"}]})
     run = GraphContainer(vertices={"Activity": [{"activity_id": "c1"}]})
+    agent = GraphContainer(vertices={"Agent": [{"agent_id": "ann"}]})
     shown = GraphContainer(
         vertices={"Unit": [{"serial": "U-1"}], "SourceRecord": RECORDS}
     )
-    stated = statement_container(schema, _cast("c1", STATEMENTS[:1]))
-    for zone, graph in ((9, hidden), (8, run), (1, shown), (1, stated)):
+    stated = statement_container(
+        schema, [_confirmed(s, "ann") for s in _cast("c1", STATEMENTS[:1])]
+    )
+    for zone, graph in ((9, hidden), (8, run), (7, agent), (1, shown), (1, stated)):
         asyncio.run(
             write_container(
                 GraphManifest(graph_schema=schema),
@@ -525,7 +530,7 @@ def test_a_guard_hides_a_relation_with_its_target_and_a_run_alone(tmp_path) -> N
             )
         )
 
-    def seen(*zones: int) -> list[tuple[str, str | None]]:
+    def seen(*zones: int) -> list[tuple[str, str | None, str | None]]:
         guard = FilterExpression(
             kind="leaf",
             property="access_zones",
@@ -538,10 +543,11 @@ def test_a_guard_hides_a_relation_with_its_target_and_a_run_alone(tmp_path) -> N
                 conn, schema, about=("Unit", {"serial": "U-1"}), guard=guard
             )
         assert whole.statements == about.statements
-        return [(s.id, s.activity) for s in whole.statements]
+        return [(s.id, s.activity, s.agent) for s in whole.statements]
 
-    assert seen(1, 8, 9) == [(STATEMENTS[0].id, "c1")]
-    assert seen(1, 9) == [(STATEMENTS[0].id, None)]
+    assert seen(1, 7, 8, 9) == [(STATEMENTS[0].id, "c1", _agent("ann"))]
+    assert seen(1, 8, 9) == [(STATEMENTS[0].id, "c1", None)]
+    assert seen(1, 9) == [(STATEMENTS[0].id, None, None)]
     assert seen(1, 8) == []
 
 
@@ -695,6 +701,125 @@ def test_a_plain_re_cast_moves_a_statement_to_the_new_run(tmp_path) -> None:
     assert {(s.activity, s.record_hash) for s in about.statements} == {
         ("c2", "c2-hash")
     }
+
+
+def _agent(agent: str) -> str:
+    return entity_key({"agent_id": agent}, ["agent_id"])
+
+
+def _confirmed(statement: Statement, agent: str) -> Statement:
+    """*statement* as the person *agent* confirmed it."""
+    return statement.model_copy(
+        update={"agent": _agent(agent), "basis": Basis.CONFIRMED}
+    )
+
+
+def test_a_confirmed_statement_names_who_confirmed_it(tmp_path) -> None:
+    conf = GraphTablesConfig(root=tmp_path)
+    schema = _schema()
+    _write(conf, schema, [])
+    confirmed = _confirmed(STATEMENTS[2], "ann")
+    assert confirmed.id == STATEMENTS[2].id, "the agent does not move the id"
+    graph = statement_container(schema, [confirmed])
+    assert set(graph.vertices) == {"Assertion"}
+    assert graph.edges["Assertion", "Agent", "wasAttributedTo"] == [
+        ({"assertion_id": confirmed.id}, {"agent_id": "ann"}, {})
+    ]
+    graph.vertices["Agent"] = [{"agent_id": "ann"}, {"agent_id": "bob"}]
+    asyncio.run(write_container(GraphManifest(graph_schema=schema), graph, conf))
+
+    def read() -> dict[str, tuple[str, Basis]]:
+        with ConnectionManager(connection_config=conf) as conn:
+            whole = read_statements(conn, schema)
+            about = read_statements(conn, schema, about=("Unit", {"serial": "U-1"}))
+        named = {s.id: (s.agent, s.basis) for s in whole.statements if s.agent}
+        assert named == {s.id: (s.agent, s.basis) for s in about.statements if s.agent}
+        return named
+
+    assert read() == {confirmed.id: (_agent("ann"), Basis.CONFIRMED)}
+
+    # Confirmed again by someone else: one agent, the last.
+    again = statement_container(schema, [_confirmed(STATEMENTS[2], "bob")])
+    asyncio.run(write_container(GraphManifest(graph_schema=schema), again, conf))
+    assert read() == {confirmed.id: (_agent("bob"), Basis.CONFIRMED)}
+
+
+def test_an_agent_is_named_by_the_key_its_type_declares() -> None:
+    config = GraphManifest(graph_schema=_schema()).to_dict()
+    for vertex in config["schema"]["core_schema"]["vertex_config"]["vertices"]:
+        if vertex["name"] == "Agent":
+            vertex["identity"] = ["desk", "login"]
+            vertex["properties"] += ["desk", "login"]
+    manifest = GraphManifest.from_config(config)
+    manifest.finish_init()
+    who = {"desk": "north", "login": "ann"}
+    named = STATEMENTS[0].model_copy(update={"agent": entity_key(who, who)})
+    built = statement_container(manifest.require_schema(), [named])
+    ((_, target, _),) = built.edges["Assertion", "Agent", "wasAttributedTo"]
+    assert target == who
+
+
+def test_an_agent_the_schema_has_no_edge_for_is_refused() -> None:
+    """A schema lifted before statements were attributed."""
+    config = GraphManifest(graph_schema=_schema()).to_dict()
+    edges = config["schema"]["core_schema"]["edge_config"]["edges"]
+    edges[:] = [
+        e
+        for e in edges
+        if (e["source"], e["relation"]) != ("Assertion", "wasAttributedTo")
+    ]
+    manifest = GraphManifest.from_config(config)
+    manifest.finish_init()
+    schema = manifest.require_schema()
+    assert statement_container(schema, STATEMENTS[:1]).vertices
+    with pytest.raises(ValueError, match="no Assertion -wasAttributedTo-> Agent"):
+        statement_container(schema, [_confirmed(STATEMENTS[0], "ann")])
+
+
+def test_a_re_cast_that_no_longer_confirms_drops_the_agent(tmp_path) -> None:
+    landing = _Landing(GraphTablesConfig(root=tmp_path))
+    landing.land("c1", [_confirmed(STATEMENTS[0], "ann")], "m1")
+    (first,) = landing.statements().values()
+    assert (first.agent, first.basis) == (_agent("ann"), Basis.CONFIRMED)
+
+    landing.land("c2", STATEMENTS[:1], "m1")
+    (second,) = landing.statements().values()
+    assert (second.id, second.agent, second.basis) == (
+        first.id,
+        None,
+        Basis.EXTRACTED,
+    )
+
+
+def test_a_derived_agent_is_named_by_key_while_a_statement_names_it(tmp_path) -> None:
+    """Reconcile alone writes a derived agent; until it does, the edge keeps its key."""
+    plain = GraphManifest(graph_schema=_schema())
+    plain.finish_init()
+    spec = LiftSpec.model_validate(
+        {
+            "container_writers": {"landing": {"defines": ["SourceRecord"]}},
+            "derived": {"vertices": ["Agent"]},
+        }
+    )
+    landing = _Landing(GraphTablesConfig(root=tmp_path))
+    landing.manifest = apply_evolution(
+        plain, plan_lift(plain, spec, aspects=["aggregate"])
+    )
+    landing.manifest.finish_init()
+    schema = landing.manifest.require_schema()
+
+    def land(statement: Statement) -> list[str]:
+        graph = statement_container(schema, [statement])
+        graph.vertices["SourceRecord"] = [RECORDS[0]]
+        landing.write(graph)
+        asyncio.run(reconcile(landing.manifest, landing.conf))
+        return [d["agent_id"] for d in landing.docs("Agent")]
+
+    assert land(_confirmed(STATEMENTS[0], "ann")) == ["ann"]
+    (read,) = landing.statements().values()
+    assert read.agent == _agent("ann")
+
+    assert land(STATEMENTS[0]) == []
 
 
 def test_an_exclusive_value_the_stored_graph_refuses_is_reported(tmp_path) -> None:

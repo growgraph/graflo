@@ -143,8 +143,14 @@ def _world(tmp_path) -> tuple[GraphTablesConfig, Schema]:
         target_type="Release",
         record="m1",
         activity="cast-1",
+        agent=entity_key({"agent_id": "ann"}, ["agent_id"]),
     )
-    cast = GraphContainer(vertices={"Activity": [{"activity_id": "cast-1"}]})
+    cast = GraphContainer(
+        vertices={
+            "Activity": [{"activity_id": "cast-1"}],
+            "Agent": [{"agent_id": "ann"}],
+        }
+    )
     _write(conf, schema, cast, 1)
     _write(conf, schema, statement_container(schema, [runs]), 1)
     assert asyncio.run(reconcile(GraphManifest(graph_schema=schema), conf)).written == {
@@ -175,6 +181,7 @@ def test_a_moved_record_takes_what_it_carried_to_its_new_zone(tmp_path) -> None:
         "Assertion-Unit-subject": 1,
         "Assertion-Release-object": 1,
         "Assertion-Activity-wasGeneratedBy": 1,
+        "Assertion-Agent-wasAttributedTo": 1,
     }
     assert _zones(conf, "Unit") == {"U-1": [2]}
     assert _zones(conf, "Release") == {"R-1": [9]}, "the catalog's release stays"

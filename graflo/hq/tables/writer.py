@@ -580,6 +580,31 @@ class VersionWriter:
                     found[address[0], address[1]] = part
             return found
 
+    def writer_parts(self, root: str, writer: str) -> dict[str, Part]:
+        """Every part of *root* that *writer* holds, by root key: the parent's, with the run's over them."""
+        with self._lock:
+            self._check_open()
+            found: dict[str, Part] = {}
+            if self.plan.parent is not None:
+                table = self.store.snapshot(self.plan.parent).aggregates.get(root)
+                con = self.store.connect()
+                try:
+                    found = {
+                        part.key: part
+                        for part in read_parts(con, self.store, table)
+                        if part.writer == writer
+                    }
+                finally:
+                    con.close()
+            for address, part in self.aggregates.overlay(root).items():
+                if address[1] != writer:
+                    continue
+                if part is None:
+                    found.pop(address[0], None)
+                else:
+                    found[address[0]] = part
+            return found
+
     def _edge(self, edge_id: EdgeId) -> Any:
         edge = self.schema.core_schema.edge_config.declared(edge_id)
         if edge is None:

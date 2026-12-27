@@ -21,7 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `value` is its target's key. The aggregate lift makes it a member of `SourceRecord`.
 - `Assertion -wasGeneratedBy-> Activity` names the cast that read a statement; `Activity` gains
   `model` and `slice_digest`, and `Statement` gains `record_hash` and `activity`.
-- `aspect_members` reports `Activity` and the `wasGeneratedBy` edges.
+- `Assertion -wasAttributedTo-> Agent` names who confirmed a statement; `Statement` gains `agent`,
+  the agent's key.
+- `aspect_members` reports `Activity`, the `wasGeneratedBy` edges and the assertion's
+  `wasAttributedTo`.
 - `vocabulary.TYPE` (`rdf:type`): the predicate of a statement that its subject exists.
 - Ontology 2.3.0: `gf:ContainerWriter`, `gf:hasContainerWriter` and `gf:aggregatePayload`; a
   container writer round-trips through RDF.
@@ -35,6 +38,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `IngestionModel.writers()`: every resource and container writer with an aggregate block, by name.
 - A maintained writer's edge may end at a `derived` type: it names the vertex by its key, and
   reconcile alone writes the vertex. Such an edge was refused at load.
+- On a maintained manifest `reconcile` writes the entities and properties of `derived` types, besides
+  their edges, from the graph's statements and its records' supports, and deletes those nothing gives
+  any more. `labels` computes their reserved properties (`graflo.link.labels.Labels`), `prefer` orders
+  resources that disagree, and `check` reports what would change without writing.
+- `ReconcileReport` gains `rows`, `contested`, `withheld`, `evidence` and `unused`.
+- `GraphTablesConnection.derived_hashes(type)` reads the derived vertices reconcile wrote.
 - Alternative writers: writers that mark a root type `alternative: true` in their aggregate block may
   write the same properties, members and edges of it, each for its own roots. A write of a root
   another one holds raises `AlternativeWriterError`. The aggregate lift takes the marks from its spec.
@@ -51,13 +60,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `contract_differences` and `VersionSchema.differences` return `TableDifference`
   objects; `TargetWatermark.snapshot` and `VersionDiff.a` may be `None`.
 - **Breaking:** `Assertion` has a hash identity stored in `assertion_id`, and `Statement.id` is that
-  hash, so every assertion id changes. The provenance aspect is version 2. Remove `Assertion` from
+  hash, so every assertion id changes. The provenance aspect is version 3. Remove `Assertion` from
   a manifest lifted before and lift it again, then write its statements again.
 - **Breaking:** `read_statements` leaves out a relation whose target cannot be read, instead of
   returning it as a property without a value.
 - **Breaking:** a lift refuses a type whose hash identity is stored in another field than the
   aspect's.
-- **Breaking:** `stored_edges` returns `(source, target, reserved)` for each edge.
+- **Breaking:** `stored_edges` returns `(source, target, properties)` for each edge.
+- **Breaking:** on a maintained manifest `reconcile` counts a statement about a type or edge that is
+  not `derived` instead of trying to write it, which was refused.
+- A list property of a `derived` type may declare `merge: union` on a maintained manifest. A `derived`
+  edge that declares `identities` is refused.
+- An element given by a source without reserved properties and one with them takes those of the
+  second, on a maintained manifest; it was left unwritten.
 - **Breaking:** `EdgeOrigin.writers` (a list) replaces `EdgeOrigin.writer`; `VertexOrigin` gains
   `alternatives`.
 - An aggregate block that lists one root type twice is refused.
@@ -97,6 +112,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to end without an error and without a version.
 - A maintained root with two writers takes `access_zones` of integers, as the access aspect declares
   them; the second write failed.
+- Clearing a property clears the ones computed from it; a cleared `label` used to keep its normal form.
+- `resolve` tells apart the targets of one relation that share a key but not a type.
+- Writing a derived vertex with a computed property again, unchanged, no longer changes its part.
 - On a maintained manifest `reconcile` deletes a `derived` edge once no statement gives it, and
   writes it again when its statements' reserved properties change.
 

@@ -483,6 +483,33 @@ class GraphTablesConnection(Connection):
         finally:
             con.close()
 
+    def derived_hashes(self, name: str) -> dict[str, str]:
+        """The hash of each vertex of the derived type *name* that reconcile wrote, by key.
+
+        From the open run, else the latest version. A vertex only edges name is
+        not among them.
+        """
+        from graflo.hq.tables.aggregates import read_parts
+        from graflo.hq.tables.parts import DERIVED_WRITER
+
+        writer = _runs().current(self._key)
+        if writer is not None:
+            held = writer.writer_parts(name, DERIVED_WRITER)
+            return {key: part.hash for key, part in held.items()}
+        latest = self.store.latest() if self._exists() else None
+        if latest is None:
+            return {}
+        con = self.store.connect()
+        try:
+            table = self.store.snapshot(latest).aggregates.get(name)
+            return {
+                part.key: part.hash
+                for part in read_parts(con, self.store, table)
+                if part.writer == DERIVED_WRITER
+            }
+        finally:
+            con.close()
+
     # -- bulk load: staged in a run, committed by bulk_finish -----------------
 
     def bulk_begin(
