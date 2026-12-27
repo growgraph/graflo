@@ -13,7 +13,7 @@ import pytest
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.tables.aggregates import Support, support_doc
-from graflo.link.facts import Facts, derive_facts
+from graflo.link.facts import Facts, derive_facts, weigh
 from graflo.link.labels import Stamp, UnionLabels
 from graflo.link.statements import Basis, Statement, entity_key
 from graflo.util.typed_values import typed_key
@@ -488,3 +488,65 @@ def test_a_schema_without_reserved_properties_admits_everything() -> None:
     )
 
     assert ann(facts) == ({"name": "Ann"}, {})
+
+
+class TestWeigh:
+    """What a reader of some statements and rows sees hold, by the rules of the facts."""
+
+    ACCOUNT = typed_key(["a-1"])
+
+    def test_a_fact_names_the_rows_and_statements_behind_it(self) -> None:
+        accounts = row("accounts", at=self.ACCOUNT, name="Ann", teams=["b", "a"])
+        said = [EXISTS, stated("n", "name", "Annie"), stated("m", "teams", ["a", "c"])]
+
+        rows: dict[Any, list[Support]] = {"Person": [accounts]}
+        found = weigh(desk().require_schema(), said, rows)
+
+        facts = derive(said, rows=rows)
+        assert ann(facts)[0] == {"name": "Ann", "teams": ["a", "b", "c"]}
+        held = {(f.slot, f.value): f.supports for f in found.resolution.current}
+        by_id = {r.statement.id: r for r in found.rows}
+        assert set(held) == {
+            ("rdf:type", "Person"),
+            ("name", "Ann"),
+            *(("teams", team) for team in "abc"),
+        }
+        # Of a list each member is a value; the statement of the list is named whole.
+        assert held["teams", "c"] == ["m"]
+        (name,) = held["name", "Ann"]
+        assert (by_id[name].resource, by_id[name].root) == ("accounts", "Account")
+        assert by_id[name].root_key == {"id": "a-1"}
+        assert by_id[name].statement.basis == Basis.RECORDED
+        assert {r.statement.slot for r in found.rows} == {"rdf:type", "name", "teams"}
+
+    def test_the_preferred_resource_is_believed(self) -> None:
+        rows: dict[Any, list[Support]] = {
+            "Person": [
+                row("accounts", at=self.ACCOUNT, name="Ann"),
+                row("badges", at=self.ACCOUNT, name="A. Lee"),
+            ]
+        }
+        schema = desk().require_schema()
+
+        assert not [
+            f for f in weigh(schema, [], rows).resolution.current if f.slot == "name"
+        ]
+        found = weigh(schema, [], rows, prefer={"Person": ["badges"]})
+
+        (name,) = [f for f in found.resolution.current if f.slot == "name"]
+        assert name.value == "A. Lee"
+        # The other row is there to see, behind nothing.
+        assert {
+            r.statement.value for r in found.rows if r.statement.slot == "name"
+        } == {
+            "Ann",
+            "A. Lee",
+        }
+
+    def test_a_statement_about_what_a_writer_owns_is_resolved_too(self) -> None:
+        title = stated("w", "title", "Down", key=ticket("T-1"), vertex_type="Ticket")
+        found = weigh(desk().require_schema(), [title], {})
+        assert [(f.slot, f.value) for f in found.resolution.current] == [
+            ("title", "Down")
+        ]
+        assert found.rows == []

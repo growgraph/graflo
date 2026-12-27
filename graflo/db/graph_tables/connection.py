@@ -45,7 +45,7 @@ from graflo.db.conn import (
 from graflo.db.traversal import bfs_neighbors, edge_query_name
 from graflo.filter.onto import FilterExpression, conjoin
 from graflo.onto import AggregationType, DBType
-from graflo.util.typed_values import IdentityKeyError, typed_key
+from graflo.util.typed_values import IdentityKeyError, edge_ends, typed_key
 
 if TYPE_CHECKING:
     from graflo.architecture.contract.ingestion.aggregate import ResourceAggregate
@@ -110,6 +110,13 @@ def _aggregate(
     if function == AggregationType.MIN:
         return min(values)
     return sum(values) / len(values)
+
+
+def _concerns(name: str | EdgeId, key: str, vertex_type: str, at: str) -> bool:
+    """Whether the element *key* of *name* is the vertex keyed *at*, or an edge of it."""
+    if isinstance(name, str):
+        return (name, key) == (vertex_type, at)
+    return (vertex_type, at) in zip(name[:2], edge_ends(key), strict=True)
 
 
 class GraphTablesConnection(Connection):
@@ -464,22 +471,34 @@ class GraphTablesConnection(Connection):
 
         apply_derived(self._run(), container, removed)
 
-    def supports(self, name: str | EdgeId) -> list[Support]:
-        """The supports of the derived vertex type or edge *name*: the open run's, else the latest version's."""
+    def supports(
+        self, name: str | EdgeId, *, about: tuple[str, str] | None = None
+    ) -> list[Support]:
+        """The supports of the derived vertex type or edge *name*: the open run's, else the latest version's.
+
+        *about*, a vertex type and the :func:`typed_key` of one of its vertices,
+        keeps those of that vertex, or of the edges it is an end of.
+        """
         from graflo.architecture.tables.layout import edge_table_name
         from graflo.hq.tables.aggregates import read_supports
 
         table = name if isinstance(name, str) else edge_table_name(name)
         writer = _runs().current(self._key)
         if writer is not None:
-            return writer.read_supports(table)
+            held = writer.read_supports(table)
+            return [s for s in held if about is None or _concerns(name, s.key, *about)]
         latest = self.store.latest() if self._exists() else None
         if latest is None:
             return []
         con = self.store.connect()
         try:
-            held = self.store.snapshot(latest).supports.get(table)
-            return list(read_supports(con, self.store, held))
+            stored = self.store.snapshot(latest).supports.get(table)
+            key = None if about is None else about[1]
+            return [
+                s
+                for s in read_supports(con, self.store, stored, containing=key)
+                if about is None or _concerns(name, s.key, *about)
+            ]
         finally:
             con.close()
 

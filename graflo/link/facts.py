@@ -21,6 +21,9 @@ that some reader of the element may not see at its source is left out.
 Where rows of several resources disagree on a single-valued slot, *prefer*
 orders the resources; the rows of the first one that states the slot count.
 Without an order the slot is a conflict and holds nothing.
+
+:func:`weigh` resolves the same statements and rows the same way without writing
+a fact: what a reader of some of them would see hold, and what gives it.
 """
 
 from __future__ import annotations
@@ -31,6 +34,9 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
+from pydantic import Field
+
+from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.evolution.aspects.access.plan import ACCESS_ZONES
 from graflo.architecture.evolution.aspects.provenance.vocabulary import TYPE
 from graflo.architecture.graph_types.identifiers import EdgeId
@@ -42,8 +48,10 @@ from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.vertex import Property, PropertyType
 from graflo.architecture.tables.aggregates import Support
+from graflo.db.graph_tables.connection import GraphTablesConnection
+from graflo.hq.bulk.stage import key_values
 from graflo.hq.container_write import edge_label
-from graflo.link.labels import Labels, Stamp
+from graflo.link.labels import Labels, Stamp, UnionLabels
 from graflo.link.statements import (
     Basis,
     Resolution,
@@ -53,7 +61,7 @@ from graflo.link.statements import (
     resolve,
     slot_rules,
 )
-from graflo.util.typed_values import encode
+from graflo.util.typed_values import encode, typed_key
 
 Pair = tuple[str, str]
 """``(source key, target key)``, each as :func:`entity_key` gives it."""
@@ -141,22 +149,24 @@ class _Owner:
 
 
 class _Inputs:
-    """The statements that fill one kind of slot, with each one's stamp and resource."""
+    """The statements that fill one kind of slot, with each one's stamp and row."""
 
-    __slots__ = ("resources", "stamps", "statements")
+    __slots__ = ("members", "rows", "stamps", "statements")
 
     def __init__(self) -> None:
+        self.members: dict[str, str] = {}
+        """Per member of a list one statement gives, by id, that statement's id."""
         self.statements: list[Statement] = []
         self.stamps: dict[str, Mapping[str, Any]] = {}
-        self.resources: dict[str, str] = {}
+        self.rows: dict[str, Support] = {}
 
     def add(
-        self, statement: Statement, stamp: Mapping[str, Any], resource: str | None
+        self, statement: Statement, stamp: Mapping[str, Any], row: Support | None
     ) -> None:
         self.statements.append(statement)
         self.stamps[statement.id] = stamp
-        if resource is not None:
-            self.resources[statement.id] = resource
+        if row is not None:
+            self.rows[statement.id] = row
 
 
 class _Deriver:
@@ -205,8 +215,8 @@ class _Deriver:
 
     # -- inputs ----------------------------------------------------------------
 
-    def state(self, statement: Statement, stamp: Mapping[str, Any]) -> None:
-        """Take one statement of the graph."""
+    def state(self, statement: Statement, stamp: Mapping[str, Any]) -> bool:
+        """Take one statement of the graph; whether a derived slot takes it."""
         slot = f"{statement.vertex_type}.{statement.slot}"
         if statement.kind == "relation":
             edge = self._by_slot.get(
@@ -218,14 +228,16 @@ class _Deriver:
                 self.facts.evidence[slot] += 1
             else:
                 self._relations.add(statement, stamp, None)
-            return
+                return True
+            return False
         owner = self._vertices.get(statement.vertex_type)
         if owner is None:
             self.facts.evidence[slot] += 1
         elif statement.slot == TYPE:
             self._types.add(statement, stamp, None)
+            return True
         elif statement.slot in owner.identity:
-            return
+            return False
         elif statement.slot not in owner.slots:
             self.facts.unused[slot] += 1
         else:
@@ -234,10 +246,12 @@ class _Deriver:
                 self._forms.store_vertex(statement.vertex_type, doc)
             except PropertyValueError:
                 self.facts.unused[slot] += 1
-                return
+                return False
             self._fill(
                 self._properties, owner, statement, doc[statement.slot], stamp, None
             )
+            return True
+        return False
 
     def row(self, name: str | EdgeId, support: Support) -> None:
         """Take one row's element of the derived type or edge *name*."""
@@ -253,12 +267,10 @@ class _Deriver:
             }
             if given or not owner.slots:
                 defines = _recorded(f"{at} {TYPE}", name, key, TYPE, name)
-                self._types.add(defines, stamp, support.writer)
+                self._types.add(defines, stamp, support)
             for slot, value in given.items():
                 stated = _recorded(f"{at} {slot}", name, key, slot, value)
-                self._fill(
-                    self._properties, owner, stated, value, stamp, support.writer
-                )
+                self._fill(self._properties, owner, stated, value, stamp, support)
             return
         owner = self._edges[name]
         edge = self._by_slot[name[0], str(name[2] or ""), name[1]]
@@ -269,15 +281,13 @@ class _Deriver:
         relation = relation.model_copy(
             update={"kind": "relation", "target_type": name[1]}
         )
-        self._relations.add(relation, stamp, support.writer)
+        self._relations.add(relation, stamp, support)
         for slot in owner.slots:
             if (value := (properties or {}).get(slot)) is not None:
                 stated = _recorded(
                     f"{at} {slot}", owner.name, json.dumps(ends), slot, value
                 )
-                self._fill(
-                    self._edge_properties, owner, stated, value, stamp, support.writer
-                )
+                self._fill(self._edge_properties, owner, stated, value, stamp, support)
 
     def _key(self, vertex_type: str, doc: Mapping[str, Any]) -> str:
         return entity_key(doc, self._vc.identity_properties(vertex_type))
@@ -289,15 +299,26 @@ class _Deriver:
         statement: Statement,
         value: Any,
         stamp: Mapping[str, Any],
-        resource: str | None,
+        row: Support | None,
     ) -> None:
         """Add *statement* with its stored *value*: one per member where the slot holds many."""
         if not owner.many(statement.slot):
-            inputs.add(statement.model_copy(update={"value": value}), stamp, resource)
+            inputs.add(statement.model_copy(update={"value": value}), stamp, row)
             return
         for i, member in enumerate(value):
             one = {"id": f"{statement.id} {i}", "value": member}
-            inputs.add(statement.model_copy(update=one), stamp, resource)
+            inputs.add(statement.model_copy(update=one), stamp, row)
+            if row is None:
+                inputs.members[one["id"]] = statement.id
+
+    def slots(self) -> _Inputs:
+        """What fills the slots of vertices: their types, properties and relations."""
+        out = _Inputs()
+        for given in (self._types, self._properties, self._relations):
+            out.statements += given.statements
+            out.rows |= given.rows
+            out.members |= given.members
+        return out
 
     # -- resolution ------------------------------------------------------------
 
@@ -349,14 +370,14 @@ class _Deriver:
         self, inputs: _Inputs, rules: Mapping[tuple[str, str], SlotRule]
     ) -> Resolution:
         """What *inputs* resolve to, the rows of less trusted resources left out."""
-        result = resolve(self._trusted(inputs, rules), rules, as_of=self._as_of)
+        result = resolve(self.trusted(inputs, rules), rules, as_of=self._as_of)
         held = {(f.vertex_type, f.key, f.slot) for f in result.current}
         self.facts.conflicts += len(result.conflicts)
         empty = {(c.vertex_type, c.key, c.slot) for c in result.conflicts} - held
         self.facts.contested.update(f"{owner}.{slot}" for owner, _, slot in empty)
         return result
 
-    def _trusted(
+    def trusted(
         self, inputs: _Inputs, rules: Mapping[tuple[str, str], SlotRule]
     ) -> list[Statement]:
         ranks: dict[str, int] = {}
@@ -364,10 +385,10 @@ class _Deriver:
         for s in inputs.statements:
             order = self._orders.get(s.vertex_type)
             rule = rules.get((s.vertex_type, s.slot))
-            resource = inputs.resources.get(s.id)
-            if not order or rule is None or not rule.single or resource is None:
+            row = inputs.rows.get(s.id)
+            if not order or rule is None or not rule.single or row is None:
                 continue
-            rank = order.index(resource) if resource in order else len(order)
+            rank = order.index(row.writer) if row.writer in order else len(order)
             ranks[s.id] = rank
             slot = (s.vertex_type, s.key, s.slot)
             best[slot] = min(rank, best.get(slot, rank))
@@ -410,7 +431,7 @@ class _Deriver:
         for s in inputs.statements:
             element = elements[s.vertex_type].get(s.key)
             if element is None:
-                if s.id not in inputs.resources:
+                if s.id not in inputs.rows:
                     self.facts.unused[f"{s.vertex_type}.{s.slot}"] += 1
                 continue
             owner = owners[s.vertex_type]
@@ -420,7 +441,7 @@ class _Deriver:
             ):
                 withheld.add((s.vertex_type, s.key, s.slot))
                 continue
-            shown.add(s, inputs.stamps[s.id], inputs.resources.get(s.id))
+            shown.add(s, inputs.stamps[s.id], inputs.rows.get(s.id))
         self.facts.withheld.update(f"{name}.{slot}" for name, _, slot in withheld)
         many: dict[tuple[str, str, str], list[Any]] = defaultdict(list)
         for fact in self._resolve(shown, rules).current:
@@ -495,4 +516,115 @@ def derive_facts(
     return deriver.derive()
 
 
-__all__ = ["Derived", "Facts", "Pair", "derive_facts"]
+class RowStatement(ConfigBaseModel):
+    """What one row states about one slot, and the record that holds it."""
+
+    statement: Statement
+    resource: str = Field(description="The resource whose row it is.")
+    root: str = Field(description="The type of the vertex the row describes.")
+    root_key: dict[str, Any] = Field(description="That vertex's key.")
+
+
+class Weighed(ConfigBaseModel):
+    """What some statements and rows hold together, by the rules facts are written with."""
+
+    resolution: Resolution = Field(
+        description="Its facts name the statements and rows behind them by id."
+    )
+    rows: list[RowStatement] = Field(default_factory=list)
+
+
+def rows_about(
+    conn: GraphTablesConnection, schema: Schema, about: tuple[str, Mapping[str, Any]]
+) -> dict[str | EdgeId, list[Support]]:
+    """The rows' supports that concern one vertex, *about* its type and whole key.
+
+    Those of the vertex, where its type is derived, and of the derived edges it
+    is an end of.
+
+    Raises:
+        IdentityKeyError: The key has no value.
+    """
+    vertex_type, key = about
+    core = schema.core_schema
+    doc = dict(key)
+    StoredForms(core.vertex_config, core.edge_config).store_vertex(vertex_type, doc)
+    identity = core.vertex_config.identity_properties(vertex_type)
+    at = (vertex_type, typed_key(doc.get(name) for name in identity))
+    names: list[str | EdgeId] = [
+        v.name
+        for v in core.vertex_config.vertices
+        if v.derived and v.name == vertex_type
+    ]
+    names += [
+        edge.edge_id
+        for edge in core.edge_config.values()
+        if edge.derived and vertex_type in (edge.source, edge.target)
+    ]
+    found = {name: conn.supports(name, about=at) for name in names}
+    return {name: supports for name, supports in found.items() if supports}
+
+
+def weigh(
+    schema: Schema,
+    statements: Iterable[Statement],
+    rows: Mapping[str | EdgeId, Iterable[Support]],
+    *,
+    prefer: Mapping[str, Sequence[str]] | None = None,
+    as_of: datetime | None = None,
+) -> Weighed:
+    """What *statements* and *rows* hold, slot by slot, resolved as :func:`derive_facts` does.
+
+    Nothing is labelled or left out: give only what the reader may see. A
+    statement about a type that is not derived is resolved too. A relation's own
+    properties are not among the slots.
+
+    Args:
+        schema: The graph's schema.
+        statements: The statements to weigh.
+        rows: Per derived vertex type or edge id, the supports to weigh.
+        prefer: As for :func:`derive_facts`.
+        as_of: As for :func:`resolve`.
+    """
+    deriver = _Deriver(schema, UnionLabels(), prefer or {}, as_of)
+    other = [s for s in statements if not deriver.state(s, {})]
+    vc = schema.core_schema.vertex_config
+    for name, supports in rows.items():
+        for support in supports:
+            deriver.row(name, support)
+    inputs = deriver.slots()
+    inputs.statements += other
+    rules = slot_rules(schema)
+    result = resolve(deriver.trusted(inputs, rules), rules, as_of=as_of)
+    for fact in (*result.current, *result.pending, *result.history):
+        whole = [inputs.members.get(sid, sid) for sid in fact.supports]
+        fact.supports = list(dict.fromkeys(whole))
+    stated = [
+        RowStatement(
+            statement=s,
+            resource=row.writer,
+            root=row.root,
+            root_key=dict(
+                zip(
+                    vc.identity_properties(row.root),
+                    key_values(row.root_key),
+                    strict=True,
+                )
+            ),
+        )
+        for s in inputs.statements
+        if (row := inputs.rows.get(s.id)) is not None
+    ]
+    return Weighed(resolution=result, rows=stated)
+
+
+__all__ = [
+    "Derived",
+    "Facts",
+    "Pair",
+    "RowStatement",
+    "Weighed",
+    "derive_facts",
+    "rows_about",
+    "weigh",
+]

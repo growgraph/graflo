@@ -21,8 +21,10 @@ from graflo.hq.ingestion_parameters import IngestionParams
 from graflo.hq.tables.store import TablesStore
 from graflo.link import reconcile as reconcile_module
 from graflo.link.assertions import Evidence
+from graflo.link.facts import rows_about
 from graflo.link.reconcile import ReconcileReport, reconcile
 from graflo.link.statements import Statement
+from graflo.util.typed_values import typed_key
 from test.link.test_link_facts import (
     CONFIG,
     REPORTED,
@@ -368,3 +370,34 @@ def test_a_plain_manifest_refuses_the_options_of_derived_types(
 
     with pytest.raises(ValueError, match="only a maintained manifest has"):
         asyncio.run(reconcile(manifest, GraphTablesConfig(root=tmp_path), **option))
+
+
+def test_the_rows_about_one_vertex_are_its_own_and_those_of_its_edges(
+    store: _Desk,
+) -> None:
+    bob = {"email": "bob@x", "name": "Bob"}
+    store.write(
+        tickets=[
+            {"id": "T-1", "title": "Down", "reporter": ANN},
+            {"id": "ann@x", "title": "Named as a person is", "reporter": bob},
+        ],
+        accounts=[{"id": "a-1", "person": ANN}, {"id": "a-2", "person": bob}],
+    )
+    schema = store.manifest.require_schema()
+
+    def about(vertex_type: str, **key: Any) -> dict[Any, set[tuple[str, str]]]:
+        with ConnectionManager(connection_config=store.conf) as conn:
+            assert isinstance(conn, GraphTablesConnection)
+            found = rows_about(conn, schema, (vertex_type, key))
+        return {
+            name: {(s.writer, s.root_key) for s in supports}
+            for name, supports in found.items()
+        }
+
+    ticket_1, account = typed_key(["T-1"]), typed_key(["a-1"])
+    assert about("Person", email="ann@x") == {
+        "Person": {("tickets", ticket_1), ("accounts", account)},
+        REPORTED: {("tickets", ticket_1)},
+    }
+    assert about("Ticket", id="T-1") == {REPORTED: {("tickets", ticket_1)}}
+    assert about("Account", id="a-1") == {} and about("Person", email="no@x") == {}

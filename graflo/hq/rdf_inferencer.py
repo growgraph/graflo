@@ -10,6 +10,8 @@ The mapping follows these conventions:
 - ``owl:DatatypeProperty`` (``rdfs:domain``) -> **Property** on the domain vertex
 - ``owl:ObjectProperty`` (``rdfs:domain``, ``rdfs:range``) -> **Edge**
   (source = domain class, target = range class)
+- ``schema:domainIncludes`` / ``schema:rangeIncludes`` -> read like ``rdfs:domain`` /
+  ``rdfs:range``: they name the classes of a property that has several
 - Subject URI local name -> ``_key``
 - Inferred vertex **identity** is ``["_uri"]`` so ABox ingestion keys on stable RDF subject URIs.
 - ``owl:hasKey`` and inverse-functional datatype properties -> **secondary
@@ -32,7 +34,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from graflo.architecture.contract.bindings import (
     Bindings,
@@ -93,27 +95,34 @@ def _ontology_classes(g: Any) -> dict[str, str]:
     return classes
 
 
+def _property_classes(
+    g: Any, prop: Any, side: Literal["domain", "range"], class_names: dict[str, str]
+) -> list[str]:
+    """Vertex names of the classes on one *side* of *prop*, in IRI order."""
+    from rdflib import RDFS
+    from rdflib.namespace import SDO
+
+    predicates = {
+        "domain": (RDFS.domain, SDO.domainIncludes),
+        "range": (RDFS.range, SDO.rangeIncludes),
+    }[side]
+    found = {str(cls) for predicate in predicates for cls in g.objects(prop, predicate)}
+    return [class_names[uri] for uri in sorted(found) if uri in class_names]
+
+
 def _object_edges(g: Any, classes: dict[str, str]) -> list[dict[str, str]]:
     """``{source, target, relation}`` per object property, domain and range, in IRI order."""
-    from rdflib import OWL, RDF, RDFS
+    from rdflib import OWL, RDF
 
     class_names = {uri: name for name, uri in classes.items()}
-
-    def named(prop: Any, predicate: Any) -> list[str]:
-        return [
-            class_names[uri]
-            for uri in sorted({str(cls) for cls in g.objects(prop, predicate)})
-            if uri in class_names
-        ]
-
     edges: list[dict[str, str]] = []
     for op in sorted(set(g.subjects(RDF.type, OWL.ObjectProperty)), key=str):
         if op == OWL.sameAs:
             # An identity statement, settled when the data is read.
             continue
         op_name = _local_name(str(op))
-        for src in named(op, RDFS.domain):
-            for tgt in named(op, RDFS.range):
+        for src in _property_classes(g, op, "domain", class_names):
+            for tgt in _property_classes(g, op, "range", class_names):
                 edge_def = {"source": src, "target": tgt, "relation": op_name}
                 if edge_def not in edges:
                     edges.append(edge_def)
@@ -203,9 +212,9 @@ def _declared_keys(
     every property in it is a field of the class; lists are taken in sorted
     order. An ``owl:InverseFunctionalProperty`` that is a datatype property
     becomes a single-field key, named after the property, on each of its
-    ``rdfs:domain`` classes. Repeated field sets are kept once.
+    domain classes. Repeated field sets are kept once.
     """
-    from rdflib import OWL, RDF, RDFS, URIRef
+    from rdflib import OWL, RDF, URIRef
     from rdflib.collection import Collection
 
     class_names = {uri: name for name, uri in classes.items()}
@@ -237,9 +246,8 @@ def _declared_keys(
     inverse_functional = set(g.subjects(RDF.type, OWL.InverseFunctionalProperty))
     for prop in sorted(datatype & inverse_functional, key=str):
         prop_name = _local_name(str(prop))
-        for domain in sorted({str(d) for d in g.objects(prop, RDFS.domain)}):
-            cls_name = class_names.get(domain)
-            if cls_name is not None and prop_name in fields_by_class[cls_name]:
+        for cls_name in _property_classes(g, prop, "domain", class_names):
+            if prop_name in fields_by_class[cls_name]:
                 add(cls_name, prop_name, [prop_name])
     return keys
 
@@ -332,7 +340,7 @@ class RdfInferenceManager:
         Returns:
             tuple[Schema, IngestionModel]: fully initialised schema and ingestion model.
         """
-        from rdflib import OWL, RDF, RDFS
+        from rdflib import OWL, RDF
 
         g = _load_graph(source, endpoint_url=endpoint_url, graph_uri=graph_uri)
 
@@ -342,20 +350,12 @@ class RdfInferenceManager:
 
         logger.info("Discovered %d classes: %s", len(classes), list(classes.keys()))
 
-        def named(prop: Any, predicate: Any) -> list[str]:
-            """Vertex names of the classes *prop* points at, in IRI order."""
-            return [
-                class_names[uri]
-                for uri in sorted({str(cls) for cls in g.objects(prop, predicate)})
-                if uri in class_names
-            ]
-
         # -- Discover datatype properties -> vertex properties --------------------
         fields_by_class: dict[str, list[str]] = {c: ["_key", "_uri"] for c in classes}
 
         for dp in sorted(set(g.subjects(RDF.type, OWL.DatatypeProperty)), key=str):
             dp_name = _local_name(str(dp))
-            for domain_name in named(dp, RDFS.domain):
+            for domain_name in _property_classes(g, dp, "domain", class_names):
                 if dp_name not in fields_by_class[domain_name]:
                     fields_by_class[domain_name].append(dp_name)
 

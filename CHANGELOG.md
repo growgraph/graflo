@@ -43,6 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   any more. `labels` computes their reserved properties (`graflo.link.labels.Labels`), `prefer` orders
   resources that disagree, and `check` reports what would change without writing.
 - `ReconcileReport` gains `rows`, `contested`, `withheld`, `evidence` and `unused`.
+- `graflo.link.facts`: `rows_about` reads the rows' supports about one vertex
+  (`GraphTablesConnection.supports(about=)`), and `weigh` resolves them with statements as reconcile
+  does, naming the rows behind each fact.
 - `GraphTablesConnection.derived_hashes(type)` reads the derived vertices reconcile wrote.
 - Alternative writers: writers that mark a root type `alternative: true` in their aggregate block may
   write the same properties, members and edges of it, each for its own roots. A write of a root
@@ -117,6 +120,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Writing a derived vertex with a computed property again, unchanged, no longer changes its part.
 - On a maintained manifest `reconcile` deletes a `derived` edge once no statement gives it, and
   writes it again when its statements' reserved properties change.
+- `graflo schema-to-owl`: a term shared by several vertices or edges (one `semantics.iri`) had several
+  `rdfs:domain` or `rdfs:range` axioms, which hold together. Such a side is now written with
+  `schema:domainIncludes` or `schema:rangeIncludes`, which RDF inference reads too.
 
 ## [2.2.1] - 2026-12-22
 
