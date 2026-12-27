@@ -18,6 +18,7 @@ from graflo.cli.main import graflo as graflo_cli
 from graflo.connections.grafeo import GrafeoConfig
 from graflo.connections.sources import FilesConnConfig
 from graflo.hq.graph_engine import GraphEngine
+from graflo.hq.tables.api import GraphTables
 from graflo.hq.tables.bundles import write_bundle
 from graflo.hq.tables.ddl import version_ddl
 from graflo.hq.tables.diff import diff_versions
@@ -179,6 +180,18 @@ def test_ddl_and_bundles_read_an_s3_store(
     )
     for relative in data:
         assert (out_s3 / relative).read_text() == (out_local / relative).read_text()
+
+
+def test_a_version_on_s3_is_read_as_columns(
+    tmp_path: Path, root: FilesConnConfig
+) -> None:
+    emit_version(root, tmp_path / "emit")
+    with GraphTables(root).read() as version:
+        assert version.table("City", ["cid"]).order("cid").fetchall() == [
+            ("c1",),
+            ("c2",),
+            ("c3",),
+        ]
 
 
 def test_a_bare_s3_url_takes_credentials_from_the_standard_chain(

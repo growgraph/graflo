@@ -318,6 +318,30 @@ deleted. `--out DIR` also writes them as Parquet under
 `updated.parquet`, `deleted.parquet`), with the counts in `DIR/diff.yaml`. A
 table the two versions share unchanged is not read.
 
+## How do I read a version's tables from Python?
+
+`read` opens a version, the head by default. `table` gives one of its tables as
+a [DuckDB relation](https://duckdb.org/docs/stable/clients/python/relational_api),
+with the columns you name or all of them:
+
+```python
+with GraphEngine().tables("/data/graph").read() as version:
+    people = version.table("Person", ["id", "name"])
+    lives = version.table(("Person", "City", "lives_in"), ["_src_id", "_dst_id"])
+    homes = version.connection.sql(
+        "SELECT name, _dst_id AS city FROM people JOIN lives ON id = _src_id"
+    ).fetchnumpy()
+```
+
+- Name a vertex table by its type and an edge table by
+  `(source, target, relation)`. A type the version's schema does not declare is
+  refused; one that no run wrote is an empty table.
+- Relations are read when you fetch them, and only the columns they use. They
+  end with the `with` block, so fetch inside it.
+- `version.files("Person")` lists the Parquet parts that hold a table's rows. A
+  table whose parts have the same `sha256` in two versions holds the same rows
+  in both.
+
 ## How do I take a version of what a database holds?
 
 ```bash

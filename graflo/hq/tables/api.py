@@ -1,10 +1,10 @@
 """One surface for a graph-tables store: :class:`GraphTables`.
 
 Everything done with a store goes through it: listing, dropping and
-verifying versions, collecting garbage, diffs, SQL/PGQ statements, import
-bundles, and loading a version into a database, applying a diff to one or
-to several, or exporting one. ``GraphEngine.tables(root)`` gives one, and every
-``graflo tables`` command uses it.
+verifying versions, reading one as columns, collecting garbage, diffs, SQL/PGQ
+statements, import bundles, and loading a version into a database, applying a
+diff to one or to several, or exporting one. ``GraphEngine.tables(root)`` gives
+one, and every ``graflo tables`` command uses it.
 """
 
 from __future__ import annotations
@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from graflo.hq.tables.bundles import BundleTarget
     from graflo.hq.tables.bundles.base import BundleManifest
     from graflo.hq.tables.ddl import Dialect
+    from graflo.hq.tables.reader import VersionReader
 
 logger = logging.getLogger(__name__)
 
@@ -233,6 +234,15 @@ class GraphTables:
         return unlock(self._existing(), run)
 
     # -- reading versions ---------------------------------------------------------
+
+    def read(self, snapshot_id: str | None = None) -> VersionReader:
+        """A version (the head by default) to read as columns, in a ``with`` block.
+
+        See :class:`~graflo.hq.tables.reader.VersionReader`.
+        """
+        from graflo.hq.tables.reader import VersionReader
+
+        return VersionReader(self._existing(), self._version(snapshot_id))
 
     def diff(
         self, a: str, b: str | None = None, *, out: Path | None = None

@@ -104,6 +104,16 @@ class TablesStore:
                 self._db = _deps.duckdb().connect()
                 self._db_pid = os.getpid()
             con = self._db.cursor()
+        return self._reading(con)
+
+    def database(self) -> Any:
+        """A DuckDB database of the caller's own that reads the store's files; the caller closes it."""
+        from graflo.hq.bulk import _deps
+
+        return self._reading(_deps.duckdb().connect())
+
+    def _reading(self, con: Any) -> Any:
+        """*con*, set to read the store's files; closed if it cannot be."""
         try:
             self.files.configure(con)
         except BaseException:

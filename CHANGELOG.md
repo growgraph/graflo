@@ -53,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The lift spec's `derived` section names the vertex and edge types the aggregate lift marks `derived`.
 - The aggregate lift turns a `lookup_only` step that maps the whole primary key into a key-only
   reference, and refuses every other lookup by name.
+- `GraphTables.read` opens a version whose tables are DuckDB relations of the columns asked for, and
+  names the files behind each.
 - `Aspect.member_via`: an aspect can fix the edge that makes one of its types a member.
 
 ### Changed

@@ -64,6 +64,7 @@ from graflo.hq.tables.emit import (
 from graflo.hq.tables.read import (
     endpoints,
     parquet_source,
+    project_columns,
     query_rows,
     row_fields,
     sql_ident,
@@ -415,7 +416,7 @@ class VersionView:
         parts = []
         if entry is not None and entry.files:
             parts.append(
-                f"SELECT {_project(entry.columns, columns, 'b')} "
+                f"SELECT {project_columns(entry.columns, columns, 'b')} "
                 f"FROM {parquet_source(self.store, entry.files)} b"
                 + _where(exclusions("b." + sql_ident(KEY), self.layers))
             )
@@ -424,7 +425,7 @@ class VersionView:
                 continue
             alias = f"d{index}"
             parts.append(
-                f"SELECT {_project(level[1], columns, alias)} "
+                f"SELECT {project_columns(level[1], columns, alias)} "
                 f"FROM read_parquet({sql_literal(str(level[0]))}) {alias}"
                 + _where(
                     exclusions(f"{alias}.{sql_ident(KEY)}", self.layers[index + 1 :])
@@ -750,20 +751,6 @@ def _not_in(column: str, path: Path, key: str) -> str:
         f"{column} NOT IN (SELECT {sql_ident(key)} FROM "
         f"read_parquet({sql_literal(str(path))}))"
     )
-
-
-def _project(own: Mapping[str, str], columns: Mapping[str, str], alias: str) -> str:
-    """Select *columns* from a table holding *own*, as their types; a column it lacks is null."""
-
-    def one(column: str, text: str) -> str:
-        name = sql_ident(column)
-        if column not in own:
-            return f"NULL::{duckdb_type(text)} AS {name}"
-        if own[column] == text:
-            return f"{alias}.{name}"
-        return f"CAST({alias}.{name} AS {duckdb_type(text)}) AS {name}"
-
-    return ", ".join(one(c, t) for c, t in columns.items())
 
 
 def _where(conditions: list[str]) -> str:
