@@ -7,30 +7,36 @@ leaves does not load.
 
 After any other op on a maintained manifest, :func:`reinfer_declarations`
 re-reads the property groups, member edges, edge roots and the member marks of
-``hash`` and ``blank`` types from what the resources write, keeping the
-author's choices (``deleted``, ``version``, ``owner_property``, ``alternative``,
+``hash`` and ``blank`` types from what the resources write, or refuses, which
+stands only if no later op of the sequence settles it. It keeps the author's
+choices (``deleted``, ``version``, ``owner_property``, ``alternative``,
 edge roots beside a vertex root, natural member marks, ``derived``, and the container
 writers, whose blocks are declared, never read off a pipeline).
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
 from graflo.architecture.contract.ingestion.aggregate import (
+    AggregateEdgeRoot,
     ContainerWriter,
     ResourceAggregate,
 )
 from graflo.architecture.contract.ingestion.model import IngestionModel
 from graflo.architecture.contract.manifest import GraphManifest
+from graflo.architecture.graph_types.identifiers import EdgeId
 from graflo.architecture.refusal import OpRefusal
 from graflo.architecture.schema import CoreSchema
+from graflo.architecture.schema.edge_ref import EdgeRef
 from graflo.architecture.schema.vertex import MemberOf
 
 from .. import ops
 from ..footprint import (
     RelationAliases,
     Slot,
+    _pipeline_reads,
+    depends_on,
     edge_slot,
     property_slot,
     resource_name_slot,
@@ -322,10 +328,38 @@ def apply_set_maintained(manifest: GraphManifest, op: SetMaintainedOp) -> None:
     _refuse_unless_loads(manifest, "set_maintained", ["maintained"])
 
 
+def _resources_writing(
+    base: GraphManifest | None, vertices: Iterable[str], edges: Iterable[EdgeMarks]
+) -> set[Slot]:
+    """The resources of *base* whose pipeline may write one of the types.
+
+    Read off the pipeline, not the block: a ``derived`` edge is in no block, and
+    clearing its mark puts it in its writer's. An edge counts where both its ends
+    do, since inference writes edges no step names.
+    """
+    if base is None or base.ingestion_model is None:
+        return set()
+    wanted = [{vertex_slot(name)} for name in vertices]
+    wanted += [{vertex_slot(e.source), vertex_slot(e.target)} for e in edges]
+    slots: set[Slot] = set()
+    for resource in base.ingestion_model.resources:
+        reads = _pipeline_reads(resource, base)
+        if any(
+            all(any(depends_on(read, slot) for read in reads) for slot in ends)
+            for ends in wanted
+        ):
+            slots.add(resource_slot(resource.name))
+    return slots
+
+
 def _set_type_marks_writes(op: SetTypeMarksOp, base: GraphManifest | None) -> set[Slot]:
-    return {(*vertex_slot(name), MARKS) for name in op.vertices} | {
-        (*edge_slot(*entry.edge_id), MARKS) for entry in op.edges
-    }
+    # A mark decides whether a writer's block holds the type, and with it the
+    # block's edge roots, which are the author's choices.
+    return (
+        {(*vertex_slot(name), MARKS) for name in op.vertices}
+        | {(*edge_slot(*entry.edge_id), MARKS) for entry in op.edges}
+        | _resources_writing(base, op.vertices, op.edges)
+    )
 
 
 def _set_type_marks_reads(
@@ -382,6 +416,8 @@ def _set_resource_aggregates_reads(
     base: GraphManifest | None,
     aliases: RelationAliases | None,
 ) -> set[Slot]:
+    # What else a resource writes is not read, though its block must place it: a
+    # merge fits the block to the state it meets (:func:`fitted_aggregates`).
     reads: set[Slot] = {
         MAINTAINED,
         *(resource_name_slot(name) for name in op.aggregates),
@@ -519,12 +555,23 @@ def reinfer_declarations(manifest: GraphManifest, op_name: str) -> None:
             f"{op_name}: {exc}", check="invalid-result", subjects=("maintained",)
         ) from exc
     core = schema.core_schema
+    declared = {edge_id for edge_id, _ in core.edge_config.items()}
     inferred = infer_aggregates(
         core,
         model.resources,
         produced=produced,
         transforms={t.name: t for t in model.transforms if t.name},
-        choices=declared_choices(model.resources),
+        choices={
+            name: chosen.model_copy(
+                update={
+                    # An edge the op took out of the schema is no longer a choice.
+                    "edge_roots": [
+                        ref for ref in chosen.edge_roots if ref.edge_id in declared
+                    ]
+                }
+            )
+            for name, chosen in declared_choices(model.resources).items()
+        },
     )
     if inferred.problems:
         raise OpRefusal(
@@ -558,6 +605,74 @@ def reinfer_declarations(manifest: GraphManifest, op_name: str) -> None:
         raise OpRefusal(
             f"{op_name}: {exc}", check="invalid-result", subjects=("maintained",)
         ) from exc
+
+
+def fitted_aggregates(
+    manifest: GraphManifest, op: SetResourceAggregatesOp
+) -> SetResourceAggregatesOp:
+    """*op* with each block placing what its resource writes in *manifest*.
+
+    The op refuses a block that misses something its resource writes. A block
+    stated on another state keeps the author's choices here, and its groups,
+    edges and roots are read again. *op* itself when it cannot be fitted, so
+    that applying it says why.
+    """
+    trial = manifest.model_copy(deep=True)
+    model = trial.ingestion_model
+    if model is None:
+        return op
+    for resource in model.resources:
+        if (block := op.aggregates.get(resource.name)) is not None:
+            resource.aggregate = block.model_copy(deep=True)
+    try:
+        reinfer_declarations(trial, op.op)
+    except OpRefusal:
+        return op
+    fitted = {r.name: r.aggregate for r in model.resources if r.aggregate is not None}
+    if not set(op.aggregates) <= set(fitted):
+        return op
+    return SetResourceAggregatesOp(
+        aggregates={name: fitted[name] for name in op.aggregates}
+    )
+
+
+def edge_roots_by_resource(manifest: GraphManifest) -> dict[str, set[EdgeId]]:
+    """The edge roots of each resource's block."""
+    model = manifest.ingestion_model
+    return {
+        r.name: {root.edge_id for root in r.aggregate.edge_roots}
+        for r in (model.resources if model is not None else [])
+        if r.aggregate is not None
+    }
+
+
+def as_edge_roots(
+    manifest: GraphManifest, wanted: Mapping[str, set[EdgeId]]
+) -> SetResourceAggregatesOp | None:
+    """The op making edge roots of the member edges *wanted* names, by resource.
+
+    ``None`` when no block of *manifest* holds one of them as a member edge.
+    """
+    model = manifest.ingestion_model
+    blocks: dict[str, ResourceAggregate] = {}
+    for resource in model.resources if model is not None else []:
+        block, edges = resource.aggregate, wanted.get(resource.name, set())
+        if block is None or not any(e.edge_id in edges for e in block.edges):
+            continue
+        roots = [
+            AggregateEdgeRoot(edge=EdgeRef.of(e.edge_id))
+            for e in block.edges
+            if e.edge_id in edges
+        ]
+        blocks[resource.name] = ResourceAggregate(
+            defines=[*block.defines, *roots],
+            edges=[e for e in block.edges if e.edge_id not in edges],
+            deleted=block.deleted,
+            version=block.version,
+        )
+    if not blocks:
+        return None
+    return fitted_aggregates(manifest, SetResourceAggregatesOp(aggregates=blocks))
 
 
 register(

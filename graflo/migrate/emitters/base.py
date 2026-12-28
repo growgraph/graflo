@@ -39,11 +39,11 @@ class BaseEmitter(ABC):
         """Describe what would happen for the operation."""
 
     def _ensure_schema(self, conn: Connection, schema: Schema) -> None:
-        """Ensure target schema artifacts exist (idempotent where supported).
+        """Define what *schema* declares and the target, which may hold a graph, lacks.
 
         Declared under the names the target stores, as ``define_schema`` does.
         """
-        conn.apply_target_schema(physical_schema(schema, conn.flavor), recreate=False)
+        conn.extend_schema(physical_schema(schema, conn.flavor))
 
     @staticmethod
     def _is_additive_operation(operation: MigrationOperation) -> bool:

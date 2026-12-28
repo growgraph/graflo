@@ -39,7 +39,7 @@ __all__ = [
     "test_nodes_and_counts_see_only_the_visible",
 ]
 
-# Every test here needs a live TigerGraph, whose schema DDL runs 15-40s per graph.
+# Every test here needs a live TigerGraph.
 pytestmark = pytest.mark.tigergraph
 
 
@@ -57,18 +57,31 @@ def _write(conn_conf, schema: Schema, keys: list[str], edges, zone: int) -> None
     )
 
 
-@pytest.fixture
-def diamond(conn_conf, test_graph_name) -> Schema:
-    schema = access_schema(conn_conf, "replace")
-    schema.metadata.name = test_graph_name
+@pytest.fixture(scope="module")
+def access_graph(module_graph_conf) -> Schema:
+    schema = access_schema(module_graph_conf, "replace")
+    schema.metadata.name = module_graph_conf.database
     GraphEngine(target_db_flavor=DBType.TIGERGRAPH).define_schema(
         manifest=GraphManifest(
             graph_schema=schema, ingestion_model=IngestionModel(resources=[])
         ),
-        target_db_config=conn_conf,
-        recreate_schema=True,
-        graph_target_namespace=test_graph_name,
+        target_db_config=module_graph_conf,
     )
+    return schema
+
+
+@pytest.fixture
+def conn_conf(module_graph_conf):
+    return module_graph_conf
+
+
+@pytest.fixture
+def diamond(conn_conf, access_graph) -> Schema:
+    """The diamond alone: what the test before wrote is cleared."""
+    schema = access_graph
+    with ConnectionManager(connection_config=conn_conf) as db:
+        db.clear_data(schema)
+        assert db.fetch_docs("Node", limit=1) == []
     _write(
         conn_conf,
         schema,

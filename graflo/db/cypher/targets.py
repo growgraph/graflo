@@ -28,7 +28,8 @@ def relationship_targets_query(
 ) -> str:
     """The targets of the relationships of *relation* leaving each source of ``$data``.
 
-    With no *relation*, every relationship from the source to the target.
+    With no *relation*, every relationship from the source to the target. The
+    source is matched on its own: FalkorDB and Grafeo scan the label otherwise.
     """
     rel = f"[r:{_label(relation)}]" if relation else "[r]"
     condition = " AND ".join(
@@ -38,8 +39,9 @@ def relationship_targets_query(
         f"t.{cypher_map_key(key)} AS t{i}" for i, key in enumerate(target_keys)
     )
     return (
-        f"UNWIND $data AS row MATCH (s:{_label(source_label)})-{rel}->"
-        f"(t:{_label(target_label)}) WHERE {condition} RETURN row.i AS i, {columns}"
+        f"UNWIND $data AS row MATCH (s:{_label(source_label)}) WHERE {condition} "
+        f"WITH row, s MATCH (s)-{rel}->(t:{_label(target_label)}) "
+        f"RETURN row.i AS i, {columns}"
     )
 
 

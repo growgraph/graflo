@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
@@ -46,6 +47,9 @@ from test.hq.test_aggregate_parts import (
     tagging_config,
 )
 from test.hypothesis_budget import examples
+
+#: Property laws run for seconds each: started first under xdist.
+pytestmark = pytest.mark.heavy
 
 LAW = tagging_config()
 

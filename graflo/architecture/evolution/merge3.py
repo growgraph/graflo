@@ -68,6 +68,8 @@ here consults a set iteration order or a dict insertion order.
 
 from __future__ import annotations
 
+import heapq
+import itertools
 import json
 import logging
 from collections.abc import Sequence
@@ -78,6 +80,7 @@ from pydantic import Field as PydanticField
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.contract.manifest import GraphManifest
+from graflo.architecture.graph_types.identifiers import EdgeId
 from graflo.architecture.schema.naming import canonical_key
 
 from . import ops
@@ -510,6 +513,240 @@ def _base_excerpt(base: GraphManifest, slot: Slot) -> dict[str, Any]:
     return {}
 
 
+#: One side of a merge: its manifest, and its ops from the base.
+_Side = tuple[GraphManifest, list[ManifestOp]]
+
+
+def _apply_merged(
+    base: GraphManifest, merged_ops: list[ManifestOp], *, left: _Side, right: _Side
+) -> tuple[GraphManifest, list[ManifestOp]]:
+    """*merged_ops* applied to *base*, and the ops as applied.
+
+    What an aggregate block places follows from what its resource writes, which
+    either side may add to. So a block one side states is fitted to the state it
+    meets (:func:`.laws.aggregates.fitted_aggregates`): that side decides the
+    author's choices alone. An op written by hand, in a resolution, applies as given.
+    """
+    from .apply import apply_evolution
+    from .laws.aggregates import as_edge_roots, fitted_aggregates
+
+    stated = {
+        _canonical_ops([op])
+        for op in [*left[1], *right[1]]
+        if isinstance(op, ops.SetResourceAggregatesOp)
+    }
+    state, applied, waiting = base, [], []
+
+    def advance() -> None:
+        nonlocal state
+        if waiting:
+            state = apply_evolution(
+                state, waiting, bump_version=False, finish_init=False
+            )
+            applied.extend(waiting)
+            waiting.clear()
+
+    for op in merged_ops:
+        if (
+            isinstance(op, ops.SetResourceAggregatesOp)
+            and _canonical_ops([op]) in stated
+        ):
+            advance()
+            op = fitted_aggregates(state, op)
+        waiting.append(op)
+    advance()
+    kept = as_edge_roots(state, _edge_roots_gained(base, applied, left, right))
+    if kept is not None:
+        waiting.append(kept)
+        advance()
+    order = _merged_resource_order(base, state, applied, left, right)
+    if order != _resource_names(state):
+        waiting.append(ops.ReorderResourcesOp(order=order))
+        advance()
+    return state, applied
+
+
+def _resource_names(manifest: GraphManifest) -> list[str]:
+    """*manifest*'s resources, in the order they run."""
+    im = manifest.ingestion_model
+    return [resource.name for resource in im.resources] if im is not None else []
+
+
+def _added_resources(side_ops: list[ManifestOp]) -> set[str]:
+    return {
+        resource.name
+        for op in side_ops
+        if isinstance(op, ops.AddResourcesOp)
+        for resource in op.resources
+    }
+
+
+def _resource_renames(side_ops: list[ManifestOp]) -> dict[str, str]:
+    return {
+        old: new
+        for op in side_ops
+        if isinstance(op, ops.RenameResourcesOp)
+        for old, new in op.renames.items()
+    }
+
+
+def _merged_names(applied: list[ManifestOp], side: _Side) -> dict[str, str]:
+    """The name in the merge of each resource *side* holds."""
+    manifest, side_ops = side
+    renames = _resource_renames(applied)
+    origins = {new: old for old, new in _resource_renames(side_ops).items()}
+    added = _added_resources(side_ops)
+    merged = {}
+    for name in _resource_names(manifest):
+        origin = origins.get(name, name)
+        merged[name] = name if name in added else renames.get(origin, origin)
+    return merged
+
+
+def _state_shared_orders(
+    left_ops: list[ManifestOp],
+    right_ops: list[ManifestOp],
+    left: GraphManifest,
+    right: GraphManifest,
+) -> None:
+    """Have each side state its order of the resources both add, if they differ.
+
+    ``add_resources`` appends and says nothing of order, so two sides adding the
+    same resources in opposite orders would not be seen to disagree.
+    """
+    shared = _added_resources(left_ops) & _added_resources(right_ops)
+    orders = [
+        [name for name in _resource_names(side) if name in shared]
+        for side in (left, right)
+    ]
+    if orders[0] == orders[1]:
+        return
+    for side_ops, order in zip((left_ops, right_ops), orders):
+        if not any(isinstance(op, ops.ReorderResourcesOp) for op in side_ops):
+            side_ops.append(ops.ReorderResourcesOp(order=order))
+
+
+def _merged_resource_order(
+    base: GraphManifest,
+    state: GraphManifest,
+    applied: list[ManifestOp],
+    left: _Side,
+    right: _Side,
+) -> list[str]:
+    """The order *state*'s resources run in, whichever side is left.
+
+    Each side's own order holds, and names decide between resources neither side
+    orders. Where the sides disagree, the one whose reorder was applied is
+    followed; an order written by hand, in a resolution, applies as given.
+    """
+    from .laws.resources import reordered_resources
+
+    held = set(_resource_names(state))
+    renames = _resource_renames(applied)
+    kept = [renames.get(name, name) for name in _resource_names(base)]
+    kept = [name for name in kept if name in held]
+    of_base = set(kept)
+    orders: list[list[str]] = []
+    for side in (left, right):
+        names = _merged_names(applied, side)
+        order = [names[name] for name in _resource_names(side[0])]
+        orders.append([name for name in order if name in held])
+    additions = [[name for name in order if name not in of_base] for order in orders]
+
+    reorders = [op for op in applied if isinstance(op, ops.ReorderResourcesOp)]
+    followed = [
+        order
+        for order, (_, side_ops) in zip(orders, (left, right))
+        if reorders
+        and reorders
+        == [op for op in side_ops if isinstance(op, ops.ReorderResourcesOp)]
+    ]
+    lead: list[str]
+    if followed:
+        lead = followed[0]
+    else:
+        shared = set(additions[0]) & set(additions[1])
+        lead = [*kept, *(name for name in additions[0] if name in shared)]
+        if reorders:
+            named = {name for op in reorders for name in op.order} & held
+            lead = [*kept, *sorted((shared | named) - of_base)]
+            for op in reorders:
+                order = [name for name in op.order if name in held]
+                lead = reordered_resources(lead, order, lambda name: name)
+
+    # What a side adds comes after the resources it kept. Where that disagrees
+    # with the lead on resources both hold, only its other additions count.
+    led = set(lead)
+    settled = [name for name in lead if name in of_base]
+    chains: list[list[str]] = [lead]
+    for own in additions:
+        chain = [*settled, *own]
+        members = set(chain)
+        if [n for n in chain if n in led] != [n for n in lead if n in members]:
+            chain = [*settled, *(name for name in own if name not in led)]
+        chains.append(chain)
+    order = _combined_order(chains)
+    placed = set(order)
+    return [*order, *(n for n in _resource_names(state) if n not in placed)]
+
+
+def _combined_order(chains: list[list[str]]) -> list[str]:
+    """One order that keeps every chain's, taking the smallest name that may come next.
+
+    The chains must not contradict each other.
+    """
+    after: dict[str, set[str]] = {name: set() for chain in chains for name in chain}
+    waits = dict.fromkeys(after, 0)
+    for chain in chains:
+        for earlier, later in itertools.pairwise(chain):
+            if later not in after[earlier]:
+                after[earlier].add(later)
+                waits[later] += 1
+    ready = [name for name, count in waits.items() if not count]
+    heapq.heapify(ready)
+    order: list[str] = []
+    while ready:
+        name = heapq.heappop(ready)
+        order.append(name)
+        for later in after[name]:
+            waits[later] -= 1
+            if not waits[later]:
+                heapq.heappush(ready, later)
+    return order
+
+
+def _edge_roots_gained(
+    base: GraphManifest, applied: list[ManifestOp], left: _Side, right: _Side
+) -> dict[str, set[EdgeId]]:
+    """The edges a side made edge roots of a resource, by its merged name.
+
+    A resource that gains a vertex root keeps its edge roots. When one side adds
+    the edge root and the other the vertex root, the order of their ops must not
+    decide it. A block stated in the merge settles its resource instead.
+    """
+    from .laws.aggregates import edge_roots_by_resource
+
+    held = edge_roots_by_resource(base)
+    renames = _resource_renames(applied)
+    before = {renames.get(name, name): roots for name, roots in held.items()}
+    settled = {
+        name
+        for op in applied
+        if isinstance(op, ops.SetResourceAggregatesOp)
+        for name in op.aggregates
+    }
+    gained: dict[str, set[EdgeId]] = {}
+    for side in (left, right):
+        names = _merged_names(applied, side)
+        for name, roots in edge_roots_by_resource(side[0]).items():
+            merged_name = names[name]
+            if merged_name not in settled:
+                gained.setdefault(merged_name, set()).update(
+                    roots - before.get(merged_name, set())
+                )
+    return gained
+
+
 def merge_three_way(
     base: GraphManifest,
     left: GraphManifest,
@@ -546,7 +783,6 @@ def merge_three_way(
             silently lack it. Also when the
             merged change set does not apply to *base*.
     """
-    from .apply import apply_evolution
     from .laws import FootprintError, checking_footprints
 
     resolved: dict[Slot, ConflictResolution] = {
@@ -572,6 +808,8 @@ def merge_three_way(
 
     left_ops = [piece for op in left_ops for piece in split_by_slot(op, base)]
     right_ops = [piece for op in right_ops for piece in split_by_slot(op, base)]
+
+    _state_shared_orders(left_ops, right_ops, left, right)
 
     left_slots = {slot for op in left_ops for slot in op_slots(op, base)}
     right_slots = {slot for op in right_ops for slot in op_slots(op, base)}
@@ -732,6 +970,9 @@ def merge_three_way(
     if conflicts:
         return None, MergeResult(ops=[], conflicts=conflicts, warnings=warnings)
 
+    # A reorder may name a resource either side adds, and nothing depends on it.
+    merged_ops.sort(key=lambda op: isinstance(op, ops.ReorderResourcesOp))
+
     if not merged_ops:
         # Both sides are the base, or their changes cancelled out.
         return base, MergeResult(
@@ -742,8 +983,8 @@ def merge_three_way(
     # depend on the order the sides were taken in.
     try:
         with checking_footprints():
-            merged = apply_evolution(
-                base, merged_ops, bump_version=False, finish_init=False
+            merged, merged_ops = _apply_merged(
+                base, merged_ops, left=(left, left_ops), right=(right, right_ops)
             )
     except FootprintError:
         raise

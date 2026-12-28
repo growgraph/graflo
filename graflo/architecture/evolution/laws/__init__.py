@@ -220,8 +220,23 @@ def apply_op(target: GraphManifest, op: Any) -> None:
         OpRefusal: ``invalid-result`` when a maintained manifest's ingestion
             model no longer places its declarations, or the result does not load.
     """
+    apply_alone(target, op)
+    follow_declarations(target, op)
+
+
+def apply_alone(target: GraphManifest, op: Any) -> None:
+    """:func:`apply_op` without the step that makes the declarations follow."""
+    _apply_checked(target, op, laws_for(op))
+
+
+def follow_declarations(target: GraphManifest, op: Any) -> None:
+    """Make a maintained *target*'s declarations follow what *op* left.
+
+    Raises:
+        OpRefusal: ``invalid-result`` when they cannot; a later op may still
+            make them.
+    """
     laws = laws_for(op)
-    _apply_checked(target, op, laws)
     if not laws.states_declarations:
         from .aggregates import reinfer_declarations
 

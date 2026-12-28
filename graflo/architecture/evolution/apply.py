@@ -477,11 +477,11 @@ def _rename_aggregate_properties(
 
 def _dispatch_op(manifest: GraphManifest, op: Any) -> None:
     """Dispatch a single evolution op to its in-place apply function (its laws)."""
-    from .laws import apply_op, find_laws
+    from .laws import apply_alone, find_laws
 
     if find_laws(op) is None:
         raise TypeError(f"Unsupported evolution op: {type(op)!r}")
-    apply_op(manifest, op)
+    apply_alone(manifest, op)
 
 
 def _inverse_advisories(manifest: GraphManifest) -> list[InverseFinding]:
@@ -528,6 +528,47 @@ def _apply_one(manifest: GraphManifest, op: Any) -> None:
         raise OpRefusal(str(exc), check="invalid-result") from exc
 
 
+def _apply_all(manifest: GraphManifest, ops: Sequence[ManifestOp]) -> OpRefusal | None:
+    """Apply *ops* in place; the refusal their end state leaves standing, if any.
+
+    On a maintained manifest an op may leave aggregate declarations that cannot
+    follow the resources until a later op of the same sequence, such as an edge
+    a block can place only once a type is removed. That refusal is held, and dropped
+    once an op leaves declarations that do follow. Any other refusal raises at
+    once, or the held one when the result fails because of it.
+    """
+    from .laws import follow_declarations
+
+    held: OpRefusal | None = None
+    for op in ops:
+        try:
+            _apply_one(manifest, op)
+        except Refusal as refusal:
+            if held is not None and refusal.check == "invalid-result":
+                raise held from refusal
+            raise
+        try:
+            follow_declarations(manifest, op)
+        except OpRefusal as refusal:
+            held = held or refusal
+        except ValueError as exc:
+            held = held or OpRefusal(str(exc), check="invalid-result")
+        else:
+            held = None
+    return held
+
+
+def apply_part(manifest: GraphManifest, ops: Sequence[ManifestOp]) -> GraphManifest:
+    """A copy of *manifest* with *ops* applied, as a sequence they begin leaves it.
+
+    Unlike :func:`apply_evolution`, the result may hold aggregate declarations
+    that only a later op makes follow the resources, so it may not load.
+    """
+    out = manifest.model_copy(deep=True)
+    _apply_all(out, ops)
+    return out
+
+
 def apply_manifest_ops_inplace(
     manifest: GraphManifest,
     ops: Sequence[ManifestOp],
@@ -540,8 +581,8 @@ def apply_manifest_ops_inplace(
     ``MergeManifestsOp`` is rejected at dispatch — use
     :func:`~graflo.architecture.evolution.merge.merge_manifests` instead.
     """
-    for op in ops:
-        _apply_one(manifest, op)
+    if (refusal := _apply_all(manifest, ops)) is not None:
+        raise refusal
 
 
 def apply_evolution(
@@ -558,6 +599,9 @@ def apply_evolution(
     Compare before/after contract identity with :func:`~graflo.architecture.evolution.hashing.manifest_hash`
     (stable hash over schema, ingestion_model, and bindings blocks).
 
+    On a maintained manifest the aggregate declarations must follow the resources
+    where *ops* end; an op may need a later one for that.
+
     Inverse findings the ops raise are logged with their ids; those whose id is
     in *reviewed* are not. :func:`inverse_advisory_delta` returns the same
     findings typed.
@@ -571,8 +615,8 @@ def apply_evolution(
     """
     check_reviewed(reviewed)
     out = manifest.model_copy(deep=True)
-    for op in ops:
-        _apply_one(out, op)
+    if (refusal := _apply_all(out, ops)) is not None:
+        raise refusal
 
     delta = inverse_advisory_delta(manifest, out, reviewed=reviewed)
     for finding in delta.new:

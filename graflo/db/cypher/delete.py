@@ -36,6 +36,7 @@ def delete_relationships_query(
     """Remove the relationships of *relation* between the node pairs of ``$data``.
 
     With no *relation*, every relationship from the source to the target goes.
+    The nodes are matched on their own: FalkorDB and Grafeo scan the label otherwise.
     """
     rel = f"[r:{_label(relation)}]" if relation else "[r]"
     condition = " AND ".join(
@@ -43,8 +44,9 @@ def delete_relationships_query(
         + [f"t.{cypher_map_key(key)} = row.t{i}" for i, key in enumerate(target_keys)]
     )
     return (
-        f"UNWIND $data AS row MATCH (s:{_label(source_label)})-{rel}->"
-        f"(t:{_label(target_label)}) WHERE {condition} DELETE r"
+        f"UNWIND $data AS row MATCH (s:{_label(source_label)}), "
+        f"(t:{_label(target_label)}) WHERE {condition} "
+        f"WITH s, t MATCH (s)-{rel}->(t) DELETE r"
     )
 
 

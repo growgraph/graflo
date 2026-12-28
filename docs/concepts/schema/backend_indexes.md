@@ -46,7 +46,8 @@ and a write that repeats their values is rejected.
 An index over several properties is one index over them, in the order you list
 them; put the property your lookups filter on most first. Some backends cannot
 build every index: TigerGraph builds no edge index, no index over several
-properties and no uniqueness constraint, Memgraph builds edge indexes over one
+properties, no uniqueness constraint, and an index only on a `STRING`, `INT`,
+`UINT` or `DATETIME` property (one stored as `STRING` counts), Memgraph builds edge indexes over one
 property and without uniqueness, and NebulaGraph builds no uniqueness
 constraint. An index you declare that the backend cannot build is refused
 when the schema is applied, naming the vertex or edge and the properties. An index
@@ -123,7 +124,7 @@ For the same limits at a glance, beside the other features of each backend, see
 | Grafeo | Each identity property indexed, in the graph alone; no uniqueness constraint, since Grafeo's constraints are shared by every graph in a database file. `MERGE`, run one query at a time, keeps the identity unique | Each property indexed; `unique: true` is refused | None: Grafeo has no index on edge properties, so a declared one is refused |
 | NebulaGraph | A tag index over the identity properties, always created, because `LOOKUP` and filtered `MATCH` need it | A tag index; never unique | An edge index; never unique |
 | ArangoDB | A unique persistent index over the identity properties, created with the collection; none when the identity is `_key`, which ArangoDB indexes itself | As declared, with `unique` and `type` applied | As declared, on each edge collection |
-| TigerGraph | The primary key (`PRIMARY_ID`, or `PRIMARY KEY` for a composite identity), which TigerGraph indexes itself | One property only, never unique | None |
+| TigerGraph | The primary key (`PRIMARY_ID`, or `PRIMARY KEY` for a composite identity), which TigerGraph indexes itself | One property only, never unique, on a string, integer or datetime. An index the server refuses is an error | None |
 | PostgreSQL | The vertex table's `PRIMARY KEY` | `CREATE INDEX`, or `CREATE UNIQUE INDEX` when `unique: true` | The same, over the edge's property columns. Every edge table also gets an index on its target columns, and a unique index over its endpoint columns and the edge's identity properties, which covers its `identities` |
 | Graph tables | None | None | None |
 

@@ -29,7 +29,7 @@ from __future__ import annotations
 import logging
 import math
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import urlparse
 
@@ -47,6 +47,8 @@ from graflo.architecture.schema.vertex import VertexConfig
 from graflo.connections.bulk import BulkConfig
 from graflo.connections.onto import FalkordbConfig
 from graflo.db.aggregation import (
+    KEY,
+    VALUE,
     aggregation_result,
     check_aggregation,
     cypher_aggregation_return,
@@ -70,7 +72,7 @@ from graflo.db.cypher import (
     rel_union_rows,
     rel_upsert_clause,
 )
-from graflo.db.cypher.bulk import bulk_counts
+from graflo.db.cypher.bulk import scanned_counts
 from graflo.db.cypher.delete import (
     delete_nodes,
     delete_relationships,
@@ -80,6 +82,7 @@ from graflo.db.cypher.delete import (
 from graflo.db.cypher.scan import (
     all_relationships_query,
     nodes_page_query,
+    one_row_query,
     relation_types_query,
     relationships_page_query,
 )
@@ -120,6 +123,9 @@ logger = logging.getLogger(__name__)
 #: Wait between attempts of a query the server turned away: jittered, doubling, capped.
 _OVERLOAD_WAIT = backoff(base=0.05, cap=2.0)
 
+#: The limit on a read of the whole graph when the server sets no ``TIMEOUT_MAX``.
+_SCAN_TIMEOUT_MS = 3_600_000
+
 
 def _is_overloaded(error: BaseException) -> bool:
     """Whether *error* is the server refusing a query because its queue is full.
@@ -151,6 +157,22 @@ def _read(
         if "timed out" in str(error).lower():
             raise QueryTimeoutError(limit) from error
         raise
+
+
+def _read_rows(
+    db: FalkordbConnection,
+    query: str,
+    columns: Iterable[str],
+    params: dict[str, Any],
+    timeout_s: float | None = None,
+) -> list[list[Any]]:
+    """Every row of a read query that returns *columns*, within *timeout_s* if set.
+
+    The server cuts a result to ``RESULTSET_SIZE`` rows without an error, so
+    the rows are read as one.
+    """
+    result = _read(db, one_row_query(query, columns), params, timeout_s)
+    return [row for (rows,) in result.result_set for row in rows]
 
 
 class FalkordbConnection(Connection):
@@ -935,7 +957,18 @@ class FalkordbConnection(Connection):
     def bulk_finish(self, schema: Schema) -> BulkCounts:
         """Build the indexes; count what the graph holds."""
         self.define_indexes(schema)
-        return bulk_counts(self._records)
+        timeout_ms = self._longest_timeout_ms()
+        return scanned_counts(lambda q: self._records(q, timeout_ms=timeout_ms))
+
+    def _longest_timeout_ms(self) -> int:
+        """The longest per-query limit the server accepts, for a read of the whole graph.
+
+        Stated on the query, since its own default may be a second. ``0`` does
+        not lift that default, and a limit above ``TIMEOUT_MAX`` is refused.
+        """
+        if self.client is None:
+            raise RuntimeError("Connection is closed")
+        return int(self.client.config_get("TIMEOUT_MAX")) or _SCAN_TIMEOUT_MS
 
     def _graph_bulk(self, args: list[Any]) -> None:
         if self.client is None:
@@ -965,8 +998,10 @@ class FalkordbConnection(Connection):
                 data=group,
             )
 
-    def _records(self, query: str) -> list[dict[str, Any]]:
-        result = self.execute(query)
+    def _records(
+        self, query: str, *, timeout_ms: int | None = None
+    ) -> list[dict[str, Any]]:
+        result = self._query(query, {}, timeout_ms=timeout_ms)
         names = [h[1] if isinstance(h, (list, tuple)) else h for h in result.header]
         names = [n.decode() if isinstance(n, bytes) else str(n) for n in names]
         return [dict(zip(names, row)) for row in result.result_set]
@@ -1182,11 +1217,10 @@ class FalkordbConnection(Connection):
         # Build return clause
         if return_keys is not None:
             # Project specific keys
-            keep_clause_ = ", ".join(
-                [f"n.{k} AS {k}" for k in map(cypher_name, return_keys)]
-            )
-            return_clause = f"RETURN {keep_clause_}"
+            columns = [*map(cypher_name, return_keys)]
+            return_clause = f"RETURN {', '.join(f'n.{k} AS {k}' for k in columns)}"
         else:
+            columns = ["n"]
             return_clause = "RETURN n"
 
         # Build limit clause (must be positive integer)
@@ -1203,15 +1237,15 @@ class FalkordbConnection(Connection):
             {limit_clause}
         """
 
-        result = _read(self, q, params.values, timeout_s)
+        rows = _read_rows(self, q, columns, params.values, timeout_s)
 
         # Convert FalkorDB results to list of dictionaries
         if return_keys is not None:
             # Results are already projected
-            return [dict(zip(return_keys, row)) for row in result.result_set]
+            return [dict(zip(return_keys, row)) for row in rows]
         else:
             # Results contain node objects
-            return [self._node_to_dict(row[0]) for row in result.result_set]
+            return [self._node_to_dict(row[0]) for row in rows]
 
     def _node_to_dict(self, node) -> dict:
         """Convert a FalkorDB node to a dictionary.
@@ -1303,11 +1337,10 @@ class FalkordbConnection(Connection):
 
         # Build return clause
         if return_keys is not None:
-            return_parts = ", ".join(
-                [f"r.{k} AS {k}" for k in map(cypher_name, return_keys)]
-            )
-            return_clause = f"RETURN {return_parts}"
+            columns = [*map(cypher_name, return_keys)]
+            return_clause = f"RETURN {', '.join(f'r.{k} AS {k}' for k in columns)}"
         else:
+            columns = ["r"]
             return_clause = "RETURN r"
 
         limit_clause = f"LIMIT {limit}" if limit and limit > 0 else ""
@@ -1319,13 +1352,13 @@ class FalkordbConnection(Connection):
             {limit_clause}
         """
 
-        result = _read(self, query, params, timeout_s)
+        rows = _read_rows(self, query, columns, params, timeout_s)
 
         # Convert results
         if return_keys is not None:
-            return [dict(zip(return_keys, row)) for row in result.result_set]
+            return [dict(zip(return_keys, row)) for row in rows]
         else:
-            return [self._edge_to_dict(row[0]) for row in result.result_set]
+            return [self._edge_to_dict(row[0]) for row in rows]
 
     def _graph_neighbors(
         self,
@@ -1357,8 +1390,10 @@ class FalkordbConnection(Connection):
 
         def run(query: str, params: dict[str, Any]) -> list[dict[str, Any]]:
             # FalkorDB returns rows as positional lists.
-            result = _read(self, query, params, deadline.remaining())
-            return [dict(zip(NEIGHBOR_COLUMNS, row)) for row in result.result_set]
+            rows = _read_rows(
+                self, query, NEIGHBOR_COLUMNS, params, deadline.remaining()
+            )
+            return [dict(zip(NEIGHBOR_COLUMNS, row)) for row in rows]
 
         return cypher_graph_neighbors(
             self,
@@ -1384,10 +1419,9 @@ class FalkordbConnection(Connection):
         """Fetch all nodes for a label, within *timeout_s* if set."""
         limit_clause = f"LIMIT {limit}" if limit is not None else ""
         query = f"MATCH (n:{cypher_name(class_name)}) RETURN n {limit_clause}"
-        result = _read(self, query, {}, timeout_s)
         return [
-            strip_internal_properties(self._node_to_dict(row[0]))
-            for row in result.result_set
+            strip_internal_properties(self._node_to_dict(node))
+            for (node,) in _read_rows(self, query, ["n"], {}, timeout_s)
         ]
 
     def fetch_all_edges(
@@ -1402,10 +1436,8 @@ class FalkordbConnection(Connection):
         collection_name: str | None = None,
     ) -> list[list[dict[str, Any]]]:
         """Fetch all relationships between two labels, as ``[source, target, props]``."""
-        result = self.execute(
-            all_relationships_query(
-                source_class, target_class, relation_name, limit=limit
-            )
+        query = all_relationships_query(
+            source_class, target_class, relation_name, limit=limit
         )
         return [
             [
@@ -1413,19 +1445,24 @@ class FalkordbConnection(Connection):
                 strip_internal_properties(self._node_to_dict(target)),
                 strip_internal_properties(self._edge_to_dict(edge)),
             ]
-            for source, target, edge in result.result_set
+            for source, target, edge in _read_rows(
+                self, query, ["source", "target", "r"], {}
+            )
         ]
 
-    def _pages(self, query: str, page_size: int) -> Iterator[list[list[Any]]]:
+    def _pages(
+        self, query: str, columns: list[str], page_size: int
+    ) -> Iterator[list[list[Any]]]:
         """The rows of a keyset page query, page after page.
 
         FalkorDB has no server cursor; each page is a query that seeks past
         the last internal id read.
         """
         start = 0
+        timeout_s = self._longest_timeout_ms() / 1000
         while True:
-            rows = _read(self, query, {"from": start, "page": page_size}, None)
-            page = list(rows.result_set)
+            bounds = {"from": start, "page": page_size}
+            page = _read_rows(self, query, columns, bounds, timeout_s)
             if page:
                 yield page
             if len(page) < page_size:
@@ -1436,7 +1473,8 @@ class FalkordbConnection(Connection):
         self, class_name: str, *, page_size: int
     ) -> Iterator[list[dict[str, Any]]]:
         """Every document of a type, in pages by internal node id."""
-        for page in self._pages(nodes_page_query(class_name), page_size):
+        query = nodes_page_query(class_name)
+        for page in self._pages(query, ["gid", "n"], page_size):
             yield [strip_internal_properties(self._node_to_dict(n)) for _, n in page]
 
     def iter_edges(
@@ -1452,7 +1490,8 @@ class FalkordbConnection(Connection):
     ) -> Iterator[list[list[dict[str, Any]]]]:
         """Every relationship between two labels, in pages by internal id."""
         query = relationships_page_query(source_class, target_class, relation_name)
-        for page in self._pages(query, page_size):
+        columns = ["gid", "source", "target", "r"]
+        for page in self._pages(query, columns, page_size):
             yield [
                 [
                     strip_internal_properties(self._node_to_dict(source)),
@@ -1473,7 +1512,10 @@ class FalkordbConnection(Connection):
         rows = [
             row[0]
             for row in _read(
-                self, relation_types_query(source_class, target_class), {}, None
+                self,
+                relation_types_query(source_class, target_class),
+                {},
+                self._longest_timeout_ms() / 1000,
             ).result_set
         ]
         return [*sorted({str(r) for r in rows if r is not None})]
@@ -1548,8 +1590,9 @@ class FalkordbConnection(Connection):
         chunk_size: int = DEFAULT_DELETE_CHUNK_SIZE,
     ) -> dict[int, list[dict[str, Any]]]:
         """The stored targets of each source's relationships of one type."""
+        columns = ["i", *(f"t{i}" for i in range(len(match_keys_target)))]
         return relationship_targets(
-            lambda query, rows: list(self.execute(query, data=rows).result_set),
+            lambda query, rows: _read_rows(self, query, columns, {"data": rows}),
             source_class,
             target_class,
             relation_name,
@@ -1644,8 +1687,8 @@ class FalkordbConnection(Connection):
         q = f"MATCH (n:{cypher_name(class_name)}){filter_clause} " + (
             cypher_aggregation_return(function, value, key)
         )
-        result = _read(self, q, params.values, timeout_s)
-        pairs = [
-            (row[0], row[1]) if key else (None, row[0]) for row in result.result_set
-        ]
+        rows = _read_rows(
+            self, q, [KEY, VALUE] if key else [VALUE], params.values, timeout_s
+        )
+        pairs = [(row[0], row[1]) if key else (None, row[0]) for row in rows]
         return aggregation_result(function, pairs, grouped=key is not None)

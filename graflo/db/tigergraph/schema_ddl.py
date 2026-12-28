@@ -7,13 +7,17 @@ import time
 from collections import defaultdict
 from typing import TYPE_CHECKING, Literal
 
-from graflo.architecture.graph_types import EdgeId, Index
+from graflo.architecture.graph_types import EdgeId
 from graflo.architecture.schema import Schema
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.db_aware import EdgeConfigDBAware
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.vertex import Property, PropertyType, Vertex
-from graflo.db.property_type_support import tigergraph_type_for_property
+from graflo.db.property_type_support import (
+    index_limit,
+    index_type_limit,
+    tigergraph_type_for_property,
+)
 from graflo.db.tigergraph.ddl_utils import (
     edge_identity_discriminator_properties,
     tigergraph_ddl_edge_projection,
@@ -37,29 +41,6 @@ def _wrap_tg_exception(func):
             raise
 
     return wrapper
-
-
-def vertex_index_job(
-    graph_name: str, vertex_type: str, index: Index
-) -> tuple[str, str, str] | None:
-    """The schema-change job that adds *index* to *vertex_type*.
-
-    Returns:
-        ``(job name, CREATE job GSQL, RUN job GSQL)``, or ``None`` for an
-        index TigerGraph cannot hold: one with no field or several (secondary
-        indexes take a single attribute).
-    """
-    if len(index.properties) != 1:
-        return None
-    field_name = index.properties[0]
-    index_name = index.name or f"{vertex_type}_{field_name}_index"
-    job_name = f"add_{vertex_type}_{field_name}_index"
-    alter = f"ALTER VERTEX {vertex_type} ADD INDEX {index_name} ON ({field_name})"
-    create = (
-        f"USE GRAPH {graph_name}\n"
-        f"CREATE SCHEMA_CHANGE job {job_name} FOR GRAPH {graph_name} {{{alter};}}"
-    )
-    return job_name, create, f"RUN SCHEMA_CHANGE job {job_name}"
 
 
 class SchemaDdlBuilder:
@@ -766,28 +747,61 @@ class SchemaDdlBuilder:
 
         return vertex_stmts, edge_stmts
 
+    def index_statements(self, schema: Schema) -> list[str]:
+        """The ``ADD INDEX`` statements of *schema*'s vertex indexes, in order.
+
+        A single identity property is left out, since TigerGraph indexes the
+        primary key itself. So is an index TigerGraph cannot hold, with a
+        warning: a declared one is refused by :meth:`schema_statements`, so it
+        is one derived from a secondary identity.
+        """
+        vertex_config = schema.core_schema.vertex_config
+        stored = schema.resolve_db_aware(DBType.TIGERGRAPH).vertex_config
+        statements: list[str] = []
+        for vertex in vertex_config.vertices:
+            storage = stored.vertex_dbname(vertex.name)
+            for index in schema.db_profile.vertex_secondary_indexes(vertex.name):
+                if index.properties == vertex_config.identity_properties(vertex.name):
+                    continue
+                limit = index_limit(
+                    DBType.TIGERGRAPH, index, on_edge=False
+                ) or index_type_limit(DBType.TIGERGRAPH, index, vertex)
+                if limit is not None:
+                    logger.warning(
+                        "Skipping the %s index on %s%s: TigerGraph cannot build it",
+                        limit,
+                        storage,
+                        index.properties,
+                    )
+                    continue
+                (field,) = index.properties
+                name = index.name or f"{storage}_{field}_index"
+                statements.append(
+                    f"ALTER VERTEX {storage} ADD INDEX {name} ON ({field})"
+                )
+        return statements
+
     def schema_change_jobs(
         self,
         graph_name: str,
-        vertex_stmts: list[str],
-        edge_stmts: list[str],
+        statements: list[str],
         max_job_size: int,
+        *,
+        prefix: str = "schema_change",
     ) -> list[tuple[str, str]]:
         """``(job name, GSQL)`` per schema-change job: create it, then run it.
 
-        Vertices and edges are batched apart, so every vertex type exists
-        before an ``ADD EDGE`` runs; a batch stays under *max_job_size*
-        characters, past which the GSQL parser fails.
+        One job when *statements* fit in *max_job_size* characters, past which
+        the GSQL parser fails; otherwise several, in order. A vertex type must
+        come before the edges that name it.
         """
-        batches = self._batch_schema_statements(
-            vertex_stmts, graph_name, max_job_size
-        ) + self._batch_schema_statements(edge_stmts, graph_name, max_job_size)
+        batches = self._batch_schema_statements(statements, graph_name, max_job_size)
         jobs: list[tuple[str, str]] = []
         for batch_idx, batch_stmts in enumerate(batches):
             job_name = (
-                f"schema_change_{graph_name}_batch_{batch_idx}"
+                f"{prefix}_{graph_name}_batch_{batch_idx}"
                 if len(batches) > 1
-                else f"schema_change_{graph_name}"
+                else f"{prefix}_{graph_name}"
             )
             gsql = "\n".join(
                 [
@@ -800,6 +814,26 @@ class SchemaDdlBuilder:
             )
             jobs.append((job_name, gsql))
         return jobs
+
+    def define_vertex_indexes(self, schema: Schema) -> None:
+        """Add *schema*'s vertex indexes to the current graph.
+
+        Raises:
+            RuntimeError: The server refused them.
+        """
+        statements = self.index_statements(schema)
+        if not statements:
+            return
+        graph_name = self.conn._require_configured_graph_name()
+        self._run_jobs(
+            graph_name,
+            self.schema_change_jobs(
+                graph_name,
+                statements,
+                self.conn.config.max_job_size,
+                prefix="add_indexes",
+            ),
+        )
 
     def _define_schema_local(self, schema: Schema) -> None:
         """Define TigerGraph schema locally for the current graph using a SCHEMA_CHANGE job.
@@ -821,9 +855,73 @@ class SchemaDdlBuilder:
             logger.debug(f"No schema changes to apply for graph '{graph_name}'")
             return
 
-        jobs = self.schema_change_jobs(
-            graph_name, vertex_stmts, edge_stmts, self.conn.config.max_job_size
+        self._run_jobs(
+            graph_name,
+            self.schema_change_jobs(
+                graph_name,
+                [*vertex_stmts, *edge_stmts],
+                self.conn.config.max_job_size,
+            ),
         )
+
+        # Verify that the schema was actually created by checking vertex and edge types
+        # Wait a moment for schema changes to propagate (after all batches)
+
+        time.sleep(1.0)  # Increased wait time
+
+        with self.conn._ensure_graph_context(graph_name):
+            vertex_types = self.conn._get_vertex_types()
+            edge_types = self.conn._get_edge_types()
+
+            # Use vertex_dbname instead of v.name to match what TigerGraph actually creates
+            # vertex_dbname returns dbname if set, otherwise None - fallback to v.name if None
+            expected_vertex_types = set()
+            for v in vertex_config.vertices:
+                try:
+                    dbname = db_schema.vertex_config.vertex_dbname(v.name)
+                    # If dbname is None, use vertex name
+                    expected_name = dbname if dbname is not None else v.name
+                except (KeyError, AttributeError):
+                    # Fallback to vertex name if vertex_dbname fails
+                    expected_name = v.name
+                expected_vertex_types.add(expected_name)
+
+            # Convert to sets for case-insensitive comparison
+            # TigerGraph may capitalize vertex names, so compare case-insensitively
+            vertex_types_lower = {vt.lower() for vt in vertex_types}
+            expected_vertex_types_lower = {evt.lower() for evt in expected_vertex_types}
+
+            missing_vertices_lower = expected_vertex_types_lower - vertex_types_lower
+            # Convert back to original case for error message
+            missing_vertices = {
+                evt
+                for evt in expected_vertex_types
+                if evt.lower() in missing_vertices_lower
+            }
+
+            missing_edges = expected_edge_types - set(edge_types)
+
+            if missing_vertices or missing_edges:
+                error_msg = (
+                    f"Schema change job completed but types were not created correctly. "
+                    f"Missing vertex types: {missing_vertices}, "
+                    f"Missing edge types: {missing_edges}. "
+                    f"Created vertex types: {vertex_types}, "
+                    f"Created edge types: {edge_types}."
+                )
+                logger.error(error_msg)
+                raise RuntimeError(error_msg)
+
+            logger.info(
+                f"Schema verified: {len(vertex_types)} vertex types, {len(edge_types)} edge types created"
+            )
+
+    def _run_jobs(self, graph_name: str, jobs: list[tuple[str, str]]) -> None:
+        """Run schema-change *jobs* on *graph_name*, in order.
+
+        Raises:
+            RuntimeError: The server did not report a job's success.
+        """
         for batch_idx, (job_name, full_gsql) in enumerate(jobs):
             # First, try to drop the job if it exists (ignore errors if it doesn't)
             try:
@@ -914,58 +1012,6 @@ class SchemaDdlBuilder:
                     f"Failed to execute schema change batch {batch_idx + 1}: {e}"
                 )
                 raise
-
-        # Verify that the schema was actually created by checking vertex and edge types
-        # Wait a moment for schema changes to propagate (after all batches)
-
-        time.sleep(1.0)  # Increased wait time
-
-        with self.conn._ensure_graph_context(graph_name):
-            vertex_types = self.conn._get_vertex_types()
-            edge_types = self.conn._get_edge_types()
-
-            # Use vertex_dbname instead of v.name to match what TigerGraph actually creates
-            # vertex_dbname returns dbname if set, otherwise None - fallback to v.name if None
-            expected_vertex_types = set()
-            for v in vertex_config.vertices:
-                try:
-                    dbname = db_schema.vertex_config.vertex_dbname(v.name)
-                    # If dbname is None, use vertex name
-                    expected_name = dbname if dbname is not None else v.name
-                except (KeyError, AttributeError):
-                    # Fallback to vertex name if vertex_dbname fails
-                    expected_name = v.name
-                expected_vertex_types.add(expected_name)
-
-            # Convert to sets for case-insensitive comparison
-            # TigerGraph may capitalize vertex names, so compare case-insensitively
-            vertex_types_lower = {vt.lower() for vt in vertex_types}
-            expected_vertex_types_lower = {evt.lower() for evt in expected_vertex_types}
-
-            missing_vertices_lower = expected_vertex_types_lower - vertex_types_lower
-            # Convert back to original case for error message
-            missing_vertices = {
-                evt
-                for evt in expected_vertex_types
-                if evt.lower() in missing_vertices_lower
-            }
-
-            missing_edges = expected_edge_types - set(edge_types)
-
-            if missing_vertices or missing_edges:
-                error_msg = (
-                    f"Schema change job completed but types were not created correctly. "
-                    f"Missing vertex types: {missing_vertices}, "
-                    f"Missing edge types: {missing_edges}. "
-                    f"Created vertex types: {vertex_types}, "
-                    f"Created edge types: {edge_types}."
-                )
-                logger.error(error_msg)
-                raise RuntimeError(error_msg)
-
-            logger.info(
-                f"Schema verified: {len(vertex_types)} vertex types, {len(edge_types)} edge types created"
-            )
 
     def _format_vertex_properties(self, vertex: Vertex) -> str:
         """

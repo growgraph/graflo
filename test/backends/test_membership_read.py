@@ -58,7 +58,7 @@ class _Falkor(FalkordbConnection):
 
     def execute(self, query: str, **params: Any) -> Any:
         self.sent.append((query, params))
-        return SimpleNamespace(result_set=self.rows)
+        return SimpleNamespace(result_set=[[self.rows]])
 
 
 def test_falkordb_reads_a_keys_field_by_membership_under_the_guard():

@@ -94,7 +94,7 @@ class _Cypher:
             (),
             {
                 "data": lambda _self: rows,
-                "result_set": [list(row.values()) for row in rows],
+                "result_set": [[[list(row.values()) for row in rows]]],
             },
         )()
 

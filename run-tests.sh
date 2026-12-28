@@ -133,9 +133,8 @@ OPTIONS:
                      numbers are not measured against the other suites' load
   --run-nebula       Include tests marked nebula
   --run-kafka        Include tests marked kafka
-  --run-tigergraph   Include live TigerGraph tests (adds ~4 min: GSQL schema DDL
-                     costs 15-40s per graph, and every other backend runs in
-                     seconds)
+  --run-tigergraph   Include live TigerGraph tests (adds minutes: every schema
+                     change and graph drop takes seconds there)
   --run-all          All of the above: performance, nebula, kafka, tigergraph
   --offline          Only the tests that need no running service: everything
                      outside test/db, test/data_source and test/object_storage,

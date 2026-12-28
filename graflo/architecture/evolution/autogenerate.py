@@ -352,9 +352,9 @@ def diff_manifests(
        drops (a kept resource selecting one matches by identity first), then
        edges;
     3. edits and additions: vertices, edge properties (before edge additions,
-       so a relation-wide change cannot reach an edge the diff adds), edge
-       directions then added edges, vertex properties and identities,
-       property removals once no key names them, groundings, then inverse
+       so a relation-wide change cannot reach an edge the diff adds), vertex
+       properties, edge directions then added edges, identities, property
+       removals once no key names them, groundings, then inverse
        declarations;
     4. ingestion: appended transforms, added and replaced resources, flags;
     5. vertex removals, once the resources no longer need the vertices, then
@@ -417,8 +417,10 @@ def diff_manifests(
         [
             *_vertex_structure_ops(current, target, hints, warnings),
             *_edge_property_ops(current, target, hints),
-            *_edge_structure_ops(current, target, hints, warnings),
+            # Before the edges: on a maintained manifest a property can be what
+            # makes a type a root, which an added edge must belong to.
             *_vertex_property_ops(current, target, hints),
+            *_edge_structure_ops(current, target, hints, warnings),
             *_identity_ops(current, target, hints),
             *_vertex_property_removal_ops(current, target, hints),
             *_semantics_ops(current, target, hints),
@@ -498,14 +500,14 @@ def _apply_renames(
 
 
 def _apply_quietly(base: GraphManifest, ops: list[ManifestOp]) -> GraphManifest | None:
-    """*base* with *ops* applied, or ``None`` when they fail.
+    """*base* with *ops*, a part of the change set, applied; ``None`` when they fail.
 
     A failure is left for verification to report.
     """
-    from .apply import apply_evolution
+    from .apply import apply_part
 
     try:
-        return apply_evolution(base, ops, bump_version=False, finish_init=False)
+        return apply_part(base, ops)
     except Exception:
         logger.debug("derived operations do not apply to the base", exc_info=True)
         return None

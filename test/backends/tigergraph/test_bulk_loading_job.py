@@ -478,7 +478,9 @@ def test_a_vertex_chunk_is_posted_to_its_file_and_rejected_lines_raise(
         "filename": "v_Person",
         "sep": SEP,
         "eol": EOL,
+        "timeout": sent["timeout"],
     }
+    assert sent["timeout"] > 0
     assert sent["data"] == (f"p1{SEP}Ann{SEP}{EOL}p2{SEP}{SEP}x{EOL}".encode())
 
     reply["payload"] = _response(rejectLine=1, validLine=1)

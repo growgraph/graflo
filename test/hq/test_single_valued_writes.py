@@ -508,8 +508,8 @@ def test_the_cypher_read() -> None:
     assert relationship_targets_query(
         "Unit", "Release", "runs", ["serial"], ["release_id", "channel"]
     ) == (
-        "UNWIND $data AS row MATCH (s:`Unit`)-[r:`runs`]->(t:`Release`) "
-        "WHERE s.`serial` = row.s0 "
+        "UNWIND $data AS row MATCH (s:`Unit`) WHERE s.`serial` = row.s0 "
+        "WITH row, s MATCH (s)-[r:`runs`]->(t:`Release`) "
         "RETURN row.i AS i, t.`release_id` AS t0, t.`channel` AS t1"
     )
 

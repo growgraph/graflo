@@ -3,6 +3,7 @@ import os
 import re
 import time
 import uuid
+from collections.abc import Iterator
 
 import pytest
 
@@ -91,8 +92,31 @@ def conn_conf_session() -> TigergraphConfig:
     return conn_conf
 
 
+def new_graph_conf(label: str = "") -> TigergraphConfig:
+    """A config naming a graph no other test uses; the graph is not created."""
+    conf = TigergraphConfig.from_docker_env()
+    if not conf.password:
+        conf.password = os.environ.get("GSQL_PASSWORD", "tigergraph")
+    conf.database = f"{TEST_GRAPH_PREFIX}{label}{uuid.uuid4().hex[:8]}"
+    return conf
+
+
+@pytest.fixture(scope="module")
+def module_graph_conf() -> Iterator[TigergraphConfig]:
+    """One graph for a whole module, deleted after it.
+
+    Creating, changing and dropping a graph's schema is what costs time on
+    TigerGraph; writing and clearing data does not. Tests that need the same
+    schema share a graph.
+    """
+    conf = new_graph_conf()
+    yield conf
+    assert conf.database is not None
+    _delete_test_graph_best_effort(conf, conf.database)
+
+
 @pytest.fixture(scope="function")
-def test_graph_name(conn_conf, tg_test_graph_registry: set[str]):
+def test_graph_name(conn_conf):
     """Fixture providing a test graph name for TigerGraph tests with automatic cleanup.
 
     The graph name is generated with a UUID suffix to make it less conspicuous.
@@ -104,7 +128,6 @@ def test_graph_name(conn_conf, tg_test_graph_registry: set[str]):
     # Generate a less conspicuous graph name with UUID suffix
     graph_uuid = str(uuid.uuid4()).replace("-", "")[:8]
     graph_name = f"{TEST_GRAPH_PREFIX}{graph_uuid}"
-    tg_test_graph_registry.add(graph_name)
 
     # Set as default database/graph name for this test's connection
     conn_conf.database = graph_name
@@ -118,12 +141,6 @@ def test_graph_name(conn_conf, tg_test_graph_registry: set[str]):
             "TigerGraph test cleanup did not remove graph '%s'",
             graph_name,
         )
-
-
-@pytest.fixture(scope="session")
-def tg_test_graph_registry() -> set[str]:
-    """Track ephemeral TigerGraph test graph names for session cleanup."""
-    return set()
 
 
 @pytest.fixture(scope="session", autouse=True)

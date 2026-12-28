@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
@@ -67,6 +68,7 @@ _SCHEMA: Any = None  # the writer reads no schema
 def _connection(graphs: list[str], nodes: int = 0) -> tuple[FalkordbConnection, Any]:
     client = MagicMock()
     client.list_graphs.return_value = [g.encode() for g in graphs]
+    client.config_get.return_value = 0
     with patch("falkordb.FalkorDB", return_value=client):
         conn = FalkordbConnection(
             FalkordbConfig(uri="redis://localhost:6379", database="g")
@@ -162,3 +164,45 @@ def test_a_missing_graph_is_reported_without_creating_it() -> None:
         conn.ensure_target_namespace(Schema.model_validate(SCHEMA), create=False)
     assert conn._node_count() == 0
     cast(Any, conn.graph).query.assert_not_called()
+
+
+@pytest.mark.parametrize(("server_max", "sent"), [(0, 3_600_000), (5_000, 5_000)])
+def test_the_final_counts_are_two_scans_that_state_their_time_limit(
+    server_max: int, sent: int
+) -> None:
+    """A server's default limit may be a second; one above its maximum is refused."""
+    conn, client = _connection(["g"])
+    client.config_get.return_value = server_max
+
+    def answer(query: str, **_: Any) -> SimpleNamespace:
+        if "-[r]->" in query:
+            header, rows = ["s", "r", "t", "c"], [["P", "knows", "P", 5]]
+        else:
+            header, rows = ["label", "c"], [["P", 4]]
+        return SimpleNamespace(header=header, result_set=rows)
+
+    query = cast(Any, conn.graph).query
+    query.side_effect = answer
+    with patch.object(FalkordbConnection, "define_indexes"):
+        counts = conn.bulk_finish(Schema.model_validate(SCHEMA))
+    assert counts.vertices == {"P": 4}
+    assert counts.edges == {("P", "knows", "P"): 5}
+    assert [call.kwargs["timeout"] for call in query.call_args_list] == [sent, sent]
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        lambda conn: list(conn.iter_docs("P", page_size=2)),
+        lambda conn: list(conn.iter_edges("P", "P", "knows", page_size=2)),
+        lambda conn: conn.edge_relations("P", "P"),
+    ],
+    ids=["nodes", "edges", "relations"],
+)
+def test_an_export_read_states_its_time_limit(read: Any) -> None:
+    """Each read walks a whole label, so it can outlast the server's default."""
+    conn, _ = _connection(["g"])
+    query = cast(Any, conn.graph).query
+    query.return_value.result_set = []
+    read(conn)
+    assert [call.kwargs["timeout"] for call in query.call_args_list] == [3_600_000]

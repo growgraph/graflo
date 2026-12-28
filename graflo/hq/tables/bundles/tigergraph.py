@@ -28,7 +28,7 @@ from graflo.db.tigergraph.loading_job import (
     vertex_line,
 )
 from graflo.db.tigergraph.name_validation import validate_tigergraph_schema_name
-from graflo.db.tigergraph.schema_ddl import SchemaDdlBuilder, vertex_index_job
+from graflo.db.tigergraph.schema_ddl import SchemaDdlBuilder
 from graflo.hq.tables.bundles.base import BundleWriter
 from graflo.onto import DBType
 
@@ -140,16 +140,18 @@ class TigerGraphBundle(BundleWriter):
         parts = [f"CREATE GRAPH {graph}()"]
         parts += [
             gsql
-            for _, gsql in builder.schema_change_jobs(
-                graph, vertex_stmts, edge_stmts, max_job_size
-            )
+            for _, gsql in [
+                *builder.schema_change_jobs(
+                    graph, [*vertex_stmts, *edge_stmts], max_job_size
+                ),
+                *builder.schema_change_jobs(
+                    graph,
+                    builder.index_statements(schema),
+                    max_job_size,
+                    prefix="add_indexes",
+                ),
+            ]
         ]
-        vc = schema.resolve_db_aware(DBType.TIGERGRAPH).vertex_config
-        for vertex in schema.core_schema.vertex_config.vertices:
-            for index in schema.db_profile.vertex_secondary_indexes(vertex.name):
-                job = vertex_index_job(graph, vc.vertex_dbname(vertex.name), index)
-                if job is not None:
-                    parts += [job[1], job[2]]
         return "\n".join(parts) + "\n"
 
     def _jobs_gsql(self) -> str:

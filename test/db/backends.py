@@ -38,8 +38,9 @@ ALL_BACKENDS: tuple[str, ...] = (
 )
 
 #: Backends whose live tests are opt-in, and the marker that gates them.
-#: Nebula needs a running multi-container cluster; TigerGraph's GSQL DDL costs
-#: 15-40s per graph. Both are skipped unless their ``--run-*`` flag is passed.
+#: Nebula needs a running multi-container cluster; on TigerGraph every
+#: schema change takes seconds. Both are skipped unless their ``--run-*`` flag is
+#: passed.
 OPT_IN_MARKS: dict[str, Any] = {
     "nebula": pytest.mark.nebula,
     "tigergraph": pytest.mark.tigergraph,

@@ -146,7 +146,10 @@ config = PostgresConfig.from_docker_env()
 
 ## FalkorDB
 
-FalkorDB is a Redis-based graph database that supports OpenCypher.
+FalkorDB is a graph database that supports OpenCypher over the Redis protocol. Since 6.2 its image runs
+Valkey, which cannot read a volume written by an earlier image: the container stops and leaves the volume as
+it was. Start again on an empty volume with `./cleanup-all.sh falkordb`, which deletes the stored graphs, or
+keep them with FalkorDB's [migration guide](https://github.com/FalkorDB/FalkorDB/blob/main/docs/valkey-migration.md).
 
 To test against 4.x, start a disposable instance with port 6379 free. Run the
 test command from the repository root in a second terminal.

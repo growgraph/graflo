@@ -11,6 +11,7 @@ from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.vertex import (
     Property,
     PropertyType,
+    Vertex,
     format_property_type_label,
     is_list_property_type,
 )
@@ -170,10 +171,32 @@ def index_limit(db_type: DBType, index: Index, *, on_edge: bool) -> str | None:
     return None
 
 
+#: Attribute types a TigerGraph index can be on.
+_TIGERGRAPH_INDEXABLE: frozenset[str] = frozenset(
+    {
+        PropertyType.STRING.value,
+        PropertyType.INT.value,
+        PropertyType.UINT.value,
+        PropertyType.DATETIME.value,
+    }
+)
+
+
+def index_type_limit(db_type: DBType, index: Index, vertex: Vertex) -> str | None:
+    """The type of a property of *index* that *db_type* cannot index, or ``None``."""
+    if db_type != DBType.TIGERGRAPH:
+        return None
+    for prop in vertex.properties:
+        if prop.name in index.properties:
+            stored = tigergraph_type_for_property(prop)
+            if stored not in _TIGERGRAPH_INDEXABLE:
+                return stored
+    return None
+
+
 def _assert_index_buildable(
-    db_type: DBType, index: Index, owner: str, *, on_edge: bool
+    db_type: DBType, index: Index, owner: str, limit: str | None
 ) -> None:
-    limit = index_limit(db_type, index, on_edge=on_edge)
     if limit is None:
         return
     flavor = getattr(db_type, "value", db_type)
@@ -201,7 +224,10 @@ def assert_schema_indexes_supported(db_type: DBType, schema: Schema) -> None:
         for index in profile.vertex_secondary_indexes(vertex.name):
             assert_index_kind_supported(db_type, index, vertex.name)
             if tuple(index.properties) not in derived:
-                _assert_index_buildable(db_type, index, vertex.name, on_edge=False)
+                limit = index_limit(db_type, index, on_edge=False) or index_type_limit(
+                    db_type, index, vertex
+                )
+                _assert_index_buildable(db_type, index, vertex.name, limit)
     for edge in schema.core_schema.edge_config.values():
         derived = {
             tuple(index.properties)
@@ -211,7 +237,8 @@ def assert_schema_indexes_supported(db_type: DBType, schema: Schema) -> None:
         for index in profile.edge_secondary_indexes(edge.edge_id):
             assert_index_kind_supported(db_type, index, str(edge.edge_id))
             if tuple(index.properties) not in derived:
-                _assert_index_buildable(db_type, index, str(edge.edge_id), on_edge=True)
+                limit = index_limit(db_type, index, on_edge=True)
+                _assert_index_buildable(db_type, index, str(edge.edge_id), limit)
 
 
 def assert_schema_supported(db_type: DBType, schema: Schema) -> None:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import re
 from typing import TYPE_CHECKING, Any
@@ -305,8 +304,6 @@ class TigerGraphGsqlClient:
                             f"'{graph_name}': {query_error}"
                         )
 
-        self._conn._installed_clear_data_queries.pop(graph_name, None)
-
     def _drop_global_schema_types(
         self, schema: Schema, surviving_graphs: list[str]
     ) -> None:
@@ -429,70 +426,6 @@ class TigerGraphGsqlClient:
             # Some TigerGraph environments expose installed query endpoints as GET-only.
             return self._conn._call_restpp_api(endpoint, method="GET", params=kwargs)
         return result
-
-    def _build_clear_data_query_name(self, vertex_types: tuple[str, ...]) -> str:
-        """Build a stable, schema-aware query name for clear-data operations."""
-        signature = "|".join(sorted(vertex_types))
-        digest = hashlib.sha1(signature.encode("utf-8")).hexdigest()[:12]
-        return f"graflo_clear_data_{digest}"
-
-    def _install_clear_data_query(
-        self, graph_name: str, query_name: str, vertex_types: tuple[str, ...]
-    ) -> None:
-        """Create and install a pre-compiled query that deletes all schema vertex types."""
-        delete_stmts = "\n".join(
-            f"  DELETE FROM {vertex_type};" for vertex_type in sorted(vertex_types)
-        )
-        create_query = "\n".join(
-            [
-                f"USE GRAPH {graph_name}",
-                f"CREATE QUERY {query_name}() FOR GRAPH {graph_name} {{",
-                delete_stmts,
-                "}",
-            ]
-        )
-        install_query = "\n".join(
-            [
-                f"USE GRAPH {graph_name}",
-                f"INSTALL QUERY {query_name}",
-            ]
-        )
-        self._conn._execute_gsql(create_query)
-        self._conn._execute_gsql(install_query)
-
-    def _clear_data_via_installed_query(
-        self, graph_name: str, vertex_types: tuple[str, ...]
-    ) -> None:
-        """Run clear-data through an installed GSQL query for faster cluster cleanup."""
-        query_name = self._build_clear_data_query_name(vertex_types)
-        installed_queries = self._conn._installed_clear_data_queries.get(graph_name)
-        if installed_queries is None:
-            installed_queries = set(
-                self._conn._get_installed_queries(graph_name=graph_name)
-            )
-            self._conn._installed_clear_data_queries[graph_name] = installed_queries
-        if query_name not in installed_queries:
-            self._install_clear_data_query(
-                graph_name=graph_name,
-                query_name=query_name,
-                vertex_types=vertex_types,
-            )
-            installed_queries.add(query_name)
-
-        try:
-            result = self._conn._execute_gsql(
-                f"USE GRAPH {graph_name}\nRUN QUERY {query_name}()"
-            )
-        except Exception as run_error:
-            raise RuntimeError(
-                f"Installed clear_data query '{query_name}' failed: {run_error}"
-            ) from run_error
-
-        result_text = str(result).lower()
-        if "error" in result_text or "failed" in result_text:
-            raise RuntimeError(
-                f"Installed clear_data query '{query_name}' failed: {result}"
-            )
 
     def _get_version(self) -> str | None:
         """

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import copy
 import json
-import os
 import subprocess
 import uuid
 from collections.abc import Callable, Iterator
@@ -18,12 +17,14 @@ from typing import Any
 import pytest
 
 from graflo.architecture.contract.manifest import GraphManifest
+from graflo.architecture.schema import Schema
 from graflo.connections.env import docker_env
 from graflo.connections.onto import TigergraphConfig
 from graflo.data_source.factory import DataSourceFactory
 from graflo.data_source.registry import DataSourceRegistry
 from graflo.db.manager import ConnectionManager
 from graflo.db.tigergraph.conn import TigerGraphConnection
+from graflo.db.tigergraph.schema_ddl import SchemaDdlBuilder
 from graflo.hq.graph_engine import GraphEngine
 from graflo.hq.ingestion_parameters import IngestionParams
 from graflo.hq.tables.bundles import write_bundle
@@ -39,13 +40,12 @@ from test.bulk.contract import (
     export,
     ingest,
 )
-from test.db.backends import config_for
 from test.db.tigergraphs.conftest import (
-    TEST_GRAPH_PREFIX,
     _delete_test_graph_best_effort,
+    new_graph_conf,
 )
 
-# Every test here needs a live TigerGraph, whose schema DDL runs 15-40s per graph.
+# Every test here needs a live TigerGraph.
 pytestmark = pytest.mark.tigergraph
 
 
@@ -54,46 +54,92 @@ def tigergraph_contract(monkeypatch) -> None:
     monkeypatch.setattr(contract, "MANIFEST", contract.without_union(contract.MANIFEST))
 
 
-@pytest.fixture
-def fresh_graphs(
-    tg_test_graph_registry: set[str],
-) -> Iterator[Callable[[str], TigergraphConfig]]:
-    """New, empty graphs, one per label, deleted after the test."""
-    made: list[TigergraphConfig] = []
+Targets = Callable[[str], TigergraphConfig]
 
-    def fresh(label: str) -> TigergraphConfig:
-        # A TigerGraph graph name takes no hyphen; the contract's labels may.
-        name = (
-            f"{TEST_GRAPH_PREFIX}bulk_{label.replace('-', '_')}_{uuid.uuid4().hex[:8]}"
+
+def _ddl(schema: Schema) -> tuple[list[str], list[str]]:
+    return SchemaDdlBuilder().schema_statements(schema)
+
+
+class _SharedGraph:
+    """One graph handed out again and again, emptied, with its types kept."""
+
+    def __init__(self, conf: TigergraphConfig) -> None:
+        self.conf = conf
+        self.schema: Schema | None = None
+        self.handed_out = False
+
+    def hand_out(self) -> TigergraphConfig:
+        self.handed_out = True
+        if self.schema is not None:
+            stored = self.schema.resolve_db_aware(self.conf.connection_type)
+            with ConnectionManager(connection_config=self.conf) as db:
+                db.clear_data(self.schema)
+                for vertex in self.schema.core_schema.vertex_config.vertex_set:
+                    name = stored.vertex_config.vertex_dbname(vertex)
+                    assert db.fetch_docs(name, limit=1) == [], f"{name} not emptied"
+        return self.conf
+
+
+@pytest.fixture(scope="module")
+def graphs() -> Iterator[Callable[[str], Targets]]:
+    """Empty targets that share one graph per *key*.
+
+    The first schema defined on a target that was just handed out is skipped
+    when the graph holds the same types already, and replaces them when it
+    holds others. Any later one meets the graph as it is, so a load into a graph
+    that holds a schema is still refused. Creating, changing and dropping a
+    graph's schema is nearly all of this module's time.
+    """
+    shared: dict[str, _SharedGraph] = {}
+    real = TigerGraphConnection.apply_target_schema
+
+    def apply(self, schema: Schema, *, recreate: bool, **kwargs: Any) -> None:
+        graph = next(
+            (g for g in shared.values() if g.conf.database == self.config.database),
+            None,
         )
-        conf = config_for("tigergraph", space=name)
-        if not conf.password:
-            conf.password = os.environ.get("GSQL_PASSWORD", "tigergraph")
-        tg_test_graph_registry.add(name)
-        made.append(conf)
-        return conf
+        if graph is None:
+            return real(self, schema, recreate=recreate, **kwargs)
+        if graph.handed_out and graph.schema is not None:
+            if _ddl(graph.schema) == _ddl(schema):
+                graph.handed_out = False
+                return None
+            recreate = True
+        real(self, schema, recreate=recreate, **kwargs)
+        graph.handed_out = False
+        graph.schema = schema
 
-    yield fresh
-    for conf in made:
-        assert conf.database is not None
-        _delete_test_graph_best_effort(conf, conf.database)
+    def targets(key: str) -> Targets:
+        if key not in shared:
+            shared[key] = _SharedGraph(new_graph_conf(f"bulk_{key}_"))
+        return lambda _label: shared[key].hand_out()
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(TigerGraphConnection, "apply_target_schema", apply)
+        yield targets
+    for graph in shared.values():
+        assert graph.conf.database is not None
+        _delete_test_graph_best_effort(graph.conf, graph.conf.database)
 
 
 def test_a_bulk_load_holds_the_graph_an_upsert_holds(
-    fresh_graphs: Callable[[str], TigergraphConfig], tmp_path: Path
+    graphs: Callable[[str], Targets], tmp_path: Path
 ) -> None:
-    graph = assert_bulk_equals_upsert(fresh_graphs, tmp_path / "staging")
+    graph = assert_bulk_equals_upsert(graphs("plain"), tmp_path / "staging")
     assert len(graph[str(("Person", "City", "lives_in"))]) == 5
 
 
 def test_an_interrupted_bulk_write_resumes_to_the_same_graph(
-    fresh_graphs: Callable[[str], TigergraphConfig],
+    graphs: Callable[[str], Targets],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    upsert_conf = fresh_graphs("upsert")
+    target = graphs("plain")
+    upsert_conf = target("upsert")
     ingest(upsert_conf, IngestionParams(batch_size=2))
-    bulk_conf = fresh_graphs("bulk")
+    upserted = export(upsert_conf)
+    bulk_conf = target("bulk")
     params = IngestionParams(
         mode="bulk", staging_dir=tmp_path / "staging", batch_size=2
     )
@@ -110,7 +156,7 @@ def test_an_interrupted_bulk_write_resumes_to_the_same_graph(
     monkeypatch.setattr(TigerGraphConnection, "bulk_write_edges", real)
     ingest(bulk_conf, params)
 
-    assert export(bulk_conf) == export(upsert_conf)
+    assert export(bulk_conf) == upserted
 
 
 # -- edge types sharing a relation --------------------------------------------
@@ -215,13 +261,14 @@ def _export_shared(conf: TigergraphConfig) -> dict[str, list[str]]:
 
 
 def test_edge_types_sharing_a_relation_load_per_endpoint_pair(
-    fresh_graphs: Callable[[str], TigergraphConfig], tmp_path: Path
+    graphs: Callable[[str], Targets], tmp_path: Path
 ) -> None:
-    upsert_conf = fresh_graphs("upsert")
+    target = graphs("relation")
+    upsert_conf = target("upsert")
     _ingest_shared(upsert_conf, IngestionParams(batch_size=2))
     upserted = _export_shared(upsert_conf)
 
-    bulk_conf = fresh_graphs("bulk")
+    bulk_conf = target("bulk")
     _ingest_shared(
         bulk_conf,
         IngestionParams(mode="bulk", staging_dir=tmp_path / "staging", batch_size=2),
@@ -235,16 +282,16 @@ def test_edge_types_sharing_a_relation_load_per_endpoint_pair(
 
 
 def test_a_bulk_load_refuses_a_graph_that_holds_a_schema(
-    fresh_graphs: Callable[[str], TigergraphConfig], tmp_path: Path
+    graphs: Callable[[str], Targets], tmp_path: Path
 ) -> None:
-    conf = fresh_graphs("held")
+    conf = graphs("plain")("held")
     ingest(conf, IngestionParams())
     with pytest.raises(Exception, match="already exists"):
         ingest(conf, IngestionParams(mode="bulk", staging_dir=tmp_path / "staging"))
 
 
 def test_a_loaded_version_holds_the_graph_a_bulk_load_holds(
-    fresh_graphs: Callable[[str], TigergraphConfig], tmp_path: Path, monkeypatch
+    graphs: Callable[[str], Targets], tmp_path: Path, monkeypatch
 ) -> None:
     """With ``since`` typed: a load pins the type the version infers for it.
 
@@ -255,17 +302,17 @@ def test_a_loaded_version_holds_the_graph_a_bulk_load_holds(
     (edge,) = typed["schema"]["core_schema"]["edge_config"]["edges"]
     edge["properties"] = ["role", {"name": "since", "type": "INT"}]
     monkeypatch.setattr(contract, "MANIFEST", typed)
-    assert_version_loads_equal_bulk(fresh_graphs, tmp_path / "version")
+    assert_version_loads_equal_bulk(graphs("version"), tmp_path / "version")
 
 
 def test_an_applied_diff_gives_the_graph_a_load_gives(
-    fresh_graphs: Callable[[str], TigergraphConfig], tmp_path: Path
+    graphs: Callable[[str], Targets], tmp_path: Path
 ) -> None:
-    assert_apply_equals_load(fresh_graphs, tmp_path / "apply")
+    assert_apply_equals_load(graphs("plain"), tmp_path / "apply")
 
 
 def test_an_imported_bundle_holds_the_graph_a_bulk_load_holds(
-    fresh_graphs: Callable[[str], TigergraphConfig], tmp_path: Path
+    graphs: Callable[[str], Targets], tmp_path: Path, request: pytest.FixtureRequest
 ) -> None:
     """The bundle runs inside the container, as the user that owns gsql.
 
@@ -291,7 +338,11 @@ def test_an_imported_bundle_holds_the_graph_a_bulk_load_holds(
     ).stdout.split()[-1]
 
     def import_bundle(store: TablesStore, version: str, out: Path) -> TigergraphConfig:
-        conf = fresh_graphs("bundle")
+        # The bundle creates its own graph.
+        conf = new_graph_conf("bundle_")
+        request.addfinalizer(
+            lambda: _delete_test_graph_best_effort(conf, str(conf.database))
+        )
         manifest = write_bundle(
             store, version, "tigergraph", out, database=conf.database
         )
@@ -322,10 +373,10 @@ def test_an_imported_bundle_holds_the_graph_a_bulk_load_holds(
             )
         return conf
 
-    assert_bundle_equals_load(fresh_graphs, tmp_path / "bundle", import_bundle)
+    assert_bundle_equals_load(graphs("version"), tmp_path / "bundle", import_bundle)
 
 
 def test_upsert_bulk_and_a_version_store_typed_values_alike(
-    fresh_graphs: Callable[[str], TigergraphConfig], tmp_path: Path
+    graphs: Callable[[str], Targets], tmp_path: Path
 ) -> None:
-    assert_typed_paths_agree(fresh_graphs, tmp_path / "typed")
+    assert_typed_paths_agree(graphs("typed"), tmp_path / "typed")

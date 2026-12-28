@@ -13,8 +13,15 @@ permissions:
     contents: read
 
 jobs:
+    # The suite is CPU-bound, so it runs as two halves of about the same cost, each
+    # on its own runner. `heavy` marks the tests that run for seconds.
     offline:
+        name: offline (${{ matrix.tests }})
         runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                tests: [heavy, not heavy]
         steps:
         -   uses: actions/checkout@v7
 
@@ -31,10 +38,11 @@ jobs:
         # test/db needs database containers. The live parts of test/data_source
         # and test/object_storage skip when their service is unreachable.
         -   name: Run the container-free suites
-            run: uv run pytest test --ignore=test/db -n auto --dist loadgroup
+            run: uv run pytest test --ignore=test/db -m "${{ matrix.tests }}" -n auto --dist loadgroup
 
         # Grafeo is embedded: its live suite needs no container.
         -   name: Run the Grafeo suite
+            if: matrix.tests == 'not heavy'
             run: uv run pytest test/db/grafeos
 
     # Drivers are optional extras: a bare install imports and lists its backends.
