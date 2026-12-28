@@ -7,8 +7,9 @@ leaves does not load.
 
 After any other op on a maintained manifest, :func:`reinfer_declarations`
 re-reads the property groups, member edges, edge roots and the member marks of
-``hash`` and ``blank`` types from what the resources write, keeping the
-author's choices (``deleted``, ``version``, ``owner_property``, ``alternative``,
+``hash`` and ``blank`` types from what the resources write, or refuses, which
+stands only if no later op of the sequence settles it. It keeps the author's
+choices (``deleted``, ``version``, ``owner_property``, ``alternative``,
 edge roots beside a vertex root, natural member marks, ``derived``, and the container
 writers, whose blocks are declared, never read off a pipeline).
 """

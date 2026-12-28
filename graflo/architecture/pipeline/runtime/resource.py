@@ -343,7 +343,11 @@ class ResourceRuntime:
         # writes nothing validates clean. Under strict references that is an
         # error: the resource claims to produce a vertex the schema lacks.
         def refuse() -> None:
-            undeclared = sorted(self.config.collect_vertex_names() - known_vertices)
+            undeclared = sorted(
+                name
+                for name in self.config.collect_vertex_names()
+                if name not in known_vertices
+            )
             if undeclared:
                 raise ValueError(
                     f"Resource '{self.config.name}' pipeline references undefined "
@@ -366,7 +370,9 @@ class ResourceRuntime:
             referenced_vertices.add(source)
             referenced_vertices.add(target)
 
-        missing_vertices = sorted(referenced_vertices - known_vertices)
+        missing_vertices = sorted(
+            name for name in referenced_vertices if name not in known_vertices
+        )
         if missing_vertices:
             raise ValueError(
                 "Resource dynamic edge references undefined vertices: "

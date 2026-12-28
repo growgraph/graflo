@@ -153,6 +153,12 @@ choices stay: `deleted`, `version`, `owner_property`, the edge roots beside a
 vertex root, the member marks of other types, the `derived` marks and the
 container writers. So `replace_resources` moves a property from one resource to another,
 and an op that leaves one property or edge with two writers is refused.
+
+The blocks must place everything where the change set ends. An op may need a
+later one for that, such as an edge that a block can place only once another
+type is removed. A change set that ends without it is refused, naming the op
+that first needed it. So apply a change set whole, not op by op.
+
 `diff_manifests` emits the ops below for what that leaves different. A three-way
 merge follows the same rule: a side that edits a block decides its choices, and
 the block then places what both sides' resources write.

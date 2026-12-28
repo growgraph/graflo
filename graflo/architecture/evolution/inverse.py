@@ -121,13 +121,13 @@ def invert_ops(
     Each inverse is computed against the state *before* its own op, so the ops
     are replayed forward to reconstruct those intermediate states.
     """
-    from .apply import apply_evolution
+    from .apply import apply_part
     from .hashing import manifest_hash
 
     states: list[GraphManifest] = [manifest]
     current = manifest
     for op in ops:
-        current = apply_evolution(current, [op], bump_version=False, finish_init=False)
+        current = apply_part(current, [op])
         states.append(current)
 
     inverses: list[ManifestOp] = []
@@ -158,13 +158,13 @@ def inverse_per_op(
     Each inverse is computed against the state before its own op, as in
     :func:`invert_ops`. An op that changed nothing also gets ``None``.
     """
-    from .apply import apply_evolution
+    from .apply import apply_part
 
     out: list[ManifestOp | None] = []
     current = manifest
     for op in ops:
         out.append(invert_op(op, manifest=current))
-        current = apply_evolution(current, [op], bump_version=False, finish_init=False)
+        current = apply_part(current, [op])
     return out
 
 

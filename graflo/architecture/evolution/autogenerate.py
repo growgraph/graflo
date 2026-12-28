@@ -500,14 +500,14 @@ def _apply_renames(
 
 
 def _apply_quietly(base: GraphManifest, ops: list[ManifestOp]) -> GraphManifest | None:
-    """*base* with *ops* applied, or ``None`` when they fail.
+    """*base* with *ops*, a part of the change set, applied; ``None`` when they fail.
 
     A failure is left for verification to report.
     """
-    from .apply import apply_evolution
+    from .apply import apply_part
 
     try:
-        return apply_evolution(base, ops, bump_version=False, finish_init=False)
+        return apply_part(base, ops)
     except Exception:
         logger.debug("derived operations do not apply to the base", exc_info=True)
         return None

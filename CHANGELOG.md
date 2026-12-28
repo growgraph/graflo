@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- On a maintained manifest, a branch that removes a type or replaces a resource, and adds an edge its
+  aggregate block can place only then, can be diffed and merged; both were refused. A change set is now
+  refused for declarations that cannot follow its resources where it ends, not after each op.
+
 ## [2.3.1] - 2026-12-28
 
 ### Fixed

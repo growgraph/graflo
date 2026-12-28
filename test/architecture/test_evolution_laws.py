@@ -50,7 +50,7 @@ from graflo.architecture.contract.ingestion.steps.ref import iter_edge_steps
 from graflo.architecture.contract.ingestion.writes import vertex_writes
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import footprint
-from graflo.architecture.evolution.apply import apply_evolution
+from graflo.architecture.evolution.apply import apply_evolution, apply_part
 from graflo.architecture.evolution.aspects import LiftError
 from graflo.architecture.evolution.aspects.aggregate import plan_aggregate
 from graflo.architecture.evolution.autogenerate import (
@@ -2349,6 +2349,25 @@ def test_a_property_and_an_edge_on_its_type_diff_both_ways(data) -> None:
     _diff_replays(grown, base)
 
 
+@pytest.mark.parametrize(
+    "kind", ["remove_vertices", "merge_vertices", "remove_resources", "set_type_marks"]
+)
+@LAWS
+@given(data=st.data())
+def test_an_edge_placed_by_another_change_diffs(kind, data) -> None:
+    """The derived order can meet the edge before what lets a block place it."""
+    base = data.draw(_manifests(need="maintained"))
+    assume(base.maintained)
+    changed = _apply(base, [data.draw(ops_for(base, kind))])
+    if changed is None:
+        reject()
+    grown = _apply(changed, [data.draw(ops_for(changed, "add_edges"))])
+    if grown is None:
+        reject()
+
+    _diff_replays(base, grown)
+
+
 def _keyed(key_properties: list[str] | None, *steps: dict[str, Any]) -> GraphManifest:
     """``person`` with a lookup key ``email_key`` on *key_properties*, read by *steps*."""
     person = _type("person", "email", "phone")
@@ -3171,16 +3190,15 @@ def _as_merged(
 
 def _real_footprints(base: GraphManifest, side: list[ManifestOp]) -> list[_Footprint]:
     """Each op's footprint at the state it applies to: after the ops before it."""
-    current: GraphManifest | None = base
+    current = base
     found = []
     for op in side:
-        assert current is not None, "a verified diff replays"
         found.append(
             _Footprint(
                 frozenset(op_slots(op, current)), frozenset(op_reads(op, current))
             )
         )
-        current = _apply(current, [op])
+        current = apply_part(current, [op])
     return found
 
 

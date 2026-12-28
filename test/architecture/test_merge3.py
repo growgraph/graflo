@@ -48,6 +48,7 @@ from graflo.architecture.evolution.ops import (
     ManifestOp,
     RenameVerticesOp,
 )
+from graflo.architecture.refusal import OpRefusal
 
 
 def _vertex(name: str, properties: list[str], identity: list[str]) -> dict:
@@ -2286,6 +2287,97 @@ def test_an_edge_placed_by_a_property_added_with_it_merges() -> None:
         "company": ["size"],
         "order": ["name"],
     }
+
+
+def _routed() -> GraphManifest:
+    """A resource defining ``person`` and routing to ``person`` or ``company``."""
+    return GraphManifest.from_dict(
+        {
+            "schema": {
+                "metadata": {"name": "routed", "version": "1.0.0"},
+                "core_schema": {
+                    "vertex_config": {
+                        "vertices": [
+                            {"name": n, "properties": ["id"], "identity": ["id"]}
+                            for n in ("person", "company")
+                        ]
+                    },
+                    "edge_config": {"edges": []},
+                },
+            },
+            "ingestion_model": {
+                "resources": [
+                    {
+                        "name": "intake",
+                        "pipeline": [
+                            {"vertex": "person"},
+                            {
+                                "vertex_router": {
+                                    "type_field": "kind",
+                                    "type_map": {"p": "person", "c": "company"},
+                                    "type_map_only": True,
+                                }
+                            },
+                        ],
+                        "aggregate": {
+                            "defines": [
+                                {"type": "company", "properties": []},
+                                {"type": "person", "properties": []},
+                            ]
+                        },
+                    }
+                ]
+            },
+            "maintained": True,
+        }
+    )
+
+
+_PEOPLE_KNOW = ops_module.AddEdgesOp.model_validate(
+    {"edges": [{"source": "person", "target": "person", "relation": "knows"}]}
+)
+
+
+def test_an_edge_placed_by_a_later_op_of_its_sequence_merges() -> None:
+    """The block can place ``person -knows-> person`` only once ``company`` is
+    gone, and the diff adds edges before it removes types."""
+    base = _routed()
+    remove = ops_module.RemoveVerticesOp(names=["company"])
+    grown = _branch(base, remove, _PEOPLE_KNOW)
+    ops, warnings = diff_manifests_verified(base, grown)
+    assert not warnings
+    assert [op.op for op in ops] == ["add_edges", "remove_vertices"]
+
+    city = {"name": "city", "properties": ["id"], "identity": ["id"]}
+    add = ops_module.AddVerticesOp.model_validate({"vertices": [city]})
+    merged = _merged_either_way(base, grown, _branch(base, add))
+    assert _block(merged) == _block(grown)
+    assert [r.edge_id for r in _block(merged).edge_roots] == [
+        ("person", "person", "knows")
+    ]
+
+
+def test_declarations_that_cannot_follow_at_the_end_are_refused_by_the_op_at_fault() -> (
+    None
+):
+    grow = AddVertexPropertiesOp(additions={"company": ["size"]})
+    for sequence in ([_PEOPLE_KNOW], [_PEOPLE_KNOW, grow]):
+        with pytest.raises(OpRefusal, match="^add_edges: .*touches no root") as raised:
+            _branch(_routed(), *sequence)
+        assert raised.value.check == "invalid-result"
+
+
+def test_an_op_that_cannot_apply_is_refused_before_the_declarations_are_read() -> None:
+    typo = ops_module.RemoveVerticesOp(names=["compny"])
+    with pytest.raises(OpRefusal, match="compny"):
+        _branch(_routed(), _PEOPLE_KNOW, typo)
+
+
+def test_an_op_after_declarations_that_cannot_follow_has_no_inverse() -> None:
+    remove = ops_module.RemoveVerticesOp(names=["company"])
+    inverses, blockers = invert_ops([_PEOPLE_KNOW, remove], manifest=_routed())
+    assert [op.op for op in inverses] == ["remove_edges"]
+    assert blockers == ["remove_vertices: no inverse could be derived"]
 
 
 def test_removing_every_edge_a_block_names_as_a_root_empties_it_of_edges() -> None:
