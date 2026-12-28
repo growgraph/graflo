@@ -31,7 +31,7 @@ from collections.abc import Collection
 from typing import Any, Literal, NamedTuple
 
 import pytest
-from hypothesis import HealthCheck, Phase, assume, event, given, settings
+from hypothesis import HealthCheck, Phase, assume, event, given, reject, settings
 from hypothesis import strategies as st
 from hypothesis.control import currently_in_test_context
 from hypothesis.errors import UnsatisfiedAssumption
@@ -102,6 +102,8 @@ from graflo.architecture.evolution.merge3 import (
     take_right,
 )
 from graflo.architecture.evolution.ops import (
+    AddEdgesOp,
+    AddVertexPropertiesOp,
     ManifestOp,
     MergeManifestsOp,
     RenameVertexPropertiesOp,
@@ -152,7 +154,7 @@ RELATION_POOL = ["knows", "employs", "ships"]
 EDGE_FIELD_POOL = ["weight", "note"]
 #: The partner a pairable relation is declared inverse to.
 INVERSE_OF = {"knows": "known_by", "employs": "employed_by"}
-RESOURCE_POOL = ["intake", "feed", "dump"]
+RESOURCE_POOL = ["intake", "feed", "dump", "audit", "replay"]
 FLAVOR_POOL = ["arango", "neo4j", "tigergraph"]
 IRI_POOL = ["https://example.org/a", "https://example.org/b"]
 #: The one registry transform; a step references it by name.
@@ -2327,6 +2329,26 @@ def test_a_pinned_diff_replays_to_its_target(case) -> None:
     _diff_replays(GraphManifest.from_dict(base), GraphManifest.from_dict(target))
 
 
+@LAWS
+@given(data=st.data())
+def test_a_property_and_an_edge_on_its_type_diff_both_ways(data) -> None:
+    """On a maintained manifest the property can be what gives the edge its root."""
+    base = data.draw(_manifests(need="maintained"))
+    assume(base.maintained)
+    gain = data.draw(ops_for(base, "add_vertex_properties"))
+    assert isinstance(gain, AddVertexPropertiesOp)
+    (name, *_) = gain.additions
+    loop = {"source": name, "target": name}
+    relation = data.draw(st.sampled_from(RELATION_POOL))
+    edge = AddEdgesOp.model_validate({"edges": [{**loop, "relation": relation}]})
+    grown = _apply(base, [gain, edge])
+    if grown is None:
+        reject()
+
+    _diff_replays(base, grown)
+    _diff_replays(grown, base)
+
+
 def _keyed(key_properties: list[str] | None, *steps: dict[str, Any]) -> GraphManifest:
     """``person`` with a lookup key ``email_key`` on *key_properties*, read by *steps*."""
     person = _type("person", "email", "phone")
@@ -2954,9 +2976,22 @@ def _clean_merge_loses_nothing(
     the left changed and the right did not must apply to the right and land on
     the merged manifest, and the other way round. A change both sides made is
     agreement and is already in both. A merge that is clean and fails this
-    dropped something.
+    dropped something. The run order is judged apart: each side's own holds.
     """
     _merge_loses_nothing(*_two_branches(case))
+
+
+def _order_free(manifest: GraphManifest | None) -> str:
+    """The content hash of *manifest* with its resources in the order of their names."""
+    if manifest is None:
+        return "refused"
+    ingestion = manifest.ingestion_model
+    names = sorted(r.name for r in ingestion.resources) if ingestion else []
+    if len(names) < 2:
+        return manifest_hash(manifest)
+    ordered = _apply(manifest, [_op({"op": "reorder_resources", "order": names})])
+    assert ordered is not None
+    return manifest_hash(ordered)
 
 
 def _merge_loses_nothing(
@@ -2970,9 +3005,11 @@ def _merge_loses_nothing(
     right_ops, right_residue = diff_manifests_verified(base, right, hints=right_hints)
     # A change no op expresses cannot be merged, and the merge says so.
     assume(not left_residue and not right_residue)
-    kind, merged_hash = _merge_outcome(base, left, right, left_hints, right_hints)
-    assert kind != "error", "two expressible descendants must merge or conflict"
-    assume(kind == "clean")
+    merged, _ = merge_three_way(
+        base, left, right, left_hints=left_hints, right_hints=right_hints
+    )
+    assume(merged is not None)
+    assert merged is not None
 
     # Agreement is per slot, as the merge decides it: the differ spells each
     # side as one op per kind, so a change both made sits inside ops that differ.
@@ -2982,8 +3019,13 @@ def _merge_loses_nothing(
     left_only = [op for op, d in zip(left_ops, left_dicts) if d not in right_dicts]
     right_only = [op for op, d in zip(right_ops, right_dicts) if d not in left_dicts]
 
-    assert _outcome(right, left_only) == merged_hash
-    assert _outcome(left, right_only) == merged_hash
+    # The run order apart: resources one side adds go last when its ops are
+    # applied on top of the other, so the two applications differ there.
+    assert _order_free(_apply(right, left_only)) == _order_free(merged)
+    assert _order_free(_apply(left, right_only)) == _order_free(merged)
+    for side, other_ops in ((left, right_ops), (right, left_ops)):
+        if not any(op.op == "reorder_resources" for op in other_ops):
+            assert _run_order(merged, side) == _run_order(side, merged)
 
 
 @pytest.mark.parametrize("scope", MERGE_SCOPES)
@@ -4115,16 +4157,39 @@ def _merges_associate(
             event("MergeError in a grouping")
         event(f"both clean={s1 == s2 == 'clean'}")
 
+    if _share_an_added_resource(base, (left, middle, right)):
+        # A merge orders by name what no side orders, and the next merge reads
+        # that as a side's order: the run order may depend on the grouping.
+        if not isinstance(first, str) and not isinstance(last, str):
+            assert _order_free(first) == _order_free(last)
+        return
     assert (s1 == "clean") == (s2 == "clean"), f"(L+M)+R is {s1}, L+(M+R) is {s2}"
     if not isinstance(first, str) and not isinstance(last, str):
         assert manifest_hash(first) == manifest_hash(last)
+
+
+def _share_an_added_resource(
+    base: GraphManifest, branches: tuple[GraphManifest, ...]
+) -> bool:
+    def names(m: GraphManifest) -> set[str]:
+        return (
+            {r.name for r in m.ingestion_model.resources}
+            if m.ingestion_model
+            else set()
+        )
+
+    added = [names(branch) - names(base) for branch in branches]
+    return any(a & b for i, a in enumerate(added) for b in added[i + 1 :])
 
 
 @pytest.mark.parametrize("scope", MERGE_SCOPES)
 @LAWS
 @given(data=st.data())
 def test_three_way_merges_associate(scope, data) -> None:
-    """``(L+M)+R`` and ``L+(M+R)`` over one base: both clean and equal, or neither."""
+    """``(L+M)+R`` and ``L+(M+R)`` over one base: both clean and equal, or neither.
+
+    The run order apart, where two branches add the same resource.
+    """
     _merges_associate(data.draw(manifest_and_three_branches(**SCOPES[scope])))
 
 

@@ -1,10 +1,16 @@
 from pathlib import Path
 from typing import Any, cast
+from unittest.mock import MagicMock
 
 import pytest
 
 from graflo.architecture.schema import Schema
 from graflo.connections.onto import DBConfig
+from graflo.db.arango.conn import ArangoConnection
+from graflo.db.neo4j.conn import Neo4jConnection
+from graflo.migrate.emitters.arango import ArangoEmitter
+from graflo.migrate.emitters.base import BaseEmitter
+from graflo.migrate.emitters.neo4j import Neo4jEmitter
 from graflo.migrate.executor import MigrationExecutionError, MigrationExecutor
 from graflo.migrate.io import schema_hash
 from graflo.migrate.models import (
@@ -15,6 +21,7 @@ from graflo.migrate.models import (
     RiskLevel,
 )
 from graflo.migrate.store import FileMigrationStore
+from graflo.onto import DBType
 
 
 def _schema() -> Schema:
@@ -214,3 +221,26 @@ def test_a_record_holding_bare_operation_types_still_loads(tmp_path: Path):
     (record,) = FileMigrationStore(path).history()
 
     assert record.operations == [OperationType.ADD_VERTEX]
+
+
+@pytest.mark.parametrize(
+    ("emitter", "flavor"),
+    [(ArangoEmitter, DBType.ARANGO), (Neo4jEmitter, DBType.NEO4J)],
+)
+def test_an_operation_extends_the_schema_of_the_database_as_it_stands(
+    emitter: type[BaseEmitter], flavor: DBType
+) -> None:
+    """``apply_target_schema`` refuses a database that holds data, as one to migrate does."""
+    conn = MagicMock(flavor=flavor)
+    operation = MigrationOperation(
+        op_type=OperationType.ADD_VERTEX, target="vertex:person", risk=RiskLevel.LOW
+    )
+    emitter().execute(conn, operation, target_schema=_schema())
+    conn.apply_target_schema.assert_not_called()
+    (schema,) = conn.extend_schema.call_args.args
+    assert schema.core_schema.vertex_config.vertex_set == {"person"}
+
+
+@pytest.mark.parametrize("connection", [ArangoConnection, Neo4jConnection])
+def test_a_backend_with_an_emitter_can_extend_a_schema(connection: Any) -> None:
+    assert connection.supports_schema_extend

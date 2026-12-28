@@ -69,3 +69,34 @@ def test_cast_cost_tracks_touched_types_not_declared_types():
     # 20x the declared types; a per-document walk over every edge shows as
     # a ratio near 20, an indexed lookup near 1.
     assert large / small < 4
+
+
+def _seconds_to_build_runtimes(n: int) -> float:
+    """One runtime per type, each reading that type and the next."""
+    vertex_config, edge_config = _chain_schema(n)
+    resources = [
+        Resource.from_dict(
+            {
+                "name": f"r{i}",
+                "pipeline": [
+                    {"vertex": f"v{i}"},
+                    {"vertex": f"v{i + 1}", "from": {"id": "other"}},
+                ],
+            }
+        )
+        for i in range(n - 1)
+    ]
+    start = time.perf_counter()
+    for resource in resources:
+        build_resource_runtime(resource, vertex_config, edge_config, {})
+    return time.perf_counter() - start
+
+
+@pytest.mark.performance
+def test_loading_cost_tracks_touched_types_not_declared_types():
+    small = min(_seconds_to_build_runtimes(500) for _ in range(3))
+    large = min(_seconds_to_build_runtimes(4000) for _ in range(3))
+    print(f"\nn=500 {small * 1e3:.0f}ms, n=4000 {large * 1e3:.0f}ms")
+
+    # 8x the resources; a scan of every type per resource shows well above 8.
+    assert large / small < 12

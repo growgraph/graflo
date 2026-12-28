@@ -20,8 +20,12 @@ from hypothesis import HealthCheck, given, settings
 
 import graflo.architecture.pipeline.runtime.resource as runtime_module
 from graflo.architecture.contract.manifest import GraphManifest
-from graflo.architecture.pipeline.runtime.resource import ResourceRuntime
+from graflo.architecture.pipeline.runtime.resource import (
+    ResourceRuntime,
+    filter_vertex_config_for_resource,
+)
 from graflo.architecture.schema.edge import EdgeConfig
+from graflo.architecture.schema.vertex import VertexConfig
 from test.architecture.test_evolution_laws import manifests
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
@@ -155,3 +159,23 @@ def test_runtime_copies_only_edges_in_reach():
     runtime = manifest.ingestion_model.fetch_resource("ab")
     assert [eid[:2] for eid, _ in runtime.edge_config.items()] == [("a", "b")]
     assert _check(payload)
+
+
+def test_a_runtime_keeps_its_vertices_in_declaration_order() -> None:
+    names = ["delta", "alpha", "echo", "bravo", "charlie"]
+    declared = VertexConfig.from_dict(
+        {
+            "vertices": [
+                {"name": name, "properties": ["id"], "identity": ["id"]}
+                for name in names
+            ],
+            "force_types": {"echo": ["id"], "bravo": ["id"]},
+        }
+    )
+    scoped = filter_vertex_config_for_resource(
+        declared,
+        resource_vertex_names={"alpha", "charlie", "delta", "echo", "undeclared"},
+        allowed_vertex_names={"alpha", "charlie", "echo", "bravo"},
+    )
+    assert [v.name for v in scoped.vertices] == ["alpha", "echo", "charlie"]
+    assert scoped.force_types == {"echo": ["id"]}

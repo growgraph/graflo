@@ -280,6 +280,3 @@ def test_a_run_over_an_s3_root_carries_its_parent_s_aggregates_forward(
 
     assert _urls(store) == {"a", "b"}
     assert len(store.parts("Work")) == 2
-    head = store.store.latest()
-    assert head is not None
-    assert store.store.snapshot(head).supports

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-28
+
 ### Fixed
 
 - A three-way merge reports a conflict when one side sets a type's `derived` mark (`set_type_marks`)
@@ -14,6 +16,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A three-way merge of maintained manifests gives one result whichever side is left when one side
   adds edges or properties to a resource and the other edits its aggregate block or gives it a vertex
   root. It used to raise `MergeError`, or place the edge differently, on one of the two orders.
+- A run over a graph-tables store on object storage reads its parent's aggregate and support tables
+  with the store's credentials. It used to fail with HTTP 404 once the parent held aggregates.
+- A three-way merge runs the resources both sides add in one order, whichever side is left: each
+  side's own order holds, and names decide the rest. Two sides that add the same resources in
+  opposite orders now conflict on `resource-order`.
+- On a maintained manifest, a branch that adds a property and an edge that needs it can be diffed and
+  merged; both were refused.
+- On a maintained manifest, an op may remove the last edge a resource defines as a root; it was refused.
+- A migration (`MigrationExecutor.execute_plan`) runs on a database that holds data; it was refused.
+- A large FalkorDB bulk load no longer fails while counting what it wrote, nor an export of a large
+  FalkorDB graph on the server's default query time limit.
+- A FalkorDB read of more rows than the server's `RESULTSET_SIZE` (10,000 by default) returns them all;
+  it was cut without an error, and an export with a larger page size stopped early.
+- On FalkorDB and Grafeo, reading or deleting edges by their endpoint keys uses the key index; each chunk
+  used to scan the whole source type.
+- A TigerGraph bulk load states its time limit with each request, instead of the server's default.
+- Loading a manifest no longer scans every vertex type for each resource.
+
+### Changed
+
+- The docker test services move to PostgreSQL 18.7, ArangoDB 3.12.15, Neo4j 2026.11.0, SeaweedFS 4.59
+  and FalkorDB 6.4.1. FalkorDB's image now runs Valkey, which cannot read the old volume: run
+  `./cleanup-all.sh falkordb` before the first start, or migrate it (`docker/README.md`).
 
 ## [2.3.0] - 2026-12-28
 

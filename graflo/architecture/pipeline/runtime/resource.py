@@ -82,14 +82,13 @@ def filter_vertex_config_for_resource(
     )
     if effective is None:
         return vertex_config
-    filtered_vertices = [v for v in vertex_config.vertices if v.name in effective]
     filtered_force_types = {
-        name: types
-        for name, types in vertex_config.force_types.items()
-        if name in effective
+        name: vertex_config.force_types[name]
+        for name in effective
+        if name in vertex_config.force_types
     }
     return VertexConfig(
-        vertices=filtered_vertices,
+        vertices=vertex_config.among(effective),
         force_types=filtered_force_types,
         identity_from_all_properties=vertex_config.identity_from_all_properties,
     )
@@ -166,7 +165,7 @@ class ResourceRuntime:
         self._edge_derivation_registry = edge_derivation_registry
         try:
             found_by = pipeline_find_selectors(
-                config.pipeline, known_vertices=vertex_config.vertex_set
+                config.pipeline, known_vertices=vertex_config.names
             )
         except ValueError as exc:
             raise ValueError(f"Resource {config.name!r}: {exc}") from exc
@@ -337,7 +336,7 @@ class ResourceRuntime:
     def _validate_vertex_references(
         self, vertex_config: VertexConfig, *, strict_references: bool = True
     ) -> None:
-        known_vertices = set(vertex_config.vertex_set)
+        known_vertices = vertex_config.names
 
         # Vertex *steps* naming an undeclared vertex are otherwise silently
         # dropped by filter_vertex_config_for_resource, so a pipeline that

@@ -373,6 +373,15 @@ merge is built from each side's ops, so the result would lack it.
 `merge_three_way` raises `MergeError` naming what is left over rather than
 return a result that looks clean and is incomplete.
 
+### The order of merged resources
+
+Resources run in the order they are declared, so that order is part of the merge.
+Each side's order holds: a resource a side added after `intake` still runs after
+it. Resources neither side orders against each other are placed by name.
+
+Two sides that reorder the same resources differently, or add the same resources
+in opposite orders, conflict on the slot `resource-order`.
+
 ### Determinism
 
 The same inputs produce the same merged manifest, the same conflicts in the same
@@ -537,10 +546,13 @@ know what to compare against.
   and `union_right`; `prefix_right` renames only the right side, so it depends
   on the order by definition. The three-way merge is symmetric in its two
   sides (the same conflicts, or the same content hash), and a clean result is
-  each side's change applied on top of the other. Three branches off one base
+  each side's change applied on top of the other, with the resources of both in
+  [one run order](#the-order-of-merged-resources). Three branches off one base
   also associate: merging the first two and then the third is clean exactly
   when merging the last two into the first is, and the two clean results have
-  the same content hash. These properties are checked over generated inputs
+  the same content hash. The exception is the run order when two of the branches
+  add the same resource: it may then depend on which two are merged first. These
+  properties are checked over generated inputs
   for the structural ops, not proved.
 - Edwards, Petricek: *Baseline: Operation-Based Evolution and Versioning of
   Data*, 2025; Deshpande: *Living Databases*, 2026. Operation-based versioning of

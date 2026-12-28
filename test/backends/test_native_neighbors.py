@@ -310,11 +310,11 @@ class _Falkor:
     flavor = DBType.FALKORDB
     vertex_address = Connection.vertex_address
 
-    def __init__(self, result_set: list[list[Any]]) -> None:
-        self.result_set = result_set
+    def __init__(self, rows: list[list[Any]]) -> None:
+        self.rows = rows
 
     def execute(self, query: str, **params: Any) -> _Result:
-        return _Result(self.result_set)
+        return _Result([[self.rows]])
 
 
 def test_falkordb_reads_positional_rows_by_column(schema: Schema) -> None:

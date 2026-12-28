@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, cast
 from unittest.mock import MagicMock
 
-from graflo.db.cypher.scan import all_relationships_query
+from graflo.db.cypher.scan import all_relationships_query, one_row_query
 from graflo.db.memgraph.conn import MemgraphConnection
 
 
@@ -48,3 +48,22 @@ def test_memgraph_reads_every_node_of_a_label() -> None:
 
     assert conn.fetch_all_docs("Person") == [{"pid": "p1"}]
     conn.fetch_docs.assert_called_once_with("Person", limit=None)
+
+
+def test_the_rows_of_a_query_are_gathered_in_one() -> None:
+    assert one_row_query(
+        "MATCH (n:P) RETURN n.a AS a, n.b AS `b c` LIMIT 3", ["a", "`b c`"]
+    ) == (
+        "MATCH (n:P) WITH n.a AS a, n.b AS `b c` LIMIT 3 "
+        "RETURN collect([a, `b c`]) AS rows"
+    )
+
+
+def test_a_quoted_name_is_not_taken_for_the_return_clause() -> None:
+    query = (
+        "MATCH (n:`RETURN`) WHERE n.k = 'RETURN' RETURN n.`x RETURN y` AS `x RETURN y`"
+    )
+    assert one_row_query(query, ["`x RETURN y`"]) == (
+        "MATCH (n:`RETURN`) WHERE n.k = 'RETURN' "
+        "WITH n.`x RETURN y` AS `x RETURN y` RETURN collect([`x RETURN y`]) AS rows"
+    )

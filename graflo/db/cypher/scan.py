@@ -2,7 +2,30 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Iterable
+
 from graflo.db.cypher.escape import cypher_name
+
+#: A ``RETURN``, or a quoted name or string, which may contain one.
+_RETURN_OR_QUOTED = re.compile(
+    r"""`[^`]*`|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|\bRETURN\b"""
+)
+
+
+def one_row_query(query: str, columns: Iterable[str]) -> str:
+    """*query* with its rows gathered, in order, in the list ``rows`` of a single row.
+
+    For a server that cuts a result to a number of rows. *columns* are the
+    names the query returns, as Cypher; each row becomes a list of them.
+    """
+    start, end = [
+        m.span() for m in _RETURN_OR_QUOTED.finditer(query) if m[0] == "RETURN"
+    ][-1]
+    return (
+        f"{query[:start]}WITH{query[end:].rstrip()} "
+        f"RETURN collect([{', '.join(columns)}]) AS rows"
+    )
 
 
 def all_relationships_query(

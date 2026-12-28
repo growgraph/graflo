@@ -182,15 +182,24 @@ class TigerGraphRestClient:
         *,
         sep: str,
         eol: str,
-        timeout: float = 3600,
+        timeout: int = 3600,
     ) -> dict[str, Any]:
         """Feed *body* to file variable *file_var* of loading job *job*.
+
+        *timeout*, in seconds, bounds both the request and the load on the
+        server, whose own endpoint timeout applies to a post that states none.
 
         Raises:
             RuntimeError: The request failed or the answer is not JSON.
         """
         url = f"{self._conn.restpp_url}/ddl/{graph_name}"
-        params = {"tag": job, "filename": file_var, "sep": sep, "eol": eol}
+        params = {
+            "tag": job,
+            "filename": file_var,
+            "sep": sep,
+            "eol": eol,
+            "timeout": timeout,
+        }
 
         def post(use_basic_auth: bool) -> requests.Response:
             headers = {

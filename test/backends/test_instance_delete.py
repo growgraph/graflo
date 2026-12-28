@@ -57,8 +57,9 @@ def test_the_cypher_statements() -> None:
         "WHERE n.`id` = row.k0 AND n.`org` = row.k1 DETACH DELETE n"
     )
     assert delete_relationships_query("Person", "Org", "works_at", ["id"], ["id"]) == (
-        "UNWIND $data AS row MATCH (s:`Person`)-[r:`works_at`]->(t:`Org`) "
-        "WHERE s.`id` = row.s0 AND t.`id` = row.t0 DELETE r"
+        "UNWIND $data AS row MATCH (s:`Person`), (t:`Org`) "
+        "WHERE s.`id` = row.s0 AND t.`id` = row.t0 "
+        "WITH s, t MATCH (s)-[r:`works_at`]->(t) DELETE r"
     )
 
 

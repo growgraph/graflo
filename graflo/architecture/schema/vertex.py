@@ -21,7 +21,7 @@ import ast
 import json
 import logging
 from collections import Counter
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, KeysView, Mapping, Sequence
 from typing import Any, Literal, TypeAlias
 
 from pydantic import (
@@ -1487,6 +1487,7 @@ class VertexConfig(ConfigBaseModel):
         ),
     )
     _vertices_map: dict[VertexName, Vertex] | None = PrivateAttr(default=None)
+    _ranks: dict[VertexName, int] = PrivateAttr(default_factory=dict)
 
     @field_serializer("vertices", mode="wrap")
     def _dump_vertices_as_list(
@@ -1512,6 +1513,9 @@ class VertexConfig(ConfigBaseModel):
             self,
             "_vertices_map",
             {item.name: item for item in self.vertices},
+        )
+        object.__setattr__(
+            self, "_ranks", {item.name: i for i, item in enumerate(self.vertices)}
         )
         self.normalize()
         self.validate()
@@ -1647,6 +1651,20 @@ class VertexConfig(ConfigBaseModel):
         if self._vertices_map is None:
             raise RuntimeError("VertexConfig not fully initialized")
         return self._vertices_map
+
+    @property
+    def names(self) -> KeysView[VertexName]:
+        """The declared names, as a view: :attr:`vertex_set` copies them."""
+        return self._get_vertices_map().keys()
+
+    def among(self, names: Collection[VertexName]) -> list[Vertex]:
+        """The declared vertices *names* holds, in declaration order.
+
+        At a cost that follows *names* rather than every declared vertex.
+        """
+        declared = self._get_vertices_map()
+        held = sorted((n for n in names if n in declared), key=self._ranks.__getitem__)
+        return [declared[name] for name in held]
 
     @property
     def vertex_set(self) -> set[VertexName]:

@@ -554,12 +554,23 @@ def reinfer_declarations(manifest: GraphManifest, op_name: str) -> None:
             f"{op_name}: {exc}", check="invalid-result", subjects=("maintained",)
         ) from exc
     core = schema.core_schema
+    declared = {edge_id for edge_id, _ in core.edge_config.items()}
     inferred = infer_aggregates(
         core,
         model.resources,
         produced=produced,
         transforms={t.name: t for t in model.transforms if t.name},
-        choices=declared_choices(model.resources),
+        choices={
+            name: chosen.model_copy(
+                update={
+                    # An edge the op took out of the schema is no longer a choice.
+                    "edge_roots": [
+                        ref for ref in chosen.edge_roots if ref.edge_id in declared
+                    ]
+                }
+            )
+            for name, chosen in declared_choices(model.resources).items()
+        },
     )
     if inferred.problems:
         raise OpRefusal(
