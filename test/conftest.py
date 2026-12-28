@@ -62,10 +62,8 @@ def pytest_collection_modifyitems(config, items):
         "performance": ("--run-performance", "need --run-performance option to run"),
         "nebula": ("--run-nebula", "need --run-nebula option to run"),
         "kafka": ("--run-kafka", "need --run-kafka option to run"),
-        # TigerGraph schema DDL costs 15-40s per graph, which made it ~96% of the
-        # suite's wall-clock while every other backend finished in seconds. It is
-        # gated like nebula rather than trimmed: the cost is inherent to GSQL, not
-        # to how the tests are written.
+        # Every schema change and graph drop on TigerGraph takes seconds, so its
+        # tests share graphs and are still the slowest suite.
         "tigergraph": ("--run-tigergraph", "need --run-tigergraph option to run"),
     }
     for marker_name, (option, reason) in _skip_map.items():

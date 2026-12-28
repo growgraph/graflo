@@ -9,7 +9,6 @@ from typing import Any, cast
 
 import pytest
 
-from graflo.architecture.schema import Schema
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.db_aware import EdgeConfigDBAware, VertexConfigDBAware
 from graflo.architecture.schema.edge import Edge, EdgeConfig
@@ -130,49 +129,3 @@ def test_require_configured_graph_name_raises_when_unset() -> None:
     cast(Any, conn).config = SimpleNamespace(database=None, schema_name=None)
     with pytest.raises(ValueError, match="config.database or config.schema_name"):
         conn._require_configured_graph_name()
-
-
-def test_clear_data_uses_installed_query_path(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    conn = TigerGraphConnection.__new__(TigerGraphConnection)
-    cast(Any, conn).config = SimpleNamespace(database="cfg_graph", schema_name=None)
-    conn._installed_clear_data_queries = {}
-
-    submitted_queries: list[tuple[str, tuple[str, ...]]] = []
-
-    def _fake_clear_data_via_installed_query(
-        graph_name: str, vertex_types: tuple[str, ...]
-    ) -> None:
-        submitted_queries.append((graph_name, vertex_types))
-
-    monkeypatch.setattr(
-        conn, "_clear_data_via_installed_query", _fake_clear_data_via_installed_query
-    )
-    monkeypatch.setattr(
-        conn,
-        "_delete_vertices",
-        lambda *_args, **_kwargs: pytest.fail("fallback delete path should not run"),
-    )
-    monkeypatch.setattr(conn, "fetch_docs", lambda *_args, **_kwargs: [])
-
-    class _FakeVertexConfig:
-        vertex_set = ("a", "b", "c")
-
-        @staticmethod
-        def vertex_dbname(vertex_name: str) -> str:
-            return f"V_{vertex_name}"
-
-    class _FakeDbAwareSchema:
-        vertex_config = _FakeVertexConfig()
-
-    class _FakeSchema:
-        metadata = SimpleNamespace(name="schema_graph")
-
-        @staticmethod
-        def resolve_db_aware(_db_type):
-            return _FakeDbAwareSchema()
-
-    conn.clear_data(cast(Schema, _FakeSchema()))
-
-    assert submitted_queries == [("cfg_graph", ("V_a", "V_b", "V_c"))]

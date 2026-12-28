@@ -68,7 +68,7 @@ LH_100~^|^~c1~^|^~~^|^~B2
 === schema.gsql
 CREATE GRAPH travel()
 USE GRAPH travel
-CREATE SCHEMA_CHANGE JOB schema_change_travel_batch_0 FOR GRAPH travel {
+CREATE SCHEMA_CHANGE JOB schema_change_travel FOR GRAPH travel {
     ADD VERTEX Person (
         PRIMARY_ID pid STRING,
         name STRING,
@@ -85,10 +85,6 @@ CREATE SCHEMA_CHANGE JOB schema_change_travel_batch_0 FOR GRAPH travel {
         number INT,
         PRIMARY KEY (carrier, number)
     ) WITH STATS="OUTDEGREE_BY_EDGETYPE";
-}
-RUN SCHEMA_CHANGE JOB schema_change_travel_batch_0
-USE GRAPH travel
-CREATE SCHEMA_CHANGE JOB schema_change_travel_batch_1 FOR GRAPH travel {
     ADD DIRECTED EDGE knows (
     FROM Person, TO Person,
     since INT
@@ -108,10 +104,12 @@ CREATE SCHEMA_CHANGE JOB schema_change_travel_batch_1 FOR GRAPH travel {
     gate STRING
     );
 }
-RUN SCHEMA_CHANGE JOB schema_change_travel_batch_1
+RUN SCHEMA_CHANGE JOB schema_change_travel
 USE GRAPH travel
-CREATE SCHEMA_CHANGE job add_Person_name_index FOR GRAPH travel {ALTER VERTEX Person ADD INDEX Person_name_index ON (name);}
-RUN SCHEMA_CHANGE job add_Person_name_index
+CREATE SCHEMA_CHANGE JOB add_indexes_travel FOR GRAPH travel {
+    ALTER VERTEX Person ADD INDEX Person_name_index ON (name);
+}
+RUN SCHEMA_CHANGE JOB add_indexes_travel
 
 === jobs.gsql
 USE GRAPH travel

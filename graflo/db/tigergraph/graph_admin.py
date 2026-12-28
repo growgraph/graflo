@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from graflo.architecture.graph_types import Index
 from graflo.architecture.schema import Schema
 from graflo.architecture.schema.database_features import DatabaseProfile
 from graflo.architecture.schema.db_aware import VertexConfigDBAware
@@ -20,7 +19,6 @@ from graflo.db.tigergraph.gsql_parsers import (
     parse_show_vertex_output,
 )
 from graflo.db.tigergraph.name_validation import validate_tigergraph_schema_name
-from graflo.db.tigergraph.schema_ddl import vertex_index_job
 from graflo.onto import DBType
 
 logger = logging.getLogger(__name__)
@@ -490,26 +488,16 @@ class GraphAdmin:
     def define_vertex_indexes(
         self, vertex_config: VertexConfig, schema: Schema | None = None
     ):
+        """Add the vertex indexes of *schema* in one schema change.
+
+        TigerGraph indexes primary keys itself. Without *schema* there is no
+        profile to read an index from.
+
+        Raises:
+            RuntimeError: The server refused them.
         """
-        TigerGraph automatically indexes primary keys.
-        Secondary indexes are less common but can be created.
-        """
-        db_vertex = (
-            schema.resolve_db_aware(DBType.TIGERGRAPH).vertex_config
-            if schema is not None
-            else None
-        )
-        for vertex_class in vertex_config.vertex_set:
-            vertex_dbname = (
-                db_vertex.vertex_dbname(vertex_class) if db_vertex else vertex_class
-            )
-            index_list = (
-                schema.db_profile.vertex_secondary_indexes(vertex_class)
-                if schema is not None
-                else []
-            )
-            for index_obj in index_list:
-                self._conn._add_index(vertex_dbname, index_obj)
+        if schema is not None:
+            self._conn._ddl.define_vertex_indexes(schema)
 
     def define_edge_indexes(self, edges: list[Edge], schema: Schema | None = None):
         """Define indexes for edges if specified.
@@ -542,113 +530,6 @@ class GraphAdmin:
                     f"TigerGraph does not support indexes on edge attributes. "
                     f"Only vertex indexes are supported."
                 )
-
-    def _add_index(self, obj_name, index: Index, is_vertex_index=True):
-        """
-        Create an index on a vertex type using GSQL schema change jobs.
-
-        TigerGraph requires indexes to be created through schema change jobs.
-        This implementation creates a local schema change job for the current graph.
-
-        Note: TigerGraph only supports secondary indexes on vertex attributes, not on edge attributes.
-        Indexes on edges are not supported and should be skipped.
-        TigerGraph only supports indexes on a single field.
-        Indexes with multiple fields will be skipped with a warning.
-
-        Args:
-            obj_name: Name of the vertex type
-            index: Index configuration object
-            is_vertex_index: Whether this is a vertex index (True) or edge index (False)
-        """
-        # TigerGraph does not support indexes on edge attributes
-        if not is_vertex_index:
-            logger.warning(
-                f"Skipping index creation on edge '{obj_name}': "
-                f"TigerGraph does not support indexes on edge attributes. "
-                f"Only vertex indexes are supported."
-            )
-            return
-
-        try:
-            if not index.properties:
-                logger.warning(f"No fields specified for index on {obj_name}, skipping")
-                return
-
-            # TigerGraph only supports secondary indexes on a single field
-            if len(index.properties) > 1:
-                logger.warning(
-                    f"TigerGraph only supports indexes on a single field. "
-                    f"Skipping multi-field index on {obj_name} with fields {index.properties}"
-                )
-                return
-
-            graph_name = self._conn._configured_graph_name()
-            if not graph_name:
-                logger.warning(
-                    f"No graph name configured, cannot create index on {obj_name}"
-                )
-                return
-            job = vertex_index_job(graph_name, obj_name, index)
-            assert job is not None
-            job_name, create_job_cmd, run_job_cmd = job
-            index_name = index.name or f"{obj_name}_{index.properties[0]}_index"
-
-            # Step 1: Drop existing job if it exists (ignore errors)
-            try:
-                drop_job_cmd = f"USE GRAPH {graph_name}\nDROP JOB {job_name}"
-                self._conn._execute_gsql(drop_job_cmd)
-                logger.debug(f"Dropped existing job '{job_name}'")
-            except Exception as e:
-                err_str = str(e).lower()
-                # Ignore errors if job doesn't exist
-                if "not found" in err_str or "could not be found" in err_str:
-                    logger.debug(f"Job '{job_name}' does not exist, skipping drop")
-                else:
-                    logger.debug(f"Could not drop job '{job_name}': {e}")
-
-            logger.debug(f"Executing GSQL (create job): {create_job_cmd}")
-            try:
-                result = self._conn._execute_gsql(create_job_cmd)
-                logger.debug(f"Created schema change job '{job_name}': {result}")
-            except Exception as e:
-                err = str(e).lower()
-                # Check if job already exists
-                if (
-                    "already exists" in err
-                    or "duplicate" in err
-                    or "used by another object" in err
-                ):
-                    logger.debug(f"Schema change job '{job_name}' already exists")
-                else:
-                    logger.error(
-                        f"Failed to create schema change job '{job_name}': {e}"
-                    )
-                    raise
-
-            # Step 3: Run the schema change job
-            logger.debug(f"Executing GSQL (run job): {run_job_cmd}")
-            try:
-                result = self._conn._execute_gsql(run_job_cmd)
-                logger.debug(
-                    f"Ran schema change job '{job_name}', created index '{index_name}' on {obj_name}: {result}"
-                )
-            except Exception as e:
-                err = str(e).lower()
-                # Check if index already exists or job was already run
-                if (
-                    "already exists" in err
-                    or "duplicate" in err
-                    or "used by another object" in err
-                    or "already applied" in err
-                ):
-                    logger.debug(
-                        f"Index '{index_name}' on {obj_name} already exists or job already run, skipping"
-                    )
-                else:
-                    logger.error(f"Failed to run schema change job '{job_name}': {e}")
-                    raise
-        except Exception as e:
-            logger.warning(f"Could not create index for {obj_name}: {e}")
 
     def delete_graph_structure(
         self,
@@ -866,118 +747,56 @@ class GraphAdmin:
     def clear_data(self, schema: Schema) -> None:
         """Remove all data from the graph without dropping the schema.
 
-        Deletes vertices (and their edges) for all vertex types in the schema.
+        Deletes vertices (and their edges) for all vertex types in the schema:
+        by ``DELETE FROM``, or over REST for a type whose statement is refused.
+
+        Raises:
+            RuntimeError: A type could be cleared neither way.
         """
         vc = schema.resolve_db_aware(DBType.TIGERGRAPH).vertex_config
         graph_name = self._resolve_graph_name(schema)
-        vertex_types = tuple(vc.vertex_dbname(v) for v in vc.vertex_set)
-        if not vertex_types:
-            return
-
-        try:
-            self._conn._clear_data_via_installed_query(
-                graph_name=graph_name, vertex_types=vertex_types
-            )
-            remaining = [
-                vertex_type
-                for vertex_type in vertex_types
-                if len(self._conn.fetch_docs(vertex_type, limit=1)) > 0
-            ]
-            if remaining:
-                raise RuntimeError(
-                    "Installed clear_data query completed but left data in: "
-                    + ", ".join(remaining)
-                )
-            logger.info(
-                "Cleared data via installed query for graph '%s' (%d vertex types)",
-                graph_name,
-                len(vertex_types),
-            )
-            return
-        except Exception as query_error:
-            logger.info(
-                "Installed clear-data query path failed for graph '%s': %s. "
-                "Falling back to GSQL vertex deletion.",
-                graph_name,
-                query_error,
-            )
-
-        gsql_failures: list[str] = []
-        for vertex_type in vertex_types:
-            try:
-                result = self._conn._execute_gsql(
-                    f"USE GRAPH {graph_name}\nDELETE FROM {vertex_type}"
-                )
-                if isinstance(result, dict) and result.get("error") is True:
-                    raise RuntimeError(str(result))
-                result_text = str(result).lower()
-                if '"error": true' in result_text or "failed" in result_text:
-                    raise RuntimeError(str(result))
-                logger.debug(
-                    "Deleted vertices via GSQL from %s in graph %s: %s",
-                    vertex_type,
-                    graph_name,
-                    result,
-                )
-            except Exception as gsql_error:
-                gsql_failures.append(f"{vertex_type}: {gsql_error}")
-
-        if not gsql_failures:
-            logger.info(
-                "Cleared data via direct GSQL deletion for graph '%s' (%d vertex types)",
-                graph_name,
-                len(vertex_types),
-            )
-            return
-
-        logger.warning(
-            "Direct GSQL delete path failed for graph '%s': %s. "
-            "Falling back to REST vertex deletion.",
-            graph_name,
-            "; ".join(gsql_failures),
-        )
-
         failures: list[str] = []
-        for vertex_type in vertex_types:
+        for vertex_type in (vc.vertex_dbname(v) for v in vc.vertex_set):
+            try:
+                reply = str(
+                    self._conn._execute_gsql(
+                        f"USE GRAPH {graph_name}\nDELETE FROM {vertex_type}"
+                    )
+                )
+                if not gsql_result_has_error(reply):
+                    continue
+            except Exception as e:
+                reply = str(e)
+            logger.warning(
+                "DELETE FROM %s on graph '%s' failed, deleting over REST: %s",
+                vertex_type,
+                graph_name,
+                reply,
+            )
             try:
                 result = self._conn._delete_vertices(
-                    vertex_type=vertex_type,
-                    graph_name=graph_name,
+                    vertex_type=vertex_type, graph_name=graph_name
                 )
                 if isinstance(result, dict) and result.get("error") is True:
                     raise RuntimeError(
                         result.get("message", "Unknown TigerGraph error")
                     )
-                logger.debug(
-                    "Deleted vertices from %s in graph %s: %s",
-                    vertex_type,
-                    graph_name,
-                    result,
-                )
             except Exception as e:
-                logger.error(
-                    "Error deleting vertices from %s in graph %s: %s",
-                    vertex_type,
-                    graph_name,
-                    e,
-                )
                 failures.append(f"{vertex_type}: {e}")
-
         if failures:
             raise RuntimeError(
                 "TigerGraph clear_data failed for vertex types: " + "; ".join(failures)
             )
+        logger.info("Cleared data of graph '%s'", graph_name)
 
     def define_indexes(self, schema: Schema):
         """Define all indexes from schema."""
-        try:
-            self._conn.define_vertex_indexes(
-                schema.core_schema.vertex_config, schema=schema
-            )
-            edges_for_indexes = list(schema.core_schema.edge_config.values())
-            self._conn.define_edge_indexes(edges_for_indexes, schema=schema)
-        except Exception as e:
-            logger.error(f"Error defining indexes: {e}")
+        self._conn.define_vertex_indexes(
+            schema.core_schema.vertex_config, schema=schema
+        )
+        self._conn.define_edge_indexes(
+            list(schema.core_schema.edge_config.values()), schema=schema
+        )
 
     def fetch_indexes(
         self, vertex_type: str | None = None

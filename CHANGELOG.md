@@ -7,12 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- On a maintained manifest, a branch that removes a type or replaces a resource, and adds an edge its
-  aggregate block can place only then, can be diffed and merged; both were refused. A change set is now
-  refused for declarations that cannot follow its resources where it ends, not after each op.
-
 ## [2.3.1] - 2026-12-28
 
 ### Fixed
@@ -30,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On a maintained manifest, a branch that adds a property and an edge that needs it can be diffed and
   merged; both were refused.
 - On a maintained manifest, an op may remove the last edge a resource defines as a root; it was refused.
+- On a maintained manifest, a branch that removes a type or replaces a resource, and adds an edge its
+  aggregate block can place only then, can be diffed and merged; both were refused. A change set is now
+  refused for declarations that cannot follow its resources where it ends, not after each op.
 - A migration (`MigrationExecutor.execute_plan`) runs on a database that holds data; it was refused.
 - A large FalkorDB bulk load no longer fails while counting what it wrote, nor an export of a large
   FalkorDB graph on the server's default query time limit.
@@ -38,10 +35,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On FalkorDB and Grafeo, reading or deleting edges by their endpoint keys uses the key index; each chunk
   used to scan the whole source type.
 - A TigerGraph bulk load states its time limit with each request, instead of the server's default.
+- TigerGraph builds the declared vertex indexes, in one schema change. The server refused every one and
+  no error was reported; now a refusal is an error, and an index on a type TigerGraph cannot index is
+  refused by name.
+- Clearing a TigerGraph graph's data sends one delete per vertex type, no longer after a query the server
+  could not parse, and a refused delete is no longer taken for a cleared type.
 - Loading a manifest no longer scans every vertex type for each resource.
 
 ### Changed
 
+- Defining a schema on TigerGraph runs one schema-change job for vertex and edge types together, when it
+  fits in `max_job_size`; it ran at least two.
 - The docker test services move to PostgreSQL 18.7, ArangoDB 3.12.15, Neo4j 2026.11.0, SeaweedFS 4.59
   and FalkorDB 6.4.1. FalkorDB's image now runs Valkey, which cannot read the old volume: run
   `./cleanup-all.sh falkordb` before the first start, or migrate it (`docker/README.md`).

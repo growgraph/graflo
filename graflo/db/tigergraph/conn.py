@@ -16,7 +16,7 @@ from typing import Any
 
 import requests
 
-from graflo.architecture.graph_types import EdgeDirection, GraphContainer, Index
+from graflo.architecture.graph_types import EdgeDirection, GraphContainer
 from graflo.architecture.schema import Schema
 from graflo.architecture.schema.edge import Edge
 from graflo.architecture.schema.vertex import PropertyType, VertexConfig
@@ -106,7 +106,6 @@ class TigerGraphConnection(Connection):
         self.graphname: str = (
             configured_graph if configured_graph is not None else "DefaultGraph"
         )
-        self._installed_clear_data_queries: dict[str, set[str]] = {}
 
         gs_port: int | str | None = config.gs_port
         if gs_port is None:
@@ -322,11 +321,6 @@ class TigerGraphConnection(Connection):
     ) -> dict[str, Any] | list[dict]:
         return self._gsql._run_installed_query(query_name, graph_name, **kwargs)
 
-    def _clear_data_via_installed_query(
-        self, graph_name: str, vertex_types: tuple[str, ...]
-    ) -> None:
-        return self._gsql._clear_data_via_installed_query(graph_name, vertex_types)
-
     def _call_restpp_api(
         self,
         endpoint: str,
@@ -424,9 +418,6 @@ class TigerGraphConnection(Connection):
 
     def _validate_tigergraph_edge_property_names(self, edge, edge_config_db) -> None:
         return self._ddl._validate_tigergraph_edge_property_names(edge, edge_config_db)
-
-    def _add_index(self, obj_name, index: Index, is_vertex_index=True):
-        return self._admin._add_index(obj_name, index, is_vertex_index=is_vertex_index)
 
     @contextlib.contextmanager
     def _ensure_graph_context(self, graph_name: str | None = None):
