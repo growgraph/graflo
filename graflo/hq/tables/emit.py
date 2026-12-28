@@ -621,6 +621,9 @@ def write_aggregates(
             else parent.supports
         )
         with database.session() as con:
+            # The parent's tables are read from the store: on object storage
+            # the run's database needs the store's credentials.
+            store.files.configure(con)
             for root, files in staged.items():
                 chunk = f"{book.directory}:{root}"
                 part = book.part(plan.snapshot_id, root)
