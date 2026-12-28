@@ -78,6 +78,7 @@ from pydantic import Field as PydanticField
 
 from graflo.architecture.base import ConfigBaseModel
 from graflo.architecture.contract.manifest import GraphManifest
+from graflo.architecture.graph_types.identifiers import EdgeId
 from graflo.architecture.schema.naming import canonical_key
 
 from . import ops
@@ -510,6 +511,97 @@ def _base_excerpt(base: GraphManifest, slot: Slot) -> dict[str, Any]:
     return {}
 
 
+#: One side of a merge: its manifest, and its ops from the base.
+_Side = tuple[GraphManifest, list[ManifestOp]]
+
+
+def _apply_merged(
+    base: GraphManifest, merged_ops: list[ManifestOp], *, left: _Side, right: _Side
+) -> tuple[GraphManifest, list[ManifestOp]]:
+    """*merged_ops* applied to *base*, and the ops as applied.
+
+    What an aggregate block places follows from what its resource writes, which
+    either side may add to. So a block one side states is fitted to the state it
+    meets (:func:`.laws.aggregates.fitted_aggregates`): that side decides the
+    author's choices alone. An op written by hand, in a resolution, applies as given.
+    """
+    from .apply import apply_evolution
+    from .laws.aggregates import as_edge_roots, fitted_aggregates
+
+    stated = {
+        _canonical_ops([op])
+        for op in [*left[1], *right[1]]
+        if isinstance(op, ops.SetResourceAggregatesOp)
+    }
+    state, applied, waiting = base, [], []
+
+    def advance() -> None:
+        nonlocal state
+        if waiting:
+            state = apply_evolution(
+                state, waiting, bump_version=False, finish_init=False
+            )
+            applied.extend(waiting)
+            waiting.clear()
+
+    for op in merged_ops:
+        if (
+            isinstance(op, ops.SetResourceAggregatesOp)
+            and _canonical_ops([op]) in stated
+        ):
+            advance()
+            op = fitted_aggregates(state, op)
+        waiting.append(op)
+    advance()
+    kept = as_edge_roots(state, _edge_roots_gained(base, applied, left, right))
+    if kept is not None:
+        waiting.append(kept)
+        advance()
+    return state, applied
+
+
+def _edge_roots_gained(
+    base: GraphManifest, applied: list[ManifestOp], left: _Side, right: _Side
+) -> dict[str, set[EdgeId]]:
+    """The edges a side made edge roots of a resource, by its merged name.
+
+    A resource that gains a vertex root keeps its edge roots. When one side adds
+    the edge root and the other the vertex root, the order of their ops must not
+    decide it. A block stated in the merge settles its resource instead.
+    """
+    from .laws.aggregates import edge_roots_by_resource
+
+    held = edge_roots_by_resource(base)
+    renames = {
+        old: new
+        for op in applied
+        if isinstance(op, ops.RenameResourcesOp)
+        for old, new in op.renames.items()
+    }
+    settled = {
+        name
+        for op in applied
+        if isinstance(op, ops.SetResourceAggregatesOp)
+        for name in op.aggregates
+    }
+    gained: dict[str, set[EdgeId]] = {}
+    for manifest, side_ops in (left, right):
+        own = {
+            new: old
+            for op in side_ops
+            if isinstance(op, ops.RenameResourcesOp)
+            for old, new in op.renames.items()
+        }
+        for name, roots in edge_roots_by_resource(manifest).items():
+            origin = own.get(name, name)
+            merged_name = renames.get(origin, origin)
+            if merged_name not in settled:
+                gained.setdefault(merged_name, set()).update(
+                    roots - held.get(origin, set())
+                )
+    return gained
+
+
 def merge_three_way(
     base: GraphManifest,
     left: GraphManifest,
@@ -546,7 +638,6 @@ def merge_three_way(
             silently lack it. Also when the
             merged change set does not apply to *base*.
     """
-    from .apply import apply_evolution
     from .laws import FootprintError, checking_footprints
 
     resolved: dict[Slot, ConflictResolution] = {
@@ -742,8 +833,8 @@ def merge_three_way(
     # depend on the order the sides were taken in.
     try:
         with checking_footprints():
-            merged = apply_evolution(
-                base, merged_ops, bump_version=False, finish_init=False
+            merged, merged_ops = _apply_merged(
+                base, merged_ops, left=(left, left_ops), right=(right, right_ops)
             )
     except FootprintError:
         raise

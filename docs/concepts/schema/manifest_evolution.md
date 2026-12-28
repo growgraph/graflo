@@ -153,7 +153,9 @@ choices stay: `deleted`, `version`, `owner_property`, the edge roots beside a
 vertex root, the member marks of other types, the `derived` marks and the
 container writers. So `replace_resources` moves a property from one resource to another,
 and an op that leaves one property or edge with two writers is refused.
-`diff_manifests` emits the ops below for what that leaves different.
+`diff_manifests` emits the ops below for what that leaves different. A three-way
+merge follows the same rule: a side that edits a block decides its choices, and
+the block then places what both sides' resources write.
 
 | Op | What it does | Undo |
 |---|---|---|

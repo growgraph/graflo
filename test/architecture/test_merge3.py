@@ -17,6 +17,7 @@ from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution import footprint, merge3
 from graflo.architecture.evolution import ops as ops_module
 from graflo.architecture.evolution.apply import apply_evolution
+from graflo.architecture.evolution.autogenerate import RenameHints
 from graflo.architecture.evolution.commit import build_commit
 from graflo.architecture.evolution.footprint import (
     describe_slot,
@@ -24,6 +25,7 @@ from graflo.architecture.evolution.footprint import (
     op_slots,
     ops_independent,
 )
+from graflo.architecture.evolution.hashing import manifest_hash
 from graflo.architecture.evolution.history import History
 from graflo.architecture.evolution.merge3 import (
     ConflictResolution,
@@ -2030,3 +2032,186 @@ def test_new_subproperties_of_one_existing_edge_split() -> None:
     )
 
     assert len(merge3.split_by_slot(op, base)) == 2
+
+
+_KNOWS = {"source": "person", "target": "company", "relation": "knows"}
+_EMPLOYS = {**_KNOWS, "relation": "employs"}
+_SHIPS = {**_KNOWS, "relation": "ships"}
+_BASED = {"source": "person", "target": "city", "relation": "ships"}
+
+
+def _maintained(*, rooted: bool) -> GraphManifest:
+    """One resource writing people, companies and the edges between them. *rooted*:
+    people have a name, so the resource defines them and its edges are member
+    edges; otherwise every edge is an edge root."""
+    aggregate = (
+        {
+            "defines": [{"type": "person", "properties": ["name"]}],
+            "edges": [_EMPLOYS, _KNOWS],
+        }
+        if rooted
+        else {"defines": [{"edge": _EMPLOYS}, {"edge": _KNOWS}]}
+    )
+    person = ["id", "name"] if rooted else ["id"]
+    return GraphManifest.from_dict(
+        {
+            "schema": {
+                "metadata": {"name": "t"},
+                "graph": {
+                    "vertex_config": {
+                        "vertices": [
+                            _vertex("person", person, ["id"]),
+                            _vertex("company", ["id"], ["id"]),
+                            _vertex("city", ["id"], ["id"]),
+                        ]
+                    },
+                    "edge_config": {"edges": [_KNOWS, _EMPLOYS, _BASED]},
+                },
+            },
+            "ingestion_model": {
+                "resources": [
+                    {
+                        "name": "intake",
+                        "pipeline": [{"vertex": "person"}, {"vertex": "company"}],
+                        "aggregate": aggregate,
+                    }
+                ]
+            },
+            "maintained": True,
+        }
+    )
+
+
+def _block(manifest: GraphManifest, name: str = "intake") -> typing.Any:
+    model = manifest.require_ingestion_model()
+    return next(r.aggregate for r in model.resources if r.name == name)
+
+
+def _branch(base: GraphManifest, *ops: ManifestOp) -> GraphManifest:
+    return apply_evolution(base, list(ops), bump_version=False)
+
+
+def _restated(base: GraphManifest, **choices: typing.Any) -> ManifestOp:
+    """The resource's block with *choices* changed."""
+    block = _block(base).model_copy(update=choices, deep=True)
+    return ops_module.SetResourceAggregatesOp(aggregates={"intake": block})
+
+
+def _merged_either_way(
+    base: GraphManifest,
+    one: GraphManifest,
+    other: GraphManifest,
+    hints: RenameHints | None = None,
+) -> GraphManifest:
+    """The clean merge of two branches, the same whichever is left, and what its
+    ops give. *hints* are the renames *other* made."""
+    outcomes = []
+    for (left, left_hints), (right, right_hints) in (
+        ((one, None), (other, hints)),
+        ((other, hints), (one, None)),
+    ):
+        merged, result = merge_three_way(
+            base, left, right, left_hints=left_hints, right_hints=right_hints
+        )
+        assert merged is not None, result.conflicts
+        assert result.merged_hash == manifest_hash(merged)
+        assert manifest_hash(_branch(base, *result.ops)) == result.merged_hash
+        outcomes.append(merged)
+    assert manifest_hash(outcomes[0]) == manifest_hash(outcomes[1])
+    return outcomes[0]
+
+
+def test_a_type_mark_conflicts_with_an_edit_of_its_writers_block() -> None:
+    """Marking an edge ``derived`` takes it out of its writer's block, so another
+    branch's edit of that block is a conflict, whichever side is left."""
+    base = _maintained(rooted=False)
+    marked = _branch(
+        base,
+        ops_module.SetTypeMarksOp.model_validate(
+            {"edges": [{**_KNOWS, "derived": True}]}
+        ),
+    )
+    edited = _branch(base, _restated(base, deleted="gone"))
+
+    for left, right in ((marked, edited), (edited, marked)):
+        merged, result = merge_three_way(base, left, right)
+        assert merged is None
+        assert [c.slot for c in result.conflicts] == [["resource", "intake"]]
+
+
+_ADDITIONS: dict[str, ManifestOp] = {
+    "edge": ops_module.AddEdgesOp.model_validate({"edges": [_SHIPS]}),
+    "retargeted edge": ops_module.RetargetEdgesOp.model_validate(
+        {"edges": [{**_BASED, "new_target": "company"}]}
+    ),
+    "property of a root": AddVertexPropertiesOp(additions={"person": ["email"]}),
+    "property of a reference": AddVertexPropertiesOp(additions={"company": ["size"]}),
+}
+
+
+@pytest.mark.parametrize("rooted", [True, False], ids=["rooted", "rootless"])
+@pytest.mark.parametrize("addition", list(_ADDITIONS), ids=str)
+def test_an_edit_of_a_block_merges_with_what_its_resource_gains(
+    addition: str, rooted: bool
+) -> None:
+    """The edit keeps its choices, and the block places what the other side added."""
+    base = _maintained(rooted=rooted)
+    grown = _branch(base, _ADDITIONS[addition])
+    merged = _merged_either_way(
+        base, grown, _branch(base, _restated(base, deleted="gone"))
+    )
+    assert _block(merged) == _block(grown).model_copy(update={"deleted": "gone"})
+
+
+def test_an_edge_made_a_root_stays_one_beside_a_new_member_edge() -> None:
+    base = _maintained(rooted=True)
+    linked = _block(base).model_validate(
+        {
+            "defines": [{"type": "person", "properties": ["name"]}, {"edge": _KNOWS}],
+            "edges": [_EMPLOYS],
+        }
+    )
+    edit = ops_module.SetResourceAggregatesOp(aggregates={"intake": linked})
+    merged = _merged_either_way(
+        base, _branch(base, _ADDITIONS["edge"]), _branch(base, edit)
+    )
+    block = _block(merged)
+    assert [r.edge_id[2] for r in block.edge_roots] == ["knows"]
+    assert [e.edge_id[2] for e in block.edges] == ["employs", "ships"]
+
+
+@pytest.mark.parametrize("added", ["edge", "retargeted edge"])
+@pytest.mark.parametrize("renamed", [False, True], ids=["", "renamed"])
+def test_an_edge_root_one_side_adds_stays_one_when_the_other_adds_a_vertex_root(
+    added: str, renamed: bool
+) -> None:
+    """As in one branch, where a resource that gains a vertex root keeps its edge roots."""
+    base = _maintained(rooted=False)
+    gains = [_ADDITIONS["property of a root"]]
+    if renamed:
+        gains.append(ops_module.RenameResourcesOp(renames={"intake": "feed"}))
+    merged = _merged_either_way(
+        base,
+        _branch(base, _ADDITIONS[added]),
+        _branch(base, *gains),
+        RenameHints.from_ops(gains, base=base),
+    )
+    block = _block(merged, "feed" if renamed else "intake")
+    assert [r.type for r in block.vertex_roots] == ["person"]
+    assert [r.edge_id[2] for r in block.edge_roots] == ["employs", "knows", "ships"]
+    assert block.edges == []
+
+
+def test_a_decision_on_a_block_is_fitted_to_the_merge_too() -> None:
+    base = _maintained(rooted=True)
+    grown = _branch(base, _ADDITIONS["edge"])
+    left = _branch(grown, _restated(grown, deleted="gone"))
+    right = _branch(base, _restated(base, deleted="dropped"))
+    _, result = merge_three_way(base, left, right)
+    (conflict,) = result.conflicts
+    merged, result = merge_three_way(
+        base, left, right, resolutions=[take_right(conflict)]
+    )
+    assert merged is not None
+    assert _block(merged).deleted == "dropped"
+    assert "ships" in [e.edge_id[2] for e in _block(merged).edges]

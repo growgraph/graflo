@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A three-way merge reports a conflict when one side sets a type's `derived` mark (`set_type_marks`)
+  and the other edits a resource that writes the type. It used to depend on which side was left.
+- A three-way merge of maintained manifests gives one result whichever side is left when one side
+  adds edges or properties to a resource and the other edits its aggregate block or gives it a vertex
+  root. It used to raise `MergeError`, or place the edge differently, on one of the two orders.
+
 ## [2.3.0] - 2026-12-28
 
 ### Added

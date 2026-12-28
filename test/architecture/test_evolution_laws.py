@@ -1074,18 +1074,19 @@ def _ingestion_payloads(view: _View) -> Payloads:
     out["remove_resources"] = named.map(
         lambda n: {"op": "remove_resources", "names": [n]}
     )
-    # A resource's own block, restated, or a bare root that rarely matches it.
+    # A resource's own block with its tombstone field changed, or a bare root that
+    # rarely matches it.
     held = {
         name: block.model_dump(mode="json", by_alias=True, exclude_defaults=True)
         for name, block in view.aggregates.items()
     }
     out["set_resource_aggregates"] = st.tuples(
-        named, st.sampled_from(view.present), st.booleans()
+        named, st.sampled_from(view.present), st.booleans(), st.booleans()
     ).map(
         lambda t: {
             "op": "set_resource_aggregates",
             "aggregates": {
-                t[0]: held[t[0]]
+                t[0]: {**held[t[0]], **({"deleted": "gone"} if t[3] else {})}
                 if t[2] and t[0] in held
                 else {"defines": [{"type": t[1]}]}
             },
@@ -1841,6 +1842,12 @@ def test_a_linked_edge_retargeted_is_named_by_no_link() -> None:
 
 def _rewritten(before: GraphManifest, after: GraphManifest) -> set[Any]:
     """The resource and bindings slots whose content differs between two manifests."""
+    schema = before.graph_schema
+    declared = (
+        {edge_id for edge_id, _ in schema.core_schema.edge_config.items()}
+        if schema is not None
+        else set()
+    )
 
     def resources(manifest: GraphManifest) -> dict[str, Any]:
         ingestion = manifest.ingestion_model
@@ -1851,8 +1858,13 @@ def _rewritten(before: GraphManifest, after: GraphManifest) -> set[Any]:
             payload = r.to_dict(skip_defaults=False)
             # What a block places is read from the ingestion model after every
             # op, outside every footprint; only its choices are the author's.
+            # An edge type the schema gains has no choice yet: where a resource
+            # defines no vertex, it is an edge root like every other edge.
             if r.aggregate is not None:
                 choices = declared_choices([r])[r.name]
+                choices.edge_roots = [
+                    e for e in choices.edge_roots if e.edge_id in declared
+                ]
                 payload["aggregate"] = choices.to_dict(skip_defaults=False)
             out[r.name] = payload
         return out
@@ -1952,7 +1964,63 @@ _LINKED_RETARGET: tuple[dict[str, Any], dict[str, Any]] = (
     },
 )
 
+
+def _aggregating(
+    person: dict[str, Any], aggregate: dict[str, Any], *, knows: dict[str, Any]
+) -> dict[str, Any]:
+    """A maintained manifest whose one resource writes ``knows`` and ``employs``."""
+    resource = {
+        "name": "intake",
+        "pipeline": [{"vertex": "person"}, {"vertex": "company"}],
+        "aggregate": aggregate,
+    }
+    return _doc(
+        {"maintained": True, "ingestion_model": {"resources": [resource]}},
+        vertices=[person, _type("company")],
+        edges=[
+            _edge("person", "company", "knows", **knows),
+            _edge("person", "company", "employs"),
+        ],
+    )
+
+
+def _marking_knows(derived: bool) -> dict[str, Any]:
+    edge = _edge("person", "company", "knows", derived=derived)
+    return {"op": "set_type_marks", "edges": [edge]}
+
+
+_KNOWS = _edge("person", "company", "knows")
+_EMPLOYS = _edge("person", "company", "employs")
+
 REWRITE_CASES: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
+    "edge root marked derived": (
+        _aggregating(
+            _type("person"),
+            {"defines": [{"edge": _EMPLOYS}, {"edge": _KNOWS}]},
+            knows={},
+        ),
+        _marking_knows(True),
+    ),
+    # The block names no ``knows`` before the op: only the pipeline tells.
+    "derived edge given back to its writer": (
+        _aggregating(
+            _type("person"),
+            {"defines": [{"edge": _EMPLOYS}]},
+            knows={"derived": True},
+        ),
+        _marking_knows(False),
+    ),
+    "only vertex root marked derived": (
+        _aggregating(
+            _type("person", "name"),
+            {
+                "defines": [{"type": "person", "properties": ["name"]}],
+                "edges": [_EMPLOYS, _KNOWS],
+            },
+            knows={},
+        ),
+        {"op": "set_type_marks", "vertices": {"person": {"derived": True}}},
+    ),
     "linked edge retargeted": _LINKED_RETARGET,
     "edge property renamed": (
         _WEIGHTED,
@@ -2079,9 +2147,12 @@ def test_what_an_op_rewrites_in_ingestion_is_in_its_writes(kind, data) -> None:
     """Every resource an op rewrites, and the bindings, lie inside its write footprint.
 
     A cascade judged too narrowly lets the merge apply a rewrite the other side
-    never saw; this law is what keeps the cascade rule honest.
+    never saw; this law is what keeps the cascade rule honest. A maintained
+    manifest is drawn for every kind: there an op also changes aggregate blocks.
     """
-    manifest, op = data.draw(manifest_and_op(kind))
+    need = NEEDS.get(kind) or data.draw(st.sampled_from([None, "maintained"]))
+    manifest = data.draw(_manifests(need=need))
+    op = data.draw(ops_for(manifest, kind))
     assume(manifest.ingestion_model is not None)
     _cascade_is_written(manifest, op)
 
@@ -2829,6 +2900,33 @@ def _merge_is_symmetric(case: tuple[GraphManifest, ManifestOp, ManifestOp]) -> N
 @given(data=st.data())
 def test_merge_does_not_depend_on_which_side_is_left(scope, data) -> None:
     _merge_is_symmetric(data.draw(_two_ops(scope)))
+
+
+#: The kinds that change what a resource's aggregate block places, or its choices.
+BLOCK_KINDS = [
+    "add_edges",
+    "add_vertex_properties",
+    "remove_vertex_properties",
+    "replace_resources",
+    "retarget_edges",
+    "set_resource_aggregates",
+    "set_type_marks",
+]
+
+
+@LAWS
+@given(data=st.data())
+def test_a_merge_of_maintained_manifests_does_not_depend_on_which_side_is_left(
+    data,
+) -> None:
+    """The aggregate blocks too: each side adds to them, or edits their choices."""
+    base = data.draw(_manifests(need="maintained"))
+    assume(base.maintained)
+    one, other = (
+        data.draw(st.sampled_from(BLOCK_KINDS).flatmap(lambda k: ops_for(base, k)))
+        for _ in range(2)
+    )
+    _merge_is_symmetric((base, one, other))
 
 
 @pytest.mark.parametrize(

@@ -261,3 +261,25 @@ def test_reading_a_root_that_holds_no_store_creates_none(tmp_path: Path) -> None
     assert result.exit_code != 0
     assert "holds no graph-tables store" in result.output
     assert not missing.exists()
+
+
+def test_a_run_over_an_s3_root_carries_its_parent_s_aggregates_forward(
+    tmp_path: Path, root: FilesConnConfig
+) -> None:
+    from graflo.connections.graph_tables import GraphTablesConfig
+    from test.hq.test_aggregate_parts import _Store, _urls, _work
+
+    store = _Store(tmp_path, define=False)
+    store.conf = GraphTablesConfig(root=root)
+    store.store = TablesStore(root)
+    store.engine.define_schema(store.manifest, store.conf)
+    store.write(works=[_work("w1", 1, "a")])
+
+    # The second run reads the first version's aggregate tables from the bucket.
+    store.write(works=[_work("w2", 1, "b")])
+
+    assert _urls(store) == {"a", "b"}
+    assert {key for key, _ in store.parts("Work")} == {"w1", "w2"}
+    head = store.store.latest()
+    assert head is not None
+    assert store.store.snapshot(head).supports
