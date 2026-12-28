@@ -1058,7 +1058,9 @@ MAINTAINED_TERMS = (
     ns.memberVia,
     ns.vertexDerived,
     ns.edgeDerived,
-    ns.vertexWriter,
+    ns.ContainerWriter,
+    ns.hasContainerWriter,
+    ns.aggregatePayload,
     ns.aggregateRoot,
     ns.aggregateProperty,
     ns.aggregateEdge,
@@ -1067,8 +1069,8 @@ AGGREGATE_LINKS = (ns.aggregateRoot, ns.aggregateProperty, ns.aggregateEdge)
 
 
 def _maintained() -> GraphManifest:
-    """Every mark (member, derived vertex and edge, container root) and every
-    kind of block entry (vertex root, edge root, member edge)."""
+    """Every mark (member, derived vertex and edge), a container writer and
+    every kind of block entry (vertex root, edge root, member edge)."""
     manifest = GraphManifest.from_config(every_writer_config())
     manifest.finish_init()
     return manifest
@@ -1103,7 +1105,21 @@ def test_the_marks_are_triples_on_the_type_nodes() -> None:
     )
     assert _relative(graph, ns.vertexDerived) == {(f"{vertex}Topic", "true")}
     assert _relative(graph, ns.edgeDerived) == {(f"{edge}Work_HAS_TOPIC_Topic", "true")}
-    assert _relative(graph, ns.vertexWriter) == {(f"{vertex}SourceRecord", "container")}
+
+
+def test_a_container_writer_is_a_node_of_the_ingestion_model() -> None:
+    graph = ManifestRdfSerializer(include_ontology=False).to_graph(
+        _maintained(), BASE_URI
+    )
+    landing = "ingestion/container-writer/landing"
+    assert {s for s, _ in _relative(graph, ns.hasContainerWriter)} == {"ingestion"}
+    assert {o for _, o in _relative(graph, ns.hasContainerWriter)} == {landing}
+    roots = _relative(graph, ns.aggregateRoot)
+    assert (landing, "schema/core/vertex/SourceRecord") in roots
+    assert (
+        landing,
+        "schema/core/vertex/SourceRecord/property/text",
+    ) in _relative(graph, ns.aggregateProperty)
 
 
 def test_the_aggregate_links_index_what_each_block_names() -> None:
@@ -1121,8 +1137,11 @@ def test_the_aggregate_links_index_what_each_block_names() -> None:
         f"{work}/property/title",
         f"{work}/property/year",
     }
+    landing, edge = "ingestion/container-writer/landing", "schema/core/edge/"
     assert _relative(graph, ns.aggregateEdge) == {
-        (works, "schema/core/edge/Work_LOCATED_AT_Location")
+        (works, f"{edge}Work_LOCATED_AT_Location"),
+        (landing, f"{edge}Assertion_wasDerivedFrom_SourceRecord"),
+        (landing, f"{edge}SourceRecord_about_Work"),
     }
     # Every link reaches a type or property node of the same graph.
     for predicate in AGGREGATE_LINKS:

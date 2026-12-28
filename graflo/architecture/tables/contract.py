@@ -275,23 +275,49 @@ def pin_types(
     return pinned
 
 
-def contract_differences(found: TablesContract, expected: TablesContract) -> list[str]:
+class TableDifference(ConfigBaseModel):
+    """One way the tables of one schema differ from another's."""
+
+    text: str
+    adds: bool = PydanticField(
+        default=False,
+        description=(
+            "A table, or a property of one, only the first schema has: rows of "
+            "the second read under the first as they are, null in the property."
+        ),
+    )
+
+    def __str__(self) -> str:
+        return self.text
+
+
+def contract_differences(
+    found: TablesContract, expected: TablesContract
+) -> list[TableDifference]:
     """How the tables *found* describes differ from *expected*; empty when the same.
 
     Two contracts agree when they hold the same tables with the same identity
     and the same columns, by name, type and role. Column order, and anything
     a schema says about how a database stores the tables, do not count.
     """
-    out: list[str] = []
+    out: list[TableDifference] = []
     for kind, mine, theirs in (
         ("vertex table", found.vertices, expected.vertices),
         ("edge table", found.edges, expected.edges),
     ):
-        out += [f"{kind} {n!r} is missing" for n in sorted(theirs.keys() - mine.keys())]
-        out += [f"{kind} {n!r} is new" for n in sorted(mine.keys() - theirs.keys())]
+        out += [
+            TableDifference(text=f"{kind} {n!r} is missing")
+            for n in sorted(theirs.keys() - mine.keys())
+        ]
+        out += [
+            TableDifference(
+                text=f"{kind} {n!r} is new", adds=not _read_from_data(mine[n], theirs)
+            )
+            for n in sorted(mine.keys() - theirs.keys())
+        ]
         for name in sorted(mine.keys() & theirs.keys()):
             out += [
-                f"{kind} {name!r}: {d}"
+                d.model_copy(update={"text": f"{kind} {name!r}: {d}"})
                 for d in _table_differences(mine[name], theirs[name])
             ]
     return out
@@ -300,26 +326,48 @@ def contract_differences(found: TablesContract, expected: TablesContract) -> lis
 # -- helpers -----------------------------------------------------------------
 
 
+def _read_from_data(
+    table: VertexTableContract | EdgeTableContract, others: Mapping[str, Any]
+) -> bool:
+    """Whether *others* hold *table*'s rows already, as a relation read from the data."""
+    return (
+        isinstance(table, EdgeTableContract)
+        and edge_table_name((table.source, table.target, None)) in others
+    )
+
+
 def _table_differences(
     found: VertexTableContract | EdgeTableContract,
     expected: VertexTableContract | EdgeTableContract,
-) -> list[str]:
-    out: list[str] = []
+) -> list[TableDifference]:
+    out: list[TableDifference] = []
     mine = found.model_dump(exclude={"columns"})
     theirs = expected.model_dump(exclude={"columns"})
     for attr in sorted(theirs):
         if mine.get(attr) != theirs[attr]:
-            out.append(f"{attr} is {mine.get(attr)!r}, expected {theirs[attr]!r}")
+            out.append(
+                TableDifference(
+                    text=f"{attr} is {mine.get(attr)!r}, expected {theirs[attr]!r}"
+                )
+            )
     columns = {c.name: c for c in found.columns}
     wanted = {c.name: c for c in expected.columns}
-    out += [f"column {n!r} is missing" for n in sorted(wanted.keys() - columns.keys())]
-    out += [f"column {n!r} is new" for n in sorted(columns.keys() - wanted.keys())]
+    out += [
+        TableDifference(text=f"column {n!r} is missing")
+        for n in sorted(wanted.keys() - columns.keys())
+    ]
+    out += [
+        TableDifference(text=f"column {n!r} is new", adds=columns[n].role == "property")
+        for n in sorted(columns.keys() - wanted.keys())
+    ]
     for name in sorted(columns.keys() & wanted.keys()):
         if columns[name] != wanted[name]:
             out.append(
-                f"column {name!r} is {columns[name].type or 'untyped'} "
-                f"({columns[name].role}), expected "
-                f"{wanted[name].type or 'untyped'} ({wanted[name].role})"
+                TableDifference(
+                    text=f"column {name!r} is {columns[name].type or 'untyped'} "
+                    f"({columns[name].role}), expected "
+                    f"{wanted[name].type or 'untyped'} ({wanted[name].role})"
+                )
             )
     return out
 

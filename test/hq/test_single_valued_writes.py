@@ -224,14 +224,14 @@ def test_a_run_of_replace_edges_reads_no_view(file_target, monkeypatch) -> None:
 
     writer, conn_conf = file_target
     folds = 0
-    fold_view = VersionWriter._fold_view
+    view = VersionWriter.view
 
     def counted(self: VersionWriter) -> Any:
         nonlocal folds
         folds += 1
-        return fold_view(self)
+        return view(self)
 
-    monkeypatch.setattr(VersionWriter, "_fold_view", counted)
+    monkeypatch.setattr(VersionWriter, "view", counted)
     with write_run(conn_conf, _schema()):
         for target in ("R1", "R2", "R3"):
             _write(writer, conn_conf, {RUNS: [("U1", target, {}), ("U2", "R1", {})]})
@@ -604,7 +604,7 @@ def test_a_container_write_reports_a_refusal_and_goes_on(file_target) -> None:
 
     report = asyncio.run(
         write_container(
-            _schema(),
+            GraphManifest(graph_schema=_schema()),
             _container({MODEL: [("U1", "M2", {})], OWNS: [("U2", "P2", {})]}),
             conn_conf,
             pending=pending,

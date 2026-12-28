@@ -60,6 +60,7 @@
       "edge": "required"
     },
     "AggregateRoot": {
+      "alternative": false,
       "properties": [],
       "type": "required"
     },
@@ -138,6 +139,10 @@
     },
     "ConnectorTemplate": {
       "conn_proxy": null,
+      "name": "required"
+    },
+    "ContainerWriter": {
+      "aggregate": "required",
       "name": "required"
     },
     "CoreSchema": {
@@ -430,6 +435,7 @@
       "unique": false
     },
     "IngestionModel": {
+      "container_writers": [],
       "endpoints_on_ambiguous": "all",
       "resources": [],
       "transforms": []
@@ -764,6 +770,10 @@
       "bindings": null,
       "op": "set_bindings"
     },
+    "SetContainerWriters": {
+      "op": "set_container_writers",
+      "writers": "required"
+    },
     "SetDbProfile": {
       "op": "set_db_profile",
       "profile": "required"
@@ -793,6 +803,7 @@
     },
     "SetMaintained": {
       "aggregates": {},
+      "container_writers": [],
       "maintained": "required",
       "marks": {},
       "member_of": {},
@@ -929,8 +940,7 @@
       "properties": [],
       "secondary_identities": [],
       "semantics": null,
-      "subclass_of": [],
-      "writer": null
+      "subclass_of": []
     },
     "VertexConfig": {
       "force_types": {},
@@ -952,8 +962,7 @@
       "right": "required"
     },
     "VertexMarks": {
-      "derived": false,
-      "writer": null
+      "derived": false
     },
     "VertexRouterStep": {
       "extraction_scope": null,

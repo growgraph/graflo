@@ -246,15 +246,16 @@ def test_a_pinned_type_coerces_the_next_run(tmp_path: Path) -> None:
     assert {r["since"] for r in rows if r["_src_pid"] == "p9"} == {2024}
 
 
-def test_a_schema_change_needs_a_rebuild(tmp_path: Path) -> None:
+def test_a_retyped_property_needs_a_rebuild(tmp_path: Path) -> None:
     store = tmp_path / "store"
     first = _emit(store, tmp_path / "s1")
     changed = copy.deepcopy(MANIFEST)
-    vertices = changed["schema"]["core_schema"]["vertex_config"]["vertices"]
-    vertices[1]["properties"].append("country")
+    (edge,) = changed["schema"]["core_schema"]["edge_config"]["edges"]
+    edge["properties"] = ["role", {"name": "since", "type": "STRING"}]
 
-    with pytest.raises(ValueError, match="--rebuild"):
+    with pytest.raises(ValueError, match="--rebuild") as refused:
         _emit(store, tmp_path / "s2", config=changed)
+    assert "tables extend" not in str(refused.value)
     rebuilt = _emit(store, tmp_path / "s3", config=changed, rebuild=True)
     assert TablesStore(store).snapshot(rebuilt).parent is None
     assert rebuilt != first

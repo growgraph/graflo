@@ -1,4 +1,4 @@
-"""Ops over the aggregate declarations: the manifest's flag, marks, members, resource blocks.
+"""Ops over the aggregate declarations: the flag, marks, members, resource and writer blocks.
 
 A plain manifest refuses the declarations and a maintained one needs them, so
 the switch between the two is one op that carries them. The others edit the
@@ -14,19 +14,19 @@ from pydantic import Field as PydanticField
 from pydantic import model_validator
 
 from graflo.architecture.base import ConfigBaseModel
-from graflo.architecture.contract.ingestion.aggregate import ResourceAggregate
+from graflo.architecture.contract.ingestion.aggregate import (
+    ContainerWriter,
+    ResourceAggregate,
+)
 from graflo.architecture.schema.edge_ref import EdgeRef
 from graflo.architecture.schema.vertex import MemberOf
 
 
 class VertexMarks(ConfigBaseModel):
-    """The ``derived`` and ``writer`` marks of one vertex type, stated whole."""
+    """The ``derived`` mark of one vertex type, stated whole."""
 
     derived: bool = PydanticField(
         default=False, description="The type's ``derived`` mark."
-    )
-    writer: Literal["container"] | None = PydanticField(
-        default=None, description="The type's ``writer`` mark."
     )
 
 
@@ -45,7 +45,7 @@ def _unique_edges(entries: Sequence[EdgeRef], kind: str) -> None:
 
 
 class TypeMarks(ConfigBaseModel):
-    """The ``derived`` and ``writer`` marks of vertex and edge types."""
+    """The ``derived`` marks of vertex and edge types."""
 
     vertices: dict[str, VertexMarks] = PydanticField(
         default_factory=dict, description="``{vertex_name: VertexMarks}``."
@@ -84,15 +84,23 @@ class SetMaintainedOp(ConfigBaseModel):
     marks: TypeMarks = PydanticField(
         default_factory=TypeMarks,
         description=(
-            "With ``maintained: true``, the ``derived`` and ``writer`` marks of "
-            "each marked type; a type it leaves out is unmarked."
+            "With ``maintained: true``, the ``derived`` marks of each marked "
+            "type; a type it leaves out is unmarked."
         ),
+    )
+    container_writers: list[ContainerWriter] = PydanticField(
+        default_factory=list,
+        description="With ``maintained: true``, every container writer.",
     )
 
     @model_validator(mode="after")
     def _declarations_only_when_maintained(self) -> SetMaintainedOp:
         if not self.maintained and (
-            self.aggregates or self.member_of or self.marks.vertices or self.marks.edges
+            self.aggregates
+            or self.member_of
+            or self.marks.vertices
+            or self.marks.edges
+            or self.container_writers
         ):
             raise ValueError(
                 "set_maintained: making a manifest plain removes its declarations; "
@@ -102,7 +110,7 @@ class SetMaintainedOp(ConfigBaseModel):
 
 
 class SetTypeMarksOp(ConfigBaseModel):
-    """Set the ``derived`` and ``writer`` marks of types of a maintained manifest, whole."""
+    """Set the ``derived`` marks of types of a maintained manifest, whole."""
 
     op: Literal["set_type_marks"] = "set_type_marks"
     vertices: dict[str, VertexMarks] = PydanticField(
@@ -132,8 +140,23 @@ class SetResourceAggregatesOp(ConfigBaseModel):
     )
 
 
+class SetContainerWritersOp(ConfigBaseModel):
+    """Add, replace or remove container writers of a maintained manifest."""
+
+    op: Literal["set_container_writers"] = "set_container_writers"
+    writers: dict[str, ResourceAggregate | None] = PydanticField(
+        ...,
+        description=(
+            "Per writer, its aggregate block, or ``null`` to remove it: "
+            "``{writer_name: ResourceAggregate | null}``."
+        ),
+        min_length=1,
+    )
+
+
 __all__ = [
     "EdgeMarks",
+    "SetContainerWritersOp",
     "SetMaintainedOp",
     "SetResourceAggregatesOp",
     "SetTypeMarksOp",

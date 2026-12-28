@@ -23,6 +23,7 @@ from collections.abc import Iterable, Mapping
 from decimal import Decimal
 from typing import Any
 
+from graflo.architecture.schema.vertex import Property, PropertyType
 from graflo.util.typed_values import decode, encode
 
 KEY = "_key"
@@ -57,6 +58,17 @@ SUPPORT_COLUMNS: dict[str, str] = {
 }
 
 
+def zone_texts(zones: Iterable[Any]) -> tuple[str, ...]:
+    """*zones* as a part keeps them: as text, whatever type the schema declares, sorted."""
+    return tuple(sorted({str(zone) for zone in zones}))
+
+
+def typed_zones(zones: Iterable[str], field: Property) -> list[Any]:
+    """:func:`zone_texts` undone: *zones* as members of the list *field* declares, sorted."""
+    whole = field.item_type in (PropertyType.INT, PropertyType.UINT)
+    return sorted(int(zone) if whole else zone for zone in zones)
+
+
 class Part:
     """One writer's part of one root, as its aggregate table row holds it.
 
@@ -66,7 +78,7 @@ class Part:
         hash: The digest of what the writer last wrote for the root.
         version: The record's version as :func:`version_text` encodes it;
             ``None`` when the resource states no version.
-        zones: The zones the writer stamped on the root.
+        zones: The zones the writer stamped on the root, as :func:`zone_texts`.
         members: ``(member type, _key)`` of each member the part wrote.
         member_edges: ``(edge id, _key)`` of each member edge it wrote, the
             edge id as :func:`~graflo.architecture.graph_types.identifiers.serialize_edge_key`
@@ -92,7 +104,7 @@ class Part:
         hash: str,
         *,
         version: str | None = None,
-        zones: Iterable[str] = (),
+        zones: Iterable[Any] = (),
         members: Iterable[tuple[str, str]] = (),
         member_edges: Iterable[tuple[str, str]] = (),
         supports: Iterable[tuple[str, str]] = (),
@@ -101,7 +113,7 @@ class Part:
         self.writer = writer
         self.hash = hash
         self.version = version
-        self.zones = tuple(sorted(set(zones)))
+        self.zones = zone_texts(zones)
         self.members = tuple(sorted(set(members)))
         self.member_edges = tuple(sorted(set(member_edges)))
         self.supports = tuple(sorted(set(supports)))
@@ -157,7 +169,7 @@ class Support:
         root: The table of the part that holds it: a root type, or an edge
             root's table.
         root_key: That part's root key.
-        zones: The zones the record was stamped with.
+        zones: The zones the record was stamped with, as :func:`zone_texts`.
         doc: The element, as lossless JSON: a vertex document, or an edge's
             ``[source, target, properties]``.
         basis: How it was obtained (:data:`RECORDED`).
@@ -173,7 +185,7 @@ class Support:
         root_key: str,
         doc: str,
         *,
-        zones: Iterable[str] = (),
+        zones: Iterable[Any] = (),
         basis: str = RECORDED,
     ) -> None:
         self.key = key
@@ -181,7 +193,7 @@ class Support:
         self.root = root
         self.root_key = root_key
         self.doc = doc
-        self.zones = tuple(sorted(set(zones)))
+        self.zones = zone_texts(zones)
         self.basis = basis
 
     @property
@@ -237,6 +249,16 @@ def support_doc(value: Any) -> str:
 
 class VersionError(ValueError):
     """A version value that cannot be ordered, or two versions of different kinds."""
+
+
+class AlternativeWriterError(ValueError):
+    """A root written by two alternative writers of its type."""
+
+    def __init__(self, root: str, key: str, held: str, writer: str) -> None:
+        super().__init__(
+            f"{root} {key} holds the part of {held!r}, and {writer!r} writes it: they "
+            "are alternative writers of the type, so a root is written by one of them"
+        )
 
 
 #: Exponent offset of a number's text: adjusted exponents in (-50000, 50000).
@@ -317,11 +339,14 @@ __all__ = [
     "ROOT_KEY",
     "SUPPORT_COLUMNS",
     "WRITER",
+    "AlternativeWriterError",
     "Part",
     "Support",
     "VersionError",
     "support_doc",
+    "typed_zones",
     "version_kind",
     "version_older",
     "version_text",
+    "zone_texts",
 ]

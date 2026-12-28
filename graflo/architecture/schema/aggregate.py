@@ -1,8 +1,7 @@
-"""The schema's aggregate marks: ``member_of``, ``derived`` and ``writer``.
+"""The schema's aggregate marks: ``member_of`` and ``derived``.
 
 A member type is a weak entity: it belongs to one root type and is reached from
-it through its via edge. A derived type is written by reconcile only. A root
-type marked ``writer: container`` is defined by a container writer. This module
+it through its via edge. A derived type is written by reconcile only. This module
 checks that the marks agree with each other and with the declared vertices and
 edges; what they mean for the writers is checked against the manifest
 (:mod:`graflo.architecture.contract.aggregate`).
@@ -28,16 +27,10 @@ def derived_vertex_types(vertex_config: VertexConfig) -> set[str]:
     return {v.name for v in vertex_config.vertices if v.derived}
 
 
-def container_root_types(vertex_config: VertexConfig) -> set[str]:
-    """The root types a container writer defines."""
-    return {v.name for v in vertex_config.vertices if v.writer == "container"}
-
-
 def has_aggregate_marks(vertex_config: VertexConfig, edge_config: EdgeConfig) -> bool:
-    """Whether any vertex or edge type carries ``member_of``, ``derived`` or ``writer``."""
+    """Whether any vertex or edge type carries ``member_of`` or ``derived``."""
     return any(
-        v.member_of is not None or v.derived or v.writer is not None
-        for v in vertex_config.vertices
+        v.member_of is not None or v.derived for v in vertex_config.vertices
     ) or any(e.derived for _, e in edge_config.items())
 
 
@@ -52,11 +45,6 @@ def aggregate_mark_errors(
     declared = dict(edge_config.items())
     for vertex in vertex_config.vertices:
         name = vertex.name
-        if vertex.writer == "container" and vertex.identity_mode != "natural":
-            errors.append(
-                f"{name!r} is defined by a container writer, so its key must be "
-                f"one the writer carries; its identity is {vertex.identity_mode}"
-            )
         member_of = vertex.member_of
         if member_of is None:
             continue
@@ -118,7 +106,6 @@ def aggregate_mark_errors(
 
 __all__ = [
     "aggregate_mark_errors",
-    "container_root_types",
     "derived_vertex_types",
     "has_aggregate_marks",
     "member_types",

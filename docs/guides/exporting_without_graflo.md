@@ -49,6 +49,12 @@ graflo schema-to-shacl manifest.yaml --base-iri https://example.org/hr/ -o shape
 | `subclass_of`, `subproperty_of` | `rdfs:subClassOf`, `rdfs:subPropertyOf` |
 | `inverses`, `symmetric` | `owl:inverseOf`, `owl:SymmetricProperty` |
 
+Vertices or edges with the same `semantics.iri` share one term. Where they differ in
+a domain or range, that side is written with `schema:domainIncludes` or
+`schema:rangeIncludes`, from which a reasoner infers nothing; the SHACL shapes say
+which source goes with which target. A shared field is functional only when it is a
+`LIST` on none of them.
+
 Edge properties, edge identities, undirected and indirect edges have no OWL
 construct; they travel in the `gf:edgeExtension` annotation. The shapes give each
 vertex type a `sh:NodeShape`: identity properties exactly once, other single-valued

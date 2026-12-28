@@ -323,10 +323,11 @@ class TestRelift:
         recipe = lift_recipe_of(entry)
         assert recipe_drift(recipe) == {}
 
-        moved = ASPECTS["provenance"].model_copy(update={"version": 2})
+        now = ASPECTS["provenance"].version
+        moved = ASPECTS["provenance"].model_copy(update={"version": now + 1})
         monkeypatch.setitem(ASPECTS, "provenance", moved)
 
-        assert recipe_drift(recipe) == {"provenance": (1, 2)}
+        assert recipe_drift(recipe) == {"provenance": (now, now + 1)}
 
 
 class TestStampingDoesNotMoveTheContentAddress:

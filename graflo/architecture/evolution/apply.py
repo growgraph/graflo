@@ -440,6 +440,13 @@ def _rebuild_ingestion_with_pipeline_rewrite(
         for resource in manifest.ingestion_model.resources
     ]
     manifest.ingestion_model.resources = new_resources
+    manifest.ingestion_model.container_writers = [
+        revised(
+            writer,
+            aggregate=_rename_aggregate_properties(writer.aggregate, renames_ctx),
+        )
+        for writer in manifest.ingestion_model.container_writers
+    ]
     manifest.ingestion_model = IngestionModel.model_validate(
         manifest.ingestion_model.to_dict(skip_defaults=False)
     )

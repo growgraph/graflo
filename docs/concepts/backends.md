@@ -139,17 +139,17 @@ cannot build. `no` means the target does not have the feature.
 
 ## Reading and changing a graph
 
-| Backend | Read back whole | Schema introspection | Migration DDL | Delete | Delete a scope | Read guard | Union merge | Bulk load |
-|---|---|---|---|---|---|---|---|---|
-| ArangoDB | yes | sampled | yes | yes | no | yes | no | yes |
-| Neo4j | yes | sampled | yes | yes | yes | yes | yes | yes |
-| Memgraph | no | sampled | no | yes | no | yes | no | yes |
-| FalkorDB | yes | sampled | no | yes | yes | yes | yes | yes |
-| TigerGraph | no | catalog | no | yes | no | yes | no | yes |
-| NebulaGraph | no | sampled | no | yes | no | no | no | yes |
-| PostgreSQL | yes | catalog | no | yes | no | yes | no | yes |
-| Grafeo | yes | sampled | no | yes | yes | yes | yes | yes |
-| Graph tables | yes | catalog | no | yes | yes | yes | yes | yes |
+| Backend | Read back whole | Schema introspection | Migration DDL | Extend schema | Delete | Delete a scope | Read guard | Union merge | Bulk load |
+|---|---|---|---|---|---|---|---|---|---|
+| ArangoDB | yes | sampled | yes | yes | yes | no | yes | no | yes |
+| Neo4j | yes | sampled | yes | yes | yes | yes | yes | yes | yes |
+| Memgraph | no | sampled | no | yes | yes | no | yes | no | yes |
+| FalkorDB | yes | sampled | no | yes | yes | yes | yes | yes | yes |
+| TigerGraph | no | catalog | no | no | yes | no | yes | no | yes |
+| NebulaGraph | no | sampled | no | no | yes | no | no | no | yes |
+| PostgreSQL | yes | catalog | no | yes | yes | no | yes | no | yes |
+| Grafeo | yes | sampled | no | yes | yes | yes | yes | yes | yes |
+| Graph tables | yes | catalog | no | yes | yes | yes | yes | yes | yes |
 
 - **Read back whole:** the target can be the source of `export_graph` and
   `migrate_graph`. See
@@ -158,6 +158,9 @@ cannot build. `no` means the target does not have the feature.
   a property that appears in none of them is missed.
 - **Migration DDL:** see [schema migration](operations/migration_and_practices.md),
   including how it treats a database that already holds a graph.
+- **Extend schema:** `graflo tables apply` can add types, edges and properties to a
+  database that holds a graph. See
+  [adding a type or a property](../guides/graph_tables.md#how-do-i-add-a-type-or-a-property).
 - **Delete** and **Delete a scope:** see
   [removing vertices and edges](operations/deleting_instances.md).
 - **Read guard** and **Union merge:** see [aspects](schema/aspects.md).

@@ -24,20 +24,35 @@ from typing import TYPE_CHECKING, Any
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.evolution.aspects.iris import (
     DCTERMS_IS_PART_OF,
+    PROV_ACTIVITY,
+    PROV_ENDED_AT,
+    PROV_ENTITY,
+    PROV_GENERATED_AT,
+    PROV_STARTED_AT,
     PROV_WAS_GENERATED_BY,
 )
 from graflo.architecture.evolution.aspects.provenance.vocabulary import (
     ACTIVITY,
     ACTIVITY_ID,
+    ACTIVITY_KIND,
     CONTENT_HASH,
+    ENDED_AT,
     GENERATED_BY,
     LAKE_KEY,
+    LAKE_POINTER,
+    MEDIA_TYPE,
+    RETRIEVED_AT,
     SOURCE_RECORD,
     SOURCE_RECORD_ID,
-    activity_vertex,
-    source_record_vertex,
+    SOURCE_URI,
+    STARTED_AT,
+    WRITTEN_AT,
 )
-from graflo.architecture.schema.vertex import Property, Vertex
+from graflo.architecture.schema.vertex import (
+    Property,
+    PropertySemantics,
+    PropertyType,
+)
 
 if TYPE_CHECKING:
     from graflo.connections.graph_tables import GraphTablesConfig
@@ -52,15 +67,45 @@ ACTIVITIES = "activities"
 ENTRIES = "entries"
 
 
-def _columns(vertex: Vertex, extra: Sequence[Property]) -> list[dict[str, Any]]:
-    base = {p.name for p in vertex.properties}
-    clash = sorted(base & {p.name for p in extra})
+# The base columns are the index's own, not the aspect's: a store on disk has
+# them, so a property the aspect gains must not change its tables.
+_ENTRY_COLUMNS = (
+    Property(name=SOURCE_RECORD_ID, type=PropertyType.STRING),
+    Property(name=SOURCE_URI, type=PropertyType.STRING),
+    Property(name=MEDIA_TYPE, type=PropertyType.STRING),
+    Property(name=CONTENT_HASH, type=PropertyType.STRING),
+    Property(
+        name=WRITTEN_AT,
+        type=PropertyType.DATETIME,
+        semantics=PropertySemantics(iri=PROV_GENERATED_AT),
+    ),
+    Property(name=RETRIEVED_AT, type=PropertyType.DATETIME),
+    Property(name=LAKE_KEY, type=PropertyType.STRING),
+    Property(name=LAKE_POINTER, type=PropertyType.STRING),
+)
+_ACTIVITY_COLUMNS = (
+    Property(name=ACTIVITY_ID, type=PropertyType.STRING),
+    Property(name=ACTIVITY_KIND, type=PropertyType.STRING),
+    Property(
+        name=STARTED_AT,
+        type=PropertyType.DATETIME,
+        semantics=PropertySemantics(iri=PROV_STARTED_AT),
+    ),
+    Property(
+        name=ENDED_AT,
+        type=PropertyType.DATETIME,
+        semantics=PropertySemantics(iri=PROV_ENDED_AT),
+    ),
+)
+
+
+def _columns(
+    vertex: str, base: Sequence[Property], extra: Sequence[Property]
+) -> list[dict[str, Any]]:
+    clash = sorted({p.name for p in base} & {p.name for p in extra})
     if clash:
-        raise ValueError(f"{vertex.name} already has {clash}")
-    return [
-        p.model_dump(mode="json", exclude_defaults=True)
-        for p in [*vertex.properties, *extra]
-    ]
+        raise ValueError(f"{vertex} already has {clash}")
+    return [p.model_dump(mode="json", exclude_defaults=True) for p in [*base, *extra]]
 
 
 def index_manifest(
@@ -73,10 +118,8 @@ def index_manifest(
     Raises:
         ValueError: A column is already in the base.
     """
-    activities = _columns(activity_vertex(), activity)
-    entries = _columns(source_record_vertex(), entry)
-    record = source_record_vertex()
-    act = activity_vertex()
+    activities = _columns(ACTIVITY, _ACTIVITY_COLUMNS, activity)
+    entries = _columns(SOURCE_RECORD, _ENTRY_COLUMNS, entry)
     config: dict[str, Any] = {
         "schema": {
             "metadata": {
@@ -91,11 +134,10 @@ def index_manifest(
                             "name": SOURCE_RECORD,
                             "description": "One payload the lake holds: its current "
                             "version's hash and address, and when it was last read.",
-                            "semantics": record.semantics.model_dump(
-                                mode="json", exclude_defaults=True
-                            )
-                            if record.semantics
-                            else None,
+                            "semantics": {
+                                "iri": PROV_ENTITY,
+                                "exact_match": [PROV_ENTITY],
+                            },
                             "properties": entries,
                             "identity": [SOURCE_RECORD_ID],
                         },
@@ -103,11 +145,10 @@ def index_manifest(
                             "name": ACTIVITY,
                             "description": "A run, or a step inside one; "
                             "`ended_at` is set once it is done.",
-                            "semantics": act.semantics.model_dump(
-                                mode="json", exclude_defaults=True
-                            )
-                            if act.semantics
-                            else None,
+                            "semantics": {
+                                "iri": PROV_ACTIVITY,
+                                "exact_match": [PROV_ACTIVITY],
+                            },
                             "properties": activities,
                             "identity": [ACTIVITY_ID],
                         },

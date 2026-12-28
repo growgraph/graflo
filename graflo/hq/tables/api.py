@@ -1,10 +1,10 @@
 """One surface for a graph-tables store: :class:`GraphTables`.
 
 Everything done with a store goes through it: listing, dropping and
-verifying versions, collecting garbage, diffs, SQL/PGQ statements, import
-bundles, and loading a version into a database, applying a diff to one or
-to several, or exporting one. ``GraphEngine.tables(root)`` gives one, and every
-``graflo tables`` command uses it.
+verifying versions, reading one as columns, collecting garbage, diffs, SQL/PGQ
+statements, import bundles, and loading a version into a database, applying a
+diff to one or to several, or exporting one. ``GraphEngine.tables(root)`` gives
+one, and every ``graflo tables`` command uses it.
 """
 
 from __future__ import annotations
@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from graflo.hq.tables.bundles import BundleTarget
     from graflo.hq.tables.bundles.base import BundleManifest
     from graflo.hq.tables.ddl import Dialect
+    from graflo.hq.tables.reader import VersionReader
 
 logger = logging.getLogger(__name__)
 
@@ -153,7 +154,8 @@ class GraphTables:
         current = store.catalog()
         held: dict[str, list[str]] = {}
         for mark in store.watermarks():
-            held.setdefault(mark.snapshot, []).append(mark.target.target_id())
+            for version in mark.versions:
+                held.setdefault(version, []).append(mark.target.target_id())
         out = []
         for snapshot_id in current.versions:
             snapshot = store.read_snapshot(snapshot_id)
@@ -170,6 +172,25 @@ class GraphTables:
                 )
             )
         return out
+
+    def extend(self, schema: Schema) -> str:
+        """Commit the head's rows as a version under *schema*, which adds to its tables; its id.
+
+        *schema* may add vertex types, edges and properties; the rows held
+        keep their files and are null in an added property. A run under
+        *schema* then writes on that version. The head is returned when its
+        schema is *schema* already.
+
+        Raises:
+            ValueError: The store holds no version; *schema* does more than
+                add (a table or property is gone, retyped or keyed otherwise),
+                which needs a rebuild; or it adds a reserved property to a
+                type the store holds.
+        """
+        from graflo.hq.tables.runs import RUNS
+
+        self._version(None)
+        return RUNS.extend(self.store, schema, lease_seconds=self.lease_seconds)
 
     def drop(
         self,
@@ -213,6 +234,15 @@ class GraphTables:
         return unlock(self._existing(), run)
 
     # -- reading versions ---------------------------------------------------------
+
+    def read(self, snapshot_id: str | None = None) -> VersionReader:
+        """A version (the head by default) to read as columns, in a ``with`` block.
+
+        See :class:`~graflo.hq.tables.reader.VersionReader`.
+        """
+        from graflo.hq.tables.reader import VersionReader
+
+        return VersionReader(self._existing(), self._version(snapshot_id))
 
     def diff(
         self, a: str, b: str | None = None, *, out: Path | None = None
@@ -293,7 +323,9 @@ class GraphTables:
         fields are written as the version holds them. Once the load completes,
         the store records that the target holds the version
         (``targets/<target-id>.yaml``); an upsert into a target that already
-        held a graph records none, since the target then holds both.
+        held a graph records none, since the target then holds both. An upsert
+        into an empty target that stopped is finished by another, or by
+        :meth:`apply`.
 
         Args:
             target_db_config: The database to write.
@@ -345,12 +377,17 @@ class GraphTables:
             )
             store.record_holds(target, found, mode, chosen)
             return found
-        held_a_graph = holds_a_graph(chosen, target_db_config)
-        load_upsert(chosen, store, found, target_db_config, batch_size=batch_size)
+        mark = store.watermark(target)
+        filling = mark is not None and mark.snapshot is None and mark.applying == found
+        held_a_graph = not filling and holds_a_graph(chosen, target_db_config)
         if held_a_graph:
-            # The target now holds the version and what it held before: no
+            # The target will hold the version and what it held before: no
             # version of the store, so an apply has nothing to start from.
             store.forget_holds(target)
+        else:
+            store.record_holds(target, None, mode, chosen, applying=found)
+        load_upsert(chosen, store, found, target_db_config, batch_size=batch_size)
+        if held_a_graph:
             logger.warning(
                 "%s held a graph before this load, so the store records no "
                 "version for it; export it to a version before applying to it",
@@ -371,18 +408,24 @@ class GraphTables:
         batch_size: int = 10_000,
         graph_target_namespace: str | None = None,
     ) -> VersionDiff:
-        """Bring a database from the version it holds to *snapshot_id* (the head by default).
+        """Bring a database from the version it holds, or from empty, to *snapshot_id* (the head by default).
 
         Only what changed between the two versions is written: inserted and
         updated rows are upserted as the new version holds them, then removed
         edges and vertices are deleted. The version the target holds is the
-        one its watermark names, which a completed load or apply records.
+        one its watermark names, which a completed load or apply records. A
+        target with no watermark must hold no graph; its schema is defined if
+        it has none, and every row is written. Where the new version adds
+        types or properties, the target's schema is extended first.
+
         Once the apply completes, the watermark names *snapshot_id*. An
-        interrupted apply is safe to run again.
+        interrupted apply is safe to run again; asked for another version, it
+        first finishes the one it was writing.
 
         Args:
             target_db_config: The database; it must support deleting
-                vertices and edges.
+                vertices and edges, unless it is empty, and extending its
+                schema, where the version adds to it.
             snapshot_id: The version to bring it to; the head when None.
             base: The version the target holds; it must be the one the
                 watermark names, unless *assume_holds*.
@@ -394,12 +437,14 @@ class GraphTables:
             graph_target_namespace: As for :meth:`load`.
 
         Returns:
-            The diff that was applied, with counts per table.
+            The diff that was applied, with counts per table; its ``a`` is
+            None for a target that was empty.
 
         Raises:
-            ValueError: No watermark names what the target holds, or another
-                version than *base*; the two versions give other tables; or
-                the target cannot delete vertices and edges.
+            ValueError: The target holds a graph and no watermark names it, or
+                one names another version than *base*; the new version does
+                more than add to the tables of the one held; or the target
+                cannot delete, or extend its schema, where the apply must.
         """
         from graflo.hq.graph_engine import ensure_graph_target_namespace
         from graflo.hq.tables.apply import apply_to_target

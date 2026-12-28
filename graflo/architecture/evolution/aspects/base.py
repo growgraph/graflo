@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic import Field as PydanticField
 
 from graflo.architecture.base import ConfigBaseModel
+from graflo.architecture.graph_types.identifiers import EdgeId
 
 #: The aspects' names, as a caller addresses them (``--aspect NAME``).
 PROVENANCE = "provenance"
@@ -38,12 +39,16 @@ class Aspect(ConfigBaseModel):
         version: Bumped when the vocabulary, or what the planner emits for a
             given spec, changes. A recorded lift names it, so a re-lift can
             tell which aspects moved since.
+        member_via: For each type of the vocabulary whose key depends on its
+            root, the one edge that reaches it; the ``aggregate`` aspect makes
+            the type a member through it.
     """
 
     name: str = PydanticField(..., min_length=1)
     description: str
     needs_spec: bool
     version: int = PydanticField(..., ge=1)
+    member_via: dict[str, EdgeId] = PydanticField(default_factory=dict)
 
 
 __all__ = ["Aspect", "LiftError"]

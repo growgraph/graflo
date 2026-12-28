@@ -36,6 +36,7 @@
     "IdentityBranch.when_all_present": "sorted",
     "IdentityFunnel.branches": "preserved",
     "Index.properties": "preserved",
+    "IngestionModel.container_writers": "sorted",
     "IngestionModel.resources": "preserved",
     "IngestionModel.transforms": "sorted",
     "JoinClause.select_fields": "preserved",

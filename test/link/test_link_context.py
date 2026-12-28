@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.schema.document import Schema
 from graflo.connections.graph_tables import GraphTablesConfig
@@ -109,7 +110,7 @@ def db(tmp_path: Path) -> Iterator[Any]:
     conf = GraphTablesConfig(root=tmp_path)
     asyncio.run(
         write_container(
-            _schema(),
+            GraphManifest(graph_schema=_schema()),
             GraphContainer(
                 vertices={
                     "Product": [{"sku": "P-200", "name": "Pump P-200"}],
@@ -138,7 +139,7 @@ def db(tmp_path: Path) -> Iterator[Any]:
         (alias,) = connection.fetch_docs("Alias")
         asyncio.run(
             write_container(
-                _schema(),
+                GraphManifest(graph_schema=_schema()),
                 GraphContainer(
                     edges={ALIAS_OF: [({"id": alias["id"]}, {"serial": "KP-1"}, {})]}
                 ),

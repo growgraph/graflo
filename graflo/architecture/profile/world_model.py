@@ -39,14 +39,14 @@ _NOT_DECLARABLE = (
 
 
 def _iris(semantics) -> list[str]:
-    """Every IRI a ``Semantics`` block asserts, ``iri`` first."""
+    """Every IRI a ``Semantics`` block asserts, once each, ``iri`` first."""
     if semantics is None:
         return []
     out: list[str] = []
     if getattr(semantics, "iri", None):
         out.append(semantics.iri)
     out.extend(getattr(semantics, "exact_match", []) or [])
-    return out
+    return list(dict.fromkeys(out))
 
 
 def _field_type(field) -> str:

@@ -9,7 +9,7 @@ Schema                                    OWL
 ========================================  =====================================
 vertex                                    ``owl:Class``
 ``subclass_of``                           ``rdfs:subClassOf``
-property                                  ``owl:DatatypeProperty``, one domain,
+property                                  ``owl:DatatypeProperty``, its vertex as domain,
                                           XSD range (a ``DATE``: the union of
                                           ``xsd:date``, ``xsd:gYearMonth``,
                                           ``xsd:gYear``); ``owl:FunctionalProperty``
@@ -20,6 +20,12 @@ edge                                      ``owl:ObjectProperty``, domain x range
 ``edge_config.inverses`` / ``symmetric``  ``owl:inverseOf`` / ``owl:SymmetricProperty``
 ``semantics``                             ``rdfs:label``, ``skos:*``
 ========================================  =====================================
+
+Vertices or edges grounded in one ``semantics.iri`` share a term. Where they differ in
+a domain or range, that side is stated with ``schema:domainIncludes`` or
+``schema:rangeIncludes``: several ``rdfs:domain`` axioms would hold together and put
+every subject in all the classes, and OWL 2 RL has no union there. The SHACL shapes
+state which source goes with which target.
 
 Edge facts OWL has no construct for (properties, identities, undirected,
 indirect) travel as the ``gf:edgeExtension`` annotation, and every exported term
@@ -36,9 +42,11 @@ IRIs come from :mod:`graflo.rdf.iri`.
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
+
 from rdflib import RDF, RDFS, BNode, Graph, Literal, Node, URIRef
 from rdflib.collection import Collection
-from rdflib.namespace import OWL, SH, XSD
+from rdflib.namespace import OWL, SDO, SH, XSD
 from suthing import slugify
 
 from graflo.architecture.graph_types.enums import EdgeType
@@ -92,6 +100,35 @@ def _range(graph: Graph, datatypes: tuple[URIRef, ...]) -> URIRef | BNode:
     graph.add((union, RDF.type, RDFS.Datatype))
     graph.add((union, OWL.unionOf, members))
     return union
+
+
+def _state_side(
+    graph: Graph,
+    terms: Mapping[URIRef, Iterable[URIRef]],
+    axiom: URIRef,
+    includes: URIRef,
+) -> None:
+    """State each term's classes: as *axiom* when there is one, else as *includes*."""
+    for term, classes in terms.items():
+        distinct = set(classes)
+        predicate = axiom if len(distinct) == 1 else includes
+        for cls in distinct:
+            graph.add((term, predicate, cls))
+
+
+def _state_fields(graph: Graph, fields: Mapping[URIRef, list[Property]]) -> None:
+    """State the range and functionality that hold for every field sharing a term."""
+    for term, props in fields.items():
+        ranges = {_datatypes(prop) for prop in props}
+        if len(ranges) == 1:
+            [datatypes] = ranges
+            if datatypes:
+                graph.add((term, RDFS.range, _range(graph, datatypes)))
+        else:
+            for datatype in {d for datatypes in ranges for d in datatypes}:
+                graph.add((term, SDO.rangeIncludes, datatype))
+        if not any(_is_list(prop) for prop in props):
+            graph.add((term, RDF.type, OWL.FunctionalProperty))
 
 
 def _is_list(prop: Property) -> bool:
@@ -187,6 +224,10 @@ def schema_to_owl(schema: Schema, base_iri: str | None = None) -> Graph:
     if schema.metadata.description:
         graph.add((ontology, RDFS.comment, Literal(schema.metadata.description)))
 
+    domains: dict[URIRef, list[URIRef]] = {}
+    ranges: dict[URIRef, list[URIRef]] = {}
+    fields: dict[URIRef, list[Property]] = {}
+
     vertices = schema.core_schema.vertex_config.vertices
     for vertex in vertices:
         cls = URIRef(mint.vertex(vertex))
@@ -213,12 +254,8 @@ def schema_to_owl(schema: Schema, base_iri: str | None = None) -> Graph:
                 prop.description,
                 prop.semantics,
             )
-            graph.add((prop_iri, RDFS.domain, cls))
-            datatypes = _datatypes(prop)
-            if datatypes:
-                graph.add((prop_iri, RDFS.range, _range(graph, datatypes)))
-            if not _is_list(prop):
-                graph.add((prop_iri, RDF.type, OWL.FunctionalProperty))
+            domains.setdefault(prop_iri, []).append(cls)
+            fields.setdefault(prop_iri, []).append(prop)
 
         keys = [vertex.identity] + [s.properties for s in vertex.secondary_identities]
         for number, key in enumerate(keys):
@@ -237,8 +274,8 @@ def schema_to_owl(schema: Schema, base_iri: str | None = None) -> Graph:
             edge.description,
             edge.semantics,
         )
-        graph.add((prop, RDFS.domain, URIRef(mint.vertex_by_name(edge.source))))
-        graph.add((prop, RDFS.range, URIRef(mint.vertex_by_name(edge.target))))
+        domains.setdefault(prop, []).append(URIRef(mint.vertex_by_name(edge.source)))
+        ranges.setdefault(prop, []).append(URIRef(mint.vertex_by_name(edge.target)))
         if mint.is_shared(edge) and (
             edge.semantics is None or edge.semantics.iri is None
         ):
@@ -256,6 +293,10 @@ def schema_to_owl(schema: Schema, base_iri: str | None = None) -> Graph:
         extension = _edge_extension(edge)
         if extension:
             graph.add((prop, ns.edgeExtension, json_literal(extension)))
+
+    _state_side(graph, domains, RDFS.domain, SDO.domainIncludes)
+    _state_side(graph, ranges, RDFS.range, SDO.rangeIncludes)
+    _state_fields(graph, fields)
 
     for pair in edge_config.inverses:
         graph.add(

@@ -146,6 +146,7 @@ class GrafeoConnection(Connection):
 
     flavor = DBType.GRAFEO
     supports_instance_delete = True
+    supports_schema_extend = True
     supports_edge_target_read = True
     supports_scoped_delete = True
     supports_graph_export = True

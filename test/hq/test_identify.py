@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.schema.document import Schema
 from graflo.architecture.schema.identity_digest import compute_vertex_identity
@@ -87,7 +88,7 @@ def db(
     for doc, zones in CUSTOMERS:
         asyncio.run(
             write_container(
-                schema,
+                GraphManifest(graph_schema=schema),
                 GraphContainer(vertices={"Customer": [doc]}),
                 conf,
                 stamp={"access_zones": zones},

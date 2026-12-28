@@ -211,16 +211,16 @@ def _statements(
         vertices={"Unit": [{"serial": "U-1"}], "SourceRecord": records}
     )
     with write_run(conf, schema):
-        asyncio.run(write_container(schema, graph, conf, stamp=MESSAGE_ZONE))
+        asyncio.run(write_container(manifest, graph, conf, stamp=MESSAGE_ZONE))
         asyncio.run(
             write_container(
-                schema,
+                manifest,
                 statement_container(schema, statements),
                 conf,
                 stamp=MESSAGE_ZONE,
             )
         )
-        asyncio.run(reconcile(schema, conf, as_of=datetime(2026, 10, 20, tzinfo=UTC)))
+        asyncio.run(reconcile(manifest, conf, as_of=datetime(2026, 10, 20, tzinfo=UTC)))
 
 
 def _flow(manifest: GraphManifest, conf: DBConfig, after_run) -> None:

@@ -91,6 +91,7 @@ SITES: dict[Site, tuple[str, ...] | str] = {
     ("CanonicalizeOp", "_validate_map"): REFUSES,
     ("ChangePropertyTypesOp", "_require_a_target"): REFUSES,
     ("ColumnTimeFilter", "_check_shape"): REFUSES,
+    ("ContainerWriter", "_no_record_fields"): REFUSES,
     ("CoreSchema", "_init_graph"): DELEGATES,
     ("CoreSchema", "finish_init"): DELEGATES,
     ("CoreSchema", "normalize"): DELEGATES,

@@ -249,14 +249,16 @@ def export_schema(
             f"{identity.db_type} database {identity.target_id()}; give the schema "
             "it was written under"
         )
-    return store.version_schema(mark.snapshot).authored
+    return store.version_schema(mark.written_under).authored
 
 
-def _held_version(schema: Schema, store: TablesStore, source: DBConfig) -> str | None:
-    """The version *source* holds, when *schema* gives its tables: the types to stage under.
+def _written_version(
+    schema: Schema, store: TablesStore, source: DBConfig
+) -> str | None:
+    """The version *source* was last written under, when *schema* gives its tables: the types to stage under.
 
     A backend may return a typed value as text (PostgreSQL stores every scalar
-    as ``TEXT``); staging under the held version's types coerces it back, as
+    as ``TEXT``); staging under that version's types coerces it back, as
     an emit stages under its parent's, and the fields stay inferred. None
     when the store records no version for *source*, or *schema* gives other
     tables than that version: the rows' types are then inferred from what the
@@ -266,10 +268,10 @@ def _held_version(schema: Schema, store: TablesStore, source: DBConfig) -> str |
     if mark is None:
         return None
     try:
-        store.version_schema(mark.snapshot).read_with(schema)
+        store.version_schema(mark.written_under).read_with(schema)
     except ValueError:
         return None
-    return mark.snapshot
+    return mark.written_under
 
 
 class _DatabaseSource:
@@ -335,7 +337,7 @@ def export_version(
         rebuild=True,
         kind="export",
         scope=RunScope(sources={"database": [identity.target_id()]}),
-        types_from=_held_version(schema, store, source),
+        types_from=_written_version(schema, store, source),
         lease_seconds=lease_seconds,
     ) as writer:
         writer.fill(_DatabaseSource(schema, source, page_size))

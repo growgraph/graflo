@@ -203,9 +203,6 @@ class ManifestRdfDeserializer:
         derived = self._literal(graph, vertex_uri, ns.vertexDerived)
         if derived is not None:
             vertex["derived"] = _xsd_boolean(derived)
-        writer = self._literal(graph, vertex_uri, ns.vertexWriter)
-        if writer is not None:
-            vertex["writer"] = writer
         root_uri = self._object(graph, vertex_uri, ns.memberOf)
         via_uri = self._object(graph, vertex_uri, ns.memberVia)
         # One half without the other is left for the model to refuse.
@@ -663,7 +660,25 @@ class ManifestRdfDeserializer:
         )
         if resources:
             model["resources"] = resources
+        writers = self._ordered_nodes(
+            graph,
+            ingestion_uri,
+            ns.hasContainerWriter,
+            self._parse_container_writer,
+        )
+        if writers:
+            model["container_writers"] = writers
         return model
+
+    def _parse_container_writer(
+        self, graph: Graph, writer_uri: URIRef | BNode
+    ) -> dict[str, Any]:
+        return {
+            "name": self._literal(graph, writer_uri, ns.name),
+            "aggregate": parse_json_literal(
+                self._literal(graph, writer_uri, ns.aggregatePayload)
+            ),
+        }
 
     def _parse_proto_transform(
         self, graph: Graph, transform_uri: URIRef | BNode

@@ -230,8 +230,6 @@ class ManifestRdfSerializer:
         add_literal(graph, vertex_uri, ns.assigned, vertex.assigned)
         if vertex.derived:
             add_literal(graph, vertex_uri, ns.vertexDerived, True)
-        if vertex.writer is not None:
-            add_literal(graph, vertex_uri, ns.vertexWriter, vertex.writer)
 
         self._emit_identity_names(graph, vertex_uri, ns.hasIdentity, vertex.identity)
         self._emit_identity_names(
@@ -645,6 +643,25 @@ class ManifestRdfSerializer:
                 edge_uri_by_id=edge_uri_by_id,
             )
 
+        for index, writer in enumerate(ingestion_model.container_writers):
+            writer_uri = URIRef(
+                join_uri(base_uri, "ingestion", "container-writer", writer.name)
+            )
+            graph.add((ingestion_uri, ns.hasContainerWriter, writer_uri))
+            graph.add((writer_uri, RDF.type, ns.ContainerWriter))
+            add_literal(graph, writer_uri, ns.artifactIndex, index)
+            add_literal(graph, writer_uri, ns.name, writer.name)
+            payload = self._model_payload(writer.aggregate, set())
+            graph.add((writer_uri, ns.aggregatePayload, json_literal(payload)))
+            if vertex_uri_by_name is not None and edge_uri_by_id is not None:
+                self._emit_aggregate_index(
+                    graph,
+                    writer_uri,
+                    writer.aggregate,
+                    vertex_uri_by_name=vertex_uri_by_name,
+                    edge_uri_by_id=edge_uri_by_id,
+                )
+
     def _emit_proto_transform(
         self,
         graph: Graph,
@@ -775,11 +792,12 @@ class ManifestRdfSerializer:
         vertex_uri_by_name: dict[str, URIRef],
         edge_uri_by_id: dict[EdgeId, URIRef],
     ) -> None:
-        """Link a resource to the types and properties its aggregate block names.
+        """Link a writer to the types and properties its aggregate block names.
 
         An index for queries, never read back: the block travels in
-        ``gf:resourcePayload``. A validated manifest's block names declared types
-        and properties only, so every link has its node.
+        ``gf:resourcePayload`` or ``gf:aggregatePayload``. A validated
+        manifest's block names declared types and properties only, so every
+        link has its node.
         """
         for root in block.vertex_roots:
             vertex_uri = vertex_uri_by_name[root.type]

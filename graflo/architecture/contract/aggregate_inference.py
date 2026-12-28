@@ -6,7 +6,8 @@ manifest's load check compares its declarations with them. Per resource:
 - each vertex type it writes under a natural identity, with properties or
   touched by none of its edges, is a root it defines, and the properties it
   writes are its property group; one written by key beside an edge is a
-  reference;
+  reference. An edge reconcile writes counts, unless the resource would define
+  nothing: its record then needs a root to hold what it says as supports;
 - a ``hash`` or ``blank`` type it writes is a member of the one root it defines
   that an edge it writes joins to it, that edge being the via edge;
 - a resource that defines a vertex root states each edge it writes as a member
@@ -14,8 +15,8 @@ manifest's load check compares its declarations with them. Per resource:
   defines each edge it writes as an edge root.
 
 ``deleted``, ``version``, the ``owner_property`` of an edge touching none of
-its resource's roots and the edge roots beside a vertex root cannot be read
-from the model; they are the author's
+its resource's roots, the edge roots beside a vertex root and the
+``alternative`` marks cannot be read from the model; they are the author's
 :class:`~graflo.architecture.contract.ingestion.aggregate.AggregateChoices`.
 """
 
@@ -32,12 +33,10 @@ from graflo.architecture.contract.ingestion.aggregate import (
     AggregateEdge,
     AggregateEdgeRoot,
     AggregateRoot,
+    ContainerWriter,
     ResourceAggregate,
 )
-from graflo.architecture.schema.aggregate import (
-    container_root_types,
-    derived_vertex_types,
-)
+from graflo.architecture.schema.aggregate import derived_vertex_types
 from graflo.architecture.schema.edge_ref import EdgeRef
 from graflo.architecture.schema.vertex import MemberOf
 
@@ -68,6 +67,15 @@ class AggregateInference(ConfigBaseModel):
     )
 
 
+def _roots_beside(
+    writes: Mapping[str, frozenset[str]], edges: Sequence[EdgeId]
+) -> dict[str, frozenset[str]]:
+    """The types of *writes* a resource defines: one written by key only beside
+    one of *edges* is a reference."""
+    touched = {end for edge_id in edges for end in edge_id[:2]}
+    return {v: props for v, props in writes.items() if props or v not in touched}
+
+
 def infer_aggregates(
     core_schema: CoreSchema,
     resources: Sequence[ResourceConfig],
@@ -86,23 +94,17 @@ def infer_aggregates(
         transforms: The named transforms a ``call.use`` step references.
         choices: The author's choices, by resource name.
     """
+    from graflo.architecture.contract.aggregate import contested
     from graflo.architecture.contract.ingestion.emits import may_emit
     from graflo.architecture.contract.ingestion.writes import vertex_writes
 
     choices = choices or {}
     vertex_config = core_schema.vertex_config
-    declared = {
-        edge_id: edge
-        for edge_id, edge in core_schema.edge_config.items()
-        if not edge.derived
-    }
+    edge_types = dict(core_schema.edge_config.items())
     derived = derived_vertex_types(vertex_config)
-    containers = container_root_types(vertex_config)
     problems: list[str] = []
     member_of: dict[str, MemberOf] = {}
     member_writer: dict[str, str] = {}
-    property_writers: dict[tuple[str, str], list[str]] = {}
-    edge_writers: dict[EdgeId, list[str]] = {}
     plans: list[tuple[ResourceConfig, dict[str, frozenset[str]], list[EdgeId]]] = []
 
     for resource in resources:
@@ -115,26 +117,20 @@ def infer_aggregates(
             ).items()
             if vertex in made
         }
-        emitted = sorted(
-            (edge_id for edge_id in declared if may_emit(resource, edge_id, made)),
+        written = sorted(
+            (edge_id for edge_id in edge_types if may_emit(resource, edge_id, made)),
             key=str,
         )
-        touched = {end for edge_id in emitted for end in edge_id[:2]}
-        roots: dict[str, frozenset[str]] = {}
-        for vertex, props in sorted(writes.items()):
-            mode = vertex_config[vertex].identity_mode
-            if vertex in derived:
-                continue
-            if not props and vertex in touched:
-                # Key only, beside an edge: a reference.
-                continue
-            if vertex in containers:
-                problems.append(
-                    f"{name}: defines {vertex!r}, which a container writer "
-                    "defines (writer: container)"
-                )
-            elif mode == "natural":
-                roots[vertex] = props
+        emitted = [e for e in written if not edge_types[e].derived]
+        natural = {
+            vertex: props
+            for vertex, props in sorted(writes.items())
+            if vertex not in derived
+            and vertex_config[vertex].identity_mode == "natural"
+        }
+        roots = _roots_beside(natural, written)
+        if not roots and not emitted:
+            roots = natural
         for vertex in sorted(writes):
             mode = vertex_config[vertex].identity_mode
             if vertex in derived or mode == "natural":
@@ -176,19 +172,7 @@ def infer_aggregates(
                 continue
             member_of[vertex] = mark
             member_writer[vertex] = name
-        for vertex, props in roots.items():
-            for prop in props:
-                property_writers.setdefault((vertex, prop), []).append(name)
-        for edge_id in emitted:
-            edge_writers.setdefault(edge_id, []).append(name)
         plans.append((resource, roots, emitted))
-
-    for (vertex, prop), writers in sorted(property_writers.items()):
-        if len(writers) > 1:
-            problems.append(f"property {vertex}.{prop} is written by {writers}")
-    for edge_id, writers in sorted(edge_writers.items(), key=lambda kv: str(kv[0])):
-        if len(writers) > 1:
-            problems.append(f"edge {edge_id} is written by {writers}")
 
     members = {v: mark.type for v, mark in member_of.items()}
     vias = {mark.via.edge_id for mark in member_of.values()}
@@ -200,7 +184,11 @@ def infer_aggregates(
             entry.edge_id: entry.owner_property for entry in chosen.owner_properties
         }
         defines: list[AggregateRoot | AggregateEdgeRoot] = [
-            AggregateRoot(type=vertex, properties=sorted(props))
+            AggregateRoot(
+                type=vertex,
+                properties=sorted(props),
+                alternative=vertex in chosen.alternative,
+            )
             for vertex, props in sorted(roots.items())
         ]
         edges: list[AggregateEdge] = []
@@ -239,14 +227,15 @@ def infer_aggregates(
             deleted=chosen.deleted,
             version=chosen.version,
         )
+    problems += map(str, contested(blocks, members))
     return AggregateInference(blocks=blocks, member_of=member_of, problems=problems)
 
 
 def compared_parts(block: ResourceAggregate) -> dict[str, object]:
     """The parts of *block* the ingestion model fixes, order aside.
 
-    Property groups, edge roots and member edges; ``deleted``, ``version`` and
-    ``owner_property`` are the author's.
+    Property groups, edge roots and member edges; ``deleted``, ``version``,
+    ``owner_property`` and ``alternative`` are the author's.
     """
     return {
         "property groups": {r.type: sorted(r.properties) for r in block.vertex_roots},
@@ -256,21 +245,23 @@ def compared_parts(block: ResourceAggregate) -> dict[str, object]:
 
 
 def member_mark_drift(
-    vertex_config: VertexConfig, inferred: Mapping[str, MemberOf]
+    vertex_config: VertexConfig,
+    inferred: Mapping[str, MemberOf],
+    container_writers: Sequence[ContainerWriter] = (),
 ) -> dict[str, tuple[MemberOf | None, MemberOf | None]]:
     """Each minted type whose member mark differs from *inferred*: ``(declared, implied)``.
 
-    A container writer places the members of its roots, so a mark under a
-    container root that no resource implies is the author's.
+    A container writer places the members whose via edge it states, so such a
+    mark, which no resource implies, is declared by its block.
     """
-    containers = container_root_types(vertex_config)
+    stated = {e.edge_id for w in container_writers for e in w.aggregate.edges}
     drift: dict[str, tuple[MemberOf | None, MemberOf | None]] = {}
     for vertex in vertex_config.vertices:
         if vertex.identity_mode not in MINTED:
             continue
         have = vertex.member_of
         want = inferred.get(vertex.name)
-        if want is None and have is not None and have.type in containers:
+        if want is None and have is not None and have.via.edge_id in stated:
             continue
         if have != want:
             drift[vertex.name] = (have, want)
@@ -293,6 +284,7 @@ def declared_choices(
             # Kept even without a vertex root: a resource that gains one keeps
             # its edge roots rather than turning them into member edges.
             edge_roots=[r.edge for r in block.edge_roots],
+            alternative=[r.type for r in block.vertex_roots if r.alternative],
         )
     return out
 

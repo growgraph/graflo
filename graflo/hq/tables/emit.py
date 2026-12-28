@@ -68,7 +68,6 @@ from graflo.architecture.tables.types import (
     canonical_value,
     duckdb_type,
 )
-from graflo.architecture.tables.version import VersionSchema
 from graflo.hq.bulk.database import RunDatabase
 from graflo.hq.bulk.encode import dumps, encode, read_rows, typed_key, write_rows
 from graflo.hq.bulk.fold import FoldCounts, folded_path
@@ -185,26 +184,16 @@ def _save_plan(staging_dir: Path, plan: EmitPlan) -> None:
     tmp.replace(path)
 
 
-def run_schema(schema: Schema, store: TablesStore, plan: EmitPlan) -> Schema:
-    """*schema* with its parent's column types pinned, ready to stage under.
+def written_schema(base: Schema) -> Schema:
+    """*base* as a version's ``schema.yaml`` keeps it: as authored, under the neutral flavor."""
+    written = base.model_copy(deep=True)
+    written.db_profile.db_flavor = NEUTRAL_FLAVOR
+    return written
 
-    The parent's tables must be the ones *schema* gives
-    (:meth:`~graflo.architecture.tables.version.VersionSchema.read_with`); a
-    change to how a database stores them (the ``db_profile``) does not count.
 
-    Raises:
-        ValueError: *schema* gives other tables than the parent's, so the run
-            needs ``--rebuild``.
-    """
-    if plan.parent is None:
-        return VersionSchema(schema).pinned()
-    try:
-        return store.version_schema(plan.parent).read_with(schema).pinned()
-    except ValueError as exc:
-        raise ValueError(
-            f"the schema is not the one parent version {plan.parent} was written "
-            f"under ({exc}); give --rebuild to write a version with no parent"
-        ) from None
+def written_schema_hash(base: Schema) -> str:
+    """The ``schema_hash`` of a version written under *base*."""
+    return version_schema_hash(written_schema(base))
 
 
 # -- the parent's rows ----------------------------------------------------------
@@ -395,6 +384,7 @@ class TypeInference:
         self._edges = schema.core_schema.edge_config
         self.vertices: dict[str, dict[str, ColumnInference]] = {}
         self.edges: dict[EdgeId, dict[str, ColumnInference]] = {}
+        self._pinned: tuple[Schema, Pins, Schema] | None = None
 
     def untyped_vertex(self, name: str) -> list[str]:
         """The untyped fields of vertex type *name*."""
@@ -457,6 +447,9 @@ class TypeInference:
     def pinned(self, schema: Schema) -> tuple[Pins, Schema]:
         """The types inferred, and *schema* with them pinned.
 
+        While neither changes, the schema returned is the same object: do not
+        change it.
+
         Raises:
             ColumnTypeConflict: A field's values agree on no type, naming it.
         """
@@ -472,8 +465,13 @@ class TypeInference:
                 if (types := _results(acc))
             ],
         )
+        if self._pinned is not None:
+            of, held, pinned = self._pinned
+            if of is schema and held == pins:
+                return pins, pinned
         pinned = pin_types(schema, pins.vertices, pins.edge_map())
         pinned.finish_init()
+        self._pinned = (schema, pins, pinned)
         return pins, pinned
 
 
@@ -820,6 +818,7 @@ def commit_version(
     *,
     checked_at: int,
     kind: Literal["bulk", "export", "upsert"] = "bulk",
+    maintained: bool | None = None,
 ) -> SnapshotManifest:
     """Write ``schema.yaml`` and ``snapshot.yaml``, then commit the version to the catalog.
 
@@ -832,6 +831,7 @@ def commit_version(
         schema: The schema the tables were written under, every type pinned.
         checked_at: The catalog entry after which :func:`write_tables` found
             every part of the run in the store.
+        maintained: The kind of manifest that claimed the run, if one did.
 
     Raises:
         ValueError: The run no longer holds the lease.
@@ -900,8 +900,7 @@ def commit_version(
         con.close()
     vertices = dict(sorted(vertices.items()))
     edges = dict(sorted(edges.items()))
-    written = base.model_copy(deep=True)
-    written.db_profile.db_flavor = NEUTRAL_FLAVOR
+    written = written_schema(base)
     manifest = SnapshotManifest(
         id=plan.snapshot_id,
         parent=plan.parent,
@@ -913,6 +912,7 @@ def commit_version(
         edges=edges,
         aggregates=dict(sorted(aggregates.items())),
         supports=dict(sorted(supports.items())),
+        maintained=maintained,
         counts=RunCounts(
             staged=sum(r.staged for r in counts.runs) - (plan.parent_rows or 0),
             folded=sum(r.folded for r in counts.runs),
@@ -987,13 +987,14 @@ def emit_version(
     database: RunDatabase,
     *,
     kind: Literal["bulk", "export", "upsert"] = "bulk",
+    maintained: bool | None = None,
 ) -> SnapshotManifest:
     """Infer, write the tables and commit the version of a folded run.
 
     *schema* is the schema the run staged under (the parent's types pinned);
     the tables are written in the run's *database*. *kind* names the run, a
-    bulk ingestion or a database export. A finished run returns the version
-    it committed.
+    bulk ingestion or a database export; *maintained* the kind of manifest that
+    claimed it, if one did. A finished run returns the version it committed.
     """
     current = store.catalog()
     if plan.snapshot_id in current.versions:
@@ -1019,6 +1020,7 @@ def emit_version(
         staging_dir,
         checked_at=current.seq,
         kind=kind,
+        maintained=maintained,
     )
     ledger.mark(Phase.TABLED)
     return manifest
@@ -1032,9 +1034,10 @@ __all__ = [
     "emit_version",
     "infer_types",
     "plan_emit",
-    "run_schema",
     "stage_parent",
     "write_aggregates",
     "write_run_table",
     "write_tables",
+    "written_schema",
+    "written_schema_hash",
 ]

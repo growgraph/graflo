@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -90,6 +91,7 @@ def fold(
     *,
     dense_ids: bool = False,
     edge_buckets: int | None = None,
+    present: Mapping[str, Collection[str]] | None = None,
 ) -> FoldCounts:
     """Fold every staged run of *staging_dir*; write the folded runs and counts.
 
@@ -100,6 +102,8 @@ def fold(
             then key order, and carry the numbers onto edge endpoints.
         edge_buckets: Split each edge run into cells by a hash of its source
             and target keys into this many buckets each.
+        present: Per vertex type with nothing staged, keys known to exist: an
+            edge finds its endpoints there. They are not folded or counted.
     """
     root = Path(staging_dir)
     (root / FOLDED).mkdir(parents=True, exist_ok=True)
@@ -129,6 +133,14 @@ def fold(
             if result.deleted:
                 delete_tables[str(run.name)] = f"vd{index}"
             counts.append(result)
+        for index, (name, keys) in enumerate((present or {}).items()):
+            table = f"vp{index}"
+            con.execute(
+                f"CREATE OR REPLACE TABLE {table} AS "
+                "SELECT unnest(?::VARCHAR[]) AS key",
+                [sorted(keys)],
+            )
+            key_tables[name] = table
         for slot, run in edge_runs:
             counts.append(
                 _fold_edges(
@@ -365,6 +377,11 @@ def _fold_table(
     the union starts again from the latest such row. *extra* columns are
     functions of the key.
     """
+    pick = ", ".join(["key", *extra, *parts])
+    rows, keys = con.execute("SELECT count(*), count(DISTINCT key) FROM r").fetchone()
+    if rows == keys:  # one row per key: nothing to merge
+        con.execute(f"CREATE OR REPLACE TABLE folded AS SELECT {pick} FROM r")
+        return
     union_set = "[" + ", ".join(_lit(f) for f in union) + "]::VARCHAR[]"
 
     def is_union(at: str = "") -> str:
@@ -430,7 +447,6 @@ def _fold_table(
         + [f"coalesce(p_{p}.{p}, '{{}}'::JSON) AS {p}" for p in parts]
     )
     joins = " ".join(f"LEFT JOIN p_{p} ON p_{p}.key = keys.key" for p in parts)
-    pick = ", ".join(["key", *extra, *parts])
     con.execute(
         f"""CREATE OR REPLACE TABLE folded AS
         WITH {", ".join(ctes)}

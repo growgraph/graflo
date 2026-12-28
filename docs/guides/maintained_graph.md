@@ -70,7 +70,10 @@ edge touches it.
 
 Two resources can write one root, each its own properties: a `works` feed the
 title and year, a `metrics` feed `cited_by`. Each replaces only its own part.
-Two resources writing one property or one edge are refused.
+Two resources writing one property or one edge are refused, unless both mark the
+root `alternative: true`: several sources then describe one type with the same
+properties, each its own records. A record of a root the other source holds is
+refused.
 
 ## Choose the write mode
 
@@ -81,6 +84,10 @@ The three modes reach the same version from the same records:
 | upsert (default) | records arrive in small batches; each batch replaces its parts |
 | `--sync --staging-dir DIR` | a run carries many records per root; only the latest of each root per resource is applied, and a stopped run resumes |
 | `--bulk --staging-dir DIR` | the first load, into a store that holds no graph (or with `--rebuild`) |
+
+A store holds the graph of one kind of manifest. A plain manifest cannot write
+a store a maintained one wrote, nor the other way round: rebuild the store
+(`--rebuild`), or write a new one.
 
 A run reads a finite input: a stream is read to what is present when the run
 starts.
@@ -103,13 +110,89 @@ anything is touched.
 
 ## Writers other than records
 
-- A root type marked `writer: container` is written by `write_container(...,
-  defines=<type>)` rather than by a resource: each root in the container
-  replaces the container's part.
+- A **container writer** writes graphs a program assembles, such as the
+  statements an extractor read from a document. The ingestion model declares it
+  with the aggregate block of what it owns:
+
+    ```yaml
+    ingestion_model:
+        container_writers:
+        -   name: landing
+            aggregate:
+                defines: [{type: SourceRecord, properties: [text]}]
+                edges: [{source: Assertion, target: SourceRecord, relation: wasDerivedFrom}]
+    ```
+
+    `write_container_parts(manifest, container, store, writer="landing",
+    removed={"SourceRecord": [{"uid": ...}]})` replaces the writer's part of
+    each root in the container and removes the parts of the roots `removed`
+    names. A root type can have resources and container writers as writers,
+    each with its own properties. The lift writes the block when its spec names
+    the roots: `container_writers: {landing: {defines: [SourceRecord]}}`. A
+    hash type that one edge joins to those roots becomes a member; one that
+    several edges join is refused, except an `Assertion`, which is always a
+    member of its `SourceRecord`.
+
+    An edge from a member to another root, such as `Assertion -wasGeneratedBy->
+    Activity`, belongs to the member's root and is replaced with it.
 - A type or edge marked `derived` is written by reconcile only, through
-  `write_derived`. A record's output of a derived type is kept as a
+  `write_derived`. `reconcile_derived` computes them from the graph's statements
+  and its records' supports, and deletes what nothing gives any more.
+  A record's output of a derived type is kept as a
   **support** of its root, replaced by the root's next record and removed by
-  its tombstone.
+  its tombstone. An edge of the record may end at a derived type: it names the
+  vertex by its key and leaves its properties to reconcile.
+
+### Landing what a model read from a document
+
+A cast gives statements about records. Lift the schema with `provenance`, which
+declares `SourceRecord`, `Assertion` and `Activity`, and with `aggregate`, naming
+one writer for the records and the run:
+
+```yaml
+mentions_for: [Machine]
+container_writers:
+    landing: {defines: [SourceRecord, Activity]}
+```
+
+```python
+import asyncio
+
+from graflo.hq.container_write import write_container_parts
+from graflo.link.assertions import statement_container
+from graflo.link.statements import Statement, entity_key
+
+statement = Statement(
+    vertex_type="Machine",
+    key=entity_key({"machine_id": "M-1"}, ["machine_id"]),
+    slot="status",
+    value="down",
+    record="report-7",
+    record_hash="sha256:...",
+    activity="cast-1",
+    quote="M-1 is down",
+    span_start=0,
+)
+container = statement_container(manifest.require_schema(), [statement])
+container.vertices["SourceRecord"] = [{"source_record_id": "report-7"}]
+container.vertices["Activity"] = [
+    {"activity_id": "cast-1", "activity_kind": "cast"}
+]
+asyncio.run(write_container_parts(manifest, container, store, writer="landing"))
+```
+
+The records, their assertions and the run are committed as one version. Casting
+`report-7` again replaces its assertions: those the new cast does not make are
+gone, and the others name the new run.
+
+- Give every statement of a record in one write; a write replaces the record's
+  part whole.
+- A `SourceRecord` or `Activity` in the container replaces its properties too, so
+  carry all of them. To refer to a run already written, leave its vertex out: the
+  statements name it by key.
+- For a statement a person confirmed, set `basis=Basis.CONFIRMED` and
+  `agent=entity_key({"agent_id": ...}, ["agent_id"])`. The container names the
+  agent by its key.
 
 ## See also
 

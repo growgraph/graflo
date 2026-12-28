@@ -53,6 +53,7 @@ from graflo.link.records import (
 )
 
 if TYPE_CHECKING:
+    from graflo.architecture.contract.manifest import GraphManifest
     from graflo.connections.onto import DBConfig
     from graflo.hq.container_write import ContainerWriteReport
 
@@ -541,7 +542,7 @@ def promote(schema: Schema, resolution: Resolution) -> GraphContainer:
 
 
 async def write_record_graphs(
-    schema: Schema,
+    manifest: GraphManifest,
     graphs: Sequence[RecordGraph],
     conn_conf: DBConfig,
     *,
@@ -553,7 +554,8 @@ async def write_record_graphs(
 ) -> tuple[Resolution, ContainerWriteReport]:
     """Resolve *graphs* against the target, then write what resolved.
 
-    The schema is defined first, so lookups never meet a missing collection.
+    *manifest* is plain. Its schema is defined first, so lookups never meet a
+    missing collection.
     Staged records, held and dropped relations are returned, not written. *stamp* sets
     the schema's reserved properties on what is written (``write_container``);
     *guard* limits the lookups and *writable* what they may write onto
@@ -562,7 +564,7 @@ async def write_record_graphs(
     from graflo.db.manager import ConnectionManager
     from graflo.hq.container_write import define_schema, write_container
 
-    schema = schema.model_copy(deep=True)
+    schema = manifest.require_schema().model_copy(deep=True)
     defined = await asyncio.to_thread(define_schema, schema, conn_conf, recreate_schema)
 
     def _resolve() -> Resolution:
@@ -573,6 +575,6 @@ async def write_record_graphs(
 
     resolution = await asyncio.to_thread(_resolve)
     report = await write_container(
-        schema, promote(schema, resolution), conn_conf, stamp=stamp
+        manifest, promote(schema, resolution), conn_conf, stamp=stamp
     )
     return resolution, report.model_copy(update={"schema_defined": defined})

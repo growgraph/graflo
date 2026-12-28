@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from graflo.architecture.graph_types import GraphContainer
 from graflo.cli.main import graflo as graflo_cli
 from graflo.connections.sources import FilesConnConfig
 from graflo.hq.tables.lock import (
@@ -192,6 +193,7 @@ def test_a_run_whose_lock_was_cleared_does_not_commit(tmp_path: Path) -> None:
     store = TablesStore(store_path)
     before = store.versions()
     run = VersionWriter(store, manifest().require_schema())
+    run.stage(GraphContainer(vertices={"Person": [{"pid": 9}]}))
     unlock(store, run.id)
     acquire(store, "next-run")
 
@@ -283,6 +285,7 @@ def test_a_run_whose_lease_expired_and_was_taken_does_not_commit(
     store = TablesStore(store_path)
     before = store.versions()
     run = VersionWriter(store, manifest().require_schema(), lease_seconds=3600)
+    run.stage(GraphContainer(vertices={"Person": [{"pid": 9}]}))
     _expire(store)
     acquire(store, "next-run")
 

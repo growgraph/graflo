@@ -22,7 +22,7 @@ from graflo.architecture.tables.contract import (
     TARGET_PREFIX,
 )
 from graflo.architecture.tables.manifest import TableFile
-from graflo.architecture.tables.types import parse_column_type
+from graflo.architecture.tables.types import duckdb_type, parse_column_type
 from graflo.hq.tables.store import TablesStore
 
 _FETCH = 10_000
@@ -72,6 +72,22 @@ def typed_select(columns: Mapping[str, str], alias: str | None = None) -> str:
             )
         select.append(f"{column} AS {sql_ident(name)}")
     return ", ".join(select)
+
+
+def project_columns(
+    own: Mapping[str, str], columns: Mapping[str, str], alias: str
+) -> str:
+    """Select *columns* from a table holding *own*, as their types; a column it lacks is null."""
+
+    def one(column: str, text: str) -> str:
+        name = sql_ident(column)
+        if column not in own:
+            return f"NULL::{duckdb_type(text)} AS {name}"
+        if own[column] == text:
+            return f"{alias}.{name}"
+        return f"CAST({alias}.{name} AS {duckdb_type(text)}) AS {name}"
+
+    return ", ".join(one(c, t) for c, t in columns.items())
 
 
 def query_rows(

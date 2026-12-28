@@ -281,3 +281,13 @@ def test_rules_come_from_the_schema() -> None:
     assert ("Unit", "supports") not in rules
     assert ("Unit", "tags") not in rules
     assert ("Unit", "serial") not in rules
+
+
+def test_targets_of_two_types_with_one_key_are_two_values() -> None:
+    unit = _runs("a", "K-1", record="m1")
+    other = _runs("b", "K-1", record="m1").model_copy(update={"target_type": "Build"})
+    denied = _runs("c", "K-1", polarity="denied", record="m1")
+
+    result = resolve([unit, other, denied], {})
+
+    assert [(f.target_type, f.value) for f in result.current] == [("Build", "K-1")]

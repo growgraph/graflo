@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types.container import GraphContainer
 from graflo.architecture.query.models import TraverseQuery
 from graflo.architecture.schema.anchor import (
@@ -84,7 +85,7 @@ def db(tmp_path: Path) -> Iterator[Any]:
     }
     asyncio.run(
         write_container(
-            _schema(),
+            GraphManifest(graph_schema=_schema()),
             GraphContainer(
                 vertices={
                     "Customer": CUSTOMERS,

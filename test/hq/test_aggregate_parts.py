@@ -31,6 +31,7 @@ from graflo.architecture.pipeline.runtime.tombstone import TombstoneCast
 from graflo.architecture.schema.edge_ref import EdgeRef
 from graflo.architecture.tables.aggregates import (
     AGGREGATE_COLUMNS,
+    AlternativeWriterError,
     Part,
     Support,
     VersionError,
@@ -40,7 +41,7 @@ from graflo.connections.bulk import BulkConfig
 from graflo.connections.graph_tables import GraphTablesConfig
 from graflo.data_source.factory import DataSourceFactory
 from graflo.data_source.registry import DataSourceRegistry
-from graflo.hq.container_write import write_container
+from graflo.hq.container_write import write_container_parts
 from graflo.hq.derived_write import write_derived
 from graflo.hq.graph_engine import GraphEngine
 from graflo.hq.ingestion_parameters import IngestionParams
@@ -50,7 +51,7 @@ from graflo.hq.tables.read import iter_version, parquet_source, sql_ident
 from graflo.hq.tables.store import TablesStore
 from graflo.util.typed_values import typed_key
 from test.architecture.test_aggregate_lift import _config as _library_config
-from test.architecture.test_aggregate_lift import _linked
+from test.architecture.test_aggregate_lift import _linked, _lookup_config
 
 LOCATED_AT = ("Work", "Location", "LOCATED_AT")
 
@@ -142,7 +143,22 @@ CONFIG: dict[str, Any] = {
     },
 }
 
-ZONES = {"works": ["eu"], "metrics": ["us"], "authorship": ["ap"], "citations": ["us"]}
+ZONES = {
+    "works": ["eu"],
+    "metrics": ["us"],
+    "authorship": ["ap"],
+    "citations": ["us"],
+    "imports": ["ap"],
+}
+
+
+def alternatives_config() -> dict[str, Any]:
+    """The library where ``works`` and ``imports`` are alternative writers of Work."""
+    config = copy.deepcopy(CONFIG)
+    resources = config["ingestion_model"]["resources"]
+    resources[0]["aggregate"]["defines"][0]["alternative"] = True
+    resources.append({**copy.deepcopy(resources[0]), "name": "imports"})
+    return config
 
 
 def _manifest(config: dict[str, Any] | None = None) -> GraphManifest:
@@ -607,6 +623,31 @@ class TestTwoWriters:
         assert [p.zones for p in store.parts("Work").values()] == [tuple(expected[1])]
 
     @pytest.mark.parametrize("mode", ["upsert", "bulk", "sync"])
+    def test_integer_zones_are_joined_as_integers(
+        self, tmp_path: Path, mode: Literal["upsert", "bulk", "sync"]
+    ) -> None:
+        """As the access aspect declares them; their order as text differs."""
+        config = copy.deepcopy(CONFIG)
+        work = config["schema"]["core_schema"]["vertex_config"]["vertices"][0]
+        work["properties"][-1]["item_type"] = "INT"
+        store = _Store(tmp_path, _manifest(config))
+
+        store.write(
+            mode,
+            works=[_work("w1", 1, "a") | {"zones": [10]}],
+            metrics=[{"id": "w1", "cited_by": 7, "zones": [9]}],
+        )
+        assert store.work("w1")["access_zones"] == [9, 10]
+
+        store.write(works=[_work("w1", 1, "a") | {"zones": [10]}])
+        store.write(metrics=[{"id": "w1", "cited_by": 8, "zones": [11]}])
+        assert store.work("w1")["access_zones"] == [10, 11]
+
+        store.write(metrics=[{"id": "w1", "gone": True}])
+        assert store.work("w1")["access_zones"] == [10]
+        assert [p.zones for p in store.parts("Work").values()] == [("10",)]
+
+    @pytest.mark.parametrize("mode", ["upsert", "bulk", "sync"])
     def test_a_root_written_again_after_its_tombstone_takes_the_new_zones(
         self, tmp_path: Path, mode: Literal["upsert", "bulk", "sync"]
     ) -> None:
@@ -623,6 +664,121 @@ class TestTwoWriters:
 
         work = store.work("w1")
         assert (work["cited_by"], work["access_zones"]) == (2, ["x"])
+
+
+GONE = {"id": "w1", "withdrawn": True, "updated": 9}
+
+
+class TestAlternativeWriters:
+    """Two writers with one property group: a root holds the part of one of them."""
+
+    def _store(self, tmp_path: Path, **kwargs: Any) -> _Store:
+        return _Store(tmp_path, _manifest(alternatives_config()), **kwargs)
+
+    def test_each_writes_its_own_roots_beside_another_writer_s_group(
+        self, tmp_path: Path
+    ) -> None:
+        store = self._store(tmp_path)
+
+        store.write(
+            works=[_work("w1", 1, "a")],
+            imports=[_work("w2", 1, "a", "b")],
+            metrics=[{"id": "w2", "cited_by": 3}],
+        )
+
+        assert set(store.parts("Work")) == {
+            (typed_key(["w1"]), "works"),
+            (typed_key(["w2"]), "imports"),
+            (typed_key(["w2"]), "metrics"),
+        }
+        assert store.work("w2") | {"access_zones": None} == {
+            "id": "w2",
+            "title": "w2 v1",
+            "year": 2020,
+            "cited_by": 3,
+            "access_zones": None,
+        }
+        assert len(store.edges(LOCATED_AT)) == 3
+
+    @pytest.mark.parametrize("first", ["works", "imports"])
+    @pytest.mark.parametrize("mode", ["upsert", "sync"])
+    def test_a_root_the_other_holds_is_refused_naming_both(
+        self, tmp_path: Path, first: str, mode: Literal["upsert", "sync"]
+    ) -> None:
+        (second,) = {"works", "imports"} - {first}
+        store = self._store(tmp_path)
+        rows: dict[str, Any] = {first: [_work("w1", 1, "a")]}
+        store.write(**rows)
+        before = store.state()
+
+        with pytest.raises(AlternativeWriterError) as raised:
+            rows = {second: [_work("w1", 5, "b")]}
+            store.write(mode, **rows)
+
+        assert f"holds the part of {first!r}, and {second!r} writes it" in str(
+            raised.value
+        )
+        assert store.state() == before
+
+    @pytest.mark.parametrize("mode", ["upsert", "bulk", "sync"])
+    def test_a_root_both_write_in_one_run_is_refused(
+        self, tmp_path: Path, mode: Literal["upsert", "bulk", "sync"]
+    ) -> None:
+        store = self._store(tmp_path)
+
+        with pytest.raises(
+            AlternativeWriterError, match="'imports'.*'works'|'works'.*'imports'"
+        ):
+            store.write(mode, works=[_work("w1", 1)], imports=[_work("w1", 1)])
+
+    @pytest.mark.parametrize("chunk_size", [None, 1], ids=["one-chunk", "per-root"])
+    @pytest.mark.parametrize("first", ["works", "imports"])
+    def test_a_root_one_let_go_is_the_other_s_to_write(
+        self, tmp_path: Path, first: str, chunk_size: int | None
+    ) -> None:
+        (second,) = {"works", "imports"} - {first}
+        held: dict[str, Any] = {first: [_work("w1", 1, "a")]}
+        gone: dict[str, Any] = {first: [*held[first], GONE]}
+        taken: dict[str, Any] = {second: [_work("w1", 2, "b")]}
+        passed = {**gone, **taken}
+        upserted = self._store(tmp_path, name="upsert")
+        upserted.write(**gone)
+        upserted.write(**taken)
+        bulk = self._store(tmp_path, name="bulk", chunk_size=chunk_size)
+        bulk.write("bulk", **passed)
+        synced = self._store(tmp_path, name="sync", chunk_size=chunk_size)
+        synced.write(**held)
+        synced.write("sync", **passed)
+
+        assert set(upserted.parts("Work")) == {(typed_key(["w1"]), second)}
+        assert _urls(upserted) == {"b"}
+        assert bulk.state() == upserted.state()
+        assert synced.state() == upserted.state()
+
+    def test_a_container_writer_can_be_an_alternative(self, tmp_path: Path) -> None:
+        config = alternatives_config()
+        model = config["ingestion_model"]
+        block = model["resources"].pop()["aggregate"]
+        del block["deleted"], block["version"]
+        model["container_writers"] = [{"name": "imports", "aggregate": block}]
+        store = _Store(tmp_path, _manifest(config))
+        store.write(works=[_work("w1", 1, "a")])
+
+        def land(wid: str) -> None:
+            asyncio.run(
+                write_container_parts(
+                    store.manifest,
+                    GraphContainer(vertices={"Work": [{"id": wid, "title": "T"}]}),
+                    store.conf,
+                    writer="imports",
+                    stamp={"access_zones": ["ap"]},
+                )
+            )
+
+        land("w2")
+        assert store.work("w2")["title"] == "T"
+        with pytest.raises(AlternativeWriterError, match="'works', and 'imports'"):
+            land("w1")
 
 
 class TestRefusals:
@@ -725,6 +881,56 @@ class TestReferences:
         assert (source["id"], target["id"]) == ("W1", "W3")
         # W2 holds no part and no edge touches it any more.
         assert set(store.vertices("work")) == {("W1",), ("W3",)}
+
+
+def _reviews(**derived: Any) -> GraphManifest:
+    """Reviews of works looked up by their primary key, made maintained by the lift."""
+    lookup = {"vertex": "Work", "from": {"id": "work_id"}, "lookup_only": True}
+    manifest = GraphManifest.from_config(_lookup_config({"vertex": "Review"}, lookup))
+    manifest.finish_init()
+    spec = LiftSpec.model_validate({"derived": derived})
+    lifted = apply_evolution(manifest, plan_lift(manifest, spec, aspects=["aggregate"]))
+    lifted.finish_init()
+    return lifted
+
+
+REVIEW_OF = ("Review", "Work", "OF")
+REVIEWS: list[dict[str, Any]] = [
+    {"rid": "r1", "text": "fine", "work_id": "w1"},
+    {"rid": "r2", "text": "lost its work", "work_id": None},
+]
+
+
+class TestLookups:
+    def test_a_lookup_the_lift_made_a_reference_names_its_vertex_by_key(
+        self, tmp_path: Path
+    ) -> None:
+        store = _Store(tmp_path, _reviews())
+        store.write(reviews=REVIEWS)
+        bulk = _Store(tmp_path, _reviews(), name="bulk")
+        bulk.write("bulk", reviews=REVIEWS)
+
+        [(source, target)] = store.edges(REVIEW_OF)
+        assert (source["rid"], target["id"]) == ("r1", "w1")
+        assert store.vertices("Review").keys() == {("r1",), ("r2",)}
+        assert store.vertices("Work").keys() == {("w1",)}
+        assert bulk.state() == store.state()
+
+    def test_a_reference_of_a_derived_edge_is_held_by_its_support(
+        self, tmp_path: Path
+    ) -> None:
+        of = {"source": "Review", "target": "Work", "relation": "OF"}
+        store = _Store(tmp_path, _reviews(edges=[of]))
+        store.write(reviews=REVIEWS)
+        bulk = _Store(tmp_path, _reviews(edges=[of]), name="bulk")
+        bulk.write("bulk", reviews=REVIEWS)
+
+        assert store.edges(REVIEW_OF) == []
+        # Reconcile writes the edge, and with it the end it names.
+        assert store.vertices("Work") == {}
+        [support] = store.supports(edge_table_name(REVIEW_OF))
+        assert support.value() == [{"rid": "r1"}, {"id": "w1"}, {}]
+        assert bulk.state() == store.state()
 
 
 def _library() -> GraphManifest:
@@ -1006,7 +1212,7 @@ ZONED = {
 
 
 def every_writer_config() -> dict[str, Any]:
-    """The library lifted with four resources, a container root added; every edge zoned.
+    """The library lifted with four resources, a container writer added; every edge zoned.
 
     Works also cast a derived Topic and a derived Work-Topic edge, staged as
     supports.
@@ -1059,7 +1265,6 @@ def every_writer_config() -> dict[str, Any]:
                 ZONED,
             ],
             "identity": ["uid"],
-            "writer": "container",
         },
         {
             "name": "Assertion",
@@ -1090,6 +1295,18 @@ def every_writer_config() -> dict[str, Any]:
     works["pipeline"].append(
         {"descend": {"key": "topics", "pipeline": [{"vertex": "Topic"}]}}
     )
+    out["ingestion_model"]["container_writers"] = [
+        {
+            "name": "landing",
+            "aggregate": {
+                "defines": [{"type": "SourceRecord", "properties": ["text"]}],
+                "edges": [
+                    dict(zip(("source", "target", "relation"), edge_id))
+                    for edge_id in (DERIVED_FROM, ABOUT)
+                ],
+            },
+        }
+    ]
     return out
 
 
@@ -1168,20 +1385,17 @@ class TestZones:
             citations=[{"citing": "w1", "cited": "w2", "context": "x"}],
         )
         counts = {"views": 0, "writes": 0}
-        fold_view, write_parts = (
-            VersionWriter._fold_view,
-            GraphTablesConnection.write_parts,
-        )
+        view, write_parts = VersionWriter.view, GraphTablesConnection.write_parts
 
         def counted_view(self: Any) -> Any:
             counts["views"] += 1
-            return fold_view(self)
+            return view(self)
 
         def counted_write(self: Any, *args: Any, **kwargs: Any) -> Any:
             counts["writes"] += 1
             return write_parts(self, *args, **kwargs)
 
-        monkeypatch.setattr(VersionWriter, "_fold_view", counted_view)
+        monkeypatch.setattr(VersionWriter, "view", counted_view)
         monkeypatch.setattr(GraphTablesConnection, "write_parts", counted_write)
 
         # A release, its root's collection and a reference's zones, in one batch each.
@@ -1262,6 +1476,29 @@ class TestSupports:
         )
         assert topics == [("t1", W2), ("t2", W1)]
 
+    def test_a_record_that_states_an_element_twice_joins_its_many_values(
+        self, tmp_path: Path
+    ) -> None:
+        config = every_writer_config()
+        vertices = config["schema"]["core_schema"]["vertex_config"]["vertices"]
+        topic = next(v for v in vertices if v["name"] == "Topic")
+        topic["properties"].append(
+            {"name": "tags", "type": "LIST", "item_type": "STRING", "merge": "union"}
+        )
+        manifest = GraphManifest.from_config(config)
+        manifest.finish_init()
+        store = _Store(tmp_path, manifest)
+        work = _topics("w1", 1)
+        work["topics"] = [
+            {"name": "t1", "tags": ["a", "b"]},
+            {"name": "t1", "tags": ["b", "c"]},
+        ]
+
+        store.write(works=[work])
+
+        [support] = store.supports("Topic")
+        assert support.value()["tags"] == ["a", "b", "c"]
+
     def test_a_tombstone_removes_its_supports(self, tmp_path: Path) -> None:
         store = _every_writer(tmp_path)
         store.write(works=[_topics("w1", 1, "t1")])
@@ -1341,15 +1578,15 @@ class TestSupports:
         with pytest.raises(PartError, match="defines no root"):
             split.split({"Topic": [{"name": "t1"}]}, None)
 
-    def test_a_container_holding_a_derived_type_is_refused(
+    def test_a_container_writing_a_derived_vertex_is_refused(
         self, tmp_path: Path
     ) -> None:
         store = _every_writer(tmp_path)
 
-        with pytest.raises(PartError, match="reconcile writes"):
+        with pytest.raises(PartError, match="no edge of a root it defines reaches"):
             asyncio.run(
-                write_container(
-                    store.manifest.require_schema(),
+                write_container_parts(
+                    store.manifest,
                     GraphContainer(
                         vertices={
                             "SourceRecord": [{"uid": "r1"}],
@@ -1357,7 +1594,7 @@ class TestSupports:
                         }
                     ),
                     store.conf,
-                    defines="SourceRecord",
+                    writer="landing",
                     stamp={"access_zones": ["eu"]},
                 )
             )
@@ -1434,6 +1671,186 @@ class TestDerivedWrite:
 
         assert store.vertices("Topic") == {("t1",): {"name": "t1"}}
         assert len(store.edges(HAS_TOPIC)) == 1
+
+
+TAGGED = ("Work", "Topic", "TAGGED")
+MENTIONS = ("SourceRecord", "Topic", "mentions")
+T1 = {"name": "t1"}
+
+
+def tagging_config() -> dict[str, Any]:
+    """The library where works tag, and the landing mentions, the derived Topic by key."""
+    config = every_writer_config()
+    core = config["schema"]["core_schema"]
+    topic = next(v for v in core["vertex_config"]["vertices"] if v["name"] == "Topic")
+    topic["properties"].append(ZONED)
+    ref = ("source", "target", "relation")
+    core["edge_config"]["edges"] += [
+        {**dict(zip(ref, edge_id)), "properties": [ZONED]}
+        for edge_id in (TAGGED, MENTIONS)
+    ]
+    model = config["ingestion_model"]
+    works = next(r for r in model["resources"] if r["name"] == "works")
+    works["pipeline"].append(
+        {"edge": {"from": "Work", "to": "Topic", "relation": "TAGGED"}}
+    )
+    works["aggregate"]["edges"].append(dict(zip(ref, TAGGED)))
+    model["container_writers"][0]["aggregate"]["edges"].append(dict(zip(ref, MENTIONS)))
+    return config
+
+
+def _tagging_store(tmp_path: Path, **kwargs: Any) -> _Store:
+    return _Store(tmp_path, _manifest(tagging_config()), **kwargs)
+
+
+def _land(
+    store: _Store,
+    uid: str,
+    *topics: str,
+    removed: bool = False,
+    vertices: dict[str, Any] | None = None,
+) -> None:
+    """Land source record *uid* mentioning *topics*, or remove it."""
+    record = {"uid": uid}
+    container = GraphContainer(
+        vertices={"SourceRecord": [record], **(vertices or {})},
+        edges={MENTIONS: [(record, {"name": n}, {}) for n in topics]},
+    )
+    asyncio.run(
+        write_container_parts(
+            store.manifest,
+            GraphContainer() if removed else container,
+            store.conf,
+            writer="landing",
+            removed={"SourceRecord": [record]} if removed else None,
+            stamp={"access_zones": ["eu"]},
+        )
+    )
+
+
+class TestEdgesAtADerivedType:
+    """A writer's edge names a derived vertex by key; reconcile still owns the vertex."""
+
+    def test_an_edge_creates_the_vertex_by_key_with_its_edges_zones(
+        self, tmp_path: Path
+    ) -> None:
+        store = _tagging_store(tmp_path)
+
+        _land(store, "r1", "t1")
+
+        assert store.edges(MENTIONS) == [({"uid": "r1"}, T1)]
+        assert store.vertices("Topic") == {("t1",): {**T1, "access_zones": ["eu"]}}
+        assert store.parts("Topic") == {}
+
+    def test_a_vertex_only_edges_name_goes_with_the_last_of_them(
+        self, tmp_path: Path
+    ) -> None:
+        store = _tagging_store(tmp_path)
+        _land(store, "r1", "t1", "t2")
+        _land(store, "r2", "t1")
+
+        _land(store, "r1", "t3")
+        assert set(store.vertices("Topic")) == {("t1",), ("t3",)}
+
+        _land(store, "r2", removed=True)
+        assert set(store.vertices("Topic")) == {("t3",)}
+
+    def test_an_edge_leaves_what_reconcile_wrote_alone(self, tmp_path: Path) -> None:
+        store = _tagging_store(tmp_path)
+        written = {"name": "t1", "label": "L", "access_zones": ["us"]}
+        _derive(
+            store,
+            GraphContainer(vertices={"Topic": [{"name": "t1", "label": "L"}]}),
+            stamp={"access_zones": ["us"]},
+        )
+
+        _land(store, "r1", "t1")
+        assert store.vertices("Topic") == {("t1",): written}
+
+        _land(store, "r1", removed=True)
+        assert store.vertices("Topic") == {("t1",): written}
+
+    def test_a_vertex_reconcile_writes_after_the_edge_stays_without_it(
+        self, tmp_path: Path
+    ) -> None:
+        store = _tagging_store(tmp_path)
+        _land(store, "r1", "t1")
+
+        # The key alone: nothing in the row tells it from the edge's reference.
+        _derive(
+            store,
+            GraphContainer(vertices={"Topic": [T1]}),
+            stamp={"access_zones": ["us"]},
+        )
+        _land(store, "r1", removed=True)
+
+        assert store.vertices("Topic") == {("t1",): {**T1, "access_zones": ["us"]}}
+
+    @pytest.mark.parametrize("edge_first", [True, False])
+    def test_a_vertex_goes_once_reconcile_and_every_edge_let_go(
+        self, tmp_path: Path, edge_first: bool
+    ) -> None:
+        store = _tagging_store(tmp_path)
+        _land(store, "r1", "t1")
+        _derive(
+            store,
+            GraphContainer(vertices={"Topic": [{"name": "t1", "label": "L"}]}),
+            stamp={"access_zones": ["us"]},
+        )
+
+        def retire() -> None:
+            _derive(
+                store,
+                GraphContainer(),
+                removed=GraphContainer(vertices={"Topic": [T1]}),
+            )
+
+        if edge_first:
+            _land(store, "r1", removed=True)
+            assert ("t1",) in store.vertices("Topic")
+            retire()
+        else:
+            retire()
+            assert store.vertices("Topic") == {("t1",): {**T1, "access_zones": ["eu"]}}
+            _land(store, "r1", removed=True)
+
+        assert store.vertices("Topic") == {}
+        assert store.parts("Topic") == {}
+
+    def test_a_container_names_a_derived_vertex_by_its_key_only(
+        self, tmp_path: Path
+    ) -> None:
+        store = _tagging_store(tmp_path)
+
+        _land(store, "r1", "t1", vertices={"Topic": [T1]})
+        assert ("t1",) in store.vertices("Topic")
+
+        with pytest.raises(PartError, match=r"sets \['label'\] of 'Topic'"):
+            _land(store, "r1", "t1", vertices={"Topic": [{**T1, "label": "L"}]})
+
+    @pytest.mark.parametrize("chunk_size", [None, 1], ids=["one-chunk", "per-key"])
+    def test_bulk_and_sync_write_the_edges_upsert_does(
+        self, tmp_path: Path, chunk_size: int | None
+    ) -> None:
+        rows: dict[str, Any] = {
+            "works": [
+                _topics("w1", 1, "t1", "t2"),
+                _topics("w2", 1, "t1"),
+                _topics("w1", 2, "t3"),
+            ],
+        }
+        upserted = _tagging_store(tmp_path, name="upsert")
+        upserted.write(**rows)
+        bulk = _tagging_store(tmp_path, name="bulk", chunk_size=chunk_size)
+        bulk.write("bulk", **rows)
+        synced = _tagging_store(tmp_path, name="sync", chunk_size=chunk_size)
+        synced.write(works=[_topics("w2", 0, "t4")])
+        synced.write("sync", **rows)
+
+        assert set(upserted.vertices("Topic")) == {("t1",), ("t3",)}
+        assert upserted.vertices("Topic")[("t1",)]["access_zones"] == ["eu"]
+        assert bulk.state() == upserted.state()
+        assert synced.state() == upserted.state()
 
 
 class _Stop(RuntimeError):

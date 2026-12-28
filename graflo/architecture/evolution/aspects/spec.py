@@ -21,7 +21,11 @@ from pydantic import Field as PydanticField
 from pydantic import model_validator
 
 from graflo.architecture.base import ConfigBaseModel
-from graflo.architecture.contract.ingestion.aggregate import AggregateChoices
+from graflo.architecture.contract.ingestion.aggregate import (
+    AggregateChoices,
+    ContainerWriterChoices,
+)
+from graflo.architecture.schema.edge_ref import EdgeRef
 from graflo.architecture.schema.vertex import PropertyMerge
 
 
@@ -53,6 +57,24 @@ class EdgeGrounding(Grounding):
     source: str = PydanticField(..., description="Source vertex type name.")
     target: str = PydanticField(..., description="Target vertex type name.")
     relation: str | None = PydanticField(default=None, description="Relation name.")
+
+
+class DerivedTypes(ConfigBaseModel):
+    """The types reconcile alone writes; no resource states them as facts."""
+
+    vertices: list[str] = PydanticField(
+        default_factory=list, description="Vertex type names."
+    )
+    edges: list[EdgeRef] = PydanticField(
+        default_factory=list, description="Edge types, addressed by triple."
+    )
+
+    @model_validator(mode="after")
+    def _each_once(self) -> DerivedTypes:
+        named = [*self.vertices, *(edge.edge_id for edge in self.edges)]
+        if twice := sorted({str(n) for n in named if named.count(n) > 1}):
+            raise ValueError(f"derived names {twice} more than once")
+        return self
 
 
 class LiftSpec(ConfigBaseModel):
@@ -140,9 +162,27 @@ class LiftSpec(ConfigBaseModel):
         default_factory=dict,
         description=(
             "Per resource, what the ``aggregate`` aspect cannot read from its "
-            "pipeline: the tombstone field, the version field, and the "
-            "``owner_property`` of each edge touching none of its roots. A "
+            "pipeline: the tombstone field, the version field, the "
+            "``owner_property`` of each edge touching none of its roots, its edge "
+            "roots and the root types it is an alternative writer of. A "
             "re-lift of a maintained manifest keeps what its blocks hold."
+        ),
+    )
+    container_writers: dict[str, ContainerWriterChoices] = PydanticField(
+        default_factory=dict,
+        description=(
+            "Per container writer, the root types it defines; the ``aggregate`` "
+            "aspect writes its block: each root's properties no resource sets, "
+            "the edges at the roots or their members no resource states, and "
+            "the member marks of those members."
+        ),
+    )
+    derived: DerivedTypes = PydanticField(
+        default_factory=DerivedTypes,
+        description=(
+            "The vertex and edge types the ``aggregate`` aspect marks ``derived``: "
+            "a record's output of them is kept as supports, and reconcile writes "
+            "them. A re-lift keeps the marks the manifest holds."
         ),
     )
     retire: Literal["move", "keep"] = PydanticField(
@@ -171,4 +211,4 @@ class LiftSpec(ConfigBaseModel):
         }
 
 
-__all__ = ["EdgeGrounding", "Grounding", "LiftSpec"]
+__all__ = ["DerivedTypes", "EdgeGrounding", "Grounding", "LiftSpec"]

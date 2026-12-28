@@ -112,7 +112,7 @@ from graflo.architecture.evolution.aspects import plan_relift, recipe_drift
 from graflo.architecture.evolution.lift_commit import lift_recipe_of
 
 recipe = lift_recipe_of(commit)
-recipe_drift(recipe)  # aspects whose version moved: {"provenance": (1, 2)}
+recipe_drift(recipe)  # aspects whose version moved: {"provenance": (1, 3)}
 ops = plan_relift(recipe, manifest)
 ```
 
@@ -128,7 +128,7 @@ Four types and their edges:
 | `SourceRecord` | `source_record_id` | `source_uri`, `media_type`, `content_hash`, `written_at`, `retrieved_at`, `lake_key`, `lake_pointer` | `prov:Entity` |
 | `Agent` | `agent_id` | `label`, `agent_kind` | `prov:Agent`, `sosa:Sensor` |
 | `Activity` | `activity_id` | `activity_kind`, `started_at` (`prov:startedAtTime`), `ended_at` (`prov:endedAtTime`) | `prov:Activity` |
-| `Assertion` | `assertion_id` | `predicate` (`rdf:predicate`), `value`, `polarity`, `modality`, `valid_from` (`time:hasBeginning`), `valid_to` (`time:hasEnd`), `granularity`, `quote`, `span_start`, `span_end`, `basis` | `rdf:Statement` |
+| `Assertion` | `assertion_id`, a hash | `subject_type`, `subject_key`, `predicate` (`rdf:predicate`), `value`, `object_type`, `polarity`, `modality`, `valid_from` (`time:hasBeginning`), `valid_to` (`time:hasEnd`), `granularity`, `quote`, `span_start`, `span_end`, `basis`, `record_hash` | `rdf:Statement` |
 
 | Edge | Properties | Grounded as |
 |---|---|---|
@@ -137,6 +137,8 @@ Four types and their edges:
 | `SourceRecord -wasGeneratedBy-> Activity` (`merge: replace`) | — | `prov:wasGeneratedBy` |
 | `SourceRecord -mentions-> <Type>` | — | `schema:mentions` |
 | `Assertion -wasDerivedFrom-> SourceRecord` | — | `prov:wasDerivedFrom` |
+| `Assertion -wasGeneratedBy-> Activity` (`merge: replace`) | — | `prov:wasGeneratedBy` |
+| `Assertion -wasAttributedTo-> Agent` (`merge: replace`) | — | `prov:wasAttributedTo` |
 | `Assertion -subject-> <Type>` | — | `rdf:subject` |
 | `Assertion -object-> <Type>` | — | `rdf:object` |
 
@@ -153,7 +155,10 @@ a team, a sensor, a system. `role` says how, such as `author` or `reporter`.
 An `Activity` is the run that produced records: a pull from a source, an
 upload. `ended_at` stays unset while the run is open. A record folds its
 versions, so its one `wasGeneratedBy` edge names the run behind its current
-version; earlier runs are in the history of the store.
+version; earlier runs are in the history of the store. A cast, the run in which
+statements were read from records, is an `Activity` too. To record more of a
+run, such as the model that read the records, declare your own properties on
+`Activity` before you lift.
 
 Which types gain `wasDerivedFrom`:
 
@@ -176,9 +181,28 @@ obtained: `extracted` (read from text by a model), `confirmed` (by a person) or
 `recorded` (by a system of record). A fact's current value is resolved from its
 assertions, which are never overwritten; `graflo.link.assertions` writes and
 reads them, and `graflo.link.reconcile` keeps the stored relations to what they
-resolve to. The lift adds `Assertion` when `mentions_for` names any type, with
+resolve to (`reconcile`), or the derived types of a maintained manifest
+(`reconcile_derived`). The lift adds `Assertion` when `mentions_for` names any type, with
 `subject` and `object` edges to each: a type a record can name is one it can
 state something about.
+
+`assertion_id` is a hash of `subject_type`, `subject_key`, `predicate`, `value`,
+`object_type` and `span_start`. For a relation, `value` is the target's key and
+`object_type` its type; a property leaves `object_type` empty. These fields keep
+the ends as they were stated; the edges name the entities as they are stored
+now, and are what a read follows. An assertion with a record is keyed under that
+record, as a member of it is, so its id is the same on a
+[maintained manifest](../../guides/maintained_graph.md), where a container writer
+that defines `SourceRecord` replaces a record's assertions with the record.
+
+Its lineage is in three places: `wasDerivedFrom` names the record, `record_hash`
+is that record's `content_hash` when it was read, and `wasGeneratedBy` names the
+cast that read it last. On a `Statement` these are `record`, `record_hash` and
+`activity`.
+
+When a person confirms a statement, its `basis` is `confirmed` and
+`wasAttributedTo` names that person's `Agent`. On a `Statement` this is `agent`,
+the agent's key as `entity_key` gives it.
 
 `mentions` says a record names an entity, for the types in the spec's
 `mentions_for`. It answers "which records name this?" in one hop for any type,
@@ -373,6 +397,12 @@ graflo lift manifest.yaml --aspect aggregate -o lifted.yaml
 - A type a resource writes with properties is a root of that resource, with
   those properties. A type it writes only by key, beside an edge, is a
   reference.
+- A `lookup_only` step whose `from` maps the type's whole primary key becomes a
+  reference: it writes the key only, and nothing for a record without one. Any
+  other lookup reads the stored graph and is refused, by name.
+- An edge step with a `relation_map` and `relation_map_only: true` writes the
+  relations the map lists; one that takes any relation from the data is refused.
+- The types the spec's `derived` section names are marked `derived`.
 - A `hash` or `blank` type joined by one edge to a root of the same resource is
   a member of that root, via that edge.
 - A resource that defines no vertex root defines each edge it emits as an edge
@@ -383,10 +413,11 @@ graflo lift manifest.yaml --aspect aggregate -o lifted.yaml
   and which copies the record's same-named fields gets
   `extraction_scope: mapped_only`, so it writes only what `from` lists.
 
-The plan is a `replace_resources` for those steps, then one `set_maintained`
-with every block and member mark. What the model cannot show, `deleted`,
-`version`, an edge's `owner_property` and the edge roots of a link table, comes
-from the spec's `aggregate` section, and a value a block already holds is kept.
+The plan is a `replace_resources` for the changed steps, then one
+`set_maintained` with every block, member mark and `derived` mark. What the model cannot show, `deleted`,
+`version`, an edge's `owner_property`, the edge roots of a link table and the
+`alternative` marks, comes from the spec's `aggregate` section, and a value a
+block already holds is kept.
 
 On a maintained manifest:
 
@@ -394,6 +425,15 @@ On a maintained manifest:
   property group, its members and its member edges. Writing the part replaces
   what the resource last wrote for that root; a property the record leaves out
   is cleared. Another resource's part of the same root is untouched.
+- A property, a member type and an edge type have one writer, except among
+  **alternative writers**: writers whose entry for a root type carries
+  `alternative: true` (`defines: [{type: Work, properties: [...], alternative:
+  true}]`) may name the same properties of it, the same members and the same
+  member edges. Use it where several sources describe one type and never the same
+  record. A root holds the part of one of them: a write of a root another one
+  holds is refused (`AlternativeWriterError`), naming both, until that one's part
+  is removed. Writers of the type that are not marked keep their own properties.
+  A root type defined beside edge roots cannot be marked.
 - A record's root is the vertex of the root type that carries a property of the
   resource's group; vertices of that type cast by key only are references. Two
   such vertices in one record are a document failure: cast the ones the record
@@ -428,22 +468,51 @@ On a maintained manifest:
   version, so it needs a store that holds no graph, or `rebuild`. The three
   reach the same version from the same records, except that a removed part
   keeps no version: a record older than the tombstone that removed it is
-  written again by a later run.
-- A root type marked `writer: container` is written by
-  `write_container(schema, container, store, defines=<type>)`: each root of the
-  type in the container replaces the container writer's part (every property
-  of the type but its identity and reserved ones, the members its via edges
-  reach, the edges at the root or a member), and `removed=[{key}]` removes
-  roots' parts. Any other vertex is named by its key only.
-  A member carries its key, since only a cast forms it. On a maintained schema
-  the call needs `defines`, and a container holding a derived type is refused.
+  written again by a later run. A root passes from one alternative writer to
+  another within a `sync` or `bulk` run in any order of their records; an
+  `upsert` must remove it from the first before the second writes it.
+- A container writer (`ingestion_model.container_writers`, each a `name` and
+  an `aggregate` block) is a writer without a pipeline. Its block names vertex
+  roots only and takes no `deleted`, `version` or `owner_property`; what it
+  writes is its roots, the members its via edges reach and the ends of its
+  edges. `write_container_parts(manifest, container, store, writer=<name>,
+  removed={type: [key, ...]})` replaces the writer's part of each root in the
+  container and removes the parts of the roots `removed` names. Any other
+  vertex, a derived one included, is named by its key only. A member carries its
+  key, since only a cast forms it. A container holding a derived edge is refused,
+  and so is a plain `write_container` of a maintained manifest.
+- The lift completes a container writer the spec names by its roots: each
+  root's group is every property no resource's group names (identity, reserved
+  and derived properties excepted), its edges are those at a root or a member
+  that no resource states, and a `hash` or `blank` type that no resource places,
+  joined to the root by one edge, becomes its member. A writer the spec leaves
+  out is kept as declared.
 - A type or edge marked `derived` is written by reconcile only, through
   `write_derived(schema, container, store, removed=..., stamp=...)`, which
   refuses any other type by name. It writes each element whole by its key, names
   an edge's ends by key, and removes the vertices and `(source, target)` edges
-  `removed` holds; a removed vertex keeps its key while an edge touches it. On a
-  maintained schema `reconcile` writes and deletes its stated edges this way, so
-  they must be marked `derived`.
+  `removed` holds; a removed vertex keeps its key while an edge touches it.
+  A writer's own edge may end at a derived type: it names the vertex by its key,
+  sets none of its properties, and creates the key when reconcile has not written
+  the vertex. A derived edge declares no `identities`: its ends are its key.
+- `graflo.link.reconcile.reconcile_derived(manifest, store)` computes the derived
+  types from the graph's statements and its records' supports: it writes what is
+  missing or changed and deletes what nothing gives any more, in one version. An entity
+  exists while a statement of its `rdf:type` holds or a record gives more than its
+  key; a record that gives the key alone refers to it. A property holds what its
+  slot resolves to, a record's value counting as `recorded`. A list property of a
+  derived type may declare `merge: union`: it then holds every value given.
+- Two records that give a derived type different values are a conflict, which
+  leaves the property empty and is reported. `prefer={type: [resource, ...]}`
+  names the resources to believe first.
+- A statement about a type or edge that is not derived is evidence only.
+  `reconcile_derived` counts it and leaves the fact to its writer.
+- An element takes its reserved properties from what gives it, as the
+  [`Labels`](../../reference/link/labels.md) passed as `labels` compute
+  them; by default a list takes the union. A property whose source is not visible
+  to every reader of the element is left out and counted under `withheld`.
+- `reconcile_derived(..., check=True)` reports what a run would write and delete, and
+  writes nothing.
 - A record's vertices and edges of derived types are staged as **supports**,
   never as facts: they ride with the record's vertex root whose type name sorts
   first (or its first edge root), so its next version replaces them and its tombstone
@@ -453,11 +522,12 @@ On a maintained manifest:
 - Lookups, `extra_weights`, `dynamic_edges`, attached records and a vertex
   filter are refused by the run, since a maintained write reads nothing stored
   and merges nothing. A `merge: union` property, the access zones included, is
-  refused when the manifest loads, and by the aggregate lift.
+  refused when the manifest loads, and by the aggregate lift, except a list
+  property of a derived type.
 - `origins(manifest)` (`graflo.architecture.contract.origins`) reads who writes
   each type from the declarations: a vertex type is a root (with each writer's
   property group), a member (with its root and writer), derived or a reference;
-  an edge type is a member edge or an edge root of one writer, or derived.
+  an edge type is a member edge or an edge root of its writers, or derived.
   `connector_owned_types` is the roots and members that connector-fed resources
   define, so a type a connector names only by key is not owned.
 - Two maintained manifests merge into a maintained one, as long as no element
@@ -487,7 +557,9 @@ The spec declares that. The `state` and `access` aspects require one;
 | `provenance` | provenance | `false` leaves the aspect out, like not naming it |
 | `access_for` | access | vertex types whose zones merge by `union` rather than `replace`: `{Alias: union}`; plain manifests only |
 | `access_edges` | access | edge relations whose zones merge by `union` rather than `replace`: `{aliasOf: union}`; plain manifests only |
-| `aggregate` | aggregate | per resource, `deleted`, `version`, `owner_properties` (edges with the `owner_property` naming their root) and `edge_roots` (a link table's edges) |
+| `aggregate` | aggregate | per resource, `deleted`, `version`, `owner_properties` (edges with the `owner_property` naming their root), `edge_roots` (a link table's edges) and `alternative` (the root types it is an alternative writer of) |
+| `container_writers` | aggregate | per container writer, the root types it defines: `{landing: {defines: [SourceRecord, Activity]}}` |
+| `derived` | aggregate | the types reconcile alone writes: `{vertices: [Topic], edges: [{source: Work, target: Topic, relation: about}]}`, added to those already marked |
 
 ## Which parts a lift added
 
@@ -525,8 +597,10 @@ when:
 - a type relies on the identity fallback and the spec gives it no `identity`;
 - `access_for` or `access_edges` names a type or relation the manifest lacks;
 - for `aggregate`: the spec names a resource the manifest lacks, two resources write one property or edge, a `hash` or `blank`
-  type is joined to no root, or the lifted manifest does not load (an edge
-  whose relation a step reads from the data, for one).
+  type is joined to no root, a step reads the stored graph (`find`, or a lookup
+  that does not map the primary key), `derived` names an unknown type, or the
+  lifted manifest does not load (an edge whose relation only the data names,
+  for one).
 
 ## See also
 

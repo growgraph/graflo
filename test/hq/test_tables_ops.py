@@ -16,6 +16,7 @@ from graflo.hq.tables.catalog import MovedOnError
 from graflo.hq.tables.lock import StoreLockedError, acquire, release
 from graflo.hq.tables.ops import collect_garbage, drop_versions, verify_store
 from graflo.hq.tables.store import TablesStore
+from graflo.onto import DBType
 from test.bulk.contract import emit_version, manifest
 from test.hq.test_tables_s3 import endpoint, root  # noqa: F401  (fixtures)
 from test.tables_seed import seed
@@ -70,6 +71,27 @@ def test_a_change_that_loses_the_race_decides_again_on_the_new_entry(
 
     assert store.versions() == [second, third, "20990101T000000Z-abcd"]
     assert store.latest() == "20990101T000000Z-abcd"
+
+
+def test_a_changed_reading_of_a_version_changes_no_other(tmp_path: Path) -> None:
+    store, (only,) = _chain(tmp_path / "s", PEOPLE)
+    snapshot, schema = store.snapshot(only), store.version_schema(only).authored
+    snapshot.vertices.clear()
+    schema.db_profile.db_flavor = DBType.NEO4J
+
+    again = TablesStore(tmp_path / "s")
+    assert set(again.snapshot(only).vertices) == {"Person"}
+    held = again.version_schema(only).authored
+    assert held.db_profile.db_flavor != DBType.NEO4J
+
+
+def test_a_version_changed_on_disk_is_read_again(tmp_path: Path) -> None:
+    store, (only,) = _chain(tmp_path / "s", PEOPLE)
+    snapshot = store.snapshot(only)
+    other = snapshot.model_copy(update={"graflo_version": "0.0.0"})
+    store.write_text(store.layout.snapshot_file(only), other.dumps())
+
+    assert store.snapshot(only).graflo_version == "0.0.0"
 
 
 def test_a_snapshot_no_entry_lists_is_no_version(tmp_path: Path) -> None:
@@ -228,6 +250,20 @@ def test_gc_keeps_the_index_of_a_live_edge_table(tmp_path: Path) -> None:
     ]
     assert indexes and all(store.files.exists(path) for path in indexes)
     assert verify_store(store, digests=True) == []
+
+
+def test_a_version_being_applied_is_held_as_the_one_it_replaces(tmp_path: Path) -> None:
+    store, (first, second, third) = _chain(tmp_path / "s", PEOPLE, CITIES, PEOPLE)
+    target = _mark(store, first)
+    store.record_holds(target, first, "apply", SCHEMA, applying=second)
+
+    for version in (first, second):
+        with pytest.raises(ValueError, match="a watermark names"):
+            drop_versions(store, [version])
+    result = drop_versions(store, [second], forget_targets=True)
+
+    assert result.forgotten_targets == [target.target_id()]
+    assert store.watermark(target) is None and store.versions() == [first, third]
 
 
 # -- verify --------------------------------------------------------------------

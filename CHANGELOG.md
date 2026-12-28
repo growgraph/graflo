@@ -5,6 +5,126 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [2.3.0] - 2026-12-28
+
+### Added
+
+- Container writers (`ingestion_model.container_writers`, each a `name` and an aggregate block): a
+  root type may have resources and container writers as writers. `write_container_parts(manifest,
+  container, store, writer=…, removed={type: [keys]})` writes a writer's parts.
+- The aggregate lift completes a container writer from its roots (spec `container_writers`).
+- Evolution op `set_container_writers`; `set_maintained` carries `container_writers`. Both create the
+  ingestion block when it is absent.
+- `Assertion` gains `subject_type`, `subject_key`, `object_type` and `record_hash`; a relation's
+  `value` is its target's key. The aggregate lift makes it a member of `SourceRecord`.
+- `Assertion -wasGeneratedBy-> Activity` names the cast that read a statement; `Statement` gains
+  `record_hash` and `activity`.
+- `Assertion -wasAttributedTo-> Agent` names who confirmed a statement; `Statement` gains `agent`,
+  the agent's key.
+- `aspect_members` reports `Activity`, the `wasGeneratedBy` edges and the assertion's
+  `wasAttributedTo`.
+- `vocabulary.TYPE` (`rdf:type`): the predicate of a statement that its subject exists.
+- Ontology 2.3.0: `gf:ContainerWriter`, `gf:hasContainerWriter` and `gf:aggregatePayload`; a
+  container writer round-trips through RDF.
+- `graflo tables extend` (`GraphTables.extend`) adds types, edges and properties to a graph-tables
+  store and keeps its rows.
+- `Connection.extend_schema` and `ConnectionCapability.SCHEMA_EXTEND`: `graflo tables apply` adds what
+  a version's schema adds to a populated database first (not on TigerGraph or NebulaGraph).
+- `graflo tables apply` fills an empty database, defining its schema when it has none.
+- `graflo.lake.text`: `read_text` and `read_texts` resolve a `SourceRecord`'s `lake_key` and
+  `lake_pointer` and check its `content_hash`.
+- `IngestionModel.writers()`: every resource and container writer with an aggregate block, by name.
+- A maintained writer's edge may end at a `derived` type: it names the vertex by its key, and
+  reconcile alone writes the vertex. Such an edge was refused at load.
+- `graflo.link.reconcile.reconcile_derived` writes the `derived` types of a maintained manifest, their
+  entities, properties and edges, from the graph's statements and its records' supports, and deletes
+  those nothing gives any more. `labels` computes their reserved properties
+  (`graflo.link.labels.Labels`), `prefer` orders resources that disagree, and `check` reports what
+  would change without writing. It returns a `DerivedReport`.
+- `graflo.link.facts`: `rows_about` reads the rows' supports about one vertex
+  (`GraphTablesConnection.supports(about=)`), and `weigh` resolves them with statements as reconcile
+  does, naming the rows behind each fact.
+- `GraphTablesConnection.derived_hashes(type)` reads the derived vertices reconcile wrote.
+- Alternative writers: writers that mark a root type `alternative: true` in their aggregate block may
+  write the same properties, members and edges of it, each for its own roots. A write of a root
+  another one holds raises `AlternativeWriterError`. The aggregate lift takes the marks from its spec.
+- The lift spec's `derived` section names the vertex and edge types the aggregate lift marks `derived`.
+- The aggregate lift turns a `lookup_only` step that maps the whole primary key into a key-only
+  reference, and refuses every other lookup by name.
+- `GraphTables.read` opens a version whose tables are DuckDB relations of the columns asked for, and
+  names the files behind each.
+- `Aspect.member_via`: an aspect can fix the edge that makes one of its types a member.
+
+### Changed
+
+- **Breaking:** `write_container`, `write_record_graphs` and `reconcile` take the manifest instead of
+  its schema. `write_container` refuses a maintained one and loses `defines` and `removed`; use
+  `write_container_parts`. `reconcile` refuses one too; use `reconcile_derived`.
+- **Breaking:** `contract_differences` and `VersionSchema.differences` return `TableDifference`
+  objects; `TargetWatermark.snapshot` and `VersionDiff.a` may be `None`.
+- **Breaking:** `Assertion` has a hash identity stored in `assertion_id`, and `Statement.id` is that
+  hash, so every assertion id changes. The provenance aspect is version 3. Remove `Assertion` from
+  a manifest lifted before and lift it again, then write its statements again.
+- **Breaking:** `read_statements` leaves out a relation whose target cannot be read, instead of
+  returning it as a property without a value.
+- **Breaking:** a lift refuses a type whose hash identity is stored in another field than the
+  aspect's.
+- **Breaking:** `stored_edges` returns `(source, target, properties)` for each edge.
+- On a maintained manifest a statement about a type or edge that is not `derived` is counted by
+  reconcile, no longer refused.
+- A list property of a `derived` type may declare `merge: union` on a maintained manifest. A `derived`
+  edge that declares `identities` is refused.
+- An element given by a source without reserved properties and one with them takes those of the
+  second, on a maintained manifest; it was left unwritten.
+- **Breaking:** `EdgeOrigin.writers` (a list) replaces `EdgeOrigin.writer`; `VertexOrigin` gains
+  `alternatives`.
+- An aggregate block that lists one root type twice is refused.
+- A maintained manifest accepts an edge whose relation is read through a closed `relation_map`
+  (`relation_map_only: true`).
+- A vertex a maintained resource writes by key beside a `derived` edge is a reference, no longer a
+  root without properties.
+- An edge between a member and another root of the same writer belongs to the member's root; such a
+  container writer was refused.
+- A graph-tables store holds the graph of one kind of manifest: a plain write of a maintained graph,
+  or a maintained write of a plain one, is refused in every mode. `begin_run` and `write_run` take
+  `maintained`; `snapshot.yaml` records it and `VersionSchema.maintained` tells it.
+- A derived vertex reconcile wrote holds a part in the graph-tables store. One written by an earlier
+  release holds none and goes with its last edge; write it again with `write_derived`.
+- The aggregate lift refuses a hash type that several edges join to its container writers' roots.
+- Graph tables: a version read again is no longer parsed again.
+- Graph tables: a read during a run folds only the writes to the table it reads. A row that does not
+  fit its table is refused when that table is read, no longer by a read of another one.
+- The lake index declares its own columns instead of taking them from the provenance aspect.
+
+### Removed
+
+- **Breaking:** the vertex mark `writer: container`, `VertexMarks.writer` and the ontology term
+  `gf:vertexWriter`; declare a container writer instead.
+
+### Fixed
+
+- The `world-model` profile recognises the `rdf:` namespace and reports an IRI declared both as `iri`
+  and `exact_match` once.
+- A graph-tables run or checkpoint that wrote nothing no longer commits a version.
+- An apply asked for a newer version after one that stopped finishes the stopped one first; rows only
+  that version held used to stay.
+- A stopped upsert load into an empty database can be finished by another load or an apply.
+- A maintained manifest without aggregate marks is refused by `write_container`.
+- A `write_run` block that catches an exception from a nested run raises `RunDroppedError`; it used
+  to end without an error and without a version.
+- A maintained root with two writers takes `access_zones` of integers, as the access aspect declares
+  them; the second write failed.
+- Clearing a property clears the ones computed from it; a cleared `label` used to keep its normal form.
+- `resolve` tells apart the targets of one relation that share a key but not a type.
+- Writing a derived vertex with a computed property again, unchanged, no longer changes its part.
+- On a maintained manifest reconcile deletes a `derived` edge once no statement gives it, and
+  writes it again when its statements' reserved properties change.
+- `graflo schema-to-owl`: a term shared by several vertices or edges (one `semantics.iri`) had several
+  `rdfs:domain` or `rdfs:range` axioms, which hold together. Such a side is now written with
+  `schema:domainIncludes` or `schema:rangeIncludes`, which RDF inference reads too.
+
 ## [2.2.1] - 2026-12-22
 
 ### Fixed

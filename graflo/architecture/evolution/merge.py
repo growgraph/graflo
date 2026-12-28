@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
+from graflo.architecture.contract.aggregate import contested
 from graflo.architecture.contract.bindings import Bindings
 from graflo.architecture.contract.ingestion import IngestionModel
 from graflo.architecture.contract.ingestion.resource import (
@@ -17,6 +18,7 @@ from graflo.architecture.contract.ingestion.resource import (
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.contract.provenance import ManifestMetadata
 from graflo.architecture.graph_types import EdgeId
+from graflo.architecture.schema.aggregate import member_types
 from graflo.architecture.schema.core import CoreSchema
 from graflo.architecture.schema.database_features import (
     DatabaseProfile,
@@ -1610,48 +1612,35 @@ def _union_transforms(
     return out
 
 
-def _writes(manifest: GraphManifest) -> dict[tuple[str, str | None], str]:
-    """What each resource of a maintained *manifest* writes: (class, property) -> resource.
+def _refuse_two_writers(
+    left: GraphManifest, right: GraphManifest, schema: Schema | None
+) -> None:
+    """Refuse an element a writer on each side writes, unless they may share it.
 
-    A root's group property is keyed by its type and the property; a member
-    edge or an edge root by ``source-relation-target`` and ``None``.
-    """
-    if manifest.ingestion_model is None:
-        return {}
-    out: dict[tuple[str, str | None], str] = {}
-    for resource in manifest.ingestion_model.resources:
-        block = resource.aggregate
-        if block is None:
-            continue
-        for root in block.vertex_roots:
-            for prop in root.properties:
-                out[root.type, prop] = resource.name
-        edge_ids = [e.edge_id for e in block.edges] + [
-            r.edge_id for r in block.edge_roots
-        ]
-        for source, target, relation in edge_ids:
-            out[f"{source}-{relation or ''}-{target}", None] = resource.name
-    return out
-
-
-def _refuse_two_writers(left: GraphManifest, right: GraphManifest) -> None:
-    """Refuse an element a resource on each side writes, unless it is one resource kept once.
+    One writer kept once for both sides is one writer; the alternative writers of
+    a root type share its elements (:func:`~graflo.architecture.contract.aggregate.contested`).
 
     Raises:
-        MergeAggregateError: Naming the first such element and both resources.
+        MergeAggregateError: Naming the first such element and both writers.
     """
-    left_writes = _writes(left)
-    for (name, attr), writer in sorted(
-        _writes(right).items(), key=lambda item: (item[0][0], item[0][1] or "")
-    ):
-        held = left_writes.get((name, attr))
-        if held is None or held == writer:
+    left_blocks = left.ingestion_model.writers() if left.ingestion_model else {}
+    right_blocks = right.ingestion_model.writers() if right.ingestion_model else {}
+    members = member_types(schema.core_schema.vertex_config) if schema else {}
+    for element in contested(left_blocks | right_blocks, members):
+        held = next((w for w in element.writers if w in left_blocks), None)
+        writer = next((w for w in element.writers if w not in left_blocks), None)
+        if held is None or writer is None:
             continue
-        element = name if attr is None else f"{name}.{attr}"
+        name, attr = element.name, element.attr
+        if isinstance(name, tuple):
+            source, target, relation = name
+            name = f"{source}-{relation or ''}-{target}"
         raise MergeAggregateError(
-            f"merge_manifests: {element} is written by {held!r} on the left and "
-            f"by {writer!r} on the right; one element has one writer, so drop it "
-            "from one side's resource before merging",
+            f"merge_manifests: {name if attr is None else f'{name}.{attr}'} is "
+            f"written by {held!r} on the left and by {writer!r} on the right; one "
+            "element has one writer, so drop it from one side's writer before "
+            "merging, or mark its root type alternative in both when they never "
+            "write the same root",
             check="two-writers",
             subjects=(subject("left", name, attr), subject("right", name, attr)),
         )
@@ -1695,6 +1684,7 @@ def _concat_ingestion(
         r for r in right.resources if r.name not in left_by_name
     ]
     transforms = _union_transforms(left, right)
+    writers = _union_container_writers(left, right)
     # The model-level write policy follows the left manifest, as merge treats
     # it as the base being extended.
     endpoints_on_ambiguous = left.endpoints_on_ambiguous
@@ -1703,8 +1693,25 @@ def _concat_ingestion(
             "endpoints_on_ambiguous": endpoints_on_ambiguous,
             "resources": [r.to_dict(skip_defaults=False) for r in resources],
             "transforms": [t.to_dict(skip_defaults=False) for t in transforms],
+            "container_writers": [w.to_dict(skip_defaults=False) for w in writers],
         }
     )
+
+
+def _union_container_writers(left: IngestionModel, right: IngestionModel) -> list[Any]:
+    """Both sides' container writers by name; one name on both sides must be alike."""
+    held = {w.name: w for w in left.container_writers}
+    out = list(left.container_writers)
+    for writer in right.container_writers:
+        same = held.get(writer.name)
+        if same is None:
+            out.append(writer)
+        elif canonical_payload(same) != canonical_payload(writer):
+            raise ValueError(
+                f"merge_manifests: container writer {writer.name!r} differs between "
+                "the two sides; rename one or align their blocks"
+            )
+    return out
 
 
 def _connector_name(connector: Any) -> str | None:
@@ -2090,7 +2097,7 @@ def _merge_manifests(
     if composed_schema is not None:
         _assert_no_canonical_split(composed_schema)
     if left.maintained:
-        _refuse_two_writers(out_left, out_right)
+        _refuse_two_writers(out_left, out_right, composed_schema)
     composed_ingestion = _concat_ingestion(
         out_left.ingestion_model,
         out_right.ingestion_model,

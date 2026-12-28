@@ -30,7 +30,7 @@ from graflo.architecture.schema.vertex import VertexConfig
 VertexStep = VertexActorConfig | VertexRouterActorConfig
 
 
-def _level_outputs(
+def level_outputs(
     level: Sequence[ActorConfig], transforms: Mapping[str, ProtoTransform]
 ) -> frozenset[str] | None:
     """The fields the transforms of *level* write; None when one cannot be known."""
@@ -119,7 +119,7 @@ def reads_by_name(
     """
     targets = dict(_targets(step, vertex_config))
     if vertex in targets:
-        outputs = _level_outputs(level, transforms)
+        outputs = level_outputs(level, transforms)
         return frozenset(
             _by_name(step, level, vertex_config, vertex, targets[vertex], outputs)
         )
@@ -151,7 +151,7 @@ def vertex_writes(
     outputs_by_level: dict[int, frozenset[str] | None] = {}
     for step, level in iter_vertex_steps(resource.pipeline):
         if id(level) not in outputs_by_level:
-            outputs_by_level[id(level)] = _level_outputs(level, transforms)
+            outputs_by_level[id(level)] = level_outputs(level, transforms)
         outputs = outputs_by_level[id(level)]
         for vertex, from_doc in _targets(step, vertex_config):
             declared = set(vertex_config.property_names(vertex))
@@ -194,6 +194,7 @@ def foreign_key_steps(
 __all__ = [
     "foreign_key_steps",
     "iter_vertex_steps",
+    "level_outputs",
     "reads_by_name",
     "vertex_writes",
 ]

@@ -38,20 +38,23 @@ single-valued, exclusive or stateful is read from a schema by
 
 from __future__ import annotations
 
-import hashlib
 import json
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, timedelta
 from enum import IntEnum
+from functools import cache
 from itertools import pairwise
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 from pydantic import Field, model_validator
 
 from graflo.architecture.base import ConfigBaseModel
+from graflo.architecture.evolution.aspects.provenance import vocabulary as vocab
 from graflo.architecture.schema.document import Schema
-from graflo.architecture.schema.vertex import PropertyType
+from graflo.architecture.schema.identity_digest import DigestPlan
+from graflo.architecture.schema.identity_member import root_ref
+from graflo.architecture.schema.vertex import PropertyType, Vertex
 
 Polarity = Literal["stated", "denied"]
 Modality = Literal["actual", "planned", "hedged"]
@@ -78,8 +81,9 @@ def entity_key(doc: Mapping[str, Any], fields: Iterable[str]) -> str:
 class Statement(ConfigBaseModel):
     """One source's statement about one slot.
 
-    ``id`` left empty is minted from the record, the quote's start, the entity,
-    the slot and the value, so re-reading the same record gives the same ids.
+    ``id`` left empty is the key of the ``Assertion`` that stores the statement:
+    the digest of :func:`keyed_fields`, under its record when it names one (a
+    member's key), so re-reading the same record gives the same ids.
     """
 
     id: str = Field(default="", description="Stable id: the stored assertion's key.")
@@ -101,6 +105,19 @@ class Statement(ConfigBaseModel):
     )
     basis: Basis = Basis.EXTRACTED
     record: str | None = Field(default=None, description="The record it was read from.")
+    record_hash: str | None = Field(
+        default=None,
+        description="The record's ``content_hash`` when the statement was read.",
+    )
+    activity: str | None = Field(
+        default=None, description="The ``Activity`` that read it: a cast's id."
+    )
+    agent: str | None = Field(
+        default=None,
+        description=(
+            "The ``Agent`` who confirmed it: its key, as :func:`entity_key` gives it."
+        ),
+    )
     thread: str | None = Field(
         default=None, description="The conversation the record belongs to."
     )
@@ -115,25 +132,81 @@ class Statement(ConfigBaseModel):
             if value is not None and value.tzinfo is None:
                 object.__setattr__(self, name, value.replace(tzinfo=UTC))
         if not self.id:
-            object.__setattr__(self, "id", _mint(self))
+            object.__setattr__(self, "id", _assertion_id(self))
         return self
 
 
-def _mint(statement: Statement) -> str:
-    material = json.dumps(
-        [
-            statement.record,
-            statement.span_start,
-            statement.vertex_type,
-            statement.key,
-            statement.slot,
-            statement.kind,
-            statement.target_type,
-            statement.value,
-        ],
-        default=str,
+class Stated(Protocol):
+    """What :func:`resolve` reads of a statement; a :class:`Statement` is one."""
+
+    @property
+    def id(self) -> str: ...
+    @property
+    def vertex_type(self) -> str: ...
+    @property
+    def key(self) -> str: ...
+    @property
+    def slot(self) -> str: ...
+    @property
+    def kind(self) -> SlotKind: ...
+    @property
+    def value(self) -> Any: ...
+    @property
+    def target_type(self) -> str | None: ...
+    @property
+    def polarity(self) -> Polarity: ...
+    @property
+    def modality(self) -> Modality: ...
+    @property
+    def valid_from(self) -> datetime | None: ...
+    @property
+    def valid_to(self) -> datetime | None: ...
+    @property
+    def granularity(self) -> Granularity | None: ...
+    @property
+    def said_at(self) -> datetime | None: ...
+    @property
+    def basis(self) -> Basis: ...
+    @property
+    def record(self) -> str | None: ...
+    @property
+    def thread(self) -> str | None: ...
+
+
+def _text(value: Any) -> str:
+    """A stated value as the text an ``Assertion`` stores: a string as it is, else JSON."""
+    return value if isinstance(value, str) else json.dumps(value, default=str)
+
+
+def keyed_fields(statement: Statement) -> dict[str, Any]:
+    """The ``Assertion`` fields *statement* is keyed by: what it states, and where."""
+    relation = statement.kind == "relation"
+    return {
+        vocab.SUBJECT_TYPE: statement.vertex_type,
+        vocab.SUBJECT_KEY: statement.key,
+        vocab.PREDICATE: statement.slot,
+        vocab.VALUE: _text(statement.value),
+        vocab.OBJECT_TYPE: statement.target_type if relation else None,
+        vocab.SPAN_START: statement.span_start,
+    }
+
+
+@cache
+def _keying() -> tuple[DigestPlan, Vertex]:
+    """The digest plan of ``Assertion`` and its root type, as the vocabulary has them."""
+    return DigestPlan(vocab.assertion_vertex()), vocab.source_record_vertex()
+
+
+def _assertion_id(statement: Statement) -> str:
+    plan, record = _keying()
+    root = (
+        None
+        if statement.record is None
+        else root_ref(record, {vocab.SOURCE_RECORD_ID: statement.record})
     )
-    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+    found = plan.identity(keyed_fields(statement), root=root)
+    assert found is not None  # a statement always names its entity's type
+    return found
 
 
 class SlotRule(ConfigBaseModel):
@@ -232,7 +305,7 @@ def slot_rules(schema: Schema) -> dict[SlotId, SlotRule]:
 
 
 def resolve(
-    statements: Iterable[Statement],
+    statements: Iterable[Stated],
     rules: Mapping[SlotId, SlotRule],
     *,
     as_of: datetime | None = None,
@@ -248,7 +321,7 @@ def resolve(
     """
     if as_of is not None and as_of.tzinfo is None:
         as_of = as_of.replace(tzinfo=UTC)
-    by_slot: dict[tuple[str, str, str], list[Statement]] = defaultdict(list)
+    by_slot: dict[tuple[str, str, str], list[Stated]] = defaultdict(list)
     for statement in sorted(statements, key=lambda s: s.id):
         by_slot[statement.vertex_type, statement.key, statement.slot].append(statement)
 
@@ -260,7 +333,7 @@ def resolve(
 
 
 def _resolve_slot(
-    group: list[Statement],
+    group: list[Stated],
     rule: SlotRule,
     as_of: datetime | None,
     result: Resolution,
@@ -270,7 +343,7 @@ def _resolve_slot(
     withdrawn: set[str] = set()
     for affirmation in (s for s in group if s.polarity == "stated"):
         for denial in denials:
-            if denial.value != affirmation.value:
+            if _value_key(denial) != _value_key(affirmation):
                 continue
             verdict = _denial_withdraws(denial, affirmation)
             if verdict is True:
@@ -291,7 +364,7 @@ def _resolve_slot(
                 )
 
     standing = [s for s in group if s.polarity == "stated" and s.id not in withdrawn]
-    deciding: list[Statement] = []
+    deciding: list[Stated] = []
     for statement in standing:
         if statement.modality == "hedged" or not _in_force(statement, as_of):
             result.pending.append(_fact([statement]))
@@ -351,7 +424,7 @@ def _resolve_slot(
         result.history.extend(_history(values, winner))
 
 
-def _denial_withdraws(denial: Statement, affirmation: Statement) -> bool | None:
+def _denial_withdraws(denial: Stated, affirmation: Stated) -> bool | None:
     """True when *denial* withdraws *affirmation*, False when it came before it,
     None when nothing orders them."""
     if denial.said_at is not None and affirmation.said_at is not None:
@@ -363,7 +436,7 @@ def _denial_withdraws(denial: Statement, affirmation: Statement) -> bool | None:
     return None
 
 
-def _in_force(statement: Statement, as_of: datetime | None) -> bool:
+def _in_force(statement: Stated, as_of: datetime | None) -> bool:
     if statement.modality != "planned":
         return True
     if as_of is None:
@@ -372,7 +445,7 @@ def _in_force(statement: Statement, as_of: datetime | None) -> bool:
     return end is not None and end <= as_of
 
 
-def _period_end(statement: Statement) -> datetime | None:
+def _period_end(statement: Stated) -> datetime | None:
     """When a statement's stated period is over: one unit past its last period."""
     last = statement.valid_to or statement.valid_from
     if last is None:
@@ -389,18 +462,19 @@ def _period_end(statement: Statement) -> datetime | None:
     return last
 
 
-def _by_value(statements: list[Statement]) -> dict[str, list[Statement]]:
-    values: dict[str, list[Statement]] = {}
+def _by_value(statements: list[Stated]) -> dict[str, list[Stated]]:
+    values: dict[str, list[Stated]] = {}
     for statement in statements:
-        values.setdefault(_value_key(statement.value), []).append(statement)
+        values.setdefault(_value_key(statement), []).append(statement)
     return values
 
 
-def _value_key(value: Any) -> str:
-    return repr(value)
+def _value_key(statement: Stated) -> str:
+    """What *statement* states: its value, and for a relation its target's type."""
+    return repr((statement.target_type, statement.value))
 
 
-def _when(supports: list[Statement]) -> tuple[datetime | None, datetime | None, int]:
+def _when(supports: list[Stated]) -> tuple[datetime | None, datetime | None, int]:
     """A value's stated time, said time and basis: the latest and strongest of its supports."""
     stated = [s.valid_from for s in supports if s.valid_from is not None]
     said = [s.said_at for s in supports if s.said_at is not None]
@@ -425,7 +499,7 @@ def _compare(
     return 0, False
 
 
-def _latest(values: dict[str, list[Statement]]) -> tuple[str | None, bool]:
+def _latest(values: dict[str, list[Stated]]) -> tuple[str | None, bool]:
     """The value later than every other, and whether basis decided any pair."""
     times = {value: _when(supports) for value, supports in values.items()}
     for value, when in sorted(times.items()):
@@ -442,7 +516,7 @@ def _latest(values: dict[str, list[Statement]]) -> tuple[str | None, bool]:
     return None, False
 
 
-def _strongest(values: dict[str, list[Statement]]) -> str | None:
+def _strongest(values: dict[str, list[Stated]]) -> str | None:
     ranks = {
         value: max(int(s.basis) for s in supports) for value, supports in values.items()
     }
@@ -451,7 +525,7 @@ def _strongest(values: dict[str, list[Statement]]) -> str | None:
     return best[0] if len(best) == 1 else None
 
 
-def _history(values: dict[str, list[Statement]], winner: str) -> list[Fact]:
+def _history(values: dict[str, list[Stated]], winner: str) -> list[Fact]:
     """The values *winner* replaced, each closed by the next, when time orders them."""
     timed: list[tuple[datetime, str]] = []
     for value, supports in values.items():
@@ -469,7 +543,7 @@ def _history(values: dict[str, list[Statement]], winner: str) -> list[Fact]:
     return past
 
 
-def _fact(supports: list[Statement]) -> Fact:
+def _fact(supports: list[Stated]) -> Fact:
     first = supports[0]
     stated = [s.valid_from for s in supports if s.valid_from is not None]
     ends = [s.valid_to for s in supports if s.valid_to is not None]
@@ -500,9 +574,11 @@ __all__ = [
     "Resolution",
     "SlotKind",
     "SlotRule",
+    "Stated",
     "Statement",
     "Withdrawal",
     "entity_key",
+    "keyed_fields",
     "resolve",
     "slot_rules",
 ]

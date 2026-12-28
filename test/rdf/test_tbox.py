@@ -8,7 +8,7 @@ import pytest
 import yaml
 from rdflib import RDF, RDFS, Graph, Literal, URIRef
 from rdflib.collection import Collection
-from rdflib.namespace import OWL, SH, XSD
+from rdflib.namespace import OWL, SDO, SH, XSD
 
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.schema.document import Schema
@@ -268,3 +268,81 @@ def test_a_date_shape_accepts_any_of_its_precisions() -> None:
         XSD.gYearMonth,
         XSD.gYear,
     ]
+
+
+VOCAB = "https://example.com/vocab/"
+AMOUNT, SUPPLIES = URIRef(VOCAB + "amount"), URIRef(VOCAB + "supplies")
+
+
+def _shared_terms() -> Schema:
+    """Three vertices whose fields and edges are grounded in one term each."""
+
+    def vertex(name: str, amount: dict) -> dict:
+        field = {"name": "amount", "semantics": {"iri": str(AMOUNT)}, **amount}
+        key = {"name": "id", "type": "STRING"}
+        return {"name": name, "properties": [key, field], "identity": ["id"]}
+
+    def edge(source: str, target: str) -> dict:
+        grounding = {"iri": str(SUPPLIES)}
+        return {
+            "source": source,
+            "target": target,
+            "relation": "supplies",
+            "semantics": grounding,
+        }
+
+    schema = Schema.model_validate(
+        {
+            "metadata": {"name": "supply", "base_iri": BASE},
+            "core_schema": {
+                "vertex_config": {
+                    "vertices": [
+                        vertex("Firm", {"type": "INT"}),
+                        vertex("Plant", {"type": "LIST", "item_type": "STRING"}),
+                        vertex("Country", {"type": "INT"}),
+                    ]
+                },
+                "edge_config": {
+                    "edges": [edge("Plant", "Firm"), edge("Country", "Firm")]
+                },
+            },
+        }
+    )
+    schema.finish_init()
+    return schema
+
+
+def test_a_term_shared_by_several_classes_implies_membership_in_none() -> None:
+    """Several ``rdfs:domain`` axioms would put every subject in all the classes."""
+    owl = schema_to_owl(_shared_terms())
+    for term, classes in (
+        (SUPPLIES, ("Plant", "Country")),
+        (AMOUNT, ("Firm", "Plant", "Country")),
+    ):
+        assert not list(owl.objects(term, RDFS.domain))
+        named = set(owl.objects(term, SDO.domainIncludes))
+        assert named == {URIRef(BASE + name) for name in classes}
+
+
+def test_a_side_with_one_class_keeps_its_axiom() -> None:
+    owl = schema_to_owl(_shared_terms())
+    assert list(owl.objects(SUPPLIES, RDFS.range)) == [URIRef(BASE + "Firm")]
+    assert not list(owl.objects(SUPPLIES, SDO.rangeIncludes))
+
+
+def test_a_shared_field_states_only_what_holds_for_every_vertex() -> None:
+    owl = schema_to_owl(_shared_terms())
+    assert not list(owl.objects(AMOUNT, RDFS.range))
+    assert set(owl.objects(AMOUNT, SDO.rangeIncludes)) == {XSD.integer, XSD.string}
+    assert (AMOUNT, RDF.type, OWL.FunctionalProperty) not in owl
+
+
+def test_reimport_reads_the_classes_of_a_shared_term(tmp_path: pathlib.Path) -> None:
+    ttl = tmp_path / "supply.ttl"
+    schema_to_owl(_shared_terms()).serialize(str(ttl), format="turtle")
+    back = RdfInferenceManager().infer_schema(ttl)[0].core_schema
+    edges = {(e.source, e.relation, e.target) for e in back.edge_config.edges}
+    assert edges == {("Plant", "supplies", "Firm"), ("Country", "supplies", "Firm")}
+    assert all(
+        "amount" in {p.name for p in v.properties} for v in back.vertex_config.vertices
+    )

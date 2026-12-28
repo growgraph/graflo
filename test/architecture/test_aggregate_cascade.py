@@ -276,14 +276,18 @@ def test_marking_a_type_and_its_edge_derived_takes_them_out_of_the_block() -> No
     assert manifest_hash(restored) == manifest_hash(lifted)
 
 
-def test_marking_a_type_derived_without_its_edge_is_refused() -> None:
+def test_marking_a_type_derived_leaves_its_edge_with_the_writer() -> None:
     op = SetTypeMarksOp(vertices={"Author": VertexMarks(derived=True)})
-    with pytest.raises(OpRefusal, match="is derived; such an edge is derived too"):
-        apply_evolution(_lifted(), [op], bump_version=False)
+    out = apply_evolution(_lifted(), [op], bump_version=False)
+    authorship = _block(out, "authorship")
+    # Both of its ends are references now, so the edge is its root.
+    assert [e.edge_id for e in authorship.edge_roots] == [
+        ("Author", "Work", "AUTHORED")
+    ]
 
 
 def test_the_marks_ops_refuse_a_plain_manifest() -> None:
-    op = SetTypeMarksOp(vertices={"Work": VertexMarks(writer="container")})
+    op = SetTypeMarksOp(vertices={"Work": VertexMarks(derived=True)})
     with pytest.raises(OpRefusal, match="edits a maintained manifest"):
         apply_evolution(_manifest(), [op], bump_version=False)
 
@@ -367,7 +371,7 @@ def test_an_op_that_changes_no_declaration_builds_and_infers_once(
 
 
 def _claims(via: str) -> GraphManifest:
-    """A container root; the minted ``Claim`` is its member through edge *via*."""
+    """A container writer's root; the minted ``Claim`` is its member through *via*."""
     return _manifest(
         {
             "maintained": True,
@@ -380,7 +384,6 @@ def _claims(via: str) -> GraphManifest:
                                 "name": "SourceRecord",
                                 "properties": ["uid"],
                                 "identity": ["uid"],
-                                "writer": "container",
                             },
                             {
                                 "name": "Claim",
@@ -404,6 +407,23 @@ def _claims(via: str) -> GraphManifest:
                         ]
                     },
                 },
+            },
+            "ingestion_model": {
+                "container_writers": [
+                    {
+                        "name": "landing",
+                        "aggregate": {
+                            "defines": [{"type": "SourceRecord"}],
+                            "edges": [
+                                {
+                                    "source": "Claim",
+                                    "target": "SourceRecord",
+                                    "relation": via,
+                                }
+                            ],
+                        },
+                    }
+                ]
             },
         }
     )

@@ -18,6 +18,7 @@ from graflo.hq.ingestion_parameters import IngestionParams
 from test.bulk import contract
 from test.bulk.contract import (
     assert_apply_equals_load,
+    assert_apply_reaches_a_grown_version,
     assert_bulk_equals_upsert,
     assert_data_relation_export_diffs_empty,
     assert_export_diffs_empty,
@@ -125,6 +126,12 @@ def test_an_applied_diff_gives_the_graph_a_load_gives(
     postgres_contract, fresh_target, tmp_path
 ) -> None:
     assert_apply_equals_load(fresh_target, tmp_path / "apply")
+
+
+def test_an_apply_reaches_a_version_whose_schema_grew(
+    postgres_contract, fresh_target, tmp_path
+) -> None:
+    assert_apply_reaches_a_grown_version(fresh_target, tmp_path / "grown")
 
 
 def test_an_exported_version_diffs_empty_against_the_loaded_one(

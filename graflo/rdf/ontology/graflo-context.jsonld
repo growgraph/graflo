@@ -21,6 +21,7 @@
         "IdentityBranch": "gf:IdentityBranch",
         "IngestionModel": "gf:IngestionModel",
         "Resource": "gf:Resource",
+        "ContainerWriter": "gf:ContainerWriter",
         "ProtoTransform": "gf:ProtoTransform",
         "Transform": "gf:Transform",
         "DressConfig": "gf:DressConfig",
@@ -129,6 +130,10 @@
         },
         "hasResource": {
             "@id": "gf:hasResource",
+            "@type": "@id"
+        },
+        "hasContainerWriter": {
+            "@id": "gf:hasContainerWriter",
             "@type": "@id"
         },
         "hasTransform": {
@@ -328,7 +333,6 @@
             "@id": "gf:edgeDerived",
             "@type": "xsd:boolean"
         },
-        "vertexWriter": "gf:vertexWriter",
         "aggregateRoot": {
             "@id": "gf:aggregateRoot",
             "@type": "@id"
@@ -378,6 +382,7 @@
         "forceTypes": "gf:forceTypes",
         "identityFromAllProperties": "gf:identityFromAllProperties",
         "resourcePayload": "gf:resourcePayload",
+        "aggregatePayload": "gf:aggregatePayload",
         "connectorPayload": "gf:connectorPayload",
         "profilePayload": "gf:profilePayload",
         "edgePayload": "gf:edgePayload",

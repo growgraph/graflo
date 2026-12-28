@@ -10,6 +10,7 @@ from graflo.architecture.tables.contract import (
     Column,
     EdgeTableContract,
     ReservedPropertyError,
+    TableDifference,
     TablesContract,
     VertexTableContract,
     contract_differences,
@@ -37,7 +38,7 @@ from graflo.architecture.tables.types import (
     column_type,
     infer_column_type,
 )
-from graflo.architecture.tables.version import VersionSchema
+from graflo.architecture.tables.version import OtherTablesError, VersionSchema
 
 __all__ = [
     "FORMAT",
@@ -47,11 +48,13 @@ __all__ = [
     "ColumnTypeConflict",
     "EdgeTable",
     "EdgeTableContract",
+    "OtherTablesError",
     "ReservedPropertyError",
     "ScalarType",
     "SnapshotManifest",
     "StoreManifest",
     "TableChanges",
+    "TableDifference",
     "TableFile",
     "TablesContract",
     "TablesLayout",

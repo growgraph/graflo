@@ -13,6 +13,8 @@ import copy
 import pytest
 
 from graflo.architecture.contract.manifest import GraphManifest
+from graflo.architecture.evolution import apply_evolution
+from graflo.architecture.evolution.aspects import LiftSpec, plan_lift
 from graflo.architecture.profile import (
     ProfileWaivers,
     check_manifest,
@@ -149,6 +151,24 @@ def test_unrecognised_namespace_warns_rather_than_failing():
     result = _assertion(report, "grounded-types")
     assert result.status == "warn"
     assert report.ok
+
+
+def test_an_iri_that_is_also_an_exact_match_is_reported_once():
+    config = _conformant()
+    iri = "https://example.org/ns#Thing"
+    _vertex(config, "Asset")["semantics"] = {"iri": iri, "exact_match": [iri]}
+    result = _assertion(check_manifest_config(config), "grounded-types")
+    assert [f.detail["iri"] for f in result.findings if f.status == "warn"] == [iri]
+
+
+def test_the_types_the_provenance_aspect_writes_are_grounded():
+    config = _conformant()
+    base = GraphManifest.from_config(config)
+    lifted = apply_evolution(
+        base, plan_lift(base, LiftSpec(mentions_for=["Asset"]), aspects=["provenance"])
+    )
+    result = _assertion(check_manifest(lifted), "grounded-types")
+    assert result.status == "pass", result.findings
 
 
 # --- 2. declared identity ---------------------------------------------------

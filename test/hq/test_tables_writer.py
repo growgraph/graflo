@@ -121,12 +121,13 @@ def test_a_segment_writer_drops_its_staging_however_it_ends(tmp_path: Path) -> N
     writer = VersionWriter(store, schema, staging_dir=base, rebuild=True)
     writer.stage(GraphContainer(vertices={"Person": [{"pid": 2, "name": "Bob"}]}))
     first = writer.checkpoint()
+    writer.stage(GraphContainer(vertices={"Person": [{"pid": 3, "name": "Cy"}]}))
     second = writer.commit()
 
     assert list(base.iterdir()) == []
     assert holder(store) is None
     assert second.parent == first.id
-    assert _people(store, second.id) == ["Bob"]
+    assert _people(store, second.id) == ["Bob", "Cy"]
 
 
 def test_a_store_opens_one_database_and_hands_out_its_own_connections(

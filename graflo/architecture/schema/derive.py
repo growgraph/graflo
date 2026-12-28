@@ -121,19 +121,20 @@ def derived_value(vertex: Vertex, field: Property, doc: Mapping[str, Any]) -> An
 def derive_properties(vertex: Vertex, doc: dict[str, Any]) -> dict[str, Any]:
     """Set every derived property of *vertex* on *doc* from its source, in place.
 
-    Idempotent. A stated value is always overwritten, and a derived property whose
-    source is missing is removed: core computes these, a document never supplies
-    them.
+    Idempotent. A stated value is always overwritten: core computes these, a
+    document never supplies them. A source given without a value, or whose value
+    has no such form, gives null, so clearing the source clears what was computed
+    from it; a source left out leaves its derived property out too.
 
     Returns:
         *doc*.
     """
     for field in vertex.derived_properties:
-        value = derived_value(vertex, field, doc)
-        if value is None:
-            doc.pop(field.name, None)
+        assert field.derived is not None
+        if field.derived.source in doc:
+            doc[field.name] = derived_value(vertex, field, doc)
         else:
-            doc[field.name] = value
+            doc.pop(field.name, None)
     return doc
 
 

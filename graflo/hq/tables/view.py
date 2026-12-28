@@ -7,9 +7,10 @@ touch (:func:`touched_keys`, :func:`stage_base`), written as small typed
 Parquet tables the way a version's tables are written, plus what those rows
 deleted. A table of the view is the version's rows no layer replaces or
 deletes, then each layer's rows no later layer replaces or deletes. Layers
-merge (:func:`merge_layers`) so the stack stays short. A read after a write
-thus costs what the run wrote since the previous read, not what the run or
-the version holds.
+merge (:func:`merge_layers`) so the stack stays short. A run's view
+(:class:`RunView`) folds a table when it is read, so a read after a write
+costs what the run wrote to that table since it was last read, not what the
+run or the version holds.
 
 Every row is read through one decoder (:func:`~graflo.hq.tables.read.query_rows`)
 and addressed by its ``_key``, the typed key of its identity
@@ -23,8 +24,10 @@ reads only the row groups that hold it, and its index by target
 
 from __future__ import annotations
 
+import copy
 import datetime as dt
 import json
+import os
 import shutil
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -61,6 +64,7 @@ from graflo.hq.tables.emit import (
 from graflo.hq.tables.read import (
     endpoints,
     parquet_source,
+    project_columns,
     query_rows,
     row_fields,
     sql_ident,
@@ -111,7 +115,7 @@ class Delta:
     staged_vertices: dict[str, Path] = field(default_factory=dict)
     staged_edges: dict[EdgeId, Path] = field(default_factory=dict)
     rows: int = 0
-    """Its rows and deletes, the measure layers are merged by."""
+    """The rows and deletes folded into it, the measure layers are merged by."""
     root: Path | None = None
     """The directory holding its files."""
 
@@ -170,12 +174,13 @@ def write_delta(
     *,
     into: Path | None = None,
     inference: TypeInference | None = None,
+    contract: TablesContract | None = None,
 ) -> Delta:
     """Write the folded tables of *counts* and the deletes as a layer in *into*.
 
     *into* is ``view/`` under *staging_dir* by default; it is emptied first.
-    *schema* types every column, the run's inferred types included; *store*
-    gives the connection. With *inference*, the values of each table's untyped
+    *schema* types every column, the run's inferred types included; *contract*
+    is its tables, when known; *store* gives the connection. With *inference*, the values of each table's untyped
     fields are kept as staged beside it.
 
     Raises:
@@ -184,7 +189,7 @@ def write_delta(
     root = into if into is not None else Path(staging_dir) / VIEW_DIR
     shutil.rmtree(root, ignore_errors=True)
     root.mkdir(parents=True)
-    contract = tables_contract(schema.model_copy(deep=True))
+    contract = contract or tables_contract(schema.model_copy(deep=True))
     delta = Delta(root=root)
     con = store.connect()
     try:
@@ -296,18 +301,29 @@ class VersionView:
         snapshot_id: str | None,
         schema: Schema | None,
         layers: Sequence[Delta] = (),
+        *,
+        contract: TablesContract | None = None,
     ) -> None:
         self.store = store
         self.snapshot = store.snapshot(snapshot_id) if snapshot_id else None
         self.schema = schema
         self.layers = list(layers)
+        self._contract = contract
 
-    @cached_property
+    def over(
+        self, schema: Schema, contract: TablesContract, layers: Sequence[Delta]
+    ) -> VersionView:
+        """This view's version under *layers*, typed by *schema*, whose tables are *contract*."""
+        out = copy.copy(self)
+        out.schema, out._contract, out.layers = schema, contract, list(layers)
+        return out
+
+    @property
     def contract(self) -> TablesContract | None:
         """The tables the view's schema gives; none without a schema."""
-        if self.schema is None:
-            return None
-        return tables_contract(self.schema.model_copy(deep=True))
+        if self._contract is None and self.schema is not None:
+            self._contract = tables_contract(self.schema.model_copy(deep=True))
+        return self._contract
 
     def identity(self, vertex: str) -> list[str] | None:
         """The identity properties whose typed key addresses a vertex of type *vertex*."""
@@ -400,7 +416,7 @@ class VersionView:
         parts = []
         if entry is not None and entry.files:
             parts.append(
-                f"SELECT {_project(entry.columns, columns, 'b')} "
+                f"SELECT {project_columns(entry.columns, columns, 'b')} "
                 f"FROM {parquet_source(self.store, entry.files)} b"
                 + _where(exclusions("b." + sql_ident(KEY), self.layers))
             )
@@ -409,7 +425,7 @@ class VersionView:
                 continue
             alias = f"d{index}"
             parts.append(
-                f"SELECT {_project(level[1], columns, alias)} "
+                f"SELECT {project_columns(level[1], columns, alias)} "
                 f"FROM read_parquet({sql_literal(str(level[0]))}) {alias}"
                 + _where(
                     exclusions(f"{alias}.{sql_ident(KEY)}", self.layers[index + 1 :])
@@ -471,6 +487,22 @@ class VersionView:
         return sorted(found, key=lambda e: (e[0], e[1], e[2] or ""))
 
     # -- rows ---------------------------------------------------------------
+
+    def present(self, name: str, keys: Collection[str]) -> set[str]:
+        """Those of *keys* a vertex of type *name* is at."""
+        table = self.vertex_table(name)
+        if table is None or not keys:
+            return set()
+        con = self.store.connect()
+        try:
+            rows = con.execute(
+                f"SELECT {sql_ident(KEY)} FROM ({table.sql}) t "
+                f"WHERE {sql_ident(KEY)} IN (SELECT unnest(?::VARCHAR[]))",
+                [sorted(keys)],
+            ).fetchall()
+        finally:
+            con.close()
+        return {key for (key,) in rows}
 
     def vertex_records(
         self,
@@ -618,6 +650,50 @@ class VersionView:
             con.close()
 
 
+class RunView(VersionView):
+    """The graph of an open run as of when the view was taken; each table is folded when read.
+
+    A read folds the run's writes to the table it names, so a value that does
+    not fit a table is refused when that table is read. *schema* is the run's:
+    a field whose type the run infers is untyped in it.
+
+    Args:
+        base: The run's parent version, no layer over it.
+        fold: Gives the view that holds a vertex type's or an edge's rows.
+        staged_edges: Gives the edges the run wrote to.
+    """
+
+    def __init__(
+        self,
+        base: VersionView,
+        fold: Callable[[str | EdgeId], VersionView],
+        staged_edges: Callable[[], set[EdgeId]],
+    ) -> None:
+        super().__init__(base.store, None, base.schema, contract=base.contract)
+        self.snapshot = base.snapshot
+        self._fold = fold
+        self._staged_edges = staged_edges
+
+    def vertex_table(self, name: str) -> _Table | None:
+        return self._fold(name).vertex_table(name)
+
+    def edge_table(self, edge_id: EdgeId, *, by_target: bool = False) -> _Table | None:
+        return self._fold(edge_id).edge_table(edge_id, by_target=by_target)
+
+    def staged_values(
+        self, kind: str, name: Any, keys: Collection[str]
+    ) -> dict[str, dict[str, Any]]:
+        return self._fold(name).staged_values(kind, name, keys)
+
+    def edge_ids(self) -> list[EdgeId]:
+        return list(self._edge_ids)
+
+    @cached_property
+    def _edge_ids(self) -> list[EdgeId]:
+        found = self._staged_edges() | set(super().edge_ids())
+        return sorted(found, key=lambda e: (e[0], e[1], e[2] or ""))
+
+
 def _endpoint_condition(
     columns: Mapping[str, str], prefix: str, position: int, addresses: Collection[str]
 ) -> Condition:
@@ -675,20 +751,6 @@ def _not_in(column: str, path: Path, key: str) -> str:
         f"{column} NOT IN (SELECT {sql_ident(key)} FROM "
         f"read_parquet({sql_literal(str(path))}))"
     )
-
-
-def _project(own: Mapping[str, str], columns: Mapping[str, str], alias: str) -> str:
-    """Select *columns* from a table holding *own*, as their types; a column it lacks is null."""
-
-    def one(column: str, text: str) -> str:
-        name = sql_ident(column)
-        if column not in own:
-            return f"NULL::{duckdb_type(text)} AS {name}"
-        if own[column] == text:
-            return f"{alias}.{name}"
-        return f"CAST({alias}.{name} AS {duckdb_type(text)}) AS {name}"
-
-    return ", ".join(one(c, t) for c, t in columns.items())
 
 
 def _where(conditions: list[str]) -> str:
@@ -767,7 +829,8 @@ def stage_base(
     the base of their edge.
     """
     dangling = dangling or {}
-    contract = tables_contract(stager.schema)
+    contract = view.contract
+    assert contract is not None
     count = 0
     for name, wanted in sorted(keys.vertices.items()):
         untyped = inference.untyped_vertex(name)
@@ -936,86 +999,109 @@ def take_back_dropped_edges(
             inference.remove("edge", edge_id, doc)
 
 
-def merge_layers(
-    store: TablesStore, schema: Schema, older: Delta, newer: Delta, into: Path
-) -> Delta:
-    """The layer *older* then *newer* make, written in *into*, typed by *schema*.
+def merge_layers(base: VersionView, older: Delta, newer: Delta, into: Path) -> Delta:
+    """The layer *older* then *newer* make, written in *into*, typed by the schema of *base*.
 
     Its rows: *newer*'s, then *older*'s that *newer* neither replaces nor
-    deletes. Its deletes: both layers', which still apply below it.
+    deletes. Its deletes: both layers', which still apply below it. A file only
+    one layer bears on is linked, so the cost is that of what they share.
     """
-    pair = VersionView(store, None, schema, [older, newer])
+    pair = VersionView(
+        base.store, None, base.schema, [older, newer], contract=base.contract
+    )
     shutil.rmtree(into, ignore_errors=True)
     into.mkdir(parents=True)
-    merged = Delta(root=into)
-    con = store.connect()
+    merged = Delta(root=into, rows=older.rows + newer.rows)
+    con = base.store.connect()
 
-    def copy(sql: str, path: Path) -> int:
+    def copy(sql: str, path: Path) -> Path:
         con.execute(f"COPY ({sql}) TO {sql_literal(str(path))} (FORMAT PARQUET)")
-        found = con.execute(
-            f"SELECT count(*) FROM read_parquet({sql_literal(str(path))})"
-        ).fetchone()
-        return int(found[0]) if found else 0
-
-    def union(paths: list[Path | None], path: Path, columns: str) -> Path:
-        reads = [
-            f"SELECT {columns} FROM read_parquet({sql_literal(str(p))})"
-            for p in paths
-            if p is not None
-        ]
-        copy(" UNION ".join(reads), path)
         return path
 
-    try:
-        for position, name in enumerate(
-            sorted(older.vertices.keys() | newer.vertices.keys())
-        ):
-            table = pair.vertex_table(name)
+    def tables(
+        kind: str,
+        exclusions: Callable[[str, Any, Sequence[Delta]], list[str]],
+        read: Callable[[Any], _Table | None],
+        levels: tuple[dict[Any, tuple[Path, dict[str, str]]], ...],
+        staged: tuple[dict[Any, Path], ...],
+    ) -> None:
+        below, above, out = levels
+        staged_below, staged_above, staged_out = staged
+        for position, name in enumerate(sorted(below.keys() | above.keys(), key=str)):
+            path = into / f"{kind[0]}{position}.parquet"
+            values = into / f"{kind[0]}{position}.staged.parquet"
+            if name not in below or (
+                name not in above and not exclusions("", name, [newer])
+            ):
+                held, columns = above[name] if name in above else below[name]
+                out[name] = (link_file(held, path), columns)
+                source = (staged_above if name in above else staged_below).get(name)
+                if source is not None:
+                    staged_out[name] = link_file(source, values)
+                continue
+            table = read(name)
             assert table is not None
-            path = into / f"v{position}.parquet"
-            merged.rows += copy(table.sql, path)
-            merged.vertices[name] = (path, table.columns)
-            if (sql := pair._staged_sql("vertex", name)) is not None:
-                staged = into / f"v{position}.staged.parquet"
-                copy(f"SELECT k AS {sql_ident(KEY)}, v FROM ({sql})", staged)
-                merged.staged_vertices[name] = staged
-        edge_ids = sorted(
-            older.edges.keys() | newer.edges.keys(),
-            key=lambda e: (e[0], e[1], e[2] or ""),
-        )
-        for position, edge_id in enumerate(edge_ids):
-            table = pair.edge_table(edge_id)
-            assert table is not None
-            path = into / f"e{position}.parquet"
-            merged.rows += copy(table.sql, path)
-            merged.edges[edge_id] = (path, table.columns)
-            if (sql := pair._staged_sql("edge", edge_id)) is not None:
-                staged = into / f"e{position}.staged.parquet"
-                copy(f"SELECT k AS {sql_ident(KEY)}, v FROM ({sql})", staged)
-                merged.staged_edges[edge_id] = staged
-        books: list[tuple[str, str, str]] = [
-            ("deleted", "dv", "key"),
-            ("deleted_edges", "de", "key"),
-            ("replaced_sources", "re", "key"),
-            ("deleted_pairs", "dp", "s, t"),
-        ]
-        for attr, prefix, columns in books:
-            a: dict[Any, Path] = getattr(older, attr)
-            b: dict[Any, Path] = getattr(newer, attr)
-            out: dict[Any, Path] = getattr(merged, attr)
-            for position, name in enumerate(sorted(a.keys() | b.keys(), key=str)):
-                out[name] = union(
-                    [a.get(name), b.get(name)],
-                    into / f"{prefix}{position}.parquet",
-                    columns,
+            out[name] = (copy(table.sql, path), table.columns)
+            if (sql := pair._staged_sql(kind, name)) is not None:
+                staged_out[name] = copy(
+                    f"SELECT k AS {sql_ident(KEY)}, v FROM ({sql})", values
                 )
-                found = con.execute(
-                    f"SELECT count(*) FROM read_parquet({sql_literal(str(out[name]))})"
-                ).fetchone()
-                merged.rows += int(found[0]) if found else 0
+
+    def deletes(
+        prefix: str,
+        columns: str,
+        below: dict[Any, Path],
+        above: dict[Any, Path],
+        out: dict[Any, Path],
+    ) -> None:
+        for position, name in enumerate(sorted(below.keys() | above.keys(), key=str)):
+            path = into / f"{prefix}{position}.parquet"
+            held = [level[name] for level in (below, above) if name in level]
+            if len(held) == 1:
+                out[name] = link_file(held[0], path)
+                continue
+            reads = [
+                f"SELECT {columns} FROM read_parquet({sql_literal(str(p))})"
+                for p in held
+            ]
+            out[name] = copy(" UNION ".join(reads), path)
+
+    try:
+        tables(
+            "vertex",
+            _vertex_exclusions,
+            pair.vertex_table,
+            (older.vertices, newer.vertices, merged.vertices),
+            (older.staged_vertices, newer.staged_vertices, merged.staged_vertices),
+        )
+        tables(
+            "edge",
+            _edge_exclusions,
+            pair.edge_table,
+            (older.edges, newer.edges, merged.edges),
+            (older.staged_edges, newer.staged_edges, merged.staged_edges),
+        )
+        for prefix, columns, attr in (
+            ("dv", "key", "deleted"),
+            ("de", "key", "deleted_edges"),
+            ("re", "key", "replaced_sources"),
+            ("dp", "s, t", "deleted_pairs"),
+        ):
+            deletes(
+                prefix, columns, *(getattr(d, attr) for d in (older, newer, merged))
+            )
     finally:
         con.close()
     return merged
+
+
+def link_file(source: Path, target: Path) -> Path:
+    """*target*, made a hard link to *source*, or a copy where links fail."""
+    try:
+        os.link(source, target)
+    except OSError:
+        shutil.copyfile(source, target)
+    return target
 
 
 __all__ = [
@@ -1025,6 +1111,7 @@ __all__ = [
     "Tombstones",
     "VersionView",
     "dangling_edges",
+    "link_file",
     "merge_layers",
     "stage_base",
     "take_back_dropped_edges",

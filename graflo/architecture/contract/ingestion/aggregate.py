@@ -11,6 +11,8 @@ one row per edge).
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from pydantic import Field as PydanticField
 from pydantic import model_validator
 
@@ -48,7 +50,16 @@ class AggregateRoot(ConfigBaseModel):
         description=(
             "The resource's property group: the properties its records set, "
             "identity excluded. The groups of one root type are disjoint across "
-            "writers."
+            "writers, alternative ones excepted."
+        ),
+    )
+    alternative: bool = PydanticField(
+        default=False,
+        description=(
+            "Whether the writer is one of the type's alternative writers, which "
+            "may name the same properties of it and the same edges at it. A root "
+            "holds the part of one of them only: a write of a root another holds "
+            "is refused."
         ),
     )
 
@@ -124,21 +135,91 @@ class ResourceAggregate(ConfigBaseModel):
     ) -> tuple[str, str] | None:
         """The root *edge* belongs to and the end it is read from, or None for ``owner_property``.
 
-        The source end wins when both qualify. An end that is a member of a root
-        the resource defines makes the edge that root's.
+        A member end comes first: the edge goes with the member, whose root may be
+        replaced without the other end's. Then an end that is a root. The source
+        end wins when both qualify.
 
         Args:
             edge: One of :attr:`edges`.
             members: Each member type of the schema, mapped to its root type.
         """
         defined = set(self.root_types)
-        for end, side in ((edge.source, "source"), (edge.target, "target")):
-            if end in defined:
-                return end, side
-        for end, side in ((edge.source, "source"), (edge.target, "target")):
+        ends = ((edge.source, "source"), (edge.target, "target"))
+        for end, side in ends:
             if members.get(end) in defined:
                 return members[end], side
+        for end, side in ends:
+            if end in defined:
+                return end, side
         return None
+
+    def owner_root(
+        self, edge: AggregateEdge, members: dict[str, str]
+    ) -> AggregateRoot | None:
+        """The root *edge* belongs to, or None when the block does not tell.
+
+        The one :meth:`owner_side` finds, else, for an edge that touches none, the
+        only vertex root of the block: its ``owner_property`` holds that root's key.
+        """
+        side = self.owner_side(edge, members)
+        if side is not None:
+            return next(root for root in self.vertex_roots if root.type == side[0])
+        return self.vertex_roots[0] if len(self.vertex_roots) == 1 else None
+
+
+class ContainerWriter(ConfigBaseModel):
+    """A writer without a pipeline: a caller hands it graphs to write.
+
+    Its ``aggregate`` block declares what it owns, as a resource's does. It has
+    no records to read a tombstone or a version from, so ``deleted``,
+    ``version`` and ``owner_property`` are refused; it removes roots by key
+    (``write_container_parts``), so it defines vertex roots only.
+    """
+
+    name: str = PydanticField(
+        ..., description="The writer's name, unique among writers."
+    )
+    aggregate: ResourceAggregate = PydanticField(
+        ..., description="The roots it defines and the member edges it states."
+    )
+
+    @model_validator(mode="after")
+    def _no_record_fields(self) -> ContainerWriter:
+        block = self.aggregate
+        found = [
+            *(["deleted"] if block.deleted is not None else []),
+            *(["version"] if block.version is not None else []),
+            *(
+                f"owner_property of {e.edge_id}"
+                for e in block.edges
+                if e.owner_property is not None
+            ),
+            *(f"edge root {r.edge_id}" for r in block.edge_roots),
+        ]
+        if found:
+            raise ValueError(
+                f"container writer {self.name!r} reads no records, so its block "
+                f"takes no {', '.join(found)}"
+            )
+        if not block.vertex_roots:
+            raise ValueError(f"container writer {self.name!r} defines no root type")
+        return self
+
+
+def alternative_writers(
+    blocks: Mapping[str, ResourceAggregate],
+) -> dict[str, frozenset[str]]:
+    """The alternative writers of each root type that has any, by type.
+
+    Args:
+        blocks: Every writer's block, by name.
+    """
+    found: dict[str, set[str]] = {}
+    for writer, block in blocks.items():
+        for root in block.vertex_roots:
+            if root.alternative:
+                found.setdefault(root.type, set()).add(writer)
+    return {root: frozenset(writers) for root, writers in found.items()}
 
 
 class AggregateChoices(ConfigBaseModel):
@@ -167,6 +248,13 @@ class AggregateChoices(ConfigBaseModel):
             "edge each (a link table): each is an edge root, not a member edge."
         ),
     )
+    alternative: list[str] = PydanticField(
+        default_factory=list,
+        description=(
+            "The root types the resource is an alternative writer of: other "
+            "writers so marked may write the same properties and edges of them."
+        ),
+    )
 
     @model_validator(mode="after")
     def _each_names_its_owner(self) -> AggregateChoices:
@@ -178,10 +266,25 @@ class AggregateChoices(ConfigBaseModel):
         return self
 
 
+class ContainerWriterChoices(ConfigBaseModel):
+    """The roots a container writer defines, as the lift's spec names them.
+
+    The lift completes the block: each root's property group, its edges and
+    the member marks of its members.
+    """
+
+    defines: list[str] = PydanticField(
+        ..., min_length=1, description="The root vertex types it defines."
+    )
+
+
 __all__ = [
     "AggregateChoices",
     "AggregateEdge",
     "AggregateEdgeRoot",
     "AggregateRoot",
+    "ContainerWriter",
+    "ContainerWriterChoices",
     "ResourceAggregate",
+    "alternative_writers",
 ]

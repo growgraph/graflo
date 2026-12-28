@@ -45,52 +45,9 @@ from .recipe import (
     recipe_drift,
     recorded_spec,
 )
-from .spec import EdgeGrounding, Grounding, LiftSpec
+from .registry import ASPECTS, DEFAULT_ASPECTS
+from .spec import DerivedTypes, EdgeGrounding, Grounding, LiftSpec
 from .state.plan import StatePlan, plan_state
-
-ASPECTS: dict[str, Aspect] = {
-    PROVENANCE: Aspect(
-        name=PROVENANCE,
-        description=(
-            "SourceRecord and Agent with wasDerivedFrom and wasAttributedTo: "
-            "where a fact came from and who produced it (PROV-O)."
-        ),
-        needs_spec=False,
-        version=1,
-    ),
-    STATE: Aspect(
-        name=STATE,
-        description=(
-            "<Type>State with a validity interval and <Type>Observation with a "
-            "unit per row: how facts change and what was measured "
-            "(PROV-O, SOSA, QUDT)."
-        ),
-        needs_spec=True,
-        version=1,
-    ),
-    ACCESS: Aspect(
-        name=ACCESS,
-        description=(
-            "A reserved access_zones label on declared types: the zone ids a "
-            "writer stamps and a read guard checks."
-        ),
-        needs_spec=True,
-        version=1,
-    ),
-    AGGREGATE: Aspect(
-        name=AGGREGATE,
-        description=(
-            "maintained: true, with each resource's aggregate block and the "
-            "member marks read from its pipeline: each record replaces what "
-            "it wrote."
-        ),
-        needs_spec=False,
-        version=1,
-    ),
-}
-
-#: What ``graflo lift`` lifts when no aspect is named.
-DEFAULT_ASPECTS: tuple[str, ...] = (PROVENANCE, STATE)
 
 
 def resolve_aspects(names: Iterable[str]) -> list[Aspect]:
@@ -121,7 +78,8 @@ def plan_lift(
             ``state`` and ``access`` aspects; the ``provenance`` aspect reads
             only ``provenance_for``, ``mentions_for`` and ``provenance`` from it,
             the ``access`` aspect only ``access_for`` and ``access_edges``, the
-            ``aggregate`` aspect only ``aggregate``.
+            ``aggregate`` aspect only ``aggregate``, ``container_writers`` and
+            ``derived``.
         aspects: which aspects to lift, by name. The ``state`` aspect's
             scaffolds are attached to ``SourceRecord`` when both are named.
         authored: the manifest as written, when available; see
@@ -187,7 +145,9 @@ def plan_lift(
         _then(plan_access(lifted, vertices=spec.access_for, edges=spec.access_edges))
 
     if AGGREGATE in chosen:
-        _then(plan_aggregate(lifted, spec.aggregate))
+        _then(
+            plan_aggregate(lifted, spec.aggregate, spec.container_writers, spec.derived)
+        )
 
     if state is not None:
         ops += state.retire
@@ -204,6 +164,7 @@ __all__ = [
     "Aspect",
     "AspectEdge",
     "AspectMembers",
+    "DerivedTypes",
     "EdgeGrounding",
     "Grounding",
     "LiftError",

@@ -80,7 +80,11 @@ def _schema() -> Schema:
 
 
 def _write(conf: GraphTablesConfig, schema: Schema, gc: GraphContainer, zone: int):
-    asyncio.run(write_container(schema, gc, conf, stamp={ZONE: [zone]}))
+    asyncio.run(
+        write_container(
+            GraphManifest(graph_schema=schema), gc, conf, stamp={ZONE: [zone]}
+        )
+    )
 
 
 def _derived(vertex: str, key: dict[str, Any], record: str) -> GraphContainer:
@@ -138,9 +142,20 @@ def _world(tmp_path) -> tuple[GraphTablesConfig, Schema]:
         value=entity_key({"rid": "R-1"}, ["rid"]),
         target_type="Release",
         record="m1",
+        activity="cast-1",
+        agent=entity_key({"agent_id": "ann"}, ["agent_id"]),
     )
+    cast = GraphContainer(
+        vertices={
+            "Activity": [{"activity_id": "cast-1"}],
+            "Agent": [{"agent_id": "ann"}],
+        }
+    )
+    _write(conf, schema, cast, 1)
     _write(conf, schema, statement_container(schema, [runs]), 1)
-    assert asyncio.run(reconcile(schema, conf)).written == {"runs": 1}
+    assert asyncio.run(reconcile(GraphManifest(graph_schema=schema), conf)).written == {
+        "runs": 1
+    }
     return conf, schema
 
 
@@ -165,6 +180,8 @@ def test_a_moved_record_takes_what_it_carried_to_its_new_zone(tmp_path) -> None:
         "Assertion-SourceRecord-wasDerivedFrom": 1,
         "Assertion-Unit-subject": 1,
         "Assertion-Release-object": 1,
+        "Assertion-Activity-wasGeneratedBy": 1,
+        "Assertion-Agent-wasAttributedTo": 1,
     }
     assert _zones(conf, "Unit") == {"U-1": [2]}
     assert _zones(conf, "Release") == {"R-1": [9]}, "the catalog's release stays"

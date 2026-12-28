@@ -310,6 +310,7 @@ class MemgraphConnection(Connection):
 
     flavor = DBType.MEMGRAPH
     supports_instance_delete = True
+    supports_schema_extend = True
     supports_edge_target_read = True
     supports_schema_introspection = True
     supports_bulk_load = True

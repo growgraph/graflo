@@ -204,19 +204,23 @@ def read_parts(
     con: Any,
     store: TablesStore,
     table: AggregateTable | None,
-    keys: Collection[str],
+    keys: Collection[str] | None = None,
 ) -> Iterator[Part]:
-    """The parts *table* holds for the root keys *keys*."""
+    """The parts *table* holds for the root keys *keys*, or every part."""
     for row in _read(con, store, PARTS, table, keys):
         assert isinstance(row, Part)
         yield row
 
 
 def read_supports(
-    con: Any, store: TablesStore, table: AggregateTable | None
+    con: Any,
+    store: TablesStore,
+    table: AggregateTable | None,
+    *,
+    containing: str | None = None,
 ) -> Iterator[Support]:
-    """Every support *table* holds."""
-    for row in _read(con, store, SUPPORTS, table, None):
+    """Every support *table* holds, only those whose key has the text *containing*."""
+    for row in _read(con, store, SUPPORTS, table, None, containing=containing):
         assert isinstance(row, Support)
         yield row
 
@@ -227,8 +231,11 @@ def _read(
     book: Book,
     table: AggregateTable | None,
     keys: Collection[str] | None,
+    *,
+    containing: str | None = None,
 ) -> Iterator[Row]:
-    """The rows *table* (of *book*) holds, only those keyed by *keys* when given."""
+    """The rows *table* (of *book*) holds, only those keyed by *keys*, or whose key
+    has the text *containing*, when given."""
     if table is None or not table.files or (keys is not None and not keys):
         return
     names = ", ".join(sql_ident(c) for c in book.columns)
@@ -237,6 +244,9 @@ def _read(
     if keys is not None:
         query += f" WHERE {sql_ident(KEY)} IN (SELECT unnest(?::VARCHAR[]))"
         params.append(sorted(keys))
+    elif containing is not None:
+        query += f" WHERE contains({sql_ident(KEY)}, ?)"
+        params.append(containing)
     cursor = con.execute(query, params)
     columns = list(book.columns)
     while batch := cursor.fetchmany(10_000):

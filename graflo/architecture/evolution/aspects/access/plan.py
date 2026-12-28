@@ -11,7 +11,7 @@ edges' zones.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
 from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.schema.identity_only import (
@@ -26,6 +26,11 @@ from ..join import join
 
 #: The field the lift adds.
 ACCESS_ZONES = "access_zones"
+
+
+def zone_field(properties: Iterable[Property]) -> Property | None:
+    """The ``access_zones`` among the *properties* of a type or edge, if it has them."""
+    return next((f for f in properties if f.name == ACCESS_ZONES), None)
 
 
 def access_property(merge: PropertyMerge = "replace") -> Property:
@@ -102,7 +107,7 @@ def plan_access(
     ) -> PropertyMerge:
         if named is not None:
             return named
-        present = next((f for f in fields if f.name == ACCESS_ZONES), None)
+        present = zone_field(fields)
         return present.merge if present is not None else "replace"
 
     vertex_merge = {
@@ -146,4 +151,4 @@ def plan_access(
     )
 
 
-__all__ = ["ACCESS_ZONES", "access_property", "plan_access"]
+__all__ = ["ACCESS_ZONES", "access_property", "plan_access", "zone_field"]

@@ -26,6 +26,7 @@ from graflo.hq.tables.bundles import write_bundle
 from graflo.hq.tables.store import TablesStore
 from test.bulk.contract import (
     assert_apply_equals_load,
+    assert_apply_reaches_a_grown_version,
     assert_bulk_equals_upsert,
     assert_bundle_equals_load,
     assert_data_relation_export_diffs_empty,
@@ -79,6 +80,10 @@ def test_a_loaded_version_holds_the_graph_a_bulk_load_holds(tmp_path) -> None:
 
 def test_an_applied_diff_gives_the_graph_a_load_gives(tmp_path) -> None:
     assert_apply_equals_load(_fresh, tmp_path / "apply")
+
+
+def test_an_apply_reaches_a_version_whose_schema_grew(tmp_path) -> None:
+    assert_apply_reaches_a_grown_version(_fresh, tmp_path / "grown")
 
 
 def test_an_exported_version_diffs_empty_against_the_loaded_one(tmp_path) -> None:
