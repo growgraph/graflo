@@ -111,6 +111,7 @@ BACKENDS = backend_params(
         "nebula",
         "graph_tables",
         "grafeo",
+        "hydradb",
     ]
 )
 

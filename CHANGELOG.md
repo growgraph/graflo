@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- HydraDB is a target backend. GraFlo writes and reads a graph on a HydraDB
+  node over Bolt (`graflo[hydradb]`). Node ids are hashed integers, original
+  identities stay on the nodes, and indexes are not built.
+
 ## [2.3.1] - 2026-12-28
 
 ### Fixed

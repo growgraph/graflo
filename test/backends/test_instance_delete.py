@@ -39,6 +39,7 @@ def test_the_backends_that_delete() -> None:
         DBType.POSTGRES,
         DBType.NEBULA,
         DBType.GRAFEO,
+        DBType.HYDRADB,
         DBType.GRAPH_TABLES,
     }
 

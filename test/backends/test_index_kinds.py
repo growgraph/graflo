@@ -51,6 +51,7 @@ def _schema(kind: IndexType) -> Schema:
         DBType.NEBULA,
         DBType.POSTGRES,
         DBType.GRAFEO,
+        DBType.HYDRADB,
     ],
 )
 def test_a_full_text_index_is_refused_where_it_cannot_be_built(flavor) -> None:

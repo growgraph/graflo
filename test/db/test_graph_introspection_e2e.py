@@ -108,6 +108,7 @@ BACKENDS = backend_params(
         "tigergraph",
         "nebula",
         "grafeo",
+        "hydradb",
     ]
 )
 
@@ -123,6 +124,7 @@ RELATION_NAMING_BACKENDS = {
     "postgres",
     "tigergraph",
     "nebula",
+    "hydradb",
 }
 
 #: Backends with a real DDL catalogue, which therefore report declared property

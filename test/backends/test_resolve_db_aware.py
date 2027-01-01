@@ -60,6 +60,7 @@ def _schema(flavor: DBType) -> Schema:
         DBType.NEBULA,
         DBType.POSTGRES,
         DBType.GRAFEO,
+        DBType.HYDRADB,
         DBType.GRAPH_TABLES,
     ],
 )

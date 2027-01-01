@@ -24,7 +24,7 @@ dependencies = [
   "urllib3>=2.0.0",
   "xmltodict>=0.14.2,<0.15"
 ]
-description = "Manifest-driven Graph Schema & Transformation Language (GSTL): declare a labeled property graph with explicit identities, typed properties and semantic grounding; evolve it with typed operations, most of them invertible, content-addressed commits and three-way merge; ingest from CSV/JSON/Parquet/SQL/RDF/SPARQL/API/Kafka; and project to ArangoDB, Neo4j, TigerGraph, FalkorDB, Memgraph, NebulaGraph, Grafeo, PostgreSQL or versioned Parquet graph tables."
+description = "Manifest-driven Graph Schema & Transformation Language (GSTL): declare a labeled property graph with explicit identities, typed properties and semantic grounding; evolve it with typed operations, most of them invertible, content-addressed commits and three-way merge; ingest from CSV/JSON/Parquet/SQL/RDF/SPARQL/API/Kafka; and project to ArangoDB, Neo4j, TigerGraph, FalkorDB, Memgraph, NebulaGraph, Grafeo, HydraDB, PostgreSQL or versioned Parquet graph tables."
 # PEP 639 SPDX expression; no `License ::` classifier (the two must not disagree).
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
@@ -35,7 +35,7 @@ version = "2.3.1"
 
 [project.optional-dependencies]
 all = [
-  "graflo[arango,falkordb,grafeo,kafka,memgraph,nebula,neo4j,parquet,postgres,s3,sparql,sql]"
+  "graflo[arango,falkordb,grafeo,hydradb,kafka,memgraph,nebula,neo4j,parquet,postgres,s3,sparql,sql]"
 ]
 arango = [
   "python-arango>=8.1.2,<9"
@@ -74,6 +74,9 @@ falkordb = [
 ]
 grafeo = [
   "grafeo>=0.6.3,<0.7"
+]
+hydradb = [
+  "neo4j>=5.22.0,<6"
 ]
 kafka = [
   "confluent-kafka>=2.6.0"

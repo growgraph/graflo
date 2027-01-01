@@ -1,6 +1,6 @@
 # Which graph database should I use with GraFlo?
 
-One manifest loads into nine targets, but they do not all offer the same
+One manifest loads into ten targets, but they do not all offer the same
 features. This page is for anyone choosing where to put a graph. Start with the
 tree: it leads to a target from what you need. The tables behind it show what
 GraFlo does on each target, and what each server's free edition allows, so you
@@ -31,7 +31,7 @@ flowchart TD
     TYPES_LEAF["<b>TigerGraph</b> or <b>NebulaGraph</b><br/>TigerGraph free edition:<br/>one server, 300 GB"]
     DEFAULT_LEAF["<b>Neo4j</b><br/>free edition: one graph<br/>per server, no cluster"]
     GUARD_LEAF["<b>FalkorDB</b><br/>all data in memory;<br/>read the licence file"]
-    REPLICA_LEAF["<b>Memgraph</b><br/>one graph per server;<br/>in memory by default; BSL 1.1"]
+    REPLICA_LEAF["<b>Memgraph</b> or <b>HydraDB</b><br/>Memgraph: one graph per server,<br/>in memory by default; BSL 1.1<br/>HydraDB: object storage, ELv2"]
 
     DUMP -- yes --> FILE_LEAF
     DUMP -- no --> EMBEDDED
@@ -68,6 +68,11 @@ flowchart TD
   your data, so one server holds one schema. Neo4j Enterprise holds one per
   namespace. See
   [Neo4j and Memgraph](../guides/graph_namespace_and_schema.md#neo4j-and-memgraph).
+- **HydraDB:** a graph database on object storage. A local node serves one
+  graph id over Bolt. GraFlo hashes each identity to the integer node id
+  HydraDB requires, stores the original identity on the node, and builds no
+  index. Nested objects are refused. See
+  [HydraDB](https://github.com/hydra-db/hydradb).
 - **Memory:** FalkorDB [keeps its data in memory](https://docs.falkordb.com/design/),
   and Memgraph [does by default](https://memgraph.com/docs/fundamentals/storage-memory-usage);
   its on-disk mode is experimental. Size the server for the whole graph.
@@ -94,6 +99,7 @@ cannot build. `no` means the target does not have the feature.
 | NebulaGraph | yes | yes | refused | refused | yes | refused |
 | PostgreSQL | yes | yes | yes | yes | yes | refused |
 | Grafeo | per field | refused | refused | refused | refused | refused |
+| HydraDB | no | no | no | no | no | no |
 | Graph tables | no | no | no | no | no | no |
 
 - `refused` applies to an index you declare. One GraFlo derives itself, for an
@@ -104,6 +110,8 @@ cannot build. `no` means the target does not have the feature.
   by every graph in a database file, so GraFlo builds none there: identity is a
   plain index, kept unique because GraFlo writes with `MERGE`, one query at a
   time.
+- HydraDB builds no schema index. GraFlo records the schema and writes no
+  `CREATE INDEX` or `CREATE CONSTRAINT`.
 - GraFlo builds no vector index on any target.
 
 [Backend indexes](schema/backend_indexes.md) has the statements behind each cell.
@@ -120,6 +128,7 @@ cannot build. `no` means the target does not have the feature.
 | NebulaGraph | yes | refused | vertex ID built from the identity | no | no | reverse clause |
 | PostgreSQL | lists only | yes | primary key | yes | no | same as forward |
 | Grafeo | no | yes | `MERGE` on the identity | yes | no | little cost |
+| HydraDB | no | yes | hashed integer node id; original identity stored on the node | yes | no | little cost |
 | Graph tables | yes | yes | one row per identity in a version | yes | no | index built on read |
 
 - **Declared types reach the schema:** where it says `no`, a value is stored as
@@ -133,6 +142,11 @@ cannot build. `no` means the target does not have the feature.
   edges](architecture/core_components.md#directed-undirected-and-bidirectional-edges).
 - **Datetimes on Grafeo:** stored as instants in UTC. A value with a time zone
   is converted to UTC, and every datetime reads back in UTC.
+- **HydraDB values:** integers, floats, booleans, strings, and lists of those.
+  Dates become ISO-8601 strings. Nested objects are refused. Node ids are
+  non-negative integers, so GraFlo hashes each vertex type plus its identity
+  and stores the original identity on the node. Batches are at most 1024 rows.
+  See the HydraDB notes below.
 - **Multiple labels:** each vertex type writes one label on every target.
 - **Existence constraints:** GraFlo creates none on a graph database. PostgreSQL
   edge tables declare their endpoint columns `NOT NULL`.
@@ -149,6 +163,7 @@ cannot build. `no` means the target does not have the feature.
 | NebulaGraph | no | sampled | no | no | yes | no | no | no | yes |
 | PostgreSQL | yes | catalog | no | yes | yes | no | yes | no | yes |
 | Grafeo | yes | sampled | no | yes | yes | yes | yes | yes | yes |
+| HydraDB | yes | sampled | no | yes | yes | yes | no | no | no |
 | Graph tables | yes | catalog | no | yes | yes | yes | yes | yes | yes |
 
 - **Read back whole:** the target can be the source of `export_graph` and
@@ -182,6 +197,7 @@ change, so read the linked page and the licence before you rely on a row.
 | NebulaGraph | Community Edition, [Apache-2.0](https://docs.nebula-graph.io/3.8.0/1.introduction/1.what-is-nebula-graph/) | none in the licence | [yes](https://docs.nebula-graph.io/3.8.0/4.deployment-and-installation/2.compile-and-install-nebula-graph/deploy-nebula-graph-cluster/) | [yes, graph spaces](https://docs.nebula-graph.io/3.8.0/3.ngql-guide/9.space-statements/1.create-space/) | 3.8.0 |
 | PostgreSQL | [PostgreSQL License](https://www.postgresql.org/about/licence/) | none in the licence | [streaming replication](https://www.postgresql.org/docs/current/warm-standby.html) | [yes](https://www.postgresql.org/docs/current/managing-databases.html) | 18.6 |
 | Grafeo | one edition, [Apache-2.0](https://github.com/GrafeoDB/grafeo/blob/main/LICENSE) | none in the licence | no; embedded, one process per file | yes, named graphs in one file | 0.6.3 |
+| HydraDB | one edition, [Elastic License 2.0](https://github.com/hydra-db/hydradb/blob/main/LICENSE) | source-available; not an OSI licence | query nodes share object storage | one graph id per local node | 0.6.0 |
 
 The `Multiple databases` column is what the server allows. On Memgraph, GraFlo
 does not use more than one, whatever the edition allows.

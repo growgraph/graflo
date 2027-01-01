@@ -30,7 +30,7 @@ pip install "graflo[all]"
 </div>
 <figure class="gf-flow">
 <svg viewBox="0 0 400 330" role="img" aria-labelledby="gf-flow-title" xmlns="http://www.w3.org/2000/svg">
-<title id="gf-flow-title">Records from files, SQL databases, RDF, REST APIs and Kafka topics pass through one manifest into ArangoDB, Neo4j, TigerGraph, FalkorDB, Memgraph, NebulaGraph, PostgreSQL, Grafeo or graph tables.</title>
+<title id="gf-flow-title">Records from files, SQL databases, RDF, REST APIs and Kafka topics pass through one manifest into ArangoDB, Neo4j, TigerGraph, FalkorDB, Memgraph, NebulaGraph, PostgreSQL, Grafeo, HydraDB or graph tables.</title>
 <g class="gf-flow__edge">
 <path d="M118,65 C150,65 140,165 168,165"/>
 <path d="M118,115 C150,115 140,165 168,165"/>
@@ -97,9 +97,9 @@ pip install "graflo[all]"
 A manifest names the vertex and edge types, says which properties identify a
 vertex, and says how each kind of record becomes vertices and edges. The same
 manifest loads into ArangoDB, Neo4j, TigerGraph, FalkorDB, Memgraph,
-NebulaGraph, PostgreSQL, Grafeo or graph tables, versioned Parquet files; in
+NebulaGraph, PostgreSQL, Grafeo, HydraDB or graph tables, versioned Parquet files; in
 each, records with the same identity become one vertex. GraFlo also copies an existing graph
-from Neo4j, ArangoDB, FalkorDB, PostgreSQL or Grafeo into another database.
+from Neo4j, ArangoDB, FalkorDB, PostgreSQL, Grafeo or HydraDB into another database.
 
 </div>
 <div markdown>

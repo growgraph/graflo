@@ -22,6 +22,7 @@ BACKENDS = {
     "arango": "graflo.db.arango.conn:ArangoConnection",
     "falkordb": "graflo.db.falkordb.conn:FalkordbConnection",
     "grafeo": "graflo.db.grafeo.conn:GrafeoConnection",
+    "hydradb": "graflo.db.hydradb.conn:HydraDBConnection",
     "graph_tables": "graflo.db.graph_tables.connection:GraphTablesConnection",
     "memgraph": "graflo.db.memgraph.conn:MemgraphConnection",
     "nebula": "graflo.db.nebula.conn:NebulaConnection",

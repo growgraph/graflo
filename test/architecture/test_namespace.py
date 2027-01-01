@@ -29,6 +29,7 @@ FLAVORS = [
     DBType.FALKORDB,
     DBType.MEMGRAPH,
     DBType.GRAFEO,
+    DBType.HYDRADB,
     DBType.GRAPH_TABLES,
 ]
 

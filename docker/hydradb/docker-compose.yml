@@ -1,0 +1,53 @@
+services:
+    hydradb-init:
+        image: ${IMAGE_VERSION}
+        profiles: ["${SPEC}.hydradb"]
+        user: "0:0"
+        entrypoint: ["sh", "-c", "mkdir -p /data/store /data/cache && chown -R 10001:10001 /data"]
+        volumes:
+        -   hydradb_data:/data
+
+    hydradb:
+        image: ${IMAGE_VERSION}
+        restart: "no"
+        profiles: ["${SPEC}.hydradb"]
+        user: "10001:10001"
+        depends_on:
+            hydradb-init:
+                condition: service_completed_successfully
+        ports:
+        -   "127.0.0.1:${HYDRADB_BOLT_PORT}:7687"
+        -   "127.0.0.1:${HYDRADB_HTTP_PORT}:8443"
+        -   "127.0.0.1:${HYDRADB_ADMIN_PORT}:9090"
+        container_name: ${CONTAINER_NAME}
+        volumes:
+        -   hydradb_data:/data
+        -   ./auth-token:/hydradb/auth-token:ro
+        environment:
+        -   CLOUD_PROVIDER=local
+        -   LOCAL_PATH=/data/store
+        -   GRAPH_DATA_CACHE_DIR=/data/cache
+        -   GRAPH_NAMESPACE=default
+        -   GRAPH_ID=default
+        -   GRAPH_CELL_ID=cell-0
+        -   GRAPH_CELLS=cell-0
+        -   GRAPH_NODE_ID=node-0
+        -   GRAPH_ADVERTISED_BOLT_ADDR=127.0.0.1:7687
+        -   GRAPH_BOLT_NODE_ADDRESSES=node-0=127.0.0.1:7687
+        -   GRAPH_AUTH_TOKEN_FILE=/hydradb/auth-token
+        -   GRAPH_ALLOW_PLAINTEXT=true
+        -   GRAPH_USAGE_REPORT_ENABLED=false
+        healthcheck:
+            test:
+            -   CMD
+            -   bash
+            -   -c
+            -   exec 3<>/dev/tcp/127.0.0.1/9090
+            interval: 5s
+            timeout: 5s
+            retries: 30
+            start_period: 20s
+
+volumes:
+    hydradb_data:
+        driver: local

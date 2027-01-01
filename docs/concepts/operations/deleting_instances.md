@@ -34,7 +34,7 @@ translates them to the names the database stores.
 
 | Target | Removes |
 |---|---|
-| ArangoDB, Neo4j, Memgraph, FalkorDB, Grafeo, TigerGraph, PostgreSQL, NebulaGraph | Vertices with their edges, and edges |
+| ArangoDB, Neo4j, Memgraph, FalkorDB, Grafeo, HydraDB, TigerGraph, PostgreSQL, NebulaGraph | Vertices with their edges, and edges |
 | Graph tables | The same, in a new version: the latest version less what was removed |
 
 Both calls raise `ValueError` before a connection is opened on a target that

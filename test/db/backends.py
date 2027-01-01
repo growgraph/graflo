@@ -35,6 +35,7 @@ ALL_BACKENDS: tuple[str, ...] = (
     "tigergraph",
     "graph_tables",
     "grafeo",
+    "hydradb",
 )
 
 #: Backends whose live tests are opt-in, and the marker that gates them.
@@ -80,7 +81,7 @@ def set_target_namespace(config: Any, name: str) -> None:
     they are left alone rather than given a name that would not take effect.
     """
     flavor = config.connection_type
-    if flavor in (DBType.NEO4J, DBType.MEMGRAPH):
+    if flavor in (DBType.NEO4J, DBType.MEMGRAPH, DBType.HYDRADB):
         return
     setattr(config, _NAMESPACE_FIELD.get(flavor, "database"), name)
 
@@ -164,5 +165,10 @@ def config_for(
 
         # Embedded: the process's in-memory database, one named graph per suite.
         return GrafeoConfig(database=space)
+    if flavor == "hydradb":
+        from graflo.connections.hydradb import HydraDBConfig
+
+        # One graph id per local node, as with Neo4j Community.
+        return HydraDBConfig.from_docker_env()
 
     raise ValueError(f"unknown backend flavor: {flavor!r}")

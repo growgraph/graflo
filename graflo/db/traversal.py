@@ -529,6 +529,7 @@ EDGE_ROW_ENDPOINT_KEYS: dict[DBType, tuple[str, str]] = {
     DBType.NEBULA: ("_src", "_dst"),
     DBType.TIGERGRAPH: ("from_id", "to_id"),
     DBType.GRAPH_TABLES: ("_from_key", "_to_key"),
+    DBType.HYDRADB: ("_from", "_to"),
 }
 
 #: Rows already reported as unresolvable, keyed by flavor and sorted column

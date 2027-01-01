@@ -30,6 +30,7 @@ Every class is imported from `graflo.connections`.
 | NebulaGraph | `NebulaConfig` | `NEBULA_` | `nebula://localhost:9669` | `schema_name` (the space) |
 | PostgreSQL | `PostgresConfig` | `POSTGRES_` | `postgresql://localhost:5432` | `database` and `schema_name` |
 | Grafeo | `GrafeoConfig` | `GRAFEO_` | none; `path` names the file | `database` (a named graph) |
+| HydraDB | `HydraDBConfig` | `HYDRADB_` | `bolt://localhost:7687` | `database` (the graph id) |
 | Graph tables | `GraphTablesConfig` | `GRAPH_TABLES_` | none; `root` names the store | none |
 
 If you leave the field that names the graph empty, GraFlo uses the manifest's

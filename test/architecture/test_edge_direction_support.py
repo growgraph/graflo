@@ -95,6 +95,7 @@ def test_tigergraph_represents_undirected_natively() -> None:
         (DBType.MEMGRAPH, "info"),
         (DBType.FALKORDB, "info"),
         (DBType.GRAFEO, "info"),
+        (DBType.HYDRADB, "info"),
         (DBType.NEBULA, "info"),
         (DBType.POSTGRES, "info"),
         (DBType.GRAPH_TABLES, "warning"),

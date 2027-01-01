@@ -2,7 +2,7 @@
 
 This package provides database connection implementations and management utilities
 for different graph databases (ArangoDB, Neo4j, TigerGraph, FalkorDB, Memgraph,
-Nebula, PostgreSQL, Grafeo, and graph-tables stores). It includes connection
+Nebula, PostgreSQL, Grafeo, HydraDB, and graph-tables stores). It includes connection
 interfaces, query execution, and database operations.
 
 Connection *config* models live in :mod:`graflo.connections` — importable
@@ -42,6 +42,7 @@ _EXPORTS: dict[str, str] = {
     "TigerGraphConnection": "graflo.db.tigergraph.conn",
     "GraphTablesConnection": "graflo.db.graph_tables.connection",
     "GrafeoConnection": "graflo.db.grafeo.conn",
+    "HydraDBConnection": "graflo.db.hydradb.conn",
 }
 
 __all__ = [
@@ -52,6 +53,7 @@ __all__ = [
     "FalkordbConnection",
     "GrafeoConnection",
     "GraphTablesConnection",
+    "HydraDBConnection",
     "InsertEdgesKwArgs",
     "MemgraphConnection",
     "NamespaceNotFoundError",

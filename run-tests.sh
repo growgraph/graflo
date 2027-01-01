@@ -61,6 +61,7 @@ suite_of() {
     neo4j|neo4js) echo neo4js ;;
     nebula|nebulas) echo nebulas ;;
     grafeo|grafeos) echo grafeos ;;
+    hydradb|hydradbs) echo hydradbs ;;
     *) return 1 ;;
   esac
 }
@@ -119,14 +120,14 @@ Usage:
   ./run-tests.sh [OPTIONS] [DB_SUITES...] [-- PYTEST_ARGS...]
 
 DB_SUITES:
-  memgraphs postgres tigergraphs arangos falkordbs neo4js nebulas grafeos
+  memgraphs postgres tigergraphs arangos falkordbs neo4js nebulas grafeos hydradbs
   Named suites run together with the non-db tests and the cross-backend suites.
 
 OPTIONS:
   --only-<backend>   Run this backend's suite alone: no non-db tests, no
                      cross-backend suites. Repeatable. <backend> is one of
                      memgraph postgres tigergraph arango falkordb neo4j nebula
-                     grafeo. --only-tigergraph and --only-nebula also turn on
+                     grafeo hydradb. --only-tigergraph and --only-nebula also turn on
                      --run-tigergraph and --run-nebula.
   --run-performance  Include tests marked performance. They run last, one suite
                      at a time, so their throughput and connection-pool
@@ -166,7 +167,7 @@ if [ "$offline" -eq 1 ] && { [ "${#suites[@]}" -gt 0 ] || [ "$run_perf" -eq 1 ];
 fi
 
 if [ "${#suites[@]}" -eq 0 ] && [ "$offline" -eq 0 ]; then
-  suites=(memgraphs postgres tigergraphs arangos falkordbs neo4js nebulas grafeos)
+  suites=(memgraphs postgres tigergraphs arangos falkordbs neo4js nebulas grafeos hydradbs)
 fi
 
 # Each job runs through `bash -lc`, so every option is quoted once here: a

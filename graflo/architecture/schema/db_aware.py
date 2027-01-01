@@ -100,6 +100,7 @@ def edge_identity_index(identity_key: Sequence[str], db_flavor: DBType) -> Index
         DBType.MEMGRAPH,
         DBType.NEBULA,
         DBType.GRAFEO,
+        DBType.HYDRADB,
     )
     return Index(properties=fields, unique=unique)
 

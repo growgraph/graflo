@@ -149,6 +149,7 @@ class DBType(StrEnum, metaclass=MetaEnum):
     MEMGRAPH = "memgraph"
     NEBULA = "nebula"
     GRAFEO = "grafeo"
+    HYDRADB = "hydradb"
     GRAPH_TABLES = "graph_tables"
 
     # Source databases (SQL, NoSQL, RDF)
@@ -170,6 +171,7 @@ DB_TYPE_TO_EXPRESSION_FLAVOR: dict[DBType, ExpressionFlavor] = {
     DBType.NEBULA: ExpressionFlavor.NGQL,
     DBType.TIGERGRAPH: ExpressionFlavor.GSQL,
     DBType.GRAFEO: ExpressionFlavor.CYPHER,
+    DBType.HYDRADB: ExpressionFlavor.CYPHER,
     DBType.GRAPH_TABLES: ExpressionFlavor.AQL,
 }
 
