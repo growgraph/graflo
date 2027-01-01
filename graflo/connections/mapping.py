@@ -1,5 +1,6 @@
 from graflo.connections.grafeo import GrafeoConfig
 from graflo.connections.graph_tables import GraphTablesConfig
+from graflo.connections.hydradb import HydraDBConfig
 from graflo.onto import DBType
 
 from .onto import (
@@ -27,6 +28,7 @@ DB_TYPE_MAPPING: dict[DBType, type[DBConfig]] = {
     DBType.SPARQL: SparqlEndpointConfig,
     DBType.GRAPHDB: GraphDBConfig,
     DBType.GRAFEO: GrafeoConfig,
+    DBType.HYDRADB: HydraDBConfig,
     DBType.GRAPH_TABLES: GraphTablesConfig,
 }
 

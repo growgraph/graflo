@@ -32,6 +32,7 @@ from graflo.architecture.contract.manifest import GraphManifest
 from graflo.architecture.graph_types import GraphContainer
 from graflo.connections.grafeo import GrafeoConfig
 from graflo.connections.graph_tables import GraphTablesConfig
+from graflo.connections.hydradb import HydraDBConfig
 from graflo.connections.onto import (
     ArangoConfig,
     DBConfig,
@@ -226,6 +227,9 @@ def _configs() -> dict[DBType, DBConfig]:
         ),
         DBType.GRAPH_TABLES: GraphTablesConfig(root=Path("unused")),
         DBType.GRAFEO: GrafeoConfig(database="g"),
+        DBType.HYDRADB: HydraDBConfig(
+            uri="bolt://localhost:7687", username="neo4j", password="token"
+        ),
     }
 
 

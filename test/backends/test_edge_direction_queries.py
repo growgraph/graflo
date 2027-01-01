@@ -214,6 +214,7 @@ def test_tigergraph_out_is_always_fine() -> None:
         DBType.POSTGRES,
         DBType.GRAPH_TABLES,
         DBType.GRAFEO,
+        DBType.HYDRADB,
     ],
 )
 @pytest.mark.parametrize(

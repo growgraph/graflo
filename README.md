@@ -35,9 +35,10 @@ conformance vectors. GraFlo is its reference implementation.
   and edge types, says which properties identify a vertex, and says how each
   kind of record becomes vertices and edges. The same manifest loads into
   ArangoDB, Neo4j, TigerGraph, FalkorDB, Memgraph, NebulaGraph, PostgreSQL,
-  Grafeo (embedded, in your Python process) or graph tables (versioned Parquet
-  files), and records with the same identity become one vertex. GraFlo also copies an existing graph
-  from Neo4j, ArangoDB, FalkorDB, PostgreSQL or Grafeo into another database
+  Grafeo (embedded, in your Python process), HydraDB or graph tables (versioned
+  Parquet files), and records with the same identity become one vertex. GraFlo
+  also copies an existing graph from Neo4j, ArangoDB, FalkorDB, PostgreSQL,
+  Grafeo or HydraDB into another database
   (`GraphEngine.migrate_graph`).
 - **Change the description over time, with a recorded history.** Renaming a
   type, combining two types or changing a property type is a typed operation.

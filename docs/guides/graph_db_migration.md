@@ -16,9 +16,9 @@ operations do and which backends support them, read
 - GraFlo installed with the extras of both databases, for example
   `pip install "graflo[neo4j,arango]"`; `graflo[all]` installs every driver.
 - A source that GraFlo can read as a graph: Neo4j, ArangoDB, FalkorDB, Grafeo,
-  PostgreSQL holding a graph that GraFlo wrote, or a graph-tables store.
-- A target: any of the nine backends (ArangoDB, Neo4j, TigerGraph, FalkorDB,
-  Memgraph, NebulaGraph, PostgreSQL, Grafeo, graph tables).
+  HydraDB, PostgreSQL holding a graph that GraFlo wrote, or a graph-tables store.
+- A target: any of the ten backends (ArangoDB, Neo4j, TigerGraph, FalkorDB,
+  Memgraph, NebulaGraph, PostgreSQL, Grafeo, HydraDB, graph tables).
 - Connection settings for both. Each config class loads them with
   `from_env()` (environment variables) or `from_docker_env()` (the container
   settings shipped under `docker/`); see

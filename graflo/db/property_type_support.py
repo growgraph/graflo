@@ -39,6 +39,7 @@ _LIST_NATIVE_DBS: frozenset[DBType] = frozenset(
         DBType.MEMGRAPH,
         DBType.FALKORDB,
         DBType.GRAFEO,
+        DBType.HYDRADB,
         DBType.ARANGO,
         DBType.POSTGRES,
         DBType.GRAPH_TABLES,

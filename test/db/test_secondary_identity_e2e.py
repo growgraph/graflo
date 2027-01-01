@@ -127,6 +127,7 @@ BACKENDS = backend_params(
         "tigergraph",
         "graph_tables",
         "grafeo",
+        "hydradb",
     ]
 )
 
@@ -222,7 +223,7 @@ CYPHER_PAIRS = (
 
 def _edge_pairs(flavor: str, db) -> list[tuple[str, str]]:
     """Read back (instrument.sid, issuer.iid) pairs for the ingested relation."""
-    if flavor == "neo4j":
+    if flavor in ("neo4j", "hydradb"):
         rows = db.execute(CYPHER_PAIRS).data()
         return [(row["sid"], row["iid"]) for row in rows]
 

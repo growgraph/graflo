@@ -37,6 +37,7 @@ from graflo.db.conn import Connection, ConnectionCapability
 from graflo.db.falkordb.conn import FalkordbConnection
 from graflo.db.grafeo.conn import GrafeoConnection
 from graflo.db.graph_tables.connection import GraphTablesConnection
+from graflo.db.hydradb.conn import HydraDBConnection
 from graflo.db.memgraph.conn import MemgraphConnection
 from graflo.db.nebula.conn import NebulaConnection
 from graflo.db.neo4j.conn import Neo4jConnection
@@ -84,6 +85,7 @@ class ConnectionManager:
         DBType.NEBULA: NebulaConnection,
         DBType.POSTGRES: PostgresConnection,
         DBType.GRAFEO: GrafeoConnection,
+        DBType.HYDRADB: HydraDBConnection,
         DBType.GRAPH_TABLES: GraphTablesConnection,
     }
 

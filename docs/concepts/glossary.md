@@ -258,7 +258,7 @@ The runtime object that turns each connection proxy into a real connection confi
 
 ### target backend
 
-The database the graph is written to, chosen when you run ingestion by the connection config you pass. Nine are supported: ArangoDB, Neo4j, TigerGraph, FalkorDB, Memgraph, NebulaGraph, PostgreSQL, Grafeo and graph tables, the flavors whose config declares `ConnectionAbility.WRITE_GRAPH`. See [Concepts overview](index.md).
+The database the graph is written to, chosen when you run ingestion by the connection config you pass. Ten are supported: ArangoDB, Neo4j, TigerGraph, FalkorDB, Memgraph, NebulaGraph, PostgreSQL, Grafeo, HydraDB and graph tables, the flavors whose config declares `ConnectionAbility.WRITE_GRAPH`. See [Concepts overview](index.md).
 
 ### graph tables
 
@@ -266,7 +266,7 @@ A target backend that is a store of typed Parquet tables instead of a database, 
 
 ### graph migration
 
-Copying a whole graph, schema and data, from one database to another with `GraphEngine.migrate_graph()`, without a manifest. The source can be Neo4j, ArangoDB, FalkorDB, PostgreSQL, Grafeo or graph tables, and the target any of the nine target backends. See [Graph export and migration](operations/graph_export_migration.md).
+Copying a whole graph, schema and data, from one database to another with `GraphEngine.migrate_graph()`, without a manifest. The source can be Neo4j, ArangoDB, FalkorDB, PostgreSQL, Grafeo, HydraDB or graph tables, and the target any of the ten target backends. See [Graph export and migration](operations/graph_export_migration.md).
 
 ## Evolution
 

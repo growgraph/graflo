@@ -7,7 +7,7 @@
 
 DOCKER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENV_FILE=".env.example"
-ALL_SERVICES=("arango" "neo4j" "postgres" "falkordb" "memgraph" "nebula" "tigergraph" "fuseki" "seaweedfs" "kafka")
+ALL_SERVICES=("arango" "neo4j" "postgres" "falkordb" "memgraph" "nebula" "tigergraph" "hydradb" "fuseki" "seaweedfs" "kafka")
 
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'

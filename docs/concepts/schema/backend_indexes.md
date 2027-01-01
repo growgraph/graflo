@@ -101,6 +101,7 @@ properties whatever they are called.
 |---|---|
 | ArangoDB | `_key`, which GraFlo derives from the identity properties; `_id` is `<collection>/<_key>` |
 | Neo4j, Memgraph, FalkorDB, Grafeo | nothing native: GraFlo finds a vertex by its identity property |
+| HydraDB | a non-negative integer node id, hashed from the vertex type and identity; the original identity stays on the node |
 | TigerGraph | the primary key, named after the identity properties |
 | PostgreSQL | the table's primary key, over the identity properties |
 | NebulaGraph | the vertex ID, built from the identity values; it has no name |
@@ -122,6 +123,7 @@ For the same limits at a glance, beside the other features of each backend, see
 | Memgraph (3.2 or later) | One index over the identity properties and a uniqueness constraint over them, created with the other indexes | One index over the properties, plus a uniqueness constraint when `unique: true` | `CREATE EDGE INDEX ON :<relation>(<field>)`, one property only, never unique |
 | FalkorDB | Each identity property indexed and a uniqueness constraint over them, created with the other indexes | Each property indexed (FalkorDB keeps one index per label), plus a uniqueness constraint when `unique: true` | The same, on the relationship type |
 | Grafeo | Each identity property indexed, in the graph alone; no uniqueness constraint, since Grafeo's constraints are shared by every graph in a database file. `MERGE`, run one query at a time, keeps the identity unique | Each property indexed; `unique: true` is refused | None: Grafeo has no index on edge properties, so a declared one is refused |
+| HydraDB | None. The hashed node id is the lookup key | None | None |
 | NebulaGraph | A tag index over the identity properties, always created, because `LOOKUP` and filtered `MATCH` need it | A tag index; never unique | An edge index; never unique |
 | ArangoDB | A unique persistent index over the identity properties, created with the collection; none when the identity is `_key`, which ArangoDB indexes itself | As declared, with `unique` and `type` applied | As declared, on each edge collection |
 | TigerGraph | The primary key (`PRIMARY_ID`, or `PRIMARY KEY` for a composite identity), which TigerGraph indexes itself | One property only, never unique, on a string, integer or datetime. An index the server refuses is an error | None |

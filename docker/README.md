@@ -24,6 +24,7 @@ After an image upgrade that changes a database's store format (Neo4j 5.26 to 202
 | TigerGraph | 14241 |
 | FalkorDB | 6379 (Redis), 3001 (browser) |
 | Memgraph | 7687 |
+| HydraDB | 7690 (Bolt), 8444 (HTTP), 9091 (admin) |
 | NebulaGraph | 9669 |
 | PostgreSQL | 5432 |
 | Fuseki | 3032 |

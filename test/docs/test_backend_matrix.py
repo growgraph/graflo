@@ -42,6 +42,7 @@ BACKENDS = {
     "NebulaGraph": DBType.NEBULA,
     "PostgreSQL": DBType.POSTGRES,
     "Grafeo": DBType.GRAFEO,
+    "HydraDB": DBType.HYDRADB,
     "Graph tables": DBType.GRAPH_TABLES,
 }
 
@@ -121,7 +122,7 @@ def test_index_cells_match_the_index_limits(backend: str, column: str) -> None:
     cell = _cell(INDEXES, backend, column)
     if index_limit(db_type, index, on_edge=on_edge) is not None:
         assert cell == "refused"
-    elif db_type == DBType.GRAPH_TABLES:
+    elif db_type in (DBType.GRAPH_TABLES, DBType.HYDRADB):
         assert cell == "no"
     else:
         assert cell in {"yes", "per field"}
@@ -131,7 +132,7 @@ def test_index_cells_match_the_index_limits(backend: str, column: str) -> None:
 def test_fulltext_cell_matches_the_index_kinds(backend: str) -> None:
     db_type = BACKENDS[backend]
     cell = _cell(INDEXES, backend, "Fulltext")
-    if db_type == DBType.GRAPH_TABLES:
+    if db_type in (DBType.GRAPH_TABLES, DBType.HYDRADB):
         assert cell == "no"
         return
     try:

@@ -16,6 +16,7 @@ from pydantic import Discriminator, Field, Tag, TypeAdapter
 from graflo.connections.abilities import ConnectionAbility
 from graflo.connections.grafeo import GrafeoConfig
 from graflo.connections.graph_tables import GraphTablesConfig
+from graflo.connections.hydradb import HydraDBConfig
 from graflo.connections.mapping import DB_TYPE_MAPPING
 from graflo.connections.onto import (
     ArangoConfig,
@@ -69,6 +70,7 @@ DatabaseConnection: TypeAlias = Annotated[
     | Annotated[MemgraphConfig, Tag("memgraph")]
     | Annotated[NebulaConfig, Tag("nebula")]
     | Annotated[GrafeoConfig, Tag("grafeo")]
+    | Annotated[HydraDBConfig, Tag("hydradb")]
     | Annotated[GraphTablesConfig, Tag("graph_tables")]
     | Annotated[PostgresConfig, Tag("postgres")]
     | Annotated[SparqlEndpointConfig, Tag("sparql")]

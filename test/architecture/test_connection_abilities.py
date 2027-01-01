@@ -42,6 +42,7 @@ EXPECTED: dict[Any, frozenset[ConnectionAbility]] = {
     DBType.ARANGO: frozenset({G, WG}),
     DBType.FALKORDB: frozenset({G, WG}),
     DBType.GRAFEO: frozenset({G, WG}),
+    DBType.HYDRADB: frozenset({G, WG}),
     DBType.GRAPH_TABLES: frozenset({G, WG}),
     DBType.MEMGRAPH: frozenset({WG}),
     DBType.TIGERGRAPH: frozenset({WG}),

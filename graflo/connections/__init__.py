@@ -46,6 +46,7 @@ _EXPORTS: dict[str, str] = {
     "GraphTablesConfig": "graflo.connections.graph_tables",
     # grafeo — embedded
     "GrafeoConfig": "graflo.connections.grafeo",
+    "HydraDBConfig": "graflo.connections.hydradb",
     # mapping
     "DB_TYPE_MAPPING": "graflo.connections.mapping",
     "get_config_class": "graflo.connections.mapping",
@@ -97,6 +98,7 @@ __all__ = [
     "GrafeoConfig",
     "GraphDBConfig",
     "GraphTablesConfig",
+    "HydraDBConfig",
     "InMemoryConnectionProvider",
     "KafkaConnConfig",
     "KafkaSecurityProtocol",

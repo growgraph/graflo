@@ -57,6 +57,8 @@ REVERSE_TRAVERSAL_COST: dict[DBType, ReverseTraversalCost] = {
     DBType.FALKORDB: ReverseTraversalCost.CHEAP,
     # Relationships are reachable from either endpoint.
     DBType.GRAFEO: ReverseTraversalCost.CHEAP,
+    # Relationships are reachable from either endpoint on the experimental engine.
+    DBType.HYDRADB: ReverseTraversalCost.CHEAP,
     # Edges are stored under both an out-key and an in-key, reachable via
     # `GO ... OVER <type> REVERSELY` / `BIDIRECT`.
     DBType.NEBULA: ReverseTraversalCost.CLAUSE_REQUIRED,

@@ -75,9 +75,9 @@ from graflo.db.manager import ConnectionManager
 
 ConnectionManager.graph_export_flavors()
 # [DBType.ARANGO, DBType.NEO4J, DBType.FALKORDB, DBType.POSTGRES, DBType.GRAFEO,
-#  DBType.GRAPH_TABLES]
+#  DBType.GRAPH_TABLES, DBType.HYDRADB]
 ConnectionManager.flavors_supporting(ConnectionCapability.SCHEMA_INTROSPECTION)
-# all nine
+# all ten
 ```
 
 ## What a migration does
@@ -136,7 +136,7 @@ store = GraphTablesConfig(root="artifacts/plant-graph")
   reading and writing. `data_limit` bounds a trial run. To copy a large
   database without holding it, export it to a graph-tables store page by page
   (`graflo tables export`).
-- Only ArangoDB, Neo4j, FalkorDB, PostgreSQL, Grafeo and a graph-tables store
+- Only ArangoDB, Neo4j, FalkorDB, PostgreSQL, Grafeo, HydraDB and a graph-tables store
   can be read as a graph.
 - A sampled schema is a lower bound: it lists what the sample showed. Raise
   `sample_limit` when types have rare properties, or check the result of

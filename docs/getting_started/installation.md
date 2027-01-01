@@ -51,6 +51,7 @@ connecting raises an error naming the extra to install.
 | `nebula` | NebulaGraph 3.x and 5.x |
 | `postgres` | PostgreSQL as a target |
 | `grafeo` | Grafeo, an embedded database that runs inside your Python process |
+| `hydradb` | HydraDB |
 | `sql` | SQL databases as a source (SQLAlchemy, with the PostgreSQL driver) |
 | `kafka` | Kafka topics as a source |
 | `s3` | S3-compatible object storage |
@@ -106,7 +107,7 @@ The version you see is the one you installed. In a clone, run it as
 ## Get a database
 
 GraFlo writes to ArangoDB, Neo4j, TigerGraph, FalkorDB, Memgraph, NebulaGraph,
-PostgreSQL and Grafeo. A clone of the repository has a Docker Compose setup for
+PostgreSQL, Grafeo and HydraDB. A clone of the repository has a Docker Compose setup for
 each server among them, plus Apache Fuseki and Kafka as sources to read from and
 SeaweedFS as object storage.
 [`docker/README.md`](https://github.com/growgraph/graflo/blob/main/docker/README.md)
